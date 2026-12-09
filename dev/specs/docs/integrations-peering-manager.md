@@ -115,7 +115,7 @@ Why: a reader who plans to write to Peering Manager needs to know whether this v
   Sources: `infrahub-sync-adapter.json:4-8`; `validation.py:464-473`.
 - Written as a fact about this adapter version, not as a permanent property, because the plan asks
   not to call adapters "source only" (plan L1077), and writing to Peering Manager is a 3.0 item of
-  its own (spec 031, `dev/specs/031-registered-adapters/spec.md` lines 159 and 2212; draft spec 036
+  its own (plan L4065, "Planned for V3"; spec 031, `dev/specs/031-registered-adapters/spec.md` lines 159 and 2212; draft spec 036
   on branch `036-write-non-infrahub-destinations`, `spec.md` lines 14–22).
 - The page does not mention the planned destination until it is built (plan L414–416).
 - The repository example `examples/infrahub_to_peering-manager/` writes to Peering Manager with V2;
@@ -124,8 +124,11 @@ Why: a reader who plans to write to Peering Manager needs to know whether this v
 
 ### Before you start
 
-Why: the reader gathers these before the first sync. Replaces template item 3 (a library missing
-from the container image), which does not apply: no source adapter is in the image.
+Why: the reader gathers these before the first sync. Answers template item 3: the adapter needs no
+library beyond Infrahub Sync (`pyproject.toml` lines 8–10), and an administrator installs it, because
+the Sync image includes only the Infrahub adapter and this release installs no adapter at start
+(`overview.mdx` line 5; `managing-adapters.mdx` lines 77–98). The adapter source that a start would
+use is `https://github.com/opsmill/infrahub-sync-adapters` (`managing-adapters.mdx` line 86).
 
 - An administrator, or an account allowed to manage adapters, installs a version of the
   `peeringmanager` adapter from Git. Without an active version, registration refuses the sync
@@ -226,9 +229,15 @@ Not in the plan entry; added from the code.
   page unless its administrator changed `PAGINATE_COUNT`; the adapter does not follow `next`, and a
   sync configuration cannot pass `limit`, because `params` is refused and a mapping cannot hold a
   query string. Sources: `genericrestapi.py:101-113` (one request, no loop); `adapter.py:35`;
-  `infrahub-sync-adapter.json:9-19`; `declaration.py:85-119`; Peering Manager REST API docs,
-  "Pagination". ⚠ Whether this is intended for 3.0 is open question 1; the section is written
+  `infrahub-sync-adapter.json:9-19`; `declaration.py:85-119`; the
+  [Peering Manager REST API docs](https://docs.peering-manager.net/integrations/rest-api/), passage on
+  `PAGINATE_COUNT` and `MAX_PAGE_SIZE`. Version 1.1.0 on branch `001-adapters-workspace` has the same
+  declaration and the same single request (`adapters/genericrestapi/.../adapter.py` lines 101–107 on
+  that branch). ⚠ Whether this is intended for 3.0 is open question 1; the section is written
   after the answer.
+- Effect on a plan: a node in Infrahub whose source record is on a later page is not in the source
+  read. ⚠ How the plan reports such a node is not verified; the plan says a 3.0 sync never applies
+  deletions (plan L1111). Open question 12.
 - Consequence: a record on a later page is not read. A record that references it through a required
   relationship is left out and recorded in the load report; through an optional relationship it is
   kept with a placeholder value and a load report entry. Source: `infrahub_sync/adapters/references.py`
@@ -297,8 +306,10 @@ Comparable connector pages (Airbyte, dlt) put limits and troubleshooting at the 
 ## Differences from the plan entry, and why
 
 1. Template item 3 (container image library) becomes "Before you start" with the adapter install,
-   the token and the certificate, because no source adapter is in the image (`managing-adapters.mdx`
-   lines 77–98, 152).
+   the token and the certificate. The adapter needs no library beyond Infrahub Sync
+   (`pyproject.toml` lines 8–10), but it is not in the Sync image: Infrahub Sync includes only the
+   Infrahub adapter (`overview.mdx` line 5; `adapter_files/declaration.py` lines 40–47), and the list
+   of adapters that a start installs is empty in this release (`managing-adapters.mdx` lines 77–98).
 2. Direction states the source role of version 1.0.0, although plan L1077 asks not to write "source
    only": the declaration allows nothing else, and the page says so as a fact about the version.
 3. A Limits section with the first-page limit, which the plan entry does not mention.
@@ -317,10 +328,11 @@ Comparable connector pages (Airbyte, dlt) put limits and troubleshooting at the 
    token needs ("write enabled") and how a plan works without branches. Raised by spec 031 lines 159
    and 2212 and plan open question 25 (plan L4166). Blocks the Direction section.
 3. Which repository and version does the page link to? The current page links
-   `opsmill/infrahub-sync-adapters`, branch `001-adapters-workspace` (line 21). The local adapter
-   repository is at version 1.0.0 with its own copy of the REST code (`pyproject.toml` lines 1–10).
-   Project memory notes a later version on that branch with a path dependency on `../genericrestapi`.
-   Blocks "Before you start" and the corrections.
+   `opsmill/infrahub-sync-adapters`, branch `001-adapters-workspace` (line 21). On `main` of the local
+   clone the adapter is version 1.0.0 with its own copy of the REST code (`pyproject.toml` lines 1–10).
+   On `001-adapters-workspace` it is version 1.1.0 and depends on `../genericrestapi` by path, which
+   an install at `72e373027` refuses with `adapter-source-local-path` (`git-runtime.md` lines 118–125).
+   Both versions declare the same role and settings. Blocks "Before you start" and the corrections.
 4. Where does the schema sentence link while "Prepare the Infrahub schema" does not exist (plan
    L1360)? Today: `overview.mdx#load-an-example-schema-into-infrahub` (current page line 58).
 5. Is `examples/peering-manager_to_infrahub/config.yml` converted to a 3.0 example before the
@@ -338,6 +350,8 @@ Comparable connector pages (Airbyte, dlt) put limits and troubleshooting at the 
     calls a Peering Manager API (`tests/test_peeringmanager_client_settings.py` mocks the client).
 11. Should the page tell readers to raise `PAGINATE_COUNT` as a workaround (recommendation in
     Limits)?
+12. How does a plan report an Infrahub node whose Peering Manager record was not read because it is on
+    a later page? Raised by the first-page limit and plan L1111.
 
 ## Source mapping for drafting
 
@@ -353,8 +367,8 @@ Comparable connector pages (Airbyte, dlt) put limits and troubleshooting at the 
 | Limits | `genericrestapi.py` lines 101–153; `references.py` lines 1–19; [Peering Manager REST API docs](https://docs.peering-manager.net/integrations/rest-api/), "Pagination" |
 | Troubleshooting | `genericrestapi.mdx` lines 164–181; `rest_api_client.py` lines 87–103 |
 
-Adapter code: `/Users/bkohler/automation/opsmill/infrahub-sync-adapter/adapters/peeringmanager/`
-at commit `68f8c6c`. Infrahub Sync code: commit `72e373027`. V2 page:
+Adapter code: the local clone of the adapters repository, `adapters/peeringmanager/`, at commit
+`68f8c6c` of `main` (version 1.0.0), compared with branch `001-adapters-workspace` (version 1.1.0). Infrahub Sync code: commit `72e373027`. V2 page:
 `origin/main:docs/docs/adapters/peering-manager.mdx`.
 
 Comparable documentation read: [Airbyte GitHub source](https://docs.airbyte.com/integrations/sources/github)
