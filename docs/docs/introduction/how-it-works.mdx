@@ -1,0 +1,76 @@
+---
+title: How Infrahub Sync works
+---
+
+{/* TODO: the product owner decides whether this page says Infrahub is the only destination in 3.0 and how it describes the direction of a sync. The page says "to Infrahub" only where the sources do (dev/specs/docs/introduction-how-it-works.md, question 3). */}
+
+A sync reads a source system and Infrahub, compares them, and saves a plan: the list of changes that would make Infrahub match the source. Nothing is written to Infrahub until the plan is applied. Applying writes exactly the plan that was saved, so the changes a person reviewed are the changes written to Infrahub.
+
+{/* TODO: the V2 comparison (V2 can apply changes that differ from the reviewed ones, and needs generated Python files after a schema change) is left out until a maintainer confirms it. It comes from Notion pages that were not checked (dev/specs/docs/introduction-how-it-works.md, question 2). */}
+
+Below, you find the parts of a sync and the stages that one sync goes through, from its configuration to the written result. To see which service performs each stage, read [Architecture](./architecture.mdx). To choose how your team reviews changes, read the Plan and apply overview.
+
+## What a sync configuration names
+
+A sync configuration names the source system and its adapter, the destination, the mapping between the two data models, the stored credentials the sync uses, and, optionally, the order in which kinds are written. A configuration holds no credential value; it names stored credentials, and the Sync API holds their values ([Manage stored credentials](../integrations/credentials.mdx)).
+
+You register a configuration with Infrahub Sync. A registered version never changes. When you edit the file, you register it as a new version of the same configuration, and every sync runs one registered version, not the file ([Run a sync](../plan-and-apply/running-a-sync.mdx#change-a-registered-package)).
+
+## The stages of a sync
+
+```text
+configuration (a registered version)
+        |
+        v
+  plan:    read the source and Infrahub, compare them, write nothing
+        |
+        v
+  saved plan  ->  review (a person)  ->  verify (optional)
+        |
+        v
+  apply:   write exactly the saved plan to Infrahub
+        |
+        v
+  run:     the record of the plan, the result and the history
+```
+
+{/* TODO: the page does not say that the source and Infrahub are read at the same time. The code reads both sides at once by default; a maintainer confirms that the page may say so (dev/specs/docs/introduction-how-it-works.md, question 1). */}
+
+**Plan.** The worker reads the source system and Infrahub in full and saves a plan. The plan lists the nodes to create and update, the relationships that change, the deletions it records, and the source records it left out, each with the reason. A record that cannot be written as it is, such as a value that is not one of the choices of a Dropdown attribute, is left out together with every record that depends on it. The plan includes every other record. See [Run a sync](../plan-and-apply/running-a-sync.mdx#create-a-plan) and [Incremental extraction](../reference/incremental-extraction.mdx) for what a full read means in the supported service.
+
+**Review.** A person reads the plan, starting from its summary, then its operations. Any signed-in account can plan, review and apply a run, so one person can do every step, or one account can plan while another reviews and applies. When a second person must review a write before it reaches the default branch, a schedule can write to a new branch and open a proposed change instead ([Schedule sync runs](../automated-syncs/orchestration.mdx)).
+
+**Verify (optional).** Verify runs against the destination every check that apply runs before its first write, and writes nothing. It records no decision about the plan: the decision to write is the apply that names the checksum of the plan you reviewed.
+
+**Apply.** Apply writes the saved plan, named by its checksum. It does not read the source again. It does read the destination schema again, and it refuses to write a field that can no longer be written. When the plan left records out, apply asks you to confirm that you reviewed them before it writes anything.
+
+**Run.** Each sync is recorded as a run. The run holds the plan, the result and the history, and it is the record that the `runs` commands and the Runs page of the web interface show.
+
+## A sync with no review step
+
+`sync` plans and applies in one run, after you confirm the destination and the branch. When the plan leaves records out, the run stops after the plan and writes nothing, so that you can review them. A schedule starts `sync` runs on a cron cadence. See [Run a sync](../plan-and-apply/running-a-sync.mdx#run-a-sync-without-a-review-step) and [Schedule sync runs](../automated-syncs/orchestration.mdx).
+
+## What Infrahub Sync decides without you
+
+- **Write order.** Infrahub Sync computes the order in which kinds are written from the references in the mapping. Set `order` in the configuration only to override the computed order ([Configuration reference](../reference/config.mdx)).
+- **Schema.** Each sync reads the Infrahub schema when it starts, so a schema change needs no extra step and no generated file. When the mapping names a kind that the destination schema does not declare, the sync stops while it plans, and it writes nothing.
+- **Deletions.** A plan records destination nodes that have no match in the source as deletions, and apply never executes them.
+
+{/* TODO: the page limits the schema statement to a mapped kind that the destination does not declare. A maintainer states what happens for a mapped attribute or relationship that the schema no longer holds (dev/specs/docs/introduction-how-it-works.md, question 4). */}
+
+## When a write stops
+
+A write that stops leaves earlier changes written, because nothing is rolled back. What you do next depends on how the run ended:
+
+- If the failed change is known not to have written, the run ends `apply-failed`. Remove the cause and create a new plan. The new plan compares the source with what Infrahub now holds, so it contains only what is still missing or different.
+- If Infrahub Sync cannot tell whether the change wrote, or the worker stopped, the run ends `apply-interrupted` (`sync-interrupted` for a `sync`). After a `verify` passes, you resume the run, and Infrahub Sync applies the rest of the saved plan without reading the source again.
+
+You can resume a run only when its write ended interrupted or with an unknown outcome, the run is not cancelled, it has a saved plan, and it has no unfinished execution. A failed, applied, never-applied, cancelled or still-running run cannot be resumed.
+
+When the Sync API runs with `INFRAHUB_SYNC_AUTOMATIC_RESUME` on, it verifies and resumes an interrupted run by itself after a worker disappears. See [Recover from an interrupted apply](../plan-and-apply/running-a-sync.mdx#recover-from-an-interrupted-apply).
+
+## Where to go next
+
+- Read [Architecture](./architecture.mdx) for the services and the system that each one connects to.
+- Read [Ways to work with Infrahub Sync](./interfaces.mdx) to choose between the web interface, the CLI, the Python client and the HTTP API.
+- Follow [Write a configuration](../mapping/write-a-configuration.mdx) to start a sync configuration of your own.
