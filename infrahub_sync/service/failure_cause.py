@@ -25,7 +25,9 @@ redaction:
   the request or a header.
 - the validation message that the cause of a read quotes when a record failed an adapter's
   model (`SideLoadError.invalid_record`): Pydantic's message of the first error, read without
-  the input value.
+  the input value, and only for a type of `QUOTABLE_VALIDATION_TYPES`, whose messages hold no input
+  value (product owner, 2026-12-09). For any other type only the kind, the field and the type are
+  kept.
 """
 
 from __future__ import annotations
@@ -64,7 +66,7 @@ from infrahub_sync.plan.errors import (
     PlanSchemaChangedError,
     PlanVerificationError,
 )
-from infrahub_sync.potenda import InvalidRecord, SideLoadError
+from infrahub_sync.potenda import QUOTABLE_VALIDATION_TYPES, InvalidRecord, SideLoadError
 from infrahub_sync.runtime_schema.errors import DestinationSchemaUnavailableError
 from infrahub_sync.service.branch_review import (
     BranchCreateFailedError,
@@ -1100,14 +1102,17 @@ def _invalid_read_template(invalid: InvalidRecord, system: dict[str, str] | None
     """The cause and the next action of a read that stopped at a record that failed an adapter's model.
 
     The failure keeps the type `internal_error` (spec 036, T031): the cause names the kind, the
-    field, Pydantic's message and code of the first error, and how many other errors there are.
+    field, the code of the first error, its message when the code is one of
+    `QUOTABLE_VALIDATION_TYPES`, and how many other errors there are.
     """
     kind = _name(invalid.kind) or "an unknown kind"
     cause = f"{_where(system)} could not be read: a record of kind {kind} failed the validation"
     field = _name(invalid.field)
     if field:
         cause += f" of field {field}"
-    if invalid.message:
+    # Only the message of a type whose message holds no input value (product owner, 2026-12-09);
+    # checked again here for a summary built elsewhere.
+    if invalid.message and invalid.error_type in QUOTABLE_VALIDATION_TYPES:
         cause += f": {invalid.message}"
     error_type = _name(invalid.error_type)
     if error_type:
@@ -1156,7 +1161,7 @@ def failure_record(
     the text of an exception (FR-019). Two texts of another system are quoted, redacted and
     capped (spec 036, T031): `destination_response`, the start of the body of the answer of a
     destination other than Infrahub to a failed write, and, for an `internal_error` whose side
-    read stopped at a record that failed an adapter's model, Pydantic's message of the first
+    read stopped at a record that failed an adapter's model, the allow-listed Pydantic message of the first
     error in the cause, with `node_kind` and `field` set from that error. The function does not raise: any value of an unexpected
     shape is recorded as `None`. The failure type does not depend on `stage`: the caller records
     the stage, and the same error means the same failure in every stage. `declarations` is what

@@ -2183,7 +2183,7 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
         # It never holds the text of any other error: an adapter's, an HTTP library's or a
         # parser's text can carry an address, a header or a credential. Spec 036 (T031) quotes two
         # texts of another system, redacted and capped: the start of the body of a destination's
-        # answer to a failed write (`destination_response`), and Pydantic's message of the first
+        # answer to a failed write (`destination_response`), and the allow-listed Pydantic message of the first
         # error of a read whose record failed an adapter's model, in `cause`.
         "cause_type": None if exc.__cause__ is None else type(exc.__cause__).__name__,
     }

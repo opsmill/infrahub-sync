@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 from diffsync import Adapter, DiffSyncModel
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, field_validator
 
 from infrahub_sync.potenda import InvalidRecord, Potenda, SideLoadError
 from infrahub_sync.potenda.read_progress import SideReadReport
@@ -373,6 +373,35 @@ def test_a_record_that_fails_validation_names_its_kind_field_and_message_but_not
     copy = pickle.loads(pickle.dumps(excinfo.value))  # noqa: S301 - the bytes come from this test
     assert copy.invalid_record == invalid
     assert _SECRET_DETAIL not in repr(invalid)
+
+
+class InfraIXP(BaseModel):
+    """A model whose validator writes the value into its own message, as a `value_error` can."""
+
+    slug: str
+
+    @field_validator("slug")
+    @classmethod
+    def _free(cls, value: str) -> str:
+        msg = f"slug {value} is taken"
+        raise ValueError(msg)
+
+
+def test_the_message_of_a_value_error_is_never_kept() -> None:
+    """Product owner, 2026-12-09: a `value_error` message can repeat the value, so only the type is kept."""
+    try:
+        InfraIXP(slug=_SECRET_DETAIL)
+    except ValidationError as error:
+        cause: BaseException = error
+    ptd = _engine(_FakeAdapter(), _FakeAdapter(error=cause), top_level=[], concurrent_load=False)
+
+    with pytest.raises(SideLoadError) as excinfo:
+        ptd.load_both_sides()
+
+    assert excinfo.value.invalid_record == InvalidRecord(
+        kind="InfraIXP", field="slug", error_type="value_error", message=None, count=1
+    )
+    assert _SECRET_DETAIL not in repr(pickle.loads(pickle.dumps(excinfo.value.invalid_record)))  # noqa: S301
 
 
 def test_a_read_failure_without_a_validation_error_names_no_invalid_record() -> None:

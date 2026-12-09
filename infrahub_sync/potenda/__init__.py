@@ -138,8 +138,10 @@ class InvalidRecord:
     - `kind`: the title of the model, the kind of the record for an adapter's node model.
     - `field`: the location of the first error, its parts joined with dots.
     - `error_type`: Pydantic's code of the first error, such as `string_type`.
-    - `message`: Pydantic's message of the first error. It is written from the model, not from
-      the input value, except for a validator that puts the value in its own message.
+    - `message`: Pydantic's message of the first error, kept only when its type is one of
+      `QUOTABLE_VALIDATION_TYPES`, whose messages Pydantic writes from the model and never from
+      the input value. `None` for any other type, such as `value_error` or `assertion_error`,
+      whose message a validator can write from the value (product owner, 2026-12-09).
     - `count`: the number of errors of the validation.
 
     No field holds the input value: the summary is read with `include_input=False`.
@@ -150,6 +152,28 @@ class InvalidRecord:
     error_type: str | None
     message: str | None
     count: int
+
+
+# The Pydantic built-in error types whose message holds no input value: the failure record may quote
+# their message (product owner decision of 2026-12-09, ADR 0021 amendment). The message of every
+# other type, such as `value_error`, `assertion_error` or a custom type, is never kept.
+QUOTABLE_VALIDATION_TYPES: frozenset[str] = frozenset(
+    {
+        "missing",
+        "extra_forbidden",
+        "string_type",
+        "int_type",
+        "int_parsing",
+        "float_type",
+        "float_parsing",
+        "bool_type",
+        "bool_parsing",
+        "list_type",
+        "dict_type",
+        "literal_error",
+        "enum",
+    }
+)
 
 
 def validation_summary(exc: BaseException) -> InvalidRecord | None:
@@ -172,6 +196,8 @@ def validation_summary(exc: BaseException) -> InvalidRecord | None:
     location = first.get("loc")
     field = ".".join(str(part) for part in location) if isinstance(location, tuple) and location else None
     message, error_type = first.get("msg"), first.get("type")
+    if error_type not in QUOTABLE_VALIDATION_TYPES:
+        message = None
     return InvalidRecord(
         kind=title if isinstance(title, str) and title else None,
         field=field,

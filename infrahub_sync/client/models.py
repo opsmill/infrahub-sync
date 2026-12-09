@@ -1542,7 +1542,7 @@ class StageFailureResource(_ResourceModel):
     `FailureType`: a later server may add a name. No field holds the text of an exception,
     apart from Infrahub's own message of a rejected write, the excerpt of the body of the answer
     to a failed write to a destination other than Infrahub (`destination_response`), and the
-    validation message that `cause` quotes for a read whose record failed an adapter's model
+    allow-listed validation message that `cause` quotes for a read whose record failed an adapter's model
     (spec 036, T031). Those texts come from the other system or from Pydantic, and they are
     redacted and capped.
     """

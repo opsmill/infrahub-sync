@@ -991,22 +991,29 @@ def test_a_read_that_failed_validation_names_the_kind_the_field_and_the_message(
     assert StageFailureResource.model_validate(recorded).field == "status"
 
 
-def test_the_cause_of_a_read_that_failed_validation_counts_the_other_errors_and_is_redacted() -> None:
+@pytest.mark.parametrize("error_type", ["value_error", "assertion_error", "custom_rule"])
+def test_a_validation_message_that_can_repeat_the_value_is_never_quoted(error_type: str) -> None:
+    """Product owner, 2026-12-09: outside the allow-list only the kind, the field and the type are kept.
+
+    No secret list is given: the message is left out, not redacted.
+    """
     secret = "pm-secret-canary-0042"  # noqa: S105 - a canary, not a credential
     invalid = InvalidRecord(
-        kind="InfraIXP", field="slug", error_type="value_error", message=f"Value error, {secret} is taken", count=3
+        kind="InfraIXP", field="slug", error_type=error_type, message=f"Value error, {secret} is taken", count=3
     )
 
     recorded = failure_record(
         "plan",
         _invalid_read(invalid, role="source"),
-        secrets=(secret,),
         destination_adapter="peeringmanager",
         declarations=PACKAGED_DECLARATIONS,
     )
 
-    assert recorded["cause"].startswith("The source (peeringmanager) could not be read: a record of kind InfraIXP")
-    assert recorded["cause"].endswith("(value_error); 2 more validation errors")
+    assert recorded["cause"] == (
+        "The source (peeringmanager) could not be read: a record of kind InfraIXP failed the validation of field "
+        f"slug ({error_type}); 2 more validation errors"
+    )
+    assert (recorded["node_kind"], recorded["field"]) == ("InfraIXP", "slug")
     assert secret not in json.dumps(recorded)
 
 

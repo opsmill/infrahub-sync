@@ -147,21 +147,38 @@ record could not explain:
 - The destination read stopped at a record that failed the validation of the adapter's model. The
   record held `internal_error` with no cause; only the worker log held Pydantic's message.
 
-The record may now quote two texts of another system. Both are redacted with the run's secrets,
-in every form JSON writes them, stripped of control characters and capped. Their protection
-therefore depends on that redaction, which this record rejected for error text in general:
+**Decision of the product owner, 2026-12-09:** accept quoting another system's text, in the
+narrow form below. The record, the CLI, `runs show` and the run page of the web interface may show
+two texts of another system:
 
 - **`destination_response`.** The start of the body of the answer of a destination other than
-  Infrahub to a failed write that it answered with a status other than 401 or 403, read from the typed response of the HTTP error (`requests`,
-  `httpx`, or the `req` of a vendor `RequestError`), at most 1,000 characters. The record never
-  holds the address, the request or a header. The worker logs the same excerpt. A read failure,
-  and every record of an Infrahub destination, keep the values they had: Infrahub's own message
-  is `infrahub_message`.
-- **The validation message of a read.** When a side read stops at a Pydantic validation error,
-  `SideLoadError.invalid_record` keeps the title of the model, the location, the code and the
-  message of the first error, and the number of errors, read without the input value. The failure
-  type stays `internal_error`; `node_kind` and `field` take the title and the location, and a
-  template fills the cause with them and quotes the message. A validator that writes the input
-  value into its own message (`value_error`) puts that value in the message.
+  Infrahub to a failed write that it answered with a status other than 401 or 403, read from the
+  typed response of the HTTP error (`requests`, `httpx`, or the `req` of a vendor `RequestError`),
+  at most 1,000 characters. It is redacted with the run's secrets and the values registered for
+  the run, in every form JSON writes them, then stripped of control characters and capped. The
+  record never holds the address, the request or a header. The worker logs the same excerpt.
+- **The validation message of a read, for a short allow-list of Pydantic types.** When a side read
+  stops at a Pydantic validation error, `SideLoadError.invalid_record` keeps the title of the
+  model, the location and the code of the first error, and the number of errors, read without the
+  input value. The failure type stays `internal_error`; `node_kind` and `field` take the title
+  and the location, and a template fills the cause with them. The cause quotes Pydantic's message
+  only when the code is one of `QUOTABLE_VALIDATION_TYPES` (`infrahub_sync/potenda/__init__.py`):
+  `missing`, `extra_forbidden`, `string_type`, `int_type`, `int_parsing`, `float_type`,
+  `float_parsing`, `bool_type`, `bool_parsing`, `list_type`, `dict_type`, `literal_error`, `enum`.
+  Pydantic writes those messages from the model, never from the input value.
+
+What is never quoted:
+
+- the body of a 401 or 403 answer, which can repeat the token;
+- any text in the record of an Infrahub destination beyond what it held before (Infrahub's own
+  message stays `infrahub_message`), and the body of an answer to a read;
+- the message of a validation error whose code is not in the allow-list, such as `value_error`,
+  `assertion_error` or a custom type, because a validator can write the input value into it. Only
+  the kind, the field and the code are kept.
+
+Residual risk: `destination_response` is protected by redaction only. A credential that the run
+does not know (not released to it, or shorter than `MIN_SECRET_LENGTH` and so not registered), or an
+address that the destination writes into its answer, reaches the record, the CLI, the web interface
+and the worker log.
 
 The failure types and their classification do not change.
