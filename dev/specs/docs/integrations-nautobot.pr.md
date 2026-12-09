@@ -20,7 +20,9 @@ Out of scope (deferred):
 | File | Type | Change |
 | --- | --- | --- |
 | `docs/docs/integrations/nautobot.mdx` | Reference with short how-to sections | Rewritten |
-| `examples/nautobot_to_infrahub/package.yml` | Example sync configuration | New: the V2 `nautobot-v2_to_infrahub/config.yml` converted to the 3.0 format, naming the stored credentials `nautobot-token` and `infrahub-token` |
+| `examples/nautobot_to_infrahub/package.yml` | Example sync configuration | New: the V2 `nautobot-v2_to_infrahub/config.yml` converted to the 3.0 format, naming the stored credentials `nautobot-token` and `infrahub-token`, with `depth: 1` because three fields read nested records (`provider.slug`, `type.label`, `mode.label`) |
+| `examples/nautobot_to_infrahub/config.yml` | Configuration body | New: the `configuration` body of `package.yml`, as every 3.0 example holds it (`tests/cli/test_parity_and_closure.py` lines 483-491 require it) |
+| `tests/data/declaration_parity/findings.json` | Test baseline | One entry added, `example/nautobot_to_infrahub`, because the parity test reads every `examples/*/package.yml` (`tests/configuration/test_declaration_parity.py` lines 280-287 and 344-345); no other entry changed |
 | `docs/docs/deploy/install/platforms-and-limits.mdx` | Concept | Line 32: the link to `#configuration-parameters` now points to `#settings` |
 
 Sections of the page, in order: opening (what the adapter reads, and the two guides for migrating and for running side by side), Direction, Requirements (anchor `#requirements` kept for its two inbound links), Stored credential, Example sync configuration, Settings, Example mapping, Limits, Troubleshooting, Related pages.
@@ -37,6 +39,8 @@ Facts verified against the implementation:
 - Every plan reads every record: `docs/docs/reference/incremental-extraction.mdx` lines 14-25.
 - Failure types for 401, 403, TLS, timeout and connection errors: `infrahub_sync/service/failure_cause.py` lines 195-200 and 252-273.
 - The Generic REST API adapter reads only the first page: `docs/docs/integrations/genericrestapi.mdx` line 27.
+- `runs show` prints the failure type of a failed stage: `infrahub_sync/cli.py` lines 1917-1936 and 2696.
+- Plans record deletions and applying does not execute them: `get-started/nautobot-to-existing-infrahub.mdx` lines 407-408; `deploy/install/platforms-and-limits.mdx` line 48.
 
 ## How to review
 
@@ -44,7 +48,9 @@ Facts verified against the implementation:
 
 - **`docs/docs/integrations/nautobot.mdx`, all lines.** The page is rewritten; no paragraph is carried over unchanged.
 - **`examples/nautobot_to_infrahub/package.yml`.** Converted with the conversion code of `infrahub-sync configs convert`, then renamed to `from-nautobot`. Its `InfraAutonomousSystem` entry reads `plugins.bgp.autonomous-systems`, which needs a Nautobot app that serves `/api/plugins/bgp/`; the header comment says so.
-- **Requirements, `status` and `role`.** The statement that every location and device needs a `status`, and every device a `role`, comes from a measured tutorial run (`get-started/nautobot-to-existing-infrahub.mdx` lines 36-39), not from code.
+- **Requirements, `status` and `role`.** The statement that every location and device needs a `status`, and every device a `role`, comes from the Nautobot tutorial (`get-started/nautobot-to-existing-infrahub.mdx` lines 36-39), not from code.
+- **Install commands.** An administrator records the adapter source (`managing-adapters.mdx` lines 27-37); an Adapter Manager or an administrator installs the version.
+- **`tests/data/declaration_parity/findings.json`.** The baseline entry was written by calling the test module's own `_package_result` inside a pytest run; the module's write switch (`INFRAHUB_SYNC_WRITE_DECLARATION_PARITY=1`) rewrote every entry differently in a local run and was not used.
 
 ### Open questions for the reviewer or SME
 
@@ -63,10 +69,11 @@ cd docs && pnpm install --frozen-lockfile && pnpm run build
 Verification:
 
 - Build: `pnpm run build` passed (`[SUCCESS] Generated static files`), no broken links or anchors reported.
-- Lint: rumdl reports no issues in the two changed pages. Vale reports 0 errors and 0 warnings on `nautobot.mdx`, and one warning on `platforms-and-limits.mdx` line 21, a heading this change does not touch. Manual word check (`simple`, `simply`, `easy`, `easily`, `just`): no match in new prose. `yamllint` passes on the example.
-- Example package: parsed and validated offline with `parse_configuration_package` and `collect_findings`, using the Nautobot declaration of the test fixtures (identical to 1.0.1 apart from the version): 0 findings. `infrahub-sync configs check` was not run, because it needs a running Sync API.
-- Step 9 audit: factual pass against the code (two claims corrected: retries, credential link titles), placement pass, customer-data pass (no customer names, people, real hostnames or addresses; `demo.nautobot.com` is the public Nautobot demo kept from the V2 example), voice failure modes, terminology, corrections ledger (no user corrections), overview content, thin input.
-- Subject walk: 100 lines, 9 rewritten. Verb walk: 43 lines, 2 replaced. Both in `dev/specs/docs/integrations-nautobot.checks.md`.
+- Lint: rumdl reports no issues in the two changed pages; it skips `dev/specs/` by its exclude patterns. Vale reports 0 errors and 0 warnings on `nautobot.mdx`, and one warning on `platforms-and-limits.mdx` line 21, a heading this change does not touch. Manual word check (`simple`, `simply`, `easy`, `easily`, `just`): one match, `simple` inside the adapter's error message, quoted as code on the Limits line. `yamllint` passes on both example files.
+- Example package: parsed and validated offline with `parse_configuration_package` and `collect_findings`, using the Nautobot declaration of the test fixtures (version 1.0.0, identical to 1.0.1 apart from the version): 0 findings. Not compared with the Infrahub example schema, and `infrahub-sync configs check` was not run, because it needs a running Sync API.
+- Tests: the tests that read `examples/` pass, run in two groups because one combined invocation fails to find the `sync_api` fixture of `tests/cli/` (51 errors, which also pass on their own): `tests/cli/test_parity_and_closure.py` and `tests/cli/test_convert_command.py` (125 passed); `tests/configuration/test_declaration_parity.py`, `test_conversion_examples.py`, `test_conversion_secrets.py`, `tests/test_generated_examples.py`, `tests/image/test_build_context.py`, `tests/test_dependency_graph.py`, `tests/test_workflow_contracts.py`, `tests/product_store/test_run_bundle.py` and `tests/demo` (781 passed). The full unit tier was not run.
+- Step 9 audit: factual pass against the code (corrected: retries, credential link titles, who records an adapter source, the `status` and `role` wording; restored the limit on deletions), placement pass, customer-data pass (no customer names, people, real hostnames or addresses; `demo.nautobot.com` is the public Nautobot demo kept from the V2 example), voice failure modes, terminology, corrections ledger (no user corrections), overview content, thin input.
+- Subject walk: 101 lines, 14 rewritten. Verb walk: 44 lines, 3 replaced or removed. Both in `dev/specs/docs/integrations-nautobot.checks.md`.
 - Rules read: gate-discipline, step-0-triage, step-0.5-detect-repo, step-1-preflight, step-2-audit, step-2.5-spec-review, step-2.7-content-audit, domain-lifecycles, no-customer-pii, corrections-ledger, step-3-outline, docs-navigation-map, product-terminology, decision-rules, overview-page-content, single-page-merge, step-4-create-files, voice-and-tone, actors-and-causality, right-altitude, explain-and-describe, steps-vs-sections, failure-modes, checking-prose, _checklist, step-5-sidebar, step-6-build-verify, step-7-redirects, step-8-cross-reference, audit-rigor, spec-drift, step-9-pre-pr-audit, step-10-pr-description, step-11-lint-commit-push.
 
 ## Impact & rollout

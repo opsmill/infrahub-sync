@@ -29,10 +29,10 @@ One line per sentence or table cell: subject, verb, and whether the subject can 
 | 18 | Requirements | the run | fails | yes |
 | 19 | Requirements | the version measured | is | yes: definition |
 | 20 | Requirements | (list item) token whose user | can read | yes |
-| 21 | Requirements | `localhost` | is | yes: definition |
-| 22 | Requirements | a record without them | made (the run fail) | yes: cause observed in a run |
-| 23 | Requirements | (reader, imperative) | record, install | yes |
-| 24 | Requirements | "Add the OpsMill repository" (a button) | records | rewritten candidate: kept, because pressing it records the source (`managing-adapters.mdx` lines 69-71) and the sentence reads naturally |
+| 21 | Requirements | `localhost` | refers to | yes: definition (rewritten from "`localhost` in the worker's configuration is", which named the wrong place) |
+| 22 | Requirements | a record missing either | fails (the run) | yes: the tutorial's statement of the requirement (rewritten from "in a measured run")  |
+| 23 | Requirements | an administrator; an Adapter Manager or an administrator | records; installs | yes (rewritten: the imperative hid that only an administrator records a source) |
+| 24 | Requirements | an administrator | records (with the button) | yes (rewritten from the button as subject) |
 | 25 | Requirements | registration | reports | yes |
 | 26 | Requirements | a run | fails | yes |
 | 27 | Stored credential | the source block | names | yes |
@@ -65,10 +65,10 @@ One line per sentence or table cell: subject, verb, and whether the subject can 
 | 54 | Settings | (reader, imperative) | set | yes |
 | 55 | Settings | registration | checks | yes |
 | 56 | Settings | the run | fails | yes (rewritten from "a `depth` ... makes the run fail") |
-| 57 | Settings | the adapter | sends, retries | yes |
+| 57 | Settings | the adapter; it | reads (with five requests); retries | yes (two sentences; the retry sentence now names the five HTTP statuses) |
 | 58 | Settings | neither number | is | yes: definition |
 | 59 | Settings | (reader, imperative) | see | yes |
-| 60 | Map | each entry | names | yes |
+| 60 | Example mapping | each entry | names | yes |
 | 61 | Map | fields | use | yes: property |
 | 62 | Map | this mapping | reads | yes: mapping vocabulary |
 | 63 | Map | the `model` field | maps, needs | yes (rewritten from "`device_type.model` reads a field") |
@@ -89,7 +89,8 @@ One line per sentence or table cell: subject, verb, and whether the subject can 
 | 78 | Limits | it | does not read | yes |
 | 79 | Limits | the worker | reads | yes (rewritten from "Each plan reads") |
 | 80 | Limits | a list attribute | cannot have | yes: property |
-| 81 | Limits | the run | fails | yes |
+| 81 | Limits | the run | fails (with the message) | yes |
+| 81a | Limits | a plan; applying the plan | records; does not delete | yes: the plan holds the deletions, and the apply step is the actor |
 | 82 | Limits | the Generic REST API adapter | can read, reads | yes |
 | 83 | Limits | the Nautobot adapter | reads | yes |
 | 84 | Troubleshooting | `runs show` (a command) | reports | yes |
@@ -110,9 +111,9 @@ One line per sentence or table cell: subject, verb, and whether the subject can 
 | 99 | Troubleshooting | (reader) | read | yes |
 | 100 | Related pages | (each item) | — | descriptions are reader actions |
 
-Count: 100 lines. Rewritten: 9 (#32, #45, #53, #56, #63, #69, #77, #79, and the opening #2, rewritten
-from "so that a sync can create and update", whose subject was the operation). Kept as weak but
-natural: 3 (#24, #37, #53).
+Count: 101 lines (100 numbered, plus #81a). Rewritten: 14 — #2 (from "so that a sync can create and
+update", whose subject was the operation), #21, #22, #23, #24, #32, #45, #53, #56, #57, #63, #69,
+#77, #79. Kept as weak but natural: 1 (#37). #53 was rewritten and is kept in its new form.
 
 ## Verb walk
 
@@ -121,49 +122,49 @@ meaning, literal misreading, a more direct product term, natural after the fix.
 
 | # | Verb or expression | Sentence | Result |
 | --- | --- | --- | --- |
-| 1 | reads | adapter reads records | literal, kept |
+| 1 | reads | the adapter reads records | literal, kept |
 | 2 | plans | Infrahub Sync plans the nodes | product verb (`plan`), kept |
 | 3 | writes | writes them when you apply | literal, kept |
 | 4 | names | a mapping names each endpoint | literal, kept |
 | 5 | keep ... in use | keep Nautobot in use | literal, kept |
-| 6 | keep Infrahub in sync | product verb, kept (product-terminology) |
-| 7 | has the source role | role is the declaration's word, kept |
+| 6 | keep Infrahub in sync | keep Infrahub in sync with it | product verb, kept (product-terminology) |
+| 7 | has the source role | the adapter has the source role | "role" is the declaration's word, kept |
 | 8 | refuses | registration refuses | product word in the code and docs, kept |
-| 9 | includes | image does not include | literal, kept |
-| 10 | installs | literal product operation, kept |
-| 11 | refuses to connect | client library | literal, kept |
+| 9 | includes | the image does not include | literal, kept |
+| 10 | installs | an Adapter Manager installs | literal product operation, kept |
+| 11 | refuses to connect | the client library refuses to connect | literal, kept |
 | 12 | fails | the run fails | literal, kept |
-| 13 | measured | version measured | the platforms page's word, kept |
-| 14 | made the run fail | a record without them | literal cause, kept |
-| 15 | record (a source) | record the OpsMill repository | the `managing-adapters.mdx` word ("Record an adapter source"), kept |
+| 13 | measured | the version measured | the platforms page's word, kept |
+| 14 | fails the run | a record missing either fails the run | the tutorial's wording, kept (replaced "made the run fail in a measured run") |
+| 15 | records (a source) | an administrator records the OpsMill repository | the `managing-adapters.mdx` word ("Record an adapter source"), kept |
 | 16 | reports | registration reports | literal, kept |
-| 17 | sends | adapter sends the token | literal, kept |
-| 18 | asks, display | command asks for the token | literal, kept |
-| 19 | refuses ... when it reads it | literal, kept |
-| 20 | describes | page describes | literal, kept |
-| 21 | maps | file maps endpoints | product verb, kept |
+| 17 | sends | the adapter sends the token | literal, kept |
+| 18 | asks, display | the command asks for the token | literal, kept |
+| 19 | refuses ... when it reads it | Infrahub Sync refuses the file | literal, kept |
+| 20 | describes | the page describes | literal, kept |
+| 21 | maps | the file maps endpoints | product verb, kept |
 | 22 | load | load that schema | product operation, kept |
 | 23 | reach | addresses the worker can reach | network sense, literal, kept |
-| 24 | serves | app serves `/api/plugins/bgp/` | literal HTTP sense, kept |
-| 25 | look like | blocks look like this | plain, kept |
-| 26 | checks, skips | adapter checks the certificate | literal, kept |
-| 27 | trusts | deployment trusts its certificate authorities | TLS term, kept |
+| 24 | serves | an app serves `/api/plugins/bgp/` | literal HTTP sense, kept |
+| 25 | look like | the blocks look like this | plain, kept |
+| 26 | checks, skips | the adapter checks the certificate | literal, kept |
+| 27 | trusts | the deployment trusts its certificate authorities | TLS term, kept |
 | 28 | expands | Nautobot expands nested records | the Nautobot `depth` behavior, kept |
-| 29 | adds | depth adds nested records | literal, replaced "makes every response larger" |
+| 29 | adds | each level of `depth` adds nested records | literal, replaced "makes every response larger" |
 | 30 | matters most | on large endpoints | plain, kept |
-| 31 | set it no higher | literal, kept |
-| 32 | retries | literal, kept |
-| 33 | turning off the check | literal, kept |
-| 34 | links (the device to the node) | relationship sense, kept |
-| 35 | records a placeholder | literal, kept |
-| 36 | refers to | device refers to its location | literal, kept |
+| 31 | set it no higher | set it no higher than your mapping needs | literal, kept |
+| 32 | retries | the adapter retries a request | literal, kept; scope narrowed to five HTTP statuses |
+| 33 | turning off the check | instead of turning off the check | literal, kept |
+| 34 | links | links the device to the node | relationship sense, kept |
+| 35 | records a placeholder | the adapter records a placeholder | literal, kept |
+| 36 | refers to | a device refers to its location; `localhost` refers to | literal, kept |
 | 37 | lists | Nautobot lists its endpoints | literal, kept |
-| 38 | answered | Nautobot answered a request | literal HTTP sense, kept |
-| 39 | reach / answer in time | literal, kept |
-| 40 | shows | worker log shows | literal, kept |
-| 41 | save | `runs results` does not save | literal, kept |
-| 42 | might expect | removed: hedge ("differ from what you might expect") |
-| 43 | carries | removed earlier from the outline wording; the page uses "includes its own copy of `pynautobot`" |
+| 38 | records as deletions | a plan records as deletions | literal, kept |
+| 39 | answered | Nautobot answered a request | literal HTTP sense, kept |
+| 40 | reach, answer in time | the worker cannot reach; Nautobot did not answer in time | literal, kept |
+| 41 | shows | the worker log shows | literal, kept |
+| 42 | save | `runs results` does not save | literal, kept |
+| 43 | might expect | "names differ from what you might expect" | removed: hedge |
+| 44 | carries | "includes its own copy of `pynautobot`" | avoided: the current page and the adapter changelog used "carries" in its non-literal sense |
 
-Count: 43 lines. Replaced: 2 (#29, #42). One avoided while drafting (#43, "carries", which the
-current page and the adapter changelog use in its non-literal sense).
+Count: 44 lines. Replaced or removed: 3 (#14, #29, #43). One avoided while drafting (#44).

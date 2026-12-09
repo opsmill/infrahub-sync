@@ -20,6 +20,7 @@ configuration:
     credential: nautobot-token
     settings:
       url: https://demo.nautobot.com
+      depth: 1
   destination:
     name: infrahub
     credential: infrahub-token

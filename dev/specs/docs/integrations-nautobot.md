@@ -15,7 +15,7 @@ Status: outline for review. Nothing is drafted. Written on 2026-12-09 on branch
   lines 1023-1077).
 - Pattern: single page. One adapter, one concept, one configuration task, 80 to 150 lines
   (plan.txt line 1071). No child pages, no tutorial.
-- Largest correction found: version 1.0.0 of the adapter cannot read Nautobot 1.x. It locks
+- Largest correction found: version 1.0.1 of the adapter cannot read Nautobot 1.x. It locks
   `pynautobot` 2.7.2 (`adapters/nautobot/uv.lock` lines 605-606, range `>=2.5,<3` in
   `adapters/nautobot/pyproject.toml` line 12), and `pynautobot` 2.x raises "Nautobot version 1
   detected" when the server's REST API version is below 2.0 (`pynautobot/core/api.py` lines 135-139,
@@ -84,7 +84,7 @@ Why: a reader who plans to write to Nautobot needs to know before they start (pl
 
 States:
 
-- Version 1.0.0 of the adapter declares the source role only: `"roles": ["source"]`
+- Version 1.0.1 of the adapter declares the source role only: `"roles": ["source"]`
   (`adapters/nautobot/infrahub-sync-adapter.json` lines 6-8). Registration refuses a sync configuration
   that names `nautobot` as the destination with the finding `adapter-role-mismatch` ("adapter
   'nautobot' does not support the destination role"). Sources: plan.txt line 434;
@@ -226,7 +226,7 @@ States:
 
 States:
 
-- Source only in version 1.0.0 (Direction).
+- Source only in version 1.0.1 (Direction).
 - Nautobot 1.x is not read (correction above; open question 3).
 - Every plan reads every record of each mapped endpoint. The declaration sets
   `incremental_extraction: true` (line 24), but the service starts each `plan` and `sync` with no state
@@ -303,7 +303,7 @@ first page of a response split into pages (plan.txt line 1164, from `genericrest
 | "Use this adapter" first, names "configuration package" (lines 9-13) | Opening says what the adapter reads; "sync configuration" (plan vocabulary, plan.txt line 366) |
 | "What is Nautobot?" vendor text (lines 15-19) | Removed |
 | Requirements mixes install, run refusal and developer imports (lines 21-31) | Requirements for the reader: adapter installed, Nautobot 2.x, token, reachability, data |
-| Direction "Nautobot → Infrahub" (lines 33-37) | What version 1.0.0 declares |
+| Direction "Nautobot → Infrahub" (lines 33-37) | What version 1.0.1 declares |
 | v1 and v2 schema tabs with `curl` (lines 39-74) | Link to the v2 schema; loading moves; v1 dropped |
 | V2 `config.yml` links (lines 78-83) | 3.0 example (open question 2) |
 | Settings in prose (lines 114-125) | Table with defaults, plus `undeclared-setting` and environment variables |
@@ -368,7 +368,7 @@ The user was not available. Each gate below is what the gate message would have 
      installed from Git and carry their library. Replaced by "an Adapter Manager installs a version".
   2. The plan names "administrator" for credentials; the code at `72e373027` has a Credential Manager
      role (`accounts.mdx` line 42). The outline names both.
-  3. The plan does not mention Nautobot 1.x; the code shows version 1.0.0 cannot read it.
+  3. The plan does not mention Nautobot 1.x; the code shows version 1.0.1 cannot read it.
   4. The plan asks for a link to a 3.0 example; none exists for Nautobot.
 - Rules read since the last gate: `02-workflow/step-2.5-spec-review.md`.
 
@@ -395,7 +395,7 @@ The user was not available. Each gate below is what the gate message would have 
 ### Step 3, outline
 
 - Scope: replace the page on the template (recommended), because the current page's v1 material is
-  wrong for version 1.0.0 and the template adds limits and troubleshooting that the plan requires.
+  wrong for version 1.0.1 and the template adds limits and troubleshooting that the plan requires.
   The smaller option, fixing only the v1 material and the links, leaves the page off the template that
   the other adapter pages follow.
 - Placement: Integrations, path unchanged, `opsmill/infrahub-sync` only.
@@ -419,8 +419,8 @@ The user answered the blocking questions (drafting brief of 2026-12-09):
 
 - Install source: `opsmill/infrahub-sync-adapters`, public, `main` at `ed49176` (adapter version
   1.0.1). The install command uses `--ref v1.0.1` with a `TODO(release)` comment for the tag name.
-  The fork and its commits are no longer cited; the Nautobot package and declaration at `ed49176`
-  differ from `c1d2b95` only in the version number (`git diff c1d2b95 origin/main -- adapters/nautobot`).
+  Adapter citations now point to `origin/main` at `ed49176`; there the Nautobot package and
+  declaration differ from the outline's earlier citations only in the version number.
 - The adapter is for Nautobot 2.x; the page states that Nautobot 1.x is not supported and makes no
   promise about a later version. The v1 schema and v1 example are dropped (answers open question 3).
 - A 3.0 example is created: `examples/nautobot_to_infrahub/package.yml`, converted from
@@ -443,18 +443,29 @@ Changes from the outline while drafting:
 - Link texts use the current page titles ("Manage stored credentials", "Use custom CA
   certificates") rather than the plan titles.
 - The heading "Map Nautobot data" became "Example mapping" (Vale `Infrahub.sentence-case`).
+- The troubleshooting row for a record without `status` or `role` is dropped: the message the run
+  shows is not known. The requirement stays in Requirements.
+- The example needs files beside it that the outline did not plan: `config.yml` (the configuration
+  body, which `tests/cli/test_parity_and_closure.py` lines 483-491 require for every
+  `examples/*/package.yml`) and one entry in `tests/data/declaration_parity/findings.json`
+  (`tests/configuration/test_declaration_parity.py` lines 280-287 and 344-345). The package sets
+  `depth: 1`, because three of its fields read nested records.
+- Page length: 160 lines, above the plan's 80 to 150, because of the troubleshooting table and the
+  example mapping.
 
 ### Step 9, pre-PR audit
 
-- Factual pass: every claim on the page re-checked against its source after the last rewrite. Two
-  corrections: the retry sentence (it named every failed request; the library retries five statuses
-  only) and the link titles. Sources are listed in the PR description.
+- Factual pass: every claim on the page re-checked against its source after the last rewrite.
+  Corrections: the retry sentence (the library retries five statuses only), the link titles, who
+  records an adapter source (administrator only, `managing-adapters.mdx` lines 27-37), the
+  `status`/`role` wording (the tutorial states it as a requirement); the limit on deletions was
+  restored. Sources are listed in the PR description.
 - Placement pass: the page stays at `integrations/nautobot.mdx` in the Integrations section; the
   example sits in `examples/` next to the others; no sidebar change.
 - Customer-data pass: no customer or person named; hosts are `example.com` in the page and
   `demo.nautobot.com` (the public Nautobot demo) and `localhost` in the example.
-- Voice pass: three-layer review. Subject walk 100 lines, 9 rewritten; verb walk 43 lines, 2
-  replaced; both in `dev/specs/docs/integrations-nautobot.checks.md`. Naturalness read once through:
+- Voice pass: three-layer review. Subject walk 101 lines, 14 rewritten; verb walk 44 lines, 3
+  replaced or removed; both in `dev/specs/docs/integrations-nautobot.checks.md`. Naturalness read once through:
   the section openings differ (definition, rule, list, table), no repeated construction found.
 - Terminology pass: "sync configuration" per the plan's vocabulary; command and YAML identifiers
   checked against the code.
@@ -486,17 +497,17 @@ No user corrections in this session.
 
 ## Open questions for the user
 
-1. Where does a reader install the adapter from? `managing-adapters.mdx` lines 82-86 and 249-256 name
-   `https://github.com/opsmill/infrahub-sync-adapters` and "the release tag of the adapter". The adapter
-   repository README (lines 6-8) calls it private and says to select a commit; it has no tags. Which
-   address and tag does the page give, or does it link "Manage adapter versions" only? Blocks
-   Requirements.
+1. Answered 2026-12-09: install from `opsmill/infrahub-sync-adapters`, public for the release, `main`
+   at `ed49176` (version 1.0.1); the tag name is not published yet (`TODO(release)` in the page).
+   The question was: `managing-adapters.mdx` lines 82-86 and 249-256 name
+   `https://github.com/opsmill/infrahub-sync-adapters` and "the release tag of the adapter", and the
+   repository had no tags.
 2. Which 3.0 example does the page link? `examples/nautobot-v1_to_infrahub/config.yml` and
    `examples/nautobot-v2_to_infrahub/config.yml` are V2 files with an inline token, and the adapter
    repository has no Nautobot example. Convert the v2 file before the release, add one to the adapter
    repository, or show only the inline example? (plan.txt line 1074 asks the same.) Blocks the Example
    section.
-3. Version 1.0.0 cannot read Nautobot 1.x (`pynautobot/core/api.py` lines 135-139). Does the page say
+3. Version 1.0.1 cannot read Nautobot 1.x (`pynautobot/core/api.py` lines 135-139). Does the page say
    so in Limits, and do the `nautobot-v1` example and the v1 schema link go? Is Nautobot 1.x support
    planned? Blocks Requirements and Limits.
 4. The current page links `opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/...` (line 23).
@@ -530,9 +541,11 @@ The three that most block drafting: 1 (where to install from), 2 (which example)
   saved as plan.txt: lines 313-315 (Integrations), 419-443 (template), 1023-1077 (adapter pages),
   1200-1258 (credentials page), 2939 and 2944 (tested versions, limits), 4085 (tutorial replaced),
   4126-4166 (open questions).
-- Adapter code: `opsmill/infrahub-sync-adapters` at commit `c1d2b95`. The checkout the brief named
-  (`infrahub-sync-adapter`, commit `68f8c6c`, whose origin is a personal fork) was diffed against it:
-  the package and the declaration are identical. Files: `adapters/nautobot/infrahub-sync-adapter.json`, `pyproject.toml`, `uv.lock`,
+- Adapter code: `opsmill/infrahub-sync-adapters`, `origin/main` at `ed49176` (version 1.0.1). Line
+  numbers cited in this outline were re-checked there: `pyproject.toml` line 12 (`pynautobot>=2.5,<3`),
+  `uv.lock` lines 605-606, declaration lines 6-8, 9-14, 15-23 and 24, `adapter.py` lines 55-76, 106,
+  178 and 180-222 are unchanged; the changelog fragment's line 1 now reads "installs `pynautobot` as a
+  dependency". Files: `adapters/nautobot/infrahub-sync-adapter.json`, `pyproject.toml`, `uv.lock`,
   `changelog/+carries-pynautobot.changed.md`, `infrahub_sync_nautobot/adapter.py`,
   `tests/test_nautobot_client_settings.py`.
 - Library: `pynautobot` 2.7.2, `core/api.py` lines 135-139, `core/query.py` lines 306-372.
