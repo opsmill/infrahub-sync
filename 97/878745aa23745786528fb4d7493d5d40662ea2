@@ -1,0 +1,31 @@
+docs/docs/integrations/aci.mdx
+  s_902467517a6b7a::t_3d12113e1d18bf 41
+docs/docs/integrations/ipfabric.mdx
+  s_902467517a6b7a::t_de1a6f18728153 30
+docs/docs/integrations/nautobot.mdx
+  s_902467517a6b7a::t_f09c6637aa20d3 30
+docs/docs/integrations/peering-manager.mdx
+  s_902467517a6b7a::t_7bcf0c0a02b38b 29
+docs/docs/integrations/prometheus.mdx
+  s_902467517a6b7a::t_8da725d53389b8 44
+docs/docs/integrations/slurpit.mdx
+  s_902467517a6b7a::t_9dcef103261211 41
+docs/docs/integrations/webex.mdx
+  s_902467517a6b7a::t_f9294b8ea02860 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "97878745aa23745786528fb4d7493d5d40662ea2",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
