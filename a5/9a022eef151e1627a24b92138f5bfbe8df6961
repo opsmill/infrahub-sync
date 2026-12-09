@@ -1,0 +1,37 @@
+infrahub_sync/product_store/configs.py
+  s_0d23ea8744f689::t_4346328f9bb56d 106-107
+infrahub_sync/service/failure_cause.py
+  s_0d23ea8744f689::t_d593bdb50de5d8 314-323,327
+tests/service/test_failure_cause.py
+  s_0d23ea8744f689::t_78612584ca7272 1184-1210
+tests/service/test_failure_cause_credentials.py
+  s_0d23ea8744f689::t_6262a4cf2b576c 32,41-43,264-341
+changelog/+failed-write-destination-response.fixed.md
+  s_0d23ea8744f689::t_babb257e179a9c 1
+dev/adr/0021-a-failure-record-holds-a-structured-cause.md
+  s_0d23ea8744f689::t_d57eda0ed95bd3 155
+dev/specs/036-write-non-infrahub-destinations/contracts/failure-types.md
+  s_0d23ea8744f689::t_90be304855676a 45-46
+docs/docs/development/guidelines/secret-redaction.md
+  s_0d23ea8744f689::t_2fed212eadb471 62-63
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_22497b2f1369d5 1989
+infrahub_sync/client/models.py
+  s_0d23ea8744f689::t_20084a8a651672 1567
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a59a022eef151e1627a24b92138f5bfbe8df6961",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
