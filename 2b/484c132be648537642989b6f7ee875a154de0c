@@ -1,0 +1,24 @@
+frontend/src/features/schedules/ScheduleFormDialog.test.tsx
+  s_0d23ea8744f689::t_d9565c4c9f790d 1-171
+  s_0d23ea8744f689::t_1e003d7fb79a9d 172-176
+changelog/+branchless-schedule-form.fixed.md
+  s_0d23ea8744f689::t_03acf014bd634e 1
+frontend/src/features/schedules/ScheduleFormDialog.tsx
+  s_0d23ea8744f689::t_b2333cd4d6c885 21,46,118-152,338-353,980,1003,1031
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2b484c132be648537642989b6f7ee875a154de0c",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
