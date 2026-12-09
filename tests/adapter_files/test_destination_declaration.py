@@ -211,6 +211,16 @@ def test_the_packaged_infrahub_declaration_still_parses() -> None:
     assert declaration.destination_schema_read is False
 
 
+def test_a_packaged_declaration_that_states_the_schema_read_is_refused() -> None:
+    document = json.loads(INFRAHUB_DECLARATION.read_bytes())
+    document["destination_schema_read"] = True
+
+    with pytest.raises(AdapterDeclarationError) as refused:
+        parse_packaged_declaration(json.dumps(document).encode())
+
+    assert (refused.value.code, refused.value.field) == ("adapter-declaration-invalid", "destination_schema_read")
+
+
 def _as_adapter_file(path: Path) -> bytes:
     """Return the document at ``path`` with the tags that registration adds when the copy has none."""
     document = json.loads(path.read_bytes())

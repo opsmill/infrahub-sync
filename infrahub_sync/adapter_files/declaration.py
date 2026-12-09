@@ -468,6 +468,15 @@ class PackagedDeclaration(AdapterDeclaration):
     ) -> tuple[WriteOperation, ...]:
         return _require_writes_with_destination_role(value, info)
 
+    @field_validator("destination_schema_read")
+    @classmethod
+    def _refuse_stated_schema_read(cls, value: bool) -> bool:
+        # The schema read of an adapter that is part of Sync is the code of Sync (`ADAPTER_CODE`).
+        if value:
+            msg = "is stated only by an adapter file; Sync gives the schema read of its own adapters"
+            raise ValueError(msg)
+        return value
+
 
 # --- Parsing -------------------------------------------------------------------------------------
 
