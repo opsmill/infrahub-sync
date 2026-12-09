@@ -1,0 +1,48 @@
+dev/specs/docs/integrations-nautobot.md
+  s_902467517a6b7a::t_021880b20f3441 467-468
+  s_902467517a6b7a::t_2180c6fcdc774c 446-454,458-462
+  s_902467517a6b7a::t_c38e6cf656fcf4 500-504
+  s_902467517a6b7a::t_6d493b9c268deb 544-548
+  s_902467517a6b7a::t_8ab1c106eb0a05 18,87,229,306,371,398,422-423,510
+dev/specs/docs/integrations-nautobot.pr.md
+  s_902467517a6b7a::t_06f3dc60362536 72-76
+  s_902467517a6b7a::t_de2b2e179cc0a7 23-25
+  s_902467517a6b7a::t_868819aacf3439 51-53
+  s_902467517a6b7a::t_f425f03349e2f5 42-43
+examples/nautobot_to_infrahub/config.yml
+  s_902467517a6b7a::t_802f513201b10f 1-498
+docs/docs/integrations/nautobot.mdx
+  s_902467517a6b7a::t_844b20675f3d1d 22,24
+  s_902467517a6b7a::t_57bd7f3a13ff85 129
+dev/specs/docs/integrations-nautobot.checks.md
+  s_902467517a6b7a::t_62c66df4a2c9d9 114-116,125,130-131,133-135,137-139,141-145,148-151,153,155-160,162-168,170
+  s_902467517a6b7a::t_c363d7fe142d99 32-35,68,71,92-93
+examples/nautobot_to_infrahub/package.yml
+  s_902467517a6b7a::t_dd6e620106ddaa 23
+tests/data/declaration_parity/findings.json
+  s_5033da51c0faf6::t_c77b6822c03acb 543-595
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6fdb32539a272a1a72f4c5b5fab1e1017b6781ef",
+  "prompts": {},
+  "sessions": {
+    "s_5033da51c0faf6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ad2769dc87bb3a03a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
