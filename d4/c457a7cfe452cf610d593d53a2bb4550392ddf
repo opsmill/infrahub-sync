@@ -1,0 +1,20 @@
+tests/adapter_files/test_real_adapter_source.py
+  s_0d23ea8744f689::t_c37c5bc19a63a6 1-113
+  s_0d23ea8744f689::t_cb14dac649c7fc 114-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d4c457a7cfe452cf610d593d53a2bb4550392ddf",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
