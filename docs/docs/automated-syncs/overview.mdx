@@ -1,0 +1,66 @@
+---
+title: Overview of Automated syncs
+---
+
+A schedule starts a sync of one version of a sync configuration at the times of a cron expression, in a time zone, with nobody present. Each scheduled sync appears in the same history as a sync that a person started, marked as scheduled. You can also start syncs from your own cron, CI or orchestrator, or from an event handler that you run.
+
+## When syncs need to start without a person
+
+If the source system changes during the day, for example a DCIM system that people edit, its changes appear in Infrahub only when a sync runs. In V2, a sync ran only when someone started it, so teams started it from their own cron jobs or workflow tools and maintained that code. When such a script stops running, the source system and Infrahub differ, and automation that reads from Infrahub works from outdated data.
+
+{/* TODO: the situation paragraph above is reasoned from the roadmap (INFP-656) and the capabilities page, which the writer could not open; the feature owner confirms or corrects it. */}
+
+With a schedule in Infrahub Sync, you choose the cron expression, and a worker starts each sync at its time.
+
+## Ways to start syncs
+
+A schedule in Infrahub Sync is the recommended way to start syncs automatically. Choose another way only when the sync must start from another system.
+
+### A schedule in Infrahub Sync
+
+- What starts the sync: a worker, at each time of the cron expression. The Sync API is not involved in a start, so a start still happens while the Sync API is stopped. Prefect stores the cadence, so the Prefect server and a worker must be running.
+- What you maintain: the schedule. Infrahub Sync applies an overlap policy when the previous sync is still running, and records a missed start.
+- When it fits: the sync repeats on a cadence and nothing outside Infrahub Sync needs to start it.
+
+A scheduled sync writes to its own Infrahub branch and opens a Proposed Change that your team reviews and merges in Infrahub, or it writes directly to the target branch, which you choose when you create the schedule. A Proposed Change is how a second person reviews a write, because Infrahub Sync has no plan approval.
+
+{/* TODO: what does a schedule write to when the destination is a system other than Infrahub, for example one with no branches? The product owner can answer. */}
+{/* TODO: a schedule can also save a plan and write nothing ("Plan only"). Confirm whether this overview states it. */}
+
+See [Schedule syncs](./schedule.mdx).
+
+### Your own cron, CI or orchestrator
+
+- What starts the sync: a system you run, with the CLI, the Python client or the HTTP API.
+- What you maintain: the call, the check of its result, the alert on a failure, and the interval, because no overlap policy applies.
+- When it fits: the sync must start from another system, for example a CI pipeline that runs other steps before or after the sync.
+
+See [Start syncs from cron, CI or an orchestrator](./external-schedulers.mdx).
+
+### Your own event handler
+
+- What starts the sync: a service you run that receives an Infrahub webhook and starts a sync with the CLI or the HTTP API.
+- What you maintain: the handler, the check of the result, and the alert on a failure.
+- When it fits: the data must be current within minutes of a change, or the source system sends events.
+
+### A sync started by an Infrahub event
+
+Starting a sync from an Infrahub event, built into Infrahub Sync, is planned (INFP-658). It is not in this release.
+
+{/* TODO: the plan places INFP-657 and INFP-658 in 3.x. Confirm whether planned pages are named here or left out until they exist. */}
+
+## How often to sync
+
+Each sync reads the source system and Infrahub in full, then writes only the differences. Choose the interval from two numbers: how fast the source data changes, and how old the data in Infrahub may be. A large source limits how often you can sync, because each sync must end before the next one starts. Syncing only the records that changed is planned (INFP-657).
+
+## What a scheduled sync does not send
+
+Infrahub Sync sends no notification when a scheduled sync fails, when a start is skipped or missed, or when a schedule stops. If your own script alerted on failure, a schedule does not replace that alert. Check the schedule in the web interface or with the CLI, or connect a monitoring tool to the Sync API. Whether notifications will be added is not decided (INFP-777).
+
+## In this section
+
+- [Schedule syncs](./schedule.mdx) — Create a schedule, and see what happens when a sync is still running, a start is missed or syncs keep failing
+- [Manage schedules](./manage-schedules.mdx) — Change, pause, resume, delete and take over a schedule, restart a stopped one, and check that it ran
+- [Start syncs from cron, CI or an orchestrator](./external-schedulers.mdx) — Start a sync and check its result from a system you already run
+
+{/* TODO: "Review changes in a Proposed Change" and "Sync history and recovery" belong in this section's links. Their paths are not known; the owner of the plan-and-apply pages can supply them. */}
