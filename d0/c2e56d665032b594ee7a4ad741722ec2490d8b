@@ -1,0 +1,59 @@
+dev/specs/docs/automate-reference.pr.md
+  s_902467517a6b7a::t_5c0389bc061f20 1-58,60-64
+  s_0d23ea8744f689::t_9a14c99df5699e 59
+docs/docs/automate/http-api.mdx
+  s_902467517a6b7a::t_ac29ed75e677bf 1-150
+docs/docs/reference/service-settings.mdx
+  s_902467517a6b7a::t_4bd4e02aa15866 1-173
+docs/docs/reference/glossary.mdx
+  s_902467517a6b7a::t_a80a0cc5e208a5 1-51
+docs/docs/reference/validation-messages.mdx
+  s_902467517a6b7a::t_711e31f26d76c3 1-108
+dev/specs/docs/reference-service-settings.checks.md
+  s_902467517a6b7a::t_7f8d7719dc111b 1-38
+dev/specs/docs/reference-validation-messages.checks.md
+  s_902467517a6b7a::t_da693ea12ac615 1-2,4-31
+  s_0d23ea8744f689::t_09465b340848e7 3
+docs/docs/automate/python-client.mdx
+  s_902467517a6b7a::t_2581e9777e9ff1 1-146
+dev/specs/docs/automate-python-client.checks.md
+  s_902467517a6b7a::t_e1150744cc46f8 1-50
+dev/specs/docs/automate-http-api.checks.md
+  s_902467517a6b7a::t_e7387ff3f5a177 1-47
+dev/specs/docs/reference-glossary.checks.md
+  s_902467517a6b7a::t_ffb0780198f791 1-22
+dev/specs/docs/automate-http-api.md
+  s_0d23ea8744f689::t_0561548a9ba4d4 108-119
+dev/specs/docs/automate-python-client.md
+  s_0d23ea8744f689::t_039b54e6840af9 113-124
+dev/specs/docs/reference-glossary.md
+  s_0d23ea8744f689::t_364cd127e1e30d 92-103
+dev/specs/docs/reference-service-settings.md
+  s_0d23ea8744f689::t_a1034c58beecd9 89-100
+dev/specs/docs/reference-validation-messages.md
+  s_0d23ea8744f689::t_8ba35014d40195 85-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d0c2e56d665032b594ee7a4ad741722ec2490d8b",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
