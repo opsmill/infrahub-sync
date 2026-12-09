@@ -50,13 +50,18 @@ Sync API, the registration, the install and the health check never call it.
 steps 3 and 5 to 8 and the role ``destination`` in ``run_adapter_uses`` (T281). The destination
 ``infrahub`` is part of the Sync package and loads nothing. A plan and a sync load the active
 version and record it. An apply, a ``verify`` and a resume load the version that the plan recorded,
-also after a newer install, so that the plan is applied with the code that built it; a removed
-version, or one that this Sync version does not run, is refused with the cause code of step 3. A
-load with no run, for a check that has no run, records nothing. A plan and a sync also validate the
-configuration version with the destination version, once, as step 4 does for the source: a pass is
-recorded in ``configuration_version_adapters`` with the role ``destination``, and an error finding
-of the destination block refuses the run (``adapter-version-not-validated``). The recorded version
-is not validated again by an apply, a ``verify`` or a resume (T278, decided on 2026-12-08).
+also after a newer install, so that the plan is applied with the code that built it; a version that
+an account removed, or one that this Sync version does not run, is refused with the cause code of
+step 3. A version that the expiry task removed is not refused for its state, because the Sync API
+still admits the verify of a withdrawn plan: the worker loads the directory that it still holds. A
+worker without that directory cannot install it again: step 5 refuses it with
+``adapter-version-removed``, because the stored source is gone, or fails with
+:class:`AdapterDirectoryUnavailableError` when the worker has no install. A load with no run, for a
+check that has no run, records nothing. A plan and a sync also validate the configuration version
+with the destination version, once, as step 4 does for the source: a pass is recorded in
+``configuration_version_adapters`` with the role ``destination``, and an error finding of the
+destination block refuses the run (``adapter-version-not-validated``). The recorded version is not
+validated again by an apply, a ``verify`` or a resume (T278, decided on 2026-12-08).
 
 The directories of a source and of a destination are both appended to the import path. Step 8
 checks that the module of each class comes from the directory of its own version, so two adapters
