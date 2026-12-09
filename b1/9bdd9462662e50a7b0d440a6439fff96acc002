@@ -1,0 +1,31 @@
+dev/specs/docs/integrations-infrahub.pr.md
+  s_902467517a6b7a::t_7dff160257ffd8 1-60,63-120
+  s_902467517a6b7a::t_28fdc98f05ebb1 61-62
+docs/docs/integrations/infrahub.mdx
+  s_902467517a6b7a::t_b7f52764eef8f8 148
+  s_902467517a6b7a::t_c688f13c12abbf 34
+  s_902467517a6b7a::t_efd1ee7ed904c4 5,7,9,11,13-20,26,28-32,38,40,43-60,63,65-72,74,76,78-90,94,96,98,102-104,108-116,120-125,129,132-139,142-143,150,154-156,158,162,164,166,168,170,176-177,179,181,183-188,191-193,195-202,204-227,230,232,234,236-238,240,242,244,246-247,249,251,253,255-263,265,267,269-270,274,276,280,282,284,286
+  s_902467517a6b7a::t_6989847398ddfe 106
+  s_902467517a6b7a::t_a649fd0a782ea6 92
+  s_902467517a6b7a::t_40bdb9a68501d8 24,33,36,91,100-101,105,107,117-119,144,146,152,163,172,174-175,190,194,203,278
+dev/specs/docs/integrations-infrahub.checks.md
+  s_902467517a6b7a::t_a0774c0e0a8a9f 1-218
+dev/specs/docs/integrations-infrahub.md
+  s_902467517a6b7a::t_2b25df627cf592 493-542
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b19bdd9462662e50a7b0d440a6439fff96acc002",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
