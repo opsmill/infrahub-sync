@@ -1,0 +1,160 @@
+---
+title: Upgrade Infrahub Sync
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+:::danger
+Infrahub Sync has no in-place migration of its stored records. A release that needs a new state needs
+a fresh installation, and creating one deletes every registered sync configuration, run, saved plan
+and file. Nothing asks for confirmation, and nothing can undo it. The notes of each release say whether it needs
+a fresh installation. No upgrade and no return to an earlier release is verified.
+:::
+
+{/* TODO: the plan removes wording written before release. Decide whether this page is written for the first 3.0 release only or also for the alpha. Who can supply it: the product owner. Source: plan lines 3158-3159. */}
+
+A team that runs Infrahub Sync for months needs the history of each sync, including who started it and
+what it changed. Today the only documented way to move to a new release is a fresh installation, and removing the
+volumes deletes that history. Read what an upgrade keeps and deletes before you start one.
+
+{/* TODO: this situation is reasoned from the plan's sources (capabilities page, messaging brief, roadmap INFP-663), not read from them for this page. The product owner can confirm it. Source: plan line 3111. */}
+
+An upgrade from one 3.x release to the next that keeps every past sync and saved plan is planned and
+is not available. A move from V2 starts a fresh installation (see [Move from V2 to V3](./v2-to-v3.mdx)).
+
+{/* TODO: which 3.x release is the first that needs a fresh installation, and where its notes say so. Not known. Who can supply it: a maintainer. Source: plan line 3113. */}
+
+## Before you upgrade
+
+The order of these steps matters, because replacing the worker ends the run it is executing.
+
+1. Read the release notes and check whether the release needs a fresh installation.
+2. Ask everyone who starts syncs to stop. Check each run you know of with
+   `infrahub-sync runs show RUN_ID`, and wait until its `execution_state` is `completed`, `failed`,
+   `cancelled`, `abandoned` or `interrupted`. A live worker in the health response does not show whether runs are still
+   executing. If you cannot account for every run, postpone the upgrade.
+3. Keep a copy of anything you need outside the installation.
+4. If a write ended without a record of what reached the destination, resolve it first, as
+   [When the outcome of a write is uncertain](../install/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain)
+   describes.
+
+## Choose and pin the release
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Set `VERSION` in `.env`, and fetch the `docker-compose.yml` of the same release. A file from a newer
+release can require services, settings or a schema that an older image does not have. A variable
+exported in your shell overrides the same name in `.env`, so check that `VERSION` is not exported.
+See [Choose an image](../install/compose-deployment.mdx#choose-an-image) for the details.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+{/* TODO: the Kubernetes tabs on this page are copied from the current Kubernetes page. The Helm chart is not published. Decide whether the tabs stay until the chart is published. Who can supply it: the product owner. Source: the Kubernetes deployment page, lines 128-134. */}
+
+A chart version and a Sync release are two version numbers. The chart's `appVersion` is the Sync
+release that the chart deploys by default. Read it before you upgrade:
+
+```bash
+helm show chart oci://registry.opsmill.io/opsmill/chart/infrahub-sync --version <chart version>
+```
+
+To run another Sync release with the same chart, set `image.tag`. Every Sync pod then runs that tag.
+
+  </TabItem>
+</Tabs>
+
+Upgrade the CLI on each workstation to the same release. An earlier CLI cannot read some responses of
+a newer Sync API: the command stores its result and then fails. [Install the CLI](../../get-started/install.mdx#install-the-cli)
+describes how.
+
+## Run the upgrade
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+```bash
+docker compose up -d --wait
+```
+
+Compose recreates only the services whose image changed. When the image of `sync-bootstrap` changes,
+that job runs again and applies the Prefect deployment before `sync-api` starts.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+```bash
+helm upgrade infrahub-sync oci://registry.opsmill.io/opsmill/chart/infrahub-sync \
+  --version <chart version> \
+  -n infrahub-sync \
+  -f values.yaml \
+  --wait --wait-for-jobs --timeout 10m
+```
+
+Pass the same values file as for the install. The volume claims of PostgreSQL and the object store
+are kept, and the new pods use the same volumes.
+
+- When the image, a setting or a credential that the bootstrap Job reads changes, the upgrade creates
+  a Job with a new name, and Helm deletes the Job of the previous release. The new Job runs the
+  bootstrap again and applies the Prefect deployment again.
+- On an upgrade to another Sync version, the new Sync API pod refuses to start until the new Job has
+  written the bootstrap record, and Kubernetes restarts it. The previous pod keeps answering requests
+  until the new pod is ready.
+- When an upgrade changes a setting that the bootstrap reads and keeps the Sync version, the new Sync
+  API and worker pods can start before the new Job completes. Send no requests to the Sync API until
+  `helm upgrade` returns.
+
+</TabItem>
+</Tabs>
+
+After the upgrade, check the health of the installation. When the upgrade kept the data, read a
+retained configuration with `infrahub-sync configs show CONFIG_ID --version VERSION` and compare it
+with the copy that you saved before: `config_id`, `registry_version`, `package_checksum` and
+`declared_content` must match.
+
+{/* TODO: the page "Check health" (plan line 2973) does not exist yet, so this page names no link for the health check. Add the link when it exists. Who can supply it: the section owner. */}
+
+## Replace the installation with a fresh one
+
+Use this when a release needs a new state. The data in both volumes is deleted.
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Durable state is stored in two named volumes, `<project>_postgres-data` and `<project>_object-store-data`.
+This command removes the containers, the network and both volumes, and leaves `.env` in place:
+
+```bash
+docker compose down --volumes --remove-orphans
+docker compose up -d --wait
+```
+
+The second command is a cold start: it creates the databases, the product schema, the bucket, the work
+pool and the Prefect deployment, and the installation starts with an empty configuration registry.
+
+The project name prefixes both volumes and defaults to the name of the directory. Moving or renaming
+the directory starts a different, empty installation. Set `COMPOSE_PROJECT_NAME` in `.env` when the
+directory may change.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+Uninstall the release, delete its volume claims, and install again:
+
+```bash
+helm uninstall infrahub-sync -n infrahub-sync
+kubectl -n infrahub-sync delete pvc -l app.kubernetes.io/instance=infrahub-sync
+```
+
+Whether the volumes behind the claims are deleted too depends on the reclaim policy of the storage
+class. A new install with the same release name in the same namespace reuses claims that you did not
+delete, so the role passwords in the Secret must be the ones the roles already have.
+
+  </TabItem>
+</Tabs>
+
+Register each sync configuration again afterwards. Infrahub Sync has no backup or restore procedure.
+
+{/* TODO: "Back up and restore Infrahub Sync" is planned (plan line 3164) and has no page. Link it when it exists. Who can supply it: the product owner. */}
