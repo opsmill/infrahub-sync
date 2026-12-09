@@ -18,6 +18,7 @@ import { useChangeSchedule, useCreateSchedule, useIdempotencyKey } from "#/api/a
 import {
   configScheduleQuery,
   configsQuery,
+  configVersionQuery,
   describeScheduleError,
   meQuery,
   scheduleQuery,
@@ -42,6 +43,7 @@ import {
   type ScheduleOperation,
   writeTargetLabel,
 } from "#/domain/schedules";
+import { describeSystem, type System } from "#/domain/systems";
 import {
   Field,
   finePointer,
@@ -112,6 +114,41 @@ const WRITE_TARGETS = [
     hint: "Each run writes to the default branch without a review.",
   },
 ] as const;
+
+type WriteTargetOption = {
+  value: (typeof WRITE_TARGETS)[number]["value"];
+  label: string;
+  hint: string;
+};
+
+/**
+ * The write targets a sync schedule offers. A destination without branches (any adapter but
+ * `infrahub`, spec 036 FR-012) has no branch review: the only target is the direct write, which the
+ * Sync API takes as `default-branch`, and creating the schedule is the approval of those writes
+ * (constitution Principle I, spec 036 T033; product owner, 2026-12-09). While the destination is
+ * not known, both targets are offered as before.
+ */
+function writeTargets(destination: System | undefined): WriteTargetOption[] {
+  if (destination && !destination.branches)
+    return [
+      {
+        value: "default-branch",
+        label: `Write directly to ${destination.label}`,
+        hint: `Each run writes the changes directly to ${destination.label}, without a review. Creating the schedule approves those writes.`,
+      },
+    ];
+  return WRITE_TARGETS.map((t) => ({ ...t, label: writeTargetLabel(t.value) }));
+}
+
+/** What each run does, naming the destination when it is known. */
+function modeText(operation: ScheduleOperation, destination: System | undefined): string {
+  if (!destination) return MODES[operation];
+  if (operation === "sync")
+    return `Each run plans, then writes the changes to ${destination.label}.`;
+  return destination.branches
+    ? MODES.plan
+    : "Each run creates a saved plan for review. It writes nothing.";
+}
 
 /** Below the `sm` breakpoint the dialog fills the screen and folds the preview into one line. */
 const NARROW = "(max-width: 639px)";
@@ -298,6 +335,22 @@ export function ScheduleFormDialog({
     summary?.latest_version ??
     undefined;
   const version = form.registry_version ?? newestVersion;
+  // The destination of the chosen version: a destination without branches offers only the direct write.
+  const declared = useQuery({
+    ...configVersionQuery(configId ?? "", version ?? 0),
+    enabled: Boolean(configId) && version !== undefined,
+  }).data;
+  const destination = declared
+    ? describeSystem(declared.declared_content.configuration.destination)
+    : undefined;
+  const branchless = destination !== undefined && !destination.branches;
+  const targets = writeTargets(destination);
+  // Branch review cannot write to such a destination, and the Sync API refuses it: a sync schedule
+  // of it writes directly. Not an edit by the person, so the request key is kept.
+  useEffect(() => {
+    if (branchless && form.operation === "sync" && form.write_target !== "default-branch")
+      setForm((f) => ({ ...f, write_target: "default-branch" }));
+  }, [branchless, form.operation, form.write_target]);
 
   /** Any change by the person makes it a new request; the answer to the last one no longer applies. */
   const edited = () => {
@@ -924,7 +977,7 @@ export function ScheduleFormDialog({
                             id={hintId}
                             className="text-pretty text-[13px] text-foreground-muted"
                           >
-                            {refused ?? MODES[operation]}
+                            {refused ?? modeText(operation, destination)}
                           </span>
                         </span>
                       </label>
@@ -947,7 +1000,7 @@ export function ScheduleFormDialog({
                     <legend className="mb-2 font-medium text-foreground text-sm">
                       Write target
                     </legend>
-                    {WRITE_TARGETS.map((option) => {
+                    {targets.map((option) => {
                       const hintId = `${id}-target-${option.value}`;
                       return (
                         <label
@@ -975,7 +1028,7 @@ export function ScheduleFormDialog({
                           />
                           <span className="flex min-w-0 flex-col gap-0.5">
                             <span className="font-medium text-foreground text-sm">
-                              {writeTargetLabel(option.value)}
+                              {option.label}
                             </span>
                             <span
                               id={hintId}
