@@ -1,10 +1,13 @@
 # Spec 036 test results
 
 This file records the test runs of spec 036. The live quickstart against the Peering Manager demo
-(T031 in [tasks.md](./tasks.md), steps in [quickstart.md](./quickstart.md)) ran on 2026-12-09 and
-stopped at step 3: the plan fails because the `peeringmanager` adapter cannot read the `status` of a
-Peering Manager BGP group. See
-[T031: live quickstart against the Peering Manager demo](#t031-live-quickstart-against-the-peering-manager-demo).
+(T031 in [tasks.md](./tasks.md), steps in [quickstart.md](./quickstart.md)) ran twice on 2026-12-09.
+The first run stopped at step 3 because the `peeringmanager` adapter could not read the `status` of a
+Peering Manager BGP group; adapters commit `4c731c25` fixed that. The second run, with that commit,
+passes steps 1 to 5 and step 9, and stops at step 6: Peering Manager refuses to create an internet
+exchange without a local autonomous system, which the example does not map. See
+[T031: live quickstart against the Peering Manager demo](#t031-live-quickstart-against-the-peering-manager-demo)
+and [T031, second run](#t031-second-run-with-adapters-commit-4c731c25).
 
 ## T019: Infrahub fingerprints and the full unit tier after Phases 3 and 4
 
@@ -85,8 +88,10 @@ The run follows the nine steps that the lead set for this run. They cover the st
 in `opsmill/infrahub-sync-adapters`). The same record is in that repository's
 `dev/specs/002-peeringmanager-destination/quickstart-results.md`.
 
-Result: steps 1 and 2 pass. Step 3 fails because of a bug in the `peeringmanager` adapter, so the
-run stopped there, as the rules of the run require. Steps 4 to 9 were not run.
+This section records the first run. Result: steps 1 and 2 pass. Step 3 fails because of a bug in
+the `peeringmanager` adapter, so the run stopped there, as the rules of the run require. Steps 4 to 9
+were not run. Adapters commit `4c731c25` fixed the bug, and the run was done again: see
+[T031, second run](#t031-second-run-with-adapters-commit-4c731c25).
 
 ### What the run used
 
@@ -228,3 +233,164 @@ Counted at 2026-12-09T13:03Z, with the same rule as before the run:
 The 21 records that were on the demo before the run are unchanged: same ids, identifiers and
 `last_updated`. The two test records created before the plan stay on the demo; the adapter writes no
 deletes, and the run did not remove them.
+
+## T031, second run with adapters commit 4c731c25
+
+Adapters commit `4c731c25da3ff95551de51d0ca958dae0a19f8f9` on branch `002-peeringmanager-destination`
+fixes the bug of the first run: `djangorestapi` reads a choice that the API answers as
+`{value, label}` as its value, in the plan's destination read and in `verify`. The adapter versions
+did not change (`djangorestapi` 1.0.0, `peeringmanager` 1.2.0); neither was released. The example is
+the same as in the first run.
+
+Result: steps 1 to 5 and step 9 pass. Step 6 stops: the resume writes 52 operations without creating
+any node twice, then Peering Manager refuses to create an internet exchange because it has no local
+autonomous system, which the example does not map. Steps 7 and 8 were not run.
+
+### Setup of the second run
+
+- 2026-12-09T13:10:13Z: `uv run invoke dev.destroy` on the `sync-pm-live` stack, which this run
+  started. The stack held `peeringmanager` 1.2.0 from commit `051ae4a9a`, and Sync refuses the same
+  name and version with another checksum (`adapter-version-exists`). Sync removes only a version
+  that is not active, so it has no way to replace the active 1.2.0; a new stack was the clean way.
+- 2026-12-09T13:10:34Z to 13:11:22Z: `uv run invoke dev.infrahub`, with the same project name and the
+  same image `infrahub-sync:036-pm-live`.
+- 2026-12-09T13:11:34Z to 13:12:08Z: the same Infrahub schema files and the same 57 test nodes as in
+  the first run.
+- 2026-12-09T13:12:09Z: the adapter source `opsmill-adapters` (with a GitHub token), the stored
+  credential `peering-manager-demo`, and `adapters install --source opsmill-adapters --ref
+  4c731c25da3ff95551de51d0ca958dae0a19f8f9 --directory adapters/peeringmanager`. Stored source
+  SHA-256 `972f976a5aa0d8c2e971a8cb747f007f2f5680f60268e2018c225af788d73bbd`, ready on 1 worker.
+
+### Demo records before the second run
+
+Counted at 2026-12-09T13:12:17Z with the same rule as in the first run:
+
+- `peering/autonomous-systems`: 11 records, 1 test record (the autonomous system 65100, id 11);
+- `bgp/communities`: 6 records, 1 test record (`sync-live-test-comm-1`, id 6);
+- `bgp/routing-policies`: 3 records, 0 test records;
+- `peering/bgp-groups`: 2 records, 0 test records;
+- `peering/internet-exchanges`: 1 record, 0 test records.
+
+Both test records still had the description "Pre-existing on the demo before the run". The 21 other
+records were unchanged since the first baseline.
+
+### Step 1: register the configuration (pass, after the same setup change)
+
+- 2026-12-09T13:12:27Z: `configs register` with the unmodified example: `400 configs-request`, no
+  reason. `configs check`: `422`, reason `v2_configuration`.
+- 2026-12-09T13:12:28Z: `configs convert` with `--source-url http://infrahub-server:8000`, as in the
+  first run. The package is the same: package checksum
+  `1c90e058252912390127d0cf265237192cf9bd8d08784c841cb6807848d06d9d`, 0 findings.
+- `configs register`: configuration `20261209T1312-f5f41708`, version 1, no finding.
+
+### Step 2: validate with the destination (pass)
+
+- 2026-12-09T13:12:33Z to 13:12:47Z: `configs validate to-peering-manager 1 --destination`.
+  Fingerprint `bfb4fa32ac47097ae29a664f1355ea95036f6cb10bc83c5c9c243af8b8cd245a`, 0 findings. Check
+  `chk-ef654250639e4f49834951b82bf22433`: `state: done`, no failure.
+
+### Step 3: plan (pass)
+
+- 2026-12-09T13:12:52Z to 13:12:58Z: `plan --config to-peering-manager --version 1`. Run
+  `20261209T1312-060c21b7`.
+- The destination read succeeded: 23 nodes (11 autonomous systems, 6 communities, 2 BGP groups,
+  3 routing policies, 1 internet exchange). The source read: 57 nodes.
+- Plan checksum `1bbaaabf37b41ed411b6ddfa5b7a40f307666b88b254368940c1abba3ff9f8af`, schema
+  fingerprint `bfb4fa32…`, `destination_branch: <none>`, 0 left out, 0 problems.
+- 78 operations: 55 creates, 2 updates, 21 deletes.
+  - Creates: 44 autonomous systems, 3 communities, 3 routing policies, 3 BGP groups, 2 internet
+    exchanges.
+  - Updates: the autonomous system 65100 (destination id 11) and the community
+    `sync-live-test-comm-1` (destination id 6).
+  - Deletes: the 21 demo records that are not in the source. The plan prints "21 delete
+    operation(s) are recorded and NONE will be executed by apply".
+- Every create and update targets a test identifier (checked on the saved plan, `runs plan --json`).
+
+### Step 4: apply, with the worker stopped partway (pass)
+
+- 2026-12-09T13:13:53Z: `apply 20261209T1312-060c21b7 --expected-checksum 1bbaaabf… --no-wait`.
+- A script polled the demo and ran `docker kill sync-pm-live-sync-worker-1` at 13:14:03.372Z, when
+  the count of test autonomous systems reached 11 (10 created by the apply). One more create landed
+  before the worker stopped.
+- Demo records at 13:14:21Z: 12 test autonomous systems (ids 11 to 22) and 2 test communities (ids 6
+  and 7), no other test record, no duplicate. The update of community id 6 had landed; the update of
+  the autonomous system 65100 had not.
+- By 13:14:41Z, with the worker still stopped, `runs show` reports `phase: interrupted`,
+  `outcome: ambiguous`, `reconciliation_required: true`, `progress: 0/78 operations committed (no
+  position saved)`, `resumable: yes (verify required)`, and every operation uncertain.
+- 13:14:53Z: `docker start sync-pm-live-sync-worker-1`, healthy at 13:14:59Z. 20 seconds later the
+  run was still interrupted and the demo counts had not changed: the restart does not resume the run.
+
+### Step 5: verify (pass)
+
+- 2026-12-09T13:15:26Z to 13:15:33Z: `verify 20261209T1312-060c21b7`. The 9 checks pass. One line for
+  each of the 57 creates and updates:
+  - autonomous systems: 11 creates `matches`, 33 creates `missing`, 1 update `differs`;
+  - communities: 1 create `matches`, 2 creates `missing`, 1 update `matches`;
+  - routing policies: 3 creates `missing`;
+  - BGP groups: 3 creates `missing`;
+  - internet exchanges: 2 creates `missing`.
+- These states agree with the demo records counted at 13:14:21Z.
+
+### Step 6: resume (fail: Peering Manager refuses an internet exchange)
+
+- 2026-12-09T13:15:40Z to 13:15:58Z: `runs resume 20261209T1312-060c21b7 --expected-checksum
+  1bbaaabf…`. The resume starts from the first operation and writes 52 operations, then fails:
+  `failure type: destination_rejected_write (destination peeringmanager)`, `cause: The destination
+  (peeringmanager) rejected a write to InfraIXP (HTTP 400)`, failed operation `op_a2bdf232c0a6f831`,
+  create `sync-live-test-ixp-2`. `runs show`: `phase: resume-interrupted`, `outcome: ambiguous`,
+  `progress: 68/78 operations committed`, BGP groups not reached.
+- Cause: the run record and the worker log do not hold Peering Manager's answer. The same create body,
+  sent directly to the demo, gets `400 {"local_autonomous_system":["This field is required."]}`.
+  - The recorded OpenAPI document of Peering Manager 1.11.1 lists `local_autonomous_system` on
+    `WritableInternetExchangeRequest` as nullable and not required (required: `name`, `slug`), so the
+    destination schema read and the validation of step 2 cannot report it.
+  - The example maps no local autonomous system for `InfraIXP`. The Infrahub schema has an optional
+    `local_as` relationship from `InfraIXP` to `InfraAutonomousSystem`.
+  - Not decided: whether the example maps `local_as` (and the source data fills it), or the adapter
+    treats the property as required.
+- What the resume shows before the failure:
+  - No node was created twice. The 12 autonomous systems and the community that existed at
+    13:14:21Z keep their ids and identifiers. The resume created only new ids: autonomous systems 23
+    to 55, communities 8 and 9, routing policies 4 to 6. The demo holds each test ASN 65100 to 65144
+    once, and no endpoint has two test records with the same ASN or slug.
+  - The resume counts the 12 creates that already matched among the 52 operations it wrote, and gave
+    them no new id. The run log does not record HTTP methods, so that they were sent as PATCH is not
+    shown directly. Whether Peering Manager refuses a second autonomous system with the same ASN was
+    not checked.
+  - The update of the autonomous system 65100 landed: its description is now "Sync live test AS
+    65100".
+- The run stopped here, as the rules of the run require.
+
+### Steps 7 and 8: not run
+
+Step 7 (verify every operation) and step 8 (plan again with no source change) need a resume that
+succeeds.
+
+### Step 9: schedule with branch review (pass)
+
+- 2026-12-09T13:17:00Z: `schedules create --name sync-live-test-branch-review --config
+  to-peering-manager --version 1 --cron "0 0 1 1 *"`, with no write target option, so each run would
+  write to a new branch for review. Result: `422 destination-has-no-branches`. No schedule was
+  created. The yearly cron was chosen so that an accepted schedule would not start a run soon.
+
+### Demo records after the second run
+
+Counted at 2026-12-09T13:17:06Z:
+
+- `peering/autonomous-systems`: 55 records, 45 test records, no duplicate;
+- `bgp/communities`: 9 records, 4 test records, no duplicate;
+- `bgp/routing-policies`: 6 records, 3 test records, no duplicate;
+- `peering/bgp-groups`: 2 records, 0 test records;
+- `peering/internet-exchanges`: 1 record, 0 test records.
+
+The 21 records that were on the demo before the first run are unchanged: same ids, identifiers and
+`last_updated`. The 52 test records stay on the demo: the adapter writes no deletes, and the 21
+recorded deletes were not executed.
+
+### Sync observations seen again
+
+The two Sync observations of the first run were seen again and are handled separately by the lead:
+`configs register` refuses a v2 file with no reason, and the cause of a failed destination read is
+only in the worker log. In this run, Peering Manager's answer to the refused create is in neither the
+run record nor the worker log.

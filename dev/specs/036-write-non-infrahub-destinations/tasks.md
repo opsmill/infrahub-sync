@@ -319,9 +319,11 @@ acceptance scenarios of User Story 6.
   to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time
   in `quickstart-results.md` (SC-001).
   Run on 2026-12-09 with `peeringmanager` 1.2.0 (adapters commit `051ae4a9a`) and stopped at the plan: steps 1 and 2
-  pass, and the plan fails because the adapter cannot read the `status` object of a Peering Manager BGP group. Not
-  done: it needs a corrected adapter version and a new run from the plan. See `quickstart-results.md`, section
-  "T031: live quickstart against the Peering Manager demo".
+  pass, and the plan fails because the adapter cannot read the `status` object of a Peering Manager BGP group.
+  Run again the same day with adapters commit `4c731c25`, which fixes that: steps 1 to 5 and 9 pass, and the resume
+  of step 6 stops because Peering Manager requires `local_autonomous_system` on an internet exchange and the example
+  does not map it. Not done: steps 6 to 8 need that decided and a new run. See `quickstart-results.md`, sections
+  "T031: live quickstart against the Peering Manager demo" and "T031, second run with adapters commit 4c731c25".
 
 ### Principle VI amendment (research R8), approved by the product owner on 2026-12-08
 
