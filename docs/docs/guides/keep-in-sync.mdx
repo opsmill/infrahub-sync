@@ -1,0 +1,72 @@
+---
+title: Keep Infrahub current from a system another team owns
+---
+
+Another team runs the system your data comes from, and it is not ready to switch to Infrahub, so both systems stay in use. Before 3.0, a sync ran only when someone started it, so teams wrote and maintained their own cron jobs. When those jobs stopped, the two systems held different data, and automation that read from Infrahub used outdated values. This guide describes how to set up a schedule so that changes in the source system are written to Infrahub through a Proposed Change that your team reviews and merges, and nobody starts each sync.
+
+It assumes that you have registered a sync configuration for the source system and have synced it once by hand. If the source system is NetBox or Nautobot, read [Run Infrahub alongside NetBox or Nautobot](./netbox-nautobot-side-by-side.mdx) for the data models first.
+
+## Decide which system owns which data
+
+At every sync, a node that matches a source record is overwritten with the values from the source. An edit that someone makes in Infrahub to that data is replaced at the next sync. Agree with the team that runs the source system which kinds and attributes each system owns, before the first scheduled sync, because every later step depends on that boundary.
+
+{/* TODO: how teams usually split ownership of data between the source system and Infrahub is not known. The product owner can supply an example to state here. */}
+
+## Map only the data the source owns
+
+A sync that maps more than the source owns overwrites data that your team maintains in Infrahub. Limit the mapping with filters in the sync configuration. With this filter, a sync includes only the devices with the status `active`:
+
+```yaml
+- name: Device
+  mapping: dcim.device
+  identifiers: ["name"]
+  filters:
+    - field: status.value
+      operation: "=="
+      value: active
+```
+
+Filters apply to the source records. The filter operations and the rules for combining them are in the [schema mapping reference](../reference/schema-mapping.mdx#filters). Register the sync configuration again after you change it.
+
+{/* TODO: whether a sync changes attributes that its mapping does not name is not known. If it does, mapping only the owned data does not protect the other attributes. A maintainer can answer (best practices question 2). */}
+
+Marking which data a sync owns, instead of filtering, is planned and is not in 3.0.
+
+## Review a plan once by hand
+
+Create a plan and read it before you schedule anything. [Run a sync](../plan-and-apply/running-a-sync.mdx) describes how to create and review a plan.
+
+## Schedule the sync to a review branch
+
+Create a schedule that writes to a review branch. This is the default write target. At each start time, the sync runs as the schedule's owner, writes to a new branch named `sync/<schedule name>-<date>-<suffix>`, and opens a Proposed Change from that branch to the default branch. It closes the schedule's earlier Proposed Change if that is still open, so you have one Proposed Change of the schedule to review: the newest. The merge of the Proposed Change is the review.
+
+Two cases change what the schedule does:
+
+- When someone approved a Proposed Change of the schedule and has not merged it, the schedule starts no sync until that Proposed Change is merged or closed.
+- When a person edits a value on the schedule's branch and does not approve or merge the Proposed Change, the next scheduled sync closes it and deletes the branch with the edit. To keep an edit, approve the Proposed Change first, or make the edit on another branch.
+
+By default, a start is also skipped while another sync of the same configuration is in progress. [Schedule sync runs](../automated-syncs/orchestration.mdx#how-a-schedule-starts-a-run) describes the settings for the write target, the overlap policy and missed starts. If your team already runs a scheduler, see [Other ways to start runs on a cadence](../automated-syncs/orchestration.mdx#other-ways-to-start-runs-on-a-cadence).
+
+## Choose how often to sync
+
+The schedule decides how old the data in Infrahub can be. Common choices are every few minutes for a source that changes often, hourly as a common default, daily for data that changes slowly, and on demand for a one-time migration. Each sync reads the source and Infrahub in full and writes only the differences, so a shorter interval repeats that read more often. Check that each sync ends before the next start.
+
+## Check the schedule
+
+Infrahub Sync sends no notification when a scheduled sync fails, when a start is skipped or missed, or when a schedule stops. Check the schedule in the Schedules page of the web interface, or with the `infrahub-sync schedules` commands. A schedule stops, and starts no sync, in two cases:
+
+- Five syncs in a row failed, were interrupted or ended with an unknown outcome. Check the last runs of the schedule, then resume it.
+- The account that owns the schedule is disabled or deleted. Another account takes the schedule over.
+
+[Check a schedule](../automated-syncs/orchestration.mdx#check-a-schedule) lists the commands, and [A stopped schedule](../automated-syncs/orchestration.mdx#a-stopped-schedule) describes how to resume it.
+
+## What the schedule does not remove
+
+When a record is deleted in the source system, the node stays in Infrahub. The plan lists a delete for it, and applying a plan does not run deletes. Deleting those nodes is planned. {/* TODO: confirm with the product owner whether the roadmap note is current: without ownership rules, data missing from a filtered extraction could be mistaken for a deletion. */}
+
+## Related pages
+
+- [Schedule sync runs](../automated-syncs/orchestration.mdx): the schedule settings, the write targets and the commands.
+- [Run a sync](../plan-and-apply/running-a-sync.mdx): create, review and apply a plan.
+- [Schema mapping reference](../reference/schema-mapping.mdx): filters, identifiers and references.
+- [Best practices for running syncs in production](./best-practices.mdx): the choices behind a schedule that a team relies on.
