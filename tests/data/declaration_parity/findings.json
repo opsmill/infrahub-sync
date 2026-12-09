@@ -646,6 +646,59 @@
     "omission_warnings": [],
     "optional_feature_warnings": []
   },
+  "example/nautobot_to_infrahub": {
+    "credential_does_not_exist": [
+      {
+        "block": "source",
+        "code": "credential-not-found",
+        "message": "source names the stored credential 'nautobot-token', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create nautobot-token`",
+        "missing_fields": [],
+        "name": "nautobot-token",
+        "needed_fields": [
+          "token"
+        ]
+      },
+      {
+        "block": "destination",
+        "code": "credential-not-found",
+        "message": "destination names the stored credential 'infrahub-token', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create infrahub-token`",
+        "missing_fields": [],
+        "name": "infrahub-token",
+        "needed_fields": [
+          "token"
+        ]
+      }
+    ],
+    "credential_holds_no_field": [
+      {
+        "block": "source",
+        "code": "credential-field-missing",
+        "message": "the stored credential 'nautobot-token' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set nautobot-token`",
+        "missing_fields": [
+          "token"
+        ],
+        "name": "nautobot-token",
+        "needed_fields": [
+          "token"
+        ]
+      },
+      {
+        "block": "destination",
+        "code": "credential-field-missing",
+        "message": "the stored credential 'infrahub-token' that destination names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set infrahub-token`",
+        "missing_fields": [
+          "token"
+        ],
+        "name": "infrahub-token",
+        "needed_fields": [
+          "token"
+        ]
+      }
+    ],
+    "findings": [],
+    "omission_warnings": [],
+    "optional_feature_warnings": []
+  },
   "example/netbox_to_infrahub": {
     "credential_does_not_exist": [
       {
