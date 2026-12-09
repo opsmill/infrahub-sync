@@ -1,0 +1,311 @@
+tasks/tests.py
+  s_a44b04da40083d::t_a5a234443174f8 56,69
+dev/specs/037-recover-interrupted-receipts/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 97
+dev/knowledge/image-publishing.md
+  s_a44b04da40083d::t_a5a234443174f8 1-107
+dev/specs/031-registered-adapters/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 244,727,751,773,860-862,869,1038,1127,1188,1237,1477,1571,2667-2668,2696
+docs/docs/migrating-from-netbox-or-nautobot.mdx
+  s_a44b04da40083d::t_a5a234443174f8 179
+dev/specs/archive/013-plan-read-progress/quickstart.md
+  s_a44b04da40083d::t_a5a234443174f8 7
+dev/specs/archive/010-run-discovery-api/research.md
+  s_a44b04da40083d::t_a5a234443174f8 232
+dev/knowledge/configuration-foundation.md
+  s_a44b04da40083d::t_a5a234443174f8 1-210
+dev/guidelines/secret-redaction.md
+  s_a44b04da40083d::t_a5a234443174f8 1-371
+dev/specs/031-registered-adapters/critiques/critique-2026-11-24.md
+  s_a44b04da40083d::t_a5a234443174f8 87
+dev/specs/archive/013-plan-read-progress/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 13,15,17,21,37
+docs/docs/adapters/local-adapters.mdx
+  s_a44b04da40083d::t_a5a234443174f8 57
+dev/guidelines/testing-adapters.md
+  s_a44b04da40083d::t_a5a234443174f8 1-143
+dev/specs/archive/007-plan-problem-reporting/opsmill-implement-report.md
+  s_a44b04da40083d::t_a5a234443174f8 137
+tests/test_developer_pages_sidebar.py
+  s_a44b04da40083d::t_43c2a307de3e08 1-3
+dev/guides/capture-ui-screenshots.md
+  s_a44b04da40083d::t_a5a234443174f8 1-44
+dev/specs/024-demo-ready-netbox/morning-report.md
+  s_a44b04da40083d::t_a5a234443174f8 36
+docs/docs/v2-to-v3.mdx
+  s_a44b04da40083d::t_a5a234443174f8 27,29,63,396
+dev/specs/019-second-plan-real-changes/quickstart.md
+  s_a44b04da40083d::t_a5a234443174f8 29
+dev/specs/028-write-lock-holder/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 191,195,200
+dev/specs/archive/011-prefect-run-observability/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 12,14,18
+dev/guides/netbox-benchmark-runner.md
+  s_a44b04da40083d::t_a5a234443174f8 1-212
+dev/knowledge/sync-architecture.md
+  s_a44b04da40083d::t_a5a234443174f8 1-363
+dev/specs/019-second-plan-real-changes/contracts/benchmark-record.md
+  s_a44b04da40083d::t_a5a234443174f8 35
+dev/specs/archive/022-local-accounts/notes.md
+  s_a44b04da40083d::t_a5a234443174f8 500
+dev/guidelines/testing-tiers.md
+  s_a44b04da40083d::t_a5a234443174f8 1-780
+dev/specs/029-api-health/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 136
+dev/specs/025-register-config-web/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 50
+dev/specs/archive/006-v2-configuration-conversion/quickstart.md
+  s_a44b04da40083d::t_a5a234443174f8 60
+dev/specs/archive/014-plan-approval/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 16,22,25,29,33,43,57
+AGENTS.md
+  s_a44b04da40083d::t_3760287644eeeb 261-268
+  s_a44b04da40083d::t_9855c6f2bfb9f5 139-140
+  s_a44b04da40083d::t_73fce04fad5057 101
+  s_a44b04da40083d::t_98dc68740e5161 94,96-100
+  s_a44b04da40083d::t_1e63c3c6cf9815 1-38,59-60,77,88,90,92,111-138,141-182,185-204,206-209,211,213,215-257,274-276,287-311,317,319-322
+  s_a44b04da40083d::t_4ab07de7a980e7 183-184
+.specify/extensions/agent-context/agent-context-config.yml
+  s_a44b04da40083d::t_641feb96216ad3 1
+dev/knowledge/execution-surface.md
+  s_a44b04da40083d::t_a5a234443174f8 1-192
+dev/specs/035-remove-plan-approval/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 31,34
+dev/specs/archive/006-v2-configuration-conversion/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 19,21-22,29,34,42,44,47,86
+dev/specs/archive/013-plan-read-progress/critiques/critique-20261109.md
+  s_a44b04da40083d::t_a5a234443174f8 6
+dev/specs/archive/015-compose-store-credentials-ca/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 14,17,19,21,23,31,33,36,86,88
+docs/docs/adapters/authoring-adapters.mdx
+  s_a44b04da40083d::t_a5a234443174f8 117,125
+dev/guidelines/ci-workflows.md
+  s_a44b04da40083d::t_a5a234443174f8 1-64
+infrahub_sync/service/plan_step.py
+  s_a44b04da40083d::t_a5a234443174f8 15
+pyproject.toml
+  s_a44b04da40083d::t_a5a234443174f8 237,469
+dev/specs/archive/006-v2-configuration-conversion/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 135
+dev/specs/028-write-lock-holder/spec.md
+  s_a44b04da40083d::t_a5a234443174f8 213
+dev/specs/archive/004-mvp-interface-conformance/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 42,58
+dev/adr/0005-translate-run-failures-only-at-the-remote-boundary.md
+  s_a44b04da40083d::t_a5a234443174f8 67
+dev/knowledge/schema-mapping.md
+  s_a44b04da40083d::t_a5a234443174f8 1-203
+dev/specs/018-helm-chart-kubernetes/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 405
+dev/knowledge/quality-gates.md
+  s_a44b04da40083d::t_a5a234443174f8 1-126
+dev/specs/archive/007-plan-problem-reporting/quickstart.md
+  s_a44b04da40083d::t_a5a234443174f8 5
+infrahub_sync/service/read_progress.py
+  s_a44b04da40083d::t_a5a234443174f8 9
+dev/knowledge/apply-guard.md
+  s_a44b04da40083d::t_a5a234443174f8 1-236
+dev/knowledge/local-accounts.md
+  s_a44b04da40083d::t_a5a234443174f8 1-279
+dev/specs/031-registered-adapters/handoff.md
+  s_a44b04da40083d::t_a5a234443174f8 172,737
+dev/specs/archive/007-plan-problem-reporting/research.md
+  s_a44b04da40083d::t_a5a234443174f8 293
+dev/specs/019-second-plan-real-changes/research.md
+  s_a44b04da40083d::t_a5a234443174f8 100,455,458-459
+dev/specs/archive/012-sync-run-events-logs/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 15,21,24,28,38
+changelog/+agent-files-refresh.housekeeping.md
+  s_a44b04da40083d::t_58a8d9192942c2 1
+dev/guides/testing-an-adapter.md
+  s_a44b04da40083d::t_a5a234443174f8 1-194
+dev/adr/0021-a-failure-record-holds-a-structured-cause.md
+  s_a44b04da40083d::t_a5a234443174f8 80
+dev/adr/README.md
+  s_a44b04da40083d::t_a5a234443174f8 248-250
+dev/guidelines/writing-an-adapter.md
+  s_a44b04da40083d::t_a5a234443174f8 1-216
+dev/guides/netbox-benchmark-tiers.md
+  s_a44b04da40083d::t_a5a234443174f8 1-54
+dev/specs/archive/011-prefect-run-observability/spec.md
+  s_a44b04da40083d::t_a5a234443174f8 245
+dev/knowledge/plan-artifact.md
+  s_a44b04da40083d::t_a5a234443174f8 1-357
+dev/specs/archive/010-run-discovery-api/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 129
+dev/knowledge/index.md
+  s_a44b04da40083d::t_a5a234443174f8 1-87
+dev/specs/archive/008-prefect-from-sync-image/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 205,215-216
+dev/adr/0001-saved-plan-artifact-format.md
+  s_a44b04da40083d::t_a5a234443174f8 89
+development/README.md
+  s_a44b04da40083d::t_a5a234443174f8 39,69,101,109
+dev/specs/archive/010-run-discovery-api/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 12,17,19,42,79
+dev/specs/archive/016-resume-interrupted-apply/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 93,100,157,174
+dev/specs/024-demo-ready-netbox/research.md
+  s_a44b04da40083d::t_a5a234443174f8 64,70
+dev/specs/031-registered-adapters/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 17,186,610
+dev/specs/archive/022-local-accounts/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 110,221,274
+dev/knowledge/incremental-and-cache.md
+  s_a44b04da40083d::t_a5a234443174f8 1-210
+dev/guidelines/index.md
+  s_a44b04da40083d::t_a5a234443174f8 1-31,34-45
+  s_a44b04da40083d::t_3760287644eeeb 32-33
+dev/specs/archive/007-plan-problem-reporting/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 143
+dev/specs/archive/016-resume-interrupted-apply/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 22,38
+dev/specs/archive/022-local-accounts/research.md
+  s_a44b04da40083d::t_a5a234443174f8 168
+dev/specs/019-second-plan-real-changes/spec.md
+  s_a44b04da40083d::t_a5a234443174f8 25-26
+dev/adr/0031-an-import-writes-as-the-account-of-its-token.md
+  s_a44b04da40083d::t_a5a234443174f8 76
+dev/guides/index.md
+  s_a44b04da40083d::t_a5a234443174f8 1-45
+dev/specs/archive/022-local-accounts/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 30,35-36,42,47,49,82
+dev/specs/archive/021-scheduled-runs/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 35,43,48,52
+dev/specs/archive/009-import-lineage/quickstart.md
+  s_a44b04da40083d::t_a5a234443174f8 74
+dev/specs/024-demo-ready-netbox/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 75
+infrahub_sync/plan/last_changes.py
+  s_a44b04da40083d::t_a5a234443174f8 3
+dev/constitution.md
+  s_a44b04da40083d::t_a5a234443174f8 124-128,274
+  s_a44b04da40083d::t_ce4acdb145122a 269
+dev/specs/031-registered-adapters/critique-2026-11-30.md
+  s_a44b04da40083d::t_a5a234443174f8 7
+dev/specs/archive/009-import-lineage/research.md
+  s_a44b04da40083d::t_a5a234443174f8 109
+dev/specs/archive/008-prefect-from-sync-image/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 16,19,23,27-28,45
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_a44b04da40083d::t_a5a234443174f8 1130
+dev/specs/archive/008-prefect-from-sync-image/contracts/invoke-tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 60-61
+dev/knowledge/adapter-anatomy.md
+  s_a44b04da40083d::t_a5a234443174f8 1-232
+dev/specs/archive/021-scheduled-runs/spec.md
+  s_a44b04da40083d::t_a5a234443174f8 29
+docs/docs/adapters/genericrestapi.mdx
+  s_a44b04da40083d::t_a5a234443174f8 185
+dev/guidelines/changelog.md
+  s_a44b04da40083d::t_3760287644eeeb 1-27
+dev/specs/028-write-lock-holder/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 104-106
+dev/guidelines/accounts.md
+  s_a44b04da40083d::t_a5a234443174f8 1-65
+dev/specs/030-automatic-resume/opsmill-implement-report.md
+  s_a44b04da40083d::t_a5a234443174f8 154
+infrahub_sync/service/run_artifact.py
+  s_a44b04da40083d::t_a5a234443174f8 11
+dev/knowledge/repository-tour.md
+  s_a44b04da40083d::t_a5a234443174f8 1-687,689-731
+  s_a44b04da40083d::t_ce4acdb145122a 688
+dev/guidelines/testing.md
+  s_a44b04da40083d::t_a5a234443174f8 1-149
+dev/specs/archive/009-import-lineage/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 13,15,18,23-24,30,39,63
+dev/specs/026-schedules-web-page/quickstart.md
+  s_a44b04da40083d::t_a5a234443174f8 10
+dev/specs/030-automatic-resume/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 45
+dev/specs/archive/008-prefect-from-sync-image/spec.md
+  s_a44b04da40083d::t_a5a234443174f8 440-442,444,492
+dev/guides/adding-an-adapter.md
+  s_a44b04da40083d::t_a5a234443174f8 1-465
+dev/specs/archive/007-plan-problem-reporting/EXTRACTED.md
+  s_a44b04da40083d::t_a5a234443174f8 17,22,24,30,34,41,44,56-58,60-61,63
+dev/specs/archive/007-plan-problem-reporting/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 78,139,196
+dev/specs/archive/008-prefect-from-sync-image/research.md
+  s_a44b04da40083d::t_a5a234443174f8 340-342,344
+tests/dev_stack/smoke/test_resume_interrupted_apply.py
+  s_a44b04da40083d::t_a5a234443174f8 12
+dev/specs/archive/007-plan-problem-reporting/spec.md
+  s_a44b04da40083d::t_a5a234443174f8 76,517
+dev/specs/031-registered-adapters/handoff-2026-12-05.md
+  s_a44b04da40083d::t_a5a234443174f8 64,334
+dev/knowledge/orchestration-prefect.md
+  s_a44b04da40083d::t_a5a234443174f8 1-442
+dev/knowledge/planned-write-and-apply.md
+  s_a44b04da40083d::t_a5a234443174f8 1-679
+dev/specs/031-registered-adapters/spec.md
+  s_a44b04da40083d::t_a5a234443174f8 35
+examples/netbox_to_infrahub/README.md
+  s_a44b04da40083d::t_a5a234443174f8 107
+dev/specs/017-serve-web-interface/opsmill-implement-report.md
+  s_a44b04da40083d::t_a5a234443174f8 130
+dev/specs/035-remove-plan-approval/opsmill-implement-report.md
+  s_a44b04da40083d::t_a5a234443174f8 66
+dev/specs/019-second-plan-real-changes/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 61,93,146,148,160
+infrahub_sync/service/apply_progress.py
+  s_a44b04da40083d::t_a5a234443174f8 22
+dev/specs/024-demo-ready-netbox/quickstart.md
+  s_a44b04da40083d::t_a5a234443174f8 78
+dev/specs/archive/009-import-lineage/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 35,173
+dev/specs/027-stored-credentials/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 101
+dev/specs/031-registered-adapters/research.md
+  s_a44b04da40083d::t_a5a234443174f8 704
+dev/specs/035-remove-plan-approval/research.md
+  s_a44b04da40083d::t_a5a234443174f8 26
+docs/docs/contributing.mdx
+  s_a44b04da40083d::t_a5a234443174f8 87,108,111,134,136,326
+dev/guidelines/invoke-tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 1-40
+dev/specs/archive/021-scheduled-runs/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 184
+examples/custom_adapter/README.md
+  s_a44b04da40083d::t_a5a234443174f8 32
+dev/specs/019-second-plan-real-changes/opsmill-implement-report.md
+  s_a44b04da40083d::t_a5a234443174f8 131
+dev/specs/archive/010-run-discovery-api/critiques/critique-20261104.md
+  s_a44b04da40083d::t_a5a234443174f8 5
+dev/specs/archive/008-prefect-from-sync-image/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 63
+dev/specs/archive/010-run-discovery-api/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 48
+dev/knowledge/v2-configuration-conversion.md
+  s_a44b04da40083d::t_a5a234443174f8 1-121
+dev/specs/archive/009-import-lineage/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 58,123,182
+dev/specs/archive/022-local-accounts/tasks.md
+  s_a44b04da40083d::t_a5a234443174f8 17,356,361,364
+dev/specs/025-register-config-web/critiques/critique-20261118.md
+  s_a44b04da40083d::t_a5a234443174f8 5
+dev/guides/publishing-an-image.md
+  s_a44b04da40083d::t_a5a234443174f8 1-146
+tests/integration/test_saved_plan_apply_integration.py
+  s_a44b04da40083d::t_a5a234443174f8 56
+dev/specs/archive/014-plan-approval/plan.md
+  s_a44b04da40083d::t_a5a234443174f8 57
+.specify/memory/constitution.md
+  s_a44b04da40083d::t_f196feae459341 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4cb8ac8143ab7d3e0992f7a1aa95ac172d370a34",
+  "prompts": {},
+  "sessions": {
+    "s_a44b04da40083d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4e083ea-ff9a-4159-9929-798acce9907a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
