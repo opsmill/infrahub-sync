@@ -1,0 +1,25 @@
+dev/specs/docs/plan-and-apply-create-review-apply.md
+  s_c20f6241b6d52e::t_446eff3d9c7b37 1-125
+dev/specs/docs/plan-and-apply-overview.md
+  s_c20f6241b6d52e::t_d03347ecc725ae 1-114
+dev/specs/docs/plan-and-apply-proposed-change.md
+  s_c20f6241b6d52e::t_cb0b55a5fbce74 1-119
+dev/specs/docs/plan-and-apply-sync-without-review.md
+  s_c20f6241b6d52e::t_6ef34ac2ef0c56 1-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1684e0d7233b32c0447e0694dd737b742696b6d2",
+  "prompts": {},
+  "sessions": {
+    "s_c20f6241b6d52e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a9e3d98c487c7c41b",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
