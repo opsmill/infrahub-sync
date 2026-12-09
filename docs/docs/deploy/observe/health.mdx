@@ -121,12 +121,109 @@ The answer is `200` with `status` `healthy`, or `503` with `status` `unhealthy`:
 
 A worker listed as `stale` after a restart is the record of the previous worker and does
 not make the answer `503`. If no container is running at all, run
-`docker compose up -d --wait`. See the [status procedure](../install/compose-deployment#status)
+`docker compose up -d --wait`. See the [status procedure](#the-status-procedure-of-a-compose-deployment)
 for every field and error category.
 
 `docker compose logs --no-color --tail 200` prints the last 200 lines of each service.
 Credentials are removed from run failures before they are printed. See the
-[log procedure](../install/compose-deployment#logs).
+[log procedure](./logs.mdx#read-the-logs-of-a-compose-deployment).
+
+## The status procedure of a Compose deployment
+
+```bash
+docker compose ps
+curl -s http://127.0.0.1:8001/api/health
+```
+
+`docker compose ps` shows each container and the health of `postgres`,
+`object-store`, `prefect-server`, `sync-api` and `sync-worker`. The `/api/health`
+response needs no authentication. It answers `200` with `status` `healthy` when every
+component is up and at least `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` workers (default 1) are
+live, and `503` with `status` `unhealthy`
+otherwise. The [Sync HTTP API reference](../../reference/sync-http-api.mdx#get-health)
+describes every field.
+
+Each entry of `dependencies` names one component and, when it is `down`, an error
+category:
+
+| `dependencies[].name` | Component |
+| --- | --- |
+| `database` | The product database in the `postgres` service. |
+| `object_store` | The bucket in the `object-store` service. |
+| `task_manager` | The `prefect-server` service. |
+| `task_manager_db` | The Prefect database in the `postgres` service, as `prefect-server` reports it. |
+
+| `dependencies[].error` | What it means |
+| --- | --- |
+| `none` | The component is up. |
+| `timeout` | No answer within `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` seconds. A paused container gives this. |
+| `connection_refused` | The address was reached, but nothing listens on the port. |
+| `connection_closed` | The connection was opened and then closed by the other side. |
+| `name_resolution_failed` | The host name does not resolve. A stopped container gives this. |
+| `unavailable` | The component answered but cannot serve requests, for example a missing bucket or a refused login. |
+| `unknown_error` | Any other failure. |
+
+In this deployment one PostgreSQL holds both the product database and the Prefect
+database. When `postgres` stops or is paused, `database` and `task_manager_db` are
+both `down`, and `workers.state` is `unknown`, because Prefect cannot read the work
+pool from its database.
+
+`workers.items` lists each worker that sent a heartbeat in the last 24 hours:
+
+| `workers.items[].state` | What it means |
+| --- | --- |
+| `live` | The worker sends heartbeats and can take a run. |
+| `stale` | The worker has not sent a heartbeat within three heartbeat intervals or 30 seconds, whichever is longer. Submissions are accepted and wait unclaimed until a worker is live. |
+
+Each worker start registers under a new name, so after a restart the record of the
+previous worker stays in the list as `stale`. A stale record does not make the answer
+`503`; only `workers.live_workers` below `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` does.
+
+To read the health without the published port, ask from inside the
+deployment's network:
+
+```bash
+docker compose run --rm --no-deps -T sync-bootstrap python -c "import httpx; print(httpx.get('http://sync-api:8000/api/health', timeout=10).json()['status'])"
+```
+
+Use `/api/health` for monitoring and alerting, not as a check that restarts
+containers: every Sync API process depends on the same components, so an outage of
+one of them would restart all of them. Give a monitoring check a timeout longer than
+`INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT`. For this reason the `sync-api` container
+health check stays on `/api/version`.
+
+The `sync-worker` container has its own health check. The worker writes a file on a
+timer, every heartbeat interval (`PREFECT_WORKER_HEARTBEAT_SECONDS`, 10 seconds in
+this deployment), and the health check fails when the file is older than three
+intervals or 30 seconds, whichever is longer. The timer calls no other service, so a
+hung worker process turns the container `unhealthy` in `docker compose ps`, and an
+outage of PostgreSQL or Prefect leaves it `healthy`. The health check runs every
+10 seconds and reports `unhealthy` after three failures in a row. Docker does not run
+health checks in a paused container, so `docker compose pause sync-worker` shows the
+container as paused, not `unhealthy`; `/api/health` still reports the worker `stale`.
+
+A worker that has been stopped outright turns `stale` the same way: the API still
+answers, submissions are still accepted, and they wait unclaimed until a worker
+comes back. Start it again with `docker compose restart sync-api sync-worker`,
+then check `/api/health`. The replacement worker registers under a new Prefect
+name, and no durable record changes.
+
+These are the times measured on this deployment, with one worker, the default heartbeat
+interval of 10 seconds and the default check timeout of 3 seconds:
+
+| Event | `/api/health` answer |
+| --- | --- |
+| The worker container is paused | `503` after 22 seconds, the worker `stale` |
+| The paused worker container is resumed | `200` after 1 second |
+| The worker process hangs | The `sync-worker` container `unhealthy` after 50 seconds |
+| The object store or the Prefect server stops | `503` within 2 seconds |
+| PostgreSQL stops | `503` at the next request |
+| PostgreSQL is paused | `503` within 4 seconds, with the error `timeout` |
+| The object store or the Prefect server starts again | `200` within 3 seconds |
+| PostgreSQL starts again | `200` within 9 seconds |
+| The worker container restarts | `200` once the new worker has sent its first heartbeat; the previous worker stays listed as `stale` |
+
+A longer heartbeat interval lengthens the worker times in proportion.
 
 ## Monitor with the check
 
@@ -165,4 +262,4 @@ stops responding.
 
 - [Read logs](./logs.mdx): find why a component is down.
 - [Troubleshoot a deployment](../troubleshoot.mdx): the service does not start.
-- [Compose deployment guide](../install/compose-deployment.mdx#status): the full procedure and the settings.
+- [Compose deployment guide](#the-status-procedure-of-a-compose-deployment): the full procedure and the settings.

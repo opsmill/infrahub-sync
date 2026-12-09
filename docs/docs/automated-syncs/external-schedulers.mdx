@@ -138,7 +138,7 @@ than being something you choose instead of Compose:
   Prefect remote run reference.
 - Install the `service` extra to run the Sync-owned authenticated HTTP API, durable records
   and artifacts, reviewed-plan apply, idempotency, cancellation, schedules, and worker execution —
-  the same surface the [Compose deployment](../deploy/install/compose-deployment.mdx) runs its `sync-api` and
+  the same surface the [Compose deployment](../deploy/install/overview.mdx) runs its `sync-api` and
   `sync-worker` services from. See the
   [Sync HTTP API reference](../reference/sync-http-api.mdx).
 
@@ -184,7 +184,7 @@ Whatever starts the runs, plan for these operational concerns:
 - **Failure recovery.** Inspect the run record and destination after a failed write, then
   calculate a fresh plan. A failed operation can have written part of its change, unless the
   run records that it wrote nothing; follow
-  [When the outcome of a write is uncertain](../deploy/install/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
+  [When the outcome of a write is uncertain](../history-and-recovery/recover.mdx#reconcile-a-write-with-an-unknown-outcome).
 - **Run isolation.** A schedule applies its overlap policy to every run of the configuration.
   When another tool starts the runs, avoid overlapping runs of the same sync configuration: set the
   cadence longer than the run time, or have the tool skip a run while the previous one is active.
@@ -198,7 +198,7 @@ Compose deployment's `cli` service) with `INFRAHUB_SYNC_API_URL` and
 `INFRAHUB_SYNC_API_TOKEN` set. A Credential Manager or an administrator stores the source and destination credentials
 in the Sync API with `infrahub-sync credentials create`, and the sync configuration names
 them; see [Manage stored credentials](../integrations/credentials.mdx),
-[Container image](../deploy/install/container-image.mdx) and [Compose deployment](../deploy/install/compose-deployment.mdx).
+[Container image](../deploy/install/container-image.mdx) and [Compose deployment](../deploy/install/overview.mdx).
 No container receives a source or destination credential in its environment: the worker gets
 the values of a run from the Sync API, and `sync-api` reads the destination schema with the
 stored value when it validates a sync configuration. `cli` receives only the Sync API URL and token.

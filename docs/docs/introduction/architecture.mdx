@@ -19,7 +19,7 @@ web interface / CLI / Python client --> Sync API --> PostgreSQL (product and Pre
                                                                      Sync API (credentials)
 ```
 
-**Sync API.** The Sync API accepts configuration packages and run requests, and returns plans and results. The Docker Compose installation publishes one port, the Sync API port: `8001` on the loopback address `127.0.0.1` by default, over plain HTTP. On that port, the Sync API serves the web interface at the root and its own routes under `/api` ([Compose deployment](../deploy/install/compose-deployment.mdx#open-the-web-interface)). The Sync API also connects to Infrahub: `configs validate` with `--branch` reads that branch with the stored credential of the destination block ([Run a sync](../mapping/register-and-validate.mdx)).
+**Sync API.** The Sync API accepts configuration packages and run requests, and returns plans and results. The Docker Compose installation publishes one port, the Sync API port: `8001` on the loopback address `127.0.0.1` by default, over plain HTTP. On that port, the Sync API serves the web interface at the root and its own routes under `/api` ([Compose deployment](./web-interface.mdx#open-the-web-interface)). The Sync API also connects to Infrahub: `configs validate` with `--branch` reads that branch with the stored credential of the destination block ([Run a sync](../mapping/register-and-validate.mdx)).
 
 {/* TODO: the Kubernetes deployment page says that installation has no web interface (issue 421), while the Compose installation serves it from the Sync API port. A maintainer states whether the Kubernetes release serves the web interface (dev/specs/docs/introduction-architecture.md, question 2). */}
 
@@ -27,11 +27,11 @@ web interface / CLI / Python client --> Sync API --> PostgreSQL (product and Pre
 
 **CLI.** The CLI sends requests to the Sync API. It does not load adapters, read the source system or connect to Infrahub to run a sync. In the Docker Compose file it is a service in the profile `cli`, which runs only when you call it.
 
-**Prefect server.** Prefect schedules the stages and records their execution state. It runs from the Sync image. The Docker Compose installation publishes no Prefect port and serves no Prefect UI. Direct submission of a run to Prefect is retired in 3.0 and refuses every request, so you start and follow syncs through the Sync API and its clients. For a support session, you can turn the Prefect UI on temporarily ([Compose deployment](../deploy/install/compose-deployment.mdx#open-the-prefect-ui)).
+**Prefect server.** Prefect schedules the stages and records their execution state. It runs from the Sync image. The Docker Compose installation publishes no Prefect port and serves no Prefect UI. Direct submission of a run to Prefect is retired in 3.0 and refuses every request, so you start and follow syncs through the Sync API and its clients. For a support session, you can turn the Prefect UI on temporarily ([Compose deployment](../deploy/observe/logs.mdx#open-the-prefect-ui)).
 
 {/* TODO: a maintainer confirms the statement that Prefect is not an interface for readers (open question 11 of the plan, answered "removed"). The plan quotes a Notion Architecture page that was not checked (dev/specs/docs/introduction-architecture.md, question 5). Where "Open the Prefect UI" and "Find a run's flow runs in Prefect" move is also not decided (question 3). */}
 
-**PostgreSQL and object storage.** PostgreSQL holds two databases, the product database and Prefect's own. Object storage holds plans, artifacts and the plan checkpoints that a resume needs. Only these two keep data across a restart, apart from a volume on which each worker keeps the adapter versions it installed. The API and the worker share no filesystem: they exchange run state through PostgreSQL and object storage ([Compose deployment](../deploy/install/compose-deployment.mdx)).
+**PostgreSQL and object storage.** PostgreSQL holds two databases, the product database and Prefect's own. Object storage holds plans, artifacts and the plan checkpoints that a resume needs. Only these two keep data across a restart, apart from a volume on which each worker keeps the adapter versions it installed. The API and the worker share no filesystem: they exchange run state through PostgreSQL and object storage ([Compose deployment](../deploy/install/overview.mdx)).
 
 {/* TODO: a maintainer states whether the page may list accounts, schedules and encrypted credentials as records in the product database. The sources read name only configurations, runs and results (dev/specs/docs/introduction-architecture.md, question 4). */}
 
@@ -41,9 +41,13 @@ web interface / CLI / Python client --> Sync API --> PostgreSQL (product and Pre
 
 The Sync API stores each credential value encrypted, and gives values only to the `worker` account, for a run in progress ([Manage stored credentials](../integrations/credentials.mdx)). A source or destination that presents a certificate from a private certificate authority needs that authority trusted where the connection starts. The worker and the Sync API trust the certificates in the directory that `INFRAHUB_SYNC_CA_CERTIFICATES` names. The computer where you run the CLI trusts only the certificate of the Sync API address ([Use custom CA certificates](../deploy/install/private-ca.mdx)).
 
+## How adapters reach a sync
+
+Infrahub Sync includes only the Infrahub adapter. An Adapter Manager or an administrator installs every other adapter from an HTTPS Git repository. The Sync API reads the adapter project during the install request, checks it as data and stores it in the product database. Each sync worker installs the version from that stored source, and a sync loads the version that is active when it starts. A sync worker never reads Git, and the token of an adapter source never leaves the Sync API. [How an adapter reaches a sync](../deploy/install/adapters.mdx#how-an-adapter-reaches-a-sync) describes each step and what each place keeps.
+
 ## Installation methods
 
-Docker Compose installs every service on one host, with no clustering, no public ingress and no TLS. It has no backup or restore. The `infrahub-sync` Helm chart in the `opsmill/infrahub-helm` repository installs the same services in a Kubernetes cluster. See [Install Infrahub Sync](../get-started/install.mdx), the [Compose deployment](../deploy/install/compose-deployment.mdx) and the [Kubernetes deployment](../deploy/install/kubernetes.mdx).
+Docker Compose installs every service on one host, with no clustering, no public ingress and no TLS. It has no backup or restore. The `infrahub-sync` Helm chart in the `opsmill/infrahub-helm` repository installs the same services in a Kubernetes cluster. See [Install Infrahub Sync](../get-started/install.mdx), the [Compose deployment](../deploy/install/overview.mdx) and the [Kubernetes deployment](../deploy/install/overview.mdx).
 
 ## Where to go next
 

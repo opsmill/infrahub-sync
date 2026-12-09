@@ -217,7 +217,7 @@ repository, and each sync worker installs the vendor SDK that the version locks.
 - A package can use the built-in `infrahub` adapter. Every other source, the Generic REST API
   adapter and a custom adapter included, needs an active version in the Sync API. The maintained
   source adapters live in `opsmill/infrahub-sync-adapters` and are installed from Git. See the
-  [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/integrations/local-adapters)
+  [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/automate/build-an-adapter)
   and the template at `examples/custom_adapter/`.
 
 ### Components

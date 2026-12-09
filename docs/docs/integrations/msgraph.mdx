@@ -49,7 +49,7 @@ infrahub-sync adapters install --source opsmill --ref msgraphsync/v1.0.1 --direc
 infrahub-sync adapters show msgraphsync
 ```
 
-Each sync worker then installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. For the install, see [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version); for the mount, see [Installed adapter versions on the worker](../deploy/install/compose-deployment.mdx#adapter-unpack-directory).
+Each sync worker then installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. For the install, see [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version); for the mount, see [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
 
 ### Register the application in Entra ID
 
@@ -299,6 +299,6 @@ The adapter left out members that are not loaded as the referenced kind, and log
 
 - [Choose an adapter](./overview.mdx): compare the adapters and their directions.
 - [Manage stored credentials](./credentials.mdx): create, change and delete the client secret credential.
-- [Manage adapter versions](./managing-adapters.mdx): install, update and remove adapter versions.
+- [Manage adapter versions](../deploy/install/adapters.mdx): install, update and remove adapter versions.
 - [Schema mapping reference](../reference/schema-mapping.mdx): the fields, filters and transforms of every mapping.
 - [Run a sync](../plan-and-apply/create-review-apply.mdx): plan, review and apply a sync.

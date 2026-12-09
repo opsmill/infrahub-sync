@@ -15,7 +15,7 @@ how the system works, see [Knowledge](../knowledge/index.md).
   install from Git and a plan in a development deployment.
 - [Testing an adapter](testing-an-adapter.md) — how to write and run an adapter's unit and
   integration tests.
-- [Write an adapter](../../docs/docs/integrations/authoring-adapters.mdx) — the public guide for an author outside
+- [Write an adapter](../../docs/docs/automate/build-an-adapter.mdx) — the public guide for an author outside
   OpsMill: the files of an adapter project, the build from a source, the install, and what a build
   refuses.
 

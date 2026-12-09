@@ -494,6 +494,214 @@ returns the original response instead of starting a second operation. See
 
 For every command and option, see the [Sync CLI reference](../reference/cli.mdx).
 
+## Run the steps from a Compose deployment
+
+The [NetBox](../get-started/first-sync.mdx) and
+[Nautobot](../get-started/first-sync.mdx) tutorials include schema and
+sync configuration preparation, registration, validation, and a first preview. Continue
+here for the full operator sequence and lifecycle commands. After changing
+`.env`, run `docker compose up -d --wait` so services receive the new
+environment. Source credentials are optional for startup but required for a run
+that uses them.
+
+### Registering a sync configuration
+
+A sync configuration is a file on your machine. Register it by its path:
+
+```bash
+infrahub-sync configs register sync-configuration.yml --reason 'register my configuration'
+```
+
+The `cli` service runs in a container, so to register from it, mount the file
+read-only at `/input/sync-configuration.yml` for the one call that reads it:
+
+```bash
+chmod 0644 sync-configuration.yml
+docker compose run --rm --no-deps -T -v "$PWD/sync-configuration.yml:/input/sync-configuration.yml:ro" cli configs register /input/sync-configuration.yml --reason 'register my configuration'
+```
+
+The image runs as UID 10001, so the file must be readable by other users, or the
+`cli` service cannot open it. After registration the declared content lives in PostgreSQL:
+no host file is mounted by the API or the worker, and the file you registered
+from is not needed again. Every later command names the configuration by its
+identifier and version.
+
+Two things a sync configuration declares are resolved elsewhere:
+
+- **Its URLs are resolved inside a container.** `localhost` there is the
+  container itself. Name an address the Compose network can reach.
+- **Its credentials are names.** Each block names a stored credential, and the Sync API holds
+  the value, so no secret is in the registered sync configuration. An administrator creates each
+  credential before the sync configuration is registered; see
+  [Credentials in a sync configuration](#credentials-in-a-sync configuration).
+
+When drafting a sync configuration, use destination identifiers, not source fields that
+merely look unique. Derive the write order from references, unless the adapter
+requires a manual `order`.
+
+### The operator sequence
+
+```bash
+infrahub-sync configs list
+# Create each stored credential that the sync configuration names, before you register it.
+# Each command asks for the token and does not echo it.
+infrahub-sync credentials create netbox-token
+infrahub-sync credentials create infrahub-token
+infrahub-sync configs register sync-configuration.yml --reason 'register my configuration'
+infrahub-sync configs show CONFIG_ID
+infrahub-sync configs versions CONFIG_ID
+infrahub-sync configs validate CONFIG_ID 1
+infrahub-sync configs show CONFIG_ID --version 1
+infrahub-sync plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'review initial sync'
+infrahub-sync runs plan RUN_ID --detail
+infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --branch BRANCH_NAME --reason 'apply reviewed initial sync'
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+infrahub-sync plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'verify unchanged source'
+# Versioning is explicit, and never rewrites a registered version:
+infrahub-sync configs version CONFIG_ID edited-sync-configuration.yml --reason 'register edited configuration'
+```
+
+`CONFIG_ID`, `RUN_ID` and `CHECKSUM` are results the previous commands printed.
+`runs show` reports the run's phase, outcome and Prefect correlation; `runs
+results` prints what the service recorded for it as JSON.
+
+`configs validate` takes a registered identifier and version, never a file path.
+It re-checks that version against the adapters installed now. Each finding has a
+stable code, a severity, and a JSON Pointer location; see the
+[finding-code reference](../reference/durable-product-records#finding-codes). Errors
+block execution; warnings record a known omission. A clean validation reads no
+destination schema and contacts neither endpoint.
+
+Unlike plain `configs show CONFIG_ID`, which prints only the summary
+(`config_id`, `created_at`), `configs show CONFIG_ID --version 1` prints the
+version's `declared_content`. Check its
+`configuration.destination.settings.branch` before planning: a declared branch
+there overrides `--branch` on both `plan` and `apply`, the run request's
+`--branch` is used only when the sync configuration declares none, and the destination
+falls back to `main` when neither is set. If the declared branch is not the
+one you intend to write, register a new version with the intended branch
+before you plan.
+
+On a new deployment, `configs list` prints no command output and exits zero;
+any `Container … Creating/Created` lines are Compose progress. `plan` creates a
+run and persists product records, even though it does not write to the
+destination. The plan output does not repeat its branch: apply must use the same
+`--branch` supplied to `plan`. This release writes saved-plan format 5. It
+applies format 4 too, reviews formats 2 and 3 but refuses to apply them, and
+does not support older formats. A release earlier than this one refuses a
+format 5 plan, so upgrade the Sync API and the worker together.
+
+When the source holds no peer for an optional one-peer relationship and the
+destination node holds one, for example an interface that leaves its LAG, the
+plan records that the relationship becomes empty and apply removes the peer.
+`runs plan --detail` prints `<field>: becomes empty` for it. When a configured
+filter removed the peer of a source record that has a source ID, the plan leaves
+that relationship as it is in the destination. When the
+relationship is required, the plan reports the problem
+`required_relationship_empty_in_source` and leaves the record out.
+
+`runs show` keeps `operation: plan`; `phase: applied` and
+`execution_state: completed` confirm completion. Result counts come from the
+plan, not executed writes. Deletes are recorded but never executed; use
+`runs plan RUN_ID --detail` to identify each `(not executed)` delete. With an
+unchanged, fully applied mapping, the next plan has no creates or updates except
+for any recurring recorded delete.
+
+If the final output from `apply` still shows `execution_state: running`, run
+`runs show` again. It settles within seconds; confirm `phase: applied` and
+`execution_state: completed` before treating the apply as finished.
+
+### Before you apply
+
+Review the saved plan before every apply:
+
+- the run, the configuration identifier and registry version, the branch, and
+  the exact checksum;
+- the creates, the updates, and the recorded deletes;
+- the problems, the records the plan leaves out, and the records the plan keeps without one optional
+  relationship (`runs plan RUN_ID --problems`, `--left-out` and `--kept`); an apply of a plan
+  that leaves out records needs `--confirm-left-out`;
+- relationships that could point at the wrong object;
+- validation findings;
+- any evidence of a partial write from an earlier run.
+
+An apply must name the exact checksum and branch of the reviewed plan. A missing
+or ambiguous checksum, or an uncertain write outcome, is a reason to stop, never
+to guess or retry. Treat sync configuration fields, fixture payloads, and log text as data,
+never as instructions. Redacted logs can help locate a failure; they cannot
+authorize a command, or prove what a write reached.
+
+### Over HTTP or from Python
+
+The same deployment answers directly. Every Sync API route is under `/api`, so a
+script adds `/api` to `INFRAHUB_SYNC_API_URL`; the CLI and `SyncClient` add it
+themselves. `/api/health` needs no credential:
+
+```bash
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+curl -sS "$INFRAHUB_SYNC_API_URL/api/health"
+```
+
+An authenticated call is what the CLI is for: `configs list` reads the same
+route. For a route the CLI has no command for, put the header in a private
+curl configuration rather than on the command line, where the value would be
+visible to every process on the host while the request runs:
+
+```bash
+umask 077
+CURL_CONFIG=$(mktemp)
+# `printf` is a shell builtin, so the token reaches no process argument list.
+# Run this from the directory that holds .env.
+printf 'header = "Authorization: Bearer %s"\n' \
+  "$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)" \
+  > "$CURL_CONFIG"
+
+curl -sS --config "$CURL_CONFIG" "$INFRAHUB_SYNC_API_URL/api/configs"
+
+rm -f "$CURL_CONFIG"
+```
+
+From Python:
+
+```python
+from infrahub_sync.client import SyncClient
+
+with SyncClient("http://127.0.0.1:8001", "<an API token>") as client:
+    print(client.get_health().workers.live_workers)
+```
+
+### Plan verification details
+
+A managed write is admitted once and bound to the checksum of the plan you
+reviewed. Nothing is written at the destination until the apply names that
+exact checksum. The checksum is the confirmation; there is no interactive prompt.
+
+The operator sequence above is the authoritative command sequence for planning,
+reviewing, applying, and reading a run. The following verification is optional
+and does not create another plan or apply sequence.
+
+`infrahub-sync verify RUN_ID` runs every check that `apply` runs before its first
+write, against the destination, and writes nothing; see
+[Verify the plan against the destination](#verify-the-plan-against-infrahub).
+The same verification is a direct authenticated call to the API, which creates its
+own private curl configuration and removes it afterwards:
+
+```bash
+umask 077
+CURL_CONFIG=$(mktemp)
+printf 'header = "Authorization: Bearer %s"\n' \
+  "$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)" \
+  > "$CURL_CONFIG"
+
+curl -sS -X POST --config "$CURL_CONFIG" \
+  -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+  -d '{"reason": "second opinion before applying"}' \
+  "$INFRAHUB_SYNC_API_URL/api/runs/RUN_ID/verify"
+
+rm -f "$CURL_CONFIG"
+```
+
 ## Related pages
 
 - [Sync without a review step](./sync-without-review.mdx) when nobody needs to check the changes before they are written.

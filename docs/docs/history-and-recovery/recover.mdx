@@ -144,7 +144,7 @@ For any other failure:
    a Prefect UI address. You can also filter flow runs in the Prefect UI by the tag
    `run:RUN_ID`. Open `prefect_flow_run_url`, or `<prefect-ui>/runs/flow-run/FLOW_RUN_ID`, in a
    browser. The state message of the failed flow run contains the error. A Compose deployment serves no Prefect UI until you add the
-   override snippet in [Open the Prefect UI](../deploy/install/compose-deployment.mdx#open-the-prefect-ui);
+   override snippet in [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui);
    with it, the UI is at `http://127.0.0.1:4200` with the default port. The
    [local development stack](../development-stack.mdx) serves it at `http://127.0.0.1:4230`.
 
@@ -465,6 +465,49 @@ While a write runs, Infrahub Sync saves its position in the plan after every 500
 When every sync fails, for example because no worker is running, the cause is the service and not the sync. See [Check health](../deploy/observe/health.mdx). When a schedule stops after repeated failed syncs, see [Manage schedules](../automated-syncs/manage-schedules.mdx#the-schedules-page-in-the-web-interface).
 
 {/* TODO: the plan says a schedule stops after five failed syncs; the number is not checked in the code. A maintainer must confirm before this page states it. */}
+
+## Reconcile a write with an unknown outcome
+
+If a write ends without proving what reached the destination, the deployment
+does not retry it by itself. The record carries what is known, including how
+far the write got through the saved plan.
+
+`reconciliation_required` is a field of the run itself rather than something
+buried in its evidence, so deciding whether a run needs reconciling never means
+parsing a failure.
+
+`runs show` prints it, beside the phase, the outcome and the Prefect
+correlation, and prints it for both of its values: `false` is an answer, and a
+field that appeared only when it was true could not be told apart from one this
+command does not report. `runs results` prints what the run itself recorded.
+
+```bash
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+```
+
+Two different records mean an uncertain write. A write execution that ended
+without reporting records phase `interrupted` and outcome `ambiguous`, and sets
+`reconciliation_required`. An apply that began writing and then failed records
+phase `apply-failed` and outcome `failed`, with
+`summary.may_have_partially_written` set and `results.apply_failure` naming the
+stage, the error type, the operations already applied, and the one that failed.
+
+`reconciliation_required` is a write-only verdict: an interrupted `plan` or
+`verify` cannot have written, so it is not set for one. Only a resume that ends
+successfully sets it back to false.
+
+A run with phase `apply-interrupted` or `sync-interrupted` can be resumed on the
+same run: run `verify RUN_ID`, which reports the destination state of each
+operation that may have reached it, then `runs resume RUN_ID
+--expected-checksum CHECKSUM`. See
+[Resume an interrupted apply](#resume-the-sync).
+
+For an `apply-failed` run, or when you do not want to resume, read the record,
+inspect the destination, and then take a fresh plan run. A new plan reads the
+destination as it now is, so what it proposes is what is still outstanding. No
+later run inherits the earlier run's admission. A failure that never began
+writing is an ordinary failed run, and needs only a new plan.
 
 ## What is planned
 

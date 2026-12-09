@@ -44,7 +44,7 @@ Sync worker ──polls──> Prefect server
 The CLI accesses the Sync API; it does not run adapters or read the worker's filesystem.
 Bootstrap jobs create the databases, artifact bucket, work pool and service deployment
 before the API and worker start. Configuration packages are registered separately.
-See [Compose deployment](../../docs/docs/deploy/install/compose-deployment.mdx) for the operating procedure.
+See [Compose deployment](../../docs/docs/deploy/install/overview.mdx) for the operating procedure.
 
 ### One registered run
 
@@ -80,7 +80,7 @@ while they work. For `sync`, the lock covers planning, verification and apply. T
 writes for that configuration; it is not a lock on every destination object that other
 configurations or external tools might change.
 
-For command examples, follow the [reviewed-run procedure](../../docs/docs/deploy/install/compose-deployment.mdx#the-operator-sequence).
+For command examples, follow the [reviewed-run procedure](../../docs/docs/plan-and-apply/create-review-apply.mdx#the-operator-sequence).
 For the stage entrypoints, see [Prefect orchestration](orchestration-prefect.md#registered-service-integration).
 
 ### Read state of each side of a plan
@@ -302,8 +302,8 @@ its plan from object storage, not from a shared cache directory.
 Replacing an API or worker process preserves the database and object-store volumes.
 Retained records do not guarantee that an interrupted write resumes. If the outcome of a write
 is uncertain, inspect its evidence and the destination before creating a fresh plan;
-follow the [uncertain-write procedure](../../docs/docs/deploy/install/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
-Follow the [stop, restart and reset procedure](../../docs/docs/deploy/install/compose-deployment.mdx#stop-restart-and-reset)
+follow the [uncertain-write procedure](../../docs/docs/history-and-recovery/recover.mdx#reconcile-a-write-with-an-unknown-outcome).
+Follow the [stop, restart and reset procedure](../../docs/docs/deploy/maintain/upgrade.mdx#stop-restart-and-reset)
 to choose between replacing processes and deleting durable state.
 
 The qualified deployment is one Linux amd64 host. Process workers and separate storage
@@ -352,7 +352,7 @@ Registered runs build DiffSync models in memory from the destination schema thro
 For adapter development and the direct configuration-directory path,
 `infrahub_sync/generator/` renders models from Jinja2 templates and `plugin_loader.py`
 resolves adapter classes. Filesystem adapter paths belong to that development route;
-a registered package cannot declare one. See [local adapters](../../docs/docs/integrations/local-adapters.mdx).
+a registered package cannot declare one. See [local adapters](../../docs/docs/automate/build-an-adapter.mdx).
 
 ### See also
 

@@ -382,7 +382,7 @@ your data can differ from the example.
 | What you want to do | Current page |
 | --- | --- |
 | Choose how to run V3, and reach the Sync API | [Install Infrahub Sync](../../get-started/install.mdx) |
-| Start a deployment, or replace an older one | [Moving from an older version](../../get-started/quickstart-compose.mdx#moving-from-an-older-version) |
+| Start a deployment, or replace an older one | [Moving from an older version](../../get-started/install.mdx#moving-from-an-older-version) |
 | Check what is qualified, and the product limits | [Supported platforms and limits](../install/platforms-and-limits.mdx) |
 | Convert a V2 `config.yml` into a package | [Move a V2 configuration to V3](#move-a-v2-configuration-to-v3) |
 | Write the configuration | [Create a sync project](../../mapping/write-a-configuration.mdx) |
@@ -390,7 +390,28 @@ your data can differ from the example.
 | Register, plan, review, apply, or run a confirmed sync | [Run a sync](../../plan-and-apply/create-review-apply.mdx) |
 | Look up a command and its options | [Sync CLI](../../reference/cli.mdx) |
 | Pick the adapter for a source system | [Choose an adapter](../../integrations/overview.mdx) |
-| Understand the custom-adapter boundary | [Local adapters](../../integrations/local-adapters.mdx) |
+| Understand the custom-adapter boundary | [Local adapters](../../automate/build-an-adapter.mdx) |
 | Operate a running deployment | [Operate a Compose deployment](../observe/health.mdx) |
 | Set up a development environment | [Contributing](../../contributing.mdx) |
 | Know what each test tier requires | [Testing tiers](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guidelines/testing-tiers.md) |
+
+## Wrapper equivalents
+
+Earlier alphas shipped an `infrahub-sync-compose` wrapper script. It is gone: each
+of its commands has a plain `docker compose` equivalent.
+
+| Wrapper command | `docker compose` equivalent |
+| --- | --- |
+| `init` | Write `.env` by hand, or generate it as shown in [An example `.env`](../install/configure.mdx#an-example-env). There is no instance identity: the Compose project name, which defaults to the directory name, plays that role. |
+| `preflight` | `docker compose version --short`, expecting 2.24 or later, then `docker compose config --quiet`, which names the first missing credential. `up` reports a pull failure or a port in use. |
+| `start` | `docker compose up -d --wait`, then check the worker as in [Status](../observe/health.mdx#the-status-procedure-of-a-compose-deployment). |
+| `status` | `docker compose ps`, then `curl -s http://127.0.0.1:8001/api/health` and read `status` and `workers.live_workers`. |
+| `logs` | `docker compose logs --no-color --tail 200 [service]` |
+| `stop` | `docker compose stop` |
+| `restart` | `docker compose restart sync-api sync-worker`, then check the worker. It does not pick up a changed `.env`. |
+| `reset` | `docker compose down --volumes --remove-orphans`. **This deletes every registered configuration, run, retained plan, and artifact**, and nothing asks for confirmation. See [Reset the deployment](./upgrade.mdx#reset-the-deployment). |
+| `cli` | `docker compose run --rm --no-deps -T cli ARGS`. For a sync configuration, add a read-only mount, as in [Registering a sync configuration](#registering-a-sync configuration). |
+
+The image binding file, the `.instance` file, `operator.env`, and the
+`secrets/` directory have no successor. The administrator password that lived in
+`secrets/` is now `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` in `.env`.

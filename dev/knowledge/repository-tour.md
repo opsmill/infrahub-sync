@@ -316,7 +316,7 @@ How the Compose deployment reaches its object store and trusts a private CA:
   store reports it absent. Last, it writes one new check key create-only twice, to confirm that
   the store accepts the first write and refuses the second, and deletes the key. Each failure
   is one fixed name, printed as `refused: <name>`. The operator page lists the names
-  ([Use your own S3-compatible store](../../docs/docs/deploy/install/compose-deployment.mdx#use-your-own-s3-compatible-store)).
+  ([Use your own S3-compatible store](../../docs/docs/deploy/install/configure.mdx#use-your-own-s3-compatible-store-with-compose)).
 - `bootstrap.main()`, `worker.main()` and `serve.build_app()` call
   `trust_store.install_custom_ca_bundle()` before they build any client. When the directory
   that `INFRAHUB_SYNC_CA_DIRECTORY` names holds `*.pem` or `*.crt` files, it writes one bundle,
@@ -463,7 +463,7 @@ installed version.
 A source adapter other than Infrahub is installed from a Git repository. During the install request,
 the Sync API reads the project, checks it as data and stores its files as the stored source of the
 version; each sync worker installs the version from that stored source, and a run loads the installed
-directory. [Git adapter runtime](../../docs/docs/integrations/git-runtime.md) describes the path. These modules read,
+directory. [Git adapter runtime](../../docs/docs/deploy/install/adapters.mdx#how-an-adapter-reaches-a-sync) describes the path. These modules read,
 check, store, install and load the versions.
 
 `infrahub_sync/adapter_files/` reads, checks, installs and loads adapter versions. Only `loading.py`, in
@@ -522,7 +522,7 @@ its key list and the list of maintained names were removed (decision F of 2026-1
 
 `tasks/adapters.py` holds `adapters.provided-libraries`. The Sync image carries no adapter and no list
 of adapters.
-[Manage adapter versions](../../docs/docs/integrations/managing-adapters.mdx) is the operator page.
+[Manage adapter versions](../../docs/docs/deploy/install/adapters.mdx) is the operator page.
 
 #### Adapter projects {#adapter-projects}
 
@@ -566,7 +566,7 @@ These three are development and internal machinery, not the registered route:
   instead (`adapter_files/loading.py`), and a registered package cannot declare an adapter target.
   Since spec 031 (T073) the only adapter module of the Sync package that the loader can resolve
   by name is `infrahub`. `resolve_installed_adapter_class` and `resolve_installed_model_base`
-  have no caller outside the tests. See [Local adapters](../../docs/docs/integrations/local-adapters.mdx).
+  have no caller outside the tests. See [Local adapters](../../docs/docs/automate/build-an-adapter.mdx).
 - [`infrahub_sync/dependency_graph.py`][src-infrahub-sync-dependency-graph-py] computes write-order tiers from a configuration's
   `schema_mapping`, which is why `order` can be omitted.
 
@@ -653,7 +653,7 @@ records the upstream commit and the local additions.
   `tests/compose/test_compose_contract.py`, one for each file, fail on an image named by tag
   alone; the byte-equal test covers the copy. The Sync image itself is pinned by tag in the
   root file (ADR 0016) and built from the checkout in the development stack.
-  [Compose deployment](../../docs/docs/deploy/install/compose-deployment.mdx) is the operator page.
+  [Compose deployment](../../docs/docs/deploy/install/overview.mdx) is the operator page.
 - [`examples/`][src-examples] holds seventeen directories, and they are not uniform. Five —
   `aci_to_infrahub`, `custom_adapter`, `netbox_to_infrahub`,
   `prometheus_to_infrahub (node_exporter)` and `slurpit_to_infrahub` — pair a `config.yml` with

@@ -25,7 +25,7 @@ The adapter fits your API when all three of these are true:
 - Each record has an `id`, or another key whose name ends in `_id`.
 
 If one of them is false, the system needs an adapter of its own; see
-[Write an adapter](./authoring-adapters.mdx). When an adapter exists for your system, such as
+[Write an adapter](../automate/build-an-adapter.mdx). When an adapter exists for your system, such as
 NetBox or Nautobot, choose that adapter instead: it is written for the system's data model and
 handles its nested data and authentication, as [Choose an adapter](./overview.mdx) describes.
 
@@ -49,7 +49,7 @@ infrahub-sync adapters install --source <source> --ref genericrestapi/v1.0.1 --d
   --reason "Generic REST API adapter 1.0.1"
 ```
 
-[Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the
+[Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes the
 adapter sources, the checks of an install and the history of each adapter. The adapter needs no
 library beyond the ones Sync provides.
 
@@ -225,7 +225,7 @@ The rules that apply to every mapping, including filters and transforms, are in 
 ## Limits
 
 These limits describe the current behavior of version 1.0.1. If your API does not fit them, read
-it with an adapter of its own; see [Write an adapter](./authoring-adapters.mdx).
+it with an adapter of its own; see [Write an adapter](../automate/build-an-adapter.mdx).
 
 - **One response for each mapping entry.** The adapter follows no link to a next page. If the API
   splits its records into pages, the sync reads only the first page.
@@ -283,7 +283,7 @@ correct, and the problem is in the mapping or the credential.
 ## Related pages
 
 - [Choose an adapter](./overview.mdx): which adapter reads which system.
-- [Manage adapter versions](./managing-adapters.mdx): install, check and remove adapter versions.
+- [Manage adapter versions](../deploy/install/adapters.mdx): install, check and remove adapter versions.
 - [Manage stored credentials](./credentials.mdx): create the credential the source block names.
 - [Configuration package](../mapping/register-and-validate.mdx): register the sync configuration.
 - [Peering Manager adapter](./peering-manager.mdx) and [Webex adapter](./webex.mdx): two adapters

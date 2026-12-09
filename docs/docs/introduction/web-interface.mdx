@@ -116,3 +116,60 @@ infrahub-sync tokens list
 
 See [Manage accounts](../deploy/security/accounts.mdx) for administrator permissions, token creation and
 account recovery.
+
+## Open the web interface
+
+The Sync API port also serves the Sync web interface, in which a person views
+configurations and runs and acts on them. Open the address of the Sync API port in
+a browser, by default `http://127.0.0.1:8001`. The web interface needs no other
+port, service or setting.
+
+Each person signs in to the web interface with the name and the password of their account:
+
+1. The web interface asks for an account name and a password. Enter them and select
+   **Sign in**.
+2. When the Sync API refuses the sign-in, the page shows one message, the same for a wrong
+   name, a wrong password, a disabled account and a name refused after repeated failures:
+   "The account name or the password is not accepted." When the Sync service is checking too
+   many sign-ins at once, the page asks you to try again in a moment.
+3. When the Sync API accepts the sign-in, it returns a session token. Every request the web
+   interface sends to the Sync API carries that session token, so the person acts with the
+   permissions of their account, as with the CLI.
+
+The header of every page shows the signed-in account. Its menu opens **My account** and offers
+**Sign out**. Signing out ends the session in the Sync service and signs out all tabs and
+windows at the same Sync address in this browser profile. The
+web interface also removes the session token and shows the sign-in form again when the Sync
+API refuses a request with it, for example after the session was unused for the idle period
+(`INFRAHUB_SYNC_SESSION_IDLE_SECONDS`), after an administrator set a new password for the
+account, or after an administrator disabled or deleted the account. When a person changes their
+own password, the session that made the change stays signed in and their other sessions end.
+
+The browser keeps the session token when you close a tab or window, so you can reopen the web
+interface while your session is valid. The web interface never keeps the password.
+
+To give a person access, an administrator creates an account for the person with
+`infrahub-sync accounts create`. This step does not change `.env` or restart a service.
+
+The pages name the account that started a run and the account that registered a configuration
+version. A deleted account is shown as
+`Deleted account` followed by a short identifier.
+See [Manage accounts](../deploy/security/accounts.mdx).
+
+Every signed-in account can view, plan and apply the runs of every account, with or
+without a role. The roles of an account add the management of configurations, adapters, stored
+credentials and accounts. See
+[Built-in roles](../deploy/security/accounts.mdx#built-in-roles) and
+[Accounts and API tokens](../reference/sync-http-api.mdx#accounts-and-api-tokens).
+
+With the Configuration Manager role, or as an administrator, you can register a configuration or add a version by
+dropping a sync configuration file on the Configurations page or on a configuration's page. The
+web interface validates the sync configuration and shows the result before it registers it. See
+[Register a sync configuration from the web interface](../mapping/register-and-validate.mdx#web-interface-checks-and-refusals).
+
+The Sync API is served under `/api` on the same port, for example
+`http://127.0.0.1:8001/api/health`. Keep `INFRAHUB_SYNC_API_URL` set to the address
+without `/api`: the CLI adds it. A script that calls the Sync API directly adds
+`/api` to the address. A request outside `/api` from a client that does not accept
+HTML, such as an earlier route address called by a script, receives a "not found"
+error that states that the Sync API is served under `/api`.

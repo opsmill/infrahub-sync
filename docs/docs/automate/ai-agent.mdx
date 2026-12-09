@@ -30,9 +30,9 @@ commands or contact the deployment. Ask for missing non-secret details.
 
 The skills were written for the earlier `infrahub-sync-compose` wrapper, and some
 of their wording names its commands and its `READY`, `DEGRADED`, and `STOPPED`
-states. The [wrapper equivalents](../deploy/install/compose-deployment.mdx#wrapper-equivalents)
+states. The [wrapper equivalents](../deploy/maintain/v2-to-v3.mdx#wrapper-equivalents)
 map each one to its `docker compose` form. The operator procedures in the
-[Compose deployment guide](../deploy/install/compose-deployment.mdx) remain authoritative.
+[Compose deployment guide](../deploy/install/overview.mdx) remain authoritative.
 
 The agent writes the configuration draft to a local file. Neither skill grants
 access to credentials or permission to change a deployment.
@@ -182,7 +182,7 @@ against your actual schema and source data.
 
 You issue the tutorial's registration, validation, and preview commands, then
 review the saved plan. To apply a plan after a person reviewed it, follow the
-[Compose operator sequence](../deploy/install/compose-deployment.mdx#the-operator-sequence).
+[Compose operator sequence](../plan-and-apply/create-review-apply.mdx#the-operator-sequence).
 The agent's local draft is preparation for those checks, not a successful sync.
 
 [skills-install]: https://github.com/opsmill/infrahub-sync/blob/50a37242007956f91553a2c9ecaee501b7a08022/deploy/compose/skills/README.md#install

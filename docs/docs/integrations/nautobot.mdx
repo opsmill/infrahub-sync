@@ -14,7 +14,7 @@ In version 1.0.1, the adapter has the source role only: it reads from Nautobot a
 
 Before the first sync, you need:
 
-- **An active version of the adapter.** The Sync image does not include the Nautobot adapter. An Adapter Manager or an administrator installs it from the `adapters/nautobot` directory of the [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. The installed version includes its own copy of `pynautobot`, the Nautobot client library. See [Install an adapter version](./managing-adapters.mdx#install-an-adapter-version).
+- **An active version of the adapter.** The Sync image does not include the Nautobot adapter. An Adapter Manager or an administrator installs it from the `adapters/nautobot` directory of the [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. The installed version includes its own copy of `pynautobot`, the Nautobot client library. See [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version).
 - **Nautobot 2.x.** The adapter does not support Nautobot 1.x. When the Nautobot REST API reports a version earlier than 2.0, the adapter's client library refuses to connect, and the run fails. The version measured with Infrahub Sync is Nautobot 2.4.41, as [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions) describes.
 - **A Nautobot API token** whose user can read every endpoint that your mapping names.
   {/* TODO: which Nautobot permissions the token's user needs (for example `view` on each mapped model). The adapter maintainer can supply this. */}
@@ -136,7 +136,7 @@ Nautobot lists its API endpoints and their fields at `/api/docs/` on your server
 
 | What you view | Cause | What to do |
 | --- | --- | --- |
-| `missing-adapter` at registration, or `adapter-not-installed` on a run | No version of the adapter is active. | Ask an Adapter Manager to [install a version](./managing-adapters.mdx#install-an-adapter-version). |
+| `missing-adapter` at registration, or `adapter-not-installed` on a run | No version of the adapter is active. | Ask an Adapter Manager to [install a version](../deploy/install/adapters.mdx#install-an-adapter-version). |
 | `adapter-role-mismatch` at registration | The sync configuration names `nautobot` as its destination. | Name `nautobot` as the source. |
 | `token_rejected` | Nautobot answered a request with HTTP status 401. | Check the token, and set a new value with `infrahub-sync credentials set nautobot-token`. |
 | `permission_missing` | Nautobot answered a request with HTTP status 403. | Check the permissions of the token's user on each mapped endpoint. |
@@ -153,7 +153,7 @@ Nautobot lists its API endpoints and their fields at `/api/docs/` on your server
 ## Related pages
 
 - [Manage stored credentials](./credentials.mdx): create, change and delete the Nautobot and Infrahub credentials.
-- [Manage adapter versions](./managing-adapters.mdx): install, update and remove adapter versions.
+- [Manage adapter versions](../deploy/install/adapters.mdx): install, update and remove adapter versions.
 - [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx): move data into Infrahub one domain at a time.
 - [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx): keep Nautobot in use next to Infrahub.
 - [Schema mapping reference](../reference/schema-mapping.mdx): the syntax of a mapping, with Nautobot examples.

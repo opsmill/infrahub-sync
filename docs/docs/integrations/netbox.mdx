@@ -36,7 +36,7 @@ The installed version includes the NetBox client library, `pynetbox`, so the syn
 nothing else. `infrahub-sync adapters list` shows the active version. You can install version
 1.0.1 on Sync 3.0 and later 3.x releases. Without an active version, registration reports
 `missing-adapter`, and a run of an existing configuration fails with `adapter-not-installed`. For
-upgrades and removals, see [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version).
+upgrades and removals, see [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version).
 
 **A NetBox API token** for an account that can read every endpoint your mapping names. A token with
 "write enabled" turned off is enough, because the adapter only reads.
@@ -200,7 +200,7 @@ sites, see the
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | Registration reports `missing-adapter` | No version of the adapter is active | Install a version, as in [Requirements](#requirements) |
-| A run fails with `adapter-not-installed` or another adapter cause | The run cannot load the adapter | Follow [When a run cannot load its adapter](./managing-adapters.mdx#when-a-run-cannot-load-its-adapter) |
+| A run fails with `adapter-not-installed` or another adapter cause | The run cannot load the adapter | Follow [When a run cannot load its adapter](../deploy/install/adapters.mdx#when-a-run-cannot-load-its-adapter) |
 | Validation reports `adapter-role-mismatch` | The configuration names `netbox` as its destination | Name `netbox` as the source |
 | Validation reports `undeclared-setting` or `inline-credential-value` | `settings` holds a key other than `url` and `verify_ssl`, or a token | Remove the key; store the token as a credential |
 | Validation reports `setting-contains-credential-material` or `endpoint-not-absolute` | `url` holds a user name, password, query or fragment, or does not start with `http://` or `https://` | Write the bare NetBox address |
@@ -229,7 +229,7 @@ sync configuration.
 
 - [Choose an adapter](./overview.mdx): the other adapters, and when to use the Generic REST API adapter.
 - [Manage stored credentials](./credentials.mdx): create, change and delete the NetBox token.
-- [Manage adapter versions](./managing-adapters.mdx): install and upgrade the adapter.
+- [Manage adapter versions](../deploy/install/adapters.mdx): install and upgrade the adapter.
 - [Schema mapping reference](../reference/schema-mapping.mdx): the mapping syntax, with NetBox patterns.
 - [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx): keep NetBox as the system of record for part of your data.
 - [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx): move to Infrahub one model at a time.

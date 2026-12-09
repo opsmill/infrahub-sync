@@ -47,7 +47,7 @@ with the finding `adapter-role-mismatch`.
   The first command records the repository as an adapter source, once per deployment. On the
   "Adapters" page of the web interface, "Add the OpsMill repository" records the same repository
   under a name of its own; give that name to `--source`. See
-  [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) for what an install
+  [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) for what an install
   checks.
 - **No extra library.** The adapter parses the Prometheus text format with `prometheus-client`,
   which Infrahub Sync already provides.
@@ -260,7 +260,7 @@ at `match_path`, with the same value.
 
 ## Related pages
 
-- [Manage adapter versions](./managing-adapters.mdx): install and update the adapter, and what to
+- [Manage adapter versions](../deploy/install/adapters.mdx): install and update the adapter, and what to
   do when a run cannot load it.
 - [Manage stored credentials](./credentials.mdx): create the credential that the source block names.
 - [Schema mapping reference](../reference/schema-mapping.mdx): identifiers, references, filters

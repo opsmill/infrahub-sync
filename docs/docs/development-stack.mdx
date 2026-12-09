@@ -137,7 +137,7 @@ already uses port 8000, export another port before you start the stack, for exam
 `export INFRAHUB_PORT=8090`. Every task reads the port from the resolved Compose file, so
 `dev.smoke` and `dev.seed` use the same value.
 
-The Sync API of this stack and of the [Compose deployment](./deploy/install/compose-deployment.mdx) both
+The Sync API of this stack and of the [Compose deployment](./deploy/install/overview.mdx) both
 default to host port 8001, which leaves port 8000 to Infrahub. To run that deployment and this
 stack at the same time, export another `SYNC_API_PORT` here or set `INFRAHUB_SYNC_API_PORT` in
 the deployment's `.env`.
@@ -453,7 +453,7 @@ To use an S3-compatible store you run instead of the bundled one, set these vari
 
 The development stack reads the credentials from `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY`, not
 from the `INFRAHUB_SYNC_S3_ACCESS_KEY` and `INFRAHUB_SYNC_S3_SECRET_KEY` of the
-[Compose deployment](./deploy/install/compose-deployment.mdx). When they are unset, the Sync processes use the
+[Compose deployment](./deploy/install/overview.mdx). When they are unset, the Sync processes use the
 bundled store's development keys. `dev.deps` prints the endpoint as the object store. If
 `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` is set while the endpoint still names the bundled store,
 `dev.deps`, `dev.api` and `dev.worker` refuse to start and name both settings.
@@ -677,3 +677,17 @@ Use the addresses the worker container can reach, as in step 6.
 | `dev.logs [-n SERVICE] [-l LINES]` | Shows the last lines of one service's logs, `sync-api` and 50 lines by default. |
 | `dev.stop` | Stops the containers and keeps the data volumes. |
 | `dev.destroy` | Removes the containers and the data volumes and keeps the image. |
+
+## Developing the deployment file
+
+The Compose suite brings up the real `docker-compose.yml` through a Docker
+daemon and tears it down. It runs against an image you build locally, selected
+through the same two settings an operator uses:
+
+```bash
+docker build -f development/Dockerfile -t infrahub-sync:compose-test .
+INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test uv run pytest -m compose tests/compose
+```
+
+The nightly workflow runs the same command. For the stack that builds from your
+checkout, see the sections above.

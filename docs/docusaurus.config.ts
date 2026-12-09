@@ -74,7 +74,7 @@ const config: Config = {
           },
           {
             from: '/quickstart-compose',
-            to: '/get-started/quickstart-compose',
+            to: '/get-started/install',
           },
           {
             from: '/adapters/aci',
@@ -82,7 +82,7 @@ const config: Config = {
           },
           {
             from: '/adapters/authoring-adapters',
-            to: '/integrations/authoring-adapters',
+            to: '/automate/build-an-adapter',
           },
           {
             from: '/guides/credentials',
@@ -98,7 +98,7 @@ const config: Config = {
           },
           {
             from: '/adapters/git-runtime',
-            to: '/integrations/git-runtime',
+            to: '/deploy/install/adapters',
           },
           {
             from: '/adapters/infrahub',
@@ -114,11 +114,11 @@ const config: Config = {
           },
           {
             from: '/adapters/local-adapters',
-            to: '/integrations/local-adapters',
+            to: '/automate/build-an-adapter',
           },
           {
             from: '/adapters/managing-adapters',
-            to: '/integrations/managing-adapters',
+            to: '/deploy/install/adapters',
           },
           {
             from: '/adapters/msgraphsync',
@@ -186,7 +186,7 @@ const config: Config = {
           },
           {
             from: '/compose-deployment',
-            to: '/deploy/install/compose-deployment',
+            to: '/deploy/install/overview',
           },
           {
             from: '/container-image',
@@ -194,7 +194,7 @@ const config: Config = {
           },
           {
             from: '/kubernetes-deployment',
-            to: '/deploy/install/kubernetes',
+            to: '/deploy/install/overview',
           },
           {
             from: '/operations/supported-platforms-and-limits',
@@ -259,6 +259,34 @@ const config: Config = {
           {
             from: '/integrations/device42',
             to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/managing-adapters',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/integrations/git-runtime',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/integrations/local-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/integrations/authoring-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/deploy/install/compose-deployment',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/deploy/install/kubernetes',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/get-started/quickstart-compose',
+            to: '/get-started/install',
           },
           {
             from: '/use-with-an-ai-agent',

@@ -22,9 +22,29 @@ from typer.testing import CliRunner
 from infrahub_sync.client import SyncClient
 from tests.compose.conftest import REPO_ROOT
 
-DOCUMENT_ID = "deploy/install/compose-deployment"
-PAGE = REPO_ROOT / "docs" / "docs" / f"{DOCUMENT_ID}.mdx"
-QUICKSTART = REPO_ROOT / "docs" / "docs" / "get-started" / "quickstart-compose.mdx"
+DOCS = REPO_ROOT / "docs" / "docs"
+# The Compose procedures are on the pages of the task they belong to, not on a page of their own.
+DOCUMENT_IDS = (
+    "deploy/install/configure",
+    "deploy/install/adapters",
+    "deploy/install/private-ca",
+    "deploy/install/container-image",
+    "deploy/install/platforms-and-limits",
+    "deploy/maintain/upgrade",
+    "deploy/maintain/v2-to-v3",
+    "deploy/observe/health",
+    "deploy/observe/logs",
+    "get-started/install",
+    "get-started/first-sync",
+    "history-and-recovery/recover",
+    "plan-and-apply/create-review-apply",
+    "introduction/web-interface",
+    "mapping/prepare-the-schema",
+    "development-stack",
+)
+PAGES = [DOCS / f"{document_id}.mdx" for document_id in DOCUMENT_IDS]
+INSTALL_PAGE = DOCS / "get-started" / "install.mdx"
+CONFIGURE_PAGE = DOCS / "deploy" / "install" / "configure.mdx"
 TROUBLESHOOTING = REPO_ROOT / "docs" / "docs" / "deploy" / "troubleshoot.mdx"
 SIDEBAR = REPO_ROOT / "docs" / "sidebars.ts"
 API_REFERENCE = REPO_ROOT / "docs" / "docs" / "reference" / "sync-http-api.mdx"
@@ -47,7 +67,7 @@ COMPOSE_SUITE_COMMAND = (
 # `infrahub-sync`. Each has to be a call the shipped CLI has.
 CLI_CALLS = (
     "configs list",
-    "configs register package.yml --reason 'register my configuration'",
+    "configs register sync-configuration.yml --reason 'register my configuration'",
     "configs show CONFIG_ID",
     "configs versions CONFIG_ID",
     "configs validate CONFIG_ID 1",
@@ -57,12 +77,22 @@ CLI_CALLS = (
     "runs show RUN_ID",
     "runs results RUN_ID",
     "plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'verify unchanged source'",
-    "configs version CONFIG_ID edited-package.yml --reason 'register edited configuration'",
+    "configs version CONFIG_ID edited-sync-configuration.yml --reason 'register edited configuration'",
 )
 
 
+def python_example_text() -> str:
+    """Return the Python blocks of the section that shows the client calls of the reviewed-run procedure."""
+    text = (DOCS / "plan-and-apply" / "create-review-apply.mdx").read_text(encoding="utf-8")
+    start = text.index("\n### Over HTTP or from Python")
+    following = re.search(r"\n#{2,3} ", text[start + 1 :])
+    end = start + 1 + following.start() if following else len(text)
+    return "\n\n".join(python_blocks(text[start:end]))
+
+
 def page() -> str:
-    return PAGE.read_text(encoding="utf-8")
+    """Return the text of every page that holds a Compose procedure."""
+    return "\n".join(path.read_text(encoding="utf-8") for path in PAGES)
 
 
 def sync_sidebar() -> str:
@@ -85,15 +115,16 @@ def sync_sidebar() -> str:
     raise AssertionError(msg)
 
 
-def test_the_documented_page_path_is_the_one_the_tests_read() -> None:
+@pytest.mark.parametrize("path", PAGES, ids=lambda path: path.name)
+def test_the_documented_page_paths_are_the_ones_the_tests_read(path: Path) -> None:
     """Guards every check below against silently reading a missing file."""
-    assert PAGE.is_file(), PAGE
-    assert page().startswith("---\ntitle: Compose deployment\n---")
+    assert path.is_file(), path
 
 
-def test_the_page_is_listed_in_the_docs_sidebar() -> None:
+@pytest.mark.parametrize("document_id", DOCUMENT_IDS)
+def test_the_page_is_listed_in_the_docs_sidebar(document_id: str) -> None:
     """Docusaurus renders no navigation entry for a page the sidebar omits."""
-    assert f"'{DOCUMENT_ID}'" in sync_sidebar()
+    assert f"'{document_id}'" in sync_sidebar()
 
 
 @pytest.mark.parametrize("call", CLI_CALLS)
@@ -206,7 +237,7 @@ def resolve_step(owner: Any, name: str, *, called: bool) -> Any:  # noqa: ANN401
     return get_type_hints(member)["return"]
 
 
-@pytest.mark.parametrize("chain", client_chains("\n\n".join(python_blocks(page()))), ids=str)
+@pytest.mark.parametrize("chain", client_chains(python_example_text()), ids=str)
 def test_every_documented_client_chain_resolves_against_the_real_client(chain: tuple[tuple[str, bool], ...]) -> None:
     """A method or field the page names has to be one the client actually has.
 
@@ -221,7 +252,7 @@ def test_every_documented_client_chain_resolves_against_the_real_client(chain: t
 
 def test_the_page_takes_at_least_one_chain_from_the_client() -> None:
     """Guards the parametrised check above against silently covering nothing."""
-    assert client_chains("\n\n".join(python_blocks(page()))) != []
+    assert client_chains(python_example_text()) != []
 
 
 # ---------------------------------------------------------------------------
@@ -230,10 +261,13 @@ def test_the_page_takes_at_least_one_chain_from_the_client() -> None:
 
 
 def section(text: str, heading: str) -> str:
-    """Return the body of one `## heading` section, up to the next `## ` heading."""
-    start = text.index(f"\n## {heading}")
-    end = text.find("\n## ", start + 1)
-    return text[start : end if end != -1 else len(text)]
+    """Return the body of one `##` or `###` section, up to the next heading of the same or a higher level."""
+    found = re.search(rf"\n(#{{2,3}}) {re.escape(heading)}", text)
+    assert found, heading
+    start = found.start()
+    level = len(found.group(1))
+    end = re.compile(rf"\n#{{2,{level}}} ").search(text, start + 1)
+    return text[start : end.start() if end else len(text)]
 
 
 def shell_lines(text: str) -> list[str]:
@@ -320,7 +354,7 @@ def test_the_page_runs_the_whole_operator_sequence_in_order_through_the_cli() ->
     """
     calls = [
         line.removeprefix(CLI_PREFIX)
-        for line in shell_lines(section(page(), "Prepare a configuration"))
+        for line in shell_lines(section(page(), "Run the steps from a Compose deployment"))
         if line.startswith(CLI_PREFIX)
     ]
 
@@ -336,7 +370,7 @@ def test_no_documented_shell_line_calls_the_removed_wrapper() -> None:
 
 def test_the_page_still_names_the_cli_service() -> None:
     """The plain CLI is the default, and the page still shows how to run it in a container."""
-    assert any(line.startswith(f"{CLI_SERVICE_PREFIX} cli ") for line in shell_lines(section(page(), "Use it")))
+    assert any(line.startswith(f"{CLI_SERVICE_PREFIX} cli ") for line in shell_lines(section(page(), "Run the CLI from the Compose deployment")))
 
 
 @pytest.mark.parametrize("variable", sorted(required_compose_variables()))
@@ -355,7 +389,7 @@ def env_generators() -> list[tuple[str, str]]:
     )
     return [
         (path.name, match.group(1))
-        for path in (PAGE, QUICKSTART)
+        for path in (CONFIGURE_PAGE, INSTALL_PAGE)
         for match in pattern.finditer(path.read_text(encoding="utf-8"))
     ]
 
@@ -367,8 +401,8 @@ def test_each_page_generates_env_through_a_private_file() -> None:
     """
     pages = sorted(name for name, _script in env_generators())
 
-    assert pages == sorted([PAGE.name, QUICKSTART.name])
-    for path in (PAGE, QUICKSTART):
+    assert pages == sorted([CONFIGURE_PAGE.name, INSTALL_PAGE.name])
+    for path in (CONFIGURE_PAGE, INSTALL_PAGE):
         assert "cat > .env" not in path.read_text(encoding="utf-8"), path.name
 
 
@@ -435,7 +469,7 @@ DOCS_ROOT = REPO_ROOT / "docs" / "docs"
 @pytest.mark.parametrize("category", ERROR_CATEGORIES)
 def test_the_status_section_documents_every_error_category(category: str) -> None:
     """An operator names the failed component's reason from the Compose page alone."""
-    rows = [line for line in section(page(), "Status").splitlines() if line.startswith("| ")]
+    rows = [line for line in section(page(), "The status procedure of a Compose deployment").splitlines() if line.startswith("| ")]
 
     assert any(row.startswith(f"| `{category}` |") for row in rows), category
 
@@ -443,7 +477,7 @@ def test_the_status_section_documents_every_error_category(category: str) -> Non
 @pytest.mark.parametrize("state", ["live", "stale"])
 def test_the_status_section_documents_every_worker_state(state: str) -> None:
     """`/api/health` lists each worker as `live` or `stale`."""
-    rows = [line for line in section(page(), "Status").splitlines() if line.startswith("| ")]
+    rows = [line for line in section(page(), "The status procedure of a Compose deployment").splitlines() if line.startswith("| ")]
 
     assert any(row.startswith(f"| `{state}` |") for row in rows), state
 
@@ -460,9 +494,9 @@ def test_no_page_names_the_removed_status_route() -> None:
     assert naming == []
 
 
-def test_the_quickstart_fetches_the_file_from_the_release_tag() -> None:
+def test_the_install_page_fetches_the_file_from_the_release_tag() -> None:
     """A clean host needs the file and nothing else: no archive to extract, no image to load."""
-    quickstart = QUICKSTART.read_text(encoding="utf-8")
+    quickstart = INSTALL_PAGE.read_text(encoding="utf-8")
 
     assert "https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml" in quickstart
     assert "tar -xzf" not in quickstart

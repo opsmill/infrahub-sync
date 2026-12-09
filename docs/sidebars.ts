@@ -20,7 +20,6 @@ const sidebars: SidebarsConfig = {
         'get-started/demo',
         'get-started/install',
         'get-started/first-sync',
-        'get-started/quickstart-compose',
       ],
     },
     {
@@ -35,14 +34,10 @@ const sidebars: SidebarsConfig = {
       label: 'Integrations',
       items: [
         'integrations/overview',
-        'integrations/managing-adapters',
-        'integrations/git-runtime',
-        'integrations/authoring-adapters',
         'integrations/aci',
         'integrations/genericrestapi',
         'integrations/infrahub',
         'integrations/ipfabric',
-        'integrations/local-adapters',
         'integrations/msgraph',
         'integrations/nautobot',
         'integrations/netbox',
@@ -120,8 +115,7 @@ const sidebars: SidebarsConfig = {
           link: {type: 'doc', id: 'deploy/install/overview'},
           items: [
             'deploy/install/configure',
-            'deploy/install/compose-deployment',
-            'deploy/install/kubernetes',
+            'deploy/install/adapters',
             'deploy/install/container-image',
             'deploy/install/private-ca',
             'deploy/install/platforms-and-limits',
@@ -159,6 +153,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Development resources',
       items: [
+        'automate/build-an-adapter',
         'automate/python-client',
         'automate/http-api',
         'automate/ai-agent',

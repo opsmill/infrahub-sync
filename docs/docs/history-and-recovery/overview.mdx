@@ -10,7 +10,7 @@ A long sync can fail after it has written part of its changes, for example becau
 
 For each sync, Infrahub Sync records its saved plan, the account or the schedule that started it, the version of the sync configuration, the destination branch, how it ended, and when it started. The web interface and the commands call each sync a run: open the **Runs** page, or use the `runs` commands.
 
-Infrahub Sync keeps this history with no time limit. A reset deletes it, together with the retained plans, the registered configurations and the artifacts, and the documented upgrade of a Compose deployment is a reset, so an upgrade deletes the history today. See [Reset the deployment](../deploy/install/compose-deployment.mdx#reset-the-deployment).
+Infrahub Sync keeps this history with no time limit. A reset deletes it, together with the retained plans, the registered configurations and the artifacts, and the documented upgrade of a Compose deployment is a reset, so an upgrade deletes the history today. See [Reset the deployment](../deploy/maintain/upgrade.mdx#reset-the-deployment).
 
 {/* TODO: upgrading without losing the history is in progress; a maintainer must say in which release it is available before this page describes it. Source: capabilities page, "Upgrade without losing history". */}
 
