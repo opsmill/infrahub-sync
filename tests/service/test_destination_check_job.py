@@ -38,6 +38,7 @@ from infrahub_sync.configuration.schema_validation import DestinationSchemaOptio
 from infrahub_sync.product_store import configs
 from infrahub_sync.product_store.claim_proof import CLAIM_HEADER
 from infrahub_sync.product_store.destination_checks import CHECK_CLAIM_SECONDS
+from infrahub_sync.product_store.models import AuditEvent
 from infrahub_sync.service import destination_check_job
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_client import CredentialUnavailableError, ReleasedBlock
@@ -54,7 +55,7 @@ from tests.helpers.installed_destination import (
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.product_store.sample_adapters import install_samples, sample_package_data
 from tests.service import account_api
-from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
+from tests.service.account_api import ADMIN_TOKEN, AccountApi, Clock, bearer, build_account_api
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -744,6 +745,38 @@ def test_a_release_to_a_check_writes_one_event_with_names_and_no_value(checks: C
     assert event.details.revision == 1
     leaked = DESTINATION_TOKEN in event.model_dump_json()
     assert not leaked
+
+
+def test_the_release_event_has_the_time_of_the_claim_check_that_commits_it(
+    checks: Checks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The final claim check and the release event read the clock once, so an advancing clock gives one time."""
+    check_id = checks.validate_version({"branch": "main"}).json()["check_id"]
+    proof = SecretStr("one-clock-proof")
+    checks.claim(check_id, proof)
+
+    def advancing(clock: Clock) -> datetime:
+        clock.now += timedelta(milliseconds=1)
+        return clock.now
+
+    # Every reading of the service clock is one millisecond later than the one before.
+    monkeypatch.setattr(type(checks.api.clock), "__call__", advancing)
+    authorize = checks.api.store.authorize_destination_check_release
+    committed: list[tuple[datetime, datetime]] = []
+
+    def spy(check_id: str, **kwargs: object) -> object:
+        event = kwargs.get("event")
+        if isinstance(event, AuditEvent):
+            committed.append((cast("datetime", kwargs["now"]), event.created_at))
+        return authorize(check_id, **cast("Any", kwargs))
+
+    monkeypatch.setattr(checks.api.store, "authorize_destination_check_release", spy)
+
+    assert checks.release(check_id, proof).status_code == 200
+
+    assert len(committed) == 1
+    claim_checked_at, event_created_at = committed[0]
+    assert claim_checked_at == event_created_at
 
 
 # --- the `destination-check` stage of the service flow ---------------------------------------

@@ -562,13 +562,13 @@ class CredentialActions:
             raise ServiceAPIError(404, "check-not-found", _CHECK_NOT_FOUND_MESSAGE)
         worker_id = job.claiming_worker_id or ""
 
-        def authorized(event: AuditEvent | None = None) -> DestinationCheckJob:
+        def authorized(now: datetime, event: AuditEvent | None = None) -> DestinationCheckJob:
             held = projection.authorize_destination_check_release(
                 check_id,
                 worker_id=worker_id,
                 flow_run_id=request.flow_run_id,
                 proof=proof,
-                now=self._access.now(),
+                now=now,
                 event=event,
                 secrets=self._process_secrets,
             )
@@ -578,7 +578,7 @@ class CredentialActions:
                 )
             return held
 
-        job = authorized()
+        job = authorized(self._access.now())
         if job.credential_name is None:
             return ReleasedCheckCredentials(check_id=check_id, blocks={})
         entry = self._checked_block("destination", job.credential_name, self._checked_package(job))
@@ -586,7 +586,10 @@ class CredentialActions:
             return ReleasedCheckCredentials(check_id=check_id, blocks={})
         credential = entry.credential
         fields = self._decrypted(self._require_cipher(), entry, check_id=check_id)
+        # One clock reading: the claim check and the release event name the same time.
+        now = self._access.now()
         authorized(
+            now,
             check_credential_released_event(
                 actor=principal.actor,
                 starter=job.actor,
@@ -595,8 +598,8 @@ class CredentialActions:
                 registry_version=job.registry_version,
                 name=credential.name,
                 revision=credential.current_revision,
-                created_at=self._access.now(),
-            )
+                created_at=now,
+            ),
         )
         logger.info(
             "credential.released_to_destination_check",
