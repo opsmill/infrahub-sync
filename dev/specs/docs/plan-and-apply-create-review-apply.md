@@ -123,3 +123,10 @@ Operations of a run, from the CLI commands in `infrahub_sync/cli.py` (plan, `run
 ## Mapping to sources
 
 - Plan 1610-1673; RAS 5-25, 157-183, 255-283, 340-366, 439-553; `CLI` 131, 2128-2140; UI `runs/StartRunDialog.tsx`, `runs/RunActions.tsx`; ADR 0071.
+
+## Drafting gate summaries (Steps 4 to 10)
+
+- **Drafted** at `docs/docs/plan-and-apply/create-review-apply.mdx`. Deviations from this outline, for the user to confirm (spec drift): sections not sourced here carry a `TODO` comment and keep the fact out of the prose; the page is shorter than the planned length (overview 50 lines against 60-90, reviewed-plan page 138 against 150-200) because the unsourced items are deferred; the overview title is "Plan and apply a sync" for the sidebar label "Plan and apply".
+- **Step 9 audit passes:** factual (final text re-checked against `cli.py`, `service.py`, `RunActions.tsx`, `StartRunDialog.tsx`, running-a-sync.mdx and orchestration.mdx), placement (path as outlined; no sidebar edit by instruction), customer data (none), voice failure modes and the naturalness read, terminology, corrections ledger (none), overview page content (overview page only), thin input (named in the TODO comments). Subject and verb walks: `dev/specs/docs/plan-and-apply-create-review-apply.checks.md`.
+- **Step 10:** group PR description at `dev/specs/docs/plan-and-apply.pr.md`.
+- Rules read since the last gate: `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-4-create-files.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`. Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md`, `02-workflow/step-11-lint-commit-push.md` (no sidebar or redirect edit; commit per the group brief).

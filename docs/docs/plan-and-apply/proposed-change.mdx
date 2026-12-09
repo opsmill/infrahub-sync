@@ -1,0 +1,57 @@
+---
+title: Review changes in a Proposed Change
+---
+
+A scheduled sync can send its changes to a Proposed Change in Infrahub. The default branch does not change until your team merges the Proposed Change, so someone reviews the changes first. The review happens in Infrahub, not in Infrahub Sync. Infrahub Sync has no approval step of its own, so a Proposed Change is also how a second person reviews a write.
+
+{/* TODO: the product owner to confirm the next two sentences, which come from the plan entry and the roadmap. They were not re-read for this draft. */}
+Without a schedule, you create the branch, apply a plan to it and open the Proposed Change by hand, as the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) shows. With a schedule, Infrahub Sync does those steps at each run.
+
+## Choose the write target of the schedule
+
+A schedule writes either to a review branch with a Proposed Change, which is the default, or directly to the target branch. This page covers the review branch. [Schedule sync runs](../automated-syncs/orchestration.mdx#create-a-schedule) describes how to create the schedule and its other settings.
+
+Only scheduled syncs can use a Proposed Change today. {/* TODO: the product owner to confirm that the page may state that manual syncs are planned (INFP-655). */}For a manual sync, follow the tutorial.
+
+To change an existing schedule to the review branch, run `infrahub-sync schedules change SCHEDULE --write-to-branch-review`.
+
+## What each scheduled run does
+
+A run with branch review does these things, in this order:
+
+1. Creates the branch `sync/<schedule name>-<YYYYMMDD>-<6 hexadecimal characters>` from the default branch, with the date of the start time in UTC.
+2. Plans against that branch. When the plan has no change, the run deletes the branch and ends with the outcome `no-change`, so Infrahub holds no branch and no Proposed Change of that run.
+3. Writes the plan to the branch. When the plan leaves out records, the run still writes the other records, because the Proposed Change is the review.
+4. Opens a Proposed Change titled `Scheduled sync <schedule name> <YYYY-MM-DD HH:MM> UTC`. Its description gives the counts of records to create, to update and left out. When records were left out, it gives the command that lists them: `infrahub-sync runs plan <run_id> --left-out`.
+5. Closes the schedule's earlier Proposed Change that is still open, with the comment `Replaced by <proposed change> (run <run_id>)`, and deletes its branch. Your team therefore has one Proposed Change of the schedule to review, the newest.
+
+## Review the changes in Infrahub
+
+The schedule page of the web interface shows the review branch name and the Proposed Change ID as text, with a link to the run that opened them. It does not link into Infrahub, so find the branch and the Proposed Change in Infrahub.
+{/* TODO: the Infrahub documentation owner to give the pages to link for reviewing, approving and merging a Proposed Change, and where to find the Proposed Change in the Infrahub web interface. Those pages are not in this repository. */}
+
+The merge of the Proposed Change is the review: nobody reviews the plan of such a run in Infrahub Sync. A run with branch review cannot be verified, applied or resumed in Infrahub Sync, and the Sync API refuses those requests with `scheduled-run-not-appliable`. The next scheduled run replaces it.
+
+## Before the next scheduled run
+
+The next scheduled run replaces an open Proposed Change and deletes its branch:
+
+- When you changed a value on the branch and did not approve or merge the Proposed Change, the next run closes the Proposed Change and deletes the branch with your edit. To keep an edit, approve the Proposed Change first, or make the edit on another branch.
+- When a person approved the Proposed Change and has not merged it, the schedule starts no run. Each start is recorded as skipped with the outcome `skipped-approved-change-open`. After a person merges or closes the Proposed Change, the next start runs.
+- A Proposed Change that a person merged, closed or deleted is left unchanged, and so is its branch.
+
+Review, approve and merge the Proposed Change before the next scheduled run.
+
+## What the Infrahub token needs
+
+Without the items below, the run writes the branch and records a failure when it opens the Proposed Change.
+
+- The default branch of Infrahub is `main`. A run fails with `destination_default_branch_not_main` otherwise.
+- The account of the worker's Infrahub token has the object permissions `create` on `CoreProposedChange` and `CoreChangeComment`, and `update` on `CoreProposedChange`, for branches other than the default branch. It needs the global permission `delete_branch` only for a branch that another account created.
+
+These permissions come from the Infrahub source code. The branch and Proposed Change requests were run against Infrahub 1.11.9 with an administrator account only. {/* TODO: a maintainer to test an account limited to these permissions. Not known whether it works. */}
+
+## Related pages
+
+- [Schedule sync runs](../automated-syncs/orchestration.mdx) to create the schedule and set its write target.
+- [Create, review and apply a plan](./create-review-apply.mdx) to review a manual sync in Infrahub Sync.

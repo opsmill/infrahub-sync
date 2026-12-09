@@ -1,0 +1,76 @@
+---
+title: Sync without a review step
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A one-step sync creates a plan and applies it in the same run, without a pause for review. Compared with [a reviewed plan](./create-review-apply.mdx), it skips the review of the changes before they are written. It still asks you to confirm the destination and the branch, it still saves the plan before the first write, and it still stops when the plan leaves records out. A one-step sync creates and updates nodes and deletes none.
+
+## When to sync in one step
+
+{/* TODO: the product owner to confirm this section. Only the NetBox demo tutorial states when to choose a one-step sync. */}
+Sync in one step when nobody needs to check the changes before they are written, for example after you have reviewed plans of the configuration and trust its mapping. A one-step sync does not apply a plan that you reviewed earlier; it creates a new one. To check the exact changes first, [create, review and apply a plan](./create-review-apply.mdx).
+
+## Start the sync
+
+<Tabs groupId="method" queryString>
+  <TabItem value="cli" label="CLI" default>
+
+```bash
+infrahub-sync sync --config-id CONFIG_ID --version 1 --branch BRANCH \
+  --reason "inventory synchronization"
+```
+
+  </TabItem>
+  <TabItem value="web" label="Web interface">
+
+In the dialog that starts a run, choose **Sync without review**, tick the confirmation, and select **Sync now**.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+{/* TODO: an HTTP API request example. The reference lists `POST /runs` and the parameter `confirm_writes`, but no request body was verified for this draft. */}
+`POST /runs` with the operation `sync` requires `confirm_writes`. See the [Sync HTTP API reference](../reference/sync-http-api.mdx).
+
+  </TabItem>
+</Tabs>
+
+## Confirm the destination and the branch
+
+A one-step sync has no reviewed plan to stop a write you did not intend, so the confirmation is the point where you can stop it. Before it sends the run, `sync` asks:
+
+```text
+Write to branch BRANCH of infrahub at http://infrahub:8000? The sync plans and writes in one run, with no review of the plan.
+```
+
+The branch is the one that the configuration version declares, then `--branch`, then `main`. Answer `y` to send the run. Any other answer sends nothing and exits with the code 1.
+
+In a script or a cron entry, where no one can answer, pass `--yes`. Without `--yes`, `sync` sends nothing and exits with the code 2. The web interface asks for the same confirmation with a checkbox.
+
+{/* TODO: the product owner to say what the confirmation asks when the destination has no branches. Not known. */}
+
+## Read the result
+
+The worker saves the plan before the first write. Read it afterwards with `infrahub-sync runs plan RUN_ID`; [Review the plan](./running-a-sync.mdx#review-the-plan) describes the output.
+
+## When the sync stops after its plan
+
+When the plan leaves out records, the run stops after the plan, before any write. It ends with the phase `planned` and the outcome `left-out-review-required`, and the command exits with the code 1 and prints:
+
+```text
+sync stopped: left_out_review_required (6 records left out)
+hint: Review the plan with `infrahub-sync runs plan <run_id> --problems` and `--left-out`, then apply it with `infrahub-sync apply <run_id> --expected-checksum <checksum> --confirm-left-out`.
+```
+
+No option of `sync` skips the stop. Choose one of two ways forward:
+
+- Review the left-out records, then apply the stopped run once with `--confirm-left-out`. [Create, review and apply a plan](./create-review-apply.mdx#left-out-records) describes the review.
+- Fix the problems of the records in the source data or in the package, then start a new `sync`. The new sync writes those records too.
+
+## Related pages
+
+- [Create, review and apply a plan](./create-review-apply.mdx) when someone has to check each change before it is written.
+- [Review changes in a Proposed Change](./proposed-change.mdx) when a second person has to review the changes before they reach the default branch.
+- [Schedule sync runs](../automated-syncs/orchestration.mdx) to start the same sync at fixed times.
+- [Recover from an interrupted apply](./running-a-sync.mdx#recover-from-an-interrupted-apply) when the sync stops while it writes. It then ends with the phase `sync-interrupted`.

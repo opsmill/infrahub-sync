@@ -1,0 +1,138 @@
+---
+title: Create, review and apply a plan
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+You create a plan, review it, optionally verify it against Infrahub, and apply it by its checksum. Nothing is written to Infrahub before the apply. The checksum that you give to the apply names the plan that you reviewed, so the apply writes that plan and no other. One person can do every step, or one account can create the plan and another account can review and apply it.
+
+Infrahub Sync has no approval step. When a second person must review a write before it reaches the default branch, use a schedule with branch review, which sends the changes to Infrahub as a [Proposed Change](./proposed-change.mdx).
+
+{/* TODO: the product owner to confirm this section, which states the situation from the plan entry. The capabilities page, the roadmap and the discovery brief were not re-read for this draft. */}
+## Why review a saved plan
+
+A team that loads data into Infrahub under a change process finds problems before they reach Infrahub, and shows a change board that the changes written are the changes that were reviewed. The apply writes the operations saved in the plan, so the team can show that the writes are the reviewed changes. In version 2, the list of changes appeared only in the terminal and was calculated separately from the sync.
+
+## Before you start
+
+- A registered and validated version of a configuration package. [Run a sync](./running-a-sync.mdx#register-the-package) describes both steps.
+- The CLI connected to the Sync API. [Connect the CLI to the Sync API](./running-a-sync.mdx#connect-the-cli-to-the-sync-api) describes it.
+- The branch that the sync writes to. A version that declares a branch always writes to it. Otherwise you give the branch when you create the plan. {/* TODO: a maintainer to say which branch `plan` and `apply` use when the version declares none and `--branch` is not given. Only the `sync` command is documented to use `main`. */}You give the same branch to the apply, and in the web interface you type the branch name to confirm it.
+
+## Create a plan
+
+<Tabs groupId="method" queryString>
+  <TabItem value="cli" label="CLI" default>
+
+```bash
+infrahub-sync plan --config-id CONFIG_ID --version 1 \
+  --branch BRANCH --reason "review inventory import"
+```
+
+`plan` waits for the plan, then prints the `run_id`, the `plan_checksum` and the number of changes by action and by kind. The CLI waits for at most 30 minutes by default; `--wait-timeout` changes the wait, in seconds. See the [CLI reference](../reference/cli.mdx).
+
+  </TabItem>
+  <TabItem value="web" label="Web interface">
+
+Start a run and choose **Plan for review**, which writes nothing. Select **Create plan**. [Use the web interface](../introduction/web-interface.mdx) shows each page next to its CLI commands.
+
+  </TabItem>
+</Tabs>
+
+## Review the plan
+
+The summary counts the changes by action and by kind. To read the changes one by one, print them:
+
+```bash
+infrahub-sync runs plan RUN_ID --detail
+```
+
+Each change starts with one line: the operation ID, the action, the kind and the identity of the node. The lines below it show the values that the change writes and one line for each peer of each relationship:
+
+```text
+op_3f2a9c0d1e4b5a67 create InterfacePhysical device=Rack-1,DM-Akron,rtr01 name=ge-0/0/0
+  payload: {"mtu":1500,"name":"ge-0/0/0"}
+  device -> DcimDevice[Rack-1,DM-Akron,rtr01]
+  tags -> BuiltinTag[core]
+```
+
+The plan can also list deletes, for nodes that Infrahub holds and the source does not contain. An apply never runs a delete. The detailed output marks each delete as `(not executed)`, so do not expect a listed delete to happen. The options that filter a large plan, and the rules for how identities are printed, are in the [CLI reference](../reference/cli.mdx).
+
+### Left-out records
+
+A plan checks every source record before it saves anything. A record that cannot be written as it is, for example a Dropdown value that is not one of the attribute's choices, is left out of the plan with its reason, and so are the records that depend on it through a required relationship. A record that lacks only an optional relationship is still synced, without that relationship.
+
+After the counts, `plan` prints how many records it left out and the first 20 problems:
+
+```text
+left_out: 6 (with a problem: 1, depending on one: 5)
+problems: 1
+```
+
+List every entry with `infrahub-sync runs plan RUN_ID --left-out`, or every problem with `--problems`. Fix a problem in the source data or in the package, then create a new plan. The next plan on the same source data lists the records again until you fix them. {/* TODO: a maintainer to say whether this page names the problem types or links the reference. The problem types are listed in the Run a sync page. */}
+
+## Verify the plan against Infrahub
+
+Verifying is optional. It runs every check that the apply runs before its first write, and it writes nothing. It needs to reach Infrahub with the same credentials and network access that the apply uses, so it fails when it cannot.
+
+```bash
+infrahub-sync verify RUN_ID --reason "check plan before apply"
+```
+
+A verified plan is not an accepted plan. `verify` records no decision about the plan: the decision to write is the apply that names the checksum of the plan you reviewed.
+
+## Apply the plan
+
+<Tabs groupId="method" queryString>
+  <TabItem value="cli" label="CLI" default>
+
+Give the checksum that the review printed, and the same branch that you gave to `plan`:
+
+```bash
+infrahub-sync apply RUN_ID --expected-checksum CHECKSUM \
+  --branch BRANCH --reason "apply reviewed inventory import"
+infrahub-sync runs show RUN_ID
+```
+
+When `runs show` reports `phase: applied` and `execution_state: completed`, the apply is finished.
+
+  </TabItem>
+  <TabItem value="web" label="Web interface">
+
+Select **Apply** on the run, type the destination branch to confirm it, and select the button that names the number of changes.
+
+  </TabItem>
+</Tabs>
+
+When the plan leaves out records, the apply stops before any write until you confirm that you reviewed them. Add `--confirm-left-out`, or tick the confirmation in the web interface. Without it, the CLI prints the number of left-out records:
+
+```text
+apply refused: this plan leaves out 6 records; confirm with --confirm-left-out
+```
+
+The apply stops in these cases:
+
+- The service refuses a checksum that differs from the checksum of the saved plan, before it writes.
+- Before the first write, and again before each operation, the apply checks every planned field against the current Infrahub schema. When a field is no longer writable, or a planned value would be dropped, it refuses the write and names the kind and the field. Create and review a new plan.
+- A plan saved by a release earlier than the one that added problem reporting can be reviewed but not applied. Create a new plan.
+
+If the apply stops, the changes that it wrote before it stopped stay written. For a large apply, the default wait of 30 minutes can end before the apply does; the run continues on the service, and `--wait-timeout` sets a longer wait. See [Recover from an interrupted apply](./running-a-sync.mdx#recover-from-an-interrupted-apply).
+
+## Withdraw a plan
+
+To withdraw a plan that you do not want applied, cancel its run:
+
+```bash
+infrahub-sync runs cancel RUN_ID --yes
+```
+
+The run's phase becomes `cancelled`, nothing is written to Infrahub, and the apply refuses the run. To try again, create a new plan.
+
+{/* TODO: the product owner to say what this page states about the destination, the branch, verifying and the check before each write when the destination is not Infrahub. Not known. */}
+
+## Related pages
+
+- [Sync without a review step](./sync-without-review.mdx) when nobody needs to check the changes before they are written.
+- [Review changes in a Proposed Change](./proposed-change.mdx) when a second person must review the changes, in Infrahub, before they reach the default branch.
+- [Recover from an interrupted apply](./running-a-sync.mdx#recover-from-an-interrupted-apply) when the apply stops partway.
