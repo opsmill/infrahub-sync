@@ -526,7 +526,9 @@ export function RunPage({ runId }: { runId: string }) {
   const counts = runCounts(run);
   const changes = changesState(run, hasPlan, planExpired, counts);
   // The branch the run writes to, even when the run records none, as the Apply dialog resolves it.
-  const writesTo = run.destination_branch ?? (destination ? (destination.branch ?? "main") : null);
+  // A destination without branches (not Infrahub) has none.
+  const writesTo =
+    run.destination_branch ?? (destination?.branches ? (destination.branch ?? "main") : null);
   const planRequest: PlanRequest = {
     data: download.plan,
     error: download.error,
@@ -703,6 +705,7 @@ export function RunPage({ runId }: { runId: string }) {
         <ResumeWithPlan
           run={run}
           writesTo={writesTo ?? undefined}
+          destination={destination}
           onClose={close}
           onDone={focusHeading}
         />
@@ -733,7 +736,13 @@ export function RunPage({ runId }: { runId: string }) {
         />
       )}
       {dialog === "cancel" && canCancel && (
-        <CancelDialog run={run} entry={open} onClose={close} onDone={focusHeading} />
+        <CancelDialog
+          run={run}
+          entry={open}
+          destination={destination}
+          onClose={close}
+          onDone={focusHeading}
+        />
       )}
       {dialog === "plan" &&
         hasPermission(me, "plan") &&

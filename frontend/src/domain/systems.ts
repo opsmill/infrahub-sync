@@ -24,6 +24,11 @@ export interface System {
   branch?: string;
   /** The name of the stored credential the block names with `credential`; never a value. */
   credential?: string;
+  /**
+   * Whether the system has branches to write to. Only the adapter named `infrahub` has them
+   * (spec 036, FR-012), the rule `PackageReview` applies too.
+   */
+  branches: boolean;
 }
 
 function setting(adapter: DeclaredAdapter, key: string): string | undefined {
@@ -55,6 +60,7 @@ export function describeSystem(adapter: DeclaredAdapter): System {
     address,
     branch: setting(adapter, "branch"),
     credential: adapter.credential?.trim() || undefined,
+    branches: adapter.name === "infrahub",
   };
 }
 
