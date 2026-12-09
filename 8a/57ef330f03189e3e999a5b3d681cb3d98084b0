@@ -1,0 +1,82 @@
+tests/plan/test_report_models.py
+  s_0d23ea8744f689::t_bd890100bd12ad 123-126,128
+infrahub_sync/service/failure_cause.py
+  s_0d23ea8744f689::t_bdcde23304ee1c 289,327,427-429,433-444
+  s_0d23ea8744f689::t_ded3376155d766 286-288
+  s_0d23ea8744f689::t_c558c23d7ac108 324-326
+  s_0d23ea8744f689::t_2e216359f76946 328-330
+  s_0d23ea8744f689::t_fa2aeaef7d2615 426
+  s_0d23ea8744f689::t_49c8762df2a343 445-446
+  s_0d23ea8744f689::t_ba1539bd5fbd72 179-182,184-187,210,285,293-323,331-333,451,505-510,519-540,611,655-656,982-991,999-1001,1052,1066-1071
+docs/docs/running-a-sync.mdx
+  s_0d23ea8744f689::t_96a12206799b8a 695-696
+  s_0d23ea8744f689::t_5e84f6b7640144 674-694,697
+tests/service/test_failure_cause.py
+  s_0d23ea8744f689::t_046376ab0fd4fd 6
+  s_0d23ea8744f689::t_72ef076d6155d6 44-54,882
+  s_0d23ea8744f689::t_dd438e1f5e9012 13
+  s_0d23ea8744f689::t_4bd52132723aec 879-881
+  s_0d23ea8744f689::t_93de892d600873 883-885
+  s_0d23ea8744f689::t_c27392244a0ae6 792-878,886-916
+tests/plan/test_external_destination_apply.py
+  s_0d23ea8744f689::t_09fad76d7979a9 65
+  s_0d23ea8744f689::t_8e78f9d2b3b4ad 91-94
+  s_0d23ea8744f689::t_bed3a41c05fa5c 123-125
+  s_0d23ea8744f689::t_f92974d65225dd 410-454
+  s_0d23ea8744f689::t_e5f7cab946ccb6 24-25
+  s_0d23ea8744f689::t_13537c591cf07e 34,37
+  s_0d23ea8744f689::t_ce36579cede04a 53
+tests/cli/test_failure_output.py
+  s_0d23ea8744f689::t_b9cd7b856aabed 285-288,302
+  s_0d23ea8744f689::t_a476ca67cf4dd5 10-12,17,20,23-24,34-35,38-39
+  s_0d23ea8744f689::t_76fce15c618fc2 33
+  s_0d23ea8744f689::t_262a6ef80a4f19 282-284
+  s_0d23ea8744f689::t_429a801020bd92 289-291,299-301
+  s_0d23ea8744f689::t_7c834d0d0bf689 303-305
+  s_0d23ea8744f689::t_d1ebc3ad58e915 261-281,292-298,306-332
+tests/service/failure_cases.py
+  s_0d23ea8744f689::t_1070c515879c4f 337-363
+  s_0d23ea8744f689::t_0522b262c2437d 238-280
+  s_0d23ea8744f689::t_e3b776ad272f22 40-41,46
+  s_0d23ea8744f689::t_f6f69ea771b008 281-283
+  s_0d23ea8744f689::t_c6a68ea793a90e 364-366
+  s_0d23ea8744f689::t_d7a6a3cd259def 284,556,563
+tests/helpers/external_destination.py
+  s_0d23ea8744f689::t_663667fd1dca3b 253-255
+  s_0d23ea8744f689::t_afff2a328f8e00 105-138
+  s_0d23ea8744f689::t_ae464786dea3dc 19-23
+  s_0d23ea8744f689::t_6167df58a79966 33,35
+  s_0d23ea8744f689::t_fb52d39a92e1c3 223-226,228-229
+  s_0d23ea8744f689::t_b8658c9a9f8fa3 244-245
+  s_0d23ea8744f689::t_fc264ff5bc05d6 213-214
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_acb2b129b34da1 1945-1952
+  s_0d23ea8744f689::t_587c48fc645926 1966
+  s_0d23ea8744f689::t_89e1ce1e7f37dd 1967-1968
+infrahub_sync/potenda/__init__.py
+  s_0d23ea8744f689::t_e87816275f7dd7 391-395
+  s_0d23ea8744f689::t_cdd3fc0ba85ae3 396-398
+  s_0d23ea8744f689::t_8fc2739a71a04e 12-13,21,78-80,85-87,92-93,348-370,377-381,399-400,1360-1364,1367
+changelog/+destination-http-write-failures.added.md
+  s_0d23ea8744f689::t_164b47824a0da0 1
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_8e735ce67162e7 196,205,219
+infrahub_sync/client/models.py
+  s_0d23ea8744f689::t_0d3fce309e9c6c 1443,1484-1488
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8a57ef330f03189e3e999a5b3d681cb3d98084b0",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

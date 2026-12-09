@@ -1,0 +1,55 @@
+tests/configuration/test_destination_branches.py
+  s_0d23ea8744f689::t_9f5e961065b267 1-71
+  s_0d23ea8744f689::t_5f63cf8bb04ba5 72-77
+tests/configuration/test_validation_core.py
+  s_0d23ea8744f689::t_f4033a87199287 922-931
+  s_0d23ea8744f689::t_6725e1fe778f34 759-760
+tests/helpers/installed_destination.py
+  s_0d23ea8744f689::t_39d199ff63ec7c 22,28
+  s_0d23ea8744f689::t_102956931527aa 64-68
+infrahub_sync/configuration/runtime.py
+  s_0d23ea8744f689::t_08b4ca78083d7a 36-56
+  s_0d23ea8744f689::t_d2e335b6471c1a 8
+changelog/+destination-has-no-branches.added.md
+  s_0d23ea8744f689::t_7eeaf5f9dc6b93 1
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_d178c2a091c6ea 109,117
+docs/docs/orchestration.mdx
+  s_0d23ea8744f689::t_4f19314101cbdf 125-126
+docs/docs/reference/durable-product-records.mdx
+  s_0d23ea8744f689::t_8689f78541a79b 51,62
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_771f005b85da70 2011-2013,2491,2661
+infrahub_sync/configuration/schema_validation.py
+  s_0d23ea8744f689::t_0f1e6cadcb8e4c 68,156,160-161,163-164,315,322-323,325,465-467
+infrahub_sync/configuration/validation.py
+  s_0d23ea8744f689::t_7d69899d57ba03 38,69,572-592,610-611
+infrahub_sync/service/schedule_admission.py
+  s_0d23ea8744f689::t_e215467f33156a 26,79,310,365,452-458,471-486,488,491
+infrahub_sync/service/schedules.py
+  s_0d23ea8744f689::t_2f7b5f6586bd34 34,341-348,577,583,679,685,1239-1240,1268-1272,1328-1331,1332-1340
+infrahub_sync/service/service.py
+  s_0d23ea8744f689::t_b28aae1eb05ff1 42-43,525-537,539-541
+infrahub_sync/utils.py
+  s_0d23ea8744f689::t_69be60e3fe2311 13,191-193,335-337
+tests/data/declaration_parity/findings.json
+  s_0d23ea8744f689::t_d2bc00b3b34abc 4224-4229,4358-4363,4602-4607,4717-4722,4768-4773,4902-4907,5036-5041,5158-5163,5280-5285,6490-6495,6606-6611,6802-6807,6917-6922,6968-6973,7096-7101,7218-7223,7322-7327,7414-7419
+tests/service/test_schedule_admission.py
+  s_0d23ea8744f689::t_9838b917594360 22,36-37,672-766
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6244a8ffd6d5eec24783e8c63a765faab92e63ba",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

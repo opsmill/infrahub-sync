@@ -1,0 +1,29 @@
+tests/plan/test_external_destination_helper.py
+  s_0d23ea8744f689::t_6a9de85792cb90 89
+  s_0d23ea8744f689::t_dc5f1d774209e3 54-55
+  s_0d23ea8744f689::t_87def458bab627 44-46
+  s_0d23ea8744f689::t_4f6f6f03b90f9a 1-21,23-25,27-43,47-53,56-88,90-135
+  s_0d23ea8744f689::t_afdca30a85bda6 22,26
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_397a30df69199a 43
+tests/helpers/external_destination.py
+  s_0d23ea8744f689::t_e8a8a05d76b56d 1-273
+tests/fixtures/declarations/peeringmanager-destination.json
+  s_0d23ea8744f689::t_3de5d56d82fefc 1-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4575a2754be3928625e37a7bbbd07d2fff199e9e",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

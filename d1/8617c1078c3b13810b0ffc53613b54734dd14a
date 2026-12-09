@@ -1,0 +1,22 @@
+tests/test_potenda_check_plan.py
+  s_0d23ea8744f689::t_c38cc61435e085 27
+  s_0d23ea8744f689::t_dac0125b67061c 174-201
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_480e9b89ec5c43 184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d18617c1078c3b13810b0ffc53613b54734dd14a",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

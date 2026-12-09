@@ -1,0 +1,40 @@
+docs/docs/running-a-sync.mdx
+  s_0d23ea8744f689::t_bcb69fa02e209d 684
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_ec8130a08529af 1947-1954
+infrahub_sync/potenda/__init__.py
+  s_0d23ea8744f689::t_c0aa2a5f6d64e9 16-17
+  s_cfa89d89f82c08::t_84715af01cedb7 349-352,386-389,391-392
+tests/cli/test_failure_output.py
+  s_0d23ea8744f689::t_138612a9e5c0ae 310-315,317-318
+tests/service/test_failure_cause.py
+  s_0d23ea8744f689::t_d28a7a6f995767 917-948
+infrahub_sync/service/failure_cause.py
+  s_cfa89d89f82c08::t_0959b1d4d8941c 114-116,145-148,165-168
+infrahub_sync/service/flow.py
+  s_0d23ea8744f689::t_19ad9d032b7da2 2063,2288,2299,2362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "248dc7c5e2c07231c8ab29c0d40f6f9294a70439",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cfa89d89f82c08": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ae5734d4121bcd2ce",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_25c5972405d2e1 169-174
+infrahub_sync/plan/peer_resolver.py
+  s_0d23ea8744f689::t_806ec684d15e39 1-36
+tests/plan/test_peer_resolver_protocol.py
+  s_0d23ea8744f689::t_cfa6d605d3ef70 35,37
+  s_0d23ea8744f689::t_7439eff941fd26 47-48
+  s_0d23ea8744f689::t_536e386949b41f 1-34,36,38-46,49-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "039117b2b46524e7e3ef111e731e4349e087a878",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

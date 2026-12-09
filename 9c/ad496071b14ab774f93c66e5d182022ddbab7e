@@ -1,0 +1,51 @@
+tests/service/test_flow_and_prefect.py
+  s_0d23ea8744f689::t_54df5083bb686b 67
+  s_0d23ea8744f689::t_ff405ce1f92282 1325
+  s_0d23ea8744f689::t_5fcfe0c11764d7 66,68
+  s_0d23ea8744f689::t_f005396e4f937f 208-212,214-215
+  s_0d23ea8744f689::t_83f96a514b6e0d 1332,1335
+  s_0d23ea8744f689::t_ac0769224b625d 1431-1473
+  s_0d23ea8744f689::t_7ea9fd9f63a73b 206,216
+changelog/+destination-http-write-failures.added.md
+  s_0d23ea8744f689::t_436144a38fdfde 1
+tests/service/test_run_log_next_step.py
+  s_0d23ea8744f689::t_051b4075b55c8d 233-237
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_ef6c9a7062f0dc::t_17948cebd18912 212,215
+infrahub_sync/service/failure_cause.py
+  s_cfa89d89f82c08::t_32c0aaf98266c2 81-82,512-514
+infrahub_sync/service/flow.py
+  s_cfa89d89f82c08::t_89d185f8de1470 174,1983-2002,2014,2036-2038,2078,2112,2118-2119,2130,2298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9cad496071b14ab774f93c66e5d182022ddbab7e",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cfa89d89f82c08": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ae5734d4121bcd2ce",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_ef6c9a7062f0dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a581fe0add3a21a28",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
