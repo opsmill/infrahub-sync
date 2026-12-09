@@ -1,0 +1,23 @@
+infrahub_sync/adapter_files/loading.py
+  s_0d23ea8744f689::t_c1c98b1c085fe7 205-206,225,572-573
+infrahub_sync/service/failure_cause.py
+  s_0d23ea8744f689::t_f2c91c5bc720d4 404,417
+tests/service/test_flow_destination_loading.py
+  s_0d23ea8744f689::t_4aee4a0d3afdc5 24,32-33,228-255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c1f07e9cd14ff8e1cee1ff35ce5943558570eea",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

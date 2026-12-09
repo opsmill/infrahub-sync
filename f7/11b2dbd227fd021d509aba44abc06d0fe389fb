@@ -1,0 +1,23 @@
+infrahub_sync/runtime_schema/__init__.py
+  s_0d23ea8744f689::t_b2bc908ee1955a 31,52
+infrahub_sync/runtime_schema/worker.py
+  s_0d23ea8744f689::t_043854e1240b10 11-13,52,102-117,227-234,237-239,241-252,255,258,290,300-308,327
+tests/runtime_schema/test_worker_path.py
+  s_0d23ea8744f689::t_45a01737e7eff7 372,375,377,383,729-813
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f711b2dbd227fd021d509aba44abc06d0fe389fb",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
