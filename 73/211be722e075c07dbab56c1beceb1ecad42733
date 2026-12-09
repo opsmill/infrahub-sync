@@ -1,0 +1,35 @@
+tests/service/test_failure_cause.py
+  s_0d23ea8744f689::t_3d22ef803523c1 1020-1044
+  s_0d23ea8744f689::t_d1f2ad133edd24 1143-1146,1149-1163
+  s_0d23ea8744f689::t_6a094fd4d58d58 1147-1148
+  s_0d23ea8744f689::t_a8a934a93b2ef8 1164-1165
+infrahub_sync/service/failure_cause.py
+  s_0d23ea8744f689::t_9c6cfa3ec08a1c 1204-1208
+  s_0d23ea8744f689::t_a117c3140c40c2 1200
+  s_0d23ea8744f689::t_3d1b70b608d4da 1201-1203
+  s_902467517a6b7a::t_5ae5d714580717 289,291-295,303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "73211be722e075c07dbab56c1beceb1ecad42733",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
