@@ -1411,9 +1411,19 @@ class PlanDestinationHeldResource(_ResourceModel):
 
     `value` is the attribute value, or for a relationship the list of peer identities, in the
     form of the operation's planned value. `None` or `[]` means the destination held none.
+    `hidden` is `True` instead of a value for an attribute of a secret kind, such as an Infrahub
+    password: its value is never recorded.
     """
 
     value: Any = None
+    hidden: bool | None = None
+
+    # No return annotation on purpose, as on `ErrorDetail`.
+    @model_serializer(mode="wrap")
+    def _one_form_only(self, handler: SerializerFunctionWrapHandler):
+        """Serialize `{"hidden": true}` for a hidden value, else `{"value": ...}`, as the plan records it."""
+        data = handler(self)
+        return {"hidden": True} if self.hidden is True else {"value": data.get("value")}
 
 
 class PlanLastChangeResource(_ResourceModel):

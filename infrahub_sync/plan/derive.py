@@ -81,6 +81,7 @@ from infrahub_sync.plan.keying import (
 )
 from infrahub_sync.plan.last_changes import changed_fields
 from infrahub_sync.plan.models import (
+    SECRET_ATTRIBUTE_KINDS,
     DestinationHeldRecord,
     PlannedOperation,
     RelationshipReference,
@@ -681,6 +682,31 @@ def _emptied_one_peer_fields(  # pylint: disable=too-many-arguments  # the parts
     return emptied
 
 
+def _attribute_kinds(node: Any) -> dict[str, str]:
+    """The kind of each attribute of one destination schema node, by attribute name."""
+    attributes = getattr(node, "attributes", None) or ()
+    return {
+        name: attribute_kind
+        for attribute in attributes
+        if isinstance(name := getattr(attribute, "name", None), str)
+        and isinstance(attribute_kind := getattr(attribute, "kind", None), str)
+    }
+
+
+def _secret_attribute(destination_adapter: Any, config: SyncConfig | None, kind: str, field: str) -> bool:
+    """Whether the destination schema gives `field` of `kind` a secret kind (`SECRET_ATTRIBUTE_KINDS`).
+
+    Read from the schema the destination adapter loaded (Infrahub) and from the schema snapshot of
+    a destination outside Sync, whichever describes the attribute.
+    """
+    schema = getattr(destination_adapter, "schema", None)
+    node = schema.get(kind) if hasattr(schema, "get") else None
+    snapshot = getattr(getattr(config, "_runtime_models", None), "registered_destination_snapshot", None)
+    kinds = getattr(snapshot, "kinds", None)
+    snapshot_node = kinds.get(kind) if hasattr(kinds, "get") else None
+    return any(_attribute_kinds(candidate).get(field) in SECRET_ATTRIBUTE_KINDS for candidate in (node, snapshot_node))
+
+
 def _destination_held_values(  # pylint: disable=too-many-arguments  # the parts of one update element
     element: Any,
     *,
@@ -701,6 +727,10 @@ def _destination_held_values(  # pylint: disable=too-many-arguments  # the parts
       store into the identity form of `RelationshipReference.peers`, as a derived delete
       resolves its peers (AD049). A relationship the destination held no peer for records `[]`.
 
+    An attribute of a secret kind (`SECRET_ATTRIBUTE_KINDS`, read from the destination schema)
+    records `{"hidden": true}` and never its value (product owner, 2026-12-09). The payload keeps
+    the source value, which apply writes.
+
     A field whose held value cannot be recorded (absent from the comparison, outside the
     canonical-value table, a peer the destination store does not hold or cannot tell apart)
     records nothing, and review shows the value as not recorded; the plan never fails for it.
@@ -710,6 +740,9 @@ def _destination_held_values(  # pylint: disable=too-many-arguments  # the parts
     held: dict[str, DestinationHeldRecord] = {}
     for field, field_type in fields:
         if field not in destination_side:
+            continue
+        if field_type == "attribute" and _secret_attribute(destination_adapter, config, kind, field):
+            held[field] = DestinationHeldRecord(hidden=True)
             continue
         value = destination_side[field]
         try:

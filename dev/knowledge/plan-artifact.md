@@ -271,7 +271,7 @@ then `field`, so the same plan inputs give the same bytes; zero records encode t
 | `field_type` | `attribute` or `relationship` |
 | `updated_by` | `{id, display_label}` of the account Infrahub recorded, or `null` |
 | `updated_at` | ISO 8601 time Infrahub recorded, or `null` |
-| `destination_held` | `{value}`: the value the destination held when the plan was made. Absent when it was not recorded |
+| `destination_held` | `{value}`: the value the destination held when the plan was made; `{hidden: true}` for an attribute of a secret kind, whose value is never recorded. Absent when it was not recorded |
 
 A `null` is rendered as `not recorded`. For a cardinality-many relationship the record is the edge
 that changed most recently.
@@ -291,6 +291,13 @@ by the live run of spec 036, T031).
   the column "When planned", and "Before" once the run is applied.
 - An attribute's value goes through `canonical_value`, the rule the payload value of the same field
   goes through, and is bounded the same way.
+- An attribute of a secret kind is never recorded: the record holds `{"hidden": true}` instead of a
+  value, and review shows "hidden" (product owner, 2026-12-09). The secret kinds are
+  `SECRET_ATTRIBUTE_KINDS` in `infrahub_sync/plan/models.py`, Infrahub's `Password` and
+  `HashedPassword`, read from the schema the destination adapter loaded or from the schema snapshot
+  of a destination outside Sync. A snapshot has no write-only or secret marker, so a destination
+  outside Sync is covered only when its snapshot gives one of those kinds. The payload still carries
+  the source value of such a field, because apply writes it.
 - A relationship's value is the list of the peers the destination held, resolved against the
   destination store into the identity form of `RelationshipReference.peers`; `[]` when it held none.
   Review compares it with the planned peers and marks the removed and the added ones.

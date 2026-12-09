@@ -89,3 +89,27 @@ it("keeps a note for an older plan that records no value the destination held", 
   // The value cell and "Set by".
   expect(screen.getAllByText("not recorded")).toHaveLength(2);
 });
+
+it("shows hidden for a secret field whose value the plan never records", async () => {
+  const plan = {
+    operations: [update],
+    last_changes: [
+      {
+        operation_id: update.operation_id,
+        field: "description",
+        field_type: "attribute",
+        updated_by: null,
+        updated_at: null,
+        destination_held: { hidden: true },
+      },
+    ],
+  } as unknown as Plan;
+  const [view] = await prepareViews(plan);
+
+  const { container } = render(<LedgerDiff view={view} ctx={{ done: false, recorded: true }} />);
+
+  expect(screen.getByText("hidden")).toBeTruthy();
+  expect(screen.queryByText(/was not recorded when this plan was made/)).toBeNull();
+  expect(container.querySelectorAll("del")).toHaveLength(0);
+  expect(container.textContent).toContain("Sync live test AS 64496");
+});

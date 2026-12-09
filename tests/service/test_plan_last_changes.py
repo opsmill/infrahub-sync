@@ -114,3 +114,21 @@ def test_the_review_carries_the_value_the_destination_held_and_omits_one_not_rec
     assert "destination_held" not in published["last_changes"][0]
     assert published["last_changes"][1]["destination_held"] == {"value": [{"name": "alpha"}]}
     assert PlanResource.model_validate(published) == document
+
+
+def test_the_review_carries_the_hidden_marker_of_a_secret_kind_and_no_value() -> None:
+    """Product owner, 2026-12-09: a secret kind reaches the review as `{"hidden": true}`, never a value."""
+    hidden = LastChangeRecord(
+        operation_id=OPERATION_ID,
+        field="password",
+        field_type="attribute",
+        updated_by=None,
+        updated_at=None,
+        destination_held=DestinationHeldRecord(hidden=True),
+    )
+
+    document = service_flow._review_document(RUN_ID, _saved((hidden,)))
+
+    published = json.loads(document.model_dump_json())
+    assert published["last_changes"][0]["destination_held"] == {"hidden": True}
+    assert PlanResource.model_validate(published) == document

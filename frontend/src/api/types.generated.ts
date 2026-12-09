@@ -2964,6 +2964,8 @@ export interface components {
         PlanDestinationHeldResource: {
             /** Value */
             value?: unknown;
+            /** Hidden */
+            hidden?: boolean | null;
         } & {
             [key: string]: unknown;
         };

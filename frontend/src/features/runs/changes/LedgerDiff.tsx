@@ -19,6 +19,8 @@ interface FieldDiff {
   after: Value;
   /** Undefined when the plan does not record the value the destination held when it was made. */
   before?: Value;
+  /** The plan hides the value the destination held: a secret field, such as a password. */
+  hidden?: boolean;
   change?: PlanLastChange;
   /** The current value was last set by an account other than the import account. */
   other: boolean;
@@ -35,11 +37,13 @@ function toValue(f: Field | undefined, raw: unknown): Value {
 
 /**
  * The value the destination held for a changed field when the plan was made, as the plan records
- * it (`destination_held`, plan records from 2026-12-09), or undefined when the plan does not.
+ * it (`destination_held`, plan records from 2026-12-09): the value, `"hidden"` for a secret field
+ * whose value the plan never records, or undefined when the plan does not record it.
  */
-function held(change: PlanLastChange | undefined): { value: unknown } | undefined {
+function held(change: PlanLastChange | undefined): { value: unknown } | "hidden" | undefined {
   const recorded = change?.destination_held;
-  return recorded != null && typeof recorded === "object" ? { value: recorded.value } : undefined;
+  if (recorded == null || typeof recorded !== "object") return undefined;
+  return recorded.hidden === true ? "hidden" : { value: recorded.value };
 }
 
 function diffOf(view: OperationView, ctx: RowContext) {
@@ -52,7 +56,14 @@ function diffOf(view: OperationView, ctx: RowContext) {
     return {
       name: f.name,
       after: toValue(f, f.rel ? f.rel.peers : f.value),
-      before: create ? (f.rel ? NONE_REL : NONE_ATTR) : recorded && toValue(f, recorded.value),
+      before: create
+        ? f.rel
+          ? NONE_REL
+          : NONE_ATTR
+        : recorded && recorded !== "hidden"
+          ? toValue(f, recorded.value)
+          : undefined,
+      hidden: !create && recorded === "hidden",
       change,
       other: by != null && ctx.importAccountId != null && by.id !== ctx.importAccountId,
     };
@@ -61,7 +72,7 @@ function diffOf(view: OperationView, ctx: RowContext) {
   const same = create ? [] : all.filter((d) => !changedNames.has(d.name));
   // Known when every changed field records the value it replaces; a plan made before Sync recorded
   // it, or a value it could not record, shows the note instead.
-  const known = create || changed.every((d) => d.before !== undefined);
+  const known = create || changed.every((d) => d.before !== undefined || d.hidden);
   return { changed, same, known };
 }
 
@@ -231,6 +242,15 @@ function NoValue({ v, cleared }: { v: Value; cleared: boolean }) {
 function Side({ d, side }: { d: FieldDiff; side: "before" | "after" }) {
   const v = side === "before" ? d.before : d.after;
   const other = side === "before" ? d.after : d.before;
+  if (side === "before" && d.hidden)
+    return (
+      <span
+        className="text-subtle text-xs"
+        title="The plan does not record the value of a secret field"
+      >
+        hidden
+      </span>
+    );
   if (!v) return <span className="text-subtle text-xs">not recorded</span>;
   if (isNothing(v))
     return <NoValue v={v} cleared={side === "after" && other != null && !isNothing(other)} />;

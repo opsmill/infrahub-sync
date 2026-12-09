@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sync.plan.canonical import canonical_json_bytes, canonical_value
+from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.plan.checksum import compute_plan_checksum
 from infrahub_sync.plan.derive import operations_from_diff
 from infrahub_sync.plan.errors import PlanArtifactTornError
@@ -241,13 +241,8 @@ def test_a_peer_the_destination_store_does_not_hold_leaves_the_value_not_recorde
     assert tags.destination_held is None
 
 
-def test_a_secret_kind_attribute_is_recorded_by_the_rule_of_its_payload_value() -> None:
-    """The held value goes through `canonical_value`, the one rule the payload value of the same field goes through.
-
-    The plan's payload records an Infrahub `HashedPassword` attribute as the plain string it is;
-    the held value is recorded the same way, never by another path.
-    """
-    element = _FakeElement(
+def _secret_element() -> _FakeElement:
+    return _FakeElement(
         kind="BuiltinTag",
         name="prod",
         keys={"name": "prod"},
@@ -255,15 +250,85 @@ def test_a_secret_kind_attribute_is_recorded_by_the_rule_of_its_payload_value() 
         dest_attrs={"description": "$2b$12$destination-hash", "slug": "prod"},
     )
 
-    operations, records = _derive(_FakeDiff({"BuiltinTag": [element]}), _keyed_destination(), {})
+
+def _with_schema(destination: _FakeAdapter, attribute_kind: str) -> _FakeAdapter:
+    """The destination, with a schema that gives `BuiltinTag.description` the kind `attribute_kind`."""
+    destination.schema = {
+        "BuiltinTag": SimpleNamespace(
+            human_friendly_id=["name__value"],
+            attributes=[
+                SimpleNamespace(name="description", kind=attribute_kind),
+                SimpleNamespace(name="slug", kind="Text"),
+            ],
+            relationships=[],
+        )
+    }
+    return destination
+
+
+@pytest.mark.parametrize("attribute_kind", ["Password", "HashedPassword"])
+def test_the_held_value_of_a_secret_kind_attribute_is_hidden_never_recorded_in_clear(attribute_kind: str) -> None:
+    """Product owner, 2026-12-09: a secret kind records `{"hidden": true}`, never its value.
+
+    The payload still carries the source value, because apply writes it (out of scope).
+    """
+    operations, records = _derive(
+        _FakeDiff({"BuiltinTag": [_secret_element()]}), _with_schema(_keyed_destination(), attribute_kind), {}
+    )
 
     (operation,) = operations
     (record,) = records
     assert operation.payload is not None
-    assert operation.payload["description"] == canonical_value("new-secret-value", kind="BuiltinTag", field="x")
-    assert record.destination_held == DestinationHeldRecord(
-        value=canonical_value("$2b$12$destination-hash", kind="BuiltinTag", field="description")
+    assert operation.payload["description"] == "new-secret-value"
+    assert record.destination_held == DestinationHeldRecord(hidden=True)
+    assert record.model_dump(mode="json")["destination_held"] == {"hidden": True}
+    assert "destination-hash" not in json.dumps(record.model_dump(mode="json"))
+
+
+def test_the_held_value_of_a_secret_kind_in_the_registered_snapshot_is_hidden() -> None:
+    """A destination outside Sync: the kind comes from its schema snapshot."""
+    config = build_config()
+    config._runtime_models = SimpleNamespace(  # ty: ignore[invalid-assignment]
+        generic_peers={},
+        registered_destination_snapshot=SimpleNamespace(
+            kinds={
+                "BuiltinTag": SimpleNamespace(
+                    attributes=(
+                        SimpleNamespace(name="description", kind="HashedPassword"),
+                        SimpleNamespace(name="slug", kind="Text"),
+                    )
+                )
+            }
+        ),
     )
+    collector = LastChangeCollector({})
+
+    operations_from_diff(
+        _FakeDiff({"BuiltinTag": [_secret_element()]}),
+        config=config,
+        tier_of=resolver(),
+        source_adapter=qualified_source(),
+        destination_adapter=_keyed_destination(),
+        last_changes=collector,
+    )
+
+    assert [record.destination_held for record in collector.records] == [DestinationHeldRecord(hidden=True)]
+
+
+def test_a_text_attribute_keeps_its_held_value() -> None:
+    _, records = _derive(_FakeDiff({"BuiltinTag": [_secret_element()]}), _with_schema(_keyed_destination(), "Text"), {})
+
+    assert records[0].destination_held == DestinationHeldRecord(value="$2b$12$destination-hash")
+
+
+@pytest.mark.parametrize(
+    "document",
+    [{"hidden": True, "value": "x"}, {"hidden": False}, {}],
+    ids=["both", "hidden-false", "neither"],
+)
+def test_a_held_record_holds_either_a_value_or_the_hidden_marker(document: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match=r"hidden|destination_held"):
+        DestinationHeldRecord.model_validate(document)
 
 
 def test_a_held_value_outside_the_canonical_value_table_is_not_recorded() -> None:
