@@ -1,0 +1,2295 @@
+changelog/+image-git-and-uv.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+frontend/src/features/adapters/AdaptersPage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-587
+infrahub_sync/product_store/run_adapter_uses.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-140
+dev/specs/docs/plan-and-apply-proposed-change.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-126
+dev/specs/docs/reference-validation-messages.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-96
+tests/plan/artifact_fixtures.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 199
+frontend/src/features/adapters/parts.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-222
+tests/dev_stack/smoke/test_config_lifecycle.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 243-244,275-280,321
+docs/docs/reference/schema-mapping.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 246,275,349,436,463,468-470
+tests/fixtures/maintained_adapters/ipfabricsync/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-30
+dev/specs/019-second-plan-real-changes/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 131
+examples/nautobot-v1_to_infrahub/nautobot/sync_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5-19,24,35,46,59,74,101,115,129,156,169,184,198,223,236,248,255,264,279,293,304,316,327,342
+dev/specs/docs/integrations-genericrestapi.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-466
+frontend/src/features/credentials/CredentialsPage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,10-18,148,153,215,246,251-253,285-286,318-326,338,359,361,386,388,390,399
+infrahub_sync/service/run_artifact.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 11
+dev/specs/docs/mapping-map-data.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-99
+infrahub_sync/service/schedule_admission.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,18,37,142,154-156,171,207,228,262,352,375
+docs/docs/integrations/device42.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-59
+dev/specs/031-registered-adapters/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-2297
+tests/product_store/test_receipt_kinds.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-344
+tests/service/test_adapter_install.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-370
+dev/adr/0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,103-106
+dev/adr/0060-a-configuration-uses-one-adapter-version.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-108
+dev/specs/docs/guides-map-netbox-nautobot-data.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-21
+dev/specs/docs/plan-and-apply-create-review-apply.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-132
+tests/fixtures/maintained_adapters/netbox/infrahub_sync_netbox/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-7
+changelog/+health-adapters.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/docs/introduction-how-it-works.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-89
+dev/specs/docs/integrations-peering-manager.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-143
+tests/image/test_no_vendor_client.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-138
+tests/plan/test_report_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 122-126
+frontend/src/features/runs/RunActions.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 14-15,72,497,502,507-508,515-523,529-530,532,534-535,537-538,571-577,609
+changelog/+adapter-sources.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tests/adapters/test_infrahub_full_reads.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-430
+infrahub_sync/adapter_files/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-6
+dev/specs/037-recover-interrupted-receipts/contracts/retry-after-interruption.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-38
+changelog/+adapters-moved-out.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-4
+frontend/src/features/accounts/RoleDialog.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-110
+examples/custom_adapter/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,9-11,13-16,29-30,32-34
+changelog/+scheduled-runs.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+infrahub_sync/service/flow.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 16,18,35-41,49-54,120-125,129,171,188-190,192,217,242-244,247-249,451-453,616,629-630,638,764,819,893-894,896,911,913,925,931,967-970,1029,1034-1096,1107,1125-1138,1173-1193,1203,1211-1220,1447,1481,1530,1535,1555,1595,1601,1614,1692,1775,1822,1830-1872,1882,1925-1927,1930-1932,1942,1975,1988,2057,2158,2185,2196,2335,2373,2404-2405,2409,2442-2444,2539,2681,2690,2709,2825
+tests/configuration/test_conversion_live_schema.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,19,153-155,157,165,171,185,187,205,208,214-216,219-221,223
+infrahub_sync/service/apply_progress.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 22,28,52
+infrahub_sync/service/adapter_health.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-216
+infrahub_sync/product_store/worker_readiness.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-182
+dev/specs/031-registered-adapters/data-model.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-586
+infrahub_sync/service/read_progress.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 9,14,45
+dev/specs/docs/integrations-slurpit.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-521
+dev/specs/docs/reference-validation-messages.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-31
+infrahub_sync/adapter_files/wheel_metadata.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-486
+tests/client/test_credential_methods.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,30
+tests/adapter_files/package_index.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-399
+infrahub_sync/adapter_files/git_references.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-47
+.vale/styles/spelling-exceptions.txt
+  s_902467517a6b7a::t_6ea0ed76565bd5 98
+docs/docs/guides/keep-in-sync.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-72
+tests/fixtures/maintained_adapters/slurpitsync/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-32
+frontend/src/features/runs/RunAccess.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-20
+tests/cli/test_credentials_command.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,32,263,780-812
+tests/helpers/write_account.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-23
+dev/specs/025-register-config-web/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 50
+docs/docs/reference/cli.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 10,44,47,56,138,156,210-212,417,420-434,441,450,453,467-469,477,529,567,644-646,757,765-766,782-783,795-796,808,816-818,838-839,855-856,929,931,990,996-1001,1016,1115,1135-1140,1263-1377,1404,1465,1526,1553,1578,1597,1618-1927
+tests/plan/test_canonical.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,42
+frontend/src/domain/adapters.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-173
+tests/product_store/test_side_read_columns.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,107
+tests/compose/test_configuration_free_startup.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7-9,85-88,139-148,195-196,200-204,210,239,273-274
+tests/fixtures/maintained_adapters/aci/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-34
+dev/specs/031-registered-adapters/adapters-page-decision.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-122
+docs/docs/deploy/troubleshoot.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-94
+changelog/+adapter-override-refused.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+.github/workflows/release-publish.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 198-201,209,212-216,228-229
+dev/adr/0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-180
+dev/specs/019-second-plan-real-changes/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 25-26
+docs/docs/get-started/install.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-84
+tests/compose/test_worker_healthcheck.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 41-52
+tests/plan/test_schema_binding.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 293-294
+frontend/src/api/client.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 48,52-59
+docs/docs/mapping/register-and-validate.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-124
+tests/configuration/test_infrahub_lineage_validation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,54-56,68-70,81-82,98-99,107-108,120-124
+examples/genericrestapi_to_infrahub/schema.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-35
+dev/specs/archive/014-plan-approval/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 16,22,25,29,33,43,57
+dev/specs/archive/006-v2-configuration-conversion/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 19,21-22,29,34,42,44,47,86
+tests/dev_stack/smoke/conftest.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7-8,25,70-80,97
+infrahub_sync/service/events.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10,27-28,34,95,99,103-104,107,205,250-372,438,513,550,587
+dev/specs/035-remove-plan-approval/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-138
+dev/specs/037-recover-interrupted-receipts/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-66
+tests/fixtures/adapter_projects/marker/pyproject.toml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-15
+dev/specs/031-registered-adapters/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-730
+tests/runtime_schema/override_refusals.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-74
+infrahub_sync/configuration/capabilities.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,13-14,16-27,157-159,163,175-188,190-211,213-215,218-223,801-875,877,881,886-914,919-925,929-930,932-933,936-937,939-942,945-946,975-977,980-982,985,988
+docs/docs/automated-syncs/orchestration.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-684
+docs/docs/get-started/demo.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-311
+dev/specs/031-registered-adapters/overnight-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-135
+dev/guides/publishing-an-image.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-146
+infrahub_sync/service/adapter_source_install.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-302
+dev/adr/0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-112
+docs/docs/reference/glossary.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-51
+dev/specs/docs/mapping-register-and-validate.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-88
+dev/specs/docs/integrations-slurpit.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-144
+infrahub_sync/cli_accounts.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 20,22,26,28,34,44-49,82-84,115-124,181-185,190-191,246,521-624,657
+tests/adapter_files/test_libraries.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-755
+tests/service/execution_fixtures.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,31,56,60
+dev/specs/docs/mapping-overview.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-49
+dev/specs/archive/013-plan-read-progress/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,15,17,21,37
+dev/specs/docs/deploy-install-overview.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-37
+examples/webex_to_infrahub/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-34
+tests/product_store/test_sign_in_attempts.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,31
+tests/service/adapter_sites.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-45
+dev/specs/035-remove-plan-approval/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-120
+infrahub_sync/service/account_actions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10,27,29,31,36-45,49,53,69,77,89,92,254-255,439-441,452-453,509,525-528,533,542-546,667-673,685-686,697,713,735-876,885,888-891,895-897,902-905,907-927,939-946,954-955,965,977-984,991,998,1017,1036-1048,1052-1055,1062,1065,1069-1070,1073-1091,1106-1120,1163-1182,1219
+changelog/+infrahub-parallel-full-reads.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tests/configuration/test_block_credential.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,19-29,53,143,160-166,171-199,208
+tests/configuration/test_validation_core.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21,27,32,47-50,54,81,96,98,175,177-179,184,187,202-203,291-293,325-326,360-361,370,395-396,419-420,443,445,483-484,486,525,529,585-586,590-592,638-639,643,676-678,698-700,706,726,732,742,755,842,889-895,898-901,904,912-924,982,1023,1064,1082,1103
+dev/specs/019-second-plan-real-changes/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 29
+tests/dev_stack/test_deps_mode.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 563-564,586,599
+dev/specs/docs/automate-http-api.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-119
+tests/integration/test_saved_plan_apply_integration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-58,60-61,66-85,88-93,108-112,117-118,123,127,134-136,146-147,150-153,158,160-161,163-164,168,171-172,179-190,235,239-240,243-246,249-250,255-257,261-262,270,272,279-284,433-437,480,521,525-537,543-545,547,644,648-650,653-654,656-657,659-667,670-675,678-679,681-682,684-692,694-710,714-741,761,799,813,831,860-861,863-864,872-879,882-883,885,889,892,895,898-900,906,920-922,926-927,930,935-937,939-940,942-952,955-960,964,968-971,973-975,977,979-995,997-998,1000-1006,1011,1015-1018,1020-1024,1026-1046,1054,1057-1061,1063-1064,1066,1068,1071-1072
+tests/product_store/test_credential_deletion.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 19,44
+docs/docs/mapping/overview.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-45
+tests/product_store/test_accounts.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12,38,697,736-739,767-768
+changelog/+source-adapter-fallback.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-4
+dev/specs/docs/deploy-security-api-tokens.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-56
+tests/plan/test_source_identity_collision.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,240,303
+tests/runtime_schema/test_installed_resolution.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21
+docs/docs/automate/http-api.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-150
+changelog/422.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/get-started/first-sync.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-206
+dev/specs/035-remove-plan-approval/data-model.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-37
+infrahub_sync/service/credential_actions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,7,19-24,44-46,67,71,86-87,92-93,123,126-127,129-133,142,158,188-190,192,283,288,291-293,342,351,372,380,399,406,425,429,433,439-449,470-474,515,582,592,614,617-618,632,636,640-644,648-654,661-663,665,776,778,782-785,814-820,822-833,835-847,863-866,873
+tests/compose/test_source_credentials.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,8-10,12-16,35,59-61,64,70,177,242,291-300,305,308,315,320-322,329-330,373-374,376,379,387-388,433-435,440-445,449,451,454-464,470-472,479,492-496,500,518
+dev/specs/docs/guides-keep-in-sync.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-147
+frontend/src/api/types.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 40-51
+docs/docs/integrations/infrahub.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-286
+tests/service/test_admin_account.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,50,506
+changelog/+peeringmanager-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5
+tests/service/test_account_presentation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12,14,25,38,57,60,63,70,117,121-122,178,195,230-234,257,325-331,333,335,379-380,382-383,461-500,503-505,521-522,587-602,605,607,613,615,637,639,641,643,645,708,713,725-726,728-730,763,876-878
+tests/service/test_account_resolver.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 9,30,101-107,123-130
+dev/specs/archive/004-mvp-interface-conformance/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 42,58
+dev/specs/037-recover-interrupted-receipts/critiques/critique-2026-12-08.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-122
+infrahub_sync/plan/writer.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,27,119,319
+dev/specs/docs/integrations-ipfabric.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-88
+dev/specs/037-recover-interrupted-receipts/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-121
+docs/docs/mapping/prepare-the-schema.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-44
+dev/knowledge/configuration-foundation.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-210
+tests/product_store/test_stopped_sync_admission.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 30,46,57,100,103,130,142,156,184,194-196,257,316,338,346,368
+tests/netbox_project.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-47
+frontend/src/features/runs/RunTimeline.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 438,451,569
+changelog/+adapter-source-name-from-address.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+changelog/+prefect-worker-default-parameters.fixed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+frontend/src/features/runs/RunAccess.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-362
+infrahub_sync/product_store/claim_proof.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-57
+tests/configuration/test_adapter_override.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-57
+dev/specs/archive/013-plan-read-progress/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 7
+tests/product_store/test_configuration_baseline.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 15,32,41,90,93,110,117,138,158,371,378
+dev/specs/docs/integrations-aci.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-489
+tests/adapter_files/test_process_group.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-94
+infrahub_sync/service/adapter_access_actions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-623
+tests/adapter_files/test_git_runtime.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-72
+dev/specs/031-registered-adapters/brief-adapters-workspace.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-82
+tests/client/test_wait.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5,13
+infrahub_sync/plan/last_changes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3
+tests/fixtures/maintained_adapters/netbox/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-32
+tests/product_store/test_adapter_versions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-965
+docs/docs/reference/validation-messages.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-108
+dev/specs/docs/plan-and-apply-create-review-apply.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-80
+dev/adr/0036-verify-runs-every-pre-write-check-of-apply-through-one-shared-gate.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,79-82
+dev/specs/archive/007-plan-problem-reporting/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 17,22,24,30,34,41,44,56-58,60-61,63
+dev/specs/docs/integrations-peering-manager.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-70
+docs/docs/guides/best-practices.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-57
+frontend/src/features/schedules/ScheduleListParts.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,44-47,53,149
+tests/service/test_adapter_sources.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-335
+changelog/+adapter-declaration-environment-hints.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/docs/guides-b.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-82
+infrahub_sync/service/adapter_preheat.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-431
+tests/product_store/test_account_roles.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-244
+infrahub_sync/adapter_files/git_source.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-468
+examples/netbox_to_infrahub/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 6-8,16,29-30,107
+tests/data/declaration_parity/findings.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-8509
+tests/dev_stack/smoke/test_run_review.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/archive/010-run-discovery-api/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 48
+dev/specs/docs/deploy-maintain-upgrade.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-27
+infrahub_sync/adapter_files/lock.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-527
+dev/specs/archive/008-prefect-from-sync-image/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 205,215-216
+infrahub_sync/service/permissions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5
+tasks/docs.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 65
+changelog/+registered-adapter-wording.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/docs/integrations-infrahub.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-218
+.github/workflows/ci-docker-image.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 100-103,189
+dev/specs/035-remove-plan-approval/checklists/requirements.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-38
+dev/specs/docs/automated-syncs-overview.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-31
+docs/docs/plan-and-apply/overview.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-50
+infrahub_sync/service/storage.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 180-191
+frontend/src/features/schedules/form-rules.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 14-15,17,78,97-106,111-121,146-149
+dev/specs/032-isolate-adapter-runtime/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-22
+infrahub_sync/client/client.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12-13,18-19,30,37-38,47-56,91-95,104,117-119,122-123,131-133,159-163,182-187,246-287,574,680,684,690,692-696,699-702,715-719,723-730,745,783-788,914,943,963,977,992-1208,1280,1289,1311,1316-1370,1372,1387,1399,1424,1442,1448,1953,1968,2020,2040,2054,2058-2060,2080-2083
+  s_902467517a6b7a::t_395bf1230e5fbe 2084-2086
+tests/cache/test_incremental_helpers.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 133,141
+dev/specs/docs/introduction.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-69
+changelog/+adapter-lock-walk.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/archive/006-v2-configuration-conversion/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 60
+infrahub_sync/runtime_schema/worker.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10-12,18,20,39,51,66-99,145-147,155-157,161-162,168,175,179,203-247,253-254,260-267,282-283,285-293,297,303,330-331,333-337,341-342
+infrahub_sync/service/adapter_bootstrap.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-281
+tests/client/test_account_client.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,35
+tests/service/test_apply_guard.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,426
+dev/specs/docs/automated-syncs-manage-schedules.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-21
+changelog/+adapter-loading-times.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/adr/0071-plan-approval-is-removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-116
+dev/specs/archive/022-local-accounts/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 168
+tests/product_store/test_sizing.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,39
+examples/ipfabric_to_infrahub/ipfabricsync/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-3,9,20-23,28-29
+frontend/src/features/runs/StartRunDialog.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 8-15,49,153-163,290-295,341
+dev/specs/031-registered-adapters/contracts/web-interface.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-290
+dev/specs/archive/007-plan-problem-reporting/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 143
+dev/specs/docs/integrations-netbox.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-533
+dev/specs/031-registered-adapters/overnight-2026-12-07.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-377
+examples/netbox_to_infrahub/netbox/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 30-31
+changelog/+sync-confirmation.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/018-helm-chart-kubernetes/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 405
+infrahub_sync/service/schedule_cadence.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,98
+changelog/+cli-refusal-findings.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+infrahub_sync/orchestration/serve.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-7,11,13-14,31,86-88
+changelog/+adapter-install-adapter-source.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/adr/0066-built-in-roles-grant-the-operations-of-an-account.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-96
+tests/service/role_fixtures.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-45
+dev/specs/027-stored-credentials/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 101
+dev/specs/034-delegate-account-roles/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-13
+docs/docs/deploy/security/api-tokens.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-120
+tests/cache/test_apply_plan.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 251-252,266-267,270-271,283,285,291-292
+docs/docs/deploy/install/kubernetes.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-770
+changelog/+adapter-unpack-mount.fixed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+frontend/src/features/adapters/search.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-49
+tests/compose/test_lifecycle.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 58-60,262-264,422,431,467,527-528
+tests/product_store/test_configs_service.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,26,41,182,191,212,269-271,295-297,528-530,955,1109,1732,1822,1837-1839
+dev/specs/docs/plan-and-apply-sync-without-review.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-53
+tests/runtime_schema/test_registered_source_declaration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-8,13,23-29,61,65,148-149,151-152,155
+docs/docs/deploy/observe/day-2-operations.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-306
+.github/workflows/workflow-linter.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 85,94,97
+dev/guides/adding-an-adapter.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-465
+dev/specs/docs/get-started-first-sync.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-75
+tests/configuration/test_credential_field_map.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 9,11,17,53,60,62,64,69,72-75,82,87,126,146,154
+changelog/+registered-adapter-review-fixes.fixed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/integrations/peeringdb.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-62
+dev/specs/019-second-plan-real-changes/contracts/benchmark-record.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 35
+development/docker-compose.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 240-242,257,269-283,308-314,320,346-371,382,413-417,423-424
+changelog/+source-constructor-credentials.security.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/introduction/web-interface.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-118
+examples/nautobot-v2_to_infrahub/nautobot/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 16,33-34,42-45,51,54,60-61,64
+dev/guidelines/index.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-52
+dev/specs/docs/integrations-msgraph.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-76
+dev/specs/028-write-lock-holder/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 104-106
+frontend/src/features/schedules/ScheduleLine.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 5,9,23-28,63-64,78-80,95
+docs/docs/integrations/credentials.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-395
+docs/docs/mapping/write-a-configuration.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-191
+frontend/src/domain/schedule-page.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 28,43-77,131,145,147,156-160,175-176,178
+dev/specs/034-delegate-account-roles/alignment-check.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-18
+docs/docs/deploy/install/overview.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-53
+tests/fixtures/adapter_projects/marker/infrahub_sync_marker/_build_backend.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-11
+infrahub_sync/service/adapter_checks.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-62
+infrahub_sync/provided_libraries.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1311
+frontend/src/features/configurations/PackageDropArea.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 22,107
+dev/specs/034-delegate-account-roles/checklists/requirements.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-21
+examples/ipfabric_to_infrahub_v3/package.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-239
+dev/specs/archive/008-prefect-from-sync-image/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 340-342,344
+.specify/extensions/agent-context/agent-context-config.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tasks/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5,12,23
+dev/specs/031-registered-adapters/opsmill-implement-report-phase-14.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-123
+changelog/+wheel-link-percent-encoded.fixed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/contributing.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 12,26,59-60,87,108,111,134,136,184,326-330,332-333
+dev/specs/docs/guides-rest-api-without-adapter.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-111
+dev/specs/docs/integrations-genericrestapi.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-155
+dev/specs/docs/mapping-map-data.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-88
+frontend/src/routes/__root.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 26,407-415,419,456,530-540,550-572
+dev/guides/netbox-benchmark-runner.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-212
+dev/adr/0021-a-failure-record-holds-a-structured-cause.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 80
+dev/specs/archive/021-scheduled-runs/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 184
+docs/docs/get-started/quickstart-compose.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-156
+examples/prefect_remote_run/requests/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-8
+infrahub_sync/service/models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 49,55,70,107,234-244,246-250,257-258,266-267,273-276,285,288,292-297
+infrahub_sync/potenda/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,494,504,1087-1088,1115,1118,1175-1176,1377,1416-1419
+infrahub_sync/client/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,21-40,92-97,104,126-145,199,205-210,219
+dev/specs/029-api-health/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 136
+infrahub_sync/demo/prepare.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6
+dev/specs/docs/integrations-genericrestapi.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-145
+dev/specs/docs/introduction-architecture.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-67
+tests/product_store/test_contract.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,28,61,87-96,98-103,147-151,157-158,161,178,196,214-215,249-256,297-299,410-421,554,562,609,622,964,1124,1180-1182,1203,1211,1235,1258,1297-1299,1305,1361,1378,1394,1441-1457,1460,1494,1531,1573,1614,1651,1667,1720,1846,1914,1964,2015,2064,2100,2130,2171,2232,2275,2324,2367,2396,2443,2508-2567,2670,2985,3129-3130,3145,3198,3787,3796,3852,3862,3882-3884,3899-3904,3938,3957,3963,3988-3991,4013-4015,4022,4029,4035,4041,4054-4055,4067,4070,4079-4082,4085-4087,4095,4097-4099,4101-4103,4106-4108,4118-4124,4126-4128,4140-4143,4156-4158,4160-4162,4175-4180,4232-4233,4235,4240-4242,4266-4268,4274,4276-4278,4289,4291,4306,4310-4312,4317-4319,4340,4350,4355,4363,4367-4369,4391,4395-4397,4416-4418,4422-4426,4433-4439,4450,4455-4457,4469-4470,4613,4716-4721,4746,4748-4749,5021,5095,5298,5343,5478-5480,5483-5488,5525-5527,5553-5555,5576-5578,5580-5582,5595-5597,5605,5625,5636,5720,5909-5969,5977,6221-6253
+tests/cli/test_adapters_command.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-846
+tests/adapter_files/test_declaration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-539
+tests/fixtures/maintained_adapters/genericrestapi.adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-58
+tasks/tests.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,13-24,37,41-42,44-45,56,64,69,80
+tests/runtime_schema/test_worker_path.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,10,16,34-37,53-55,106,138-139,141-143,152-154,165-169,366,372-373,375-377,379-381,383-384,396,408,468-477,479,481-486,488-491,494-495,497-498,501-513,515-516,522,674,679-695,704,707-728
+dev/specs/docs/mapping-update.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-83
+dev/guidelines/testing-adapters.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-143
+tests/product_store/test_configuration_adapters.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-571
+README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 25,65,183,208-209,217-220,245,247-248,258,260,262
+dev/adr/0033-an-event-is-saved-in-the-transaction-of-its-decision.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,122-125
+changelog/+withdraw-unapplied-plan.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+changelog/+adapter-git-source-reader.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/docs/automated-syncs-external-schedulers.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-74
+tests/configuration/test_schema_validation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 29-30,36,47,121-124,127-129,151,153-154,180-182,197-199,229,273,324,335,348,375-377,396,414,431,447-448,464-466,480,499,510,521-522,527,544-545,559,578,580-581,672,677-679,683-685,693-695,698,701-703,714-719,748,809-811,832,907,912,916,1089-1091,1113
+tests/product_store/test_internal_artifacts.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5,85
+.yamllint.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 19-20
+tests/dev_stack/test_profiles.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7-8,73-77,126-131
+examples/ipfabric_to_infrahub/ipfabricsync/sync_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5-16,22-38,41,43,47,52,55,62,65,68-70,74,81,84,87-88,92,95,98,106,109,111,116,122,126,134,137,140,143
+dev/specs/032-isolate-adapter-runtime/checklists/requirements.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-9
+frontend/src/domain/schedule-page.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 5,137-138
+tests/compose/test_bootstrap_idempotence.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 68-70,110-123,142,172-178,233,244
+docs/docs/integrations/prometheus.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-269
+infrahub_sync/cli.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 31-33,51,59,64,86,89-94,101,110,143,160,163,167,380-382,443,482-490,631,707-712,720-722,749,766-767,820-824,827,985,1082-1084,1090,1097-1124,1174-1175,1195,1198-1212,1219,1228,1231,1245-1247,1255,1258,1268,1275,1284,1329-1339,1673,1968-1974,1977,1989-1995,2094,2098-2099,2126-2147,2205,2207-2222,2235,2267,2331,2392-2395,2402-2404,2409-2412,2428-2431,2435-2448,2474,2531,2661-2663,2983-2984,3094-3164,3180-3183,3220-3224,3244-3245,3248-3254,3262,3290,3292,3297-3301,3307-3308,3310,3317-3322,3333-3335,3351-3358,3372-3375,3377,3391-3392,3497,3499,3564,3570-3575,3590
+tests/image/conftest.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,62-69,72-79,81-96,98-101,104-116
+  s_902467517a6b7a::t_731963de93b99e 117
+frontend/src/routes/accounts.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 9,22,26,32-33,62-63,77-86,92-94,96,98-112,120-123,149-150,164-165,202,220,248,253,256-266,271-277,316,318,335,340,368-369,382-385,445-451,541-554,615-625,640-641,652-656,670-686,694,872-873
+docs/docs/deploy/install/private-ca.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-60
+dev/specs/docs/mapping-update.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-49
+dev/knowledge/schema-mapping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-203
+tests/image/test_image_artifact.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21,27,272-275,277-278
+frontend/src/features/schedules/SchedulesPage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,14,30,78-80,121-127,211-212,214,245,257-264,270-276
+examples/slurpit_to_infrahub/slurpitsync/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-3,21-25,29
+frontend/src/features/schedules/ScheduleActionDialogs.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,11,15,141-161,168-173,226-229,237-255
+dev/specs/docs/integrations-webex.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-211
+dev/specs/034-delegate-account-roles/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-63
+tests/plan/test_plan_format_3.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 300-301
+infrahub_sync/product_store/pending_installs.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-110
+tests/cli/test_runs_resume.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,45-46,323,542
+infrahub_sync/plugin_loader.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7-9,40-41,44,78,83-84,163,170,210,234,237-240,264-265,307,360,558-560,563,709,712
+changelog/+adapter-active-version.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+infrahub_sync/adapter_files/build_network.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-102
+tests/service/test_apply_removed_adapter_version.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-185
+examples/genericrestapi_to_infrahub/config.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-55
+tests/adapter_files/test_installed_directories.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-327
+examples/custom_adapter/mockdb/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10
+tests/plan/test_format_5.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10
+tests/dev_stack/smoke/test_run_completion.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 115
+dev/specs/archive/007-plan-problem-reporting/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 76,517
+frontend/src/routes/runs.index.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,27-31
+infrahub_sync/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 239-240,250-254
+  s_902467517a6b7a::t_2a08b7301f6621 255
+dev/specs/034-delegate-account-roles/data-model.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-22
+infrahub_sync/configuration/credential_admission.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21-23,31,44,115,120,131-132,137-138,141,157,166
+infrahub_sync/service/worker_install.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-176
+frontend/src/features/accounts/RoleRequests.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-75
+tests/configuration/test_adapter_setting_conformance.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5,14-38,78,118,128-130,137-139,141-142,151,155,160,167-169
+.vale/styles/Infrahub/sentence-case.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 57
+tests/runtime_schema/test_registered_resolution.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-4
+tests/product_store/test_automatic_resumes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,31,39,109,126
+infrahub_sync/orchestration/flow.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-10,38,42-43,62-76,123-152,195-196,221-232,235-236,238
+tests/dev_stack/test_compose_valid.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 140-141,144-145
+tests/fixtures/maintained_adapters/prometheus/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-50
+infrahub_sync/configuration/conversion_declarations.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-134
+dev/specs/docs/plan-and-apply-sync-without-review.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-123
+tests/plan/test_warm_read_problems.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10
+tests/service/test_apply_left_out_confirmation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 19,289,302
+tests/integration/test_infrahub_keyed_write_integration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 405
+examples/msgraphsync_to_infrahub/config.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-123
+tests/runtime_schema/test_dotted_provenance.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 180-186,189-192,201-202
+examples/nautobot_to_infrahub/package.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-512
+changelog/+adapters-register.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/docs/guides-a.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-61
+dev/specs/docs/history-and-recovery.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-64
+frontend/src/domain/schedule-list.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,42,46,96,98-99,118,126,132
+docs/docs/deploy/install/configure.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-265
+tests/adapter_files/test_wheel_metadata.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-403
+tests/product_store/test_credential_admission.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 18,39,122,312,318,382-395,398,405-407,429,445,460
+infrahub_sync/plan/review.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 52,278-279,293-294,312-313,316,322,327,332,338,347,349,351-352,357-358,361,363,365-366,370-371
+infrahub_sync/product_store/adapter_sources.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-226
+examples/custom_adapter/infrahub/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10-11
+tasks/bench.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 384,595
+dev/guidelines/secret-redaction.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-371
+dev/specs/037-recover-interrupted-receipts/checklists/requirements.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-37
+dev/specs/docs/reference-service-settings.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-100
+docs/docs/integrations/images/adapter-git-runtime.svg
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-201
+dev/adr/0062-an-adapter-has-one-active-version-with-history-and-activation.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-150
+dev/specs/archive/007-plan-problem-reporting/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 293
+changelog/+docs-v3-sidebar-sections.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/docs/guides-best-practices.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-150
+tests/fixtures/adapter_projects/sample/1.1.0/infrahub_sync_sample/adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-84
+tests/plan/test_emptied_relationship.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 31,313-314
+docs/docs/guides/rest-api-without-adapter.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-136
+dev/specs/archive/016-resume-interrupted-apply/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 93,100,157,174
+infrahub_sync/product_store/adapter_installs.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-700
+docs/docs/guides/netbox-feature-equivalents.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-66
+dev/specs/docs/mapping-register-and-validate.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-91
+.github/scripts/nightly_e2e.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 706-708
+dev/specs/docs/plan-and-apply-proposed-change.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-68
+tests/product_store/test_write_admission.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 22,39,51,95-97,101,122,138,145-147,166,241,264,293,299,306,324,388,424,440,455,469-471,539,545,583,607,614,642,649,664,679,697,705,715-716,874,905
+dev/specs/docs/integrations-aci.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-159
+scripts/capture_ui_screenshots.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 17,37
+tests/configuration/test_warnings.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 29,36-39,63,76,200-202,257,259,267,330
+dev/specs/docs/deploy-observe-logs.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-55
+tests/dev_stack/smoke/test_service_api.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 72-74,131,146,314
+tests/configuration/test_registered_adapter_authority.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-11,24,55-61,87-88,91-97,102-103,170
+frontend/src/domain/schedules.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 27,42-46,49-51,54-61,63,67-70,72-73,75-76,79-82,84-90,93-109,111-112,117-122,125-126,149,151,238-268,338,346-353
+frontend/src/routes/configs.$configId.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,37-45
+dev/specs/024-demo-ready-netbox/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 64,70
+dev/specs/archive/015-compose-store-credentials-ca/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 14,17,19,21,23,31,33,36,86,88
+frontend/src/routes/runs.$runId.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,13-17
+tests/product_store/test_apply_progress.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,31,89
+docs/docs/integrations/aci.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-169
+frontend/src/domain/schedules.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 8-50,63-68,75-79,81-84,106-120,160,166,183-193,237-242,252,264,279-281,286-288,295,317-319,321,350-353,359-360,366,370-373,392,410-411
+dev/adr/0065-the-deployment-sets-the-build-network-of-a-worker.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-50
+tests/adapter_files/test_loading.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1188
+infrahub_sync/adapter_files/process_group.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-140
+frontend/src/features/schedules/SchedulePage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 10,27,272,317-331
+examples/msgraphsync_to_infrahub/schema.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-66
+dev/specs/archive/012-sync-run-events-logs/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 15,21,24,28,38
+infrahub_sync/adapter_files/worker_download.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-598
+dev/knowledge/apply-guard.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-236
+changelog/+adapter-source-archive.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+frontend/src/api/client.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-74
+changelog/+configuration-adapter-version.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+frontend/src/features/schedules/ScheduleFormDialog.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 26,37-38,40,42,68,100-104,184-201,225,245,317-342,393-395,460-461,661,668,886-894,897,900,907-908,910-911,914-915,917,921,927,933-934,936,938-945,947-1001,1003-1026
+frontend/src/api/queries.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 22-23,70-71
+dev/specs/037-recover-interrupted-receipts/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-165
+dev/specs/docs/reference-glossary.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-103
+examples/infrahub_to_peering-manager/config.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 4
+tests/plan/test_review.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 22,396
+tests/adapter_files/test_packaged_declarations.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-370
+tests/dev_stack/conftest.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,3-6,13,23,43-48,57,87-114
+  s_902467517a6b7a::t_8a07d4ddc621c8 115
+infrahub_sync/configuration/stored_package.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 35
+docs/docs/automated-syncs/external-schedulers.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-102
+frontend/src/features/configurations/package-review.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 24,333,337-338
+docs/docs/history-and-recovery/overview.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-50
+frontend/src/api/actions.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,128-139,163,203,216,225-233,303-380
+  s_902467517a6b7a::t_f8bbbaf1ff60ef 381
+infrahub_sync/service/adapter_routes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-204
+dev/specs/026-schedules-web-page/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 10
+infrahub_sync/service/plan_step.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 15,21,46
+changelog/+agent-files-refresh.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/archive/009-import-lineage/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 58,123,182
+dev/specs/docs/guides-rest-api-without-adapter.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-21
+dev/specs/archive/008-prefect-from-sync-image/contracts/invoke-tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 60-61
+dev/specs/docs/automate-reference.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-64
+dev/adr/0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-114
+docs/docs/integrations/git-runtime.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-134
+changelog/+adapters-web-page.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-7
+tests/configuration/test_conversion.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 15-18,36-40,103-109,118,126,152,160,165,263-267,402,503,505-509,965,970-972,983-985,992,1002,1037,1058,1089,1105,1147,1153,1171,1218
+docs/docs/integrations/local-adapters.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-192
+dev/adr/0061-only-registered-code-runs-in-a-run.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-115
+dev/specs/docs/plan-and-apply-overview.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-56
+dev/adr/0038-cancelling-a-finished-plan-withdraws-it.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,70-73
+examples/ipfabric_to_infrahub_v3/config.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-238
+tests/declaration_sources.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-155
+frontend/src/domain/adapters.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-242
+docs/docs/readme.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 18,22-23,25-26,66-67,75,77,83,87-90,106,108-110,126-128,140,145,155,165-167,169-170
+infrahub_sync/service/auth.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 15,21,57-58,60-65,111,170,173-174,193
+tests/compose/test_external_store.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 16,72-77,166,171,186-188,206-207,559,813
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-811
+tests/compose/test_redaction.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 287-306
+tests/fixtures/maintained_adapters/msgraphsync/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-37
+RELEASING.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 60,74,76-81,98,105,153-163,218
+frontend/src/features/runs/RunsPage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 20-21,37,117-129,133-134,139,143,211,215-216,248,276-284,306-310,312-320,342,372,424-442,447-462,501
+dev/specs/031-registered-adapters/handoff.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1044
+tests/fixtures/maintained_adapters/webex/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-38
+changelog/+webex-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-7
+dev/specs/028-write-lock-holder/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 213
+dev/specs/archive/014-plan-approval/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 57
+docs/docs/reference/sync-http-api.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 11-14,49-54,93-94,103-151,155-158,170-187,218-220,249,252-253,255-256,258-259,264-302,306-308,331-336,345-346,389-390,394-397,412,485-490,494,508-900,981,1084-1087,1130-1138,1162,1176-1260,1517-1519,1525,1537-1538,1541-1545,1592-1601,1646,1673,1676,1679-1685,1760,1854,1880,1899,1903,1941-1943,1965-1967,2014-2016,2069,2136,2163,2265-2266,2293,2336,2338,2365,2371,2376-2378,2380,2390-2392,2398-2399,2429-2430,2440-2442,2449-2451,2456-2465,2497-2499,2505,2564-2585,2627,2669-2671,2676,2678,2693-2694
+tests/service/health_fixtures.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,61
+dev/specs/docs/history-and-recovery-recover.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-52
+tests/client/test_client.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,35,48,442-532,1088-1089,1109,1239
+dev/specs/archive/022-local-accounts/notes.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 500
+infrahub_sync/service/apply_guard.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 30-31,466
+examples/nautobot-v1_to_infrahub/nautobot/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-3,16,30-33,38,40-43
+dev/specs/docs/integrations-rest-api-examples.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-25
+changelog/+remove-plan-approval.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/archive/009-import-lineage/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 35,173
+dev/specs/docs/plan-and-apply.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-74
+development/Dockerfile
+  s_902467517a6b7a::t_6ea0ed76565bd5 32-42,46,129-130,143-146,153-154,162-166,168-170,173
+  s_902467517a6b7a::t_120d1222fdfb4a 174
+docs/docs/plan-and-apply/proposed-change.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-57
+infrahub_sync/product_store/adapter_sources_stored.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-264
+tests/fixtures/adapter_projects/sample/1.0.0/infrahub_sync_sample/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-7
+tests/image/test_build_context.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 67-71
+tests/fixtures/adapter_projects/sample/1.1.0/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-26
+dev/specs/031-registered-adapters/contracts/maintained-adapters-list.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-79
+frontend/src/domain/schedule-events.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,94,119-122,125-127,147,154-156,162-165
+docs/docs/development-stack.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 26,56-57,101,103-104,109,140,181,225-227,243,255-256,265,456,466-503,512,658,668-669
+dev/guidelines/testing-tiers.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-780
+changelog/+adapter-move-schedule-races.fixed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/plan-and-apply/running-a-sync.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1049
+infrahub_sync/service/adapter_access_routes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-118
+dev/specs/docs/deploy-observe-logs.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-57
+frontend/src/routes/adapters.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-17
+dev/specs/docs/guides-overview.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-140
+changelog/+aci-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5
+docs/docs/integrations/genericrestapi.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-290
+infrahub_sync/adapters/infrahub.adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-36
+frontend/src/features/configurations/PackageReview.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 26,56,60-63,99-100,108-109,112,117,124,142,174,263-301
+  s_902467517a6b7a::t_54f7d9b3f0f8dd 302-303
+dev/specs/docs/guides-map-netbox-nautobot-data.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-120
+changelog/+optional-adapter-reason.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/integrations/nautobot.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-160
+infrahub_sync/service/presentation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6-9,24,36,38,55-62,96,105-107,112,115,147,192
+tests/service/schedule_fixtures.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 315,322,327-328,333-334
+docs/docs/introduction/interfaces.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-79
+docs/docs/mapping/map-data.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-139
+docs/docs/mapping/configuration-package.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-377
+changelog/+declaration-source.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tasks/linter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 17-19,22-23,56,170
+dev/specs/031-registered-adapters/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-219
+tests/integration/test_managed_write_guard_live.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 54,500,514-515,521,524,547
+changelog/+netbox-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5
+dev/knowledge/local-accounts.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-279
+infrahub_sync/service/bootstrap.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 4-5,10-13,19-21,75,77-81,305-310,312-314,365-375,437
+docs/docs/deploy/maintain/upgrade.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-160
+tests/adapter_files/connect_proxy.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-92
+tests/runtime_schema/test_registered_execution.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,19,27,29,33-35,38-44,51-53,142-145,194,200-201,227,253-255,258,331-333,347-349,352,361,478-483,486-487,489-509,511-539,541-557,560-576
+dev/specs/docs/automate-python-client.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-50
+frontend/src/features/configurations/ConfigurationPage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 227,232,236,279,292,302-304,306-320,356,463-508,510-513,534-536
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-2613
+dev/specs/docs/integrations-webex.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-382
+docs/docs/mapping/update.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-84
+tests/configuration/test_declaration_parity.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-425
+dev/specs/docs/reference-glossary.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-22
+docs/docs/automated-syncs/overview.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-66
+docs/docs/deploy/maintain/v2-to-v3.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-396
+dev/knowledge/execution-surface.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-192
+infrahub_sync/product_store/adapter_access_value.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-36
+changelog/+withdrawn-plan-stays-withdrawn.fixed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/034-delegate-account-roles/acceptance.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-78
+dev/specs/docs/integrations-prometheus.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-118
+docs/docs/deploy/install/platforms-and-limits.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-62
+infrahub_sync/utils.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 118-123,169,389
+tests/service/prefect_launch.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12
+examples/nautobot_to_infrahub/config.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-498
+dev/knowledge/adapter-anatomy.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-232
+tests/cache/test_incremental_engine.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,95,128,164
+dev/specs/docs/guides-netbox-feature-equivalents.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-113
+changelog/+container-image.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 5
+dev/specs/031-registered-adapters/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1921
+frontend/src/features/configurations/CredentialRefusal.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 6-12,37,42,46,60,63,90,95,104-105,114,131,146
+infrahub_sync/service/serve.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,15,19,29,36,274-278,285-287,304-306,315
+tests/adapters/test_infrahub_incremental.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 33-35
+dev/guides/testing-an-adapter.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-194
+docs/docs/deploy/install/container-image.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-179
+tests/client/test_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,19,30,38,124,208-230,280,286-287,292,298,301-306,334,373,436,438-439,464-471,520,698-699,728,731,742,765-766,772-777,857
+infrahub_sync/product_store/stored_credentials.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 25,199
+tests/service/test_account_events.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 133
+dev/specs/archive/009-import-lineage/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 74
+dev/specs/docs/integrations-slurpit.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-73
+dev/specs/docs/history-and-recovery-overview.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-73
+pyproject.toml
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,78,86,90,92-98,101-102,109-110,132-134,237,241,249-252,277-279,331-336,395,434-443,446,469
+dev/specs/docs/integrations-msgraph.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-243
+tests/fixtures/adapter_projects/sample/1.1.0/infrahub_sync_sample/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-7
+docs/docs/introduction/architecture.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-51
+tests/plan/test_verify.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 18,51
+.github/workflows/update-infrahub-sdk.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 54-59,76
+changelog/+adapter-version-store.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+infrahub_sync/maintained_adapters.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-3
+tests/fixtures/adapter_projects/marker/infrahub_sync_marker/adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-13
+dev/specs/035-remove-plan-approval/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-115
+changelog/+slurpitsync-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-6
+dev/adr/0031-an-import-writes-as-the-account-of-its-token.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 76,79
+tests/product_store/test_adapter_start.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-100
+dev/specs/docs/automate-python-client.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-124
+tests/adapter_files/test_archive.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-335
+dev/adr/0046-saved-plan-format-5-records-an-emptied-one-peer-relationship.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,84-87
+dev/specs/034-delegate-account-roles/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-13
+dev/specs/docs/integrations-nautobot.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-563
+docs/docs/get-started/nautobot-to-existing-infrahub.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-411
+examples/netbox_to_infrahub/infrahub/sync_adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 30-31
+infrahub_sync/product_store/accounts.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21-24,28,31,81-91,185-186,190-191,203-221,261,268,272-273,287-291,321,329-330,347-349,355-356,362-363,373-374,387-579,736-748,875-876,878,880
+tests/cli/test_apply_confirm_left_out.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 109,125
+tests/adapters/test_infrahub_loader_fields.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 271-274
+tests/dev_stack/test_dev_tasks.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 23,96-99,116-123,468-604,886,918,936,1290-1435
+dev/specs/docs/integrations-rest-api-examples.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-103
+dev/specs/docs/introduction-interfaces.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-53
+frontend/src/routes/credentials.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 3
+frontend/src/features/schedules/form-rules.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 4,139-141,173-190,192-196
+tests/fixtures/maintained_adapters/peeringmanager/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-60
+frontend/src/features/schedules/ScheduleSettings.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 10-15,29-31,55-57,59,63-87
+tests/fixtures/adapter_projects/sample/1.0.0/pyproject.toml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-14
+frontend/src/features/accounts/RoleRequests.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-91
+tests/product_store/test_resume_admissions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 22,42,52,80,83,98,111,249,287,306-308,426,511,513
+dev/specs/archive/007-plan-problem-reporting/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 137
+docs/docs/automated-syncs/manage-schedules.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-92
+infrahub_sync/client/errors.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6-9,98,102,114,135-149,162,168-170
+dev/specs/035-remove-plan-approval/contracts/removed-interfaces.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-32
+frontend/src/routes/index.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,27-46
+dev/specs/025-register-config-web/critiques/critique-20261118.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 5
+tests/cache/test_parquet_io.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5,57,68
+tests/service/test_apply_checkpoint_order.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 16,23-24,176,183,190-193,364,371
+dev/adr/0050-a-record-holds-an-account-identifier-and-a-deletion-empties-the-account-row.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,79-82
+infrahub_sync/cache/paths.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,69
+dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-165
+changelog/+msgraphsync-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-7
+dev/specs/archive/010-run-discovery-api/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 232
+docs/docs/reference/durable-product-records.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 51,58,84,214-218,312-313,315,377,380,386
+infrahub_sync/product_store/models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7-8,10,14-15,18,27,131-133,145,245,376,434-444,469,476-479,485,489,505-513,527-530,594-595,624-625,674-686,688,690-700,708-709,716-719,742,749,758-761,802-814,923-937,948-949,967-977,1140-1249,1254,1283-1284,1319-1323,1431,1433,1441-1463,1518-1522,1532-1533,1541,1690-1718
+tests/integration/test_isolated_worker_handoff_integration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 32,52-57,186-192,225,243
+dev/specs/docs/introduction-architecture.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-127
+dev/specs/030-automatic-resume/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 45
+frontend/src/features/schedules/ScheduleAccess.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-229
+tasks/dev.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 18-19,32-34,52-53,66,103-104,111-112,114,166-168,192-193,246,250,633-635,650-651,673-674,682,745-756,765,767-768,946-957,1052,1054,1065-1068,1162-1221,1289,1291-1293,1357-1374,1377-1386,1388-1394,1407-1410,1423-1425,1454,1602-1675,1707-1717,1725
+tests/cli/test_configuration_roles.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-96
+tests/service/test_adapter_install_adapter_source.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-945
+development/netbox/datasets/netbox_api.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6
+docs/docs/automated-syncs/schedule.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-133
+frontend/src/features/adapters/SourceForms.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-541
+examples/msgraphsync_to_infrahub/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-38
+infrahub_sync/service/failure_cause.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,31,67-72,78,169-171,179,181,227-241,246,252-254,259,261,289-292,339,344-346,348,351,365,371,403-404,414-417,617,639,643,647,667-849,857-859,907,930-931,934
+dev/specs/docs/automated-syncs-external-schedulers.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-24
+dev/specs/031-registered-adapters/alignment-check.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-72
+.github/file-filters.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 45-46,50
+docs/docs/guides/inventory-from-discovery.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-99
+tests/product_store/test_adapter_version_races.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-197
+dev/specs/030-automatic-resume/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 154
+dev/specs/docs/guides-best-practices.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-53
+infrahub_sync/service/resume_view.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 23,350-354
+dev/specs/archive/013-plan-read-progress/critiques/critique-20261109.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 6
+dev/specs/docs/deploy-a.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-81
+dev/specs/docs/guides-inventory-from-discovery.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-148
+docs/docs/integrations/webex.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-211
+changelog/469.fixed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+infrahub_sync/account_roles.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-126
+dev/specs/031-registered-adapters/overnight-log.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-450
+dev/specs/docs/deploy-security-api-tokens.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-60
+tests/cli/test_login_commands.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,32,55,267
+dev/specs/archive/006-v2-configuration-conversion/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 135
+.dockerignore
+  s_902467517a6b7a::t_6ea0ed76565bd5 32-34
+frontend/src/features/runs/RunPage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,19,151-167,291-299,349-354,357,365-366,409,457,460,484-494,496,508,569-570,577,608,620,622,625,630,639,646,649,678,689,691-697,699-702,710-712,735-736,738-754
+infrahub_sync/service/orchestration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,41
+docs/docs/integrations/observium.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-60
+infrahub_sync/service/credential_client.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7-9,48,56-57,90,183,206,264-265,289,307-311,315,364
+tests/plan/test_problem_baseline.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21,24,26,44
+dev/adr/0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-172
+tests/cli/test_convert_command.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,18,27-30,33-113,123-131,412-474,477,479-512,516-550,593-594,629-650,692,695-697,699,823,827,837,843,849
+tests/cli/test_failure_output.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 117
+changelog/+adapters-installed-from-git.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-9
+tests/service/failure_cases.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 187-209,212-215,217-218,221
+infrahub_sync/service/app.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,8,36,38,40-44,62-63,85-86,89-90,326,330-332,345,348-351,354-363,371-386,405-422,428-449,478,491,494-499,504,506,548-579,584,593-594,605-609,631-632,649-658,660,664-682,685-688,749-755,762,764,768-772,775,805,811-815,934
+infrahub_sync/service/service.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 15,23,31,61-62,72,103,109,132-134,224,258-260,339-345,375-392,403,416-439,449-459,489,499,620-622,625-629,632,640-645,654,672,697,731,763-764,776,813,878,949,1010,1028-1059,1150,1152,1158,1207-1209,1248-1250,1367-1373,1411,1413,1479-1480,1592-1594,1811,1892,1940-1945,2000,2011-2023,2025,2029-2030,2038-2090,2203,2307-2308,2310,2323,2457,2470
+dev/specs/docs/integrations-aci.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-86
+dev/specs/docs/integrations-prometheus.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-352
+infrahub_sync/service/route_permissions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-120
+dev/specs/archive/009-import-lineage/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 109
+tests/service/test_adapter_events.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-187
+frontend/src/routes/account.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 16,69-74
+tests/compose/lifecycle.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 490-493,496-497,507
+tests/fixtures/adapter_source_names.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-95
+tests/service/test_adapter_history_route.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-174
+tests/service/test_adapter_removal_route.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-521
+dev/specs/archive/010-run-discovery-api/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 12,17,19,42,79
+infrahub_sync/configuration/validation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21-22,42,44-51,64,78-80,105-106,410,415,456,495,520,532,549-576,581-583,585-587,611-612,619-623,629-633,658-660,663-666,681,700-705,713-786
+dev/specs/docs/get-started-first-sync.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-161
+dev/specs/docs/deploy-maintain-upgrade.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-146
+tests/fixtures/product_store_3_0_0a6_postgresql_emulated.sql
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-184
+infrahub_sync/configuration/conversion_credentials.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 19,62,68-69,72,76
+tests/adapters/test_service_extra_sdk_imports.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,3-6,25-28
+dev/specs/034-delegate-account-roles/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-86
+dev/adr/0054-a-package-can-be-validated-before-it-is-registered.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 4,148-159
+tests/product_store/test_plan_step_column.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,134
+dev/adr/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 78,85,99,110,113-115,117,143,157,164,167,170,178,183,187-190,195-244,248-250
+dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-129
+tests/image/build_proxy_probe.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-118
+infrahub_sync/cli_adapter_access.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-298
+infrahub_sync/cli_adapters.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-659
+tests/adapter_files/test_manifest.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-291
+infrahub_sync/adapter_files/declaration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-585
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-531
+dev/specs/031-registered-adapters/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-2848
+frontend/src/features/adapters/UpdatePanel.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-55
+dev/specs/028-write-lock-holder/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 191,195,200
+dev/specs/docs/mapping-overview.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-87
+dev/specs/docs/automated-syncs.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-75
+tests/demo/test_wheel_assets.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 54-58
+tests/fixtures/adapter_projects/sample/1.0.0/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-27
+tests/product_store/sample_adapters.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-343
+infrahub_sync/demo/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6
+tests/adapters/test_infrahub_peer_dataset.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 30,37-38,47
+infrahub_sync/configuration/schema_validation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 59,65,366-368,387-389,400-403,414-415,418,454
+infrahub_sync/testcontainers/docker-compose.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 26-29,268-282,313,323-332,340,375-393,395-413,419,511-515,521-523
+tests/configuration/test_runtime_released_values.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 18,47-49,63-66,100-102,115-118,130,137-142,152-156
+tests/product_store/test_account_deletion.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 18,35,83-84,233,321-324,326,376,378-379
+changelog/+offline-bare-pytest-and-smoke-stack-check.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/guidelines/ci-workflows.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-64
+docs/docs/reference/service-settings.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-173
+tests/adapter_files/test_names.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-36
+dev/adr/0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 4,136-154
+changelog/+docs-v3-reference-drift.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+frontend/src/features/configurations/ConfigurationAccess.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-136
+development/bench/runtime.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 14
+dev/specs/035-remove-plan-approval/alignment-check.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-29
+dev/specs/037-recover-interrupted-receipts/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-228
+tests/adapter_files/test_lock.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-369
+docs/docs/integrations/peering-manager.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-184
+changelog/+web-sign-in.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+changelog/+web-interface-resume.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tests/product_store/test_adapter_removal.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-513
+dev/specs/archive/022-local-accounts/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 17,356,361,364
+tests/product_store/test_stored_credentials.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 17,46
+dev/specs/docs/history-and-recovery-overview.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-41
+dev/specs/034-delegate-account-roles/contracts/authorization.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-35
+.github/workflows/trigger-push-stable.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 76,80-81,184-192,279-280
+infrahub_sync/configuration/conversion.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 30,36-37,54,128,251,253,303-318,333,350,352,405,413,419,438-449,482,498-503,505-507,510,512-514,526,541-542,548-549,575,580,582,633,690,701,704,726,771,775,993
+dev/specs/docs/deploy-observe-health.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-60
+dev/adr/0058-a-maintained-adapter-is-a-registered-file.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-99
+tests/compose/test_documentation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 25,27-28,510,537-538
+dev/specs/docs/integrations-nautobot.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-83
+frontend/src/features/accounts/RoleDialog.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-81
+dev/specs/docs/integrations-prometheus.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-116
+dev/guidelines/writing-an-adapter.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-216
+frontend/src/api/adapters.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-94
+dev/specs/031-registered-adapters/critique-2026-11-30.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-240
+dev/adr/0001-saved-plan-artifact-format.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 89
+dev/specs/archive/007-plan-problem-reporting/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 5
+infrahub_sync/adapter_files/source_archive.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-441
+infrahub_sync/service/worker.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-6,18,35,46,54,98-101,108,118,128-132,135,359,447-448,513,553-554,557-558,566,581-587
+dev/guides/capture-ui-screenshots.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-44
+dev/specs/docs/automated-syncs-schedule.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-83
+infrahub_sync/runtime_schema/errors.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 16-19
+tests/adapter_files/test_source_archive.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-345
+docs/docs/integrations/netbox.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-236
+tests/fixtures/adapter_projects/marker/infrahub_sync_marker/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5
+tests/configuration/test_runtime.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,40-42,71
+dev/specs/031-registered-adapters/critiques/critique-2026-11-24.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-350
+dev/adr/0005-translate-run-failures-only-at-the-remote-boundary.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 67
+dev/specs/032-isolate-adapter-runtime/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-65
+frontend/src/routeTree.gen.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 15,39-43,84,97,111,126,139,152,166,199-205,262
+infrahub_sync/configuration/conversion_live_schema.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 32,58-60,63-64,78-80,176-180,184,195,220,228
+tests/cache/test_safe_watermarks.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,37,126
+dev/specs/docs/reference-service-settings.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-38
+dev/specs/docs/integrations-infrahub.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-542
+dev/specs/docs/integrations-msgraph.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-670
+infrahub_sync/service/settings.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 24-38,44,53-62,79-86,112-121,495-558,572-704
+development/bench/records.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 302
+docs/docs/guides/overview.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-30
+tests/configuration/test_declaration_source.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-119
+tests/cli/test_adapter_source_names.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-133
+dev/specs/archive/021-scheduled-runs/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 29
+changelog/+ipfabricsync-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-6
+changelog/+local-accounts.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tests/cache/test_destination_local_id_snapshot.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21,139
+dev/specs/032-isolate-adapter-runtime/contracts/source-stage.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-28
+dev/adr/0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,244-247
+infrahub_sync/adapter_files/manifest.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-84
+AGENTS.md
+  s_902467517a6b7a::t_d6cf9163d79bbc 137-139
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-38,48,59-60,64-67,77,87-88,90,92,94,96-101,107-136,140-259,263-270,276-278,283,289-313,319,321-324
+dev/knowledge/repository-tour.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-731
+tests/configuration/test_contracts.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13-14,47,50,617,626,635,667-669,711,1252,1271,1290,1376,1396,1421,1441,1511,1530,1616,1623-1628,1630,1633-1636,1642-1646,1652,1654,1656,1665,1695,1713,1731,1748,1759,1763,1765-1767,1773,1778,1828,1832,1835,1848,1920,1929,2035,2049,2059,2097,2111
+dev/specs/024-demo-ready-netbox/morning-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 36
+dev/specs/archive/022-local-accounts/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 30,35-36,42,47,49,82
+infrahub_sync/product_store/adapter_health.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-39
+infrahub_sync/service/adapter_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-222
+changelog/+nautobot-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5
+tests/adapter_files/test_git_source.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-515
+changelog/+resume-interrupted-apply.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tests/conftest.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 26,28-30,34-36,102-256
+docs/docs/integrations/librenms.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-60
+docs/docs/plan-and-apply/sync-without-review.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-76
+docs/docs/history-and-recovery/recover.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-151
+infrahub_sync/service/account_routes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,13,19,22,25-33,61,113-116,119-120,122-129,135,142,148,152-197,200,207,214,221,228,231,235,279,287
+dev/knowledge/v2-configuration-conversion.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-121
+dev/adr/0037-an-approval-is-a-record-on-the-run.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3
+"examples/prometheus_to_infrahub (node_exporter)/prometheus/sync_adapter.py"
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-3,12-15,20
+dev/specs/docs/deploy-security-secrets.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-60
+.github/dependabot.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 24-29
+tests/adapter_files/git_server.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-222
+changelog/+credential-release-proof.security.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tests/fixtures/adapter_projects/marker/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-22
+infrahub_sync/adapters/infrahub.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 4,8,32,80-82,115,122-146,964,986,1066,1323,1373-1375,1381,1386-1407
+  s_902467517a6b7a::t_b0728005b4040f 1408
+docs/docs/integrations/slurpit.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-176
+tests/product_store/test_audit_event_migration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,31
+dev/specs/034-delegate-account-roles/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-79
+dev/specs/docs/deploy-observe-health.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-59
+dev/specs/docs/guides-netbox-feature-equivalents.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-25
+dev/specs/docs/integrations-peering-manager.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-550
+dev/knowledge/quality-gates.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-126
+docs/docs/integrations/managing-adapters.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-527
+dev/specs/037-recover-interrupted-receipts/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-207
+tests/fixtures/maintained_adapters/netbox/infrahub_sync_netbox/adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-184
+dev/knowledge/incremental-and-cache.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-210
+infrahub_sync/service/credential_routes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5,7-8,13-15,34,36,39,69-81,171-176,181,188
+dev/specs/archive/010-run-discovery-api/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 129
+dev/specs/docs/introduction-how-it-works.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-146
+dev/specs/docs/integrations-nautobot.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-170
+docs/docs/deploy/observe/logs.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-135
+frontend/src/api/queries.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 9-10,16,70-75,459,468-488,532-572,773-774,802-822,880-881,904,923,952,959,968-1033,1086-1087,1092-1099
+infrahub_sync/service/health.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-12,28,46,199,262,278,282-283,292,324,327,335,338-355,454-474,499,507
+dev/specs/archive/011-prefect-run-observability/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 12,14,18
+docs/docs/get-started/netbox-to-existing-infrahub.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-408
+docs/docs/reference/python-api.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 87-88,123,125-127
+tests/configuration/test_removed_credential_format.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 401-403,407-409
+tests/adapter_files/archives.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-179
+dev/specs/024-demo-ready-netbox/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 78
+dev/knowledge/planned-write-and-apply.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-679
+dev/specs/docs/guides-keep-in-sync.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-59
+dev/specs/docs/introduction-interfaces.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-129
+docs/docs/deploy/security/secrets.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-95
+dev/specs/docs/mapping.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-76
+docs/docs/integrations/ipfabric.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-151
+dev/specs/archive/022-local-accounts/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 110,221,274
+docs/sidebars.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 5-15,20-25,37,39-60,65-66,68-73,78-79,81-84,89-90,92-95,100-124,128-129,131-136,141,143-145,150-158,160-162,165-191,221-228
+tests/service/test_adapter_preheat.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-740
+infrahub_sync/product_store/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12-33,41-42,70,74,94,99,113,123,128,154-165,199,208-213,216,222-223,226,243,261
+infrahub_sync/product_store/adapter_versions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-623
+changelog/+declarations-as-data.housekeeping.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/archive/021-scheduled-runs/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 35,43,48,52
+dev/specs/docs/guides-inventory-from-discovery.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-54
+docs/docs/integrations/msgraph.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-304
+tests/product_store/test_adapter_access_store.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-103
+tests/product_store/test_validate_destination_schema.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21,33,40,69,101,108,221,224,228-230,238,254,284-285,289
+dev/specs/037-recover-interrupted-receipts/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-117
+dev/specs/archive/010-run-discovery-api/critiques/critique-20261104.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 5
+tests/integration/test_service_storage_integration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,59,89,125,148,164
+docs/docs/guides/map-netbox-nautobot-data.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-263
+tests/fixtures/adapter_projects/sample/1.0.0/infrahub_sync_sample/adapter.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-86
+dev/specs/019-second-plan-real-changes/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 100,455,458-459
+infrahub_sync/service/adapter_access_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-72
+dev/specs/docs/get-started.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-68
+dev/specs/docs/integrations-ipfabric.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-459
+infrahub_sync/configuration/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 4,8-9,30,38-39
+infrahub_sync/adapter_files/archive.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-441
+docs/docs/history-and-recovery/history.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-100
+tests/client/test_adapters.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-552
+changelog/+stored-credentials.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/guides/netbox-nautobot-side-by-side.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-98
+tests/fixtures/adapter_projects/sample/1.1.0/pyproject.toml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-14
+dev/guidelines/invoke-tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-40
+tests/client/test_public_surface.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 76
+tests/dev_stack/smoke/test_resume_interrupted_apply.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12
+dev/specs/034-delegate-account-roles/critiques/critique-20261204T142819Z.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-41
+dev/specs/docs/plan-and-apply-overview.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-121
+tests/plan/test_checksum.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 20,209
+dev/guidelines/accounts.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-65
+dev/specs/archive/008-prefect-from-sync-image/plan.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 63
+infrahub_sync/configuration/warnings.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 45,132-134,139-140,144-145
+tests/product_store/test_bootstrap_record.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12,31-32
+infrahub_sync/plan/errors.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 211-212,455
+dev/specs/docs/automated-syncs-manage-schedules.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-77
+tests/fixtures/maintained_adapters/nautobot/infrahub-sync-adapter.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-33
+docs/docs/plan-and-apply/create-review-apply.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-138
+infrahub_sync/adapter_files/loading.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-949
+tests/configuration/test_validation_compatibility.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 22,25,195,218,233,242,254,267,272-302
+.gitignore
+  s_902467517a6b7a::t_6ea0ed76565bd5 36
+tests/runtime_schema/test_entry_point_resolution.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 232,235-240,243-246,257-258
+infrahub_sync/cli_credentials.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 73,116,119,126-127,270,295,317,330
+changelog/+schedule-adapter-refusals.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/archive/007-plan-problem-reporting/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 78,139,196
+infrahub_sync/service/maintained_adapters.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-254
+docs/docs/integrations/overview.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-118
+infrahub_sync/service/schedules.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 9-16,24,32,50-51,61,63-70,75,87-90,115-117,138,143,155-181,399-469,485,513,530-532,535-540,604-611,619-620,625,629,631-638,640-673,689-692,695-698,705,712,720-732,747-748,753-756,776,793,802,809,817,832,843,845-846,849,852,860,863,869-874,878,885-886,904-906,910,1004,1012-1023,1025-1059,1061-1063,1068-1108,1157,1160-1161,1163-1165,1167-1168,1172-1174,1177-1182,1187,1241-1251,1259-1262,1266-1268,1270-1275,1278-1286,1291-1294,1300-1303,1311-1312,1314,1322-1323,1325-1327,1329-1349,1354,1358-1372,1380-1407,1458-1501,1509,1511,1540-1559,1562,1564,1576,1578,1581
+tests/configuration/test_conversion_examples.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,27,58,73-75,97-99,161,171
+infrahub_sync/service/schedule_routes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,57,61,68-72,132
+tests/image/test_version_policy.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 19,122,127,131-159
+  s_902467517a6b7a::t_f335ed188d8e4d 160-161
+tests/cli/test_schedule_commands.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,27,38,246,256,271,345-461,594-641,831-866
+dev/adr/0029-the-development-stack-is-one-compose-file-with-profiles.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,94-97
+tests/plan/test_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,546
+tests/integration/test_adapter_preheat_postgresql.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-118
+dev/specs/archive/011-prefect-run-observability/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 245
+dev/specs/archive/008-prefect-from-sync-image/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 440-442,444,492
+docs/docs/introduction/how-it-works.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-76
+infrahub_sync/runtime_schema/__init__.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 21,31,51,59
+dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,137-140
+dev/specs/032-isolate-adapter-runtime/spec.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-58
+dev/constitution.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-274
+dev/specs/docs/automated-syncs-schedule.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-24
+frontend/src/features/runs/run-sections.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 207,213,228
+tests/cli/test_parity_and_closure.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 32-38,42,49,52-53,64-82,84-85,144-151,221-228,242,312-313,316-317,319,361-381,402-405,432-437,467,496-498,585-638
+tests/orchestration/test_flow.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,3-7,24,34,40,43,46,51,61-62,526,530,533,535-542,544-548,550-551,554-557,559-563,566-567,570,572,574-577,579-581,583-594,596-599,602-605,607,609-647,651-659,662-664,666-688,690-691,693-697,699-707,759-776
+tests/compose/conftest.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 153-160,258
+dev/specs/031-registered-adapters/handoff-2026-12-05.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-519
+dev/specs/docs/automated-syncs-overview.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-88
+"examples/prometheus_to_infrahub (node_exporter)/prometheus/sync_models.py"
+  s_902467517a6b7a::t_6ea0ed76565bd5 5-18,24,36,52,69
+infrahub_sync/plan/reader.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 371
+infrahub_sync/service/adapter_removal.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-282
+tests/configuration/validation_packages.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 62-82
+tests/data/declaration_parity/credential_field_maps.json
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1141
+frontend/src/features/configurations/PackageReview.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 18,54,430-431,645-652,658,664
+tests/product_store/test_postgresql_isolation.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,17,418,488,505-506,508-510,513,530,536,562,569,571,575-576,584-585,597,601,603-604
+frontend/src/domain/schedule-events.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 246-259
+  s_902467517a6b7a::t_ce5b1caeda9865 260-262
+tests/service/test_apply_progress_observer.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10,28
+frontend/src/features/credentials/CredentialsPage.test.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-89
+tests/fixtures/product_store_3_0_0a6.sql
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-214
+examples/slurpit_to_infrahub/slurpitsync/sync_models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 5-16,22-37,40,42,44-45,49,52,54,61,67,70,76,80,87,95,103,110,114,119,122-125,127,131-132,135
+dev/adr/0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-4,186-189
+infrahub_sync/service/deploy.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-6,30,57
+tests/product_store/test_adapter_installs.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-632
+changelog/+adapters-remove.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/guides/netbox-benchmark-tiers.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-54
+tests/compose/test_compose_contract.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 25-28,109-127,239-241,252-254,258-259,265-336,346-350,457-571,1161,1246-1258,1491
+changelog/+remove-unsupported-paths.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+tests/dev_stack/smoke/test_netbox_package.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 371-374,386
+docs/docs/deploy/install/compose-deployment.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1730
+dev/specs/archive/009-import-lineage/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 13,15,18,23-24,30,39,63
+infrahub_sync/service/liveness.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,29-34,44,231,320,413-414,445,472-476,481,487-492
+  s_902467517a6b7a::t_e239372a68e5d5 493
+changelog/+drop-python-310.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+changelog/+runs-load-registered-adapters.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/031-registered-adapters/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-357
+dev/specs/docs/history-and-recovery-history.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-40
+dev/specs/docs/deploy-install-configure.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-152
+dev/specs/docs/integrations-ipfabric.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-133
+tests/adapter_files/test_worker_download.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-599
+dev/specs/docs/history-and-recovery-history.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-64
+dev/specs/019-second-plan-real-changes/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 61,93,146,148,160
+frontend/src/features/adapters/AnswerPanel.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-158
+infrahub_sync/configuration/models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 50-52,231-234,274-275,277
+dev/guidelines/documentation-vocabulary.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-272
+infrahub_sync/execution.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,10-14,40,140-141,158,162,178-179,195-196,403-404,914,1367,1404-1408,1471-1472
+dev/specs/031-registered-adapters/checklists/requirements.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-46
+dev/knowledge/orchestration-prefect.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-442
+changelog/+adapter-unpack-noexec-check.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+changelog/+validate-config-package.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+infrahub_sync/configuration/runtime.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,16,36-40,45-46,57,75,81-82,117-121,125-129
+tests/integration/test_infrahub_lineage_integration.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 70,89,599,649,1279,1613
+changelog/+prometheus-adapter-file-only.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-5
+tests/configuration/test_validate_permissions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 31,192-194
+tests/dev_stack/test_build_inputs.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 3,85-129
+  s_902467517a6b7a::t_c1a791403fd64f 130-131
+tests/product_store/test_receipt_claims.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-390
+frontend/src/features/configurations/detail.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,10,17,39-40,61,70,72,114-118
+infrahub_sync/generator/templates/diffsync_adapter.j2
+  s_902467517a6b7a::t_6ea0ed76565bd5 13-14
+docker-compose.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 26-29,268-282,313,323-332,340,375-393,395-413,419,511-515,521-523
+examples/webex_to_infrahub/schema.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-67
+dev/specs/037-recover-interrupted-receipts/data-model.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-44
+docs/docs/deploy/security/accounts.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-604
+dev/knowledge/image-publishing.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-107
+examples/genericrestapi_to_infrahub/package.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-53
+tests/service/test_adapter_upgrade_checks.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-149
+tests/configuration/test_conversion_declarations.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-147
+frontend/src/features/configurations/ConfigurationAccess.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-20
+dev/specs/035-remove-plan-approval/critiques/critique-20261208.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-108
+infrahub_sync/product_store/store.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 9,13-14,19,23-24,26-28,30-38,44-49,53-59,61,69-77,83,85-86,92,94,97-99,117,126,129,138,148-149,154-155,157-175,177,181-191,235-239,290-313,344,386-451,453-508,523-546,556,662-668,670-671,674-675,678-695,697,699-700,714-724,727-728,777,871-880,882-885,953-954,957,1046,1051,1068,1082,1145-1147,1152,1213,1215,1218-1225,1232,1273-1285,1290-1293,1343-1357,1450-1451,1454-1455,1557,1567,1570-1572,1574-1576,1595-1598,1609-1612,1639-1648,1660,1663-1665,1704,1719,1722,1733-1752,1754-1760,1776-1778,1782-1787,1791-1796,1799-1806,1818,1823-1830,1870-1872,1884,1900,1911,1915-1919,1932-1939,1944-2105,2130,2136,2215,2229-2237,2537-2539,2595-2614,2626-2628,2738-2739,2754-2834,3243,3810-3813,3987,3999,4154,4160,4164-4173,4176,4183-4187,4210,4214,4238,4244,4254,4256-4270,4274-4275,4277,4283-4284,4317,4325-4335,4338-4342,4344-4365,4367-4369,4374,4376-4390,4392-4442,4563,4570-4573,4579-4588,4591-4594,4602,4609-4612,4622-4635,4654-4657,4659-4666,4669-4733,4736-4774,4776-4783,4855,4863-4866,4870-4874,4877-4889,4898-4940,4942-4945,4955,4961-4963,4975-4979,4989-4997,5002-5005,5024-5025,5093,5096,5110-5111,5157-5166,5169-5178,5183-5184,5186-5187,5194-5197,5199-5201,5208-5211,5222-5263,5326-5331,5348,5351-5353,5357-5360,5376-5378,5381-5382,5385-5386,5394-5395,5404-5408,5424-5425,5449-5450,5643,5655,5680,5690-5692,5732,5798-5815,5817,5819-5820,5825,5829,5832,5850,5872-5876,5879,5940,5950,5953,5968-5974,5982,6023-6035,6037-6051,6053-6054,6056-6106,6108-6117,6119-6125,6127,6129-6252,6259-6261,6270-6291,6305-6312,6318-6319,6325-6332,6335-6336,6342-6349,6357-6358,6374,6389-6390,6423-6430,6436-6437,6586-6588,6594-6595,6601,6611,6617-6620,6625-6626,6632-6633,6646,6682,6688-6691,6695-6696,6699-6700,6706,6716,6720-6723,6727-6728,6731-6732,6738,6741-6745,6751-6754,6763-6764,6767-6768,6772,6799-6828,6841-7761,7813,7827,7833-7838,7844,7861-7875,7969-8006,8100-8116,8175,8178-8187,8196-8197,8202,8211-8212,8244,8250,8270,8309,8455,8468,8537,8557,8562-8563,8571,8574,8577-8588,8590-8600,8628-8630,8637-8648,8651-8654,8656-8661,8668-8699,8711-8713,8721-8734,8736,8739-8742,8744-8750,8752,8760-8763,8805-8812,8816-8824,8829-8830,8832-8833,8836-8841,8858,8862-8863,8872-8875,8878-8880,8884,8887-8889,8971,9003,9029,9032,9044,9049,9070-9101,9109,9117-9121,9137-9139,9150-9152,9166,9173-9175,9183,9187-9189,9192-9198,9204,9208-9210,9222,9236,9250-9256,9262-9264,9384-9389,9395-9397,9409,9418-9421,9425-9426,9436,9456,9463-9466,9470-9471,9480,9491,9496-9499,9503-9504,9512,9520,9527-9530,9538-9539,9541-9545,9561-9571,9582-10075,10123,10180,10277,10464-10468,10471-10485,10494,10503,10605-10607,10643-10646,10654-10657,10659-10664,10691-10692,10716-10718,10802,10873,10928-10932,11060-11085,11087-11107,11110-11191,11232-11235,11239-11241,11243-11247,11249,11268,11277-11280,11283,11539
+infrahub_sync/adapter_files/git_runtime.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-224
+changelog/+configs-convert-adapter-declaration.changed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/integrations/authoring-adapters.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-266
+tests/runtime_schema/test_stored_credential_execution.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 47,75-77,122,127-129,133,198-203,287,331,358,408
+dev/specs/docs/deploy-b.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-75
+dev/specs/docs/mapping-prepare-the-schema.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-87
+tasks/adapters.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-146
+docs/docs/integrations/rest-api-examples.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-74
+dev/knowledge/plan-artifact.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-357
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1040
+changelog/+service-sync-http-api.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 2-3,6
+tests/plan/problem_plan.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 192-195
+development/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 33-34,39,50,69,101,109
+tests/service/accounts.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 26,41,108-109
+tests/service/adapter_access_api.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-129
+tests/service/account_api.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 19,25,41,43,45,52,156-167,259-266,271-272,277,302,305-307
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-550
+tests/cli/test_client_commands.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 10,53,57,73,80,345-356,690,721,745,936,1084,1099,1533,1777,1799,1826,1854,1875,1927-1980,2034,2395-2430,2531,2559-2562,2572-2573,2575,2666,2836-2838,2840-2841,2844,2910,3473-3619
+docs/docs/deploy/observe/health.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-137
+docs/docs/reference/config.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 8,12,31,98-99,122-126
+infrahub_sync/client/models.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 24-26,37-38,50,116-117,123-127,146-150,271,358,385,455-456,458-462,464-468,506-508,740-866,871-873,880,900,904-906,1022-1025,1035,1076-1078,1114-1124,1172-1189,1208-1209,1231-1236,1369,1452,1478-1480,1511-1524,1564-1568,1607-1613,1624-1626,1681-1682,1711-1712,1736-1737,1784-1827,1831-1832,1864-2124,2209,2240-2243
+dev/specs/024-demo-ready-netbox/tasks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 75
+dev/specs/archive/008-prefect-from-sync-image/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 16,19,23,27-28,45
+tests/configuration/test_conversion_secrets.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 12,34,42,100-102,171-176,180,200-202
+infrahub_sync/service/adapter_actions.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-1134
+tests/product_store/receipt_helpers.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-131
+frontend/src/features/configurations/ConfigurationsPage.tsx
+  s_902467517a6b7a::t_6ea0ed76565bd5 2,16,186,215,225,247,521,721,733-735
+.github/workflows/workflow-tests.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 47,66,69-73,131,145-146,148-149,151-157,159-160,179-182
+  s_902467517a6b7a::t_fa71b5b1e79980 183
+dev/specs/docs/history-and-recovery-recover.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-78
+dev/guidelines/testing.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-149
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-281
+tests/image/test_build_proxy.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-36
+dev/specs/035-remove-plan-approval/research.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-113
+dev/specs/017-serve-web-interface/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 130
+changelog/+credential-env-provider.removed.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+docs/docs/integrations/images/adapter-archive-runtime.svg
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-179
+dev/specs/archive/016-resume-interrupted-apply/EXTRACTED.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 22,38
+tests/product_store/test_schedules.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 17,59,61,71,73-74,105-107,115,256,270,465,501,506,511,532,537,584-589,598,605,608,615,618,811-812,815-816,818-819,823,825,827,1257,1259,1331-1434,1496,1506-1511,1718,1776,1822,1898,1902-1907,1909
+dev/guides/index.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-45
+infrahub_sync/service/config_routes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,5,31,38-40,44,69,77,102-103,117,163,165,167,175,193-195,259,264-266,299-313,315,329,332,339-353,355-365,374-375,380-381,391-393,405-406,412-414,416-418,427-429,512,544,547,549-553,612-613,653-654,656-658,662-670,673,679-686,688-695,699-702,705-710,820-871,881-887,894,909-910,916,923,928,944,983-992
+dev/specs/docs/deploy-install-configure.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-37
+tests/service/test_account_routes.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 110-111,427,436,506-507,663,691,695,702-705,713
+tests/cli/test_account_commands.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 7,32,47,180-185,356-358,390,508,681-683,773-898
+dev/specs/032-isolate-adapter-runtime/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-103
+tests/runtime_schema/test_preloaded_module_origin.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 22
+frontend/src/domain/schedule-list.test.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 27,55-63,136-137,147,150
+dev/specs/docs/integrations-infrahub.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-120
+infrahub_sync/product_store/configs.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 27,46,67-72,74,83,91,96,177-218,774-779,784-787,789,812-814,826-839,842-853,861-863,865-866,868-870,875-876,893-895,904-914,918-920,922-924,932-934,936-937,939-941,1034-1044,1050-1056,1098,1107,1112,1128,1134-1136,1169-1170,1207,1216-1218,1223,1225,1228,1232,1238
+docs/docusaurus.config.ts
+  s_902467517a6b7a::t_6ea0ed76565bd5 37,41,45,49,55-226
+tests/cli/test_stopped_apply_output.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 17-18,100-126
+  s_902467517a6b7a::t_b3fd16dabe1c88 127
+dev/specs/docs/deploy-install-overview.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-137
+dev/knowledge/index.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-87
+dev/specs/docs/deploy-security-secrets.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-67
+tests/configuration/test_infrahub_parallel_reads.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1,6,10,15-46
+changelog/+adapter-compiled-code-refused.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+dev/specs/037-recover-interrupted-receipts/alignment-check.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-32
+dev/specs/docs/tutorials-styrmin-demo.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-92
+docs/docs/automate/ai-agent.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-188
+examples/webex_to_infrahub/config.yml
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-101
+dev/specs/docs/mapping-prepare-the-schema.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-50
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 15,18,227,269,272,287,340-341,385,572,576,578
+tests/runtime_schema/test_destination_branch_missing.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 11,22-25,46,58-60,63
+dev/specs/035-remove-plan-approval/quickstart.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-51
+dev/specs/docs/integrations-webex.pr.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-152
+dev/specs/035-remove-plan-approval/opsmill-implement-report.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-124
+changelog/+delegated-account-roles.added.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1
+examples/prefect_remote_run/README.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 3-11,36,154,457
+infrahub_sync/adapter_files/libraries.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-976
+infrahub_sync/service/paging.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 24,119,141
+tests/dev_stack/smoke/test_scheduled_run.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 17-22,265,278-279
+tests/product_store/test_adapter_sources_stored.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-249
+docs/docs/automate/python-client.mdx
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-146
+tests/compose/redaction.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 148-149,165-172
+  s_902467517a6b7a::t_35083880cd063f 173
+tests/client/test_schedules.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 6,28,116-151,193-284,318,320,383,448-449
+dev/guidelines/changelog.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-27
+dev/knowledge/sync-architecture.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-363
+dev/specs/docs/automate-http-api.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-47
+dev/specs/docs/guides-overview.checks.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-44
+infrahub_sync/adapter_files/unpacked_copies.py
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-319
+dev/specs/031-registered-adapters/requirements-map-2026-12-07.md
+  s_902467517a6b7a::t_6ea0ed76565bd5 1-188
+.specify/memory/constitution.md
+  s_902467517a6b7a::t_dd2672ef44b0f6 1
+frontend/src/api/types.generated.ts
+  s_902467517a6b7a::t_c30df1cd7e5f95 37-39,59,262,501,719-798,1064-1262,1274-1283,1299-1300,1302-1311,1313-1314,1316-1325,1327-1328,1330-1376,1378-1511,1516-1517,1519-1522,1524-1564,1566,1569-1585,1587-1588,1590-1594,1597-1598,1600-1602,1605-1608,1610-1633,1636-1637,1639-1643,1645-1646,1648-1652,1654-1655,1657-1665,1667-1668,1670,1672,1675-1679,1682-1688,1690-1698,1703-1704,1706-1710,1715-1716,1718-1729,1731-1732,1734-1738,1740-1753,1756-1813,1818-1984,2018-2019,2070,2120,2163-2167,2192-2203,2271-2276,2518-2529,2617-2619,2635,2687,2734-2793,3061,3069-3080,3082,3196,3301-3308,3310-3311,3313-3314,3316-3338,3343-3344,3346,3348-3436,3516-3519,3546,3558-3583,3677-3682,3684,3712-3713,3739,3741,3938-3958,4011-5160,5162-5164,5175,5178-5179,5184,5189,5192-5197,5200-5204,5207,5212-5221,5242-5243,5251-5252,5257,5260-5274,5279,5282,5288,5291-5306,5311-5320,5325-5361,5365-5366,5382,5421,5441,5452,5457,5462,5501,5521,5525,5528-5532,5540,5579,5599,5604,5616,5655,5675,5678-5680,5682,5686-5690,5698,5737,5757,5760-5762,5764-5770,5780,5819,5839,5846,5852,5857,5862,5901,5921,5928,5934,5939,5944,5983,6003,6010,6016,6021,6026,6065,6085,6087-6096,6098-6099,6102,6105,6110,6158,6178,6181,6183,6186-6188,6199,6202-6203,6208,6211-6212,6220-6221,6238-6239,6244,6247-6248,6253,6256-6257,6262,6267,6269,6272,6284,6287-6288,6293,6296-6297,6302,6305-6306,6311,6314-6315,6323-6324,6332-6333,6341-6342,6347,6352,6354-6360,6363,6375,6378-6379,6384,6387-6388,6393,6396-6397,6402,6405-6412,6414-6415,6420,6423,6429-6438,6443,6446,6448-6449,6452-6454,6465,6504-6513,6533,6535-6539,6541-6543,6545,6547,6550,6555,6594-6603,6623,6632,6642,6654-6655,6663-6664,6672-6691,6699,6719,6721-6722,6724-6725,6736,6775,6795,6798-6799,6804,6809,6814,6853,6873,6876,6878,6882,6890,6929,6949,6951-6952,6954,6956,6958,6960,6968,7007,7027,7030,7032,7038,7048,7087,7107,7114,7120,7130-7139,7178,7198,7200-7202,7204-7205,7208,7216,7255,7275,7277-7282,7286-7290,7298,7337,7357,7359,7362,7366-7370,7373,7377,7415,7435,7440,7444-7448,7451,7455,7493,7513,7515,7518,7522-7526,7529,7533,7571,7591,7593,7596,7608,7647,7667,7670,7674-7675,7682,7686,7724,7744,7753,7758,7762,7773-7774,7782-7783,7788,7791-7792,7800,7820,7822,7835,7874,7894,7903,7913,7952,7972,7974-7976,7979,7986,7990,8028,8048,8051-8052,8055,8066,8096,8107,8110-8111,8113,8118,8123,8128,8167,8187,8196,8199,8203-8205,8234,8245,8248-8250,8256,8301,8321,8324-8326,8332-8336,8344,8383,8403,8405-8407,8414-8418,8421,8425-8427,8465,8485,8488-8494,8499,8504,8508-8510,8548,8557-8565,8577,8581-8583,8594,8612-8681,8684-8685,8693-8694,8702-8703,8711-8712,8722,8725-8727,8733,8743,8782,8791-8808,8820,8822,8825,8832,8836-8838,8867,8878,8882,8885-8887,8898,8928,8939,8942-8945,8949,8952,8957,8987,8998,9000-9005,9008,9020,9050-9059,9070,9073-9074,9080,9084-9086,9115,9126,9132,9137,9142,9147,9186,9206,9209,9215,9223,9253,9264,9267-9269,9271,9275,9278,9282,9320,9340,9343-9345,9347,9351-9355,9363,9393-9394,9402-9403
+tests/fixtures/adapter_projects/marker/uv.lock
+  s_902467517a6b7a::t_de7b8208e2157a 1-22
+tests/fixtures/adapter_projects/sample/1.0.0/uv.lock
+  s_902467517a6b7a::t_587ed6ca924d78 1-8
+tests/fixtures/adapter_projects/sample/1.1.0/uv.lock
+  s_902467517a6b7a::t_b51b5b4ddb0347 1-8
+tests/service/test_apply_versus_verify_race.py
+  s_902467517a6b7a::t_cb645803411662 24,56
+tests/service/test_artifact_confidentiality.py
+  s_902467517a6b7a::t_99d16b3b8b611c 6,112
+tests/service/test_automatic_resume.py
+  s_902467517a6b7a::t_ddf9ee12cbd259 6,27,49,70,219-221,223,441-444,473,479,489,527,780-793,797,800,806,1051,1063,1130,1242,1345,1568
+tests/service/test_bootstrap_adapters.py
+  s_902467517a6b7a::t_3741ecd73fca6b 1-617
+tests/service/test_branch_review_operations.py
+  s_902467517a6b7a::t_4b49858bf2b935 27,149,198,218,229,239,272,350,396,485,512,584,627,648
+tests/service/test_cancel_planned_run.py
+  s_902467517a6b7a::t_d6636a5a6a4ae9 1,3,9,117,137,163,180,200,247,271,397,403-404,417,420,460,499,502
+tests/service/test_compose_bootstrap.py
+  s_902467517a6b7a::t_a5314a147dcbe4 15,17,809-830
+tests/service/test_config_adapter_version.py
+  s_902467517a6b7a::t_ce118a55ef9c66 1-8,18-19,21-25,32-52,54-58,61-64,67-68,71-72,75,78-79,81,83-89,92-95,97-98,100,102-104,107,110-113,115-116,118-121,124-127,129,131-133,136-137,139,141-143,146-149,151-155,158-166,168-172,174-175,177-191,193-194,196,198,200-203,206,209-210,212-213,216-217,219,221-223,226-229,231,233-235,238-242,244,246-283
+tests/service/test_config_routes.py
+  s_902467517a6b7a::t_b1160085305e41 7-8,17-19,25,155,163,168,291,473,475-481,484,490-494,538-541,545-546,576-578,582-585,588-589,638-644,1328,1540,1563-1567,1713,1800-1803,1893-1895,2102
+tests/service/test_configuration_roles.py
+  s_902467517a6b7a::t_8e1fcacc4317db 1-143
+tests/service/test_credential_client.py
+  s_902467517a6b7a::t_ca5e00966313ce 557-562
+tests/service/test_credential_deletion.py
+  s_902467517a6b7a::t_e61a53e40a4551 172-174,180-182
+tests/service/test_credential_failure_cause.py
+  s_902467517a6b7a::t_0944483c131c30 13-14,61,73-75,88-89,92,99,105,113-115
+tests/service/test_credential_revisions_on_runs.py
+  s_902467517a6b7a::t_bca1763383ac2c 115-117,124-126
+tests/service/test_credential_routes.py
+  s_902467517a6b7a::t_b14d25f46c94d4 25,67-69,514-528
+tests/service/test_declared_request_error_modules.py
+  s_902467517a6b7a::t_e92889b7775065 1,3-4,13-16,18-19,22-27,29,32-36,39-45,48-60,63-64,66-68
+tests/service/test_earlier_configurations.py
+  s_902467517a6b7a::t_1eeb6bd7b1b57a 1-258
+tests/service/test_event_transactions.py
+  s_902467517a6b7a::t_a7bac2f7ddfe35 11,37
+tests/service/test_events_route.py
+  s_902467517a6b7a::t_d447a57541dc5c 6,37,49,110,292,297,420,463,529
+tests/service/test_failure_cause.py
+  s_902467517a6b7a::t_c688d31145f335 10,12,20,27,35,38,330,351,359-361,371,386,410-413,424,450-456,469,532-536,547-553,564-569,581-586,606-780
+tests/service/test_failure_cause_credentials.py
+  s_902467517a6b7a::t_480cc96a35ff2d 27,127,175
+tests/service/test_failure_declarations.py
+  s_902467517a6b7a::t_49c2ce8057bde0 1-89
+tests/service/test_failure_without_traceback.py
+  s_902467517a6b7a::t_49e4068a76fde0 13,89,107
+tests/service/test_flow_adapter_loading.py
+  s_902467517a6b7a::t_22b08659fa50b9 1-792
+tests/service/test_flow_and_prefect.py
+  s_902467517a6b7a::t_8bb5acea540917 5,10,74-76,87,143,215,246,276-277,365,368-374,392,400-401,513,1764,1773,1776,1821,1837-1838,1843
+tests/service/test_free_text.py
+  s_902467517a6b7a::t_1d50691b045682 62,234
+tests/service/test_health.py
+  s_902467517a6b7a::t_c7c19fc2ba0529 10,46,50,144
+tests/service/test_health_adapters.py
+  s_902467517a6b7a::t_3c8ec22fc7e3d0 1-13,18-21,25-55,57-60,63-92,94-138,142-143,146-147,150-159,162,165-172,174-175,178-179,182-183,185,188-192,195-201,203-204,206-208,210,212,215-221,223-224,227,230-233,235,238-243,245,247-248,251-257,259,261-262,265-271,273,275-277,280-283,285,288-292,294,296,298,301-306,308-311,314-317,319,321-323,326-341,343-353,355-358,361-417,419-438,442-443,445,447-468,470-555,557-628,630-645,648-677,680-682,686,688-702,705-707,710-722,725,728-752,755-756,758-760,762-763,765,768-770,772-773,775,778-782,784-785,787-791,794-801,803-804,806-807,809-811,814-839,842-846,848-849,851-854
+tests/service/test_http_api.py
+  s_902467517a6b7a::t_79a875545fd718 10,39,216-220,325,358,459,469-472,486,628,637,868,974,982,1075,1121,1181,1187-1188,1252,1324,1342,1358,1363,1368,1373,1417,1440,1466,1494,1516-1559,1561,1563-1565,1569,1596,1601,1604,1608,1637,1750-1753,1756-1763,1802-1836,1880,1938,2026,2105,2448-2467,2471,2476,2488-2489,2491,2493,2498-2512,2938,2996,3064-3067,3141-3168
+tests/service/test_http_errors.py
+  s_902467517a6b7a::t_f0e51fca97038d 25,52-55
+tests/service/test_installed_flow_identity.py
+  s_902467517a6b7a::t_71aaf2eac935ed 36-37,113-117,215
+tests/service/test_interrupted_adapter_install.py
+  s_902467517a6b7a::t_a41be6d6e26617 1-344
+tests/service/test_interrupted_adapter_removal.py
+  s_902467517a6b7a::t_f7e0b97272a9fb 1-263
+tests/service/test_interrupted_adapter_sources.py
+  s_902467517a6b7a::t_0eb0468f46a594 1-347
+tests/service/test_interrupted_configurations.py
+  s_902467517a6b7a::t_41ec8f480690ad 1-373
+tests/service/test_interrupted_credentials.py
+  s_902467517a6b7a::t_38bc487d00d020 1-410
+tests/service/test_interrupted_run_cancel.py
+  s_902467517a6b7a::t_92b6d5f48beb84 1-246
+tests/service/test_interrupted_run_submission.py
+  s_902467517a6b7a::t_9ae544e58521e0 1-16,19-20,23,28-42,44-45,47-48,50,52-54,57-58,61-69,72-100,103-106,109-112,115-118,121-210,212-216,218,220-222,225-233,235-280
+tests/service/test_interrupted_schedules.py
+  s_902467517a6b7a::t_4b654a5e857180 1-728
+tests/service/test_liveness_policy.py
+  s_902467517a6b7a::t_192c2d2f20074f 6,110,131,201,239,276,318,367,444,497,585,620,642,650,667,685,703,747,813,848,904,909,926,970,1040,1051,1063,1077
+tests/service/test_maintained_adapters_list.py
+  s_902467517a6b7a::t_11b55294efd957 1-6,11,14,16-23,26-97,100-102,105-107,109-120,123-125,127-145
+tests/service/test_managed_write_guard.py
+  s_902467517a6b7a::t_9c051539c3847c 18,24-26,67-71,133-134,137,192,197,201,207-210,392,397,402,512,534,569,591,594,596,846
+tests/service/test_no_secret_output.py
+  s_902467517a6b7a::t_6d1d460e290137 178,231-238
+tests/service/test_orchestration_logs.py
+  s_902467517a6b7a::t_d00a0eebc4e229 5,26
+tests/service/test_orchestration_pool.py
+  s_902467517a6b7a::t_8fea89069002be 5,19
+tests/service/test_paging.py
+  s_902467517a6b7a::t_ea97f02f207c13 7,146-147
+tests/service/test_permissions.py
+  s_902467517a6b7a::t_de382dd079746c 1-67
+tests/service/test_plan_checkpoint.py
+  s_902467517a6b7a::t_fcfda2b5f6cae1 12,45-47,64,83,354
+tests/service/test_plan_report_routes.py
+  s_902467517a6b7a::t_775f33cd2949f6 20,69
+tests/service/test_plan_step.py
+  s_902467517a6b7a::t_b3acd5178ab497 12,47
+tests/service/test_prefect_creates_the_next_start.py
+  s_902467517a6b7a::t_23cff57727ac1a 19,62,73,90
+tests/service/test_prefect_scheduler_creates_flow_runs.py
+  s_902467517a6b7a::t_667cf175eb3b9e 13,40
+tests/service/test_prefect_wording.py
+  s_902467517a6b7a::t_e8b3deb8576790 16,95,134,143-145,203
+tests/service/test_read_progress.py
+  s_902467517a6b7a::t_5fb72bf85c0601 10,39
+tests/service/test_receipt_in_progress.py
+  s_902467517a6b7a::t_3f32dd31c7bbc5 1-191
+tests/service/test_registered_plan_apply.py
+  s_902467517a6b7a::t_9b2804f5baa5f1 6,13-14,71,78,83-86,293,300,306-309
+tests/service/test_registered_schema_guard.py
+  s_902467517a6b7a::t_ff92b56682b8f1 4,17,24-25,138,192,199,202-204,529,546,550,556,562,565,576,587,613-615
+tests/service/test_released_value_redaction.py
+  s_902467517a6b7a::t_80ef8e67d55db3 18,219-221,238,448,467
+tests/service/test_resume_roles.py
+  s_902467517a6b7a::t_8a4d9ef6419474 1-89
+tests/service/test_resume_run.py
+  s_902467517a6b7a::t_15dcc0c870c80b 25,57,73,180,214,219,240,247,253,333,421,494-495,500,503,547,605,611,735,741,842-843,846,860-862,874-875,891,903,909,916,923-924,926,1039,1043,1215-1221,1244,1251,1253-1255,1294-1297,1432-1435,1459
+tests/service/test_role_accounts.py
+  s_902467517a6b7a::t_e3e97e28b6e542 1-502
+tests/service/test_role_surface.py
+  s_902467517a6b7a::t_557660e9e41167 1-191
+tests/service/test_run_artifact.py
+  s_902467517a6b7a::t_c160209749df0f 12,27
+tests/service/test_run_log.py
+  s_902467517a6b7a::t_d8a3f062ece7d2 6,15
+tests/service/test_run_log_next_step.py
+  s_902467517a6b7a::t_8e50aa7bd2ae68 12,110,224-232,293,318-320,515,612,699,734,783
+tests/service/test_run_logs_route.py
+  s_902467517a6b7a::t_d136388bb97fea 6,39,107-113,247
+tests/service/test_run_roles.py
+  s_902467517a6b7a::t_429b01dbc3b6d7 1-210
+tests/service/test_run_titles.py
+  s_902467517a6b7a::t_18377bffdaee1a 11,14-19,35,37-38,201-206
+tests/service/test_schedule_admission.py
+  s_902467517a6b7a::t_f4fc314aec017f 11,31,41-42,88,150-172,335,655-656,658,660,662-665
+tests/service/test_schedule_automatic_resume.py
+  s_902467517a6b7a::t_337bca556eb094 13,35,76-79,100,171,346
+tests/service/test_schedule_bootstrap.py
+  s_902467517a6b7a::t_a112b2f692048d 46
+tests/service/test_schedule_branch_review.py
+  s_902467517a6b7a::t_babb31959f119b 16,22-23,53-56,118-120,529
+tests/service/test_schedule_cadence.py
+  s_902467517a6b7a::t_a4ca2be8556d2c 6
+tests/service/test_schedule_change_details.py
+  s_902467517a6b7a::t_5904ad810f4c8e 15,121
+tests/service/test_schedule_left_out.py
+  s_902467517a6b7a::t_79f56e747001b6 12,36-38,121,333
+tests/service/test_schedule_missed_starts.py
+  s_902467517a6b7a::t_44d48fb2b4ad73 12,42-43,86,430,467
+tests/service/test_schedule_next_starts.py
+  s_902467517a6b7a::t_09892cc535bfa9 5,21,41
+tests/service/test_schedule_owner.py
+  s_902467517a6b7a::t_b25a036fc3a902 8,10,17-18,26-27,181-250,315-319
+tests/service/test_schedule_roles.py
+  s_902467517a6b7a::t_ad6c6bb451ee0a 1-144
+tests/service/test_schedule_routes.py
+  s_902467517a6b7a::t_8fb1dce13bbd1b 6,17,31,48,71-72,88,188,230,359,433,656,661,672,679,768-772,782,856,885,888-889,891-894,903,954-1061
+tests/service/test_schedule_takeover.py
+  s_902467517a6b7a::t_a559ae43acf1d4 11,56
+tests/service/test_schedules_adapter_validation.py
+  s_902467517a6b7a::t_1fce5ddb111158 1-12,22,24-26,31-35,40,43-44,47-55,57-59,62-65,68-69,72-74,77-78,81,84-85,87,89-99,102-104,106-107,109-111,114,117-149,152-158,160-163,165,167,169-172,175-179,181,183-185,188-189,191,193-195,198-200,202,204-205,208,211-213,215,217-224,227-229,231,233-235,238-239,241-248,250-254
+tests/service/test_serve_site.py
+  s_902467517a6b7a::t_ba865f1936fbb7 30,46-47
+tests/service/test_service_worker.py
+  s_902467517a6b7a::t_17df64b7044fdc 7,10,29,36-37,416,484-513
+tests/service/test_service_worker_admission.py
+  s_902467517a6b7a::t_445adce63dc95d 35,135,146,172-173,176,183-203
+tests/service/test_settings.py
+  s_902467517a6b7a::t_efa507138d5131 1-4,8-9,12,94-123
+tests/service/test_settings_adapters.py
+  s_902467517a6b7a::t_da0009f50b5a57 1,3,8-9,13-30,34,36,38,40-47,50-59,62-64,67-70,73-76,79-81,84-93,96-117,119-121,124-128,130,133-134,137-139,142-146,150,152-154,156-157,160-161,163-172,175-176,178-179,182-185,188,191-192,195-198,201-210,213-214,216-218,221-224,226-227,229-243,246-247,249-253,255-261,263-266,269-270,272,274,277-278,280-285,288-290,292-321,325,327-335,338-339,341-342,344-346,349-373,376-381,383-389,391-396
+tests/service/test_sign_in.py
+  s_902467517a6b7a::t_2b1e03956cbda9 14,58,216-217
+tests/service/test_software_secret_roles.py
+  s_902467517a6b7a::t_f7359cfe848763 1-107
+tests/service/test_stage_scratch.py
+  s_902467517a6b7a::t_7e7789d4627bd2 11,35-37,86,105
+tests/service/test_stage_stored_credentials.py
+  s_902467517a6b7a::t_27cf9adcad507e 18,52-54,101,106-122,130,153-155,262,296,447,455
+tests/service/test_start_check.py
+  s_902467517a6b7a::t_8bbfe205144c78 12,39
+tests/service/test_status_observation_budget.py
+  s_902467517a6b7a::t_a03ab105812086 16,48
+tests/service/test_stored_adapter_override.py
+  s_902467517a6b7a::t_0e14bbb3e74c38 1-17,21,24-75,77-111,114-126,128-143,146-173
+tests/service/test_stored_destination_token.py
+  s_902467517a6b7a::t_ec83df7f204aa8 24-27,35,97,118-119,147-152,259-264,351,363,366-368
+tests/service/test_sync_checkpoint_order.py
+  s_902467517a6b7a::t_7595d2aece886e 14,21-22,57-59,155,162,170-173
+tests/service/test_sync_left_out_stop.py
+  s_902467517a6b7a::t_c485075c04e531 22,27-28,64-66,124,132,151,160,168,177-180
+tests/service/test_sync_store_policy.py
+  s_902467517a6b7a::t_581566393e9546 6,45-47,59,113,134,161-163,190-192,207,238
+tests/service/test_trust_store.py
+  s_902467517a6b7a::t_34f7aafe7b3043 31
+tests/service/test_trust_store_entry_points.py
+  s_902467517a6b7a::t_23c3c654983626 61
+tests/service/test_validation_secret_containment.py
+  s_902467517a6b7a::t_e66410c0230be6 18,29,34,42-47,215-232,235,241,250-251,255-256,258-264,276-277,282-292,312,318,354-387,453,524-525,552,582,605
+tests/service/test_verify_destination.py
+  s_902467517a6b7a::t_c657ce51152ffd 17,22-23,182,189,194-197,243,253,368-369,374,377,379,390,392,458,465
+tests/service/test_verify_destination_report.py
+  s_902467517a6b7a::t_31d4630eb375c2 19,51,487,501,516,531
+tests/service/test_web_site.py
+  s_902467517a6b7a::t_79fbdbf7fffd86 423
+tests/service/test_worker_account.py
+  s_902467517a6b7a::t_6782082da0d836 12,61
+tests/service/test_worker_claim.py
+  s_902467517a6b7a::t_ac017d6fc03da5 7,10,84,138,161,176,315,334
+tests/service/test_worker_configuration_directory.py
+  s_902467517a6b7a::t_ad282136a2b09d 11,30-32,51
+tests/service/test_worker_credentials_route.py
+  s_902467517a6b7a::t_2c4fe1afdfcfd5 28-29,39,44,115-117,146,181-252,260,550
+tests/service/test_worker_proposed_change_states_route.py
+  s_902467517a6b7a::t_9dc18e2da372aa 21,83
+tests/service/test_worker_route_boundary.py
+  s_902467517a6b7a::t_ff37a5f2d333fa 16,18-19,26,35,52,57-60,67-71,124-155,163,206-208,215
+tests/service/test_worker_run_binding.py
+  s_902467517a6b7a::t_0cbfca1f0ce149 12,40-41,53,55-63,75,94
+tests/test_benchmark_runner.py
+  s_902467517a6b7a::t_a9af9292f0b4a3 16,19,296,678,691,701,724,740,758,783,797,813,826
+tests/test_developer_pages_sidebar.py
+  s_902467517a6b7a::t_f2509d53162b33 1-3
+tests/test_execution_surface.py
+  s_902467517a6b7a::t_6ebad22baa0a82 681-682,805,1265-1267,1277
+tests/test_generator_templates.py
+  s_902467517a6b7a::t_46611d4be53edb 57-66
+tests/test_linter_tasks.py
+  s_902467517a6b7a::t_ea2a72640603a0 62-63,66-67
+tests/test_live_fixture_preconditions.py
+  s_902467517a6b7a::t_78b51876cbfb02 7-10,168
+tests/test_logging.py
+  s_902467517a6b7a::t_86b8fe824d732c 107
+tests/test_maintained_adapters_release_check.py
+  s_902467517a6b7a::t_83773a5d601190 1-144
+tests/test_nightly_v2_gate.py
+  s_902467517a6b7a::t_bc36ef87c1ba53 534-536
+tests/test_no_pinned_candidate_version.py
+  s_902467517a6b7a::t_db7dedcdfe79a3 10-17,26,49,52-56,68-74,105-131
+tests/test_plugin_loader_adapter_paths.py
+  s_902467517a6b7a::t_da823f285c5376 1,5,7,10-11,14-33
+tests/test_potenda_check_plan.py
+  s_902467517a6b7a::t_1f3f447b743cec 189
+tests/test_potenda_plan_artifact.py
+  s_902467517a6b7a::t_2a11ca2aceb5b7 1376,2012-2020,2027
+tests/test_provided_libraries.py
+  s_902467517a6b7a::t_c198ace2debc53 1-160
+tests/test_run_events_docs.py
+  s_902467517a6b7a::t_3921db1b8a0861 27,31,38
+tests/test_stored_credential_marker.py
+  s_902467517a6b7a::t_9d296b525f0acd 35,65,68-69,72,78-80,101-103,109-115,123-126,188,302-305,325-350,474,533-544,548-552,568-572,603-638,652-653,659,678-681,698-700,708,729-730
+tests/test_task_inventory.py
+  s_902467517a6b7a::t_1316ce449b0b2a 48,70-77
+tests/test_task_names_in_docs.py
+  s_902467517a6b7a::t_dcfa87e452a52a 28,33
+tests/test_unit_tier.py
+  s_902467517a6b7a::t_a1024e43848f68 4,84,86-87,90,105,115-140
+tests/test_workflow_contracts.py
+  s_902467517a6b7a::t_6a06c2efc4179f 580,892-938,1000-1090,1248-1254,1460,1601-1606,1621,1627,1712-1714,1720-1724,1726-1727,1732-1751,2136,2289,2358-2360,2371,2379,2413-2419,2451-2483
+tests/test_writable_convergence_identity.py
+  s_902467517a6b7a::t_855f75918e2c19 10,19,289-291,304
+uv.lock
+  s_902467517a6b7a::t_ea3085145c75ec 3,7,83,87,99-104,208-210,222-224,270,500,556-559,609,632,665,697,785-786,798-799,918,932-936,945,965-966,968,978,994-1000,1003-1004,1009-1010,1013,1018-1020,1028,1030,1045,1047-1048,1056,1059,1066-1071,1101-1111,1123,1230,1479-1480,1590,1597,1609,1615,1625,1629,1634,1646-1687,1759-1760,1769,1998-2001,2024,2059,2063,2076,2093,2105,2257,2270-2271,2569,2617,2670-2671,2692-2695,2781,2846,3035-3036
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "37bc289c37c91c7b6e212f5a36b710bf47deb54b",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
