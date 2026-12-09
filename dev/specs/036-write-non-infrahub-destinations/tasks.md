@@ -318,6 +318,10 @@ acceptance scenarios of User Story 6.
 - [ ] T031 [US1] Run the live quickstart against the Peering Manager demo ([quickstart.md](./quickstart.md), steps 1
   to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time
   in `quickstart-results.md` (SC-001).
+  Run on 2026-12-09 with `peeringmanager` 1.2.0 (adapters commit `051ae4a9a`) and stopped at the plan: steps 1 and 2
+  pass, and the plan fails because the adapter cannot read the `status` object of a Peering Manager BGP group. Not
+  done: it needs a corrected adapter version and a new run from the plan. See `quickstart-results.md`, section
+  "T031: live quickstart against the Peering Manager demo".
 
 ### Principle VI amendment (research R8), approved by the product owner on 2026-12-08
 
