@@ -25,7 +25,7 @@ from infrahub_sync.product_store import MutationReceipt, ProductProjection
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from infrahub_sync.service import adapter_removal
 from infrahub_sync.service.events import ADAPTER_REMOVED
-from tests.product_store.receipt_helpers import ProcessStop, killed_process
+from tests.product_store.receipt_helpers import ProcessStop, killed_process, lookup_before_the_commit
 from tests.product_store.sample_adapters import SAMPLE, register_adapter_file
 from tests.service.account_api import AccountApi, build_account_api
 
@@ -123,6 +123,27 @@ def test_interrupted_removal_after_the_commit_returns_the_stored_answer(
 
     assert retry.status_code == 200, retry.text
     assert (retry.json()["state"], retry.json()["active"]) == ("removed", False)
+    assert _state(api) == "removed"
+    assert _removal_events(api) == 1
+
+
+def test_retry_that_finds_the_removal_accepted_only_at_the_reservation_returns_the_stored_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_adapter_files: dict[str, Path]
+) -> None:
+    """The first attempt commits between the retry's lookup and its reservation: the retry replays, not 409."""
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    register_adapter_file(api.store, sample_adapter_files["1.0.0"])
+    receipts = _Receipts(api, monkeypatch)
+    first = _remove(api)
+    assert first.status_code == 200, first.text
+    stored = receipts.current()
+
+    with lookup_before_the_commit(api.store) as seen:
+        retry = _remove(api)
+
+    assert seen == ["accepted"]
+    assert (retry.status_code, retry.json()) == (first.status_code, first.json()), retry.text
+    assert receipts.current() == stored
     assert _state(api) == "removed"
     assert _removal_events(api) == 1
 

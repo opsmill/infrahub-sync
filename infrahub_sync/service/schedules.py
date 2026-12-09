@@ -628,6 +628,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         )
         self._require_valid_for_adapter(context, request.config_id, request.registry_version)
         reserved = self._reserve(receipt, context)
+        if reserved.state == "accepted":
+            return await self._replay(reserved, context)
         # From the claim on, the receipt is released on every exit but an answer, a stop that is not an `Exception`
         # included, so a retry with the same key runs again instead of answering
         # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
@@ -1031,6 +1033,10 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                     raise self._stopped_refusal(context, required.reason) from None
                 if reserved is None:
                     reserved = self._reserve(receipt, context)
+                    if reserved.state == "accepted":
+                        # Nothing to release: the receipt holds no claim of this request.
+                        answered = True
+                        return await self._replay(reserved, context)
                 # The write below is refused when the stored schedule changed after it was read
                 # (`expected_updated_at`), so when it succeeds, `schedule` holds the values it replaced.
                 details = None if details_of is None else details_of(schedule, wanted)
@@ -1250,6 +1256,10 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         self._require_matching(existing, receipt, context)
         if existing.state != "accepted":
             return None
+        return await self._replay(existing, context)
+
+    async def _replay(self, existing: MutationReceipt, context: _Request) -> tuple[int, dict[str, Any]]:
+        """Return the stored answer of the ``accepted`` receipt ``existing``, as :meth:`_replayed` describes."""
         assert existing.response_status is not None
         assert existing.response_body is not None
         schedule = self._projection.lookup_schedule(existing.resource_id).value
@@ -1278,16 +1288,18 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     def _reserve(self, receipt: MutationReceipt, context: _Request) -> MutationReceipt:
         """Reserve the receipt and make this request its one caller in progress.
 
+        Returns the stored receipt unclaimed when it is ``accepted`` already: an earlier attempt
+        stored its answer after the lookup of :meth:`_replayed`, and the caller returns
+        :meth:`_replay` of it (FR-005).
+
         Raises:
             ServiceAPIError: ``409 idempotency-conflict`` or ``409 idempotency-in-progress``.
         """
         stored, _created = self._projection.reserve_mutation(receipt, secrets=self._secrets)
         self._require_matching(stored, receipt, context)
-        claimed_at = (
-            None
-            if stored.state == "accepted"
-            else self._projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
-        )
+        if stored.state == "accepted":
+            return stored
+        claimed_at = self._projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
         if claimed_at is None:
             raise self._refusal(
                 context,

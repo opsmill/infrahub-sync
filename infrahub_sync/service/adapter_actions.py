@@ -482,7 +482,11 @@ class AdapterActions:
         if replayed is not None:
             return replayed
         projection = self._access.projection
-        receipt_id, claimed_at = self._claim(mutation, f"adapter-source:{body.adapter_source}")
+        stored, claimed_at = self._claim(mutation, f"adapter-source:{body.adapter_source}")
+        if claimed_at is None:
+            # The first attempt stored its answer after the lookup of `_replayed` (FR-005).
+            return _stored_answer(stored)
+        receipt_id = stored.receipt_id
         # The receipt is released on every exit but an answer, a stop that is not an `Exception`
         # included, so a retry with the same key runs again instead of answering
         # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
@@ -814,12 +818,13 @@ class AdapterActions:
         _require_matching(existing, mutation)
         if existing.state != "accepted":
             return None
-        assert existing.response_status is not None
-        assert existing.response_body is not None
-        return existing.response_status, existing.response_body
+        return _stored_answer(existing)
 
-    def _claim(self, mutation: _Mutation, resource_id: str) -> tuple[str, str]:
-        """Reserve and claim the receipt of a request, and return its identifier and its claim time.
+    def _claim(self, mutation: _Mutation, resource_id: str) -> tuple[MutationReceipt, str | None]:
+        """Reserve and claim the receipt of a request, and return the stored receipt and its claim time.
+
+        The claim time is ``None`` when the receipt is ``accepted`` already: an earlier attempt
+        stored its answer after the lookup of :meth:`_replayed`, and the caller returns that answer.
 
         Raises:
             ServiceAPIError: ``409 idempotency-conflict`` or ``409 idempotency-in-progress``.
@@ -840,12 +845,12 @@ class AdapterActions:
         )
         stored, _created = projection.reserve_mutation(receipt, secrets=self._secrets)
         _require_matching(stored, mutation)
-        claimed_at = (
-            None if stored.state == "accepted" else projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
-        )
+        if stored.state == "accepted":
+            return stored, None
+        claimed_at = projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
         if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
-        return stored.receipt_id, claimed_at
+        return stored, claimed_at
 
     def _refusal(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -1045,6 +1050,13 @@ def _install_body(action: AdapterAction) -> dict[str, Any]:
 def _fingerprint(request: Mapping[str, object]) -> str:
     """Return the digest of what a request asks for, which a repeat with the same key must match."""
     return sha256(canonical_json_bytes(dict(request))).hexdigest()
+
+
+def _stored_answer(receipt: MutationReceipt) -> tuple[int, dict[str, Any]]:
+    """Return the status and the body that an ``accepted`` receipt stores."""
+    assert receipt.response_status is not None
+    assert receipt.response_body is not None
+    return receipt.response_status, receipt.response_body
 
 
 def _require_matching(stored: MutationReceipt, mutation: _Mutation) -> None:

@@ -35,7 +35,7 @@ from infrahub_sync.service.events import (
     SCHEDULE_RESUMED,
     SCHEDULE_TAKEN_OVER,
 )
-from tests.product_store.receipt_helpers import ProcessStop, killed_process
+from tests.product_store.receipt_helpers import ProcessStop, killed_process, lookup_before_the_commit
 from tests.service.schedule_fixtures import OTHER_TOKEN, OWNER_TOKEN, ScheduleApi, headers, schedule_api
 
 if TYPE_CHECKING:
@@ -355,6 +355,32 @@ def test_interrupted_schedule_request_without_a_stop_replaces_the_body_after_the
     assert _without_owner(receipts.current().response_body) == _without_owner(first.json())
     assert replay.json() == first.json()
     assert _events(api, operation) == 1
+
+
+def test_retry_that_finds_the_schedule_request_accepted_only_at_the_reservation_replays_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: _Operation
+) -> None:
+    """The first attempt commits between the retry's lookup and its reservation: the retry replays, not 409.
+
+    The retry takes the path of a replay: it runs the match with Prefect once and returns the stored answer.
+    """
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    target = operation.prepare(api)
+    receipts = _Receipts(api, monkeypatch)
+    first = operation.send(api, target)
+    assert first.status_code == operation.status, first.text
+    stored = receipts.current()
+    matches = _Matches(monkeypatch)
+
+    with lookup_before_the_commit(api.projection) as seen:
+        retry = operation.send(api, target)
+
+    assert seen == ["accepted"]
+    assert (retry.status_code, retry.json()) == (first.status_code, first.json()), retry.text
+    assert receipts.current() == stored
+    assert matches.count == 1
+    assert _events(api, operation) == 1
+    _assert_prefect_matches(api, operation, receipts.schedule_id())
 
 
 def test_a_retry_after_a_later_change_returns_the_stored_body_and_not_the_later_state(

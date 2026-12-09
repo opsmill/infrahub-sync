@@ -36,7 +36,7 @@ from infrahub_sync.service.settings import RUNTIME_INDEX_URL_ENV
 from tests.adapter_files.git_server import GIT, GitServer, TestRepository
 from tests.adapter_files.package_index import PackageIndexServer, TestAuthority, marker_library_wheel
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
-from tests.product_store.receipt_helpers import ProcessStop, killed_process
+from tests.product_store.receipt_helpers import ProcessStop, killed_process, lookup_before_the_commit
 from tests.service.account_api import AccountApi, build_account_api
 from tests.service.adapter_access_api import admin_headers
 
@@ -189,6 +189,30 @@ def test_interrupted_install_after_the_commit_returns_the_stored_answer(
     assert retry.status_code == 201, retry.text
     assert retry.json() == adapter_actions.install_result(written[0])["body"]
     assert retry.json() == site.receipt().response_body
+    assert (site.installed_events(), site.history()) == (1, 1)
+
+
+def test_retry_that_finds_the_install_accepted_only_at_the_reservation_returns_the_stored_answer(
+    site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first attempt commits between the retry's lookup and its reservation: the retry replays, not 409.
+
+    The receipt is reclaimed at once, so the case also fails when the retry installs again.
+    """
+    first = site.install()
+    assert first.status_code == 201, first.text
+    stored = site.receipt()
+
+    def no_fetch(**_arguments: Any) -> Any:  # noqa: ANN401 - the arguments of the fetch
+        raise AssertionError
+
+    monkeypatch.setattr(adapter_actions, "fetch_and_check", no_fetch)
+    with lookup_before_the_commit(site.api.store) as seen:
+        retry = site.install()
+
+    assert seen == ["accepted"]
+    assert (retry.status_code, retry.json()) == (first.status_code, first.json()), retry.text
+    assert site.receipt() == stored
     assert (site.installed_events(), site.history()) == (1, 1)
 
 

@@ -153,9 +153,12 @@ class AdapterRemovals:
                 return existing.response_status, existing.response_body
         stored, _created = projection.reserve_mutation(receipt, secrets=self._secrets)
         _require_matching(stored, receipt)
-        claimed_at = (
-            None if stored.state == "accepted" else projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
-        )
+        if stored.state == "accepted":
+            # The first attempt stored its answer after the lookup above (FR-005).
+            assert stored.response_status is not None
+            assert stored.response_body is not None
+            return stored.response_status, stored.response_body
+        claimed_at = projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
         if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
         answer = ReceiptAnswer(

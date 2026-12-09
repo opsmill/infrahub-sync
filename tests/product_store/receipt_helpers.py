@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sync.product_store import LookupResult, MutationReceipt
 from infrahub_sync.product_store.store import PostgreSQLRunStore, SQLiteRunStore
 
 if TYPE_CHECKING:
@@ -58,6 +59,32 @@ def killed_process(store: Any) -> Iterator[None]:  # noqa: ANN401 - the projecti
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(store, "release_mutation", no_release)
         yield
+
+
+@contextmanager
+def lookup_before_the_commit(store: Any) -> Iterator[list[str]]:  # noqa: ANN401 - the projection or the record store.
+    """Make the first receipt lookup inside the block find the receipt ``processing``, with no answer.
+
+    This is what a retry finds when it looks the receipt up while the first attempt still holds
+    it, and that attempt commits its change and its answer before the retry reserves the receipt:
+    the reservation then returns the receipt ``accepted``. Every later lookup reads the store.
+    The yielded list holds the state of the receipt that the store held at the first lookup.
+    """
+    lookup = store.lookup_mutation
+    seen: list[str] = []
+
+    def stale_once(actor: str, key_digest: str) -> LookupResult[MutationReceipt]:
+        found = lookup(actor, key_digest)
+        if seen or found.value is None:
+            return found
+        seen.append(found.value.state)
+        return LookupResult(
+            value=found.value.model_copy(update={"state": "processing", "response_status": None, "response_body": None})
+        )
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(store, "lookup_mutation", stale_once)
+        yield seen
 
 
 @dataclass

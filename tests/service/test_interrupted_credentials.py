@@ -37,7 +37,7 @@ from infrahub_sync.service.events import (
     CREDENTIAL_VALUE_CHANGED,
 )
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential, decrypt_stored_credential
-from tests.product_store.receipt_helpers import ProcessStop, killed_process
+from tests.product_store.receipt_helpers import ProcessStop, killed_process, lookup_before_the_commit
 from tests.service.account_api import AccountApi, build_account_api
 from tests.service.adapter_access_api import admin_headers, store_dump
 
@@ -239,6 +239,29 @@ def test_interrupted_credential_change_after_the_commit_returns_the_stored_answe
     assert operation.made(api)
     assert _events(api, operation) == 1
     _assert_no_value(api, tmp_path, caplog, retry)
+
+
+def test_retry_that_finds_the_credential_change_accepted_only_at_the_reservation_returns_the_stored_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, operation: _Operation
+) -> None:
+    """The first attempt commits between the retry's lookup and its reservation: the retry replays, not 409."""
+    caplog.set_level(logging.DEBUG)
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    operation.prepare(api)
+    receipts = _Receipts(api, monkeypatch)
+    first = operation.send(api)
+    _assert_answered(first, operation)
+    stored = receipts.current()
+
+    with lookup_before_the_commit(api.store) as seen:
+        retry = operation.send(api)
+
+    assert seen == ["accepted"]
+    assert (retry.status_code, retry.content) == (first.status_code, first.content), retry.text
+    assert receipts.current() == stored
+    assert operation.made(api)
+    assert _events(api, operation) == 1
+    _assert_no_value(api, tmp_path, caplog, first, retry)
 
 
 def test_interrupted_credential_change_inside_the_transaction_saves_nothing_and_the_retry_makes_it(
