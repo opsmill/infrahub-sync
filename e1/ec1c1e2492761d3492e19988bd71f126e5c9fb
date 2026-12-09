@@ -1,0 +1,21 @@
+frontend/src/features/runs/changes/LedgerDiff.test.tsx
+  s_0d23ea8744f689::t_4467e1e54e11f6 93-112
+frontend/src/features/runs/changes/LedgerDiff.tsx
+  s_0d23ea8744f689::t_6b7167a5b6756e 73-77,338-339,353-387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e1ec1c1e2492761d3492e19988bd71f126e5c9fb",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
