@@ -173,6 +173,7 @@ This runs the offline unit tier. The live tiers and their settings are in
 ## Documentation
 
 - Update `docs/` for any user-visible changes (flags, config, adapters). Keep examples minimal, accurate, and redacted.
+- Use the terms in [`development/guidelines/documentation-vocabulary.md`](docs/docs/development/guidelines/documentation-vocabulary.md) on every documentation page.
 - Generate CLI docs: `uv run invoke docs.generate`
 - Build site (run `cd docs && pnpm install --frozen-lockfile` once; `pnpm` must be on your `PATH`, for example through Corepack): `uv run invoke docs.docusaurus`
 - Lint Markdown/MDX with `rumdl` (config in `pyproject.toml`; also via `uv run invoke docs.rumdl`):

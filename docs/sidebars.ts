@@ -145,6 +145,7 @@ const sidebars: SidebarsConfig = {
             'development/guidelines/accounts',
             'development/guidelines/ci-workflows',
             'development/guidelines/invoke-tasks',
+            'development/guidelines/documentation-vocabulary',
           ],
         },
         'development/constitution',

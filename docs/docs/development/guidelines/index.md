@@ -5,7 +5,8 @@ title: "Guidelines"
 ## Guidelines
 
 Rules for writing and testing Infrahub Sync code, including adapter rules, repository-wide
-testing, and secret redaction. For how the system works, see
+testing, and secret redaction. The documentation vocabulary gives the terms that the
+documentation uses. For how the system works, see
 [Knowledge](../knowledge/index.md); for step-by-step procedures, see [Developer guides](../guides/index.md).
 
 ### Adapters
@@ -33,6 +34,12 @@ testing, and secret redaction. For how the system works, see
   concurrency, and how workflow behaviour is tested.
 - [Invoke task names](invoke-tasks.md) — one name per task, the two top-level tasks, how to
   rename or remove a task and its callers, and where development tasks read their settings.
+
+### Documentation
+
+- [Documentation vocabulary](documentation-vocabulary.md) — the terms that the documentation
+  uses for each part of Infrahub Sync and each action, what each term means, and the names that
+  the web interface, the CLI and the API show where they use a different word.
 
 ### Related
 
