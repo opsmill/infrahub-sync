@@ -1,0 +1,92 @@
+---
+title: Manage schedules
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A schedule starts syncs with nobody present and sends no notification, so you check it yourself, change it when the cadence or the version changes, and restart it after it stops. Every signed-in account can create, change, pause, resume, delete and take over any schedule. An account that resumes a schedule, takes it over, or changes one of its settings while the schedule is active becomes its owner, and the next scheduled syncs run as that account.
+
+{/* TODO: the rule that any account becomes the owner comes from PR #463 and PR #466, which were still open on 8 December 2026. Confirm it is the behavior of the 3.0 release. */}
+
+## Change, pause, resume, delete and take over a schedule
+
+A schedule is identified by its identifier or its name. The commands try the identifier first.
+
+| Action | What it does | What it keeps or leaves |
+| --- | --- | --- |
+| Change | Changes the version, the cron expression, the time zone, the left-out setting, the overlap policy or the late-start limit. | The schedule keeps its identifier and its events. The answer shows the new next start. |
+| Pause | Starts no sync until you resume the schedule. | The schedule keeps its cadence and its settings. |
+| Resume | Makes a paused schedule active, or a stopped schedule whose reason no longer holds. | |
+| Delete | Starts no sync. Asks for confirmation unless you give `--yes`. | The record of the schedule and its syncs stay, in the state `deleted`. A sync in progress is not cancelled. An open Proposed Change and its branch stay in Infrahub; merge or close the Proposed Change in Infrahub. |
+| Take over | Makes the account that sends it the owner. A schedule stopped for `owner-not-found` becomes active. | |
+
+<Tabs groupId="method" queryString>
+  <TabItem value="cli" label="CLI" default>
+
+```bash
+infrahub-sync schedules change from-netbox-nightly --cron "0 2,14 * * *"
+infrahub-sync schedules pause from-netbox-nightly
+infrahub-sync schedules resume from-netbox-nightly
+infrahub-sync schedules take-over from-netbox-nightly
+infrahub-sync schedules delete from-netbox-nightly
+```
+
+  </TabItem>
+  <TabItem value="web" label="Web interface">
+
+Open the schedule from the **Schedules** page. The actions **Change**, **Pause**, **Resume**, **Delete** and **Take over** are on its page. Each action accepts an optional reason. **Delete** and **Take over** ask for confirmation, and state what they leave in Infrahub or whose account the next syncs record.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+`POST /schedules/{schedule_id}/change`, `/pause`, `/resume`, `/delete` and `/take-over`. Pause, resume, delete and take over take only an optional `reason`. A change takes the settings that you change, and at least one. See the [Schedules section of the Sync HTTP API reference](../reference/sync-http-api.mdx#schedules).
+
+  </TabItem>
+</Tabs>
+
+Check the next start after each action: `next_start_at` in the answer, or **Next starts** on the **Schedules** page.
+
+## Change a schedule to a newer version
+
+A schedule keeps running the version it names when you register a newer version of the configuration. `schedules list` and `schedules show` print `warning: a newer version of this configuration exists: <config_id> version <n>`, and the schedule's page offers **Change to version N**. Change the schedule to the new version to use it at the next start.
+
+## Why a schedule stopped and how to restart it
+
+A stopped schedule starts no sync and sends no alert. `schedules show` prints the reason and the action it needs.
+
+| Reason | When | What restarts it |
+| --- | --- | --- |
+| `owner-not-found` | The owner's account is disabled or deleted. | Another account takes the schedule over, or an administrator or an Account Manager enables the owner's account and you resume the schedule. A deleted account cannot be enabled again. |
+| `repeated-failures` | Five syncs in a row failed, were interrupted or ended with an unknown result. | Check the last syncs of the schedule, then resume it. |
+
+A sync that succeeds, or ends with no change, sets the count of failures back to zero. A skipped or missed start, a sync that a person cancelled, a sync that stopped for the review of records left out, and a sync refused because its adapter could not load do not change the count.
+
+{/* TODO: when the latest sync was refused because its adapter could not load, `schedules show` warns and names the cause code. Confirm whether this page describes that warning and the `adapters install` step. */}
+
+## Why a change may not take effect at once
+
+When the Sync API cannot confirm that Prefect stores a change, it answers `503 orchestration-unavailable`. Until Prefect matches the stored schedules, at the next change to any schedule or the next restart of the Sync API, syncs can start with the earlier settings, also after a deletion. The status card on the schedule's page shows the same warning, and `schedules show` prints `warning: this schedule is not yet handed to the task manager`. The task manager is Prefect.
+
+## Check that a schedule ran
+
+Infrahub Sync sends no notification for a scheduled sync. Check the schedule in the web interface or with these commands, or connect a monitoring tool to the same Sync API routes.
+
+| To check | Command | Sync API route |
+| --- | --- | --- |
+| The state of every schedule and its next start | `infrahub-sync schedules list` | `GET /schedules` |
+| One schedule: its state, the reason it stopped, its last sync and its count of failed syncs in a row | `infrahub-sync schedules show <schedule>` | `GET /schedules/{schedule_id}` |
+| The last syncs of a schedule | `infrahub-sync runs list --schedule <schedule>` | `GET /runs?schedule_id=<schedule_id>` |
+| The outcome of one sync | `infrahub-sync runs show <run_id>` | `GET /runs/{run_id}` |
+| Skipped, missed and failed starts, Proposed Changes, and the events of the schedule's syncs | `infrahub-sync events --schedule <schedule>` | `GET /events?related=schedule:<schedule_id>` |
+
+The page of a schedule in the web interface shows all of these: its state, the reason it stopped, its next starts, its last sync with a link to every sync it started, and its history with skipped and missed starts. **Needs action** on the **Schedules** page lists each stopped schedule and each active schedule whose last syncs failed. `schedules list` and `schedules show` write their warnings to standard error, and a warning does not change the exit code.
+
+{/* TODO: web interface screenshots of the Schedules page and a schedule's page are not available to the writer. Confirm whether they are wanted. */}
+
+## Next steps
+
+- [Schedule syncs](./schedule.mdx) — create a schedule and choose its settings.
+- [Run a sync](../plan-and-apply/running-a-sync.mdx) — read a sync's plan and results, and find why a sync failed.
+
+{/* TODO: link "View sync history" and "Recover a failed sync" once their paths are known; the link above is the closest existing page. */}

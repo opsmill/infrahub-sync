@@ -67,6 +67,8 @@ Rules read: same as the Step 2.7 gate of the overview outline.
 Step 3. This file. Scope options: the change asked for (the action table, the stop reasons, the check table; about 70 lines) or the fuller rework (adds the adapter warning and the Prefect hand-off warning; about 110 lines). Recommendation: the fuller rework, because both cases make a schedule start nothing or start with old settings without a notification. One pull request.
 Rules read: same as the Step 3 gate of the overview outline.
 
+Steps 9 and 10 (draft round). Draft: `docs/docs/automated-syncs/manage-schedules.mdx`. Checks: build passed, rumdl and Vale clean, subject walk 41 and verb walk 12 in `automated-syncs-manage-schedules.checks.md`. Open question 4 is answered by `docs/docs/reference/sync-http-api.mdx` lines 1542-1545 (routes for pause, resume, delete and take over); questions 1 to 3 are TODO comments. Rules read: same as the Steps 9 and 10 gate of `automated-syncs-overview.md`.
+
 ## Open questions
 
 1. Is the owner model (an account becomes the owner when it resumes, takes over or changes a setting) the intended 3.0 behavior? PR #463 and PR #466 describe it; PR #463 was still open on 8 December 2026 (plan 1990). Source: `orch` 246-248.

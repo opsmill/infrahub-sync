@@ -64,6 +64,8 @@ Rules read: same as the Step 2.7 gate of the overview outline.
 Step 3. This file. Scope options: the change asked for (cron, CI and orchestrator in one how-to; about 80 lines) or the fuller rework (adds the three client tabs and the safe-repeat section; about 120 lines). Recommendation: the fuller rework, because the plan's reader question is about calling the service from a tool. One pull request.
 Rules read: same as the Step 3 gate of the overview outline.
 
+Steps 9 and 10 (draft round). Draft: `docs/docs/automated-syncs/external-schedulers.mdx`. Checks: build passed, rumdl and Vale clean, subject walk 36 and verb walk 11 in `automated-syncs-external-schedulers.checks.md`. Open question 3 is answered by `docs/docs/reference/sync-http-api.mdx` line 1003 and 2011-2012 and `infrahub_sync/client/models.py` lines 173-181; questions 1, 2 and 4 are TODO comments. Rules read: same as the Steps 9 and 10 gate of `automated-syncs-overview.md`.
+
 ## Open questions
 
 1. Which CI system and which orchestrator do the examples use? The existing page names GitHub Actions, GitLab CI, Prefect, Dagster and Airflow without examples (`orch` 497-509, 609-611). Not known whether any example was run.

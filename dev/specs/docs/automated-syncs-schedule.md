@@ -72,6 +72,8 @@ Rules read: same as the Step 2.7 gate of the overview outline.
 Step 3. This file. Scope options: the change asked for (a how-to with settings, about 120 lines) or the fuller rework (adds the missed-start cases and "Plan only", about 160 lines). Recommendation: the fuller rework, because a reader of a scheduled sync cannot ask what happened to a missed start. One pull request.
 Rules read: same as the Step 3 gate of the overview outline.
 
+Steps 9 and 10 (draft round). Draft: `docs/docs/automated-syncs/schedule.mdx`. Checks: build passed, rumdl and Vale clean, subject walk 52 and verb walk 18 in `automated-syncs-schedule.checks.md`. Open questions 1 to 4 became TODO comments and their facts are kept out of the prose, except one sentence on edits deleted by the next sync. Rules read: same as the Steps 9 and 10 gate of `automated-syncs-overview.md`.
+
 ## Open questions
 
 1. Does the page cover "Plan only" schedules? The plan lists them only under corrections (plan 1925); `orch` 225-253 describes them.

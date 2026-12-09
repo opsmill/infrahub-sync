@@ -78,6 +78,8 @@ Not read, with reason: `03-patterns/single-page-merge.md`, `03-patterns/tutorial
 
 Corrections ledger: empty (no user corrections in this session).
 
+Steps 9 and 10 (draft round). Draft: `docs/docs/automated-syncs/overview.mdx`. Checks: build passed, rumdl and Vale clean, subject walk 38 and verb walk 14 in `automated-syncs-overview.checks.md`. Open questions became TODO comments in the page; the PR body is `automated-syncs.pr.md`. Rules read since the last gate: `02-workflow/step-4-create-files.md`, `step-6-build-verify.md`, `step-9-pre-pr-audit.md`, `step-10-pr-description.md`, `01-principles/voice-and-tone.md`, `actors-and-causality.md`, `right-altitude.md`, `explain-and-describe.md`, `steps-vs-sections.md`, `failure-modes.md`, `checking-prose.md`. Not read: `audit-rigor.md`, `spec-drift.md`, `step-8-cross-reference.md`, `step-11-lint-commit-push.md`.
+
 ## Open questions
 
 1. What does a schedule write to when the destination is a system other than Infrahub, for example one with no branches? Source: plan 1864; roadmap discussion of 8 December 2026.

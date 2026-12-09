@@ -1,0 +1,102 @@
+---
+title: Start syncs from cron, CI or an orchestrator
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A schedule in Infrahub Sync is the recommended way to start syncs on a cadence; see [Schedule syncs](./schedule.mdx). Start syncs from another system only when the sync must start there, for example a CI pipeline that runs other steps before or after the sync.
+
+In V2, the CLI was the only interface, so teams wrapped it in scripts and parsed its text output. In 3.0, your tool starts a sync through the Sync service and checks a result that does not need text parsing.
+
+## What the tool does and what Infrahub Sync does
+
+Infrahub Sync records a sync that another system starts in the same history as any other sync, as started by a person (`trigger_type: manual`), and keeps its plan. The tool decides when the sync starts. The overlap policy of a schedule does not apply, so the tool must not start a sync while the previous sync of the same sync configuration is running.
+
+Infrahub Sync does not repeat a failed sync and sends no alert. The tool must check the result and alert your team when a sync fails.
+
+## Give the tool access
+
+Give the tool the Sync API address in `INFRAHUB_SYNC_API_URL` and an API token in `INFRAHUB_SYNC_API_TOKEN`. The credentials of the source system and of Infrahub stay stored in Infrahub Sync, and the configuration package names them. No container that runs the CLI receives them.
+
+## Start a sync and wait for its result
+
+<Tabs groupId="method" queryString>
+  <TabItem value="cli" label="CLI" default>
+
+```bash
+infrahub-sync sync --yes --config-id from-netbox --version 3 --reason "scheduled sync"
+```
+
+The CLI waits for the sync for at most 30 minutes by default, polling every 2 seconds. `--wait-timeout` and `--poll-interval` change these values, in seconds. The command exits with a nonzero status when the sync fails or is cancelled, or when the wait ends; when the wait ends, the sync continues on the service. `--no-wait` returns after the service accepts the request and prints the run ID and the retry key.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import CreateRunRequest, SyncClient
+
+with SyncClient.from_environment() as client:
+    accepted = client.create_run(
+        CreateRunRequest(
+            operation="sync",
+            config_id="from-netbox",
+            registry_version=3,
+            confirm_writes=True,
+            reason="scheduled sync",
+        ),
+        idempotency_key="from-netbox-sync-20261209T0200",
+    )
+    finished = client.wait_for_run(accepted, timeout=1800, poll_interval=2)
+```
+
+`wait_for_run` raises `RunTerminalError` when the sync fails, is cancelled or ends with an unknown result, and `RunWaitTimeoutError` when the timeout ends. See the [Python client reference](../reference/python-api.mdx).
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl --request POST http://127.0.0.1:8000/api/runs \
+  --header "Authorization: Bearer $SYNC_API_TOKEN" \
+  --header "Idempotency-Key: from-netbox-sync-20261209T0200" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "operation": "sync",
+    "config_id": "from-netbox",
+    "registry_version": 3,
+    "confirm_writes": true,
+    "reason": "scheduled sync"
+  }'
+```
+
+Without `"confirm_writes": true` the API answers `409 confirmation-required`. Read the sync with `GET /runs/{run_id}` until it ends. See the [Sync HTTP API reference](../reference/sync-http-api.mdx).
+
+  </TabItem>
+</Tabs>
+
+A cron entry runs the CLI command at the times of the entry. A CI job or an orchestrator task runs the same command as one step, and fails the job or the task when the exit status is nonzero.
+
+{/* TODO: which CI system and which orchestrator does the example use? No example for a named CI system or orchestrator was run; the maintainers can supply one that was run. */}
+{/* TODO: where does the section on Prefect as the Sync service's task manager (flow-run log, artifact, retired direct deployment) go? It is not on this page. The page owner can decide. */}
+
+## Why the CLI needs `--yes`
+
+A cron entry or a pipeline has no terminal. Without `--yes`, `sync` asks a person to confirm the destination and the branch, and when it has no terminal it sends nothing, prints `error: sync needs --yes when standard input is not interactive`, and exits with the code 2.
+
+A `sync` also stops after its plan, writes nothing, and exits with the status 1 when the plan leaves out records. The outcome is `left-out-review-required`, and a person reviews the records that were left out before anything is written.
+
+## Repeat a request safely
+
+A CI job or an orchestrator repeats a failed step. Send an idempotency key with the request: when the connection fails before you see the answer, send the same request with the same key, and the service returns the original answer instead of starting a second sync. The CLI generates a key when you give no `--idempotency-key`, and prints it. See [Run a sync](../plan-and-apply/running-a-sync.mdx#retry-keys).
+
+## Choose how often to start syncs
+
+Each sync reads the source system and Infrahub in full, then writes only the differences. Choose the interval from how fast the source data changes and how old the data in Infrahub may be, and make each sync end before the next one starts, because no overlap policy protects a sync that another system starts. A cadence that does not divide a day, such as `0 */5 * * *`, starts again at midnight and gives one shorter gap each day.
+
+## Next steps
+
+- [Schedule syncs](./schedule.mdx) — start syncs from Infrahub Sync when no other system needs to start them.
+- [Overview of Automated syncs](./overview.mdx) — compare the ways to start syncs.
+- [Sync HTTP API reference](../reference/sync-http-api.mdx) and [Python client reference](../reference/python-api.mdx) — every route and method.
+
+{/* TODO: link "Recover a failed sync" and the pages "Script syncs with the Python client" and "Call the Sync HTTP API" once their paths are known. */}
