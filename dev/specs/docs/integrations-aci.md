@@ -1,6 +1,6 @@
 # Outline: the Cisco ACI adapter page (`docs/docs/integrations/aci.mdx`)
 
-Status: outline for review. Nothing is drafted. Written for the plan entry "One page for each adapter"
+Status: drafted on 2026-12-09 from this outline; see "Drafting decisions and changes" at the end. Written for the plan entry "One page for each adapter"
 of the [Infrahub Sync 3.0 documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)
 (plan lines 1022-1077), on the template "Use one template for every adapter page" (plan lines 419-443).
 
@@ -417,3 +417,73 @@ Rule files in the Plan row not read: `03-patterns/hub-and-spokes.md` and
 `03-patterns/hub-and-spoke-scope.md` (the recommended pattern is a single page),
 `03-patterns/tutorial-extraction.md` and `01-principles/tutorial-shape-test.md` (no tutorial in scope),
 `03-patterns/comparison-page.md` (not a "which of these" page).
+
+## Drafting decisions and changes (2026-12-09)
+
+Decisions from the user, applied:
+
+- Install source: `adapters/aci` of opsmill/infrahub-sync-adapters, `main` at `ed49176`, version 1.0.1.
+  The install command uses the tag form `v1.0.1` with a `TODO(release)` comment. Adapter file and
+  declaration on `main` were compared with the copy read for the outline: `adapter.py` is identical, the
+  declaration differs only in its version. The line numbers above therefore hold for `main`.
+- `CISCO_APIC_*` environment variables: dropped from the page (Q2 closed).
+- APIC role or security domain: TODO comment in Requirements (Q3 deferred to the adapter owner).
+- "When to use it": one sentence, with a TODO comment for the product owner (Q6).
+- The three troubleshooting corrections are kept.
+
+Changes made while drafting, against the outline:
+
+- The excerpts of the two example entries are shortened (fields `description`, `location` and the
+  `status` transform left out) and labelled as shortened.
+- The distinguished name format is described from the example's transform (third segment `node-<ID>`),
+  not with a full sample value, because no source holds one.
+- Troubleshooting quotes messages as worker log lines and points to "Find why a run failed" for what
+  the CLI prints, because the failure record holds the error class, not its text
+  (`running-a-sync.mdx` lines 674-678). Where the reader views the worker log is a TODO (Q5).
+- Q4 (large classes) is a TODO in Limits. Q7, Q8, Q9 and Q10 are carried to the PR description or
+  left out of the page; Q9 is not stated on the page.
+- Page length: 169 lines, above the plan's 80-150, because of the three YAML and two shell blocks
+  (about 50 lines).
+
+### Pre-PR audit (Step 9)
+
+- Factual pass: each claim re-read against `adapter.py` and the declaration on `main`
+  (`ed49176`), `validation.py`, `models.py`, `credentials.mdx`, `managing-adapters.mdx`,
+  `running-a-sync.mdx`, `private-ca.mdx` and `examples/aci_to_infrahub/package.yml` and `schema.yml`.
+  Findings fixed in the draft: a sample distinguished name with no source (replaced), "Because `device`
+  is required" stated without its source (now "In the example schema", `schema.yml` interface
+  relationship `device`, `optional: false`), excerpts not labelled as shortened (labelled).
+- Placement: `docs/docs/integrations/aci.mdx`, unchanged; sidebar and redirect unchanged.
+- Customer data: no customer, person, real hostname or address on the page, the checks file, the PR
+  description or the commit message. The example's city name is not on the page.
+- Voice failure modes and naturalness: two sentences rewritten (subject walk 11 and 70); read through
+  once continuously.
+- Terminology: "sync configuration", "stored credential", "Adapter Manager", "Credential Manager",
+  identifiers checked against the code.
+- Corrections ledger: seven entries checked in `integrations-aci.checks.md`; all hold.
+- Overview content: the opening says what the adapter reads and when it applies (TODO for the
+  product owner); no paths to choose between.
+- Thin input: the "when to use" layer has no source; it is a TODO and an open question in the PR.
+- Walks: subject walk 83 listed, 2 rewritten; verb walk 29 listed, 1 replaced;
+  `dev/specs/docs/integrations-aci.checks.md`.
+- Build: `pnpm run build` passed, no broken link or anchor. rumdl: 1 MD031 fixed, then no issues.
+  Vale: 1 `Infrahub.spelling` error fixed, then 0. Word check: no match.
+
+Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+`01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`,
+`01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`,
+`01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `_checklist.md`,
+`02-workflow/step-5-sidebar.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-7-redirects.md`,
+`02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
+`02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`,
+`02-workflow/step-11-lint-commit-push.md`
+
+Steps 5 and 7: no change, because the page path did not change. Step 8: no page links to an anchor of
+this page.
+
+### PR description (Step 10)
+
+Written to `dev/specs/docs/integrations-aci.pr.md`. The repository has no PR template, so the headings
+of the skill's template are used. Not opened.
+
+Rules read since the last gate: none
