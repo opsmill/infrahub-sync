@@ -134,7 +134,9 @@ a recreation of the pull request by Dependabot replaces the commits on its branc
 ### Documentation
 
 Update `docs/` for any user-visible change (flags, configuration keys, adapters). Keep examples
-minimal, accurate and redacted. Run `cd docs && pnpm install --frozen-lockfile` once (`pnpm`
+minimal, accurate and redacted. Use the terms in
+[`dev/guidelines/documentation-vocabulary.md`](dev/guidelines/documentation-vocabulary.md) on
+every documentation page. Run `cd docs && pnpm install --frozen-lockfile` once (`pnpm`
 must be on your `PATH`, for example through Corepack). Lint Markdown and MDX with
 `uv run rumdl check .`, and fix with `uv run rumdl fmt .`. `npm audit` in `docs/` may flag
 vulnerabilities in development-only packages; they do not affect the Python package.
