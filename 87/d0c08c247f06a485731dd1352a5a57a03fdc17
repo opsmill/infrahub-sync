@@ -1,0 +1,26 @@
+dev/specs/docs/deploy-observe-health.md
+  s_902467517a6b7a::t_38f2d25205369c 1-59
+dev/specs/docs/deploy-observe-logs.md
+  s_902467517a6b7a::t_5dbf0aa7ed8c9b 1-55
+dev/specs/docs/deploy-security-secrets.md
+  s_902467517a6b7a::t_d2aedef920b369 1-60
+dev/specs/docs/deploy-security-api-tokens.md
+  s_902467517a6b7a::t_bf1c0c67b1d173 25
+  s_902467517a6b7a::t_ab88331a9fd51b 1-24,26-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "87d0c08c247f06a485731dd1352a5a57a03fdc17",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
