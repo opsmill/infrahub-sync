@@ -1,0 +1,25 @@
+infrahub_sync/service/schedules.py
+  s_715001323f65d5::t_612736645fe3c2 87
+  s_715001323f65d5::t_540a2e29724e8f 1241-1245
+  s_715001323f65d5::t_ecee963cb5445c 405-419
+  s_715001323f65d5::t_c59a2b0b5d04f5 1268-1270
+tests/service/test_interrupted_schedules.py
+  s_715001323f65d5::t_a839a7e8ba8d13 360-371,375-381,385-387
+  s_715001323f65d5::t_9facc4a419fa58 372-374,382-384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4c260d6b1ff6d4e8c9378f96a3a72c1d9cbf0a0e",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
