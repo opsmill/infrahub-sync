@@ -1,0 +1,200 @@
+docs/docs/deploy/observe/health.mdx
+  s_902467517a6b7a::t_45780b172a71fa 131-226
+  s_902467517a6b7a::t_4207e09f54f19c 129-130
+  s_49ca2145a5e837::t_ba91ae50b4d793 124,265
+docs/docs/deploy/install/adapters.mdx
+  s_902467517a6b7a::t_7c18f4ce66a397 665
+  s_902467517a6b7a::t_45780b172a71fa 106,160,256,280,308,552,696-758,760-827,829
+  s_902467517a6b7a::t_ce33465142a3f0 549-551
+  s_902467517a6b7a::t_495cfc099d1640 553-555,662-664
+  s_902467517a6b7a::t_df37c9d68479cc 666-668,693-695
+  s_902467517a6b7a::t_d05c83556282df 759
+  s_902467517a6b7a::t_59cefa89b203d1 828
+  s_49ca2145a5e837::t_6ad9565c54950f 2,9,23,38,147,233,408,485,505,512,521-548,556-661,669-692,832-836
+docs/docs/development-stack.mdx
+  s_902467517a6b7a::t_45780b172a71fa 680-692
+  s_902467517a6b7a::t_7284d96666eeeb 693
+  s_49ca2145a5e837::t_4836e39e4a2efc 140,456
+tests/compose/test_documentation.py
+  s_902467517a6b7a::t_0a961025b492ae 127
+  s_902467517a6b7a::t_fd2d038392592d 70,80
+  s_902467517a6b7a::t_e727160ef17159 87-90
+  s_902467517a6b7a::t_ed1d9a515b4a04 84-86,91-92,240,255
+  s_902467517a6b7a::t_970522c20daaa6 25-47,94-95,118-119,121,124-125,264-270,357,373,392,404-405,472,480,497,499
+docs/docs/deploy/observe/logs.mdx
+  s_902467517a6b7a::t_45780b172a71fa 5-6,134-298
+  s_902467517a6b7a::t_db30381e0d5c96 299
+  s_49ca2145a5e837::t_ac971d6328c087 303
+docs/docs/deploy/install/private-ca.mdx
+  s_902467517a6b7a::t_45780b172a71fa 5-7,43,55,64-146,148-151
+  s_902467517a6b7a::t_7cf6aec43409df 147
+docs/docs/get-started/first-sync.mdx
+  s_902467517a6b7a::t_45780b172a71fa 195-263
+  s_49ca2145a5e837::t_03d027cf452a2f 21,59
+docs/docs/automate/build-an-adapter.mdx
+  s_902467517a6b7a::t_7c18f4ce66a397 113-323
+  s_902467517a6b7a::t_a18f31ff657ae0 324-326
+  s_49ca2145a5e837::t_06da39b4d418b9 2,5-6,84,106,327-405,408,410
+docs/docs/get-started/install.mdx
+  s_902467517a6b7a::t_45780b172a71fa 5-7,42,45-143,145-169,171-253,255-270,272-300,302-460,463-512
+  s_902467517a6b7a::t_6c2625bd8ab434 144
+  s_902467517a6b7a::t_c00271765a8154 170
+  s_902467517a6b7a::t_ef26a404d83f4a 254
+  s_902467517a6b7a::t_7299b5801b6c11 271
+  s_902467517a6b7a::t_037a792585915d 301
+  s_902467517a6b7a::t_c755ced3abf028 461-462
+  s_902467517a6b7a::t_817ea56527f46b 513
+  s_49ca2145a5e837::t_4591b9533e92ca 547,555,575,579,582,604
+docs/docs/deploy/install/container-image.mdx
+  s_902467517a6b7a::t_45780b172a71fa 54-74,77-109
+  s_902467517a6b7a::t_d64b0635037365 75-76
+  s_49ca2145a5e837::t_2aa799cff9d264 126,168-169
+docs/docs/deploy/install/platforms-and-limits.mdx
+  s_902467517a6b7a::t_45780b172a71fa 63-66,68-80
+  s_902467517a6b7a::t_01d671a82ff8cc 61-62
+  s_902467517a6b7a::t_c3da67b78ee82b 67
+  s_49ca2145a5e837::t_dfb43fb97e5532 16,42,44
+docs/docs/introduction/web-interface.mdx
+  s_902467517a6b7a::t_45780b172a71fa 119-175
+docs/docs/mapping/prepare-the-schema.mdx
+  s_902467517a6b7a::t_45780b172a71fa 38-115
+docs/docs/plan-and-apply/create-review-apply.mdx
+  s_902467517a6b7a::t_45780b172a71fa 497-685,687-704
+  s_902467517a6b7a::t_72c58c02cc2740 686
+docs/docs/deploy/maintain/upgrade.mdx
+  s_902467517a6b7a::t_45780b172a71fa 212-389,391-462,464-496
+  s_902467517a6b7a::t_702ff1e421b13c 390
+  s_902467517a6b7a::t_578f1ee4d8780e 463
+  s_5890675aa67103::t_aa261dffaf316f 39,50,123
+docs/docs/deploy/install/configure.mdx
+  s_902467517a6b7a::t_45780b172a71fa 245-717,719-806,808-933,935-943
+  s_902467517a6b7a::t_73f71c3d74e30f 718
+  s_902467517a6b7a::t_5931b2bca0afc6 807
+  s_902467517a6b7a::t_643433be9b2467 934
+  s_49ca2145a5e837::t_9394c1b025b50e 14,67,191
+docs/docs/history-and-recovery/recover.mdx
+  s_902467517a6b7a::t_45780b172a71fa 469-503,505-511
+  s_902467517a6b7a::t_804f4e377e3f80 504
+  s_49ca2145a5e837::t_53f6fafcfa0488 147
+tests/test_run_events_docs.py
+  s_902467517a6b7a::t_0a961025b492ae 26-27,30-31
+docker-compose.yml
+  s_902467517a6b7a::t_79dbdfedc63a6c 313
+infrahub_sync/testcontainers/docker-compose.yml
+  s_902467517a6b7a::t_79dbdfedc63a6c 313
+docs/docs/deploy/install/overview.mdx
+  s_902467517a6b7a::t_45780b172a71fa 39-60,62-139
+  s_902467517a6b7a::t_eb43c93065fa7f 61
+  s_5890675aa67103::t_1e5749076b927e 17,31,35
+docs/docs/deploy/maintain/v2-to-v3.mdx
+  s_902467517a6b7a::t_45780b172a71fa 397-417
+  s_49ca2145a5e837::t_6a3a0a70351e06 385,393
+README.md
+  s_49ca2145a5e837::t_870516a26b16aa 220
+dev/guides/adding-an-adapter.md
+  s_49ca2145a5e837::t_1423a367e5bd61 48,50-51,318,408,421,436,438,463-464
+dev/guides/index.md
+  s_49ca2145a5e837::t_29a417f907357b 18
+dev/guides/testing-an-adapter.md
+  s_49ca2145a5e837::t_63d91ec350a998 7,24
+dev/knowledge/adapter-anatomy.md
+  s_49ca2145a5e837::t_866454703f56f0 226
+dev/knowledge/apply-guard.md
+  s_49ca2145a5e837::t_221ea0825b9675 49
+dev/knowledge/execution-surface.md
+  s_49ca2145a5e837::t_3a0fb08a3844c2 148
+dev/knowledge/repository-tour.md
+  s_49ca2145a5e837::t_4d4c5f3628cdb4 319,466,525,569,656
+dev/knowledge/sync-architecture.md
+  s_49ca2145a5e837::t_72abf915191b55 47,83,305-306,355
+docs/docs/automate/ai-agent.mdx
+  s_49ca2145a5e837::t_1a742fbb19adaa 33,35,185
+docs/docs/automated-syncs/external-schedulers.mdx
+  s_49ca2145a5e837::t_56d7117ca9e2b2 141,187,201
+docs/docs/deploy/security/accounts.mdx
+  s_49ca2145a5e837::t_2ae314720dbc75 192,598
+docs/docs/deploy/security/secrets.mdx
+  s_49ca2145a5e837::t_9c43093ebcc57d 101,133
+docs/docs/deploy/troubleshoot.mdx
+  s_49ca2145a5e837::t_e8b30de974cf3e 12,15,28,39,41,43,65,71,88,93
+docs/docs/get-started/demo.mdx
+  s_49ca2145a5e837::t_be716493c68a52 134,210
+docs/docs/guides/inventory-from-discovery.mdx
+  s_49ca2145a5e837::t_b3e62d6fd09c0f 63
+docs/docs/history-and-recovery/overview.mdx
+  s_49ca2145a5e837::t_46a1c686f11f52 13
+docs/docs/integrations/aci.mdx
+  s_49ca2145a5e837::t_78e5ca14cd565e 27
+docs/docs/integrations/credentials.mdx
+  s_49ca2145a5e837::t_57cd993246b0a2 394
+docs/docs/integrations/genericrestapi.mdx
+  s_49ca2145a5e837::t_0efed8d1eaa88a 28,52,228,286
+docs/docs/integrations/ipfabric.mdx
+  s_49ca2145a5e837::t_3923dd3b4ceab2 20-21,34
+docs/docs/integrations/msgraph.mdx
+  s_49ca2145a5e837::t_6c64204c8ba603 52,302
+docs/docs/integrations/nautobot.mdx
+  s_49ca2145a5e837::t_9ca53650e9c9ee 17,139,156
+docs/docs/integrations/netbox.mdx
+  s_49ca2145a5e837::t_1ce3421f0e2291 39,203,232
+docs/docs/integrations/overview.mdx
+  s_49ca2145a5e837::t_1953495d2a5b1c 5,17,27,36,40,42,68,78,80,84,96,109,114-116
+docs/docs/integrations/peering-manager.mdx
+  s_49ca2145a5e837::t_d300877dcc54cb 23
+docs/docs/integrations/prometheus.mdx
+  s_49ca2145a5e837::t_2d89544b66a551 50,263
+docs/docs/integrations/slurpit.mdx
+  s_49ca2145a5e837::t_1cbb129a52ec67 35,46,163,174
+docs/docs/integrations/webex.mdx
+  s_49ca2145a5e837::t_1b10512176c44e 24,208
+docs/docs/introduction/architecture.mdx
+  s_49ca2145a5e837::t_6d5f8b17217a08 22,30,34,44-47,50
+docs/docs/mapping/map-data.mdx
+  s_49ca2145a5e837::t_66a714adcc0a59 108
+docs/docs/mapping/register-and-validate.mdx
+  s_49ca2145a5e837::t_249754d8e8d75b 40
+docs/docs/readme.mdx
+  s_49ca2145a5e837::t_32214e14e87f61 110,128
+docs/docs/reference/schema-mapping.mdx
+  s_49ca2145a5e837::t_7bbeca1b1f378d 246
+docs/docs/reference/service-settings.mdx
+  s_49ca2145a5e837::t_f9de727f9940c3 6,39,62,96,134
+docs/docs/reference/sync-http-api.mdx
+  s_49ca2145a5e837::t_17a05143dd1775 627,981,1760
+docs/docusaurus.config.ts
+  s_49ca2145a5e837::t_b67ed68181a638 77,85,101,117,121,189,197,263-290
+docs/sidebars.ts
+  s_49ca2145a5e837::t_b142565534c641 118,156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8f61537f76c3feaeec91f98d9b7b831a231798f",
+  "prompts": {},
+  "sessions": {
+    "s_49ca2145a5e837": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a8f6cd41555984732",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_5890675aa67103": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a4ea3eedda1fd70c3",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
