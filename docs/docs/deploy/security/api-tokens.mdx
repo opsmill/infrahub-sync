@@ -1,0 +1,120 @@
+---
+title: Create API tokens
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+An API token is a value that a script sends to Infrahub Sync instead of a password. The token acts
+as the account that created it, and Infrahub Sync records each action of the script with the name
+of that account. The CLI, the Python client and the HTTP API accept a token. The web interface does
+not; people sign in with a password.
+
+Give each script, CI job or integration its own token. Each sync then names the account that started
+it, and you delete one token without affecting other people or scripts. Before 3.0, every caller
+used one shared token that was written in the deployment file.
+{/* TODO: confirm the paragraph above with the page owner. It is reasoned from the roadmap, INFP-779, "Why now" and "Customer Impact" (https://app.notion.com/p/422228b830258110acc4c9b44af1b9cc). */}
+
+## Choose the account for the token
+
+A script that must keep working when a person leaves needs an account of its own, such as
+`ci-nightly`, because disabling an account deletes all its tokens. Create the account, sign in as it
+once, and create the token. See [Manage accounts](./accounts.mdx).
+
+A new account has no role and needs none to plan and apply. Grant a role only when the script
+manages a resource, for example the Configuration Manager role for a script that registers
+configuration versions. See [Built-in roles](./accounts.mdx#built-in-roles).
+
+## Create a token
+
+<Tabs groupId="method" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+    Open **My account** from the account menu in the header. Create an API token, with an optional
+    expiry. A date alone means the end of that day, 23:59:59 UTC. A date and a time are read in the
+    time zone of your browser.
+
+    The page shows the value once, with a **Copy** action. The value is gone when you dismiss it,
+    reload the page or leave it, so copy it before you leave.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+    Sign in as the account, then create the token:
+
+    ```bash
+    TOKEN=$(infrahub-sync tokens create ci-nightly)
+    ```
+
+    The value is the only line that `tokens create` prints on standard output, so the command above
+    stores it in `TOKEN`. Add `--expires 2027-01-31` to make the token stop working after that day,
+    in UTC. Without `--expires`, the token does not expire.
+
+  </TabItem>
+</Tabs>
+
+Infrahub Sync does not show the value again. Store it in the secret store of the system that runs the
+script.
+{/* TODO: tokens have no scope of their own today. Say whether a scope is planned. Who can supply it: the product owner. */}
+
+## Use the token
+
+The CLI and the Python client read the token from `INFRAHUB_SYNC_API_TOKEN`. The Python client also
+takes the token when you create it. The HTTP API takes it in the `Authorization` header, as `Bearer`
+followed by the token.
+
+```bash
+export INFRAHUB_SYNC_API_TOKEN=<the token value>
+infrahub-sync whoami
+```
+
+`whoami` prints the account that owns the token, with its roles. See the
+[Python client reference](../../reference/python-api.mdx#connect) and the
+[Sync HTTP API reference](../../reference/sync-http-api.mdx).
+
+## View and delete your tokens
+
+<Tabs groupId="method" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+    **My account** lists your tokens with the name, the creation date, the expiry date and the date
+    of last use, never the value. Delete a token there. A script that sends it is refused from its
+    next request.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+    ```bash
+    infrahub-sync tokens list
+    infrahub-sync tokens delete TOKEN_ID
+    ```
+
+    `tokens list` shows the name, the token ID that `tokens delete` takes, the creation date, the
+    expiry date and the date of last use, never the value. After `tokens delete`, Infrahub Sync
+    refuses the value.
+
+  </TabItem>
+</Tabs>
+
+## Delete the token of another account
+
+When a token of another account may be known to someone else, an administrator or an Account Manager
+views the tokens of that account and deletes the one concerned, without signing in as the account:
+
+```bash
+infrahub-sync accounts tokens alice
+infrahub-sync accounts delete-token alice TOKEN_ID
+```
+
+`accounts tokens` shows the same columns as `tokens list`. The other tokens and the sessions of the
+account keep working.
+
+Infrahub Sync refuses an expired or deleted token, deletes every token of an
+[account that is disabled](./accounts.mdx#disable-an-account), and records the date each token was
+last used.
+{/* TODO: the role names above come from PR 466, merged into the branch of PR 463. Confirm they stay when PR 463 reaches the V3 branch. Who can supply it: a maintainer. */}
+
+## Related pages
+
+- [Manage accounts](./accounts.mdx): create accounts and grant roles.
+- [Sync HTTP API reference](../../reference/sync-http-api.mdx): the `Authorization` header and every route.
