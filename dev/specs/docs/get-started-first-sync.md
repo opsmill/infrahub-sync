@@ -153,3 +153,9 @@ See the Notion list; numbered 1 to 7 there in this order:
 - Comparables (Airbyte, Meltano, Fivetran first-sync pages): not read in this outline because of the token budget. The plan already cites Airbyte and Meltano for section structure (plan.txt lines 300-310). Open for the drafting phase.
 - Reader situation sourced: plan.txt line 846 (messaging brief, discovery notes). Adjacent mechanisms: the demo, the two guides, the REST API guide (plan.txt line 871).
 - Rules read since the last gate: none.
+
+## Draft status (Steps 9 and 10 gate summaries)
+
+- Drafted at `docs/docs/get-started/first-sync.mdx` (206 lines, within the 220-line limit). Deviations from the outline: no web interface tabs and no per-adapter source-field column, because open questions 3 and the adapter pages are unanswered; both are TODO comments in the page. The tag form `netbox/v1.0.1` and the TODO(release) comment follow the decision of the coordinator.
+- Step 9 passes: factual, placement, customer data (no names or real addressing in the page), voice failure modes, terminology, corrections ledger, thin input. Results are in `dev/specs/docs/get-started.pr.md`.
+- Rules read since the last gate: `01-principles/voice-and-tone.md`, `actors-and-causality.md`, `right-altitude.md`, `explain-and-describe.md`, `steps-vs-sections.md`, `failure-modes.md`, `checking-prose.md`, `audit-rigor.md`, `spec-drift.md`, `02-workflow/step-4-create-files.md`, `step-6-build-verify.md`, `step-8-cross-reference.md`, `step-9-pre-pr-audit.md`, `step-10-pr-description.md`.
