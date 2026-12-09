@@ -1,0 +1,31 @@
+frontend/src/features/runs/StartRunDialog.test.tsx
+  s_0d23ea8744f689::t_132cd753456786 1-134
+changelog/+branchless-start-run-form.fixed.md
+  s_0d23ea8744f689::t_b7d980860e11d4 1
+frontend/src/features/runs/StartRunDialog.tsx
+  s_04e3267254f76d::t_2a84b54ae4aeda 178-180,201-209,219,310,350,427-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f81e100ce8fdd3f1af69317b5de4c138ba350301",
+  "prompts": {},
+  "sessions": {
+    "s_04e3267254f76d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-async-live-findings-741739ddce75b174",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
