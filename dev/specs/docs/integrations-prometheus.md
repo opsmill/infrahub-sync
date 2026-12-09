@@ -8,8 +8,10 @@ here.
   entry "One page for each adapter" (plan lines 1022-1077 of the saved text), template "Use one
   template for every adapter page" (plan lines 418-444).
 - Base commit: `72e373027` (pull request #476, which moved the page to `integrations/`).
-- Adapter code: the `prometheus` project of the adapter repository, read at commit `68f8c6c`
-  (`adapters/prometheus/`). Line numbers below refer to that commit.
+- Adapter code: `adapters/prometheus/` on `main` of `opsmill/infrahub-sync-adapters`, commit
+  `ed49176`, which declares version 1.0.1. Line numbers below refer to that commit. `adapter.py` and
+  the declaration's settings and credential fields are the same as in the copy read for the first
+  version of this outline; only the version number changed (1.0.0 to 1.0.1).
 
 ## Decision summary
 
@@ -121,11 +123,9 @@ for the reviewer to confirm or correct.
 
 ## Open questions for the user
 
-1. **Where to install the adapter from.** The local adapter repository has no tag, and its remote
-   is a personal fork. "Manage adapter versions" names `https://github.com/opsmill/infrahub-sync-adapters`
-   (`managing-adapters.mdx:67-70`) and says the release list is empty (`managing-adapters.mdx:82-83`).
-   The current page links a branch `001-adapters-workspace` (`prometheus.mdx:24`). Which repository,
-   tag and directory does the page give? Blocks "Requirements".
+1. **Where to install the adapter from.** Answered 2026-12-09: `opsmill/infrahub-sync-adapters`,
+   `main`, version 1.0.1; the tag name is not published yet, so the page carries a
+   `TODO(release)` comment above the install command. No branch is named as a source.
 2. **Why a team syncs Prometheus data into Infrahub.** No source says it. The overview says
    "Pulling target or metric metadata" (`overview.mdx:24`); the only example builds a host inventory
    from `node_exporter` labels. Confirm the reasoned claim in the opening, or supply the situation.
@@ -241,6 +241,76 @@ Rules read since the last gate: `02-workflow/step-3-outline.md`,
 tutorial is in scope; `03-patterns/hub-and-spokes.md` and `03-patterns/tutorial-extraction.md`,
 because neither pattern is recommended; `01-principles/right-altitude.md` and
 `01-principles/steps-vs-sections.md`, which are in the Draft row and are read before drafting.
+
+### Decisions applied at drafting (2026-12-09)
+
+- Install source: `opsmill/infrahub-sync-adapters`, version 1.0.1, tag form `v1.0.1` from
+  `managing-adapters.mdx:158`, with a `TODO(release)` comment.
+- Direction: the source role from the declaration only.
+- The three defects (`lookup()` returning the text `None`, the `dialer_name` match, empty `help` and
+  `type`) were checked against `origin/main` (`ed49176`): `adapter.py` is unchanged, so all three
+  stay on the page as limits, each with its workaround where one exists. They go to the backlog for
+  the adapter owner.
+- The opening's host-inventory situation stays as a recommendation, with a TODO comment for the
+  product owner.
+- The example address: the page shows `http://host1.example.com:9100` and says why `localhost`
+  names the worker container (`write-a-configuration.mdx:70-79`).
+- No environment variables on the page.
+
+### Drift from this outline while drafting
+
+- Length: 269 lines, above the 150 to 180 proposed. About 75 lines are YAML and 40 are tables.
+- The `lookup()` example sets the interface's operational status from `node_network_up` instead of
+  the MAC address, because the repository example cleans the MAC value with two more transforms
+  (`package.yml:116-125`) that the page would need to repeat.
+- Open question 10 (`lookup(` in a field `mapping`) is left out of the page: it is not decided.
+- Open question 8 (values that change on every scrape) is on the page as the sentence "Choose
+  labels and values that change rarely", with the mechanism: a changed value is an update in the
+  plan.
+- The repository example names no Infrahub credential (`package.yml:11-14`); the page says to add
+  one, and its own example names `infrahub-token`.
+- Histogram `_bucket`, `_sum` and `_count` samples were checked with the parser, like counters:
+  `help` and `type` are empty for them.
+
+### Step 9: pre-PR audit
+
+- Factual pass: every claim on the page re-checked against `adapter.py` and the declaration at
+  `ed49176`, `validation.py`, `managing-adapters.mdx`, `credentials.mdx`, `write-a-configuration.mdx`,
+  `schema-mapping.mdx` and `private-ca.mdx`. Two findings fixed: a table cell said `lookup()` uses
+  the first matching sample, where the code keeps the last (`adapter.py:283-292`); and the
+  "Unsupported result type" message reaches the reader inside "Prometheus API query failed"
+  (`adapter.py:443-447`). One sentence removed, on a field with `reference`, because its effect on
+  the reader was not clear from the code.
+- Placement pass: file and sidebar entry unchanged, as agreed.
+- Customer-data pass: no names, no real hosts; example hosts use `example.com`. The adapter
+  repository's fork is not named.
+- Voice pass: subject walk 72 entries, 18 rewritten; verb walk 23 entries, 3 replaced; both in
+  `dev/specs/docs/integrations-prometheus.checks.md`. Read through for naturalness: the four
+  "Registration refuses" and mode-as-actor sentences were the repeated construction, now rewritten.
+- Terminology pass: "sync configuration" (plan vocabulary decision 1), "node", "stored credential",
+  "Adapter Manager", identifiers checked against the code.
+- Corrections ledger: no user corrections this session.
+- Overview content: the opening says what the adapter reads and one situation; the situation is
+  reasoned and marked with a TODO.
+- Thin input: the why-layer is the gap; it is in the PR body as an open question.
+
+Rules read since the last gate: `02-workflow/step-4-create-files.md`,
+`01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`,
+`01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`,
+`01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`,
+`01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`,
+`02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`,
+`01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`. Not read:
+`02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md`, because the sidebar and the
+URL do not change.
+
+### Step 10: PR description
+
+Draft in `dev/specs/docs/integrations-prometheus.pr.md`, on the skill's headings because the
+repository has no pull request template. No pull request is opened.
+
+Rules read since the last gate: `02-workflow/step-10-pr-description.md`,
+`02-workflow/step-11-lint-commit-push.md`.
 
 ## Sources
 
