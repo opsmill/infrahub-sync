@@ -576,7 +576,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             DestinationCheckPendingError: the job did not end before the wait ended.
             DestinationCheckFailedError: the job ended without a result.
         """
-        if branch is None and not destination:
+        if branch is None and not self._destination_flag(destination):
             config_id = self._identifier(config_id, "config_id")
             version = self._positive_integer(registry_version, "registry_version")
             return self._request_model(
@@ -619,7 +619,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             DestinationCheckPendingError: the job did not end before the wait ended.
             DestinationCheckFailedError: the job ended without a result.
         """
-        if branch is None and not destination:
+        if branch is None and not self._destination_flag(destination):
             return self._request_model(
                 "check_package",
                 "POST",
@@ -746,10 +746,17 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             raise DestinationCheckPendingError(check_id, state=latest.state, worker_seen=latest.worker_seen)
         return latest
 
+    @staticmethod
+    def _destination_flag(destination: object) -> bool:
+        """Return ``destination``, refusing a value that is not a boolean (a string such as "false" is truthy)."""
+        if not isinstance(destination, bool):
+            raise ClientInputError(_DESTINATION_ARG)
+        return destination
+
     @classmethod
     def _check_params(cls, offset: int, limit: int, branch: str | None, destination: bool) -> dict[str, str | int]:
         """Return the query parameters of a validation that asks for destination checks."""
-        if branch is None and not destination:
+        if branch is None and not cls._destination_flag(destination):
             raise ClientInputError(_DESTINATION_ARG)
         params = cls._validation_params(offset, limit, branch)
         if destination:

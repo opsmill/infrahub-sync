@@ -1576,6 +1576,26 @@ def test_a_wait_that_is_not_a_positive_duration_is_refused_before_a_check_starts
     assert requests == []
 
 
+@pytest.mark.parametrize("destination", ["false", 1, None])
+@pytest.mark.parametrize("method", ["validate_config", "check_package", "start_config_check", "start_package_check"])
+def test_a_destination_flag_that_is_not_a_boolean_is_refused_before_a_request(method: str, destination: object) -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("done", package_check=_package_check())], requests)
+    package = PackageCheckRequest(package={"format_version": 1})
+    calls = {
+        "validate_config": lambda: client.validate_config("cfg", 1, destination=destination),  # ty: ignore[invalid-argument-type]
+        "check_package": lambda: client.check_package(package, destination=destination),  # ty: ignore[invalid-argument-type]
+        "start_config_check": lambda: client.start_config_check("cfg", 1, destination=destination),  # ty: ignore[invalid-argument-type]
+        "start_package_check": lambda: client.start_package_check(package, destination=destination),  # ty: ignore[invalid-argument-type]
+    }
+
+    with pytest.raises(ClientInputError) as refused:
+        calls[method]()
+
+    assert refused.value.argument == "destination"
+    assert requests == []
+
+
 def test_read_destination_check_pages_the_result() -> None:
     requests: list[httpx.Request] = []
     client = _check_client([_check_state("done", package_check=_package_check())], requests)
