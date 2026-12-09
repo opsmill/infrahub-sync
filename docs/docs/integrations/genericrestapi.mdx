@@ -245,7 +245,7 @@ it with an adapter of its own; see [Write an adapter](./authoring-adapters.mdx).
 A record that refers to a peer the API did not return is handled as for any source. Through an
 optional relationship, the node is written without that peer. Through a mandatory relationship,
 the plan leaves the record out. The plan records both with the cause `peer_not_found_in_source`; see
-[Review the problems and the left-out records](../plan-and-apply/running-a-sync.mdx#review-the-problems-and-the-left-out-records).
+[Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
 
 ## Troubleshooting
 
@@ -262,7 +262,7 @@ the plan leaves the record out. The plan records both with the cause `peer_not_f
 | The plan fails with `No suitable identifier key found in object` | A record has no `id` and no key ending in `_id` | Read this resource with an adapter of its own |
 
 The messages in the table are the ones the adapter raises.
-[Find why a run failed](../plan-and-apply/running-a-sync.mdx#find-why-a-run-failed) shows what a
+[Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed) shows what a
 failed plan prints.
 
 {/* TODO: check on a running deployment whether `plan` and `runs show` print the adapter's message (for example "API request failed: 401 ...") or only the error class; the Sync service owner can confirm. */}
@@ -285,6 +285,6 @@ correct, and the problem is in the mapping or the credential.
 - [Choose an adapter](./overview.mdx): which adapter reads which system.
 - [Manage adapter versions](./managing-adapters.mdx): install, check and remove adapter versions.
 - [Manage stored credentials](./credentials.mdx): create the credential the source block names.
-- [Configuration package](../mapping/configuration-package.mdx): register the sync configuration.
+- [Configuration package](../mapping/register-and-validate.mdx): register the sync configuration.
 - [Peering Manager adapter](./peering-manager.mdx) and [Webex adapter](./webex.mdx): two adapters
   built on this one.

@@ -19,11 +19,11 @@ page links the documentation as of that candidate.
    ways: run from source, or run the container image.
 2. **Run a first sync.** Run from source continues to a first sync from a local NetBox. The
    container image continues to a tutorial for your own
-   [NetBox](./get-started/netbox-to-existing-infrahub.mdx) or
-   [Nautobot](./get-started/nautobot-to-existing-infrahub.mdx).
+   [NetBox](./get-started/first-sync.mdx) or
+   [Nautobot](./get-started/first-sync.mdx).
 3. **Write your own configuration.** Continue with
    [Create a sync project](./mapping/write-a-configuration.mdx) and
-   [Run a sync](./plan-and-apply/running-a-sync.mdx).
+   [Run a sync](./plan-and-apply/create-review-apply.mdx).
 
 ## Use cases
 
@@ -72,9 +72,9 @@ executes them.
 
 After a failed write, inspect the run record and the destination before you create a
 fresh plan. A failed operation can have written part of its change, unless the run
-records that it wrote nothing. See [Run a sync](./plan-and-apply/running-a-sync.mdx) for recovery.
+records that it wrote nothing. See [Run a sync](./plan-and-apply/create-review-apply.mdx) for recovery.
 
-→ [Create a sync project](./mapping/write-a-configuration.mdx) · [Configuration package](./mapping/configuration-package.mdx) · [Run a sync](./plan-and-apply/running-a-sync.mdx) · [Sync CLI](./reference/cli.mdx)
+→ [Create a sync project](./mapping/write-a-configuration.mdx) · [Configuration package](./mapping/register-and-validate.mdx) · [Run a sync](./plan-and-apply/create-review-apply.mdx) · [Sync CLI](./reference/cli.mdx)
 
 ### Choose a client
 
@@ -137,12 +137,12 @@ system keeps running.
 Yes. `infrahub-sync schedules create` starts a `sync` run of one configuration version on a cron
 cadence. By default each run writes to a new branch and opens a proposed change for review in
 Infrahub; `--write-to-default-branch` writes instead to the branch that a `sync` of the
-configuration writes to (the destination branch it declares, else the default branch). See [Schedule sync runs](./automated-syncs/orchestration.mdx). Runs can also be
+configuration writes to (the destination branch it declares, else the default branch). See [Schedule sync runs](./automated-syncs/overview.mdx). Runs can also be
 started from cron, a CI job, or another scheduler you already use.
 
 **What happens if a sync run fails partway through?**
 Inspect the run record and the destination before you retry, and create a fresh plan after
-a failed write. The [run recovery guidance](./plan-and-apply/running-a-sync.mdx) explains how to read
+a failed write. The [run recovery guidance](./plan-and-apply/create-review-apply.mdx) explains how to read
 partial-write evidence.
 
 **Can a sync overwrite changes in the destination?**
@@ -164,7 +164,7 @@ configuration ID, and runs.
 |---|---|
 | Run V3 | [Install Infrahub Sync](./get-started/install.mdx) |
 | Configure a sync project | [Create a sync project](./mapping/write-a-configuration.mdx) · [Sync instance configuration](./reference/config.mdx) |
-| Run a sync | [Run a sync](./plan-and-apply/running-a-sync.mdx) |
+| Run a sync | [Run a sync](./plan-and-apply/create-review-apply.mdx) |
 | Look up a command | [Sync CLI](./reference/cli.mdx) |
 | Choose an adapter | [Choose an adapter](./integrations/overview.mdx) |
 | Use custom CA certificates | [Use custom CA certificates](./deploy/install/private-ca.mdx) |

@@ -272,7 +272,7 @@ Review it kind by kind:
 A plan **records** deletes, but `apply` never executes one. It applies the other operations,
 completes, and reports how many deletes it skipped. Deletes are computed only when the
 destination side ran a full extract, and both review depths say which case applies. See
-[Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan).
+[Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
 
 To change the mapping, edit the package, register it with `configs version`, and create a
 new plan from the new version. Apply a plan only after its review matches your expectations.
@@ -460,7 +460,7 @@ Nautobot's API and model structure are similar to NetBox but with some differenc
 
 Start from the `examples/nautobot-v1_to_infrahub/` (Nautobot 1.x) or `examples/nautobot-v2_to_infrahub/` (Nautobot 2.0 and later) directory in the Infrahub Sync repository and adapt from there.
 
-Neither example is a registrable package: each contains only `config.yml`, and registering it as is is refused. Wrap the configuration in a package envelope (`format_version` and `configuration`, with `credential: <name>` in each adapter block in place of inline secrets) before you register it. See [Configuration package](../mapping/configuration-package.mdx).
+Neither example is a registrable package: each contains only `config.yml`, and registering it as is is refused. Wrap the configuration in a package envelope (`format_version` and `configuration`, with `credential: <name>` in each adapter block in place of inline secrets) before you register it. See [Configuration package](../mapping/register-and-validate.mdx).
 
 ## Related
 

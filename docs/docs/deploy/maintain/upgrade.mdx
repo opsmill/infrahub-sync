@@ -116,6 +116,81 @@ with the copy that you saved before: `config_id`, `registry_version`, `package_c
 
 {/* TODO: the page "Check health" (plan line 2973) does not exist yet, so this page names no link for the health check. Add the link when it exists. Who can supply it: the section owner. */}
 
+## Stop, restart or reset a Compose deployment
+
+The [stop, restart, and reset procedure](../install/compose-deployment#stop-restart-and-reset)
+describes each action:
+
+- `docker compose stop` stops all services and keeps their containers and volumes. Run
+  `docker compose up -d --wait` to resume the deployment, including its dependencies.
+- `docker compose restart sync-api sync-worker` replaces only the API and worker
+  processes and keeps the durable records. The dependencies must already be running.
+- `docker compose down --volumes --remove-orphans` deletes this deployment's
+  containers, network, and volumes, with every registered configuration, run, and
+  artifact. Nothing asks for confirmation, and you cannot undo it.
+
+Before planned maintenance, ask everyone who submits runs to this deployment to stop
+submitting new runs. Then check each run you know of with
+`infrahub-sync runs show RUN_ID`, and wait until its
+`execution_state` is `completed`, `failed`, `cancelled`, `abandoned`, or `interrupted`.
+A live worker says nothing about runs still executing. If you cannot account for
+every submitted run, postpone the maintenance.
+
+After you resume the deployment,
+[verify a retained configuration version](../install/compose-deployment#verify-a-retained-configuration)
+to check that your registered sync configurations are still available.
+
+## Change the image of a Compose deployment
+
+Set `VERSION`, and optionally `INFRAHUB_SYNC_DOCKER_IMAGE`, in `.env`, then run
+`docker compose up -d --wait`. Compose recreates only the services whose image changed.
+See [Choose an image](../install/compose-deployment#choose-an-image). This release has no
+in-place state migration, so a release that needs a new state requires a fresh
+deployment. Startup does not add a column to a product database table that an earlier
+version created, so a release that adds a column needs an empty product database.
+
+### Changes when you move to the release that reports plan problems
+
+The release that checks each plan for problems and leaves out the records that have one
+changes these steps of an image change:
+
+- Saved plans: a plan saved in format 2 or 3 by an earlier release can still be reviewed,
+  but its apply is refused with `PlanFormatApplyUnsupportedError` before any write, because it
+  was never checked for problems. Create a new plan for each reviewed plan that you have not
+  applied yet, review it, and apply that one.
+- The worker's Prefect deployment: an apply of a plan that leaves out records sends the
+  parameter `confirm_left_out` to the worker. The Prefect deployment must be applied again with
+  the new release before the Sync API of the new release accepts requests, so that the
+  deployment accepts that parameter. In this Compose deployment, `docker compose up -d --wait`
+  runs the `sync-bootstrap` job again when its image changes, and that job applies the
+  deployment before `sync-api` starts. A deployment that is not run through this Compose file
+  applies it with `python -m infrahub_sync.service.deploy`; see
+  [Deploy the service flow](../../reference/sync-http-api.mdx#deploy-the-service-flow).
+- The CLI: upgrade the CLI together with the Sync API. An earlier CLI cannot read the new
+  response of `configs register` and `configs version`: the command stores the version and then
+  fails. The registration is kept; read it with `configs show CONFIG_ID --version VERSION`.
+- Stored credentials: `sync-api` needs `INFRAHUB_SYNC_ENCRYPTION_KEY` and
+  `INFRAHUB_SYNC_WORKER_TOKEN`, and each worker needs `INFRAHUB_SYNC_WORKER_TOKEN`. The
+  `INFRAHUB_SYNC_CREDENTIAL_*` variables are no longer read. A registered version that used a
+  `$credential` reference is refused with `422 credential-format-removed`; see
+  [Versions registered with the earlier format](../../integrations/credentials.mdx#versions-registered-with-the-earlier-format).
+  A `worker_environments` table of an earlier release stays in the database, and nothing reads
+  or writes it. If you return to an earlier image, that release needs the
+  `INFRAHUB_SYNC_CREDENTIAL_*` variables again and cannot run a version that names a stored
+  credential.
+- A plan or sync submitted to the Sync API reads the source in full. Its Prefect worker starts
+  each stage in a fresh directory without a previous run’s source snapshot. The retired direct
+  Prefect flow rejects requests before reading the source.
+- For custom adapter authors, a warm incremental read reuses a complete snapshot of a kind
+  and fetches only the records changed since its saved cursor. The adapter must supply a safe
+  cursor with `safe_cursor_before_load` and implement `list_changed_records` so the engine
+  can check changed records for problems. The source adapters bundled with the Sync image
+  do not supply a safe cursor. A snapshot from an earlier release lacks source record IDs,
+  so the engine reads that kind in full and saves a new snapshot.
+
+No in-place upgrade or return to an earlier release is verified; see
+[Supported platforms and limits](../install/platforms-and-limits.mdx).
+
 ## Replace the installation with a fresh one
 
 Use this when a release needs a new state. The data in both volumes is deleted.

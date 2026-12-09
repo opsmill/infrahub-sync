@@ -19,7 +19,7 @@ flow, and for the configuration and reviewed-run procedure that follows it.
 
 ## Related operator pages
 
-[Operate a Compose deployment](../observe/day-2-operations) · [Compose operator troubleshooting](../troubleshoot) · [Supported platforms and limits](platforms-and-limits) · [Kubernetes deployment](kubernetes)
+[Operate a Compose deployment](../observe/health.mdx) · [Compose operator troubleshooting](../troubleshoot) · [Supported platforms and limits](platforms-and-limits) · [Kubernetes deployment](kubernetes)
 
 ## Prerequisites
 
@@ -174,7 +174,7 @@ in `INFRAHUB_SYNC_DATABASE_URL` or `INFRAHUB_SYNC_PREFECT_DATABASE_URL` instead.
 | `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | empty | Space-separated additional HTTPS indexes for `sync-worker` and `sync-api`, in their order. |
 | `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` | `/dev/null` | Host path to a `netrc` file with the user name and the password of each index, mounted as a Compose secret at `/run/secrets/runtime-netrc` in `sync-worker` and `sync-api` only. Any installed adapter can read this file. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | `300` | How long a run admission stays valid. |
-| `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Set on `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. It does not resume a run when the check reports a node as `differs`, after 3 automatic resumes of the run, and in the other cases listed in [Automatic resume of an interrupted write](../observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write). Accepted values are `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`, in any case; any other value, including an empty one, stops `sync-api` at startup. The Sync API reads it each time it ends a write as interrupted, so after you change it in `.env`, run `docker compose up -d --wait`. While it is off, nothing is recorded about automatic resume. |
+| `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Set on `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. It does not resume a run when the check reports a node as `differs`, after 3 automatic resumes of the run, and in the other cases listed in [Automatic resume of an interrupted write](../../history-and-recovery/recover.mdx#check-whether-automatic-resume-is-handling-the-sync). Accepted values are `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`, in any case; any other value, including an empty one, stops `sync-api` at startup. The Sync API reads it each time it ends a write as interrupted, so after you change it in `.env`, run `docker compose up -d --wait`. While it is off, nothing is recorded about automatic resume. |
 | `PREFECT_WORKER_QUERY_SECONDS`, `PREFECT_WORKER_HEARTBEAT_SECONDS` | `10` | The worker's polling and heartbeat intervals. |
 | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` | `3` | Set on `sync-api`. The number of seconds that `GET /api/health` waits for each component and for the read of the work pool. A component that does not answer in time is reported `down` with the error `timeout`. A whole number from 1 to 60. |
 | `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `1` | Set on `sync-api`. `GET /api/health` answers `503` when fewer workers than this number are live. A whole number from 1 to 999999999. |
@@ -476,7 +476,7 @@ Creating a branch needs no permission. The default group "Infrahub Users" holds 
 These permissions come from the Infrahub source code. Scheduled runs were observed against
 Infrahub 1.11.9 with an administrator account only; an account limited to these permissions has
 not been tried. A schedule that writes to the default branch needs the same permissions as a
-`sync` that a person starts. See [Schedule sync runs](../../automated-syncs/orchestration.mdx#branch-review).
+`sync` that a person starts. See [Schedule sync runs](../../plan-and-apply/proposed-change.mdx).
 
 ## Use your own S3-compatible store
 
@@ -874,7 +874,7 @@ credentials and accounts. See
 With the Configuration Manager role, or as an administrator, you can register a configuration or add a version by
 dropping a package file on the Configurations page or on a configuration's page. The
 web interface validates the package and shows the result before it registers it. See
-[Register a package from the web interface](../../mapping/configuration-package.mdx#register-a-package-from-the-web-interface).
+[Register a package from the web interface](../../mapping/register-and-validate.mdx#web-interface-checks-and-refusals).
 
 The Sync API is served under `/api` on the same port, for example
 `http://127.0.0.1:8001/api/health`. Keep `INFRAHUB_SYNC_API_URL` set to the address
@@ -1129,7 +1129,7 @@ infrahub-sync whoami
 `login` asks for the password without showing it and saves a session for that
 Sync API address. See [Sign in from a workstation](../security/accounts.mdx#sign-in-from-a-workstation).
 
-See [Connect the CLI to the Sync API](../../plan-and-apply/running-a-sync#connect-the-cli-to-the-sync-api).
+See [Connect the CLI to the Sync API](../../get-started/install.mdx#connect-the-cli-to-the-sync-api).
 The commands on this page use the CLI this way.
 
 The deployment also has a `cli` service. It runs the same CLI in a container of
@@ -1159,8 +1159,8 @@ and with `--live-schema` it also reads the schema of the destination Infrahub wi
 
 ## Prepare a configuration
 
-The [NetBox](../../get-started/netbox-to-existing-infrahub) and
-[Nautobot](../../get-started/nautobot-to-existing-infrahub) tutorials include schema and
+The [NetBox](../../get-started/first-sync.mdx) and
+[Nautobot](../../get-started/first-sync.mdx) tutorials include schema and
 package preparation, registration, validation, and a first preview. Continue
 here for the full operator sequence and lifecycle commands. After changing
 `.env`, run `docker compose up -d --wait` so services receive the new
@@ -1346,7 +1346,7 @@ and does not create another plan or apply sequence.
 
 `infrahub-sync verify RUN_ID` runs every check that `apply` runs before its first
 write, against the destination, and writes nothing; see
-[Verify the plan against the destination](../../plan-and-apply/running-a-sync.mdx#verify-the-plan-against-the-destination).
+[Verify the plan against the destination](../../plan-and-apply/create-review-apply.mdx#verify-the-plan-against-infrahub).
 The same verification is a direct authenticated call to the API, which creates its
 own private curl configuration and removes it afterwards:
 
@@ -1654,7 +1654,7 @@ infrahub-sync apply <run-id> --expected-checksum <checksum>
 
 When a second person must review a write, create a schedule with branch review: each run writes to
 a new branch and opens a proposed change in Infrahub, and the write reaches the default branch only
-when a person merges it there. See [Branch review](../../automated-syncs/orchestration.mdx#branch-review).
+when a person merges it there. See [Branch review](../../plan-and-apply/proposed-change.mdx).
 
 The Sync API refuses to start on a product database that an earlier alpha with plan approval
 created, and names the approval columns of the table `product_runs`. Replace the deployment with a
@@ -1699,7 +1699,7 @@ A run with phase `apply-interrupted` or `sync-interrupted` can be resumed on the
 same run: run `verify RUN_ID`, which reports the destination state of each
 operation that may have reached it, then `runs resume RUN_ID
 --expected-checksum CHECKSUM`. See
-[Resume an interrupted apply](../../plan-and-apply/running-a-sync.mdx#resume-an-interrupted-apply).
+[Resume an interrupted apply](../../history-and-recovery/recover.mdx#resume-the-sync).
 
 For an `apply-failed` run, or when you do not want to resume, read the record,
 inspect the destination, and then take a fresh plan run. A new plan reads the

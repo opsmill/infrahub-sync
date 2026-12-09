@@ -9,7 +9,7 @@ Without a schedule, you create the branch, apply a plan to it and open the Propo
 
 ## Choose the write target of the schedule
 
-A schedule writes either to a review branch with a Proposed Change, which is the default, or directly to the target branch. This page covers the review branch. [Schedule sync runs](../automated-syncs/orchestration.mdx#create-a-schedule) describes how to create the schedule and its other settings.
+A schedule writes either to a review branch with a Proposed Change, which is the default, or directly to the target branch. This page covers the review branch. [Schedule sync runs](../automated-syncs/schedule.mdx#create-a-schedule) describes how to create the schedule and its other settings.
 
 Only scheduled syncs can use a Proposed Change today. {/* TODO: the product owner to confirm that the page may state that manual syncs are planned (INFP-655). */}For a manual sync, follow the tutorial.
 
@@ -51,7 +51,24 @@ Without the items below, the run writes the branch and records a failure when it
 
 These permissions come from the Infrahub source code. The branch and Proposed Change requests were run against Infrahub 1.11.9 with an administrator account only. {/* TODO: a maintainer to test an account limited to these permissions. Not known whether it works. */}
 
+## Which proposed changes a schedule leaves alone
+
+A schedule closes only the proposed changes and deletes only the branches that it created:
+
+- When a person approved a proposed change of the schedule and has not merged it, the schedule
+  starts no run. Each start is recorded as skipped with the outcome `skipped-approved-change-open`.
+  After a person merges or closes that proposed change, the next start runs.
+- A proposed change that a person merged, closed or deleted is never touched again, and neither
+  is its branch. A deleted proposed change is recorded with the outcome `kept-missing`.
+- When a run fails or is interrupted after it created its branch, the earlier proposed change
+  stays open. The next successful run deletes the branch of the failed run.
+
+**A person's edit on a schedule's branch is deleted by the next run.** When a person changes a
+value on the branch of an open proposed change and does not approve or merge it, the next run of
+the schedule closes that proposed change and deletes the branch with the edit. To keep an edit,
+approve the proposed change first, or make the edit on another branch.
+
 ## Related pages
 
-- [Schedule sync runs](../automated-syncs/orchestration.mdx) to create the schedule and set its write target.
+- [Schedule sync runs](../automated-syncs/overview.mdx) to create the schedule and set its write target.
 - [Create, review and apply a plan](./create-review-apply.mdx) to review a manual sync in Infrahub Sync.

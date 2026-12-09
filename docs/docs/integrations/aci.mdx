@@ -137,11 +137,11 @@ A mapping entry with no `fields` reads nothing from the APIC. For filters, trans
 - **Fixed time limit and retries.** Each request has a time limit of 30 seconds. A GET request that receives HTTP 429, 500, 502, 503 or 504 is retried up to three times. The login request is not retried on these answers.
 - **Empty fixed values.** A `static` value of `false`, `0`, `""` or `[]` is not written.
 - **Source IDs for fabric nodes only.** Objects of other classes have no source ID, so two objects that produce the same identifier values are reported as `duplicate_source_identity`, and the second is left out.
-- **No deletes.** When the APIC no longer returns an object, the plan lists the delete of its node, and apply does not run it. See [Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan).
+- **No deletes.** When the APIC no longer returns an object, the plan lists the delete of its node, and apply does not run it. See [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
 
 ## Troubleshooting
 
-Problems with a record are listed in the plan: `infrahub-sync runs plan RUN_ID --problems`. When the plan itself fails, see [Find why a run failed](../plan-and-apply/running-a-sync.mdx#find-why-a-run-failed). The messages quoted below are written to the worker log.
+Problems with a record are listed in the plan: `infrahub-sync runs plan RUN_ID --problems`. When the plan itself fails, see [Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). The messages quoted below are written to the worker log.
 
 {/* TODO: where a reader views the worker log of a 3.0 run, and whether DEBUG logging can be turned on, to be supplied by the Sync maintainer. */}
 

@@ -38,7 +38,7 @@ The order of these steps matters: each one needs the one before it.
    infrahub-sync configs validate CONFIG_ID NEW_VERSION --branch BRANCH_NAME
    ```
 
-3. Create a plan from the new version and read it. Set `--version` to the new version number. See [Run a sync](../plan-and-apply/running-a-sync.mdx#create-a-plan).
+3. Create a plan from the new version and read it. Set `--version` to the new version number. See [Run a sync](../plan-and-apply/create-review-apply.mdx#create-a-plan).
 
    ```shell
    infrahub-sync plan --config-id CONFIG_ID --version NEW_VERSION --reason "review the new mapping"
@@ -78,7 +78,7 @@ Every schedule that uses the configuration names the new version, and `schedules
 Next:
 
 - [Register and validate a sync configuration](./register-and-validate.mdx), for the findings of a validation.
-- [Schedules](../automated-syncs/orchestration.mdx), for the other settings of a schedule.
-- [Resume an interrupted apply](../plan-and-apply/running-a-sync.mdx#resume-an-interrupted-apply), when applying stopped partway because the schema changed.
+- [Schedules](../automated-syncs/overview.mdx), for the other settings of a schedule.
+- [Resume an interrupted apply](../history-and-recovery/recover.mdx#resume-the-sync), when applying stopped partway because the schema changed.
 
 {/* TODO: re-point the links to "Manage schedules" and "Recover a failed sync" when those pages exist. */}

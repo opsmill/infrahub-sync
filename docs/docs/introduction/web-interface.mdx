@@ -6,7 +6,7 @@ The web interface and the CLI call the same Sync API. Open the Sync service addr
 browser and sign in with your account name and password. The screenshots on this page show
 the real interface with **illustrative data**; the names, runs, counts and dates are examples.
 
-For the CLI commands below, first [connect to the Sync API](../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api).
+For the CLI commands below, first [connect to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api).
 From a repository checkout, prefix each command with `uv run`.
 
 ## Find and register configurations
@@ -29,7 +29,7 @@ infrahub-sync configs versions CONFIG_ID
 infrahub-sync configs register package.yml --reason "register inventory import"
 ```
 
-See [Configuration package](../mapping/configuration-package.mdx) for validation and versioning.
+See [Configuration package](../mapping/register-and-validate.mdx) for validation and versioning.
 
 ## Follow runs
 
@@ -75,7 +75,7 @@ infrahub-sync verify RUN_ID
 infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --branch BRANCH
 ```
 
-Review [Run a sync](../plan-and-apply/running-a-sync.mdx#review-the-plan) for the checksum, branch and left-out-record
+Review [Run a sync](../plan-and-apply/create-review-apply.mdx#review-the-plan) for the checksum, branch and left-out-record
 rules before applying.
 
 ## Manage credentials

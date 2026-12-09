@@ -77,7 +77,6 @@ Without `"confirm_writes": true` the API answers `409 confirmation-required`. Re
 A cron entry runs the CLI command at the times of the entry. A CI job or an orchestrator task runs the same command as one step, and fails the job or the task when the exit status is nonzero.
 
 {/* TODO: which CI system and which orchestrator does the example use? No example for a named CI system or orchestrator was run; the maintainers can supply one that was run. */}
-{/* TODO: where does the section on Prefect as the Sync service's task manager (flow-run log, artifact, retired direct deployment) go? It is not on this page. The page owner can decide. */}
 
 ## Why the CLI needs `--yes`
 
@@ -87,11 +86,125 @@ A `sync` also stops after its plan, writes nothing, and exits with the status 1 
 
 ## Repeat a request safely
 
-A CI job or an orchestrator repeats a failed step. Send an idempotency key with the request: when the connection fails before you see the answer, send the same request with the same key, and the service returns the original answer instead of starting a second sync. The CLI generates a key when you give no `--idempotency-key`, and prints it. See [Run a sync](../plan-and-apply/running-a-sync.mdx#retry-keys).
+A CI job or an orchestrator repeats a failed step. Send an idempotency key with the request: when the connection fails before you see the answer, send the same request with the same key, and the service returns the original answer instead of starting a second sync. The CLI generates a key when you give no `--idempotency-key`, and prints it. See [Run a sync](../plan-and-apply/create-review-apply.mdx#retry-keys).
 
 ## Choose how often to start syncs
 
 Each sync reads the source system and Infrahub in full, then writes only the differences. Choose the interval from how fast the source data changes and how old the data in Infrahub may be, and make each sync end before the next one starts, because no overlap policy protects a sync that another system starts. A cadence that does not divide a day, such as `0 */5 * * *`, starts again at midnight and gives one shorter gap each day.
+
+## Choose a tool
+
+The V3 CLI submits a sync to a deployed Sync service and waits for its result. Any tool that can run a CLI command on a schedule and capture its output can start that command. A sync that such a tool starts records `trigger_type: manual`, and the tool, not Infrahub Sync, decides when it runs.
+
+### Cron
+
+A cron entry submits `infrahub-sync sync --yes --config-id <id> --version <version> --reason
+"scheduled sync"` at the times of the entry. A cron entry has no terminal, so `--yes` replaces the
+confirmation that `sync` asks for. Output and exit codes are captured by your normal
+cron logging.
+
+**When this works well:**
+
+- You already operate a cron host for scheduled jobs.
+- The sync is one project with one cadence and no dependencies on other jobs.
+- Someone reviews the logs regularly, and a failure can wait until that review.
+
+**Trade-offs:** No retry on failure, no record beyond the logs, no alerting. Wrap the cron entry in
+a script that handles retries and alerts when a missed sync matters.
+
+### CI jobs (GitHub Actions, GitLab CI, and others)
+
+Define the sync as a scheduled workflow in your CI system. CI provides run history, log retention,
+secret management, and notification on failure.
+
+**When this works well:**
+
+- You treat infrastructure data movement as part of your software delivery pipeline.
+- You want run history and failure notifications from tooling you already operate.
+- Sync configuration configurations live in a git repository with other infrastructure code.
+
+**Trade-offs:** CI systems are designed for short jobs. For large or long syncs, check the job
+timeout limits.
+
+### Prefect
+
+Prefect runs underneath the Sync API and the worker that the Compose deployment runs, rather
+than being something you choose instead of Compose:
+
+- The direct deployment of the `prefect` extra, which accepted read-only plan requests
+  through Prefect's API without the rest of the Sync service, is retired in 3.0. It refuses
+  every request, a plan included, and its message names the registered run that replaces it.
+  A plan through Prefect is a registered run that the Sync API starts. See the
+  Prefect remote run reference.
+- Install the `service` extra to run the Sync-owned authenticated HTTP API, durable records
+  and artifacts, reviewed-plan apply, idempotency, cancellation, schedules, and worker execution —
+  the same surface the [Compose deployment](../deploy/install/compose-deployment.mdx) runs its `sync-api` and
+  `sync-worker` services from. See the
+  [Sync HTTP API reference](../reference/sync-http-api.mdx).
+
+**When this works well:**
+
+- You already use Prefect for other infrastructure or data workflows.
+- Another system needs to start a sync over an API rather than a shell.
+- You want one place to observe many sync projects.
+
+**Trade-offs:** Prefect itself has to be operated. If you do not already run it, this adds
+services to operate.
+
+For retry policies, triggers, or several syncs composed into a larger workflow, configure Prefect
+around the Sync service or wrap the CLI in a flow you own. Create a schedule of the Sync
+service with `infrahub-sync schedules create`, not in the Prefect UI: the Sync API creates and
+changes the Prefect schedule of each Sync schedule, and the worker refuses a flow run of the
+service deployment that carries neither a Sync run nor a Sync schedule.
+
+For what a flow run of Infrahub Sync shows in Prefect, see [View sync history](../history-and-recovery/history.mdx#what-a-flow-run-of-infrahub-sync-shows-in-prefect).
+
+### Dagster, Airflow, and other workflow engines
+
+Any workflow engine that can run a CLI command works the same way as Prefect. Pick based on what you already use and what other workloads share the orchestration platform.
+
+### Event-driven execution
+
+Some sync use cases are better started by an event than by a schedule. For example: "when a device is created in Infrahub, sync its details from the inventory system." An event handler that you run, such as a service that receives an Infrahub webhook, can start the run with the CLI or the [Sync HTTP API](../reference/sync-http-api.mdx).
+
+Use an event to start a run when the data volume is small, the data must be current within minutes, or the source system itself sends events. Most data movement needs only a recurring cadence.
+
+## Plan for failures when another tool starts syncs
+
+Whatever starts the runs, plan for these operational concerns:
+
+- **Logging.** Adapter and lifecycle logs come from the Sync worker that runs the request
+  (`docker compose logs sync-worker` on a Compose deployment); the CLI itself reports
+  the run ID, the final state, and the exit code. `infrahub-sync runs logs <run_id>` prints one
+  run's lines and `infrahub-sync events --run-id <run_id>` prints what happened to it, both
+  through the Sync API. Forward the worker's logs to your logging system.
+- **Failure detection.** For a schedule, check the schedule as [Check a schedule](./manage-schedules.mdx#check-a-schedule-in-every-interface)
+  describes. When another tool starts the runs, the CLI returns a non-zero exit code on failure:
+  configure the tool to catch it and alert the right team.
+- **Failure recovery.** Inspect the run record and destination after a failed write, then
+  calculate a fresh plan. A failed operation can have written part of its change, unless the
+  run records that it wrote nothing; follow
+  [When the outcome of a write is uncertain](../deploy/install/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
+- **Run isolation.** A schedule applies its overlap policy to every run of the configuration.
+  When another tool starts the runs, avoid overlapping runs of the same sync configuration: set the
+  cadence longer than the run time, or have the tool skip a run while the previous one is active.
+- **Sync configuration versioning.** Keep the sync configuration files in version control and
+  register each change as a new version. Then change the schedule to the new version.
+
+## Run the CLI in a container
+
+To run the CLI from an orchestrator in a container, use the Infrahub Sync image (or the
+Compose deployment's `cli` service) with `INFRAHUB_SYNC_API_URL` and
+`INFRAHUB_SYNC_API_TOKEN` set. A Credential Manager or an administrator stores the source and destination credentials
+in the Sync API with `infrahub-sync credentials create`, and the sync configuration names
+them; see [Manage stored credentials](../integrations/credentials.mdx),
+[Container image](../deploy/install/container-image.mdx) and [Compose deployment](../deploy/install/compose-deployment.mdx).
+No container receives a source or destination credential in its environment: the worker gets
+the values of a run from the Sync API, and `sync-api` reads the destination schema with the
+stored value when it validates a sync configuration. `cli` receives only the Sync API URL and token.
+
+The direct Prefect flow, described in
+Prefect remote run, was different: it ran a `config.yml` file outside a registered sync configuration, and its adapters read the address, the token, the username and the password from the environment of the serving process. It is retired in 3.0 and refuses every request. The Sync API and its worker read no such variable for a registered sync configuration; there, each block names a stored credential.
 
 ## Next steps
 

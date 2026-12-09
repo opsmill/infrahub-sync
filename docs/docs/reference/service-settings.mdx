@@ -102,7 +102,7 @@ See [Use your own S3-compatible store](../deploy/install/compose-deployment.mdx#
 | `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Read by `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. Accepted values: `true`, `1`, `yes`, `on`, `false`, `0`, `no`, `off`, in any case. Any other value, including an empty one, stops `sync-api` at startup. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | `300` | How long a run admission stays valid. A whole number from 1 to 86400. An execution that no worker claimed by this deadline becomes abandoned. |
 
-The Sync API reads `INFRAHUB_SYNC_AUTOMATIC_RESUME` each time it ends a write as interrupted. After you change it in `.env`, run `docker compose up -d --wait`. The cases in which the Sync API does not resume a run are in [Automatic resume of an interrupted write](../deploy/observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write), which also describes how to [turn it on](../deploy/observe/day-2-operations.mdx#turn-automatic-resume-on).
+The Sync API reads `INFRAHUB_SYNC_AUTOMATIC_RESUME` each time it ends a write as interrupted. After you change it in `.env`, run `docker compose up -d --wait`. The cases in which the Sync API does not resume a run are in [Automatic resume of an interrupted write](../history-and-recovery/recover.mdx#check-whether-automatic-resume-is-handling-the-sync), which also describes how to [turn it on](../history-and-recovery/recover.mdx#turn-automatic-resume-on).
 
 ## Health
 
@@ -111,7 +111,7 @@ The Sync API reads `INFRAHUB_SYNC_AUTOMATIC_RESUME` each time it ends a write as
 | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` | `3` | Read by `sync-api`. The number of seconds that `GET /api/health` waits for each component and for the read of the work pool. A component that does not answer in time is reported `down` with the error `timeout`. A whole number from 1 to 60. |
 | `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `1` | Read by `sync-api`. `GET /api/health` answers `503` when fewer workers than this number are live. A whole number from 1 to 999999999. |
 
-[Check health and status](../deploy/observe/day-2-operations.mdx#check-health-and-status) describes the health report.
+[Check health and status](../deploy/observe/health.mdx#read-the-result-on-a-compose-deployment) describes the health report.
 
 ## Prefect and workers
 

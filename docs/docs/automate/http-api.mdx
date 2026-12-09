@@ -130,7 +130,7 @@ The first confirmed apply, or the first `sync` in one step, uses the only write 
 
 While one write or stage is in flight, another request on the run is refused with `409 run-execution-conflict`. A request stays unresolved until the service has stored a response for it. If your process stops before it reads the reply and you never send the key again, that run cannot accept another stage. Create a new plan or sync run instead.
 
-A sync whose apply was interrupted is not covered here. See [recover a failed sync](../deploy/observe/day-2-operations.mdx#recover-from-a-write-with-an-unknown-outcome).
+A sync whose apply was interrupted is not covered here. See [recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result).
 
 ## Handle errors
 
@@ -147,4 +147,4 @@ Every error answer has a `code` and a `status`. Branch on the code. {/* TODO: co
 
 - [HTTP API reference](../reference/sync-http-api.mdx) lists every route, field, status and error code.
 - [Script syncs with the Python client](./python-client.mdx) shows the same sync in Python.
-- [Recover a failed sync](../deploy/observe/day-2-operations.mdx#recover-from-a-write-with-an-unknown-outcome) covers an apply that stopped before it finished.
+- [Recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result) covers an apply that stopped before it finished.

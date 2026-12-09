@@ -2,7 +2,7 @@
 title: Choose an adapter
 ---
 
-OpsMill maintains adapters for common infrastructure systems and a Generic REST API adapter for sources with supported REST/JSON patterns, in the `opsmill/infrahub-sync-adapters` repository. Infrahub Sync includes only the Infrahub adapter: an administrator [installs](./managing-adapters.mdx) each other adapter, the Generic REST API adapter (`genericrestapi`) included, before a package names it. Name the adapters in a [configuration package](../mapping/configuration-package.mdx), then follow [Run a sync](../plan-and-apply/running-a-sync.mdx). For other data access needs, a registered package can use a [custom adapter](./local-adapters.mdx) once an Adapter Manager or an administrator installs it.
+OpsMill maintains adapters for common infrastructure systems and a Generic REST API adapter for sources with supported REST/JSON patterns, in the `opsmill/infrahub-sync-adapters` repository. Infrahub Sync includes only the Infrahub adapter: an administrator [installs](./managing-adapters.mdx) each other adapter, the Generic REST API adapter (`genericrestapi`) included, before a package names it. Name the adapters in a [configuration package](../mapping/register-and-validate.mdx), then follow [Run a sync](../plan-and-apply/create-review-apply.mdx). For other data access needs, a registered package can use a [custom adapter](./local-adapters.mdx) once an Adapter Manager or an administrator installs it.
 
 ## How to choose
 
@@ -108,7 +108,7 @@ Several adapter pages link an example Infrahub schema that matches their example
    .schema-tools/bin/infrahubctl schema load schema.yml --branch main
    ```
 
-The [Nautobot tutorial](../get-started/nautobot-to-existing-infrahub.mdx) shows the same steps for a Compose deployment. It reads the token from the deployment's `.env` without exporting the other values in that file.
+The [Nautobot tutorial](../get-started/first-sync.mdx) shows the same steps for a Compose deployment. It reads the token from the deployment's `.env` without exporting the other values in that file.
 
 ## Related
 

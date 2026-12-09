@@ -70,12 +70,62 @@ not on `infrahubctl`.
 You can also run the CLI through the Compose deployment's `cli` service, without installing
 it. From the directory that holds `.env`, run
 `docker compose run --rm --no-deps -T cli <command>`, for example
-`docker compose run --rm --no-deps -T cli configs list`. A command that reads a package
+`docker compose run --rm --no-deps -T cli configs list`. A command that reads a sync configuration
 file needs that file mounted into the container; see
-[Registering a package](../deploy/install/compose-deployment.mdx#registering-a-package).
+[Registering a sync configuration](../deploy/install/compose-deployment.mdx#registering-a-package).
 
 Run `infrahub-sync configs --help` to confirm that you installed V3. V2 has no `configs`
-command. Then [connect the CLI to the Sync API](../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api).
+command. Then [connect the CLI to the Sync API](#connect-the-cli-to-the-sync-api).
+
+## Connect the CLI to the Sync API {#connect-the-cli-to-the-sync-api}
+
+The commands on this page are written as `infrahub-sync <command>`. To get the CLI, see
+[Install the CLI](./install.mdx#install-the-cli). From a repository checkout, run each command
+as `uv run infrahub-sync <command>`.
+
+The CLI reads the Sync API URL and the bearer token from two environment variables. Set
+them before the first command. For the local development stack, these are:
+
+```bash
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+export INFRAHUB_SYNC_API_TOKEN=infrahub-sync-dev-token
+```
+
+`infrahub-sync-dev-token` is the API token of the stack's `admin` account. The token has no
+command-line option, so it does not appear in shell history or in process arguments.
+
+Instead of a token, a person can sign in with an account name and password. Leave
+`INFRAHUB_SYNC_API_TOKEN` unset and run `infrahub-sync login`; the CLI saves a session for the
+address in `INFRAHUB_SYNC_API_URL` and presents it to every later command. When
+`INFRAHUB_SYNC_API_TOKEN` is set and not empty, the CLI presents the variable and not the
+session, except for `login` and `logout`. See
+[Manage accounts](../deploy/security/accounts.mdx). `--api-url` overrides the URL for one command. For a
+[Compose deployment](../deploy/install/compose-deployment.mdx) with the default port, the URL is
+`http://127.0.0.1:8001`, and the token is the `INFRAHUB_SYNC_API_TOKEN` value in its `.env`.
+
+The same commands also run from the `cli` service of a
+[Compose deployment](../deploy/install/compose-deployment.mdx#use-it), as
+`docker compose run --rm --no-deps -T cli <command>`. That service supplies the URL and the
+token. A command that reads a sync configuration file then needs the file mounted into the container;
+see [Registering a sync configuration](../deploy/install/compose-deployment.mdx#registering-a-package).
+
+Before its first authenticated request, the CLI checks that the service is compatible. It
+refuses an incompatible service before it sends the token.
+
+To check the token before you start, run:
+
+```bash
+infrahub-sync whoami
+```
+
+It prints the `actor` that the token authenticates as, whether that actor is an
+`administrator`, and its `roles` and `permissions`. A token the service does not accept fails
+with an authentication error.
+
+In the commands below, replace `CONFIG_ID`, `RUN_ID`, and `CHECKSUM` with the values that
+the previous command printed, and `BRANCH` with the destination branch. Wherever a command
+takes `CONFIG_ID`, you can give the configuration's name instead. The CLI tries the value as
+an identifier first, then as a name. A name belongs to one configuration only.
 
 ## Next step
 

@@ -124,6 +124,154 @@ The Sync API refuses the request, and stores nothing, in these cases.
 
 When the Sync API stores a change but cannot confirm that Prefect stores it, it answers `503 orchestration-unavailable`. Prefect may then still store the schedule as it was before the change, also after a deletion, and starts syncs with what it stores. The Sync API matches Prefect again at the next change to any schedule and at each restart of the Sync API. Until then `schedules show` prints `warning: this schedule is not yet handed to the task manager`. The task manager is Prefect.
 
+## What a scheduled sync records
+
+A run that a schedule starts records:
+
+- `trigger_type: scheduled`, the `schedule_id` and the start time of the cadence in
+  `scheduled_start_at`;
+- the schedule's owner as its actor. The owner is the account that created the schedule, or the
+  account that later took it over, resumed it, or changed one of its settings while it was
+  active.
+
+A run that a person or another system starts records `trigger_type: manual`.
+
+When a start falls in an hour that a daylight-saving change removes or repeats in the schedule's
+time zone, the schedule starts at most one run for that start.
+
+## The left-out setting and open branches
+
+The left-out setting decides what a run that writes to the default branch does when its plan
+leaves out records:
+
+- Off, the default: the run stops after the plan and writes nothing, as a `sync` that a person
+  starts does. Its outcome is `left-out-review-required`.
+- On: the run writes the other records.
+
+The setting applies only to the write target `default-branch`. The Sync API refuses to turn it on
+for branch review (`schedule-left-out-not-applicable`). The schedule records who turned the
+setting on and when, in `left_out_set_by` and `left_out_set_at`. Every scheduled run records the
+plan's count of records left out in `details.left_out` of its result event.
+
+Changing the write target to `default-branch`, or deleting the schedule, leaves the open proposed
+change and its branch in Infrahub. The answer names them in `open_branch`. Infrahub Sync does not
+close or delete them later: merge or close the proposed change in Infrahub.
+
+## How a skipped start is recorded
+
+The overlap policy applies when any run of the same configuration is in progress at a start time,
+whoever started it, including a person's `plan` or `verify`:
+
+- `reject` skips the start and records it as `infrahub_sync.schedule.start_skipped` with the
+  outcome `skipped-run-in-progress` and the identifier of the run in progress. A skipped start is
+  not a failure.
+- `queue` makes the start wait, and starts its run when the run in progress ends. At most one
+  start waits: a further start is skipped with the outcome `skipped-start-waiting`.
+
+## Details of a missed start
+
+A start is missed when the worker or the Prefect server was not running at its start time. When
+they run again, the worker handles the most recent missed start of each schedule:
+
+- When it is later than its start time by no more than the schedule's `--start-late-by-at-most`
+  duration (default one hour), one run starts, however many starts were missed.
+- Otherwise no run starts.
+
+A run that starts no more than five minutes after its start time counts as on time: it records no
+missed start. Every other missed start is recorded as `infrahub_sync.schedule.start_missed`, with
+the outcome `missed-started-late` when a late run started and `missed-skipped` when none did. The
+worker records missed starts when it handles the next flow run of the schedule: the waiting flow
+run of a missed start, as soon as the worker runs again, or otherwise the next start. When more
+than 500 starts of one schedule were missed, the 500 most recent are recorded one by one, and the
+older ones in one event that holds their count and their first and last start times. A paused or
+stopped schedule records no missed start. A late run follows the overlap policy like any other
+start.
+
+Before a start runs, the worker reads the schema of the configuration's destination. When
+Infrahub cannot be reached, answers with a server error or does not answer in time, for example
+because it is still starting after a maintenance, the start waits and the worker reads the schema
+again one minute later. The wait creates no run and does not count toward the five failed runs
+that stop a schedule. The start waits only as long as it can still run within its
+`--start-late-by-at-most` duration; after that its run starts and records the failure to reach
+Infrahub. A refused token, a missing permission or a missing branch does not make a start wait.
+The flow run of a waiting start shows the state `AwaitingRetry` in the Prefect interface.
+
+A late start can only run when Prefect created its flow run before the start time. Prefect creates
+the flow runs of each schedule ahead of time: at least the next three starts, and every start of
+the next hour. A start that passes while the Prefect server is stopped therefore keeps its flow run
+when the server returns, also after a restart of the whole Sync service. These cases leave a start
+with no flow run, so it does not run, and the worker records it as `missed-skipped` when it handles
+the next flow run of the schedule:
+
+- The Prefect server was stopped for longer than the starts it had created ahead, for example more
+  than an hour for a schedule that starts every minute. When it returns, Prefect creates flow runs
+  only for the start times that come after that moment.
+- The Sync API could not ask Prefect to create the flow runs after a create, change, pause, resume,
+  delete or take-over. Prefect then creates them at its next check, at most about one minute later,
+  and a start before that check has no flow run. The Sync API logs
+  `schedules.flow_runs_not_created`.
+- A schedule was deleted while the Sync worker was stopped. Prefect then deletes the flow runs that
+  wait for the worker, for every schedule of the Sync service, so the late run of each schedule
+  does not start.
+- Someone changed or deleted a schedule of the Sync service in the Prefect interface. Prefect then
+  deletes the future flow runs of every schedule and creates them again at its next check, at most
+  about one minute later.
+
+In these cases `next_start_at` can name a start that does not run.
+
+## Sync and plan schedules, and owners
+
+A schedule has one of two operations:
+
+| Operation | What each run does |
+| --- | --- |
+| `sync` | Plans and writes to the destination, as `infrahub-sync sync` does. |
+| `plan` | Saves a plan, as `infrahub-sync plan` does. It creates no branch, writes nothing and opens no proposed change. |
+
+Every signed-in account, with or without a role, can view, create, change, pause, resume, delete
+and take over schedules of both operations.
+
+`infrahub-sync schedules create` creates a `sync` schedule, or a `plan` schedule with `--plan-only`.
+`infrahub-sync schedules change` changes the operation with `--plan-only` or `--plan-and-write`; a
+change to `--plan-and-write` also needs `--write-to-branch-review` or `--write-to-default-branch`.
+`infrahub-sync schedules list --plan-only` or `--plan-and-write` lists the schedules of one
+operation. The schedule form of the web interface offers both operations, as "Plan only" and
+"Plan and write". Through the Sync API, a request to create or change a schedule sets
+`operation` to `plan` or `sync`; a creation that omits it creates a `sync` schedule, and a change
+that omits it keeps the operation. A `plan` schedule accepts no write setting.
+
+Every account can act on a schedule, whether or not it owns it. When an account resumes the
+schedule, takes it over, or changes a setting while the schedule is active, it becomes the owner,
+and the next runs record it as their actor.
+
+At each start, the worker checks that the owner's account is still active. When the owner's
+account is disabled or deleted, the schedule stops with the reason `owner-not-found` before the
+run starts, and any other account can take it over; see [When a stopped schedule can start again](#when-a-stopped-schedule-can-start-again).
+A run that was already writing when the owner's account was disabled is not stopped and finishes.
+
+## When a stopped schedule can start again
+
+A schedule stops, and starts no run, for one of two reasons. `schedules show` prints the reason
+and the action it needs:
+
+| Reason | When | What to do |
+| --- | --- | --- |
+| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | Another account takes the schedule over with `infrahub-sync schedules take-over`, or an administrator or an Account Manager enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again. |
+| `repeated-failures` | Five runs in a row failed, were interrupted or ended ambiguous. | Check the last runs of the schedule, then resume it. |
+
+A run that succeeds or ends with no change sets the count of failed runs back to zero. A skipped
+or missed start, a run that a person cancelled, a run that stopped for a review of records left
+out and a run refused because it could not load its adapter do not change the count. While the
+latest run of an active schedule was refused for its adapter, `schedules show` and `schedules list`
+warn that the runs are refused, and name the configuration and the cause code. When an install
+repairs the cause, the warning says that the schedule waits for one, and an Adapter Manager or an
+administrator installs another version with `infrahub-sync adapters install`. For any other cause,
+`runs show` gives the action that repairs it. An install does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
+`schedule-stopped` while the reason still holds. A resume also checks the owner: when the
+owner's account is disabled or deleted, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is
+refused with `schedule-stopped`, and the schedule stops with the reason `owner-not-found`. Otherwise a resume of a
+schedule stopped for `repeated-failures` succeeds and sets the count to zero.
+
 ## Next steps
 
 - [Manage schedules](./manage-schedules.mdx) — change, pause, resume, delete and take over a schedule, and check that it ran.

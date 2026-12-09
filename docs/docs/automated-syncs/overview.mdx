@@ -53,9 +53,20 @@ Starting a sync from an Infrahub event, built into Infrahub Sync, is planned (IN
 
 Each sync reads the source system and Infrahub in full, then writes only the differences. Choose the interval from two numbers: how fast the source data changes, and how old the data in Infrahub may be. A large source limits how often you can sync, because each sync must end before the next one starts. Syncing only the records that changed is planned (INFP-657).
 
+Match the cadence to the rate at which source data changes and to how old the data in Infrahub may be:
+
+- **Every few minutes** — for sources that change often and must be current within minutes. Check that each run ends before the next start; otherwise the overlap policy skips or queues the start.
+- **Hourly** — a common default for active infrastructure data.
+- **Daily** — for data that changes slowly, or for syncs where the next run can write the changes of a missed one.
+- **On demand** — for migrations, audits, or one-off seeding rather than steady-state operation.
+
+Each run reads the source and the destination in full, then writes only the differences. A shorter cadence repeats that read more often, so check that each run finishes before the next one starts. A cadence that does not divide a day, such as every 5 hours written as `0 */5 * * *`, starts again at midnight and gives one shorter gap each day.
+
 ## What a scheduled sync does not send
 
 Infrahub Sync sends no notification when a scheduled sync fails, when a start is skipped or missed, or when a schedule stops. If your own script alerted on failure, a schedule does not replace that alert. Check the schedule in the web interface or with the CLI, or connect a monitoring tool to the Sync API. Whether notifications will be added is not decided (INFP-777).
+
+The sync history is read with `infrahub-sync runs list`, on the Runs page of the web interface, or in the tool that starts the syncs: CI run history, the Prefect UI or aggregated logs. A schedule does not run a failed start again: its next start runs as usual. Retry a write as described in [Recover a failed sync](../history-and-recovery/recover.mdx).
 
 ## In this section
 

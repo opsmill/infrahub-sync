@@ -34,7 +34,7 @@ You do the work in this order, because each step needs the result of the one bef
 
 {/* TODO: the Sync CLI install path at the 3.0.0 release (PyPI or the `cli` service of the deployment) is not decided; the older NetBox page says "Until version 3.0.0 is published on PyPI". Who can supply it: the maintainer. */}
 
-The commands on this page use the `infrahub-sync` CLI. [Connect the CLI to the Sync API](../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api) describes the two environment variables it needs.
+The commands on this page use the `infrahub-sync` CLI. [Connect the CLI to the Sync API](./install.mdx#connect-the-cli-to-the-sync-api) describes the two environment variables it needs.
 
 {/* TODO: which of these steps the web interface offers (install an adapter, register by dropping a package file, create a plan from a configuration) is not confirmed, and the web interface page and the CLI page name different roles for registering. Who can supply it: the maintainer of the web interface. Add the web interface tabs when it is answered. */}
 
@@ -77,7 +77,9 @@ Infrahub holds the kinds a sync writes only when you have loaded a schema that d
 
 For NetBox, the `infrahub/traditional-infrastructure-sot` collection in the [Infrahub Marketplace](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot) is the schema that the [NetBox adapter page](../integrations/netbox.mdx) maps to. {/* TODO: confirm that the collection loads without edits into a trial Infrahub and matches the worked example below. Who can supply it: the maintainer of the NetBox example. */} The other adapter pages link a schema that matches their example mapping.
 
-Load the schema into the branch where you plan to write, with `infrahubctl`. [Load an example schema into Infrahub](../integrations/overview.mdx#load-an-example-schema-into-infrahub) lists the steps. In Infrahub, select the branch and check that each kind the sync configuration will write exists.
+Load the schema into the branch where you plan to write, with `infrahubctl`. [Load an example schema into Infrahub](../integrations/overview.mdx#load-an-example-schema-into-infrahub) lists the steps. In Infrahub, select the branch and check that each kind the sync configuration will write exists. To create a branch for the sync, run `infrahubctl branch create BRANCH_NAME` with the same address and token settings, before you load the schema.
+
+The schema file and the sync configuration have different purposes. The schema file defines the kinds and fields in Infrahub, and you load it with `infrahubctl`. The sync configuration declares the source, the destination, the mapping and the names of the stored credentials, and you register it with the `infrahub-sync` CLI.
 
 ## Step 5: Write a sync configuration
 
@@ -139,7 +141,7 @@ The output includes a `config_id` and a `registry_version`, which is `1` for a n
 infrahub-sync configs validate CONFIG_ID 1 --branch BRANCH
 ```
 
-Validation reports problems in the declared content, each named credential that does not exist, and each mapped kind, attribute or relationship that the branch schema does not hold. It does not connect to the source system. Resolve every finding with `severity=error` before you plan. To change the sync configuration later, register a new version with `infrahub-sync configs version`; [Configuration package](../mapping/configuration-package.mdx#registration-and-versions) describes versions.
+Validation reports problems in the declared content, each named credential that does not exist, and each mapped kind, attribute or relationship that the branch schema does not hold. It does not connect to the source system. Resolve every finding with `severity=error` before you plan. To change the sync configuration later, register a new version with `infrahub-sync configs version`; [Configuration package](../mapping/register-and-validate.mdx#registration-and-versions) describes versions.
 
 ## Step 7: Create a plan and review it
 
@@ -153,13 +155,20 @@ infrahub-sync runs plan RUN_ID --detail
 
 `plan` prints the `run_id`, the `plan_checksum` and the number of operations by action and kind. Check these in the plan:
 
+- `plan` also prints `checksum_ok`; expect `checksum_ok: true`.
 - On a branch that holds none of the mapped kinds, expect a create for each source record. An empty plan means either that the source has no records or that the destination already matches it. Find out which.
 - Check the device names, models, serial values and the site of a few devices.
-- Read `left_out` and `problems`. The plan leaves out a record that cannot be written as it is, and every record that depends on it. [Review the problems and the left-out records](../plan-and-apply/running-a-sync.mdx#review-the-problems-and-the-left-out-records) explains each line.
+- Read `left_out` and `problems`. The plan leaves out a record that cannot be written as it is, and every record that depends on it. [Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records) explains each line.
 
 The plan can contain deletes: a delete is listed for a node in Infrahub that the source does not contain. The plan records a delete and an apply never executes it ([ADR 0004](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0004-deletes-are-recorded-but-never-executed.md)). The plan lists no delete for a node that Infrahub creates itself, such as the built-in `default` namespace.
 
 {/* TODO: the older pages say the plan reads the Infrahub schema when it starts and computes the write order from the mapping; this was not checked in the code. Who can supply it: the maintainer of the plan code. */}
+
+## When the plan fails
+
+If a command fails, its error output includes the `run_id`. Read the record of the sync with `infrahub-sync runs show RUN_ID` and `infrahub-sync runs results RUN_ID`. `runs show` reports the status and the Prefect execution ID (`flow_run_id`), and `runs results` prints the saved evidence of the failure, including the stage and the error types, without the exception messages. For more detail, read the log of the sync; see [Recover a failed sync](../history-and-recovery/recover.mdx#find-why-the-sync-failed) and [Read the logs](../deploy/observe/logs.mdx). If the messages report a connection failure to the source, check the source URL and whether the worker container can reach it. Both URLs in the sync configuration must be addresses that the worker container can reach: `localhost` and `127.0.0.1` inside the worker refer to that container. When Infrahub or the source runs in containers on the same host, publish it on an address that containers can reach, and use `http://<host-IP>:<port>`. To replace a token, run `infrahub-sync credentials set <name>`. After a change to the file, register and validate the new version.
+
+Do not run `source .env`: the file holds the internal credentials of the deployment, and the CLI needs only the Sync API address and token.
 
 ## Step 8: Apply the plan and view the result
 
@@ -171,7 +180,7 @@ infrahub-sync apply RUN_ID --expected-checksum CHECKSUM \
 infrahub-sync runs show RUN_ID
 ```
 
-The Sync service refuses the apply before it writes when the checksum does not match the saved plan. When the plan left out records, add `--confirm-left-out` to confirm that you reviewed them. The apply is finished when `runs show` reports `phase: applied` and `execution_state: completed`. To run the checks of an apply against the destination first, without writing, use `infrahub-sync verify RUN_ID`; [Verify the plan against the destination](../plan-and-apply/running-a-sync.mdx#verify-the-plan-against-the-destination) describes it.
+The Sync service refuses the apply before it writes when the checksum does not match the saved plan. When the plan left out records, add `--confirm-left-out` to confirm that you reviewed them. The apply is finished when `runs show` reports `phase: applied` and `execution_state: completed`. To run the checks of an apply against the destination first, without writing, use `infrahub-sync verify RUN_ID`; [Verify the plan against the destination](../plan-and-apply/create-review-apply.mdx#verify-the-plan-against-infrahub) describes it.
 
 ## Verification
 
@@ -181,7 +190,7 @@ Check these in Infrahub, on the branch you applied to:
 - Open one device and compare its name, model, serial and site with the source.
 - Create a new plan for the same sync configuration. After a successful apply of an unchanged mapping, expect no creates and no updates. {/* TODO: confirm this expectation against a run on a current build. Who can supply it: the maintainer. */}
 
-If a run fails, [Find why a run failed](../plan-and-apply/running-a-sync.mdx#find-why-a-run-failed) describes how to read its failure type, and [Troubleshoot a deployment](../deploy/troubleshoot.mdx) covers the deployment.
+If a run fails, [Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed) describes how to read its failure type, and [Troubleshoot a deployment](../deploy/troubleshoot.mdx) covers the deployment.
 
 ## Adapters for other systems
 
@@ -199,7 +208,7 @@ For another adapter, change the adapter name, the stored credential and the sour
 
 ## Next steps
 
-- To keep Infrahub current without starting each sync, see [Schedule sync runs](../automated-syncs/orchestration.mdx).
+- To keep Infrahub current without starting each sync, see [Schedule sync runs](../automated-syncs/overview.mdx).
 - To map more kinds, see [Create a sync project](../mapping/write-a-configuration.mdx).
 - To migrate from NetBox or Nautobot, or to run Infrahub next to it, see [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) and [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx).
 - To learn each step with data that you can discard, follow [Sync the public NetBox demo to a local Infrahub](../tutorials/netbox-demo-to-infrahub.mdx).

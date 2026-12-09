@@ -15,7 +15,7 @@ You start with no Infrahub instance and no schema.
   [Import NetBox demo data in one command](../get-started/demo). One command prepares a local
   Infrahub, NetBox and Sync service, or a Sync service and an Infrahub you already run.
 - For an existing NetBox and Infrahub with a Compose Sync deployment, follow
-  [Preview NetBox data in an existing Infrahub](../get-started/netbox-to-existing-infrahub).
+  [Preview NetBox data in an existing Infrahub](../get-started/first-sync.mdx).
   That tutorial ends with a saved preview; this local demo continues through an import.
 - To import the same data from a local NetBox with a fixed dataset, which gives the same
   result on every run, follow [Run a first sync](../development-stack.mdx#run-a-first-sync).
@@ -266,7 +266,7 @@ and scan the top-level keys under `configuration`:
 
 This tutorial registers the package, uses `plan` to create a service plan, reviews that
 plan, and then applies it by its checksum, so the writes are exactly what you reviewed. See
-[Run a sync](../plan-and-apply/running-a-sync.mdx) for the one-step `sync` alternative, which calculates
+[Run a sync](../plan-and-apply/create-review-apply.mdx) for the one-step `sync` alternative, which calculates
 and writes a new plan in the same run instead of applying a plan you already reviewed.
 
 For a fuller explanation of this file, see [Create a sync project](../mapping/write-a-configuration.mdx) and the [schema mapping reference](../reference/schema-mapping.mdx).
@@ -284,7 +284,7 @@ Record the returned `config_id` and `registry_version`. If you edit the package 
 `configs version <config-id> .netbox/from-netbox.yml` to create another immutable registry
 version.
 
-For more about the command flow, see [Run a sync](../plan-and-apply/running-a-sync.mdx).
+For more about the command flow, see [Run a sync](../plan-and-apply/create-review-apply.mdx).
 
 ## Create a branch
 
@@ -382,7 +382,7 @@ To finish the import, remove the cause, then run `plan` again on the same branch
 the new plan. The new plan compares NetBox with what the branch now holds, so it contains only
 what is still missing or different. A run with `phase: apply-interrupted` can instead be
 resumed from its saved position with `verify` and `runs resume`; see
-[Resume an interrupted apply](../plan-and-apply/running-a-sync.mdx#resume-an-interrupted-apply).
+[Resume an interrupted apply](../history-and-recovery/recover.mdx#resume-the-sync).
 
 ## Verify the imported data
 
@@ -573,7 +573,7 @@ your own NetBox, such as roles or custom fields:
   the rules a mapping has to follow for the destination schema.
 - The [schema mapping reference](../reference/schema-mapping.mdx) covers filters and transforms,
   which condition source data before it reaches Infrahub.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx) covers validating a package version, reviewing plans, and
+- [Run a sync](../plan-and-apply/create-review-apply.mdx) covers validating a package version, reviewing plans, and
   changing a registered package.
 - [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) covers moving a
   source of truth to Infrahub in stages.

@@ -40,11 +40,11 @@ Infrahub Sync saves its position in the plan while it writes, and it ends a sync
 
 ## When every sync fails
 
-If every sync fails, the cause can be the service and not the sync, for example when no worker is running. Check the health of the service and read its logs; see [Day-2 operations](../deploy/observe/day-2-operations.mdx).
+If every sync fails, the cause can be the service and not the sync, for example when no worker is running. Check the health of the service and read its logs; see [Day-2 operations](../deploy/observe/health.mdx).
 
 ## In this section
 
 - [View sync history](./history.mdx): find past syncs and read who started them, with which version, and how they ended.
 - [Recover a failed sync](./recover.mdx): find why a sync failed, then resume it, replace it with a new plan, or cancel it.
 
-To check that scheduled syncs ran, see [Manage schedules](../automated-syncs/orchestration.mdx#the-schedules-history). To create the new plan after a failure that cannot be resumed, see [Run a sync](../plan-and-apply/running-a-sync.mdx#create-a-plan).
+To check that scheduled syncs ran, see [Manage schedules](../automated-syncs/manage-schedules.mdx#the-schedules-page-in-the-web-interface). To create the new plan after a failure that cannot be resumed, see [Run a sync](../plan-and-apply/create-review-apply.mdx#create-a-plan).

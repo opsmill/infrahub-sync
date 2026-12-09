@@ -8,8 +8,8 @@ Before you start, install Infrahub Sync if you haven't already — see [Install 
 
 For a gradual migration, plan data ownership and workflow changes alongside the import.
 For the first connection and preview with existing systems, follow the
-[NetBox](../get-started/netbox-to-existing-infrahub.mdx) or
-[Nautobot](../get-started/nautobot-to-existing-infrahub.mdx) tutorial.
+[NetBox](../get-started/first-sync.mdx) or
+[Nautobot](../get-started/first-sync.mdx) tutorial.
 
 ## The gradual migration approach
 
@@ -45,7 +45,7 @@ package as described below before registering it. The Nautobot 2.0 example's
 `source.settings.token` is also an inline placeholder value, not a real credential. Remove
 it and name a stored credential in the source block with `credential: <name>` before
 registering, as described in
-[Credentials](../mapping/configuration-package.mdx#credentials). Registration rejects a literal token
+[Credentials](../mapping/write-a-configuration.mdx#credentials). Registration rejects a literal token
 in `configuration`. The Nautobot 1.x example sets no `source.settings.token` at all; name a
 stored credential in its source block too.
 
@@ -53,7 +53,7 @@ stored credential in its source block too.
 
 Create a configuration package file (for example `package.yml`) with `format_version`
 and a `configuration` object; see
-[Configuration package](../mapping/configuration-package.mdx). The package holds no credential value:
+[Configuration package](../mapping/register-and-validate.mdx). The package holds no credential value:
 each block that uses authentication names a [stored credential](../integrations/credentials.mdx) with `credential: <name>`. The `configuration` object defines
 the source (NetBox or Nautobot), the destination (Infrahub), and the per-model schema
 mapping.
@@ -215,7 +215,7 @@ For the first sync, enable only the most independent models (tags, locations). V
 
 After the initial seed, schedule the sync to run on a recurring cadence so Infrahub stays current with changes in the source system. The cadence depends on how often the source data changes — hourly, daily, or on-demand are all reasonable.
 
-Create the cadence with `infrahub-sync schedules create`, or start runs from cron, CI, or another workflow tool. See [Schedule sync runs](../automated-syncs/orchestration.mdx).
+Create the cadence with `infrahub-sync schedules create`, or start runs from cron, CI, or another workflow tool. See [Schedule sync runs](../automated-syncs/overview.mdx).
 
 ### Default behavior preserves Infrahub-only data
 
@@ -265,7 +265,7 @@ The same phases apply for both source systems. The mechanical differences:
 
 ## Common issues
 
-- **Sync runs slowly on large datasets.** The first apply of a large source-system installation can take a long time, because every object is a create. A later run writes only the differences, but it still reads the source and the destination in full. Raise `--wait-timeout` for a long apply; see [Waiting for a run](../plan-and-apply/running-a-sync.mdx#waiting-for-a-run).
+- **Sync runs slowly on large datasets.** The first apply of a large source-system installation can take a long time, because every object is a create. A later run writes only the differences, but it still reads the source and the destination in full. Raise `--wait-timeout` for a long apply; see [Waiting for a run](../plan-and-apply/create-review-apply.mdx#wait-for-a-command-and-read-its-output).
 - **A model is being created in Infrahub that should not be.** Check the configuration's `order` key (or the `reference` fields driving the automatic write order) and per-model filters — the model may be enabled when it shouldn't be, or a reference from another model may be pulling it in.
 - **Field values are not mapping correctly.** Check the schema mapping section of the YAML. Common causes: a source field has a different name than expected, or a relationship reference is not resolving because the referenced model was not synced first.
 - **Custom fields in the source system are not appearing in Infrahub.** NetBox and Nautobot custom fields require explicit mapping in the YAML — they are not synced automatically.
@@ -274,8 +274,8 @@ The same phases apply for both source systems. The mechanical differences:
 
 - [Use NetBox or Nautobot with Infrahub](./netbox-nautobot-side-by-side.mdx)
 - [Create a sync project](../mapping/write-a-configuration.mdx)
-- [Run a sync](../plan-and-apply/running-a-sync.mdx)
+- [Run a sync](../plan-and-apply/create-review-apply.mdx)
 - [Schema mapping reference](../reference/schema-mapping.mdx)
-- [Schedule sync runs](../automated-syncs/orchestration.mdx)
+- [Schedule sync runs](../automated-syncs/overview.mdx)
 - [NetBox adapter](../integrations/netbox.mdx)
 - [Nautobot adapter](../integrations/nautobot.mdx)

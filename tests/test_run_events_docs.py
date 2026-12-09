@@ -34,8 +34,8 @@ def test_the_deployment_page_says_event_order_needs_the_containers_clocks_to_agr
     assert "event order" in text or "order of events" in text
 
 
-def test_the_orchestration_page_says_logs_are_read_through_the_sync_api() -> None:
-    text = _page("automated-syncs/orchestration.mdx")
+def test_the_history_page_says_logs_are_read_through_the_sync_api() -> None:
+    text = _page("history-and-recovery/history.mdx")
 
     assert "`infrahub-sync runs logs <run_id>`" in text
     assert "`GET /runs/{run_id}/logs`" in text

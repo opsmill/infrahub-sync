@@ -26,7 +26,7 @@ The adapter:
 | Microsoft Entra ID to Infrahub | Yes |
 | Infrahub to Microsoft Entra ID | No |
 
-The declaration of version 1.0.1 lists the source role only. When you register a [sync configuration](../mapping/configuration-package.mdx) that names `msgraphsync` as the destination, Infrahub Sync refuses it with the finding `adapter-role-mismatch`.
+The declaration of version 1.0.1 lists the source role only. When you register a [sync configuration](../mapping/register-and-validate.mdx) that names `msgraphsync` as the destination, Infrahub Sync refuses it with the finding `adapter-role-mismatch`.
 
 ## Requirements
 
@@ -110,7 +110,7 @@ The example directory holds an Infrahub schema, `schema.yml`, with the kinds `Id
 1. Load the schema into Infrahub: `infrahubctl schema load examples/msgraphsync_to_infrahub/schema.yml`.
 2. Check that the adapter has an active version: `infrahub-sync adapters show msgraphsync`.
 3. Create the two stored credentials, `entra-application` for the client secret and `infrahub-token` for Infrahub.
-4. Copy `config.yml` into a sync configuration, replace the placeholder tenant ID and client ID, and register it. Then plan and apply, as described in [Run a sync](../plan-and-apply/running-a-sync.mdx).
+4. Copy `config.yml` into a sync configuration, replace the placeholder tenant ID and client ID, and register it. Then plan and apply, as described in [Run a sync](../plan-and-apply/create-review-apply.mdx).
 
 ## Settings
 
@@ -265,7 +265,7 @@ The adapter got a token, and Graph refused the request:
 
 ### Page without a `value` list
 
-When a Graph response has an empty body, or a JSON object without a `value` list, the adapter stops the sync instead of reading zero records. The message names the request and ends with `The read stops so that the sync does not treat the missing records as deleted.` Without this stop, the plan would list a delete for every node that the adapter did not read; apply never runs a delete, as [Run a sync](../plan-and-apply/running-a-sync.mdx) describes. A proxy between the worker and Graph can cause such responses. A page with an empty `value` list is valid: the adapter reads zero records from it.
+When a Graph response has an empty body, or a JSON object without a `value` list, the adapter stops the sync instead of reading zero records. The message names the request and ends with `The read stops so that the sync does not treat the missing records as deleted.` Without this stop, the plan would list a delete for every node that the adapter did not read; apply never runs a delete, as [Run a sync](../plan-and-apply/create-review-apply.mdx) describes. A proxy between the worker and Graph can cause such responses. A page with an empty `value` list is valid: the adapter reads zero records from it.
 
 ### Throttling: HTTP 429, 502, 503 or 504
 
@@ -301,4 +301,4 @@ The adapter left out members that are not loaded as the referenced kind, and log
 - [Manage stored credentials](./credentials.mdx): create, change and delete the client secret credential.
 - [Manage adapter versions](./managing-adapters.mdx): install, update and remove adapter versions.
 - [Schema mapping reference](../reference/schema-mapping.mdx): the fields, filters and transforms of every mapping.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx): plan, review and apply a sync.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx): plan, review and apply a sync.

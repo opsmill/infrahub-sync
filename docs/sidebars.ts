@@ -21,8 +21,6 @@ const sidebars: SidebarsConfig = {
         'get-started/install',
         'get-started/first-sync',
         'get-started/quickstart-compose',
-        'get-started/netbox-to-existing-infrahub',
-        'get-started/nautobot-to-existing-infrahub',
       ],
     },
     {
@@ -41,18 +39,14 @@ const sidebars: SidebarsConfig = {
         'integrations/git-runtime',
         'integrations/authoring-adapters',
         'integrations/aci',
-        'integrations/device42',
         'integrations/genericrestapi',
         'integrations/infrahub',
         'integrations/ipfabric',
-        'integrations/librenms',
         'integrations/local-adapters',
         'integrations/msgraph',
         'integrations/nautobot',
         'integrations/netbox',
-        'integrations/observium',
         'integrations/peering-manager',
-        'integrations/peeringdb',
         'integrations/prometheus',
         'integrations/slurpit',
         'integrations/webex',
@@ -70,7 +64,6 @@ const sidebars: SidebarsConfig = {
         'mapping/map-data',
         'mapping/register-and-validate',
         'mapping/update',
-        'mapping/configuration-package',
       ],
     },
     {
@@ -81,7 +74,6 @@ const sidebars: SidebarsConfig = {
         'plan-and-apply/create-review-apply',
         'plan-and-apply/sync-without-review',
         'plan-and-apply/proposed-change',
-        'plan-and-apply/running-a-sync',
       ],
     },
     {
@@ -92,7 +84,6 @@ const sidebars: SidebarsConfig = {
         'automated-syncs/schedule',
         'automated-syncs/manage-schedules',
         'automated-syncs/external-schedulers',
-        'automated-syncs/orchestration',
       ],
     },
     {
@@ -142,7 +133,6 @@ const sidebars: SidebarsConfig = {
           items: [
             'deploy/observe/health',
             'deploy/observe/logs',
-            'deploy/observe/day-2-operations',
           ],
         },
         {

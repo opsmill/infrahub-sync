@@ -373,7 +373,7 @@ configuration:
 
 Omit `order`: it is computed from `reference` edges by `infrahub_sync/dependency_graph.py`. See
 [schema mapping](../knowledge/schema-mapping.md) for fields, filters and transforms, and
-[Configuration package](../../docs/docs/mapping/configuration-package.mdx) for the envelope. A product test parses
+[Write a sync configuration](../../docs/docs/mapping/write-a-configuration.mdx) for the envelope. A product test parses
 every `examples/*/package.yml` and asserts that its `configuration` block equals the sibling
 `config.yml`, and that the path of the `package.yml` appears in `README.md`, in a page of
 `docs/docs/` or in a Markdown file of `examples/` (`tests/cli/test_parity_and_closure.py`). The
@@ -425,7 +425,7 @@ package names, register the package with `infrahub-sync configs register`, and c
 
 `configs register`, `plan` and `runs plan` write nothing to the destination. `sync` plans and writes
 in one run, so run it only against a known-safe target. Run `apply` only after a person reviewed the
-plan, and only against a known-safe target. [Run a sync](../../docs/docs/plan-and-apply/running-a-sync.mdx)
+plan, and only against a known-safe target. [Run a sync](../../docs/docs/plan-and-apply/create-review-apply.mdx)
 covers wait, idempotency, delete and failure behavior.
 
 ### How an adapter reaches a deployment

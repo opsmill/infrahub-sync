@@ -31,8 +31,8 @@ The measured destination is Infrahub 1.10.6. The measured sources are NetBox
 4.6.10, and Nautobot 2.4.41 with the adapter setting `depth: 1` (see the
 [Nautobot adapter](../../integrations/nautobot.mdx#settings)). These
 version numbers come from working through the
-[NetBox](../../get-started/netbox-to-existing-infrahub.mdx) and
-[Nautobot](../../get-started/nautobot-to-existing-infrahub.mdx) tutorials against
+[NetBox](../../get-started/first-sync.mdx) and
+[Nautobot](../../get-started/first-sync.mdx) tutorials against
 those source versions and this destination version. They are not an automated
 compatibility matrix. Other Infrahub, NetBox, or Nautobot versions are not
 measured, and they are not excluded.
@@ -55,7 +55,7 @@ measured, and they are not excluded.
 - A schedule starts runs with branch review, or writes to the branch that a `sync` of the
   configuration writes to: the destination branch that the configuration declares, else the
   default branch. Infrahub Sync sends no notification for a scheduled run. See
-  [Schedule sync runs](../../automated-syncs/orchestration.mdx).
+  [Schedule sync runs](../../automated-syncs/overview.mdx).
 
 For the operating procedure of a release, including replacement with a fresh
 deployment, use the [Compose deployment guide](compose-deployment) or the

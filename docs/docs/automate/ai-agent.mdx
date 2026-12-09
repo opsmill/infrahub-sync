@@ -97,7 +97,7 @@ discovered the skill.
 Give the agent the source and destination adapters, URL shapes, schema fields,
 identifiers, relationship cardinality, stored credential names, and an
 explicit output path you own. The example uses synthetic sites and devices
-with the same mapping as the [NetBox tutorial](../get-started/netbox-to-existing-infrahub.mdx).
+with the same mapping as the [NetBox tutorial](../get-started/first-sync.mdx).
 The `.invalid` addresses are placeholders; no server is needed to draft the file.
 
 Replace every `OWNED_PROJECT_PATH` below with the absolute path printed by
@@ -109,8 +109,8 @@ I own OWNED_PROJECT_PATH/drafts/package.yml and authorize you to create only
 that file. If it already exists, stop and ask before replacing it.
 
 Read the human documentation in OWNED_PROJECT_PATH/source/docs/docs/:
-configuration-package.mdx, reference/config.mdx, reference/schema-mapping.mdx,
-and tutorials/netbox-to-existing-infrahub.mdx. You may inspect the adapter
+mapping/write-a-configuration.mdx, mapping/register-and-validate.mdx,
+reference/config.mdx, reference/schema-mapping.mdx, and get-started/first-sync.mdx. You may inspect the adapter
 setting declarations in
 OWNED_PROJECT_PATH/source/infrahub_sync/configuration/capabilities.py.
 This is source revision 50a37242007956f91553a2c9ecaee501b7a08022;
@@ -169,12 +169,12 @@ before continuing.
 A local syntax or source-declaration check does not test credentials,
 connectivity, or your destination schema. `configs validate CONFIG_ID VERSION`
 checks a registered version; it does not accept a draft file path. See
-[configuration validation](../mapping/configuration-package.mdx#validate-a-version)
+[configuration validation](../mapping/register-and-validate.mdx#what-each-check-covers)
 for the findings to review after registration.
 
 ## Continue as the operator
 
-Follow the [NetBox tutorial](../get-started/netbox-to-existing-infrahub.mdx) from
+Follow the [NetBox tutorial](../get-started/first-sync.mdx) from
 its prerequisites to prepare your deployment, credentials, and destination
 schema. At **Create and edit package.yml**, use your reviewed draft instead of
 copying the example over it. Replace the synthetic URLs and confirm the mapping

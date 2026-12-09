@@ -42,7 +42,7 @@ const config: Config = {
           },
           {
             from: '/guides/run',
-            to: '/plan-and-apply/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
           },
           {
             from: '/guides/custom-certificates',
@@ -66,11 +66,11 @@ const config: Config = {
           },
           {
             from: '/tutorials/nautobot-to-existing-infrahub',
-            to: '/get-started/nautobot-to-existing-infrahub',
+            to: '/get-started/first-sync',
           },
           {
             from: '/tutorials/netbox-to-existing-infrahub',
-            to: '/get-started/netbox-to-existing-infrahub',
+            to: '/get-started/first-sync',
           },
           {
             from: '/quickstart-compose',
@@ -90,7 +90,7 @@ const config: Config = {
           },
           {
             from: '/adapters/device42',
-            to: '/integrations/device42',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/genericrestapi',
@@ -110,7 +110,7 @@ const config: Config = {
           },
           {
             from: '/adapters/librenms',
-            to: '/integrations/librenms',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/local-adapters',
@@ -134,7 +134,7 @@ const config: Config = {
           },
           {
             from: '/adapters/observium',
-            to: '/integrations/observium',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/choosing-an-adapter',
@@ -146,7 +146,7 @@ const config: Config = {
           },
           {
             from: '/adapters/peeringdb',
-            to: '/integrations/peeringdb',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/prometheus',
@@ -162,7 +162,7 @@ const config: Config = {
           },
           {
             from: '/configuration-package',
-            to: '/mapping/configuration-package',
+            to: '/mapping/register-and-validate',
           },
           {
             from: '/creating-a-sync-project',
@@ -170,11 +170,11 @@ const config: Config = {
           },
           {
             from: '/running-a-sync',
-            to: '/plan-and-apply/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
           },
           {
             from: '/orchestration',
-            to: '/automated-syncs/orchestration',
+            to: '/automated-syncs/overview',
           },
           {
             from: '/migrating-from-netbox-or-nautobot',
@@ -210,7 +210,7 @@ const config: Config = {
           },
           {
             from: '/operations/day-2-operations',
-            to: '/deploy/observe/day-2-operations',
+            to: '/deploy/observe/health',
           },
           {
             from: '/guides/accounts',
@@ -219,6 +219,46 @@ const config: Config = {
           {
             from: '/operations/compose-troubleshooting',
             to: '/deploy/troubleshoot',
+          },
+          {
+            from: '/plan-and-apply/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
+          },
+          {
+            from: '/mapping/configuration-package',
+            to: '/mapping/register-and-validate',
+          },
+          {
+            from: '/automated-syncs/orchestration',
+            to: '/automated-syncs/overview',
+          },
+          {
+            from: '/deploy/observe/day-2-operations',
+            to: '/deploy/observe/health',
+          },
+          {
+            from: '/get-started/netbox-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/get-started/nautobot-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/integrations/peeringdb',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/librenms',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/observium',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/device42',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/use-with-an-ai-agent',

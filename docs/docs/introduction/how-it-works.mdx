@@ -14,7 +14,7 @@ Below, you find the parts of a sync and the stages that one sync goes through, f
 
 A sync configuration names the source system and its adapter, the destination, the mapping between the two data models, the stored credentials the sync uses, and, optionally, the order in which kinds are written. A configuration holds no credential value; it names stored credentials, and the Sync API holds their values ([Manage stored credentials](../integrations/credentials.mdx)).
 
-You register a configuration with Infrahub Sync. A registered version never changes. When you edit the file, you register it as a new version of the same configuration, and every sync runs one registered version, not the file ([Run a sync](../plan-and-apply/running-a-sync.mdx#change-a-registered-package)).
+You register a configuration with Infrahub Sync. A registered version never changes. When you edit the file, you register it as a new version of the same configuration, and every sync runs one registered version, not the file ([Run a sync](../mapping/update.mdx#change-the-mapping)).
 
 ## The stages of a sync
 
@@ -36,9 +36,9 @@ configuration (a registered version)
 
 {/* TODO: the page does not say that the source and Infrahub are read at the same time. The code reads both sides at once by default; a maintainer confirms that the page may say so (dev/specs/docs/introduction-how-it-works.md, question 1). */}
 
-**Plan.** The worker reads the source system and Infrahub in full and saves a plan. The plan lists the nodes to create and update, the relationships that change, the deletions it records, and the source records it left out, each with the reason. A record that cannot be written as it is, such as a value that is not one of the choices of a Dropdown attribute, is left out together with every record that depends on it. The plan includes every other record. See [Run a sync](../plan-and-apply/running-a-sync.mdx#create-a-plan) and [Incremental extraction](../reference/incremental-extraction.mdx) for what a full read means in the supported service.
+**Plan.** The worker reads the source system and Infrahub in full and saves a plan. The plan lists the nodes to create and update, the relationships that change, the deletions it records, and the source records it left out, each with the reason. A record that cannot be written as it is, such as a value that is not one of the choices of a Dropdown attribute, is left out together with every record that depends on it. The plan includes every other record. See [Run a sync](../plan-and-apply/create-review-apply.mdx#create-a-plan) and [Incremental extraction](../reference/incremental-extraction.mdx) for what a full read means in the supported service.
 
-**Review.** A person reads the plan, starting from its summary, then its operations. Any signed-in account can plan, review and apply a run, so one person can do every step, or one account can plan while another reviews and applies. When a second person must review a write before it reaches the default branch, a schedule can write to a new branch and open a proposed change instead ([Schedule sync runs](../automated-syncs/orchestration.mdx)).
+**Review.** A person reads the plan, starting from its summary, then its operations. Any signed-in account can plan, review and apply a run, so one person can do every step, or one account can plan while another reviews and applies. When a second person must review a write before it reaches the default branch, a schedule can write to a new branch and open a proposed change instead ([Schedule sync runs](../automated-syncs/overview.mdx)).
 
 **Verify (optional).** Verify runs against the destination every check that apply runs before its first write, and writes nothing. It records no decision about the plan: the decision to write is the apply that names the checksum of the plan you reviewed.
 
@@ -48,7 +48,7 @@ configuration (a registered version)
 
 ## A sync with no review step
 
-`sync` plans and applies in one run, after you confirm the destination and the branch. When the plan leaves records out, the run stops after the plan and writes nothing, so that you can review them. A schedule starts `sync` runs on a cron cadence. See [Run a sync](../plan-and-apply/running-a-sync.mdx#run-a-sync-without-a-review-step) and [Schedule sync runs](../automated-syncs/orchestration.mdx).
+`sync` plans and applies in one run, after you confirm the destination and the branch. When the plan leaves records out, the run stops after the plan and writes nothing, so that you can review them. A schedule starts `sync` runs on a cron cadence. See [Run a sync](../plan-and-apply/sync-without-review.mdx) and [Schedule sync runs](../automated-syncs/overview.mdx).
 
 ## What Infrahub Sync decides without you
 
@@ -67,7 +67,7 @@ A write that stops leaves earlier changes written, because nothing is rolled bac
 
 You can resume a run only when its write ended interrupted or with an unknown outcome, the run is not cancelled, it has a saved plan, and it has no unfinished execution. A failed, applied, never-applied, cancelled or still-running run cannot be resumed.
 
-When the Sync API runs with `INFRAHUB_SYNC_AUTOMATIC_RESUME` on, it verifies and resumes an interrupted run by itself after a worker disappears. See [Recover from an interrupted apply](../plan-and-apply/running-a-sync.mdx#recover-from-an-interrupted-apply).
+When the Sync API runs with `INFRAHUB_SYNC_AUTOMATIC_RESUME` on, it verifies and resumes an interrupted run by itself after a worker disappears. See [Recover from an interrupted apply](../history-and-recovery/recover.mdx#find-which-case-the-sync-is-in).
 
 ## Where to go next
 

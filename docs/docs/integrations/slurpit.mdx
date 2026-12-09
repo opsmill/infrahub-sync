@@ -148,7 +148,7 @@ A planning entry uses the column names of the planning, for example `Interface`,
 - **Records with a missing peer are left out.** When a single-value reference names a node that the sync did not load, the adapter leaves the whole record out. For a list reference, it leaves out only the missing peer. The adapter logs the number of values it left out, at `info` level.
 - **A `static` value of `false`, `0` or `""` is not written.**
 - **A list attribute cannot take a plain `mapping`.** The sync fails with `NotImplementedError`.
-- **Nodes removed from Slurp’it stay in Infrahub.** The plan records the delete, and apply never runs it, as [Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan) describes.
+- **Nodes removed from Slurp’it stay in Infrahub.** The plan records the delete, and apply never runs it, as [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan) describes.
 - **Each sync reads every device first,** to check the connection, also when your mapping reads no device.
 - **Private certificate authorities:** whether the Slurp’it SDK trusts the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES` has not been checked. See [Trust a private certificate authority](../deploy/install/private-ca.mdx).
 
@@ -172,5 +172,5 @@ A planning entry uses the column names of the planning, for example `Interface`,
 
 - [Store source credentials](./credentials.mdx): create the credential that holds the Slurp’it API key, and change it when the key changes.
 - [Manage adapter versions](./managing-adapters.mdx): install, list and remove versions of the adapter.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx): register the sync configuration, then create, review and apply a plan.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx): register the sync configuration, then create, review and apply a plan.
 - [Schema mapping reference](../reference/schema-mapping.mdx): identifiers, filters, transforms and references for every adapter.

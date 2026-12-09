@@ -100,7 +100,7 @@ To run the example:
    infrahub-sync credentials create infrahub-token
    ```
 
-4. Put `config.yml` in the `configuration` of a [sync configuration](../mapping/configuration-package.mdx), register it, then create a plan, review it and apply it. The commands are in [Run a sync](../plan-and-apply/running-a-sync.mdx).
+4. Put `config.yml` in the `configuration` of a [sync configuration](../mapping/register-and-validate.mdx), register it, then create a plan, review it and apply it. The commands are in [Run a sync](../plan-and-apply/create-review-apply.mdx).
 
 ## Settings
 
@@ -178,7 +178,7 @@ List the parent kind before the child in `order`. The adapter does not work out 
 - **The token is not renewed.** A sync that starts after the token expires stops with HTTP 401. See [Stored credential](#stored-credential).
 - **Requests per sync.** With `parent`, the adapter reads the child resource once for each parent record, and with `details` it sends one more request for each record. When the requests exceed the Webex rate limit, Webex answers HTTP 429, and the adapter waits and tries again within `retries` and `max_retry_delay`. For a large inventory, `parent` and `details` add the most requests.
 - **Records without an ID.** A record with no `id` and no field ending in `_id` gets an identifier built from its request and its position in the response. When the order of the response changes, the same record gets another identifier; map identifiers from the record's own fields for such a resource.
-- **Deletes are not applied.** A plan can list deletes for nodes that Webex no longer returns, and an apply never runs them. For how a plan reports them, see [Run a sync](../plan-and-apply/running-a-sync.mdx).
+- **Deletes are not applied.** A plan can list deletes for nodes that Webex no longer returns, and an apply never runs them. For how a plan reports them, see [Run a sync](../plan-and-apply/create-review-apply.mdx).
 - **No option to skip records whose peer was not read.** The option `skip_unresolved_references` of the version 2 adapter is not available, and the adapter refuses it as an unknown resource option.
 
 {/* TODO: what a sync does with a record whose text reference, such as `locationId`, names a location that was not read (for example because a filter removed it); the adapter maintainers can supply it. */}
@@ -207,5 +207,5 @@ Messages and logs contain no token, no response body and no URL.
 - [Store source credentials](./credentials.mdx): create, change and delete the Webex and Infrahub credentials.
 - [Manage adapter versions](./managing-adapters.mdx): install, list and remove versions of the Webex adapter.
 - [Schema mapping reference](../reference/schema-mapping.mdx): fields, identifiers, references, filters and transforms.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx): create a plan, review it and apply it.
-- [Schedule sync runs](../automated-syncs/orchestration.mdx): run a Webex sync at fixed times.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx): create a plan, review it and apply it.
+- [Schedule sync runs](../automated-syncs/overview.mdx): run a Webex sync at fixed times.

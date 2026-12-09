@@ -2335,7 +2335,7 @@ concerns, `automatic_resumes` is an empty list and `automatic_resume_count` is `
 
 The reason codes are `not-resumable`, `no-progress`, `limit-reached`,
 `check-failed`, `check-found-differs`, `not-picked-up`, `refused` and `person-took-over`; see
-[Automatic resume of an interrupted write](../deploy/observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write).
+[Automatic resume of an interrupted write](../history-and-recovery/recover.mdx#check-whether-automatic-resume-is-handling-the-sync).
 The fields are plain strings, so a client also reads a code that a later release adds.
 
 The check and the resume run with the actor `sync:automatic-resume`, which every answer shows as
@@ -2375,7 +2375,7 @@ plan run to try again.
 
 A schedule starts a `sync` run, or a plan run, of one configuration version on a cron cadence,
 with the schedule's owner as the run's actor. Every account except `worker` can create, view and
-change schedules of both operations, with or without a role. [Schedule sync runs](../automated-syncs/orchestration.mdx) describes how a
+change schedules of both operations, with or without a role. [Schedule sync runs](../automated-syncs/overview.mdx) describes how a
 team uses it. Both write targets are turned on in this build: the default `branch-review`, and
 `default-branch`.
 
@@ -2690,5 +2690,5 @@ has its own overlap policy, which applies only to its starts; see [Schedules](#s
 ## Related
 
 - [Durable product records](./durable-product-records.mdx)
-- [Saved-plan review and apply](../plan-and-apply/running-a-sync.mdx)
+- [Saved-plan review and apply](../plan-and-apply/create-review-apply.mdx)
 - Prefect remote run

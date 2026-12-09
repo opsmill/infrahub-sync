@@ -73,7 +73,7 @@ The adapter pages list every table or name in the example mapping, so this guide
 
 ## Create, review and apply the first plan
 
-Create a plan on a branch, review it, then apply it. [Run a sync](../plan-and-apply/running-a-sync.mdx) describes each step. Check that the nodes for your devices and interfaces appear in the plan before you apply it.
+Create a plan on a branch, review it, then apply it. [Run a sync](../plan-and-apply/create-review-apply.mdx) describes each step. Check that the nodes for your devices and interfaces appear in the plan before you apply it.
 
 ## Schedule the sync after each discovery
 
@@ -82,7 +82,7 @@ Create a schedule with a start time after your tool's discovery finishes, so eac
 - IP Fabric always reads the latest snapshot.
 - Slurp'it reads all of its data again in each sync. It does not read only the records that changed.
 
-A scheduled sync writes to a review branch and opens a Proposed Change by default, so someone on your team reviews the changes before they reach the default branch. [Schedule sync runs](../automated-syncs/orchestration.mdx) describes the schedule settings.
+A scheduled sync writes to a review branch and opens a Proposed Change by default, so someone on your team reviews the changes before they reach the default branch. [Schedule sync runs](../automated-syncs/overview.mdx) describes the schedule settings.
 
 {/* TODO: which fields the sync owns when a discovery tool and a person both edit the same Infrahub node is not known. A maintainer can answer (plan open question 21). */}
 
@@ -96,4 +96,4 @@ When a device is removed from the tool, its node stays in Infrahub. The plan lis
 
 - [IP Fabric adapter](../integrations/ipfabric.mdx) and [Slurp'it adapter](../integrations/slurpit.mdx): the settings, the credential fields, the limits and the messages of each adapter.
 - [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx): decide which system owns which data, and review each scheduled change.
-- [Schedule sync runs](../automated-syncs/orchestration.mdx): the schedule settings.
+- [Schedule sync runs](../automated-syncs/overview.mdx): the schedule settings.
