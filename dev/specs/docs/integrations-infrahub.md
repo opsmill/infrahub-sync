@@ -33,6 +33,20 @@ Code references are to commit `72e373027` of this repository unless a line says 
   So the outline keeps the permissions table as its own section, adds a short "What the adapter writes" section (create and
   update, never delete), and keeps the advice to give each sync its own Infrahub account.
 
+## Differences from the plan entry
+
+1. Section order. The template is items 1–9 in a fixed order (plan line 431). The outline puts three Infrahub sections between
+   Settings (item 6) and the example mapping (item 7): "Where each value came from" (7), "Permissions" (8) and "What the adapter
+   writes" (9). Reason: they explain settings and access the reader needs before writing the destination block, and the
+   example mapping and troubleshooting refer back to them. If the template order must hold, they move after item 9 with no
+   change of content.
+2. `parallel_read_kinds` is listed as deprecated with no effect, not added as a setting (plan line 1062; `capabilities.py`
+   lines 162–172).
+3. Two settings the plan entry does not name: `pagination_size` and `max_concurrent_execution`.
+4. "Requirements" (template item 3) is about the container image; for this adapter it says nothing needs installing, with Q12.
+5. A new section, "What the adapter writes" (section 9), from the comparable-docs research.
+6. The protection claim of the current page is replaced by a link to the Infrahub documentation (Q3).
+
 ## Placement
 
 - Section: Integrations (plan lines 313–315: "Connect the system they sync from: choose an adapter and store its credentials").
@@ -57,10 +71,11 @@ Facts it states:
 1. The Infrahub adapter connects a sync to one Infrahub instance and one branch. As a destination it writes the nodes the plan
    lists; as a source it reads the mapped kinds of another Infrahub instance or branch.
    Source: `infrahub_sync/adapters/infrahub.adapter.json` (roles `source`, `destination`); `infrahub.py` lines 1038–1081.
-2. Every sync in 3.0 writes to Infrahub: the Infrahub adapter is the only adapter with a destination schema reader, and the
-   worker refuses a registered run whose destination is another system.
-   Source: `infrahub_sync/configuration/capabilities.py` lines 873–883; `examples/infrahub_to_peering-manager/config.yml`
-   lines 2–4. ⚠ Depends on plan open question 25 (other destinations): see open question Q1.
+2. Every sync in 3.0 writes to Infrahub: the Infrahub adapter is the only adapter with a destination schema reader, and
+   validation reports `destination-schema-validation-unsupported` for any other destination.
+   Source: `infrahub_sync/configuration/capabilities.py` lines 873–883; `infrahub_sync/configuration/schema_validation.py`
+   lines 81 and 438–447; `examples/infrahub_to_peering-manager/config.yml` lines 2–4 (which says the worker refuses such a run).
+   ⚠ Depends on plan open question 25 (other destinations): see open question Q1.
 3. When the reader opens this page: to write the destination block of a sync configuration, to choose the Infrahub account
    and token the sync uses, to record who owns the synced values, or to find why a plan or an apply was refused by Infrahub.
    \[CLAUDE RECOMMENDED – based on the plan's reader and situation for adapter pages, plan lines 1027–1029, and the sections of
@@ -90,7 +105,9 @@ Facts it states:
 1. Nothing to install. The adapter is part of Infrahub Sync: a sync uses the adapter of the Infrahub Sync release that runs it,
    and `adapters list` shows no version of it. An install of an adapter named `infrahub` is refused with
    `adapter-name-reserved`.
-   Source: current page line 23; `infrahub_sync/cli_adapters.py` lines 92–94 and 559.
+   Source: current page line 23; `infrahub_sync/cli_adapters.py` lines 92–94 and 559; `infrahub_sync/service/adapter_bootstrap.py`
+   lines 229–233. ⚠ The same code comment says "The cut-over of the Infrahub adapter (T283) removes this guard", so the adapter may
+   move out of Infrahub Sync and be installed like the others. Open question Q12.
 2. It uses the Infrahub SDK, a dependency of Infrahub Sync (`pyproject.toml` line 17: `infrahub-sdk>=1.18,<2`; locked at
    1.24.0 in `uv.lock` line 908).
 3. The Infrahub versions it was measured against. ⚠ The current page says 1.11.9 (lines 242–243, 263, 290, 298); the platforms
@@ -167,6 +184,14 @@ Text under the table:
 6. **The URL and the token in a registered sync configuration are not replaced by environment variables** (`INFRAHUB_ADDRESS`,
    `INFRAHUB_API_TOKEN` and the others).
    Source: `infrahub.py` lines 116–118; current page lines 128, 136.
+7. **What validation refuses.** A setting outside this table is refused; a block that names a credential its method does not need
+   is reported with `credential-not-used` (the Infrahub adapter always needs its `token`, so this applies only to a mistaken
+   block). Source: plan line 1063; `infrahub_sync/configuration/validation.py` line 67; `infrahub.adapter.json`
+   `allowed_settings`.
+8. **Incremental extraction.** The declaration sets `incremental_extraction: true` and the adapter has a timestamp cursor
+   (`infrahub.py` lines 1260–1305), but every `plan` and `sync` of the service extracts in full
+   (`docs/docs/reference/incremental-extraction.mdx` lines 14–26). The page says nothing about it, as plan line 393 moves that
+   reference page to the contributor documentation.
 
 Removed:
 
@@ -192,6 +217,9 @@ Facts it states, in order:
    `CoreReadOnlyRepository`; registration refuses a bare name or another kind (`invalid-lineage-setting`); a named node that does
    not exist stops the plan before the source is read, and apply checks again before its first write; no fallback.
    Source: `infrahub_sync/configuration/infrahub_lineage.py` lines 26, 30; `infrahub.py` lines 1216–1258.
+   One line for teams coming from V2: V2 recorded a `CoreAccount` named after the source adapter as source and owner, and read a
+   bare `source` or `owner` name as a `CoreAccountGroup` (`origin/main:docs/docs/adapters/infrahub.mdx` lines 163–190); 3.0
+   refuses the bare name. Link to "Move from V2 to V3" for the conversion.
 4. The four kinds are not tied to a branch, so a rename or deletion on any branch applies to every branch; a lookup by an earlier
    name on an older branch can still find a renamed node.
    Source: current page lines 242–243 (measured on Infrahub 1.11.9; no code reference). ⚠ Keep with the version it was measured on.
@@ -201,10 +229,11 @@ Facts it states, in order:
    Source: `infrahub.py` lines 2111–2131; current page lines 249–255.
 6. Protection: off by default; on marks every value the sync creates or changes; off sends no flag, so an earlier flag stays.
    Source: `infrahub.py` lines 2108–2110; current page lines 259–263.
-   **Correction:** current page line 265 says the Infrahub 1.10.6 web interface disables the edit field of a protected value for
-   accounts other than its owner. The current Infrahub documentation says no server-side check reads the flag and the edit form
-   does not use it (`opsmill/infrahub` `docs/docs/objects/metadata.mdx` lines 21 and 29–33, commit `52a00dea28`). The outline
-   drops the sentence and links the Infrahub page. Open question Q3.
+   ⚠ **Possible version difference:** current page line 265 says the Infrahub 1.10.6 web interface disables the edit field of a
+   protected value for accounts other than its owner. The Infrahub documentation in a local checkout of `opsmill/infrahub`
+   (commit `52a00dea28`, no release named) says no server-side check reads the flag and the edit form does not use it
+   (`docs/docs/objects/metadata.mdx` lines 21 and 29–33). The two may describe different Infrahub versions. The outline proposes
+   to link the Infrahub page instead of stating either behavior; open question Q3.
 7. Values written by an earlier release keep their owner and flag; the next write records the current source.
    Source: current page lines 269–272.
 8. Relationship edges allocated from a resource pool carry no source, owner or flag from the sync.
@@ -341,7 +370,7 @@ statement of the write operations supported (section 9). Not taken: changelog an
 - **Q2.** Which Infrahub version is the measured one: 1.11.9 (current page lines 242, 263, 298) or 1.10.6
   (`platforms-and-limits.mdx` line 30)? Plan line 1073.
 - **Q3.** Drop the claim that the Infrahub web interface disables the edit field of a protected value (current page line 265),
-  which the Infrahub documentation contradicts (`metadata.mdx` lines 29–33)? Section 7.6.
+  which the Infrahub documentation in a local checkout describes differently (`metadata.mdx` lines 29–33), possibly for a later Infrahub version? Section 7.6.
 - **Q4.** When Infrahub is the source, does the `mapping` key of a `schema_mapping` entry choose the source kind, or must the source
   and destination kinds have the same name? `infrahub.py` lines 1339–1381.
 - **Q5.** Is there, or will there be, a 3.0 example with Infrahub as the source? None in `examples/`; plan line 1074.
@@ -352,9 +381,13 @@ statement of the write operations supported (section 9). Not taken: changelog an
   contributor documentation as plan line 393 does for incremental extraction?
 - **Q9.** When does a team sync Infrahub to Infrahub instead of merging a branch? No source says.
 - **Q10.** Does the page say that Infrahub-created nodes such as the `default` `IpamNamespace` are not deleted (section 9.3)?
-- **Q11.** Sequencing: the troubleshooting link to "Prepare the Infrahub schema" and the link to "Review changes in a Proposed
-  Change" point to pages that do not exist yet at `72e373027`. Draft this page after them, or link the current pages
-  (`integrations/overview.mdx#load-an-example-schema-into-infrahub`, `automated-syncs/orchestration.mdx`) for now?
+- **Q11.** Sequencing: "Prepare the Infrahub schema", "Review changes in a Proposed Change" and "Map fields, identifiers and
+  relationships" do not exist yet at `72e373027`, and the recommended scope moves "Relationship handling" to the last one. Draft
+  this page after them, or link the current pages (`integrations/overview.mdx#load-an-example-schema-into-infrahub`,
+  `automated-syncs/orchestration.mdx`, `reference/schema-mapping.mdx`) and keep the relationship rules here for now?
+- **Q12.** Will the Infrahub adapter stay part of Infrahub Sync in 3.0, or move to the adapter repository and be installed from
+  Git like the others? `adapter_bootstrap.py` lines 229–233 name a planned "cut-over of the Infrahub adapter (T283)". Section 3
+  depends on the answer.
 
 ## Corrections ledger
 
@@ -411,7 +444,9 @@ anchor that the plan moves (337). Not tutorial-shaped. Inbound links from 10 pag
 `readme.mdx`, `automate/ai-agent.mdx`, `guides/migrate-from-netbox-nautobot.mdx`, `guides/netbox-nautobot-side-by-side.mdx`,
 `get-started/demo.mdx`. The URL does not change, so they keep working; anchors that move (`#lineage-tracking`) need checking at
 Step 8. V2 page (`origin/main:docs/docs/adapters/infrahub.mdx`, 232 lines) read by headings: nothing in it is missing from the
-current page except V2 environment-variable credentials and `generate`, which are not 3.0 behavior.
+current page except V2 environment-variable credentials and `generate`, which are not 3.0 behavior. Its requirements, direction
+and lineage sections (lines 15–30 and 150–200) were read in full: the V2 lineage defaults differ from 3.0 (section 7.3 adds one
+line for teams coming from V2).
 
 Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`,
 `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`,
@@ -433,7 +468,7 @@ Rules read since the last gate: none.
 - (a) Benchmarked: Airbyte and dlt Postgres destination pages, and the LDAP model page in the Infrahub documentation.
 - (b) Sourceable proposals: a permissions section with a dedicated-account recommendation; a "What the adapter writes" section;
   replacing the protection claim with a link to the Infrahub metadata page.
-- (c) Questions: Q1 to Q11.
+- (c) Questions: Q1 to Q12.
 - Domain operations of the adapter, built from the code since the domain is not in the lifecycle table: register (validation of
   settings), plan (read import account, read lineage nodes, read version, read every mapped kind), apply (check import account,
   check lineage nodes, upsert create and update, skip delete), branch review for schedules (`infrahub.py` lines 98–104). Each
