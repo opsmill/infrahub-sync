@@ -127,3 +127,20 @@ Paths relative to `docs/docs/`.
 2. The Sync API refuses to start on a product database that an earlier alpha created, because of the approval columns ([`infrahub_sync/product_store/store.py` lines 536-546](https://github.com/opsmill/infrahub-sync/blob/docs/v3-adapter-pages/infrahub_sync/product_store/store.py#L536-L546)). Does any 3.0 final release need to document this refusal? Not known.
 3. Which 3.x release, if any, is the first that needs a fresh installation, and where do its notes say so ([plan line 3113](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93))? Not known.
 4. Is the Kubernetes tab written before the Helm chart is published ([plan line 3162, same open question 5 as the other pages](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93))?
+
+## Gate summaries after drafting
+
+### Gate 9: pre-PR audit
+
+- Page: `docs/docs/deploy/maintain/upgrade.mdx`. Written at the path of this outline; the sidebar entry, removals and redirects are left for the merge.
+- Factual pass: each claim was checked again against the current Compose, Kubernetes and day-2 pages, and the password length and encryption key size against `infrahub_sync/service/settings.py` lines 76-91. The "VERSION exported in the shell" claim is sourced at compose-deployment.mdx line 255.
+- Placement pass: path and section match this outline and the navigation map (Deployment & Management).
+- Customer-data pass: no customer or personal names; example host `s3.example.com` only. The plan line that cites a customer call is not carried onto the page.
+- Voice, terminology and naturalness passes: counts and path in `upgrade` checks file named in `deploy-a.pr.md`. Corrections ledger: no corrections made in this session.
+- Thin-input tell: the situation paragraphs are reasoned and marked with TODO comments.
+- Build passed, rumdl and Vale clean (3 pages).
+- Rules read: the Draft, Build and Ship rows of the required reads (listed in `deploy-a.pr.md`).
+
+### Gate 10: PR description
+
+- Written once for the group at `dev/specs/docs/deploy-a.pr.md`.

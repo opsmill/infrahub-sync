@@ -118,3 +118,20 @@ Written without waiting for the user, as the brief directs. Each gate is one blo
 2. `kubernetes.mdx` line 764 says the deployment has no web interface, and the plan flags it (plan line 654). Does the chart serve the web interface from the Sync image? Not known from the sources read.
 3. The situation in the opening is reasoned, not sourced (plan line 2712). Can the product owner confirm or correct it?
 4. Should the overview say that the worker needs access to a package index to install adapters (`compose-deployment.mdx` lines 588-593)? The decision "pages do not mention adapter environment variables" covers the variables, not the network requirement. Not known.
+
+## Gate summaries after drafting
+
+### Gate 9: pre-PR audit
+
+- Page: `docs/docs/deploy/install/overview.mdx`. Written at the path of this outline; the sidebar entry, removals and redirects are left for the merge.
+- Factual pass: each claim was checked again against the current Compose, Kubernetes and day-2 pages, and the password length and encryption key size against `infrahub_sync/service/settings.py` lines 76-91. The Kubernetes sentence uses the plan wording (in progress) and carries a TODO.
+- Placement pass: path and section match this outline and the navigation map (Deployment & Management).
+- Customer-data pass: no customer or personal names; example host `s3.example.com` only. The plan line that cites a customer call is not carried onto the page.
+- Voice, terminology and naturalness passes: counts and path in `overview` checks file named in `deploy-a.pr.md`. Corrections ledger: no corrections made in this session.
+- Thin-input tell: the situation paragraphs are reasoned and marked with TODO comments.
+- Build passed, rumdl and Vale clean (3 pages).
+- Rules read: the Draft, Build and Ship rows of the required reads (listed in `deploy-a.pr.md`).
+
+### Gate 10: PR description
+
+- Written once for the group at `dev/specs/docs/deploy-a.pr.md`.

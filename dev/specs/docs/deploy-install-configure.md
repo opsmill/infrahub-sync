@@ -133,3 +133,20 @@ Paths relative to `docs/docs/`.
 4. Pull request [#463](https://github.com/opsmill/infrahub-sync/pull/463) added adapter installs from a Git repository or an archive. The Compose file now sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` and a volume on `sync-worker` ([`docker-compose.yml`](https://github.com/opsmill/infrahub-sync/blob/docs/v3-adapter-pages/docker-compose.yml) and `compose-deployment.mdx` lines 588-723), and the worker reads package indexes through `INFRAHUB_SYNC_RUNTIME_INDEX_URL` (line 173). Does a team ever set these before the first start? If so, the decision not to mention adapter variables leaves them undocumented on every page.
 5. What is the path of the "Service settings" page that this page links to ([plan line 3852](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93))? It is not in `docs/sidebars.ts` today.
 6. The plan lists three internal passwords (PostgreSQL, Prefect, object storage); [`compose-deployment.mdx` lines 133-140](https://github.com/opsmill/infrahub-sync/blob/docs/v3-adapter-pages/docs/docs/deploy/install/compose-deployment.mdx#L133-L140) lists six values, including the Prefect API credential and the two storage keys. Confirm that the page lists the six.
+
+## Gate summaries after drafting
+
+### Gate 9: pre-PR audit
+
+- Page: `docs/docs/deploy/install/configure.mdx`. Written at the path of this outline; the sidebar entry, removals and redirects are left for the merge.
+- Factual pass: each claim was checked again against the current Compose, Kubernetes and day-2 pages, and the password length and encryption key size against `infrahub_sync/service/settings.py` lines 76-91. The work pool setting is not on the page; the decision on its two names is in the outline.
+- Placement pass: path and section match this outline and the navigation map (Deployment & Management).
+- Customer-data pass: no customer or personal names; example host `s3.example.com` only. The plan line that cites a customer call is not carried onto the page.
+- Voice, terminology and naturalness passes: counts and path in `configure` checks file named in `deploy-a.pr.md`. Corrections ledger: no corrections made in this session.
+- Thin-input tell: the situation paragraphs are reasoned and marked with TODO comments.
+- Build passed, rumdl and Vale clean (3 pages).
+- Rules read: the Draft, Build and Ship rows of the required reads (listed in `deploy-a.pr.md`).
+
+### Gate 10: PR description
+
+- Written once for the group at `dev/specs/docs/deploy-a.pr.md`.

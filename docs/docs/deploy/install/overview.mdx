@@ -1,0 +1,53 @@
+---
+title: Choose Docker Compose or Kubernetes
+---
+
+You install Infrahub Sync from one container image, which runs as a set of services, and you choose
+where that installation runs: on one server with Docker Compose, or in a Kubernetes cluster. Compare
+what each choice needs before you start an installation.
+
+{/* TODO: the situation that makes a team choose one installation over the other (a team on Kubernetes that wants Infrahub Sync in its cluster; a team that evaluates it and wants no source checkout and no Python environment) is reasoned from the plan, not sourced. The product owner can confirm it. Source: plan line 2712. */}
+
+## What every installation runs
+
+Every installation runs the Sync API, one or more workers, a Prefect server, PostgreSQL and
+S3-compatible object storage, all from the Sync image. You connect to the Sync API with the
+`infrahub-sync` CLI or the web interface. On the first start, a start-up job creates the databases,
+the bucket and the group of workers before the Sync API starts. The services are listed in
+[Compose deployment](./compose-deployment.mdx#get-the-file).
+
+## Docker Compose
+
+Docker Compose runs the services on one server from a single `docker-compose.yml` file and a `.env`
+file that you write beside it.
+
+- The server must run Linux on `amd64` or `arm64`, with Docker and Docker Compose 2.24 or later. It needs no
+  copy of the source code and no Python.
+- By default, the Sync API listens on `127.0.0.1`, port 8001. The installation has no public access,
+  no TLS and no clustering.
+- OpsMill tested only `amd64` on a server with nothing else installed. {/* TODO: this fact comes from the capabilities page, which this page cannot link; the product owner can confirm it for the published page. */}
+
+To install it, follow [Install Infrahub Sync](../../get-started/install.mdx). The
+[Compose deployment](./compose-deployment.mdx) page is the reference for the file and its settings.
+
+## Kubernetes
+
+A Helm chart that installs Infrahub Sync into one namespace of a cluster is in progress.
+Read the [Kubernetes deployment](./kubernetes.mdx) page for the current state of the chart.
+
+{/* TODO: the plan rule says overview pages describe only what is built, and the chart is not published. Decide whether this page mentions Kubernetes now. When the chart is published, add a Kubernetes column and a comparison table with the rows: where it runs, what the host needs, how you reach the Sync API, what was tested, and where the steps are. Source: plan line 2745; the Kubernetes deployment page, lines 128-134. */}
+
+## What neither installation includes
+
+Neither installation has an upgrade that keeps past syncs, a backup and restore procedure, or an
+in-place migration of stored records. Both keep their data in a PostgreSQL volume and an object
+storage volume. An upgrade from one release to the next today replaces the installation and deletes
+the data in those volumes (see [Upgrade Infrahub Sync](../maintain/upgrade.mdx)). These
+limits apply to both choices, so they do not decide between them.
+
+## Next steps
+
+- Install it with Docker Compose: [Install Infrahub Sync](../../get-started/install.mdx).
+- Change the values that a team sets before it keeps real data in the installation: [Configure Infrahub Sync](./configure.mdx).
+- Check the platforms and versions that OpsMill tested: [Supported platforms and limits](./platforms-and-limits.mdx).
+- View Infrahub Sync with sample data before you install it for your team: [Try Infrahub Sync with the NetBox demo](../../get-started/demo.mdx).
