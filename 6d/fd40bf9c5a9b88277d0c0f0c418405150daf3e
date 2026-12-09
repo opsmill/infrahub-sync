@@ -1,0 +1,73 @@
+dev/specs/docs/deploy-install-configure.checks.md
+  s_902467517a6b7a::t_cc3efa6dd7ce57 1-37
+docs/docs/deploy/maintain/upgrade.mdx
+  s_902467517a6b7a::t_dad0c665ff84d8 1-9,11-17,20-23,25-34,36-46,49,51-54,56-125,127-157,159-160
+  s_902467517a6b7a::t_e429f5ead8d29e 158
+  s_902467517a6b7a::t_1284355397df74 10
+  s_902467517a6b7a::t_a74acf3bf38e2d 18-19
+  s_902467517a6b7a::t_e6c67b7bc14c0e 24
+  s_902467517a6b7a::t_11d120c03e2a0e 35
+  s_902467517a6b7a::t_c4badf8d6b7ab4 47-48
+  s_902467517a6b7a::t_9e1293b7be604e 50
+  s_902467517a6b7a::t_8aca8ee22cd6f8 55
+  s_902467517a6b7a::t_dc93cf67918052 126
+dev/specs/docs/deploy-a.pr.md
+  s_902467517a6b7a::t_d5cbffc0cb1278 1-75,77-81
+  s_902467517a6b7a::t_36d07f8f91198c 76
+docs/docs/deploy/install/configure.mdx
+  s_902467517a6b7a::t_79ad25c15b90a7 1-7,9-12,15-27,29,32-49,51-95,97-129,131,133-214,216-249,251-265
+  s_902467517a6b7a::t_ad7d3b273720fe 8
+  s_902467517a6b7a::t_74ed80a8134504 13-14
+  s_902467517a6b7a::t_bc6b016fc818d4 28
+  s_902467517a6b7a::t_889673e8ee0e33 30-31
+  s_902467517a6b7a::t_469f7cfcba6926 50
+  s_902467517a6b7a::t_6ae290aad24bd2 96
+  s_902467517a6b7a::t_0952cec65eb828 130
+  s_902467517a6b7a::t_57b2dfd3ecc88d 132
+  s_902467517a6b7a::t_31396fb6a2d24f 215
+  s_902467517a6b7a::t_2d10b6d4c4227e 250
+dev/specs/docs/deploy-install-overview.checks.md
+  s_902467517a6b7a::t_291212e7b22635 1-37
+dev/specs/docs/deploy-maintain-upgrade.checks.md
+  s_902467517a6b7a::t_85b0ebb67f8493 1-27
+docs/docs/deploy/install/overview.mdx
+  s_902467517a6b7a::t_68c501d8f1585b 1-4,8-23,25,27-34,37,39-44,46-49
+  s_902467517a6b7a::t_5a6071676d0034 5-7
+  s_902467517a6b7a::t_878cba98a051fd 24
+  s_902467517a6b7a::t_bc22125e65a2dc 26
+  s_902467517a6b7a::t_46d24017ba5d58 35-36
+  s_902467517a6b7a::t_7bf10e6a9ddeb2 38
+  s_902467517a6b7a::t_80f6de653629f4 45
+  s_902467517a6b7a::t_2f48fe5c52a7bd 50-52
+  s_6e4902397ffd2f::t_d8922e240f35dd 53
+dev/specs/docs/deploy-install-configure.md
+  s_6e4902397ffd2f::t_46a886812eeaf4 136-152
+dev/specs/docs/deploy-install-overview.md
+  s_6e4902397ffd2f::t_28c344d00356d2 121-137
+dev/specs/docs/deploy-maintain-upgrade.md
+  s_6e4902397ffd2f::t_827439613e5d6f 130-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6dfd40bf9c5a9b88277d0c0f0c418405150daf3e",
+  "prompts": {},
+  "sessions": {
+    "s_6e4902397ffd2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a6a55219b3ce2157c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
