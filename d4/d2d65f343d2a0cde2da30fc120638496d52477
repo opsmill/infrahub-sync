@@ -1,0 +1,74 @@
+infrahub_sync/service/credential_actions.py
+  s_0d23ea8744f689::t_5c5fb5ac22e9a2 528-620
+  s_0d23ea8744f689::t_cd795bf4e574e7 47-54,105,114,134,150-151,175
+infrahub_sync/service/credential_models.py
+  s_0d23ea8744f689::t_c6d5bf8000a282 137-150
+infrahub_sync/service/events.py
+  s_0d23ea8744f689::t_487818d2106cd0 250-284
+tests/service/test_destination_check_job.py
+  s_0d23ea8744f689::t_ce0df46d919f38 1-690,700
+  s_0d23ea8744f689::t_5d80d774700c5b 691-699,701-793
+infrahub_sync/client/models.py
+  s_0d23ea8744f689::t_601a0aed9f04f6 2207-2254
+  s_a92f64a5701aea::t_fcb584a175cccb 2205-2206
+infrahub_sync/service/destination_check_job.py
+  s_0d23ea8744f689::t_ca674ed9b650a2 1-249
+  s_0d23ea8744f689::t_5e2046338bd480 250-253
+tests/service/test_worker_credentials_route.py
+  s_0d23ea8744f689::t_ddcbc083ae80a1 210-286
+  s_0d23ea8744f689::t_5c0f58e700635e 29
+infrahub_sync/configuration/schema_validation.py
+  s_0d23ea8744f689::t_bf59cb1fec06d1 61,107-115,122,456-457,459-460
+infrahub_sync/service/app.py
+  s_0d23ea8744f689::t_293fccbd44be47 11,59,317-321,342-344
+infrahub_sync/service/config_routes.py
+  s_0d23ea8744f689::t_260555e304d225 24-25,35,44,93-105,110-128,275-283,306-308,310-311,313-316,318,520-521,552-555,557-570,576,582-725,727-730,733,735-780,1029,1069-1071,1074,1078-1092,1095-1097,1099-1110,1179-1184,1187,1191,1193-1206,1208
+infrahub_sync/service/credential_client.py
+  s_0d23ea8744f689::t_9d560cecb62a8c 215-241,421,436
+infrahub_sync/service/credential_routes.py
+  s_0d23ea8744f689::t_14bec06123ed91 16-19,60,88,197-217
+infrahub_sync/service/flow.py
+  s_0d23ea8744f689::t_77a9f91a59b80e 20,173,209-211,282-283,2591,2601,2615-2617,2629-2630,2646-2713
+infrahub_sync/service/route_permissions.py
+  s_0d23ea8744f689::t_d1f97c951c7374 30,48-49
+tests/product_store/test_destination_check_jobs.py
+  s_0d23ea8744f689::t_d2551c642723e0 124-133
+tests/service/test_config_routes.py
+  s_0d23ea8744f689::t_6831a8e8c09ba1 11,15,42,1710-1736,1763,1768-1771,2076,2082-2084,2096,2099-2101,2103-2105,2137,2139,2150,2152,2155-2159,2189-2191,2193-2198
+tests/service/test_flow_and_prefect.py
+  s_0d23ea8744f689::t_0e2acc6a88e9cc 286-287,1012
+tests/service/test_http_api.py
+  s_0d23ea8744f689::t_f7f9a70c90419a 1790
+tests/service/test_registered_schema_guard.py
+  s_0d23ea8744f689::t_cf1b540f1dc163 612-613
+tests/service/test_role_surface.py
+  s_0d23ea8744f689::t_b425964376772a 72,120,148-149,151
+tests/service/test_stored_destination_token.py
+  s_0d23ea8744f689::t_9b2b0a389c052d 6-8,20-21,24,43-44,48,50,52,62-63,145-152,154-216,221-222,224-225,228,232,332-333,335-336
+tests/service/test_worker_route_boundary.py
+  s_0d23ea8744f689::t_cf0b39e9a89b9e 58-61,66-67,74,124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d4d2d65f343d2a0cde2da30fc120638496d52477",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

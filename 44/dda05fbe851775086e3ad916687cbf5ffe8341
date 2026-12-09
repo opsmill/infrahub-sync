@@ -1,0 +1,27 @@
+dev/specs/031-registered-adapters/tasks.md
+  s_0d23ea8744f689::t_96772345565a13 2602-2603,2659-2664,2668-2672
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_c987c9d8003408 13-14,21-22,136,150-151,282,309,314-315,367-368,384-385
+tests/adapter_files/destination_adapters.py
+  s_0d23ea8744f689::t_5fd47ad8e0c4be 159-163
+tests/helpers/registered_destination.py
+  s_0d23ea8744f689::t_f942bd95c98232 3-5
+tests/plan/test_external_destination_apply.py
+  s_0d23ea8744f689::t_e751e70cc2e63b 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44dda05fbe851775086e3ad916687cbf5ffe8341",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

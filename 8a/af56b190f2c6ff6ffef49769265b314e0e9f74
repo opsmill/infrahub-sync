@@ -1,0 +1,35 @@
+dev/specs/036-write-non-infrahub-destinations/alignment-check.md
+  s_0d23ea8744f689::t_de08e3df81f8ad 24,28
+dev/specs/036-write-non-infrahub-destinations/contracts/declaration.md
+  s_0d23ea8744f689::t_ec16b65b6c442e 16,23
+dev/specs/036-write-non-infrahub-destinations/contracts/destination-adapter.md
+  s_0d23ea8744f689::t_97c9c38ddfeba9 37-42
+dev/specs/036-write-non-infrahub-destinations/contracts/destination-check-job.md
+  s_0d23ea8744f689::t_cc415ac257d590 3-6,56
+dev/specs/036-write-non-infrahub-destinations/data-model.md
+  s_0d23ea8744f689::t_66cce55224063a 32,48,50-51,61-62
+dev/specs/036-write-non-infrahub-destinations/plan.md
+  s_0d23ea8744f689::t_f216e5bcb76fb4 71-73,134-136,174,183-186,207-211
+dev/specs/036-write-non-infrahub-destinations/research.md
+  s_0d23ea8744f689::t_ab8f72b92c0605 108,110
+dev/specs/036-write-non-infrahub-destinations/spec.md
+  s_0d23ea8744f689::t_d51153723edb0b 27-34,67-72,349-351,406-408
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_bd19f608f381ac 60-61,103-108,136,195-201,240,242-245,253-255,258-259,285,288-289,333,341,349,351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8aaf56b190f2c6ff6ffef49769265b314e0e9f74",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

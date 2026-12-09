@@ -1,0 +1,21 @@
+docs/docs/reference/durable-product-records.mdx
+  s_0d23ea8744f689::t_6bf901ec4c609d 409-413
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_cdb93e3b6a1769 1539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45446287f8f26956c594502fbbbd440a1050a904",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
