@@ -1,0 +1,48 @@
+dev/specs/docs/deploy-security-secrets.checks.md
+  s_902467517a6b7a::t_8d5d088662db17 1-67
+docs/docs/deploy/security/api-tokens.mdx
+  s_902467517a6b7a::t_8a9596514dab09 1-120
+dev/specs/docs/deploy-b.pr.md
+  s_902467517a6b7a::t_06f268d2181d30 1-47,49-75
+  s_902467517a6b7a::t_b55757786f843d 48
+dev/specs/docs/deploy-observe-health.checks.md
+  s_902467517a6b7a::t_a0c398a0ac3799 52
+  s_902467517a6b7a::t_c90806458cef71 44
+  s_902467517a6b7a::t_0f1a4279595bd5 1-43,45-48,50-51,53-60
+  s_902467517a6b7a::t_2fc0f146a2e6f0 49
+dev/specs/docs/deploy-security-api-tokens.checks.md
+  s_902467517a6b7a::t_03734939cc2e0a 1-60
+docs/docs/deploy/observe/health.mdx
+  s_902467517a6b7a::t_93d5e9c0708f53 106
+  s_902467517a6b7a::t_97c39a13797089 1-68,70-74,78-101,103-105,107-137
+  s_902467517a6b7a::t_6aeb6ef83e4c44 69
+  s_902467517a6b7a::t_9d5d502f5ee86a 102
+  s_902467517a6b7a::t_6d38993b4e98fe 75-77
+docs/docs/deploy/security/secrets.mdx
+  s_902467517a6b7a::t_d2841bf22a588c 1-10,12-36,39-86,89-95
+  s_902467517a6b7a::t_86dd7b312699c4 11
+  s_902467517a6b7a::t_b2d0c8b85d06b7 37-38
+  s_902467517a6b7a::t_8b66eb3e5a877d 87-88
+dev/specs/docs/deploy-observe-logs.checks.md
+  s_902467517a6b7a::t_14ac5b580606cf 1-57
+docs/docs/deploy/observe/logs.mdx
+  s_902467517a6b7a::t_f4e35ec20845e4 1-79,81-90,92-135
+  s_902467517a6b7a::t_bfb4fa1165a596 80
+  s_902467517a6b7a::t_d82b058a9a26f3 91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9db1a1be6baf719112d451a1d92c20ac3461b811",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
