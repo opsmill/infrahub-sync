@@ -1,0 +1,32 @@
+docs/docs/history-and-recovery/recover.mdx
+  s_902467517a6b7a::t_0122b7e4f95952 60
+  s_902467517a6b7a::t_1434a2831182c8 1-59,61-151
+docs/docs/history-and-recovery/overview.mdx
+  s_902467517a6b7a::t_0212901f54dc6a 1-50
+dev/specs/docs/history-and-recovery-overview.checks.md
+  s_902467517a6b7a::t_ec1b2277897b79 1-41
+dev/specs/docs/history-and-recovery.pr.md
+  s_902467517a6b7a::t_c9ca0f50babeef 1-64
+dev/specs/docs/history-and-recovery-history.checks.md
+  s_902467517a6b7a::t_13bd32ce6feb83 1-40
+dev/specs/docs/history-and-recovery-recover.checks.md
+  s_902467517a6b7a::t_75db94795939ca 1-52
+docs/docs/history-and-recovery/history.mdx
+  s_902467517a6b7a::t_1faca84620b4b9 1-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5bb7f8757b8a2449fc84cb00b7a1023fce0d6673",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
