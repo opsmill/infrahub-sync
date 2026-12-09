@@ -697,8 +697,12 @@ failure type: destination_unavailable (destination peeringmanager)
 cause: The destination (peeringmanager) did not process a write to InfraAutonomousSystem (HTTP 503)
 ```
 
-The failure record and the failure message never hold the response body of the destination or
-the text of an exception of the adapter, because these can hold a token or the data that was sent.
+The failure record and the failure message never hold the text of an exception of the adapter,
+because it can hold a token or the data that was sent. For a write that the destination answered
+with an HTTP status other than 401 or 403, the record holds `destination_response`: the start of the
+body of that answer, at most 1,000 characters, with the credential values of the run replaced by
+`***` and control characters removed. It never holds the address, the request or a header. The
+command prints it on the line `destination response:`.
 
 A write to such a destination that times out, or whose connection fails, is a failed operation
 too, with the operations written before it. A request that the adapter could not send, for example

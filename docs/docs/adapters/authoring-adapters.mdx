@@ -139,11 +139,11 @@ the values released from its stored credential. The source still receives its ow
 A destination adapter receives the writes of a saved plan in a tool other than Infrahub. Peering
 Manager is the first tool for which OpsMill writes one, in `opsmill/infrahub-sync-adapters`.
 
-A run cannot write through an installed destination adapter yet. The Sync API registers and checks
-a configuration whose destination is such an adapter, and `infrahub-sync configs convert` converts a
-v2 configuration with such a destination. The sync worker loads an installed destination adapter
-version for a run only after the adapter loader of spec 031 lands (task T281, PR #465). Until then,
-the worker refuses the run before it reads the destination schema.
+The Sync API registers and checks a configuration whose destination is such an adapter, and
+`infrahub-sync configs convert` converts a v2 configuration with such a destination. The sync worker
+loads the installed destination adapter version for each stage of a run: `plan` and `sync` load the
+active version and record it, and `apply`, `verify` and resume load the version that the plan
+recorded.
 
 The declaration states three facts:
 
@@ -182,8 +182,9 @@ The adapter class provides:
 - the attribute `destination_binding`, a `DestinationBindingRecord` with the destination address and
   `branch=None`.
 
-A failed HTTP write raises an exception of `requests` or `httpx` that carries the response. Sync
-records the write as a failed operation and gives the run a failure type from the status code, as
+A failed HTTP write raises an exception of `requests` or `httpx`: an HTTP status error that carries
+the response, a connection error or a timeout. Sync records the write as a failed operation. For a
+status error it gives the run a failure type from the status code, as
 [Run a sync](../running-a-sync.mdx) describes. Retry a 429 answer in the adapter, as its
 `Retry-After` header says: Sync does not retry a write.
 

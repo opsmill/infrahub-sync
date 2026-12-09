@@ -316,7 +316,7 @@ and names the setting.
 | v2 key | What the command does |
 | --- | --- |
 | `name` | Copies it. |
-| `source.name`, `destination.name` | Copies the name of an adapter whose declaration the command reads. Refuses any other name. Refuses a destination whose declaration does not state the role `destination`. |
+| `source.name`, `destination.name` | Copies the name of an adapter whose declaration the command reads. Refuses any other name. Refuses a source whose declaration does not state the role `source`, and a destination whose declaration does not state the role `destination`. |
 | `source.adapter`, `destination.adapter` | Drops it with a note when it names the module of the V2 adapter of the same name. Refuses any other value. |
 | Credential settings, such as `token` or `password` | Leaves every credential setting out of the package. Writes `credential: <name>` in each block whose V2 authentication method used a credential, and lists the credential to create with the fields it needs. |
 | `auth_method` | Copies a value that V2 accepted. Refuses any other value. |

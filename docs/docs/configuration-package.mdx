@@ -199,7 +199,8 @@ infrahub-sync configs check package.yml --destination
   worker reads the destination schema. The command waits for the job, 120 seconds by default
   (`--wait-seconds`), and prints the same output as a check without a job. When the wait ends
   first, the command prints the check identifier, its state and `worker_seen`, and exits with code
-  2. `worker_seen: false` means that no sync worker runs: start one, then run the command again.
+  2. `worker_seen: false` means that no sync worker has reported that it is ready
+  recently: check that a sync worker runs, or start one, then run the command again.
   A job that fails prints its failure type and a message, and the command exits 1.
 - The file is a YAML or JSON package. The CLI reads it and sends its content to the Sync API.
 - Without `--branch`, the command checks the declared content against the adapter

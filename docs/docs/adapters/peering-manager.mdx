@@ -27,7 +27,7 @@ A run of a Peering Manager configuration loads the active version of the adapter
 ## Sync directions supported
 
 - Peering Manager → Infrahub
-- Infrahub → Peering Manager: registration and conversion only. A run cannot write to Peering Manager yet.
+- Infrahub → Peering Manager: only when the active version of the adapter declares the role `destination`. See [Peering Manager as a destination](#peering-manager-as-a-destination).
 
 ### Peering Manager as a destination
 
@@ -40,7 +40,7 @@ A version of the adapter that declares the role `destination` comes from a separ
 
 The Sync worker loads the installed destination adapter version that a run uses (spec 031, T281). A run that writes to Peering Manager needs an adapter version that declares the role `destination`; the run against a live Peering Manager has not been tested yet. The writes follow the saved plan, as for Infrahub: `plan`, `apply`, `verify` and `runs resume`. Peering Manager has no branches, so these rules apply:
 
-- The package declares no `destination.settings.branch`. Registration reports it with `destination-branch-unsupported`.
+- The package must not declare `destination.settings.branch`. Registration refuses a package that declares it, with `destination-branch-unsupported`.
 - A run request that names a branch, and a schedule with the write target `branch-review`, are refused with `destination-has-no-branches`. There is no branch review and no proposed change review outside Infrahub.
 
 `infrahub-sync configs convert` converts a v2 configuration whose destination is `peeringmanager` when the active version declares the role `destination`. See [Move a V2 configuration to V3](../v2-to-v3.mdx#move-a-v2-configuration-to-v3).
