@@ -360,8 +360,10 @@ relationships", "Run a sync".
 
 ## Facts checked against the code
 
-Checked in the adapter repository, `adapters/msgraphsync/` (commit `68f8c6c`, last change to the
-adapter `c1d2b95`) and in this repository at `72e373027`:
+Checked in `opsmill/infrahub-sync-adapters`, `adapters/msgraphsync/` at `origin/main` `ed49176`, and in
+this repository at `72e373027`. (The outline was first checked against a fork; `adapter.py` and
+`README.md` at `ed49176` differ from it only in a docstring line, the README's opening lines and its
+version row, so the line numbers below hold.)
 
 - defaults and limits of every setting: `adapter.py` lines 101-113, 130-142, 198-208, 326-328, 382-394;
 - the source-only role: `infrahub-sync-adapter.json` lines 6-8; `adapter.py` lines 1011-1016;
@@ -597,8 +599,9 @@ No wording corrections from the user. The decisions above are content decisions,
 ### Step 4: draft
 
 The page is rewritten from the outline with the decisions applied. Checks file:
-`dev/specs/docs/integrations-msgraph.checks.md`: subject walk, 167 items listed, 24 rewrites; verb walk,
-52 verbs listed, 7 replaced; naturalness read done. Absence questions: the page names the situation
+`dev/specs/docs/integrations-msgraph.checks.md`: 24 items rewritten and 8 verbs replaced during
+drafting; the final walk lists 168 items (143 with a subject and a verb, 0 rewritten) and 122 distinct
+non-technical verbs (0 replaced); naturalness read done. Absence questions: the page names the situation
 (marked as a recommendation), each `##` section opens on what it is for, and a reader can decide whether
 the adapter reads their records and what they must set up before the first sync.
 
@@ -622,9 +625,15 @@ Rules read since the last gate: `02-workflow/step-5-sidebar.md`, `02-workflow/st
 
 ### Step 9: pre-PR audit
 
-- Factual pass: every behavior claim re-read against `adapter.py` (`ed49176`), the declaration,
-  `validation.py`, `models.py`, `loading.py`, `managing-adapters.mdx`, `credentials.mdx` and
-  `running-a-sync.mdx`. Corrected while auditing: the empty-body message (above); the retry wait (at
+- Factual pass, files re-opened: `adapter.py` at `ed49176` (lines 97-142, 225-300, 453-473, 554-626,
+  806-830, 860-956, 993-1016, 1060-1090), the declaration, `pyproject.toml` and `README.md` at
+  `ed49176`, `validation.py` (lines 262-306 and 460-547), `models.py` (lines 49-60 and 245-262),
+  `loading.py` (lines 134-172), `tests/configuration/test_block_credential.py` (lines 171-195),
+  `managing-adapters.mdx` (lines 157-160, 295-332, 404-409, 440-450), `credentials.mdx` (lines 105-116
+  and 162). Not re-opened at this pass: the Microsoft facts on permissions and consent, carried from
+  the earlier page. Corrected while auditing: the `auth` refusal, which happens at parse time with the
+  message "contains credential settings beside a named credential", not with `undeclared-setting`
+  (`models.py` lines 245-262; page line 57); the empty-body message (above); the retry wait (at
   least 1 second, below a limit starting at 5 seconds, `adapter.py` lines 806-820); the 401 cause
   ("audience of the token").
 - Placement pass: `integrations/msgraph.mdx`, as agreed.
@@ -639,7 +648,7 @@ Rules read since the last gate: `02-workflow/step-5-sidebar.md`, `02-workflow/st
 - Thin input: the "when to use" layer has no source; carried to the PR as an open question.
 
 Rules read since the last gate: `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
-`02-workflow/step-9-pre-pr-audit.md`
+`02-workflow/step-9-pre-pr-audit.md`, `_checklist.md`
 
 ### Step 10: PR description
 
@@ -651,7 +660,7 @@ Rules read since the last gate: `02-workflow/step-10-pr-description.md`
 ### Step 11: lint
 
 - `uv run rumdl check docs/docs/integrations/msgraph.mdx`: no issues.
-- `vale docs/docs/integrations/msgraph.mdx` (Vale is installed): 0 errors, 4 `Infrahub.sentence-case`
+- `vale docs/docs/integrations/msgraph.mdx` (Vale at `/opt/homebrew/bin/vale`): 0 errors, 4 `Infrahub.sentence-case`
   warnings, on headings with the proper nouns Entra ID, Microsoft Graph and HTTP; left as they are.
 - Manual word check: no match.
 - No changelog fragment: documentation-only change.

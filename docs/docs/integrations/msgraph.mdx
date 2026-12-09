@@ -84,7 +84,7 @@ Store the secret value, not the secret ID that Entra ID also shows. When the sec
 Infrahub Sync gives the secret to the adapter for each sync, so you do not write it in the source block. At registration, Infrahub Sync refuses:
 
 - a source block that writes the secret as the setting `client_secret`, with the finding `inline-credential-value`;
-- a source block that states the setting `auth`, which the adapter declaration does not allow, with the finding `undeclared-setting`.
+- a source block that names a credential and also states the setting `auth`. The message says that the settings contain credential settings beside a named credential.
 
 When `tenant_id`, `client_id` or the secret is missing at the start of a sync, the sync stops before any request, and the message names the missing settings, never a value.
 
@@ -148,7 +148,7 @@ The adapter applies the [schema mapping rules](../reference/schema-mapping.mdx) 
 - The `mapping` of a field names a Graph property as Graph returns it, for example `displayName`, `userPrincipalName` or `accountEnabled`. Separate the names of nested properties with a dot: `onPremisesExtensionAttributes.extensionAttribute1`.
 - Map the Graph `id` to an attribute and use that attribute as the identifier. The `id` does not change when a user or group is renamed, and the adapter resolves group members by their `id`.
 - The adapter requests only the properties that the fields, filters and transforms of the entries read, and those in `settings.select`. Add a property to `select` when Graph must return it and no entry reads it.
-- A Graph property that holds a list, such as `businessPhones`, cannot be mapped to an attribute that holds one value. Turn the list into one value with a transform, and map the transformed key.
+- A Graph property that holds a list, such as `businessPhones`, cannot be mapped to an attribute that holds one value. Convert the list to one value with a transform, and map the transformed key.
 
 ### Group membership
 
