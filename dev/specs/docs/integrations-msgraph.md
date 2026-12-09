@@ -54,8 +54,9 @@ changed on this branch.
   it and map its data? (plan line 1118)
 - Situation (sourced, generalized): a team syncs about 11,000 Entra ID security groups, with about
   1.3 million group memberships, into Infrahub every day. The sources do not say why the team keeps these
-  groups in Infrahub, or which Infrahub Sync version their test used (plan line 1120).
-- Why-layer claim for the page opening: \[CLAUDE RECOMMENDED – reasoned from the plan entry and the
+  groups in Infrahub, or which Infrahub Sync version their test used (plan line 1120). The page does not
+  state these figures (open question 10).
+- The claim the opening makes about when a team uses the adapter: \[CLAUDE RECOMMENDED – reasoned from the plan entry and the
   example configuration, not stated by any source\] "Teams that model access, ownership or contacts in
   Infrahub keep a copy of their Entra ID users and security groups there, so that a node can relate to
   the person or group that owns it, and that copy stays current with each sync." This needs confirmation
@@ -74,17 +75,18 @@ The page states:
 
 - The `msgraphsync` adapter reads users, groups and group membership from a Microsoft Entra ID tenant
   through Microsoft Graph, and sends only `GET` requests. Sources: adapter `README.md` lines 3-4;
-  `msgraph.mdx` line 26; `adapter.py` lines 554-609 (all reads are builders of `GET` requests).
+  `msgraph.mdx` line 26; `adapter.py` lines 618-623 (every request goes through `_send`, "Send one GET
+  request").
 - It reads every user and every group, or named collections of them with an OData filter
-  (`settings.collections`). Source: `adapter.py` lines 142, 193-194 and 460-473.
-- It does not read devices or any other Graph resource. Source: `adapter.py` line 142 (`resource` is
-  `users` or `groups`); `msgraph.mdx` line 30.
+  (`settings.collections`). Source: `adapter.py` lines 142, 193-194 and 453-473.
+- It does not read devices or any other Graph resource. Source: `adapter.py` lines 93 and 453-454
+  (`resource` must be `users` or `groups`); `msgraph.mdx` line 30.
 - It reads the full collections on every sync; it has no incremental read. Source:
   `infrahub-sync-adapter.json` line 30 (`"incremental_extraction": false`); adapter `README.md` line 86.
 - One sentence defines Microsoft Entra ID (the Microsoft cloud directory, previously Azure Active
   Directory). The rest of the vendor description in `msgraph.mdx` lines 22-26 is left out (plan line
   1075).
-- When to use it: the why-layer claim above, labelled for confirmation.
+- When to use it: the claim under "Reader, question and situation", labelled for confirmation.
 
 ### 2. Direction
 
@@ -169,6 +171,10 @@ The page states:
   not allow it and no block that names a credential may state a setting called `auth`. Sources:
   `infrahub-sync-adapter.json` lines 9-20; `infrahub_sync/configuration/models.py` line 49; adapter
   `README.md` lines 101-110.
+- A source block that writes the client secret as the setting `client_secret` is refused at
+  registration with the finding `inline-credential-value`. Sources: `infrahub-sync-adapter.json` lines
+  21-23 (`credential_setting_paths`); `validation.py` lines 71 and 284-306. Parsing does not refuse it
+  first, unlike the credential settings of other adapters (`models.py` lines 49-52).
 - The worker's environment: the adapter reads no `MSGRAPH_*` or `AZURE_CLIENT_*` variable in a
   registered run. `azure-identity` reads `AZURE_AUTHORITY_HOST` and `AZURE_REGIONAL_AUTHORITY_NAME` from
   the worker's environment. Sources: adapter `README.md` lines 53-54 and 64-70; `msgraph.mdx` lines
@@ -224,14 +230,14 @@ Then, under "Collections and advanced queries":
 
 - The `mapping` of a schema mapping entry names `users`, `groups` or a collection defined under
   `settings.collections`. A collection has `resource` (required), `filter`, `advanced_query` and
-  `member_of` (users only, a group object ID). Source: `adapter.py` lines 142, 352 and 460-473.
+  `member_of` (users only, a group object ID). Source: `adapter.py` lines 142, 352 and 453-473.
 - Advanced queries: Graph accepts some filters (`NOT`, `ne`, `endsWith`) only as advanced queries. They
   read an index that Graph updates some time after each change, so a change made shortly before a sync
   can be missing from that sync. Source: `msgraph.mdx` lines 203-207; `adapter.py` lines 558-559 and 609.
   The "Graph updates later" fact comes from Microsoft's documentation, not from the code; the draft links
   to Microsoft's page on advanced queries.
-- Each collection is read once per sync, however many entries name it. Source: `msgraph.mdx` line 199;
-  verify in `adapter.py` before drafting.
+- Each collection is read once per sync, however many entries name it, and only collections that an
+  entry names are read. Source: `adapter.py` lines 877-899 and 993-995.
 
 Removed from the existing page:
 
@@ -254,8 +260,9 @@ The page states:
 - Map the Graph `id` to an attribute and use it as the identifier, because `id` does not change when a
   user or group is renamed, and the adapter resolves members by `id`. Source: `msgraph.mdx` line 216.
 - The adapter requests only the properties the mapping, filters and transforms read, plus
-  `settings.select`. Add a property to `select` when nothing else reads it. Source: `msgraph.mdx` lines
-  220-230.
+  `settings.select`. Add a property to `select` when nothing else reads it. Sources: `adapter.py` lines
+  860-936 (order: `id`, field mappings, filters, transform variables, then `settings.select`);
+  `msgraph.mdx` lines 220-230.
 - Group membership: a field `mapping: members` with a `reference` to the users kind. `membership: direct`
   reads direct user members; `transitive` also reads users of nested groups. Only user members are read.
   Sources: `adapter.py` lines 122-123 and 893-895; `msgraph.mdx` lines 238-263.
@@ -283,8 +290,8 @@ The page states:
   on the entry reduce them. Sources: `adapter.py` lines 112 and 1115; `msgraph.mdx` line 261.
 - Changes made shortly before a sync can be missing from a collection with `advanced_query: true`, or a
   `member_of` collection (section 6).
-- Whether a 3.0 sync completes with about 11,000 groups and 1.3 million memberships is not known; "Run
-  large syncs" is planned (plan line 1149).
+- How large a tenant a 3.0 sync can read is not known; "Run large syncs" is planned (plan line 1149,
+  open question 10). The page states no figure.
 - A tenant in a Microsoft cloud other than the public one is not tested (`msgraph.mdx` line 157; open
   question 5).
 
@@ -296,6 +303,11 @@ specific failures (plan lines 427 and 1056-1059). Output examples appear only he
 Keep these entries from `msgraph.mdx`, each with the symptom, the cause and the fix, and the message
 where one helps:
 
+- New entries from the Sync code: `adapter-not-installed`, when the adapter has no active version
+  (`infrahub_sync/adapter_files/loading.py` line 134; `managing-adapters.mdx` line 444; `webex.mdx`
+  line 11 has the same entry), and `adapter-unpack-dir-noexec`, when the worker's adapter directory is
+  on a mount that cannot run compiled code (`loading.py` lines 142 and 171; `managing-adapters.mdx`
+  lines 404-409).
 - Access token request fails (`msgraph.mdx` lines 418-428). Correction to keep: the message names the
   `MSGRAPH_*` variables in a registered run too (adapter `README.md` lines 72-74); the page tells the
   reader what to check instead.
@@ -348,8 +360,8 @@ relationships", "Run a sync".
 
 ## Facts checked against the code
 
-Checked in `/Users/bkohler/automation/opsmill/infrahub-sync-adapter/adapters/msgraphsync/` (commit
-`68f8c6c`, last change to the adapter `c1d2b95`) and in this repository at `72e373027`:
+Checked in the adapter repository, `adapters/msgraphsync/` (commit `68f8c6c`, last change to the
+adapter `c1d2b95`) and in this repository at `72e373027`:
 
 - defaults and limits of every setting: `adapter.py` lines 101-113, 130-142, 198-208, 326-328, 382-394;
 - the source-only role: `infrahub-sync-adapter.json` lines 6-8; `adapter.py` lines 1011-1016;
@@ -362,9 +374,16 @@ Checked in `/Users/bkohler/automation/opsmill/infrahub-sync-adapter/adapters/msg
 - dropped references and the single-peer error: `adapter.py` lines 1149-1158 and 1186-1225;
 - registration findings: `validation.py` lines 65, 76, 274 and 464-473; `models.py` line 49.
 
-Not yet checked, to verify before drafting: each collection read once per sync (`msgraph.mdx` line 199);
-the log lines at the default level (`msgraph.mdx` line 402); the `$select` order (`msgraph.mdx` lines
-220-226).
+- each collection read once per sync: `adapter.py` lines 877-899 and 993-995;
+- the `$select` order: `adapter.py` lines 860-936;
+- the log lines at the default level ("collection read", "graph reads finished", "kind loaded"):
+  `adapter.py` lines 1068-1085 and 1152;
+- refusal of a literal client secret: `validation.py` lines 71 and 284-306;
+- the example mapping on the page (`msgraph.mdx` lines 296-377) is identical to
+  `examples/msgraphsync_to_infrahub/config.yml`, comments aside (compared line by line).
+
+Not checked: whether the "Error initializing MsgraphsyncAdapter" prefix appears in 3.0 (open
+question 9).
 
 ## Domain operations
 
@@ -401,12 +420,15 @@ No corrections from the user in this session.
 - Existing 3.0 page: `docs/docs/integrations/msgraph.mdx` at `72e373027`.
 - V2 page: `git show origin/main:docs/docs/adapters/msgraphsync.mdx` (511 lines; same section order as
   the 3.0 page).
-- Adapter code: `/Users/bkohler/automation/opsmill/infrahub-sync-adapter/adapters/msgraphsync/`
+- Adapter code: the adapter repository, `adapters/msgraphsync/`
   (`infrahub-sync-adapter.json`, `pyproject.toml`, `README.md`, `infrahub_sync_msgraphsync/adapter.py`).
 - Example: `examples/msgraphsync_to_infrahub/` (`README.md`, `config.yml`, `schema.yml`).
 - Sync code: `infrahub_sync/configuration/validation.py`, `infrahub_sync/configuration/models.py`.
-- Neighbor pages: `docs/docs/integrations/managing-adapters.mdx`, `credentials.mdx`, `webex.mdx`,
-  `ipfabric.mdx`, `slurpit.mdx`; `docs/docs/plan-and-apply/running-a-sync.mdx`.
+- Neighbor pages: `docs/docs/integrations/managing-adapters.mdx` (lines 25-43, 77-206 and 377-411),
+  `git-runtime.md` (lines 1-60), `credentials.mdx` (lines 70-120), `webex.mdx` (lines 1-60; headings of
+  the rest), `ipfabric.mdx` and `slurpit.mdx` (headings only); `docs/docs/plan-and-apply/running-a-sync.mdx`
+  lines 340-343.
+- Plan open questions 9, 11 and 22 (plan lines 4141, 4143 and 4160).
 - Model page: `docs/docs/deploy-manage/user-management/ldap/configure-ldap.mdx` in `opsmill/infrahub`.
 - Comparable pages: https://docs.airbyte.com/integrations/sources/microsoft-entra-id and
   https://fivetran.com/docs/connectors/applications/microsoft-entra-id. The Meltano `tap-msgraph` page
@@ -437,7 +459,7 @@ line 6; the 2.1.0 release notes link to the V2 page on `main` and stay as they a
    `AZURE_REGIONAL_AUTHORITY_NAME` unset, or describe them as the way to reach another Microsoft cloud?
    The adapter `README.md` lines 64-70 records this as an open decision, and `msgraph.mdx` line 157 says
    another cloud is not tested.
-6. The why-layer: why do teams keep Entra ID users and groups in Infrahub? The sources give the scale of
+6. When a team uses the adapter: why do teams keep Entra ID users and groups in Infrahub? The sources give the scale of
    one team's sync but not the reason (plan line 1120). The outline's claim is a recommendation to
    confirm.
 7. Has the adapter run against a real tenant in 3.0? `msgraph.mdx` line 45 says the unit tests ran
@@ -446,6 +468,13 @@ line 6; the 2.1.0 release notes link to the V2 page on `main` and stay as they a
 9. How does a 3.0 run show an error raised by the adapter's checks at start: is the prefix "Error
    initializing MsgraphsyncAdapter" (`msgraph.mdx` line 406) what the reader sees on the run's page and in
    `runs show`?
+10. Should the page give any figure for large tenants? The plan's situation (plan line 1120) is one
+    team's daily sync of about 11,000 groups and 1.3 million memberships, which did not finish in a V2
+    test; whether a 3.0 sync completes at that size is not known (plan line 1149). The outline leaves the
+    figure off the page.
+11. Vocabulary: the existing page says "configuration package"; the plan replaces it with "sync
+    configuration" (plan line 366; plan open question 1 waits for confirmation). The draft uses "sync
+    configuration" unless told otherwise.
 
 ## Gate summaries
 
@@ -457,7 +486,8 @@ line 6; the 2.1.0 release notes link to the V2 page on `main` and stay as they a
 - What is missing: the reason a team keeps Entra ID data in Infrahub (open question 6). Without it the
   opening can say what the adapter reads but not when a team would want it.
 - Route: Step 1, Step 2, Step 2.5 (the plan entry is an agreed outline), Step 2.7, Step 3.
-- Pull requests: one, for this page.
+- Pull requests: one, for this page (plan open question 22, plan line 4160: each page gets its own
+  pull request).
 - Repository: docs in `docs/`, Docusaurus sidebar `docs/sidebars.ts`, redirects in
   `docs/docusaurus.config.ts`, default branch `main`; this work branches from `72e373027` as the brief
   sets.
@@ -495,8 +525,12 @@ Rules read since the last gate: `02-workflow/step-2.5-spec-review.md`, `04-infra
   model. Meltano returned 404.
 - Proposals that can be sourced: network access in the requirements; deletes tied to the empty-page stop;
   registration findings in place of adapter messages; the `msgraphsync` row for `credentials.mdx`.
-- Questions only the user can answer: open questions 1 to 9.
+- Questions only the user can answer: open questions 1 to 11.
 - Domain operations worked through under "Domain operations".
+
+Brief items read for this gate: plan open questions (plan lines 4126-4165), `git-runtime.md` lines
+1-60, `managing-adapters.mdx` lines 377-411. The Hivemind memory reads in the user's global
+instructions were not run: the brief scopes the sources to the repository, the plan and the adapter code.
 
 Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`,
 `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`
@@ -508,7 +542,7 @@ Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`, `04-inf
   requires the template for every adapter page.
 - Placement: Integrations, `integrations/msgraph.mdx`, reference with short how-to sections.
 - Pattern: one page.
-- Why-layer: reasoned, not sourced; open question 6.
+- When a team uses the adapter: reasoned, not sourced; open question 6.
 - Tutorial: none in scope.
 - Pull request: one; three items left for other pull requests.
 
