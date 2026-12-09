@@ -2,41 +2,72 @@
 title: NetBox adapter
 ---
 
-import ReferenceLink from "../../src/components/Card";
+The NetBox adapter reads records from the NetBox REST API, so that a sync can create and update the
+matching nodes in Infrahub. It reads any endpoint that your mapping names, such as `dcim.devices` or
+`ipam.prefixes`, including the endpoints of NetBox plugins. Choose it when NetBox stays the system
+of record for some of your data and you need a current copy of that data in Infrahub, or when you
+move from NetBox to Infrahub one model at a time, as described in
+[Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx) and
+[Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx).
 
-## Use this adapter
+## Direction
 
-In a [configuration package](../mapping/configuration-package.mdx), name `netbox` as the source. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../plan-and-apply/running-a-sync.mdx).
-
-The example package is [`examples/netbox_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/package.yml), and the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) uses it.
-
-<!-- vale off -->
-## What is NetBox?
-<!-- vale on -->
-
-NetBox is an open-source infrastructure resource management tool that centralizes and documents your network's devices, IP addresses, circuits, and connections using pre-configured models and automation for streamlined operations.
+In version 1.0.1, the adapter is a source only: it sends read requests to NetBox and never writes to
+it. Validation refuses a sync configuration that names `netbox` as its destination, with the finding
+`adapter-role-mismatch`.
 
 ## Requirements
 
-The `netbox` adapter is an adapter project of its own, in [`adapters/netbox/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/netbox) of the `opsmill/infrahub-sync-adapters` repository. An installed version holds the adapter and the [NetBox SDK](https://pypi.org/project/pynetbox), `pynetbox`. The Sync package, its `service` extra and the Sync image no longer install `pynetbox`.
+Before the first sync, you need three things.
 
-A run loads the active version of the NetBox adapter. The Sync image carries no `netbox` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `netbox`, with the finding `missing-adapter`.
+**An active version of the adapter.** The Sync image does not include the NetBox adapter. An Adapter
+Manager or an administrator installs a version from the OpsMill adapter repository, on the
+"Adapters" page or with the CLI:
 
-A run of a NetBox configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
-## Sync directions supported
+```bash
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
+infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory adapters/netbox \
+  --reason "NetBox adapter 1.0.1"
+```
 
-- NetBox → Infrahub
+The installed version includes the NetBox client library, `pynetbox`, so the sync workers need
+nothing else. `infrahub-sync adapters list` shows the active version. You can install version
+1.0.1 on Sync 3.0 and later 3.x releases. Without an active version, registration reports
+`missing-adapter`, and a run of an existing configuration fails with `adapter-not-installed`. For
+upgrades and removals, see [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version).
 
-NetBox is a source only. Infrahub Sync does not write to NetBox.
+**A NetBox API token** for an account that can read every endpoint your mapping names. A token with
+"write enabled" turned off is enough, because the adapter only reads.
 
-## Schema
+**Network access** from the sync workers to the NetBox address in your configuration.
 
-The example package maps NetBox data into the `infrahub/traditional-infrastructure-sot` schema collection from the [Infrahub Marketplace](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot). This schema does not copy the NetBox data model one-to-one. The [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) shows how to download the collection and load it into Infrahub.
+The tested NetBox version is 4.6.10, with Infrahub 1.10.6. Other versions are not tested, and not
+excluded either; see
+[Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
 
-## Configuration
+## Store the NetBox token
 
-Set `source.name` to `netbox`. The block names a stored credential that holds the NetBox API token; the package holds no token:
+The source block names a stored credential that holds one field, `token`. A Credential Manager or an
+administrator creates it before the configuration is registered. The command asks for the token and
+does not echo it:
+
+```bash
+infrahub-sync credentials create netbox-token --description "NetBox, read-only token"
+```
+
+Store the complete token. A NetBox v2 token, the type NetBox 4.5 and later creates, starts with
+`nbt_` and contains a dot. Do not add a `Bearer` prefix: the adapter adds the authorization header
+itself.
+
+{/* TODO: whether v1 tokens keep working with NetBox 5.0 is not known; the adapter maintainer can confirm before the page mentions v1 tokens. */}
+
+Do not write `token` in `settings`. Validation refuses a configuration that holds a token value,
+with `inline-credential-value`. To change or delete the value later, see
+[Manage stored credentials](./credentials.mdx).
+
+## Example sync configuration
 
 ```yaml
 format_version: 1
@@ -47,38 +78,12 @@ configuration:
     credential: netbox-token
     settings:
       url: "https://netbox.example.com"
-      verify_ssl: true # Default value
+      verify_ssl: true
   destination:
     name: infrahub
     credential: infrahub-token
     settings:
       url: "https://infrahub.example.com"
-```
-
-A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks
-for the token and does not echo it:
-
-```bash
-infrahub-sync credentials create netbox-token
-infrahub-sync credentials create infrahub-token
-```
-
-| Key of the block | Required | Description |
-| --- | --- | --- |
-| `credential` | Yes | Name of a stored credential that holds the field `token`: the NetBox API token. See [Manage stored credentials](credentials.mdx). |
-
-| Setting | Required | Description |
-| --- | --- | --- |
-| `url` | Yes | NetBox URL, as the Sync worker reaches it |
-| `verify_ssl` | No | Verify TLS certificates. Defaults to `true`. |
-
-The worker uses the declared `url`. `NETBOX_ADDRESS` and `NETBOX_URL` in the worker environment do not replace it. The worker gets the token of the stored credential from the Sync API for each run, and reads no token from its environment. Do not write `token` in `settings`. For direct adapter use without a registered package, `NETBOX_ADDRESS`, `NETBOX_URL`, and `NETBOX_TOKEN` take precedence over the declared settings. The Prefect remote run, which used the adapter in this way, is retired in 3.0 and refuses every request.
-
-### Schema mapping
-
-The mapping connects NetBox API paths to Infrahub kinds. This excerpt from the example package maps NetBox tags and sites:
-
-```yaml
   schema_mapping:
     - name: BuiltinTag
       mapping: extras.tags
@@ -86,35 +91,146 @@ The mapping connects NetBox API paths to Infrahub kinds. This excerpt from the e
       fields:
         - name: name
           mapping: name
-        - name: description
-          mapping: description
-
-    - name: LocationSite
-      mapping: dcim.sites
-      identifiers: ["name"]
-      fields:
-        - name: name
-          mapping: slug
-        - name: description
-          mapping: name
-        - name: status
-          mapping: status.value
-        - name: tags
-          mapping: tags
-          reference: BuiltinTag
 ```
 
-The NetBox API paths are listed at `/api/schema/swagger-ui/` on your NetBox instance.
+The full example,
+[`examples/netbox_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/package.yml),
+maps 22 NetBox endpoints to the `infrahub/traditional-infrastructure-sot` schema collection of the
+[Infrahub Marketplace](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot).
+The [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) shows how to load that schema
+and run the example.
 
-When a mapped NetBox record is excluded by a declared `filters` rule, the source omits references to it from optional relationships and logs a warning with the owning kind, record ID, field, peer kind, and excluded peer IDs. A relationship with several peers keeps the peers that passed the filter. Its plan can remove destination links to excluded peers. A full plan can also list a delete for a filtered record that exists at the destination, but apply skips every planned delete, so that record stays. For a relationship with one peer, an omitted reference becomes an absent value in the plan; an existing destination link can remain unchanged. Review these effects before applying the plan.
+## Settings
 
-If a required relationship has no remaining peer, the run stops with an error that identifies the owning record, field, peer kind, and filter exclusion. A reference to a record that does not exist in NetBox remains an error. When an owner is loaded before its filtered peer kind, the first excluded-peer lookup reads the entire peer endpoint to distinguish filtering from absence; the later peer load can read it again. Direct incremental adapter calls also make this full read on their first lookup.
+| Setting | Required | Description |
+| --- | --- | --- |
+| `url` | Yes | The NetBox address, as the sync workers reach it. It starts with `http://` or `https://`, and holds no user name, password, query or fragment. |
+| `verify_ssl` | No | Check the NetBox TLS certificate. Defaults to `true`. With `false`, the adapter skips the check, also when the deployment trusts a [private certificate authority](../deploy/install/private-ca.mdx). |
 
-<ReferenceLink title="NetBox API Swagger" url="https://demo.netbox.dev/api/schema/swagger-ui" openInNewTab />
+The worker fills `token` from the stored credential. Validation refuses any other setting with
+`undeclared-setting`. The worker connects to the `url` of the registered configuration, whatever
+its own environment holds.
 
-## Related guides
+## Map NetBox records
 
-- [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx) — running NetBox and Infrahub side by side
-- [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) — gradual migration into Infrahub
-- [Schema mapping reference](../reference/schema-mapping.mdx) — mapping syntax with NetBox examples
-- [Choose an adapter](./overview.mdx)
+Each `schema_mapping` entry names a NetBox endpoint in `mapping`, written `<app>.<endpoint>` with the
+endpoint's name from the NetBox API: plural, with hyphens, such as `dcim.device-types` or
+`ipam.ip-addresses`. A plugin endpoint is `plugins.<plugin>.<endpoint>`. Your NetBox instance lists
+its endpoints at `/api/schema/swagger-ui/`.
+
+Each field's `mapping` is a NetBox field name, with dots for nested values. This entry from the
+example maps devices that are in a rack:
+
+```yaml
+- name: DcimDevice
+  mapping: dcim.devices
+  identifiers: ["location", "name"]
+  fields:
+    - name: name
+      mapping: name
+    - name: position
+      mapping: position
+    - name: rack_face
+      mapping: face.value
+    - name: location
+      mapping: rack
+      reference: LocationRack
+    - name: device_type
+      mapping: device_type
+      reference: DcimDeviceType
+    - name: primary_address
+      mapping: primary_ip
+      reference: IpamIPAddress
+  filters:
+    - field: parent_device
+      operation: "is_empty"
+    - field: rack
+      operation: "is_not_empty"
+```
+
+- A field with `reference` uses the `id` of the NetBox object in that field, such as the device's
+  rack, and links the node to the peer that the referenced entry maps from that object. The peers of
+  a list, such as `tags`, are sorted.
+- A NetBox choice field is an object. Write `face.value` or `status.value` to map its value.
+- A custom field is under `custom_fields` in each NetBox record, so its path is
+  `custom_fields.<field name>`. A sync writes only the custom fields that your mapping names.
+- NetBox has seven device statuses and the schema collection has five. A transform in the example
+  translates each NetBox status; the [example README](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/README.md#device-status-translation)
+  lists each pair. Change the pairs to what each status means for your team.
+
+The [schema mapping reference](../reference/schema-mapping.mdx#common-patterns-for-netbox--infrahub)
+has more NetBox patterns: sites, interfaces, IP addresses with their namespaces and VRFs, and filters
+by tenant or tag.
+
+## Limits
+
+- **The adapter reads every record for each plan.** For each plan and each sync, the adapter reads
+  all records of each mapped endpoint, page by page. A plan of a large NetBox therefore takes as
+  long as a full read, even when few records have changed.
+- **A list attribute needs a reference.** A field whose Infrahub attribute is a list cannot take a
+  plain `mapping`; the run stops with "It's not supported yet to have an attribute of type list with
+  a simple mapping".
+- **Filtered peers are left out of relationships.** When a filter removes a NetBox record, the
+  adapter drops references to it from optional relationships, keeps the other peers of a list, and
+  logs a warning. For a relationship with several peers, the plan can remove the link to the
+  filtered peer in Infrahub. For a relationship with one peer, an existing link stays unchanged.
+- **A record whose required peer is missing is left out.** When every peer of a required
+  relationship was removed by a filter, the plan leaves the record out as
+  `required_peer_excluded_by_filter`. When NetBox does not return a required peer, the plan leaves
+  the record out as `peer_not_found_in_source`. In both cases the read continues. When NetBox does
+  not return an optional peer, the plan keeps the record and lists the missing peer as a
+  `peer_not_found_in_source` problem.
+- **A filtered peer kind can be read twice.** When a record refers to a kind that has a filter and
+  that the adapter has not read yet, the adapter reads that kind's endpoint in full to tell a
+  filtered peer from a missing one. It reads the endpoint again when it reads that kind.
+- **VRFs with the same name.** The example names each IP namespace after a NetBox VRF. Two VRFs with
+  the same name produce the same namespace record twice, and the run fails while it reads NetBox,
+  before a plan exists. To keep them apart, key the namespace on the VRF ID, as
+  [the schema mapping reference](../reference/schema-mapping.mdx#key-the-namespace-on-the-vrf-id-instead-of-its-name)
+  shows.
+
+{/* TODO: with NetBox 4.7, an interface returns a count of IP addresses instead of the list the example's `ip_addresses` mapping reads (adapters/netbox/tests/test_netbox_benchmark_changes.py). The adapter maintainer can confirm whether the page or the example should cover it. */}
+
+For the NetBox device data that the plan leaves out, such as two devices with the same name in two
+sites, see the
+[example README](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/README.md#device-data-that-the-mapping-writes-and-device-data-that-a-plan-lists-as-problems).
+
+## Troubleshooting
+
+| Symptom | Cause | Action |
+| --- | --- | --- |
+| Registration reports `missing-adapter` | No version of the adapter is active | Install a version, as in [Requirements](#requirements) |
+| A run fails with `adapter-not-installed` or another adapter cause | The run cannot load the adapter | Follow [When a run cannot load its adapter](./managing-adapters.mdx#when-a-run-cannot-load-its-adapter) |
+| Validation reports `adapter-role-mismatch` | The configuration names `netbox` as its destination | Name `netbox` as the source |
+| Validation reports `undeclared-setting` or `inline-credential-value` | `settings` holds a key other than `url` and `verify_ssl`, or a token | Remove the key; store the token as a credential |
+| Validation reports `setting-contains-credential-material` or `endpoint-not-absolute` | `url` holds a user name, password, query or fragment, or does not start with `http://` or `https://` | Write the bare NetBox address |
+| A run fails with `token_rejected` | NetBox answered `401`: the token is wrong, or a v2 token was stored without its `nbt_` prefix | Store the complete token with `infrahub-sync credentials set netbox-token` |
+| A run fails with `permission_missing` | NetBox answered `403`: the token's account cannot read an endpoint the mapping names | Give the account read permission on that endpoint |
+| A run fails with `tls_certificate_rejected`, `system_timeout` or `system_unreachable` | The workers do not trust the NetBox certificate, or cannot reach `url` in time | Check the address and the [private certificate authority](../deploy/install/private-ca.mdx) settings |
+| A run fails with "Invalid NetBox mapping path" | The first part of a `mapping` is not a NetBox app such as `dcim`, `ipam`, `circuits`, `extras`, `tenancy`, `virtualization`, `vpn`, `wireless` or `plugins` | Correct the app name |
+| The plan lists `required_peer_excluded_by_filter` or `peer_not_found_in_source` | See [Limits](#limits) | Adjust the filters, or map the missing peer kind |
+
+A misspelled endpoint after a valid app, such as `dcim.site` for `dcim.sites`, passes validation, and
+the run fails when NetBox answers that the address does not exist.
+
+{/* TODO: the failure type a run records when NetBox answers 404 for a misspelled endpoint is not tested; the Sync maintainers can confirm it. */}
+
+To tell a NetBox problem from a Sync problem, request one endpoint with the same token from a sync
+worker's network:
+
+```bash
+curl -H "Authorization: Bearer nbt_<key>.<token>" https://netbox.example.com/api/dcim/sites/
+```
+
+If NetBox returns a JSON list of sites, the address and the token work, and the problem is in the
+sync configuration.
+
+## Related pages
+
+- [Choose an adapter](./overview.mdx): the other adapters, and when to use the Generic REST API adapter.
+- [Manage stored credentials](./credentials.mdx): create, change and delete the NetBox token.
+- [Manage adapter versions](./managing-adapters.mdx): install and upgrade the adapter.
+- [Schema mapping reference](../reference/schema-mapping.mdx): the mapping syntax, with NetBox patterns.
+- [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx): keep NetBox as the system of record for part of your data.
+- [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx): move to Infrahub one model at a time.
+- [Sync the public NetBox demo to a local Infrahub](../tutorials/netbox-demo-to-infrahub.mdx): run the example end to end.
