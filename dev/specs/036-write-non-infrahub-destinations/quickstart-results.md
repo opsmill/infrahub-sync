@@ -95,7 +95,7 @@ run stopped there, as the rules of the run require. Steps 4 to 9 were not run.
 - Sync: branch `036-write-non-infrahub-destinations`, head `db089ba7a`. The development stack
   (`uv run invoke dev.infrahub`) ran with the Compose project `sync-pm-live` and the image
   `infrahub-sync:036-pm-live`, built from this worktree at 2026-12-09T12:57Z. The Sync API reports
-  `server_version` 3.0.0a7. The stack's Infrahub is version 1.11.9.
+  `server_version` 3.0.0a7. The stack's Infrahub reports version 1.11.9 (`/api/info`).
 - Adapter: `peeringmanager` 1.2.0, installed from `https://github.com/opsmill/infrahub-sync-adapters`
   at commit `051ae4a9a74a3583d3d6b10778564179fcafa645`, directory `adapters/peeringmanager`, through
   the adapter source `opsmill-adapters` that holds a GitHub token (the repository is private). The
@@ -192,13 +192,25 @@ description that differs from the source, so that the plan would hold updates as
   test wrote, `"status": "enabled"`, so the offline tests do not cover the object form. The
   `type` of communities and routing policies and the `address_family` of routing policies are plain
   values on the demo.
-- Sync wrote nothing to the demo. Steps 4 to 9 need a plan and were not run.
+- Code: the destination load stores each mapped value as `get_value(record, field.mapping)` returns
+  it (`adapters/genericrestapi/infrahub_sync_genericrestapi/adapter.py`, lines 185 to 188, in the
+  adapters repository). The read that `verify` uses, `read_value` in
+  `adapters/djangorestapi/infrahub_sync_djangorestapi/adapter.py` (lines 93 to 96), also returns the
+  object. The older reference mapping in this repository,
+  `examples/infrahub_to_peering-manager/config.yml`, maps the BGP group and internet exchange status
+  to `status.value`; the adapters example maps it to `status`. Whether the fix belongs in the adapter
+  or in the example mapping is not decided; `status.value` was not tried.
+- Sync wrote nothing to the demo. Steps 4 to 8 need a plan and were not run. Step 9 needs only the
+  registered configuration version, but was not run either, because the rules of the run require a
+  stop at the first failure.
 
 ### Other observations
 
 - A v2 `config.yml` sent to `configs register` gets `400 configs-request` with no reason, while
   `configs check` on the same file names `v2_configuration`. A user who registers the example as the
-  quickstarts say cannot tell why it is refused.
+  quickstarts say cannot tell why it is refused. In `infrahub_sync/service/config_routes.py`, line
+  355 turns a `ConfigsRequestError` into `ConfigurationAPIError(400, "request")` without its message,
+  while the check route tests for a v2 file first (line 584).
 - A destination read that fails is reported as `internal_error` with `SideLoadError`. The CLI and
   `runs show` do not include the validation message; only the worker log has it.
 
