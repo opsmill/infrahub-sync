@@ -1,13 +1,21 @@
 # Spec 036 test results
 
 This file records the test runs of spec 036. The live quickstart against the Peering Manager demo
-(T031 in [tasks.md](./tasks.md), steps in [quickstart.md](./quickstart.md)) ran twice on 2026-12-09.
-The first run stopped at step 3 because the `peeringmanager` adapter could not read the `status` of a
-Peering Manager BGP group; adapters commit `4c731c25` fixed that. The second run, with that commit,
-passes steps 1 to 5 and step 9, and stops at step 6: Peering Manager refuses to create an internet
-exchange without a local autonomous system, which the example does not map. See
-[T031: live quickstart against the Peering Manager demo](#t031-live-quickstart-against-the-peering-manager-demo)
-and [T031, second run](#t031-second-run-with-adapters-commit-4c731c25).
+(T031 in [tasks.md](./tasks.md), steps in [quickstart.md](./quickstart.md)) ran three times on
+2026-12-09:
+
+- First run, adapters commit `051ae4a9a`: stopped at step 3, because the `peeringmanager` adapter could
+  not read the `status` of a Peering Manager BGP group. Commit `4c731c25` fixed the adapter.
+- Second run, commit `4c731c25`: steps 1 to 5 and 9 pass; step 6 stopped, because Peering Manager
+  refuses an internet exchange without a local autonomous system, which the example did not map.
+  Commit `097e03b9` fixed the example.
+- Third run, commit `097e03b9`: steps 1 to 6, 8 and 9 pass. Step 7 fails: Sync refuses `verify` on the
+  applied run with `409 run-execution-conflict`, while spec 036 and the quickstarts expect a report of
+  each operation.
+
+See [T031: live quickstart against the Peering Manager demo](#t031-live-quickstart-against-the-peering-manager-demo),
+[T031, second run](#t031-second-run-with-adapters-commit-4c731c25) and
+[T031, third run](#t031-third-run-with-adapters-commit-097e03b9).
 
 ## T019: Infrahub fingerprints and the full unit tier after Phases 3 and 4
 
@@ -394,3 +402,143 @@ The two Sync observations of the first run were seen again and are handled separ
 `configs register` refuses a v2 file with no reason, and the cause of a failed destination read is
 only in the worker log. In this run, Peering Manager's answer to the refused create is in neither the
 run record nor the worker log.
+
+## T031, third run with adapters commit 097e03b9
+
+Adapters commit `097e03b980c1713399ea89dd9705308552710f98` changes the example: the `InfraIXP` entry maps
+`local_as` to `local_autonomous_system`, with the reference `InfraAutonomousSystem`. The adapter code is
+the same as at `4c731c25`; only the test fake in `testing.py` changed. So the third run kept the stack of
+the second run and its installed `peeringmanager` 1.2.0 from `4c731c25`.
+
+What was fixed between the attempts:
+
+- `4c731c25`: the adapter reads a choice that Peering Manager answers as `{value, label}` as its value
+  (first run, step 3);
+- `097e03b9`: the example maps the local autonomous system of an internet exchange (second run, step 6).
+
+Result: steps 1 to 6, 8 and 9 pass. Step 7 fails: Sync refuses `verify` on the applied run with
+`409 run-execution-conflict`. The run stopped there for anything that writes to the demo; steps 8 and 9
+write nothing and were run.
+
+### Setup of the third run
+
+- 2026-12-09T13:22:19Z: in Infrahub, `local_as` of both test `InfraIXP` nodes set to the autonomous
+  system 65100.
+- Run `20261209T1312-060c21b7` of the second run was left as it was, `phase: resume-interrupted`,
+  `resumable: yes (verify required)`. It is superseded by the run of version 2 below and was not resumed.
+
+### Demo records before the third run
+
+Counted at 2026-12-09T13:22:43Z: autonomous systems 55 (45 test), communities 9 (4 test), routing
+policies 6 (3 test), BGP groups 2 (0 test), internet exchanges 1 (0 test). No duplicate. The 21 records
+that were on the demo before the first run were unchanged.
+
+### Step 1: register the configuration (pass)
+
+- 2026-12-09T13:22:27Z to 13:22:29Z: `configs convert` of the example at `097e03b9`, with
+  `--source-url http://infrahub-server:8000` as before. The package differs from the earlier one only
+  by the `local_as` field. `configs check`: 0 findings.
+- `configs version 20261209T1312-f5f41708 <package>`: version 2, package checksum
+  `bdb25d60dd2c431dbb214bf27f1e95a1ed1833fc8e54406a2c7748fd818b4c9d`, no finding.
+
+### Step 2: validate with the destination (pass)
+
+- 2026-12-09T13:22:29Z to 13:22:36Z: `configs validate 20261209T1312-f5f41708 2 --destination`.
+  Fingerprint `c66de6b8cfa3caf9a02b780e62ae0ea04bd7a20cc732b5368ea1a1d34bde69a5` (another value than for
+  version 1, because the mapped properties changed), 0 findings. Check
+  `chk-a8e34d8c262b44ec9eb3a06b2bf9cb4b`: `done`.
+
+### Step 3: plan (pass)
+
+- 2026-12-09T13:22:45Z to 13:23:00Z: `plan --config 20261209T1312-f5f41708 --version 2`. Run
+  `20261209T1322-e6fb0419`, plan checksum
+  `d51d8ce5e2da86c326f79850e4d9bb3307595e38f09be626ab9ec079705bad75`, fingerprint `c66de6b8…`,
+  `destination_branch: <none>`, 0 left out, 0 problems.
+- 26 operations: 5 creates, 0 updates, 21 deletes.
+  - Creates: the 3 BGP groups and the 2 internet exchanges that the second run did not reach. Each
+    internet exchange has `local_as` with the peer ASN 65100.
+  - No update: the 52 records that the second run wrote already hold the source values.
+  - Deletes: the same 21 demo records as before, "recorded and NONE will be executed by apply".
+
+### Step 4: apply, with the worker stopped partway (pass)
+
+- 2026-12-09T13:23:36Z: `apply 20261209T1322-e6fb0419 --expected-checksum d51d8ce5… --no-wait`.
+- A script polled the demo and ran `docker kill sync-pm-live-sync-worker-1` at 13:23:39.893Z, when the
+  first test internet exchange appeared. By then 2 of the 5 creates had landed: the internet exchange
+  `sync-live-test-ixp-2` (id 2, local autonomous system id 11) and the BGP group
+  `sync-live-test-group-1` (id 3), each with its communities and routing policies.
+- By 13:24:16Z, with the worker still stopped: `phase: interrupted`, `outcome: ambiguous`,
+  `progress: 0/26 operations committed (no position saved)`, `resumable: yes (verify required)`, every
+  operation uncertain.
+- 13:24:23Z: `docker start sync-pm-live-sync-worker-1`, healthy at 13:24:30Z. 15 seconds later the run
+  was still interrupted.
+
+### Step 5: verify (pass)
+
+- 2026-12-09T13:24:45Z to 13:24:50Z: `verify 20261209T1322-e6fb0419`. The 9 checks pass.
+  - `sync-live-test-ixp-2` create: `matches`;
+  - `sync-live-test-group-1` create: `matches`;
+  - `sync-live-test-group-2`, `sync-live-test-group-3` and `sync-live-test-ixp-1` creates: `missing`.
+
+### Step 6: resume (pass)
+
+- 2026-12-09T13:24:56Z to 13:25:02Z: `runs resume 20261209T1322-e6fb0419 --expected-checksum
+  d51d8ce5…`. Result: `phase: applied`, `outcome: applied`, `progress: 26/26 operations committed`,
+  `resume 1: … from the first operation succeeded, wrote 5 operations`.
+- No node was created twice. The internet exchange id 2 and the BGP group id 3 keep their ids and slugs.
+  The resume created only BGP groups 4 and 5 and internet exchange 3. Counted at 13:25:09Z: 3 test BGP
+  groups and 2 test internet exchanges, no duplicate.
+- Whether the two creates that had landed were sent again as PATCH is not shown:
+  - the resume counts them among the 5 operations it wrote;
+  - the demo's change log (`/api/core/object-changes/`) holds only the create entry of each (13:23:39Z)
+    and no entry from the resume;
+  - a PATCH that changes nothing leaves no entry: at 13:25:19Z a PATCH of BGP group id 3 with its own
+    description answered 200 and added no change-log entry. So the change log cannot show such a PATCH;
+  - the worker log does not record HTTP methods, and the stack has no documented switch for debug logs.
+- The same holds for the second run: the change log has no entry from its resume for the 12 autonomous
+  systems and the community that existed before it.
+
+### Step 7: verify every operation (fail: Sync refuses verify on an applied run)
+
+- 2026-12-09T13:25:25Z: `verify 20261209T1322-e6fb0419`. Result: `409 run-execution-conflict`, message
+  "this Sync run already has a write admission, an unresolved submission, or a running execution;
+  review the run and create a new plan or sync run".
+- Spec 036, user story 1, acceptance scenario 3, and both quickstarts expect `verify` of an applied plan
+  to report each operation as `matches`, `differs` or `missing`. Not decided: whether Sync should accept
+  `verify` on an applied run, or the spec and quickstarts should use a new plan (step 8) as the check.
+- Nothing more was written to the demo after this step.
+
+### Step 8: plan again with no source change (pass)
+
+- 2026-12-09T13:26:03Z to 13:26:12Z: `plan --config 20261209T1312-f5f41708 --version 2`. Run
+  `20261209T1326-f4b1ffa0`: 21 operations, all of them the recorded deletes; no create and no update.
+  Fingerprint `c66de6b8…`, 0 problems.
+
+### Step 9: schedule with branch review on version 2 (pass)
+
+- 2026-12-09T13:26:12Z: `schedules create --name sync-live-test-branch-review-v2 --config
+  20261209T1312-f5f41708 --version 2 --cron "0 0 1 1 *"`. Result: `422 destination-has-no-branches`. No
+  schedule exists.
+
+### Demo records after the third run
+
+Counted at 2026-12-09T13:26:18Z:
+
+| Endpoint | Before the first run | After the third run | Test records | Duplicates |
+|---|---|---|---|---|
+| `peering/autonomous-systems` | 10 | 55 | 45 | 0 |
+| `bgp/communities` | 5 | 9 | 4 | 0 |
+| `bgp/routing-policies` | 3 | 6 | 3 | 0 |
+| `peering/bgp-groups` | 2 | 5 | 3 | 0 |
+| `peering/internet-exchanges` | 1 | 3 | 2 | 0 |
+
+The 21 records that were on the demo before the first run are unchanged: same ids, identifiers and
+`last_updated`. The 57 test records stay on the demo: the adapter writes no deletes, and the 21 recorded
+deletes were never executed. Two of them, the autonomous system 65100 (id 11) and the community
+`sync-live-test-comm-1` (id 6), were created directly on the demo before the first plan.
+
+### Sync observations of the third run
+
+- `verify` is refused on an applied run (step 7).
+- The run log and the worker log do not record the HTTP method of each write, so a PATCH of a create that
+  had already landed cannot be told apart from no request.

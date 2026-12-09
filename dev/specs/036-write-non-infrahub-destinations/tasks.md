@@ -322,8 +322,10 @@ acceptance scenarios of User Story 6.
   pass, and the plan fails because the adapter cannot read the `status` object of a Peering Manager BGP group.
   Run again the same day with adapters commit `4c731c25`, which fixes that: steps 1 to 5 and 9 pass, and the resume
   of step 6 stops because Peering Manager requires `local_autonomous_system` on an internet exchange and the example
-  does not map it. Not done: steps 6 to 8 need that decided and a new run. See `quickstart-results.md`, sections
-  "T031: live quickstart against the Peering Manager demo" and "T031, second run with adapters commit 4c731c25".
+  does not map it. Run a third time with adapters commit `097e03b9`, whose example maps it: steps 1 to 6, 8 and 9
+  pass, and step 7 fails because Sync refuses `verify` on the applied run (`409 run-execution-conflict`). Not done
+  until that is decided. See `quickstart-results.md`, sections "T031: live quickstart against the Peering Manager
+  demo", "T031, second run with adapters commit 4c731c25" and "T031, third run with adapters commit 097e03b9".
 
 ### Principle VI amendment (research R8), approved by the product owner on 2026-12-08
 
