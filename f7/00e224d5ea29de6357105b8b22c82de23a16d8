@@ -1,0 +1,41 @@
+tests/plan/test_external_destination_apply.py
+  s_0d23ea8744f689::t_c5eec09e5478e7 322-342
+infrahub_sync/potenda/__init__.py
+  s_0d23ea8744f689::t_9366344348dfaf 1111-1115
+frontend/src/features/runs/changes/LedgerDiff.tsx
+  s_0d23ea8744f689::t_ff289a78aa6cb3 113
+infrahub_sync/plan/write_surface.py
+  s_0d23ea8744f689::t_3f5cabf4d4887c 152,155-160,163
+tests/plan/test_last_changes.py
+  s_0d23ea8744f689::t_db22ddff148221 269-276
+frontend/src/features/runs/changes/views.test.ts
+  s_0d23ea8744f689::t_08bd9a45c1e168 1-44
+changelog/+external-destination-changed-fields.fixed.md
+  s_0d23ea8744f689::t_b4783c3bbecae7 1
+docs/docs/development/knowledge/plan-artifact.md
+  s_04e3267254f76d::t_7fee642fbf7f9e 40,232,276-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f700e224d5ea29de6357105b8b22c82de23a16d8",
+  "prompts": {},
+  "sessions": {
+    "s_04e3267254f76d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-async-live-findings-741739ddce75b174",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
