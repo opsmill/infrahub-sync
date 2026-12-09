@@ -14,7 +14,8 @@ of the [Infrahub Sync 3.0 documentation plan](https://app.notion.com/p/opsmill/I
   on `main`. The file on `main` is identical to the copy that was read.
 - **Declaration**: `adapters/aci/infrahub-sync-adapter.json` in the same repository. On `main` it declares
   version `1.0.1`; the copy that was read declares `1.0.0`. The other lines are the same.
-- **Tests**: `adapters/aci/tests/` in the same repository.
+- **Tests**: `adapters/aci/tests/` in the same repository. Line numbers for the tests and for
+  `pyproject.toml` come from a local copy that was not compared with `main`.
 - **Example**: `examples/aci_to_infrahub/package.yml` in this repository (131 lines).
 - **Validation**: `infrahub_sync/configuration/validation.py` in this repository.
 
@@ -39,7 +40,7 @@ of the [Infrahub Sync 3.0 documentation plan](https://app.notion.com/p/opsmill/I
 The page follows the nine sections of the template in order (plan lines 431-441). Headings below are
 proposals; none starts with "Use" (right-altitude rule).
 
-### Opening paragraph (no heading) — what the adapter reads, and when to use it
+### Opening paragraph (no heading): what the adapter reads, and when to use it
 
 Why it exists: the reader checks that the adapter reads the records they need before configuring
 anything (plan line 1033).
@@ -51,7 +52,7 @@ States:
    `<url>/<api_endpoint>/<path>` and reads the `imdata` list of the answer. Source: Adapter lines 236,
    244-258.
 2. The adapter is not limited to a fixed list of classes: any path the APIC answers with an `imdata`
-   list can be mapped. Source: Adapter lines 249-253. ⚠️ Reasoned from the code; no test reads a class
+   list can be mapped. Source: Adapter lines 249-253. Not verified: Reasoned from the code; no test reads a class
    other than the example's. Flag for the adapter owner.
 3. The example sync configuration maps five kinds from four classes: tenants (`fvTenant`) to
    `OrganizationCustomer`, the fabric (`fabricTopology`) to `LocationMetro` and `LocationBuilding`,
@@ -64,7 +65,7 @@ States:
 5. When to use it (labelled recommendation, no source states it): a team that runs Cisco ACI fabrics
    and keeps its data center inventory in Infrahub uses this adapter to create the fabric's switches,
    interfaces and tenants as nodes from what the APIC already records, instead of entering them by hand.
-   ⚠️ Recommendation for the product owner to confirm. The plan has no ACI-specific situation; the
+   Not verified: Recommendation for the product owner to confirm. The plan has no ACI-specific situation; the
    situation for every adapter page is at plan line 1029.
 
 Replaces today's lines 15-19 ("What is Cisco ACI?"), which describe the vendor's product, as the plan
@@ -90,16 +91,16 @@ States:
 1. The Sync image holds no ACI adapter. An Adapter Manager or an administrator installs a version from
    the Git repository `opsmill/infrahub-sync-adapters`, directory `adapters/aci`, with a tag or a full
    commit SHA. Link to "Manage adapter versions". Sources: `docs/docs/integrations/managing-adapters.mdx`
-   lines 5-15, 152-171; Today lines 23-25. ⚠️ The repository is private and has no tag (Q1).
+   lines 5-15, 152-171; Today lines 23-25. Not verified: The repository is private and has no tag (Q1).
 2. Without an active version, registration refuses the sync configuration with `missing-adapter`, and a
    run is refused with `adapter-not-installed`. Sources: managing-adapters.mdx lines 444-446 and 515-518.
 3. The adapter needs no library beyond what Sync provides (`requests`, `urllib3`). Source:
    `adapters/aci/pyproject.toml` lines 6-12.
 4. An APIC account with a username and password, and network access from each sync worker to the APIC
    address. The adapter logs in with `aaaLogin.json` and then sends only GET requests. Sources: Adapter
-   lines 100-110, 186-188; no code calls `post` other than the login. ⚠️ Which APIC role or security
+   lines 100-110, 186-188; no code calls `post` other than the login. Not verified: Which APIC role or security
    domain is enough is not known (Q3).
-5. An APIC certificate signed by a private certificate authority: the worker trusts the certificates of
+5. An APIC certificate signed by a private certificate authority: on a Compose deployment, the worker trusts the certificates of
    `INFRAHUB_SYNC_CA_CERTIFICATES` for the ACI adapter. Link to the private CA page. Source:
    `docs/docs/deploy/install/private-ca.mdx` lines 30-42.
 
@@ -115,8 +116,11 @@ changing the value.
 - `infrahub-sync credentials create apic-account --username <APIC username>`, which asks for the
   password without echoing it. Source: credentials.mdx lines 118-123.
 - A Credential Manager or an administrator creates it. Source: credentials.mdx lines 47-52.
-- Registration refuses `username` or `password` written in `settings`, with `inline-credential-value`.
-  Sources: Validation lines 285-307, 496-497; credentials.mdx lines 151-152.
+- Registration refuses `username` or `password` written in `settings`. Beside a `credential` key, the
+  refusal is `credential_setting_with_named_credential` ("credential setting refused because the block
+  names a credential"); in a block that names no credential, the finding is `inline-credential-value`.
+  Sources: `infrahub_sync/configuration/models.py` lines 87-88 and 242-270; Validation lines 285-307,
+  496-497; credentials.mdx lines 151-152.
 - `credential-not-used` cannot occur for this adapter, because its fields do not depend on a setting
   (Declaration line 25). Not stated on the page; recorded here so the draft does not copy the generic
   sentence from the plan (plan line 1063).
@@ -127,7 +131,7 @@ States: the source and destination blocks of the example, in the 3.0 format, wit
 `examples/aci_to_infrahub/package.yml`. About 15 lines of YAML, taken from Example lines 1-26.
 
 - Uses `https://apic.example.com` and the credential names of the example. Source: Example lines 14-26.
-- Points to the repository file on the branch that the release documentation links to. ⚠️ Today's link
+- Points to the repository file on the branch that the release documentation links to. Not verified: Today's link
   goes to `feature/v3-develop` (Today line 13); which branch the 3.0 docs link to is a question for the
   whole section, not this page.
 - Does not repeat the mapping here; the mapping is the next section but one.
@@ -180,16 +184,17 @@ Drops today's "Basic device mapping" (lines 87-104), because it repeats the exam
 Each with its source:
 
 - One GET request for each mapping entry, with no paging parameters. Whether the APIC returns every
-  object of a large class in one answer is not known. Source: Adapter line 252. ⚠️ Q4.
+  object of a large class in one answer is not known. Source: Adapter line 252. Not verified: Q4.
 - Every sync reads every mapped class in full; the adapter does not read only changes. Source:
   Declaration line 27 (`incremental_extraction: false`).
-- A request has a fixed time limit of 30 seconds. A GET is retried three times on HTTP 429, 500, 502,
-  503 and 504; the login is not retried. Source: Adapter lines 89-98, 128.
+- A request has a fixed time limit of 30 seconds. Retries on HTTP 429, 500, 502, 503 and 504 (three,
+  with backoff) apply to GET, HEAD and OPTIONS only, so they do not apply to the login POST. Source:
+  Adapter lines 89-98, 128.
 - Fixed values of `false`, `0`, `""` and `[]` in a field's `static` are dropped. Sources: Adapter
   lines 278-279; plan line 1443.
 - Only `fabricNode` objects get a source ID. Objects of other classes have none, so two objects that
   produce the same identifier values are reported as a duplicate identity and the second is left out.
-  Sources: Adapter lines 348-367; `infrahub_sync/__init__.py` lines 1012-1044. ⚠️ Reasoned from the
+  Sources: Adapter lines 348-367; `infrahub_sync/__init__.py` lines 1012-1044. Not verified: Reasoned from the
   code; flag for the adapter owner.
 - Deletes: a plan can list nodes that the APIC no longer returns, and apply never executes a delete.
   Link to the plan-and-apply page. Source: `docs/docs/plan-and-apply/running-a-sync.mdx` lines 340-344.
@@ -197,9 +202,9 @@ Each with its source:
 ### Troubleshooting
 
 Each entry: what the reader views, the cause in the code, what to do. Sources are the code paths; none
-of these messages was reproduced against an APIC. ⚠️ Flag for the adapter owner to check.
+of these messages was reproduced against an APIC. Not verified: Flag for the adapter owner to check.
 
-1. **Wrong username or password.** The login fails with HTTP 401 or 403 and the log has "HTTP error
+1. **Wrong username or password.** The login fails with an HTTP error status and the log has "HTTP error
    when calling …aaaLogin.json". The adapter logs the warning "Failed to build device mapping from
    fabricNode data" and starts, then the first read fails with "Error fetching data from REST API".
    Sources: Adapter lines 112-135, 343-344, 251-256. Action: set a new value with `credentials set`.
@@ -232,7 +237,7 @@ sync; Trust a private certificate authority.
 | Today | After | Reason |
 | --- | --- | --- |
 | "Use this adapter" (lines 7-13) | Content moves into "Example sync configuration" and "Stored credential" | Template order (plan lines 431-441). |
-| "Environment variables" (lines 70-79) and the `CISCO_APIC_VERIFY` line in troubleshooting (line 175) | Removed | Running an adapter outside the service is not supported in 3.0 (plan line 1067, open question 11). ⚠️ The code still reads these variables outside a registered run (Adapter lines 213-220; Tests `test_aci_client_settings.py` lines 94-117). Q2. |
+| "Environment variables" (lines 70-79) and the `CISCO_APIC_VERIFY` line in troubleshooting (line 175) | Removed | Running an adapter outside the service is not supported in 3.0 (plan line 1067, open question 11). Not verified: The code still reads these variables outside a registered run (Adapter lines 213-220; Tests `test_aci_client_settings.py` lines 94-117). Q2. |
 | "Notes: login timestamps in UTC" (line 83) | Removed | Internal detail with no effect on the reader's configuration. |
 | "Basic device mapping" (lines 87-104) | Replaced by the example's fabric nodes entry | Repeats the example with fewer fields. |
 | "General debugging" (lines 194-197) | Replaced by the log line in troubleshooting item 4 | Its claim "Logs will not include secrets" is not supported: Adapter line 257 logs every raw object at DEBUG level. |
@@ -273,7 +278,7 @@ Recorded as a ledger: each applies to the whole page, not one sentence.
    `72e373027` say a Credential Manager or an administrator (credentials.mdx lines 47-52), and an Adapter
    Manager or an administrator installs adapters (managing-adapters.mdx lines 27-33). The outline
    follows the docs at the commit.
-6. **Why-layer.** The plan states the situation for all adapter pages (plan line 1029), not for ACI. The
+6. **When to use the adapter.** The plan states the situation for all adapter pages (plan line 1029), not for ACI. The
    ACI sentence in the opening is a labelled recommendation.
 7. **"What the adapter reads".** The plan has no entry of its own for ACI. The outline adds that the
    example's classes are not a limit of the adapter, and what the example leaves out.
@@ -316,16 +321,16 @@ API adapter cannot log in with `aaaLogin.json` (plan lines 1159-1176 list its me
 5. **Logs.** Where does a reader view the adapter's log lines ("Built ACI device mapping with N
    entries", Adapter line 340) for a 3.0 run, and can DEBUG be turned on for one worker? No page at
    `72e373027` that was read says.
-6. **Why-layer.** Confirm or correct the recommended "when to use it" sentence (opening item 5).
+6. **When to use the adapter.** Confirm or correct the recommended "when to use it" sentence (opening item 5).
 7. **Other classes.** Confirm that any APIC class path can be mapped (opening item 2), and whether the
    page should show one more example, such as VRFs (`fvCtx`) or bridge-domain subnets (`fvSubnet`),
    which the Nautobot SSoT integration reads. No example in the repositories maps them.
 8. **Source IDs.** Confirm the duplicate-identity limit for classes other than `fabricNode` (Limits,
    item 5).
 9. **Missing credential.** Which finding does registration report for an `aci` block with no
-   `credential` key? Not found in `credential_admission.py` or `validation.py` (searched for the
-   `credential-*` codes; only `credential-not-found`, `credential-field-missing`,
-   `credential-method-unknown`, `credential-format-removed` and `credential-not-used` exist).
+   `credential` key? `credential_admission.py` lines 126-128 say such a block gives no stored-credential
+   finding, and the adapter then fails at run time with "username and password must be specified!"
+   (Adapter lines 232-234). Whether validation refuses it earlier was not found.
 10. **Example values.** The example hard-codes a city name and short name for `LocationMetro` and
     `LocationBuilding` (Example lines 58-86). Should the page's excerpt keep them, or should the
     example use a neutral value?
@@ -334,7 +339,7 @@ API adapter cannot log in with `aaaLogin.json` (plan lines 1159-1176 list its me
 
 The user was not available. Each gate is written here instead of being sent.
 
-### Step 0 gate: triage
+### Triage
 
 - **Kind of work:** new feature docs. The page exists, but the plan asks for a rewrite on a new template
   and the only sources are the code, the example and the plan entry; code shows how the adapter
@@ -351,7 +356,7 @@ The user was not available. Each gate is written here instead of being sent.
 Rules read since the skill started: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`,
 `02-workflow/step-0.5-detect-repo.md`
 
-### Step 2 gate: audit of today's page
+### Audit of today's page
 
 - Today's page is 198 lines, in the V2 order: a "Use this adapter" section, the vendor description,
   requirements, direction, configuration, environment variables, two mapping examples, the Jinja
@@ -368,7 +373,7 @@ Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/
 `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`,
 `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`
 
-### Step 2.5 gate: review of the plan entry
+### Review of the plan entry
 
 - Placement: the Integrations section of the Sync site is the canonical home for adapter pages
   (navigation map, "Cross-repo placement": "How Infrahub Sync works (concepts, configuration, adapters)"
@@ -379,7 +384,7 @@ Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/
 
 Rules read since the last gate: `02-workflow/step-2.5-spec-review.md`
 
-### Step 2.7 gate: comparable docs and gaps
+### Comparable docs and gaps
 
 - Benchmarked: Nautobot SSoT ACI (user and setup pages), Meltano Hub `tap-github`, the Infrahub LDAP
   model page.
@@ -393,12 +398,12 @@ Rules read since the last gate: `02-workflow/step-2.5-spec-review.md`
 
 Rules read since the last gate: none
 
-### Step 3 gate: outline
+### Outline
 
 - Scope: full rewrite on the template, 110 to 140 lines (plan range 80-150, plan line 1071).
 - Placement: unchanged, `docs/docs/integrations/aci.mdx`, per the navigation map's cross-repo rule.
 - Pattern: single page, reference with short how-to sections.
-- Why-layer: one reasoned sentence, labelled for the product owner (Q6). All other claims are sourced.
+- When to use the adapter: one reasoned sentence, labelled for the product owner (Q6). All other claims are sourced.
 - Tutorial: none in scope.
 - Pull request: one, this page only.
 - Not produced at this phase: the checks file (`integrations-aci.checks.md`). Its subject and verb walks
