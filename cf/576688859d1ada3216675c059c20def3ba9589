@@ -1,0 +1,24 @@
+dev/guidelines/documentation-vocabulary.md
+  s_902467517a6b7a::t_12dfcf5233d840 133-137,140-141
+  s_902467517a6b7a::t_3b9d951b9881e0 212-214
+  s_902467517a6b7a::t_029fc55b6ff577 104-106
+  s_902467517a6b7a::t_6e2dd0db2bbeac 78-79
+  s_902467517a6b7a::t_e41aafd2bb5354 174-175
+  s_902467517a6b7a::t_fc24f496edbb51 87-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf576688859d1ada3216675c059c20def3ba9589",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
