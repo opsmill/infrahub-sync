@@ -1,0 +1,64 @@
+docs/docs/plan-and-apply/sync-without-review.mdx
+  s_902467517a6b7a::t_c9579487c64a34 12
+  s_902467517a6b7a::t_2757d77629d11d 1-11,13-76
+docs/docs/plan-and-apply/proposed-change.mdx
+  s_902467517a6b7a::t_e44371c202e8b0 1-40,42-57
+  s_902467517a6b7a::t_c1c699bb9932fc 41
+docs/docs/plan-and-apply/create-review-apply.mdx
+  s_902467517a6b7a::t_06bfb632713278 1-20,22-32,34-119,121-138
+  s_902467517a6b7a::t_93ff420463c747 21
+  s_902467517a6b7a::t_4338af86744d52 33
+  s_902467517a6b7a::t_b02c87085a3473 120
+docs/docs/plan-and-apply/overview.mdx
+  s_902467517a6b7a::t_0725152d70d676 1-50
+dev/specs/docs/plan-and-apply-create-review-apply.checks.md
+  s_902467517a6b7a::t_4a738ba7fdaeb6 1-80
+dev/specs/docs/plan-and-apply-create-review-apply.md
+  s_0d23ea8744f689::t_b6c0a83a5a8bc6 126-132
+dev/specs/docs/plan-and-apply-overview.checks.md
+  s_902467517a6b7a::t_92f83d99aa1fff 1-56
+dev/specs/docs/plan-and-apply-overview.md
+  s_0d23ea8744f689::t_63c6aeb81a5480 115-121
+dev/specs/docs/plan-and-apply-proposed-change.checks.md
+  s_902467517a6b7a::t_636b7f6d1656b9 1-68
+dev/specs/docs/plan-and-apply-proposed-change.md
+  s_0d23ea8744f689::t_2a979ea179500c 120-126
+dev/specs/docs/plan-and-apply-sync-without-review.checks.md
+  s_902467517a6b7a::t_1c82333a3a9054 1-53
+dev/specs/docs/plan-and-apply-sync-without-review.md
+  s_0d23ea8744f689::t_2c5cade7c17e2e 117-123
+dev/specs/docs/plan-and-apply.pr.md
+  s_5f4a385cfe2e27::t_d88a8a77127de2 1-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d41296990587241aa9a7b5c2b8a15740410fef1c",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_5f4a385cfe2e27": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa82f5b56a2aaac00",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
