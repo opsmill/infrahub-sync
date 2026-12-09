@@ -336,10 +336,14 @@ export function ScheduleFormDialog({
     undefined;
   const version = form.registry_version ?? newestVersion;
   // The destination of the chosen version: a destination without branches offers only the direct write.
-  const declared = useQuery({
+  const versionRead = useQuery({
     ...configVersionQuery(configId ?? "", version ?? 0),
     enabled: Boolean(configId) && version !== undefined,
-  }).data;
+  });
+  const declared = versionRead.data;
+  // Not when the read fails, for example without permission to read the version: the Sync API
+  // then decides, as before.
+  const destinationPending = versionRead.isPending && versionRead.fetchStatus !== "idle";
   const destination = declared
     ? describeSystem(declared.declared_content.configuration.destination)
     : undefined;
@@ -445,6 +449,7 @@ export function ScheduleFormDialog({
     timezone: form.timezone,
     operation: form.operation,
     writeTarget: form.write_target,
+    destinationPending,
     allowedOperations,
     lateProblem,
   });

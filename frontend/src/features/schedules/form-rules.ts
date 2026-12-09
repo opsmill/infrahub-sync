@@ -99,6 +99,11 @@ export interface FormCheck {
   /** `null` until a target is chosen after a change to "Plan and write". */
   writeTarget: string | null;
   /**
+   * The destination of the chosen version is still being read. Until it is, the form cannot tell
+   * whether branch review is possible: the Sync API refuses it for a destination without branches.
+   */
+  destinationPending: boolean;
+  /**
    * The operations the account may manage. Changing a schedule's operation needs the permission
    * for both, so the change form passes the opening operation too; `undefined` while `GET /me`
    * has not answered, and the Sync API decides.
@@ -147,6 +152,8 @@ export function formProblems(check: FormCheck): FormProblem[] {
   if (mode) problems.push({ field: "mode", text: mode });
   if (check.operation === "sync" && check.writeTarget === null)
     problems.push({ field: "target", text: "Choose where each run writes." });
+  else if (check.operation === "sync" && check.destinationPending)
+    problems.push({ field: "target", text: "Loading the destination of this version." });
   if (check.lateProblem) problems.push({ field: "late", text: check.lateProblem });
   return problems;
 }

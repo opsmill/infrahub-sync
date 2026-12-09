@@ -27,6 +27,7 @@ vi.hoisted(() => {
 });
 
 import { queryClient } from "#/api/client";
+import { configVersionQuery } from "#/api/queries";
 import { clearToken, getToken, setToken } from "#/api/token";
 
 import { ScheduleFormDialog } from "./ScheduleFormDialog";
@@ -47,7 +48,7 @@ const INFRAHUB = { name: "infrahub", settings: { url: "http://infrahub-server:80
 
 let created: Record<string, unknown>[] = [];
 
-function open(destination: Record<string, unknown>) {
+function open(destination: Record<string, unknown> | null, held?: Promise<void>) {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -70,12 +71,14 @@ function open(destination: Record<string, unknown>) {
       permissions: ["read-write-schedules", "manage-write-schedules", "manage-plan-schedules"],
     },
     "/configs/to-pm/versions": { items: [{ registry_version: 1 }], next_cursor: null },
-    "/configs/to-pm/versions/1": {
-      declared_content: { configuration: { source: { name: "infrahub" }, destination } },
-    },
   };
+  if (destination)
+    endpoints["/configs/to-pm/versions/1"] = {
+      declared_content: { configuration: { source: { name: "infrahub" }, destination } },
+    };
   vi.stubGlobal("fetch", async (request: Request) => {
     const path = new URL(request.url).pathname.replace(/^\/api/, "");
+    if (held && path === "/configs/to-pm/versions/1") await held;
     if (request.method === "POST") {
       const body = await request.json().catch(() => null);
       if (path === "/schedules/next-starts") return Response.json({ starts: [] });
@@ -169,6 +172,38 @@ it("keeps branch review and the default branch for Infrahub", async () => {
   expect(within(targets).getAllByRole("radio")).toHaveLength(2);
   expect(within(targets).getByText("Branch review")).toBeTruthy();
   expect(within(targets).getByText("Default branch")).toBeTruthy();
+
+  const body = await createSchedule();
+
+  expect(body).toMatchObject({ operation: "sync", write_target: "branch-review" });
+});
+
+it("does not create the schedule until the destination of the version is read", async () => {
+  let release = () => {};
+  open(PEERING_MANAGER, new Promise<void>((resolve) => (release = resolve)));
+
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "nightly" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+
+  expect(await screen.findAllByText("Loading the destination of this version.")).not.toHaveLength(
+    0
+  );
+  expect(created).toHaveLength(0);
+
+  release();
+  expect(
+    await screen.findByText("Each run plans, then writes the changes to Peering Manager.")
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+  await waitFor(() => expect(created).toHaveLength(1));
+
+  expect(created[0]).toMatchObject({ operation: "sync", write_target: "default-branch" });
+});
+
+it("leaves the write target to the Sync API when the version cannot be read", async () => {
+  open(null);
+  const { queryKey } = configVersionQuery("to-pm", 1);
+  await waitFor(() => expect(queryClient.getQueryState(queryKey)?.status).toBe("error"));
 
   const body = await createSchedule();
 
