@@ -1,0 +1,58 @@
+docs/docs/integrations/netbox.mdx
+  s_902467517a6b7a::t_ab80ef5a12ae46 183-185,187-188
+  s_902467517a6b7a::t_df393d17d9d826 180-182
+  s_902467517a6b7a::t_d745b2b723de00 175-176
+  s_902467517a6b7a::t_4ca1958400b847 156
+  s_902467517a6b7a::t_ec07fdcba4098d 46-48
+  s_902467517a6b7a::t_1b229b0ad98d3b 168-169
+  s_902467517a6b7a::t_79168b27c921c0 5-7,9-11,13,16-17,19,21,23-25,27-33,35,41-42,44,50,52-54,56-62,64,66,70,81,87-93,96-99,103,107-108,110-112,114,116-119,121-122,124-148,152-153,155,159-166,170-174,177-179,186,189-211,213-214,216-223,228,230,232-235
+  s_902467517a6b7a::t_71ef30aac8f09c 8
+  s_902467517a6b7a::t_7f3350664faa54 15
+  s_902467517a6b7a::t_8253ad7a587c47 36-38
+  s_902467517a6b7a::t_3bb27e55d3c2ea 67-68
+  s_902467517a6b7a::t_f41a223186a268 100-101
+  s_902467517a6b7a::t_b4102892bf914f 151
+  s_902467517a6b7a::t_7678a54951351c 154
+  s_902467517a6b7a::t_16052350bb6d89 157-158
+  s_902467517a6b7a::t_826d3a0a6d6d99 167
+  s_902467517a6b7a::t_c364d2d442d28b 231
+  s_902467517a6b7a::t_2e28e754ed6f2e 236
+  s_8aaac392466936::t_b55bcaa94725b7 39,225-226
+.vale/styles/Infrahub/sentence-case.yml
+  s_902467517a6b7a::t_bf6556d894b097 57
+dev/specs/docs/integrations-netbox.md
+  s_902467517a6b7a::t_8743e16ba4131d 25
+  s_90ef5f125da1da::t_2b9bd2021bfe5f 377-393,395,397-398,402-409,483-533
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f24a9a43989875ea4959e79d9509bd77fab349d",
+  "prompts": {},
+  "sessions": {
+    "s_8aaac392466936": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a5129db0b3c7fcdbb",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_90ef5f125da1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a28dc92323099d22f",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
