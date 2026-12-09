@@ -310,6 +310,62 @@ install another adapter version, remove a version.
   `03-patterns/section-wide-migration.md` (not a reorganization). Draft and Ship rows: not in scope,
   the work stops after Step 3.
 
+### Step 9: pre-PR audit (drafting round, 2026-12-09)
+
+- Factual pass: each claim on the page re-checked against `adapters/webex/` of
+  `opsmill/infrahub-sync-adapters` at `ed49176` (`origin/main`), not the fork used for the outline.
+  The client and adapter modules have the same line numbers as at the fork's `68f8c6c`; the only code
+  difference is the import of `GenericrestapiAdapter` from `infrahub_sync_genericrestapi.adapter`
+  (`adapter.py:14`). The declaration is version 1.1.0, not 1.0.0. One claim was rewritten: "Webex
+  applies its rate limit to every request" had no source and became the HTTP 429 behavior of
+  `client.py:306-318`.
+- Placement pass: path and sidebar unchanged, as agreed.
+- Customer-data pass: no customer, person, real host or address on the page, in the PR body, in the
+  branch name or in the commit message.
+- Voice pass: subject walk of 137 sentences (10 rewritten, 4 flagged), verb walk of 47 verbs (4
+  replaced), in `dev/specs/docs/integrations-webex.checks.md`; naturalness read done.
+- Terminology pass: "sync configuration" in prose; literal messages keep "registered configuration
+  package" and "project" as the code has them.
+- Corrections ledger: the three standing decisions hold.
+- Overview content and thin input: the why-layer is reasoned (paragraph 2) and the token guidance has
+  no source; both are open questions in the PR body.
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+  `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`,
+  `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`,
+  `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`,
+  `02-workflow/step-8-cross-reference.md`, `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md`,
+  `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`.
+
+### Step 10: PR description
+
+- Written to `dev/specs/docs/integrations-webex.pr.md`, on the skill's headings because the
+  repository has no PR template. No pull request opened.
+- Rules read since the last gate: `02-workflow/step-10-pr-description.md`,
+  `02-workflow/step-11-lint-commit-push.md`.
+
+## Changes to this outline in the drafting round (2026-12-09)
+
+Decisions from the user, applied:
+
+- Install source: `opsmill/infrahub-sync-adapters`, `main` at `ed49176`. Every adapter-code citation
+  above that names commit `68f8c6c` now means `ed49176`; the line numbers of `client.py` and
+  `adapter.py` are the same. The adapter version is 1.1.0 (declaration line 4). The install command
+  uses `--ref v1.1.0` with a TODO for the tag name.
+- Shared REST code: at `ed49176`, the Webex adapter does not carry a copy. It depends on the
+  `genericrestapi` adapter of the same repository through `../genericrestapi`
+  (`adapters/webex/pyproject.toml`, `[tool.uv.sources]`). Its changelog says that installing it
+  needs a Sync version that accepts that dependency. The "Left out" item about
+  `infrahub_sync_webex/genericrestapi.py` above described the fork and no longer applies;
+  `git-runtime.md` lines 118-126 now match the layout but say an install refuses it. The page carries
+  a TODO for the Sync version.
+- Token: the page states only what the code does, with a TODO for the guidance (open question 1).
+- Example: linked as it is, on `feature/v3-develop` because it is not on `main`, with a TODO for a
+  3.0 package (open question 3).
+- Environment variables: the troubleshooting rows for the `*_env` settings and for `{env: NAME}`
+  references were dropped, because the user decided not to mention environment variables.
+  Troubleshooting keeps the `service_app` and missing-token messages.
+- Python range (open question 8): left out of the page.
+
 ## Corrections ledger
 
 No user corrections in this session. Standing decisions from the plan that apply as corrections:
