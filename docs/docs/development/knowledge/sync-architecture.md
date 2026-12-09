@@ -271,7 +271,8 @@ API safe ([issue 469](https://github.com/opsmill/infrahub-sync/issues/469)):
    it reaches its transaction, and answers `409 idempotency-in-progress` with the `mutation_id`
    of the receipt. The claim time is written in UTC with microseconds, so text order is time
    order on SQLite and PostgreSQL.
-3. **Every failure releases the receipt.** Each service calls `release_mutation` with its claim
+3. **A failure of a claimed request releases the receipt.** Every service except run requests
+   and run cancel, which follow their own path (see below), calls `release_mutation` with its claim
    time in a `finally` block unless the answer was stored, so an error or a stop that is not an
    `Exception` inside a running process lets the same key run again at once. The release returns
    the receipt to `reserved` only while it still holds that claim time, so a late failure of a

@@ -2567,7 +2567,10 @@ stopped during a request, for example after a restart of its container, send the
 again with the same key:
 
 - When the stopped request had saved its change, the retry returns the stored answer, with the
-  same status and body as a request that was not interrupted.
+  same status and body as a request that was not interrupted. A schedule request is the
+  exception: its retry first matches the schedule with Prefect again, and answers
+  `503 orchestration-unavailable` while Prefect cannot be reached. The schedule and its answer
+  stay saved, and a retry with the same key once Prefect answers again returns the answer.
 - When the stopped request had saved nothing, the retry can answer
   `409 idempotency-in-progress` for up to 15 minutes after the stopped request started. After
   15 minutes, the retry runs the request as a first attempt.
