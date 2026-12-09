@@ -1,0 +1,58 @@
+dev/specs/docs/mapping-register-and-validate.checks.md
+  s_902467517a6b7a::t_f5e61cf3f8d4f0 1-91
+dev/specs/docs/mapping-register-and-validate.md
+  s_902467517a6b7a::t_e2a8da74897f2d 80-88
+dev/specs/docs/mapping-overview.checks.md
+  s_902467517a6b7a::t_89a3293cf00cd5 1-49
+dev/specs/docs/mapping-update.checks.md
+  s_902467517a6b7a::t_1a2d5c27edd38e 1-49
+dev/specs/docs/mapping-prepare-the-schema.checks.md
+  s_902467517a6b7a::t_6b40d7d0a54c09 1-50
+dev/specs/docs/mapping-overview.md
+  s_902467517a6b7a::t_e2a8da74897f2d 80-87
+docs/docs/mapping/update.mdx
+  s_902467517a6b7a::t_4692a00f48fad1 1-7,9,11-84
+  s_902467517a6b7a::t_1886fd9d92984f 8,10
+dev/specs/docs/mapping-prepare-the-schema.md
+  s_902467517a6b7a::t_e2a8da74897f2d 80-87
+docs/docs/mapping/prepare-the-schema.mdx
+  s_902467517a6b7a::t_75e90e536d585f 34
+  s_902467517a6b7a::t_1a85beb83126db 31
+  s_902467517a6b7a::t_c802c2e520e059 1-25,27-30,32-33,35-44
+  s_902467517a6b7a::t_4119faf47d0f73 26
+dev/specs/docs/mapping-update.md
+  s_902467517a6b7a::t_e2a8da74897f2d 76-83
+docs/docs/mapping/overview.mdx
+  s_902467517a6b7a::t_42817d103ba4e2 1-45
+docs/docs/mapping/map-data.mdx
+  s_902467517a6b7a::t_688620fd09dde6 1-58,75-134,138-139
+  s_902467517a6b7a::t_f5ac78964ee836 135-137
+  s_902467517a6b7a::t_f27b65d7c26366 59-74
+dev/specs/docs/mapping.pr.md
+  s_902467517a6b7a::t_36225078299b6f 1-70,72-76
+  s_902467517a6b7a::t_22fe459f7189c5 71
+docs/docs/mapping/register-and-validate.mdx
+  s_902467517a6b7a::t_75e90e536d585f 87,100-105
+  s_902467517a6b7a::t_7ec8f31e530604 1-32,34-86,88-99,106-124
+  s_902467517a6b7a::t_a3b36217a6f1b2 33
+dev/specs/docs/mapping-map-data.checks.md
+  s_902467517a6b7a::t_5e2be24898317b 1-99
+dev/specs/docs/mapping-map-data.md
+  s_902467517a6b7a::t_e2a8da74897f2d 81-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3db21756ac3c9c09edfc0fc1128d3864f705061b",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
