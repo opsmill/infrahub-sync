@@ -8,6 +8,7 @@ import TabItem from '@theme/TabItem';
 A schedule holds one registered version of a sync configuration, a cron expression with five fields, and a time zone (`UTC` when you name none). At each time of the cron expression, a worker starts a sync of that version. Create a schedule when a sync must run at fixed times, for example twice a day against a DCIM system, and nobody is present to start it.
 
 Because nobody is present at a start, decide before you create the schedule what happens when the previous sync is still running, when the service was down at a start time, and when syncs keep failing.
+
 ## What a schedule holds
 
 - The shortest cadence is one minute.

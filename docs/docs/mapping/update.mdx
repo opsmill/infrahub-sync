@@ -16,12 +16,12 @@ The order of these steps matters: each one needs the one before it.
 1. Edit the file and register it as a new version of the same configuration.
 
    <Tabs groupId="method" queryString>
-     <TabItem value="web" label="Web interface" default>
+   <TabItem value="web" label="Web interface" default>
 
    Open the page of the configuration and drop the file on **Add a version**. Select **Register** when the review step shows "Valid against branch B". See [Register and validate a sync configuration](./register-and-validate.mdx).
 
-     </TabItem>
-     <TabItem value="cli" label="CLI">
+   </TabItem>
+   <TabItem value="cli" label="CLI">
 
    ```shell
    infrahub-sync configs version CONFIG_ID package.yml --reason "update the device mapping"
@@ -29,7 +29,7 @@ The order of these steps matters: each one needs the one before it.
 
    Do not use `configs register` for an edited file. It creates a separate configuration with a new `config_id`.
 
-     </TabItem>
+   </TabItem>
    </Tabs>
 
 2. Validate the new version against the branch that the sync writes to, and fix each finding by registering another version:
@@ -47,18 +47,18 @@ The order of these steps matters: each one needs the one before it.
 4. Change each schedule that uses the configuration to the new version.
 
    <Tabs groupId="method" queryString>
-     <TabItem value="web" label="Web interface" default>
+   <TabItem value="web" label="Web interface" default>
 
    Open the page of the schedule and select **Change to version N**. The button appears when a newer version of the configuration is registered.
 
-     </TabItem>
-     <TabItem value="cli" label="CLI">
+   </TabItem>
+   <TabItem value="cli" label="CLI">
 
    ```shell
    infrahub-sync schedules change SCHEDULE --version NEW_VERSION
    ```
 
-     </TabItem>
+   </TabItem>
    </Tabs>
 
    While a schedule names an older version, `schedules list` and `schedules show` print `warning: a newer version of this configuration exists: <config_id> version <n>`.
