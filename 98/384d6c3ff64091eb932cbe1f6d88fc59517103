@@ -1,0 +1,40 @@
+dev/specs/docs/integrations-nautobot.pr.md
+  s_902467517a6b7a::t_ae95e2519a39a1 1-76
+dev/specs/docs/integrations-nautobot.checks.md
+  s_902467517a6b7a::t_5dc889797070b6 1-169
+docs/docs/integrations/nautobot.mdx
+  s_902467517a6b7a::t_81b08ab3377f19 5
+  s_902467517a6b7a::t_19a2ab1ec68e35 11
+  s_902467517a6b7a::t_7efb9e949d6fa1 127-128
+  s_902467517a6b7a::t_e7eb7995de318e 7,9,15,17,19-20,22,24,26,28-32,34,36,38,40-42,46,48,50,61,70,74-76,78,80,93-112,116,119-121,125,130,132-149,151-153,155-159
+  s_902467517a6b7a::t_9f74c0ee4b05b4 150
+  s_902467517a6b7a::t_7c800aa07adf8a 77,82,90,115,117,123
+  s_902467517a6b7a::t_9e4e0faa2c7030 18
+  s_902467517a6b7a::t_3fd23c7b7b7cb2 84
+  s_902467517a6b7a::t_69708da0ab4301 21,44,86,154
+  s_902467517a6b7a::t_8680f056e1739b 67,88,129
+  s_902467517a6b7a::t_1296d91b6f4bda 72
+  s_902467517a6b7a::t_3382a1a8722409 118,122
+docs/docs/deploy/install/platforms-and-limits.mdx
+  s_902467517a6b7a::t_cbd11993d13e66 32
+examples/nautobot_to_infrahub/package.yml
+  s_902467517a6b7a::t_d07f57dae5794c 1-511
+dev/specs/docs/integrations-nautobot.md
+  s_902467517a6b7a::t_7cb679cd4e2bda 416-482
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98384d6c3ff64091eb932cbe1f6d88fc59517103",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
