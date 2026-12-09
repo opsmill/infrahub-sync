@@ -8,7 +8,7 @@
 
 Infrahub Sync synchronizes infrastructure data between Infrahub and other systems, such
 as NetBox, Nautobot, IP Fabric, and Slurp'it. You describe the source, the destination,
-and the field mapping in one YAML configuration package. The Sync service plans the
+and the field mapping in one YAML sync configuration. The Sync service plans the
 changes, you review the plan, and the service applies it.
 
 This branch, `feature/v3-develop`, is V3, which is in testing. V3 runs as a service: a
@@ -129,24 +129,24 @@ This build keeps its own BuildKit cache, so the first build starts with an empty
 
 ## Example: NetBox → Infrahub
 
-The repository includes a NetBox configuration package at
-`examples/netbox_to_infrahub/package.yml`. This example registers it with a deployed Sync
-service; edit the package's URLs for your NetBox and Infrahub first. For the local NetBox and
-Infrahub above, run `uv run invoke netbox.demo-package --dev-stack` instead, then follow
+The repository includes a NetBox sync configuration at
+`examples/netbox_to_infrahub/sync-configuration.yml`. This example registers it with a deployed Sync
+service; edit the sync configuration's URLs for your NetBox and Infrahub first. For the local NetBox and
+Infrahub above, run `uv run invoke netbox.demo-configuration --dev-stack` instead, then follow
 [Run a first sync](https://feature-v3-develop.infrahub-sync.pages.dev/development-stack#run-a-first-sync).
-Register the package once, then address the immutable configuration version returned by the
+Register the sync configuration once, then address the immutable configuration version returned by the
 service:
 
 ```bash
 export INFRAHUB_SYNC_API_URL=https://sync.example.com
 export INFRAHUB_SYNC_API_TOKEN=<token>
 
-# An administrator creates the two stored credentials that the package names.
+# An administrator creates the two stored credentials that the sync configuration names.
 # Each command asks for the token and does not echo it.
 uv run infrahub-sync credentials create netbox-token
 uv run infrahub-sync credentials create infrahub-token
 
-uv run infrahub-sync configs register examples/netbox_to_infrahub/package.yml \
+uv run infrahub-sync configs register examples/netbox_to_infrahub/sync-configuration.yml \
   --reason "register NetBox import"
 uv run infrahub-sync plan --config-id <config-id> --version <version> \
   --branch netbox-import --reason "review NetBox import"
@@ -155,7 +155,7 @@ uv run infrahub-sync apply <run-id> --expected-checksum <checksum> \
   --branch netbox-import --reason "apply reviewed NetBox import"
 ```
 
-The worker uses the source and destination URLs in the registered package. Environment
+The worker uses the source and destination URLs in the registered sync configuration. Environment
 variables such as `NETBOX_URL` or `INFRAHUB_ADDRESS` do not change them. The tokens are stored
 credentials: the Sync API stores each value encrypted, and the worker gets the values of a run
 from the Sync API, not from its environment. Read the
@@ -214,7 +214,7 @@ repository, and each sync worker installs the vendor SDK that the version locks.
 - If your source has a REST API but no dedicated adapter (ServiceNow, Infoblox, internal
   IPAM, and others), start with the Generic REST API adapter. The `examples/` directory
   includes Generic REST API configurations for LibreNMS, Observium, Device42, and PeeringDB.
-- A package can use the built-in `infrahub` adapter. Every other source, the Generic REST API
+- A sync configuration can use the built-in `infrahub` adapter. Every other source, the Generic REST API
   adapter and a custom adapter included, needs an active version in the Sync API. The maintained
   source adapters live in `opsmill/infrahub-sync-adapters` and are installed from Git. See the
   [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/automate/build-an-adapter)
@@ -222,14 +222,14 @@ repository, and each sync worker installs the vendor SDK that the version locks.
 
 ### Components
 
-- **Sync service.** The Sync API registers configuration packages, admits runs, and keeps
+- **Sync service.** The Sync API registers sync configurations, admits runs, and keeps
   run records, saved plans, and artifacts. The worker reads the source and destination and
   writes the reviewed plan.
 - **Declarative YAML configuration.** Per-field mapping with 14 filter operations
   (including `regex` and `is_ip_within`), per-field transforms, custom Jinja filters, and
   cross-reference resolution. When `order` is omitted, the write order comes from the
   mapping's references.
-- **Typer-based CLI.** Register and inspect configuration packages, create plan or sync
+- **Typer-based CLI.** Register and inspect sync configurations, create plan or sync
   runs, review saved plans, and apply a reviewed checksum through the Sync API.
 - **Custom CA certificates.** Trust an internal CA for the CLI's connection to the Sync API. A
   Compose worker cannot trust a custom CA yet; see the custom certificates guide.

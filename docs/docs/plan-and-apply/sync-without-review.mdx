@@ -14,18 +14,18 @@ Sync in one step when nobody needs to check the changes before they are written,
 
 ## Start the sync
 
-<Tabs groupId="method" queryString>
-  <TabItem value="cli" label="CLI" default>
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+In the dialog that starts a run, choose **Sync without review**, tick the confirmation, and select **Sync now**.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync sync --config-id CONFIG_ID --version 1 --branch BRANCH \
   --reason "inventory synchronization"
 ```
-
-  </TabItem>
-  <TabItem value="web" label="Web interface">
-
-In the dialog that starts a run, choose **Sync without review**, tick the confirmation, and select **Sync now**.
 
   </TabItem>
   <TabItem value="api" label="HTTP API">

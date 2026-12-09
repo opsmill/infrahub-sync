@@ -18,7 +18,7 @@ For the first connection and preview with existing systems, follow the
 
 ## The side-by-side pattern
 
-Both tools continue to operate. The existing system (NetBox or Nautobot) remains the system of record for the data it owns; Infrahub becomes the system of record for the rest. A sync project moves the existing system's data into Infrahub on a defined cadence, so Infrahub holds a current view of what NetBox or Nautobot owns, alongside anything modeled only in Infrahub.
+Both tools continue to operate. The existing system (NetBox or Nautobot) remains the system of record for the data it owns; Infrahub becomes the system of record for the rest. A sync configuration moves the existing system's data into Infrahub on a defined cadence, so Infrahub holds a current view of what NetBox or Nautobot owns, alongside anything modeled only in Infrahub.
 
 The side-by-side pattern fits when:
 
@@ -31,15 +31,15 @@ This pattern is also the typical starting point for a gradual migration. See [Mi
 
 ## Choosing which tool owns which data
 
-Decide which system is authoritative for each type of data before configuring a sync project. NetBox and Nautobot are always the source and Infrahub is always the destination, so a synced model's data comes from the existing system; Infrahub only mirrors it, subject to `diffsync_flags` — the setting that governs what each run is allowed to change, for example whether a source-only object is created in the destination. A destination-only object is never deleted, whatever flags are set. See [Sync instance configuration](../reference/config.mdx) for the field.
+Decide which system is authoritative for each type of data before configuring a sync configuration. NetBox and Nautobot are always the source and Infrahub is always the destination, so a synced model's data comes from the existing system; Infrahub only mirrors it, subject to `diffsync_flags` — the setting that governs what each run is allowed to change, for example whether a source-only object is created in the destination. A destination-only object is never deleted, whatever flags are set. See [Sync instance configuration](../reference/config.mdx) for the field.
 
 Common patterns:
 
 - **The existing system is authoritative for everything during initial evaluation.** Sync runs NetBox → Infrahub or Nautobot → Infrahub for every model in scope. Infrahub mirrors the existing system; edits made directly in Infrahub to a synced model are overwritten on the next run — no `diffsync_flags` setting exempts a matched object from that update. This is the safest starting configuration.
-- **Infrahub is authoritative for newly modeled data; the existing system stays authoritative for existing data.** The sync project covers only the models that come from NetBox or Nautobot. New data types (intent, design objects, custom schemas) live in Infrahub only and are outside the sync project's scope.
+- **Infrahub is authoritative for newly modeled data; the existing system stays authoritative for existing data.** The sync configuration covers only the models that come from NetBox or Nautobot. New data types (intent, design objects, custom schemas) live in Infrahub only and are outside the sync configuration's scope.
 - **Each system owns specific models.** For example, the existing system owns rack and cable data, synced into Infrahub; Infrahub owns device intent, IP allocations, and configuration data that has no NetBox or Nautobot equivalent and is never synced out.
 
-Document the ownership decision in the sync project's configuration comments — anyone reading the YAML later needs to understand the boundary.
+Document the ownership decision in the sync configuration's configuration comments — anyone reading the YAML later needs to understand the boundary.
 
 ## Mapping data between the existing system and Infrahub
 
@@ -47,7 +47,7 @@ NetBox and Nautobot each have a fixed schema. Infrahub has a custom schema that 
 
 For a typical mapping:
 
-- Start from an example in the [Infrahub Sync repository](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples). `examples/netbox_to_infrahub/package.yml` maps into the Infrahub schema library that the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) loads. `examples/nautobot-v1_to_infrahub/` and `examples/nautobot-v2_to_infrahub/` contain `config.yml` files that you convert to a package first; see [Convert a config.yml file](../mapping/register-and-validate.mdx#convert-a-configyml-file). Replace the example kind and field names with the equivalents in your Infrahub schema.
+- Start from an example in the [Infrahub Sync repository](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples). `examples/netbox_to_infrahub/sync-configuration.yml` maps into the Infrahub schema library that the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) loads. `examples/nautobot-v1_to_infrahub/` and `examples/nautobot-v2_to_infrahub/` contain `config.yml` files that you convert to a sync configuration first; see [Convert a config.yml file](../mapping/register-and-validate.mdx#convert-a-configyml-file). Replace the example kind and field names with the equivalents in your Infrahub schema.
 - For each source model you want to sync (sites, racks, devices, interfaces, IP addresses, VLANs, etc.), find the equivalent Infrahub model and map fields directly.
 - For field name differences (NetBox's `device_role` versus an Infrahub `role` attribute, or Nautobot's `status.name` versus NetBox's `status.value`), the schema mapping section of the YAML handles the translation.
 - For relationship differences, set the `reference` field on a mapping field to the related model. See [Schema mapping reference](../reference/schema-mapping.mdx).
@@ -70,7 +70,7 @@ NetBox and Nautobot both include a cable tracing feature that follows connection
 
 ### Other differences
 
-For any feature where the existing system has a direct capability and Infrahub does not, document the decision in the sync project configuration and update internal runbooks. Keeping a NetBox or Nautobot workflow alongside Infrahub is a valid long-term choice.
+For any feature where the existing system has a direct capability and Infrahub does not, document the decision in the sync configuration and update internal runbooks. Keeping a NetBox or Nautobot workflow alongside Infrahub is a valid long-term choice.
 
 ## Operational considerations
 
@@ -92,7 +92,7 @@ At that point, see [Migrate from NetBox or Nautobot](./migrate-from-netbox-nauto
 ## Related
 
 - [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx)
-- [Create a sync project](../mapping/write-a-configuration.mdx)
+- [Write a sync configuration](../mapping/write-a-configuration.mdx)
 - [Schema mapping reference](../reference/schema-mapping.mdx)
 - [NetBox adapter](../integrations/netbox.mdx)
 - [Nautobot adapter](../integrations/nautobot.mdx)

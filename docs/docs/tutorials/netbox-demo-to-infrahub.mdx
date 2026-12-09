@@ -75,7 +75,7 @@ You should see the Infrahub web interface with a navigation menu on the left sid
 ## Get Infrahub Sync
 
 The checkout provides the `infrahub-sync` command, `infrahubctl`, the Sync service image, and
-the example package this tutorial uses.
+the example sync configuration this tutorial uses.
 
 1. Clone the V3 branch beside the Infrahub directory and install the development environment:
 
@@ -194,7 +194,7 @@ name comes from the project name `infrahub` you gave `docker compose -p` in
 
 Once the Sync API is healthy, `dev.start` stores the two exported tokens in it and prints
 `Stored the credentials the shipped examples name: infrahub-token, netbox-token`. The example
-package names these two stored credentials. The worker gets both values from the Sync API for
+sync configuration names these two stored credentials. The worker gets both values from the Sync API for
 each run; its container holds no NetBox or Infrahub token.
 
 3. Point the CLI at the Sync API and check the service:
@@ -229,17 +229,17 @@ uv run infrahub-sync credentials set netbox-token
 For the addresses, the image rebuild after a code change, and the other stack commands, see
 [Local development stack](../development-stack.mdx#run-from-source).
 
-## Create the sync project
+## Write the sync configuration
 
-A sync project is a directory containing a `package.yml` file. Its `configuration` key names the source and destination adapters, maps source fields to destination fields, and includes references that let Infrahub Sync compute write order.
+A sync configuration is a directory containing a `sync-configuration.yml` file. Its `configuration` key names the source and destination adapters, maps source fields to destination fields, and includes references that let Infrahub Sync compute write order.
 
-1. Copy the example NetBox to Infrahub package, and set its Infrahub address to one the
+1. Copy the example NetBox to Infrahub sync configuration, and set its Infrahub address to one the
    worker can reach:
 
 ```bash
 mkdir -p .netbox
 sed 's#url: "http://localhost:8000"#url: "http://infrahub-server:8000"#' \
-  examples/netbox_to_infrahub/package.yml > .netbox/from-netbox.yml
+  examples/netbox_to_infrahub/sync-configuration.yml > .netbox/from-netbox.yml
 grep -n 'url:' .netbox/from-netbox.yml
 ```
 
@@ -251,36 +251,36 @@ not your machine. On Infrahub's network, which the worker joined at `invoke dev.
 API container answers at its service name, `infrahub-server`, on port 8000.
 
 The worker reads `source.settings.url` and `destination.settings.url` from the registered
-package itself, not from the environment. `INFRAHUB_ADDRESS` is used only by `infrahubctl`.
-The package holds no token. Its source block names the stored credential `netbox-token` and its
+sync configuration itself, not from the environment. `INFRAHUB_ADDRESS` is used only by `infrahubctl`.
+The sync configuration holds no token. Its source block names the stored credential `netbox-token` and its
 destination block names `infrahub-token`, each with a `credential` key. The worker gets their
 values from the Sync API for each run.
 
 The copied configuration is named `from-netbox`. Open `.netbox/from-netbox.yml` in an editor
 and scan the top-level keys under `configuration`:
 
-- `name` identifies the sync project.
+- `name` identifies the sync configuration.
 - `source` configures the NetBox adapter.
 - `destination` configures the Infrahub adapter.
 - `schema_mapping` defines how NetBox API resources become Infrahub objects.
 
-This tutorial registers the package, uses `plan` to create a service plan, reviews that
+This tutorial registers the sync configuration, uses `plan` to create a service plan, reviews that
 plan, and then applies it by its checksum, so the writes are exactly what you reviewed. See
 [Run a sync](../plan-and-apply/create-review-apply.mdx) for the one-step `sync` alternative, which calculates
 and writes a new plan in the same run instead of applying a plan you already reviewed.
 
-For a fuller explanation of this file, see [Create a sync project](../mapping/write-a-configuration.mdx) and the [schema mapping reference](../reference/schema-mapping.mdx).
+For a fuller explanation of this file, see [Write a sync configuration](../mapping/write-a-configuration.mdx) and the [schema mapping reference](../reference/schema-mapping.mdx).
 
-## Register the configuration package
+## Register the sync configuration
 
-Register the package with the Sync API.
+Register the sync configuration with the Sync API.
 
 ```bash
 uv run infrahub-sync configs register .netbox/from-netbox.yml \
   --reason "register NetBox demo import"
 ```
 
-Record the returned `config_id` and `registry_version`. If you edit the package later, use
+Record the returned `config_id` and `registry_version`. If you edit the sync configuration later, use
 `configs version <config-id> .netbox/from-netbox.yml` to create another immutable registry
 version.
 
@@ -439,7 +439,7 @@ You used Infrahub Sync to move data from NetBox into Infrahub in a controlled se
 1. Infrahub provided the destination graph and schema.
 2. NetBox provided the source data.
 3. A branch isolated the import from `main` so it could be reviewed first.
-4. `package.yml` described the adapters, field mappings, references, filters, and Transformations.
+4. `sync-configuration.yml` described the adapters, field mappings, references, filters, and Transformations.
 5. The Sync API registered the configuration and issued the run identity.
 6. `plan` asked the worker to compare the source and destination without writing changes.
 7. `apply` wrote the exact reviewed plan, bound to its checksum, to the branch.
@@ -454,7 +454,7 @@ Stop the Sync service first. While the worker is connected to Infrahub's network
 `docker compose -p infrahub down` cannot remove that network and reports
 `Resource is still in use`.
 
-To remove the Sync service and its data (registered packages, runs, and plans), from the
+To remove the Sync service and its data (registered sync configurations, runs, and plans), from the
 `infrahub-sync` directory:
 
 ```bash
@@ -481,8 +481,8 @@ docker compose -p infrahub down --volumes
 
 ### Registration or a plan is refused with `credential-not-found`
 
-The package names the stored credentials `netbox-token` and `infrahub-token`. The Sync API
-refuses to register the package, or to start a run of it, while one of them does not exist.
+The sync configuration names the stored credentials `netbox-token` and `infrahub-token`. The Sync API
+refuses to register the sync configuration, or to start a run of it, while one of them does not exist.
 `dev.start` stores a credential only when it has a value for it: export
 `INFRAHUB_SYNC_DEV_NETBOX_TOKEN` and `INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN`, then run `dev.start`
 again:
@@ -569,11 +569,11 @@ Re-run the command once NetBox or the mapping reflects what you intend. Deleting
 You have imported a first set of NetBox objects. To bring in the parts that are specific to
 your own NetBox, such as roles or custom fields:
 
-- [Create a sync project](../mapping/write-a-configuration.mdx) explains each part of a package and
+- [Write a sync configuration](../mapping/write-a-configuration.mdx) explains each part of a sync configuration and
   the rules a mapping has to follow for the destination schema.
 - The [schema mapping reference](../reference/schema-mapping.mdx) covers filters and transforms,
   which condition source data before it reaches Infrahub.
-- [Run a sync](../plan-and-apply/create-review-apply.mdx) covers validating a package version, reviewing plans, and
-  changing a registered package.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx) covers validating a sync configuration version, reviewing plans, and
+  changing a registered sync configuration.
 - [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) covers moving a
   source of truth to Infrahub in stages.

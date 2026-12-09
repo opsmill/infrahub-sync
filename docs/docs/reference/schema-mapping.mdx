@@ -2,7 +2,7 @@
 title: Schema mapping reference
 ---
 
-The schema mapping section of a sync project's `package.yml` defines how data translates between the source system and the destination system. Worked examples for NetBox → Infrahub and Nautobot → Infrahub appear at the end.
+The schema mapping section of a sync configuration's `sync-configuration.yml` defines how data translates between the source system and the destination system. Worked examples for NetBox → Infrahub and Nautobot → Infrahub appear at the end.
 
 For the full configuration schema (not just the mapping section), see [Sync instance configuration](./config.mdx).
 
@@ -181,7 +181,7 @@ schema_mapping:
 ```
 
 The read-only `rule_id` can stay in the destination schema. If a kind has no key that Sync
-can write, remove the kind from the package until the destination schema provides one.
+can write, remove the kind from the sync configuration until the destination schema provides one.
 
 ## Filters
 
@@ -241,13 +241,13 @@ For cases where a field value needs to be transformed during the mapping — upp
       expression: "{{ name | upper }}"
 ```
 
-Transform expressions run in a Jinja2 sandbox. They can read the source object's fields, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. They cannot call arbitrary Python methods or functions, change a value in place (for example with `append` or `update`), or access private attributes (names starting with `_`). An expression that tries fails the transform with an error naming the field. Registering a configuration package checks each expression's syntax, and a syntax error refuses the package.
+Transform expressions run in a Jinja2 sandbox. They can read the source object's fields, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. They cannot call arbitrary Python methods or functions, change a value in place (for example with `append` or `update`), or access private attributes (names starting with `_`). An expression that tries fails the transform with an error naming the field. Registering a sync configuration checks each expression's syntax, and a syntax error refuses the sync configuration.
 
 Adapters can also register custom Jinja filters via a `_add_custom_filters` class method on the adapter model. The ACI adapter, for example, includes an `aci_device_name` filter for resolving ACI node IDs to device names. See [Local adapters](../automate/build-an-adapter.mdx) for the implementation pattern, and [Sync instance configuration](./config.mdx) for the full `transforms` syntax.
 
 ## Validating a mapping
 
-Register and validate the package before creating a plan:
+Register and validate the sync configuration before creating a plan:
 
 ```shell
 infrahub-sync configs validate <config-id> <version>
@@ -274,7 +274,7 @@ completes, and reports how many deletes it skipped. Deletes are computed only wh
 destination side ran a full extract, and both review depths say which case applies. See
 [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
 
-To change the mapping, edit the package, register it with `configs version`, and create a
+To change the mapping, edit the sync configuration, register it with `configs version`, and create a
 new plan from the new version. Apply a plan only after its review matches your expectations.
 
 ---
@@ -344,7 +344,7 @@ The patterns below cover the most common NetBox → Infrahub mappings. Adapt the
 
 ### IP addresses with namespace and VRF references
 
-The namespace is what identifies the address; the VRF is kept as an ordinary relationship. `namespace_name` is produced by a transform that reads the source VRF name and falls back to Infrahub's built-in `default` namespace when there is no VRF — see the shipped `examples/netbox_to_infrahub/package.yml` for the exact expression.
+The namespace is what identifies the address; the VRF is kept as an ordinary relationship. `namespace_name` is produced by a transform that reads the source VRF name and falls back to Infrahub's built-in `default` namespace when there is no VRF — see the shipped `examples/netbox_to_infrahub/sync-configuration.yml` for the exact expression.
 
 Because the namespace is keyed by that name, this mapping cannot carry two VRFs that share one. The namespace records come from the same VRF list, so the second one raises `ObjectAlreadyExists` and the run stops while loading the source — before a plan exists and before anything is written at the destination. It does not merge the two. A VRF named `default` is a different case: its objects share the built-in namespace with every object that has no VRF, and any prefix or address value repeated inside that shared namespace collides there. [Key the namespace on the VRF ID instead of its name](#key-the-namespace-on-the-vrf-id-instead-of-its-name) avoids both without touching NetBox. Adding either mapping to an Infrahub that already holds imported data does not move the objects a previous sync created; see [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) for how to handle that.
 
@@ -460,11 +460,11 @@ Nautobot's API and model structure are similar to NetBox but with some differenc
 
 Start from the `examples/nautobot-v1_to_infrahub/` (Nautobot 1.x) or `examples/nautobot-v2_to_infrahub/` (Nautobot 2.0 and later) directory in the Infrahub Sync repository and adapt from there.
 
-Neither example is a registrable package: each contains only `config.yml`, and registering it as is is refused. Wrap the configuration in a package envelope (`format_version` and `configuration`, with `credential: <name>` in each adapter block in place of inline secrets) before you register it. See [Configuration package](../mapping/register-and-validate.mdx).
+Neither example is a registrable sync configuration: each contains only `config.yml`, and registering it as is is refused. Wrap the configuration in a sync configuration envelope (`format_version` and `configuration`, with `credential: <name>` in each adapter block in place of inline secrets) before you register it. See [Sync configuration](../mapping/register-and-validate.mdx).
 
 ## Related
 
 - [Sync instance configuration](./config.mdx)
-- [Create a sync project](../mapping/write-a-configuration.mdx)
+- [Write a sync configuration](../mapping/write-a-configuration.mdx)
 - [NetBox adapter](../integrations/netbox.mdx)
 - [Nautobot adapter](../integrations/nautobot.mdx)

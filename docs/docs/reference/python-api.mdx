@@ -57,7 +57,7 @@ key.
 ```python
 from infrahub_sync.client import ConfigMutationRequest, SyncClient
 
-package = {
+configuration = {
     "format_version": 1,
     "configuration": {
         "name": "inventory",
@@ -68,7 +68,7 @@ package = {
 
 with SyncClient.from_environment() as client:
     registered = client.register_config(
-        ConfigMutationRequest(package=package, reason="Register inventory sync"),
+        ConfigMutationRequest(configuration=sync configuration, reason="Register inventory sync"),
         idempotency_key="register-inventory-20260830",
     )
     config_id = registered.configuration.config_id
@@ -76,15 +76,15 @@ with SyncClient.from_environment() as client:
     report = client.validate_config(config_id, registry_version, offset=0, limit=256)
 ```
 
-`package` above is a minimal shape: it registers, but without `schema_mapping` it
-synchronizes nothing. For a complete package, see
-`examples/netbox_to_infrahub/package.yml`.
+`configuration` above is a minimal shape: it registers, but without `schema_mapping` it
+synchronizes nothing. For a complete sync configuration, see
+`examples/netbox_to_infrahub/sync-configuration.yml`.
 
 The client also exposes `create_config_version`, `list_configs`, `get_config`,
 `list_config_versions`, and `get_config_version`. Configuration list methods return the complete
 server response and do not expose pagination arguments. Validation exposes the server's finding
 page fields and preserves finding order. `check_package` takes a `PackageCheckRequest` with
-`package` or `document` and validates a package that is not registered; it needs the token of an
+`configuration` or `document` and validates a sync configuration that is not registered; it needs the token of an
 account with the Configuration Manager role or of an administrator.
 
 ## Create and inspect runs
@@ -120,7 +120,7 @@ received bytes before returning `ArtifactContent`.
 
 ## Manage stored credentials
 
-A configuration package names a [stored credential](../integrations/credentials.mdx) with
+A sync configuration names a [stored credential](../integrations/credentials.mdx) with
 `credential: <name>` in each adapter block that uses authentication. The client manages stored credentials with the same operations
 as `infrahub-sync credentials` and the "Credentials" page of the web interface. Every account
 except `worker` can list and view them. Creating, changing and deleting need a

@@ -36,7 +36,7 @@ You do the work in this order, because each step needs the result of the one bef
 
 The commands on this page use the `infrahub-sync` CLI. [Connect the CLI to the Sync API](./install.mdx#connect-the-cli-to-the-sync-api) describes the two environment variables it needs.
 
-{/* TODO: which of these steps the web interface offers (install an adapter, register by dropping a package file, create a plan from a configuration) is not confirmed, and the web interface page and the CLI page name different roles for registering. Who can supply it: the maintainer of the web interface. Add the web interface tabs when it is answered. */}
+{/* TODO: which of these steps the web interface offers (install an adapter, register by dropping a sync configuration file, create a plan from a configuration) is not confirmed, and the web interface page and the CLI page name different roles for registering. Who can supply it: the maintainer of the web interface. Add the web interface tabs when it is answered. */}
 
 ## Step 1: Choose the adapter
 
@@ -85,7 +85,7 @@ The schema file and the sync configuration have different purposes. The schema f
 
 A sync configuration names the source and the destination, and maps each source endpoint to an Infrahub kind. Start with one or two kinds. This one maps NetBox sites and devices to the kinds `TestingSite` and `TestingDevice`:
 
-{/* TODO: the example configurations and packages will be renamed; replace this configuration with the renamed example when it exists. Who can supply it: the maintainer of the examples. */}
+{/* TODO: the example configurations and sync configurations will be renamed; replace this configuration with the renamed example when it exists. Who can supply it: the maintainer of the examples. */}
 
 ```yaml
 format_version: 1
@@ -125,14 +125,14 @@ configuration:
 
 Replace both URLs with addresses that the worker container can reach. The worker reads the source and writes to Infrahub, and `localhost` inside the worker container is the worker itself. An address that works in your browser can therefore fail in the sync. Write no `token` in `settings`: registration refuses a block that holds one.
 
-[Create a sync project](../mapping/write-a-configuration.mdx) describes each key. To draft the configuration with an AI agent, see [Use Infrahub Sync with an AI agent](../automate/ai-agent.mdx), and review the result before you register it.
+[Write a sync configuration](../mapping/write-a-configuration.mdx) describes each key. To draft the configuration with an AI agent, see [Use Infrahub Sync with an AI agent](../automate/ai-agent.mdx), and review the result before you register it.
 
 ## Step 6: Register and validate
 
 A Configuration Manager or an administrator registers the sync configuration:
 
 ```bash
-infrahub-sync configs register package.yml --reason "register first sync"
+infrahub-sync configs register sync-configuration.yml --reason "register first sync"
 ```
 
 The output includes a `config_id` and a `registry_version`, which is `1` for a new registration. Every later command names the sync configuration by these two values. Validate the registered version against the branch you will write to:
@@ -141,7 +141,7 @@ The output includes a `config_id` and a `registry_version`, which is `1` for a n
 infrahub-sync configs validate CONFIG_ID 1 --branch BRANCH
 ```
 
-Validation reports problems in the declared content, each named credential that does not exist, and each mapped kind, attribute or relationship that the branch schema does not hold. It does not connect to the source system. Resolve every finding with `severity=error` before you plan. To change the sync configuration later, register a new version with `infrahub-sync configs version`; [Configuration package](../mapping/register-and-validate.mdx#registration-and-versions) describes versions.
+Validation reports problems in the declared content, each named credential that does not exist, and each mapped kind, attribute or relationship that the branch schema does not hold. It does not connect to the source system. Resolve every finding with `severity=error` before you plan. To change the sync configuration later, register a new version with `infrahub-sync configs version`; [Sync configuration](../mapping/register-and-validate.mdx#registration-and-versions) describes versions.
 
 ## Step 7: Create a plan and review it
 
@@ -278,7 +278,7 @@ For another adapter, change the adapter name, the stored credential and the sour
 ## Next steps
 
 - To keep Infrahub current without starting each sync, see [Schedule sync runs](../automated-syncs/overview.mdx).
-- To map more kinds, see [Create a sync project](../mapping/write-a-configuration.mdx).
+- To map more kinds, see [Write a sync configuration](../mapping/write-a-configuration.mdx).
 - To migrate from NetBox or Nautobot, or to run Infrahub next to it, see [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) and [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx).
 - To learn each step with data that you can discard, follow [Sync the public NetBox demo to a local Infrahub](../tutorials/netbox-demo-to-infrahub.mdx).
 {/* TODO: link the page "Review changes in a Proposed Change" when it exists. Who can supply it: the author of the Guides section. */}

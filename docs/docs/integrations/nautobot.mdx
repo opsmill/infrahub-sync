@@ -45,7 +45,7 @@ Do not write `token` in `settings`. When the block also names a credential, Infr
 
 ## Example sync configuration
 
-The [`examples/nautobot_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/nautobot_to_infrahub/package.yml) file maps 27 Nautobot endpoints to the [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml). Load that schema into Infrahub first, as [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub) describes, and replace both URLs with addresses that the sync worker can reach. Its `InfraAutonomousSystem` entry reads `plugins.bgp.autonomous-systems`, which exists only when Nautobot has an app that serves `/api/plugins/bgp/`; remove that entry when your Nautobot has none.
+The [`examples/nautobot_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/nautobot_to_infrahub/sync-configuration.yml) file maps 27 Nautobot endpoints to the [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml). Load that schema into Infrahub first, as [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub) describes, and replace both URLs with addresses that the sync worker can reach. Its `InfraAutonomousSystem` entry reads `plugins.bgp.autonomous-systems`, which exists only when Nautobot has an app that serves `/api/plugins/bgp/`; remove that entry when your Nautobot has none.
 
 The source and destination blocks of a sync configuration look like this:
 

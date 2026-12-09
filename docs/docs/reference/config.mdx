@@ -5,14 +5,14 @@ title: Sync instance configuration
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-The `configuration` object of a [configuration package](../mapping/register-and-validate.mdx)
-defines the source, the destination, and the mappings of one sync. A package also has an
-optional `format_version` (only `1`, the default). A package holds no credential value: each
+The `configuration` object of a [sync configuration](../mapping/register-and-validate.mdx)
+defines the source, the destination, and the mappings of one sync. A sync configuration also has an
+optional `format_version` (only `1`, the default). A sync configuration holds no credential value: each
 block that uses authentication names a
 [stored credential](../integrations/credentials.mdx) with `credential: <name>`. For a complete
-package, see `examples/netbox_to_infrahub/package.yml`.
+sync configuration, see `examples/netbox_to_infrahub/sync-configuration.yml`.
 
-Write the package as YAML or JSON and register it with `infrahub-sync configs register`.
+Write the sync configuration as YAML or JSON and register it with `infrahub-sync configs register`.
 Run commands then select it by its configuration ID and registry version. The service
 worker resolves the registered configuration and loads installed or pre-rendered adapter
 classes. It reads the registered content, not the file.
@@ -27,7 +27,7 @@ Describes the overall synchronization configuration.
 | `source` | `SyncAdapter` | Configuration for the source adapter. | Yes |
 | `destination` | `SyncAdapter` | Configuration for the destination adapter. | Yes |
 | `order` | List of strings | Order in which objects should be synchronized. Optional — when omitted, infrahub-sync auto-computes tiers from schema_mapping. | No |
-| `schema_mapping` | List of `SchemaMappingModel` | Defines how data is mapped from source to destination. | No; a package without mappings registers but synchronizes nothing. |
+| `schema_mapping` | List of `SchemaMappingModel` | Defines how data is mapped from source to destination. | No; a sync configuration without mappings registers but synchronizes nothing. |
 | `diffsync_flags` | List of DiffSync flag names | Changes which operations a plan contains. `SKIP_UNMATCHED_SRC` removes creates. `SKIP_UNMATCHED_DST` is always in effect. No flag makes apply execute a delete. See [Creates, updates, and deletes](../mapping/write-a-configuration.mdx#creates-updates-and-deletes). | No |
 
 ### Automatic write order
@@ -83,7 +83,7 @@ serial or parallel execution mode to choose.
 ### Sync data storage
 
 V3 keeps sync data in memory during a run. It does not support a configured store,
-including Redis. Remove any `store` block before registering a configuration package.
+including Redis. Remove any `store` block before registering a sync configuration.
 Removing the block from your local files does not change a version you already
 registered: register a new version, then run that version.
 
@@ -99,9 +99,9 @@ Configuration for source and destination adapters.
 | credential | string | Name of the stored credential that holds the token, or the username and the password, of this block. Omit it when the adapter's authentication method needs none. See [Credentials](../mapping/write-a-configuration.mdx#credentials). | No |
 | settings | Dictionary | Adapter-specific settings such as `url`. A credential setting, such as `token`, `username` or `password`, is not written here; the block names a stored credential instead. | No |
 
-#### Settings in a registered package
+#### Settings in a registered sync configuration
 
-A registered run uses the settings declared in the package:
+A registered run uses the settings declared in the sync configuration:
 
 - The worker connects to the declared `url` of each adapter. Environment URL variables such
   as `NETBOX_URL` or `INFRAHUB_ADDRESS` do not replace it. The destination schema read uses
@@ -109,17 +109,17 @@ A registered run uses the settings declared in the package:
 - The worker fills the credential settings of each block from the stored credential that the
   block names. It gets the values from the Sync API when a stage of a run starts, and reads no
   token or password from its environment.
-- To change a URL or another setting, edit the package and register a new version with
+- To change a URL or another setting, edit the sync configuration and register a new version with
   `configs version`. Then run the new version.
 
 Adapter environment variables such as `CISCO_APIC_VERIFY`, `IPF_URL`, or `IPF_TOKEN` do
 not change the address, credentials, or TLS verification of a registered run. A setting
-the package does not declare, including an adapter declared with `settings: null`, stays
-unset, and TLS verification stays on. Transport settings that a package cannot declare
+the sync configuration does not declare, including an adapter declared with `settings: null`, stays
+unset, and TLS verification stays on. Transport settings that a sync configuration cannot declare
 still come from the worker. For example, the IP Fabric SDK reads `IPF_CERT`, `IPF_PROXY`,
 and `IPF_TIMEOUT`, and a `.env` file in the worker's working directory.
 
-Direct adapter use without a registered package is different: each adapter reads its
+Direct adapter use without a registered sync configuration is different: each adapter reads its
 environment variables, such as `NETBOX_URL`, before the declared settings, and each adapter page
 lists its variables. The Prefect remote run, which loaded the
 `config.yml` files under its configuration directory in this way, is retired in 3.0 and refuses

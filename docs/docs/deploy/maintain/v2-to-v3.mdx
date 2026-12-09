@@ -7,7 +7,7 @@ command-line client still carries the familiar verbs, but the service owns regis
 admission, saved plans, and every write to a destination.
 
 There is no in-place state migration between V2 and V3. To switch, you start a fresh V3
-deployment, register your configuration again as a V3 package, and review a new plan before
+deployment, register your configuration again as a V3 sync configuration, and review a new plan before
 anything is written. [Before switching](#before-switching) lists these steps. The table
 below compares the two lines, and [Where each action lives now](#where-each-action-lives-now)
 links the current procedure for each task.
@@ -19,16 +19,16 @@ the top navigation; every page on this line describes V3 only.
 
 | Area | V2 | V3 | Sources |
 | --- | --- | --- | --- |
-| Installation and runtime | The package was installed into a virtual environment, and that one process read the source, computed the difference, and wrote to the destination. | A service runs the Sync API, a worker, Prefect, PostgreSQL, and object storage, either from the release image through the root `docker-compose.yml` or built from source. The command-line client talks to that API and executes no synchronization itself. | [V2](/v2/installation) · [V3](../../get-started/install.mdx#two-ways-to-run-v3) |
-| Configuration and credentials | A project directory holding a `config.yml`, whose token settings named environment variables the local process read. | One package file with a `format_version` and a `configuration` object. Each adapter block names a stored credential with `credential: <name>`. An administrator stores the value in the Sync API, and the worker gets it from the Sync API for each run. | [V2](/v2/creating-a-sync-project) · [V3](../../reference/config.mdx) |
-| Adapter code | A generation step emitted Python adapter and model code beside the configuration before a run. | No generation step. The worker loads installed adapter classes for the registered package version. | [V2](/v2/running-a-sync#generating-sync-adapters-and-models) · [V3](../../reference/config.mdx) |
-| Registration and validation | There was no registry. Each command re-read the files on disk, addressed by project name and directory. | Registration returns an immutable configuration identity, version, and package checksum, and the registry is append-only. A registered version can be re-validated later against the adapter declarations installed at that moment, and mutations accept an idempotency key. | [V2](/v2/reference/cli) · [V3](../../reference/sync-http-api.mdx#routes) |
+| Installation and runtime | The sync configuration was installed into a virtual environment, and that one process read the source, computed the difference, and wrote to the destination. | A service runs the Sync API, a worker, Prefect, PostgreSQL, and object storage, either from the release image through the root `docker-compose.yml` or built from source. The command-line client talks to that API and executes no synchronization itself. | [V2](/v2/installation) · [V3](../../get-started/install.mdx#two-ways-to-run-v3) |
+| Configuration and credentials | A project directory holding a `config.yml`, whose token settings named environment variables the local process read. | One sync configuration file with a `format_version` and a `configuration` object. Each adapter block names a stored credential with `credential: <name>`. An administrator stores the value in the Sync API, and the worker gets it from the Sync API for each run. | [V2](/v2/creating-a-sync-project) · [V3](../../reference/config.mdx) |
+| Adapter code | A generation step emitted Python adapter and model code beside the configuration before a run. | No generation step. The worker loads installed adapter classes for the registered sync configuration version. | [V2](/v2/running-a-sync#generating-sync-adapters-and-models) · [V3](../../reference/config.mdx) |
+| Registration and validation | There was no registry. Each command re-read the files on disk, addressed by project name and directory. | Registration returns an immutable configuration identity, version, and sync configuration checksum, and the registry is append-only. A registered version can be re-validated later against the adapter declarations installed at that moment, and mutations accept an idempotency key. | [V2](/v2/reference/cli) · [V3](../../reference/sync-http-api.mdx#routes) |
 | Planning and apply | `diff` wrote a Parquet plan into a local cache directory and logged a run identifier. `apply` replayed that cached plan from disk and refused it when the destination schema shape had drifted. | `plan` admits a service plan run. The saved plan is reviewed through the service, which issues its checksum, and `apply` is bound to that checksum. `sync` submits a confirmed run. A plan records deletes, and apply never executes them. | [V2](/v2/running-a-sync#reviewing-and-applying-a-cached-plan) · [V3](../../reference/cache-layout.mdx#saved-plan-review) |
-| Adapters | The loader accepted built-in names, dotted paths, filesystem paths, and entry points. | A registered package resolves its source adapter against the declaration of a registered adapter version; each version carries its declaration. Filesystem targets are refused in a registered package. Loading a local filesystem plugin remains development-only behavior. | [V2](/v2/adapters/local-adapters#adapter-resolution-paths) · [V3](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md) |
+| Adapters | The loader accepted built-in names, dotted paths, filesystem paths, and entry points. | A registered sync configuration resolves its source adapter against the declaration of a registered adapter version; each version carries its declaration. Filesystem targets are refused in a registered sync configuration. Loading a local filesystem plugin remains development-only behavior. | [V2](/v2/adapters/local-adapters#adapter-resolution-paths) · [V3](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md) |
 | Operations | There was no service to operate. A run was whatever the operator started locally, and there were no durable run records. | The deployment has documented status, log, stop, restart, reset, and replacement procedures, a reconciliation procedure for a write whose outcome is unknown, and durable run records the client reads back. | [V2](/v2/reference/cache-layout) · [V3](../troubleshoot.mdx) |
 | Contributor workflow | Install the development dependencies, format, lint, type-check, and run the tests. | The same loop, plus the extras the service and orchestration imports need, a local development stack that builds the API and worker from the checkout, and named test tiers that state what each one requires. | [V2](/v2/contributing#development-workflow) · [V3](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/knowledge/quality-gates.md) |
 
-Two boundaries are worth reading before you plan work around them. A package that names an
+Two boundaries are worth reading before you plan work around them. A sync configuration that names an
 adapter Infrahub Sync does not bundle is refused at registration, so a V2 setup that relied on
 a filesystem or third-party adapter has no complete registered route today. And a recorded
 delete stays recorded: reviewing a plan shows what the destination holds that the source does
@@ -40,12 +40,12 @@ not, but applying it never removes those objects.
   new identity and empty state. Do not copy an older deployment's instance files, operator
   environment, or secrets, and do not point the new deployment at the old data.
 - **Register the configuration again.** A V2 `config.yml` is not a registered V3 version.
-  Convert it into a package with `configs convert`, create the stored credentials that the
-  package names, and register the package. See
+  Convert it into a sync configuration with `configs convert`, create the stored credentials that the
+  sync configuration names, and register the sync configuration. See
   [Move a V2 configuration to V3](#move-a-v2-configuration-to-v3).
 - **Delete any `store` block.** V3 keeps sync data in memory during a run and refuses
   configurations that declare a sync store, including Redis. If you already registered
-  the package, register a new version without the block and run that version. Editing
+  the sync configuration, register a new version without the block and run that version. Editing
   the local file does not change an existing registered version.
 - **Review a new plan before you apply anything.** Treat the first V3 plan as the record of what
   the run would change, whatever a previous V2 run did.
@@ -66,7 +66,7 @@ does at the destination.
 ## Move a V2 configuration to V3
 
 `infrahub-sync configs convert` reads a v1 or v2 `config.yml` and writes a V3 configuration
-package next to it. You run it on your own machine. It does not read the adapter and model files
+sync configuration next to it. You run it on your own machine. It does not read the adapter and model files
 that V2 generated, and it never reads or prints a credential value.
 
 ### Where the command reads the source adapter's declaration
@@ -76,7 +76,7 @@ needs. In V3 the source adapter is an installed adapter, so the command reads it
 from the Sync API. The command uses the address and the token of every other command
 (`INFRAHUB_SYNC_API_URL` or `--api-url`, and `INFRAHUB_SYNC_API_TOKEN` or a saved session). It
 reads the declaration of the active version of the adapter. That is the version that registration
-validates the package with when you register it as a new configuration.
+validates the sync configuration with when you register it as a new configuration.
 
 A configuration whose source is `infrahub` needs no Sync API: the Infrahub adapter is part of
 Infrahub Sync. An adapter that the Sync API has not registered, and that Infrahub Sync still
@@ -117,7 +117,7 @@ The command does not make all three changes in two cases:
   V3 does not plan that kind until you map the field.
 
 The report lists each change, and each of these cases, under `Notes`. When Infrahub refuses an anonymous schema read, the
-report says so and the command changes nothing. Without `--live-schema`, edit the package by
+report says so and the command changes nothing. Without `--live-schema`, edit the sync configuration by
 hand in the same way.
 
 ### Convert the file and read the report
@@ -130,7 +130,7 @@ hand in the same way.
    infrahub-sync configs convert config.yml
    ```
 
-   The package is written to `package.yml` next to `config.yml`. To write it somewhere else,
+   The sync configuration is written to `sync-configuration.yml` next to `config.yml`. To write it somewhere else,
    pass `--output <path>`. The command does not replace an existing file unless you pass
    `--force`.
 
@@ -140,7 +140,7 @@ hand in the same way.
    ```text
    Converting config.yml (v1 or v2 configuration "from-netbox")
 
-   Credentials (create each stored credential before you register the package):
+   Credentials (create each stored credential before you register the sync configuration):
      source.credential            netbox-token (token): infrahub-sync credentials create netbox-token
      source.settings.token        NETBOX_TOKEN (v2) -> field token of netbox-token
      destination.credential       infrahub-token (token): infrahub-sync credentials create infrahub-token
@@ -159,7 +159,7 @@ hand in the same way.
    The report has these sections, in this order. A section with nothing to report is left out.
 
    - `Credentials`: for each block that uses authentication, the stored credential that the
-     package names, the fields it needs in parentheses, and the command that creates it. Below
+     sync configuration names, the fields it needs in parentheses, and the command that creates it. Below
      it, each credential setting, where V2 took its value from, and the field of the stored
      credential that replaces it. The command never reads or prints a value. See
      [Manage stored credentials](../../integrations/credentials.mdx).
@@ -169,10 +169,10 @@ hand in the same way.
      section names one credential with both fields, and its command takes the username as an
      option. When
      `config.yml` holds a credential value, the report says `a literal value in config.yml`
-     and adds a warning. It does not print the value, and the package does not hold it:
+     and adds a warning. It does not print the value, and the sync configuration does not hold it:
 
      ```text
-     Credentials (create each stored credential before you register the package):
+     Credentials (create each stored credential before you register the sync configuration):
        destination.credential       infrahub-token (token): infrahub-sync credentials create infrahub-token
        destination.settings.token   a literal value in config.yml -> field token of infrahub-token
        source.credential            aci-account (username, password): infrahub-sync credentials create aci-account --username <username>
@@ -188,14 +188,14 @@ hand in the same way.
      A warning follows for a `localhost` or `127.0.0.1` address, and for an address taken from a
      generic variable name such as `URL`. The last line names the V2 variables that are set in
      your shell, names only.
-   - `Dropped`: each key left out of the package, and why.
+   - `Dropped`: each key left out of the sync configuration, and why.
    - `Notes`: other information, for example that V3 uses the registered adapter when `adapter:`
      names the module of the V2 adapter, or that a credential setting is not referenced because the V2
      authentication method did not use it.
-   - `Warnings from the package checks`: the warnings that registration would report for the
-     package.
+   - `Warnings from the sync configuration checks`: the warnings that registration would report for the
+     sync configuration.
 
-3. Confirm. The command asks `Write package.yml? [y/N]`. Answer `y` to write the file. Any
+3. Confirm. The command asks `Write sync-configuration.yml? [y/N]`. Answer `y` to write the file. Any
    other answer writes nothing and exits with status 0. Pass `--yes` to write without the
    question. Without a terminal and without `--yes`, the command writes nothing and exits with
    status 1.
@@ -206,7 +206,7 @@ hand in the same way.
    Next steps:
      1. infrahub-sync credentials create netbox-token
      2. infrahub-sync credentials create infrahub-token
-     3. infrahub-sync configs register package.yml
+     3. infrahub-sync configs register sync-configuration.yml
    ```
 
    An administrator runs the `credentials create` commands. Each one asks for the value and
@@ -219,7 +219,7 @@ hand in the same way.
 
    No deployment restart is needed.
 
-   When you register the package before a stored credential exists, the Sync API registers
+   When you register the sync configuration before a stored credential exists, the Sync API registers
    nothing, and the command exits with status 1. It prints one `credential` line for each
    block that names a missing credential, with the name of the credential, the fields it
    needs and the command that creates it:
@@ -238,20 +238,20 @@ hand in the same way.
    When a stored credential exists and does not hold a field that the block needs, the line
    names the field and the command `infrahub-sync credentials set <name>`, and `reason` is
    `credential-field-missing`. That command replaces every field of the credential. Create or change the credentials, then run
-   `infrahub-sync configs register package.yml` again.
+   `infrahub-sync configs register sync-configuration.yml` again.
 
    Then review the first plan before you apply it with its checksum. See
    [Run a sync](../../plan-and-apply/create-review-apply.mdx).
 
 Before it writes, the command runs every registration check that needs no connection, so a
-package it writes registers without edits. Registration does not check the addresses. The Sync
+sync configuration it writes registers without edits. Registration does not check the addresses. The Sync
 worker must reach them before you create a plan or run a sync.
 
 ### Addresses and other settings that V2 read from the environment
 
 V2 read some settings from environment variables, for example `NETBOX_ADDRESS` or
 `INFRAHUB_ADDRESS`, and for most adapters a variable took precedence over the file. V3 reads
-only the registered package. The command writes the value that V2 would have used where you run
+only the registered sync configuration. The command writes the value that V2 would have used where you run
 it, and the report names where that value came from:
 
 - `--source-url` or `--destination-url`, when you pass it. A flag takes precedence over the
@@ -270,7 +270,7 @@ did. When a `*_env_vars` setting replaces V2's variable names for a
 setting, V2 did not read its default names either, so the command takes that setting from
 `config.yml` or a flag only.
 
-Run the command in the shell where V2 ran, or pass the addresses as flags, so that the package
+Run the command in the shell where V2 ran, or pass the addresses as flags, so that the sync configuration
 holds the addresses V2 used. Then check that the Sync worker can reach them.
 
 - The Observium and Slurp’it examples hold placeholder addresses that are not absolute URLs.
@@ -278,9 +278,9 @@ holds the addresses V2 used. Then check that the Sync worker can reach them.
 - When `config.yml` holds `${CISCO_APIC_VERIFY}`, set that variable where you run the command;
   no flag sets `verify`. Set the APIC address with `CISCO_APIC_URL` or `--source-url`.
 
-### Credentials that the package names
+### Credentials that the sync configuration names
 
-The package names one stored credential in each block that uses authentication, and holds no
+The sync configuration names one stored credential in each block that uses authentication, and holds no
 credential setting. V3 refuses a block that names a credential its authentication method does
 not use. The fields that the credential needs come from the credential settings that your V2
 configuration used:
@@ -300,7 +300,7 @@ for example `not referenced: source.settings.token (auth_method basic does not u
 out`. A block whose method uses no credential names none.
 
 When the source and the destination use the same adapter, both blocks name the same stored
-credential, and a note says so. To give them different values, change one name in the package
+credential, and a note says so. To give them different values, change one name in the sync configuration
 and create both credentials.
 
 When `auth_method` holds a value that V2 did not accept, the command refuses the configuration
@@ -313,7 +313,7 @@ and names the setting.
 | `name` | Copies it. |
 | `source.name`, `destination.name` | Copies the name of an adapter whose declaration the command reads. Refuses any other name. The destination must be `infrahub`. |
 | `source.adapter`, `destination.adapter` | Drops it with a note when it names the module of the V2 adapter of the same name. Refuses any other value. |
-| Credential settings, such as `token` or `password` | Leaves every credential setting out of the package. Writes `credential: <name>` in each block whose V2 authentication method used a credential, and lists the credential to create with the fields it needs. |
+| Credential settings, such as `token` or `password` | Leaves every credential setting out of the sync configuration. Writes `credential: <name>` in each block whose V2 authentication method used a credential, and lists the credential to create with the fields it needs. |
 | `auth_method` | Copies a value that V2 accepted. Refuses any other value. |
 | `url` and other settings that V2 read from the environment first | Writes the value from the flag, the variable or the file, and reports its origin. |
 | `genericrestapi` and `peeringmanager` settings that end in `_env_vars` | Drops them and lists them under `Dropped`. The command does not read the variables they name. |
@@ -327,7 +327,7 @@ and names the setting.
 | `incremental` | Copies it for `infrahub`, `nautobot` and `netbox` sources. Drops it with a warning for other sources. |
 | `order`, `diffsync_flags`, `schema_mapping` | Copies them. |
 | Other top-level keys | Drops them, because V2 did not read them. |
-| `format_version` | Refuses the file, because it is already a V3 package. |
+| `format_version` | Refuses the file, because it is already a V3 sync configuration. |
 
 ### Configurations that the command refuses
 
@@ -351,7 +351,7 @@ this release the command refuses:
 - A `${NAME}` placeholder in a setting that V2 read from the environment, such as
   `verify: ${CISCO_APIC_VERIFY}`, when the V2 variable for that setting is not set where you run
   the command.
-- A package that would fail a registration check.
+- A sync configuration that would fail a registration check.
 
 For the V2 example that writes to Peering Manager, the refusal is:
 
@@ -384,9 +384,9 @@ your data can differ from the example.
 | Choose how to run V3, and reach the Sync API | [Install Infrahub Sync](../../get-started/install.mdx) |
 | Start a deployment, or replace an older one | [Moving from an older version](../../get-started/install.mdx#moving-from-an-older-version) |
 | Check what is qualified, and the product limits | [Supported platforms and limits](../install/platforms-and-limits.mdx) |
-| Convert a V2 `config.yml` into a package | [Move a V2 configuration to V3](#move-a-v2-configuration-to-v3) |
-| Write the configuration | [Create a sync project](../../mapping/write-a-configuration.mdx) |
-| Understand the package envelope, versions, and credentials | [Configuration package](../../mapping/register-and-validate.mdx) |
+| Convert a V2 `config.yml` into a sync configuration | [Move a V2 configuration to V3](#move-a-v2-configuration-to-v3) |
+| Write the configuration | [Write a sync configuration](../../mapping/write-a-configuration.mdx) |
+| Understand the sync configuration envelope, versions, and credentials | [Sync configuration](../../mapping/register-and-validate.mdx) |
 | Register, plan, review, apply, or run a confirmed sync | [Run a sync](../../plan-and-apply/create-review-apply.mdx) |
 | Look up a command and its options | [Sync CLI](../../reference/cli.mdx) |
 | Pick the adapter for a source system | [Choose an adapter](../../integrations/overview.mdx) |
@@ -410,7 +410,7 @@ of its commands has a plain `docker compose` equivalent.
 | `stop` | `docker compose stop` |
 | `restart` | `docker compose restart sync-api sync-worker`, then check the worker. It does not pick up a changed `.env`. |
 | `reset` | `docker compose down --volumes --remove-orphans`. **This deletes every registered configuration, run, retained plan, and artifact**, and nothing asks for confirmation. See [Reset the deployment](./upgrade.mdx#reset-the-deployment). |
-| `cli` | `docker compose run --rm --no-deps -T cli ARGS`. For a sync configuration, add a read-only mount, as in [Registering a sync configuration](#registering-a-sync configuration). |
+| `cli` | `docker compose run --rm --no-deps -T cli ARGS`. For a sync configuration, add a read-only mount, as in [Registering a sync configuration](../../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration). |
 
 The image binding file, the `.instance` file, `operator.env`, and the
 `secrets/` directory have no successor. The administrator password that lived in

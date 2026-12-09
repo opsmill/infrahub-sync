@@ -17,11 +17,11 @@ Infrahub Sync does not repeat a failed sync and sends no alert. The tool must ch
 
 ## Give the tool access
 
-Give the tool the Sync API address in `INFRAHUB_SYNC_API_URL` and an API token in `INFRAHUB_SYNC_API_TOKEN`. The credentials of the source system and of Infrahub stay stored in Infrahub Sync, and the configuration package names them. No container that runs the CLI receives them.
+Give the tool the Sync API address in `INFRAHUB_SYNC_API_URL` and an API token in `INFRAHUB_SYNC_API_TOKEN`. The credentials of the source system and of Infrahub stay stored in Infrahub Sync, and the sync configuration names them. No container that runs the CLI receives them.
 
 ## Start a sync and wait for its result
 
-<Tabs groupId="method" queryString>
+<Tabs groupId="interface" queryString>
   <TabItem value="cli" label="CLI" default>
 
 ```bash
@@ -121,7 +121,7 @@ secret management, and notification on failure.
 
 - You treat infrastructure data movement as part of your software delivery pipeline.
 - You want run history and failure notifications from tooling you already operate.
-- Sync configuration configurations live in a git repository with other infrastructure code.
+- Sync configurations live in a git repository with other infrastructure code.
 
 **Trade-offs:** CI systems are designed for short jobs. For large or long syncs, check the job
 timeout limits.
@@ -146,7 +146,7 @@ than being something you choose instead of Compose:
 
 - You already use Prefect for other infrastructure or data workflows.
 - Another system needs to start a sync over an API rather than a shell.
-- You want one place to observe many sync projects.
+- You want one place to observe many sync configurations.
 
 **Trade-offs:** Prefect itself has to be operated. If you do not already run it, this adds
 services to operate.

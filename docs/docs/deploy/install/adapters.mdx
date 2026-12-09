@@ -230,7 +230,7 @@ cause. A refusal is recorded as the event `adapter.install_refused`.
 | `adapter-sync-version-unsupported` | The adapter does not support this Sync version. |
 | `adapter-library-version`, `adapter-library-provided`, `adapter-library-missing` | The lock needs a version of a library that this Sync release does not provide, carries a library that Sync provides itself, or needs a library that neither the lock nor Sync has. |
 | `adapter-module-collision` | The project holds a module with the name of a module of Sync, of a library that Sync provides, or of the Python standard library. |
-| `adapter-library-no-wheel` | The sync configuration index holds no wheel of a library of the lock for one of the two processor types. |
+| `adapter-library-no-wheel` | The package index holds no wheel of a library of the lock for one of the two processor types. |
 | `adapter-library-no-hash` | The lock records a library with no SHA-256. |
 | `adapter-library-hash-mismatch` | A wheel of the package index has another SHA-256 than the lock records. |
 | `adapter-library-metadata-unreadable` | The metadata of a locked wheel cannot be read, or names another library. |
@@ -795,7 +795,7 @@ libraries of the version.
 
 Sync does not limit the network of the containers: limiting the network of the deployment is your
 job, for example with a firewall rule. An install fails when a package index cannot be reached:
-the Sync API answers the install request with `502` and the cause `adapter-sync configuration-index-unavailable`,
+the Sync API answers the install request with `502` and the cause `adapter-package-index-unavailable`,
 and stores nothing. A worker that cannot reach the package index fails the run that needs a
 version it has not installed yet with the same cause. When the install that the worker starts by itself
 fails, the worker records the cause as its last error, which `GET /api/health` reports.

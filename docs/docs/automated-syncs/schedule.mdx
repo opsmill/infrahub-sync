@@ -69,8 +69,13 @@ Choose the version of the sync configuration, the cron expression and the time z
 | Overlap policy | `reject` or `queue` | `reject` |
 | Late-start limit | from `1m` to `7d` | `1h` |
 
-<Tabs groupId="method" queryString>
-  <TabItem value="cli" label="CLI" default>
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Select **Create schedule** on the **Schedules** page, or on the page of a configuration that has no schedule. The form fills in the latest version of the configuration and the time zone of your browser, and lists the next five start times of the cron expression while you type.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync schedules create --name from-netbox-nightly --config from-netbox --version 3 \
@@ -78,11 +83,6 @@ infrahub-sync schedules create --name from-netbox-nightly --config from-netbox -
 ```
 
 The settings are `--write-to-default-branch`, `--write-when-left-out`, `--overlap-policy` and `--start-late-by-at-most`. Without `--write-to-default-branch`, the write target is `branch-review`.
-
-  </TabItem>
-  <TabItem value="web" label="Web interface">
-
-Select **Create schedule** on the **Schedules** page, or on the page of a configuration that has no schedule. The form fills in the latest version of the configuration and the time zone of your browser, and lists the next five start times of the cron expression while you type.
 
   </TabItem>
   <TabItem value="api" label="HTTP API">

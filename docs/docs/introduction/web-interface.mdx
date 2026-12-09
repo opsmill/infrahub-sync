@@ -11,8 +11,8 @@ From a repository checkout, prefix each command with `uv run`.
 
 ## Find and register configurations
 
-The **Configurations** page groups packages by the state of their latest run. Search by name,
-source, destination, branch or mapped kind. An administrator can drop a package file onto the
+The **Configurations** page groups sync configurations by the state of their latest run. Search by name,
+source, destination, branch or mapped kind. An administrator can drop a sync configuration file onto the
 page, inspect its validation result and register it. Open a configuration to see its versions,
 source and destination, mapping and recent runs.
 
@@ -26,10 +26,10 @@ The CLI equivalents are:
 infrahub-sync configs list
 infrahub-sync configs show CONFIG_ID --version VERSION
 infrahub-sync configs versions CONFIG_ID
-infrahub-sync configs register package.yml --reason "register inventory import"
+infrahub-sync configs register sync-configuration.yml --reason "register inventory import"
 ```
 
-See [Configuration package](../mapping/register-and-validate.mdx) for validation and versioning.
+See [Sync configuration](../mapping/register-and-validate.mdx) for validation and versioning.
 
 ## Follow runs
 

@@ -15,7 +15,7 @@ The order of these steps matters: each one needs the one before it.
 
 1. Edit the file and register it as a new version of the same configuration.
 
-   <Tabs groupId="method" queryString>
+   <Tabs groupId="interface" queryString>
    <TabItem value="web" label="Web interface" default>
 
    Open the page of the configuration and drop the file on **Add a version**. Select **Register** when the review step shows "Valid against branch B". See [Register and validate a sync configuration](./register-and-validate.mdx).
@@ -24,7 +24,7 @@ The order of these steps matters: each one needs the one before it.
    <TabItem value="cli" label="CLI">
 
    ```shell
-   infrahub-sync configs version CONFIG_ID package.yml --reason "update the device mapping"
+   infrahub-sync configs version CONFIG_ID sync-configuration.yml --reason "update the device mapping"
    ```
 
    Do not use `configs register` for an edited file. It creates a separate configuration with a new `config_id`.
@@ -46,7 +46,7 @@ The order of these steps matters: each one needs the one before it.
 
 4. Change each schedule that uses the configuration to the new version.
 
-   <Tabs groupId="method" queryString>
+   <Tabs groupId="interface" queryString>
    <TabItem value="web" label="Web interface" default>
 
    Open the page of the schedule and select **Change to version N**. The button appears when a newer version of the configuration is registered.

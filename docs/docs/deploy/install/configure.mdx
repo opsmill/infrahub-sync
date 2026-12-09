@@ -271,7 +271,7 @@ encryption key protects the stored credentials of your sources and destination,
 so the file gives none of the three a default.
 
 The tokens and passwords of your sources and of your destination Infrahub are not in `.env`.
-An administrator stores them in the Sync API; see [Credentials in a sync configuration](#credentials-in-a-sync configuration).
+An administrator stores them in the Sync API; see [Credentials in a sync configuration](#credentials-in-a-sync-configuration).
 
 `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` is the password of `admin`, the
 administrator account that always exists. It has 12 to 1,024 characters of
@@ -826,7 +826,7 @@ then reads the metadata of each locked wheel from the package indexes. The fetch
 one time limit of 600 seconds, counted from the start of the fetch. The Sync API stores the source in the product database. Each worker installs the version
 from the stored source with the `uv` program of the image, and reaches the package indexes and the
 file addresses that index pages give; it never reaches the Git server. An install fails when a
-package index cannot be reached, with the cause `adapter-sync configuration-index-unavailable`.
+package index cannot be reached, with the cause `adapter-package-index-unavailable`.
 
 Limit the network of the Sync API pod and the worker pods with a policy that permits those hosts.
 Both trust the certificates of [a private certificate authority](./private-ca.mdx#trust-a-private-certificate-authority).

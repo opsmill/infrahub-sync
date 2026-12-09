@@ -32,12 +32,22 @@ connection to a source system or to the system that a sync writes to.
 
 ## View the result
 
-<Tabs groupId="method" queryString>
+<Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
     In the header, select the state of the service, then select **Open the Health page**. The page
     shows the workers online and required, the syncs that wait for a worker, and the live and stale
     workers of the last 24 hours. It reads the report again every 15 seconds.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+    `get_health()` reads `GET /api/health` without a token. See the
+    [Python client reference](../../reference/python-api.mdx).
+
+    ```python
+    health = client.get_health()
+    ```
 
   </TabItem>
   <TabItem value="api" label="HTTP API">
@@ -50,16 +60,6 @@ connection to a source system or to the system that a sync writes to.
 
     The [Sync HTTP API reference](../../reference/sync-http-api.mdx#get-health) describes every field
     of the response.
-
-  </TabItem>
-  <TabItem value="python" label="Python client">
-
-    `get_health()` reads `GET /api/health` without a token. See the
-    [Python client reference](../../reference/python-api.mdx).
-
-    ```python
-    health = client.get_health()
-    ```
 
   </TabItem>
 </Tabs>

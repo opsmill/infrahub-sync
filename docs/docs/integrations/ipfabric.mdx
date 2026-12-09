@@ -47,7 +47,7 @@ The sync configuration names the credential and never holds the token. A source 
 
 ## Example sync configuration
 
-The repository holds an example that matches the example schema: [`examples/ipfabric_to_infrahub_v3/package.yml`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/ipfabric_to_infrahub_v3). Its source and destination blocks:
+The repository holds an example that matches the example schema: [`examples/ipfabric_to_infrahub_v3/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/ipfabric_to_infrahub_v3). Its source and destination blocks:
 
 ```yaml
 format_version: 1
@@ -75,7 +75,7 @@ Before you create a plan, load the example schema, [`models/examples/ipfabric/ip
 | `base_url` | Yes | none | Address of the IP Fabric server, with `http` or `https`, and no user name, query or fragment. |
 | `verify_ssl` | No | `true` | Whether the adapter checks the server's TLS certificate. |
 
-Any other setting is refused with `undeclared-setting`. Infrahub Sync stops a sync whose source block has no `base_url`, or names no credential, with `Both base_url and auth must be declared in the registered package settings.`
+Any other setting is refused with `undeclared-setting`. Infrahub Sync stops a sync whose source block has no `base_url`, or names no credential, with `Both base_url and auth must be declared in the registered sync configuration settings.`
 
 Setting `IPF_VERIFY` or `IPF_SNAPSHOT`, which the IP Fabric library reads, on a sync worker has no effect on a registered sync: the adapter always sets certificate checks from `verify_ssl` and always reads the latest snapshot.
 
@@ -147,5 +147,5 @@ For a field with `reference`, the adapter looks for the node of the referenced k
 | `adapter-library-no-wheel` at install | The package index of `urllib3-future` is missing from `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`. |
 | `adapter-unpack-dir-noexec` | The worker's adapter directory is on a mount with `noexec`. |
 | `OS Major Version … does not match SDK Major Version …` | The IP Fabric server is not version 8. |
-| `Both base_url and auth must be declared in the registered package settings.` | The source block has no `base_url`, or names no credential. |
+| `Both base_url and auth must be declared in the registered sync configuration settings.` | The source block has no `base_url`, or names no credential. |
 | A relationship stays empty | The peer's table is not mapped, a row was left out, or the column value does not match the peer's identifiers. |

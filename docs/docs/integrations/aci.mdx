@@ -7,7 +7,7 @@ The Cisco ACI adapter reads objects from an APIC through its REST API. Each mapp
 {/* TODO: the product owner to confirm the next sentence, which describes when to use the adapter. No source states it. */}
 Choose this adapter when the APIC already records your fabric's switches, interfaces and tenants, and you want them as nodes in Infrahub without entering them manually.
 
-The [example sync configuration](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/package.yml) maps these classes:
+The [example sync configuration](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/sync-configuration.yml) maps these classes:
 
 | APIC class | Infrahub kind |
 | --- | --- |
@@ -73,7 +73,7 @@ configuration:
       url: "http://localhost:8000"
 ```
 
-Replace both addresses with ones that the sync worker can reach. The full file, with its mapping, is [`examples/aci_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/package.yml).
+Replace both addresses with ones that the sync worker can reach. The full file, with its mapping, is [`examples/aci_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/sync-configuration.yml).
 
 ## Settings
 

@@ -7,7 +7,7 @@ re-reading every source record. Today, whether a run extracts incrementally or i
 decided by the worker that runs it, not by the CLI: the CLI submits only a registered
 configuration version and does not select local extraction or cache controls.
 
-A configuration package can declare the optional incremental capability. During
+A sync configuration can declare the optional incremental capability. During
 validation, `optional-feature-unqualified` warns when the selected source adapter does not
 qualify that feature.
 
@@ -19,7 +19,7 @@ an earlier run, so each is an explicit cold start and extracts in full. The `ver
 `apply` stages do not extract: `verify` reads the saved plan back, and `apply` opens and
 applies it.
 
-`incremental.full_resync_every` remains schema-valid, and a package declaring it is still
+`incremental.full_resync_every` remains schema-valid, and a sync configuration declaring it is still
 accepted, but it governs nothing on this path: with no earlier run's state to carry forward
 (no **predecessor state**) there is nothing for a cadence to count. Carrying that state
 across workers (**predecessor hydration**) and the cadence that would pace it are later

@@ -83,9 +83,9 @@ unless your shell exports `INFRAHUB_SYNC_API_TOKEN`: Compose then uses the expor
   message as a wrong password. An administrator ends the refusal with
   `infrahub-sync accounts unlock NAME`. For `admin`, recreating `sync-api` also ends it. See
   [End a refusal after repeated failed sign-ins](security/accounts#end-a-refusal-after-repeated-failed-sign-ins).
-- **The `cli` service cannot read a mounted package.** The image runs as UID 10001, so the file
+- **The `cli` service cannot read a mounted sync configuration.** The image runs as UID 10001, so the file
   must be readable by other users. Run `chmod 0644` on it, and mount it read-only as in
-  [Registering a package](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
+  [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
 
 ## Reconcile before retrying writes
 

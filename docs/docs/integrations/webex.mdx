@@ -63,7 +63,7 @@ When the credential has no `token` field, for example because it holds a usernam
 
 The example in [`examples/webex_to_infrahub/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/webex_to_infrahub) reads the locations, workspaces and devices of one Webex organization. Its source block names the credential and sets a page size for each resource:
 
-{/* TODO: the example has no package.yml yet; it needs a 3.0 sync configuration package when the examples are redone. */}
+{/* TODO: the example has no sync-configuration.yml yet; it needs a 3.0 sync configuration when the examples are redone. */}
 
 ```yaml
 source:
@@ -195,8 +195,8 @@ List the parent kind before the child in `order`. The adapter does not work out 
 | `missing configured response key` | The response does not contain the key of `response_key`. The adapter stops rather than reading the resource as empty. Set `response_key` for that resource, or `null` for a response that is one object or one list. |
 | `refused an endpoint, redirect or pagination link outside the configured HTTPS origin` | The adapter sends the token only to the address in `url`, and follows no redirect. Check `url` and the paths in `mapping` and `details`. |
 | `one organization per project` or `orgId differs from the project organization` | Two `orgId` values name different organizations. Use one organization per sync configuration. |
-| `the registered package gives no value for the setting token` | The source block names no credential, or the credential has no `token`. Name a credential with the field `token` in the source block. |
-| `auth_method service_app is not available in a registered configuration package` | The adapter received `auth_method: service_app`. Remove `auth_method`; registration refuses it. |
+| `the registered sync configuration gives no value for the setting token` | The source block names no credential, or the credential has no `token`. Name a credential with the field `token` in the source block. |
+| `auth_method service_app is not available in a registered sync configuration` | The adapter received `auth_method: service_app`. Remove `auth_method`; registration refuses it. |
 | `credential-field-missing` or `credential-not-found` | The credential that the source block names does not exist, or has no `token`. See [Store source credentials](./credentials.mdx). |
 
 Messages and logs contain no token, no response body and no URL.

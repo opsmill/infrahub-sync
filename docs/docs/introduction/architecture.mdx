@@ -19,7 +19,7 @@ web interface / CLI / Python client --> Sync API --> PostgreSQL (product and Pre
                                                                      Sync API (credentials)
 ```
 
-**Sync API.** The Sync API accepts configuration packages and run requests, and returns plans and results. The Docker Compose installation publishes one port, the Sync API port: `8001` on the loopback address `127.0.0.1` by default, over plain HTTP. On that port, the Sync API serves the web interface at the root and its own routes under `/api` ([Compose deployment](./web-interface.mdx#open-the-web-interface)). The Sync API also connects to Infrahub: `configs validate` with `--branch` reads that branch with the stored credential of the destination block ([Run a sync](../mapping/register-and-validate.mdx)).
+**Sync API.** The Sync API accepts sync configurations and run requests, and returns plans and results. The Docker Compose installation publishes one port, the Sync API port: `8001` on the loopback address `127.0.0.1` by default, over plain HTTP. On that port, the Sync API serves the web interface at the root and its own routes under `/api` ([Compose deployment](./web-interface.mdx#open-the-web-interface)). The Sync API also connects to Infrahub: `configs validate` with `--branch` reads that branch with the stored credential of the destination block ([Run a sync](../mapping/register-and-validate.mdx)).
 
 {/* TODO: the Kubernetes deployment page says that installation has no web interface (issue 421), while the Compose installation serves it from the Sync API port. A maintainer states whether the Kubernetes release serves the web interface (dev/specs/docs/introduction-architecture.md, question 2). */}
 

@@ -21,8 +21,13 @@ A schedule is identified by its identifier or its name. The commands try the ide
 | Delete | Starts no sync. Asks for confirmation unless you give `--yes`. | The record of the schedule and its syncs stay, in the state `deleted`. A sync in progress is not cancelled. An open Proposed Change and its branch stay in Infrahub; merge or close the Proposed Change in Infrahub. |
 | Take over | Makes the account that sends it the owner. A schedule stopped for `owner-not-found` becomes active. | |
 
-<Tabs groupId="method" queryString>
-  <TabItem value="cli" label="CLI" default>
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Open the schedule from the **Schedules** page. The actions **Change**, **Pause**, **Resume**, **Delete** and **Take over** are on its page. Each action accepts an optional reason. **Delete** and **Take over** ask for confirmation, and state what they leave in Infrahub or whose account the next syncs record.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync schedules change from-netbox-nightly --cron "0 2,14 * * *"
@@ -31,11 +36,6 @@ infrahub-sync schedules resume from-netbox-nightly
 infrahub-sync schedules take-over from-netbox-nightly
 infrahub-sync schedules delete from-netbox-nightly
 ```
-
-  </TabItem>
-  <TabItem value="web" label="Web interface">
-
-Open the schedule from the **Schedules** page. The actions **Change**, **Pause**, **Resume**, **Delete** and **Take over** are on its page. Each action accepts an optional reason. **Delete** and **Take over** ask for confirmation, and state what they leave in Infrahub or whose account the next syncs record.
 
   </TabItem>
   <TabItem value="api" label="HTTP API">

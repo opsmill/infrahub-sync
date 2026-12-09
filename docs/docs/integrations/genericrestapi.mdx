@@ -87,8 +87,8 @@ configuration. See [Manage stored credentials](./credentials.mdx).
 
 This sync configuration maps the networks that PeeringDB lists at
 `https://www.peeringdb.com/api/net` to `InfraAutonomousSystem` nodes, one for each network with an
-AS number up to 1000. The complete package, and the schema that defines `InfraAutonomousSystem`, are
-[`examples/genericrestapi_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/package.yml)
+AS number up to 1000. The complete sync configuration, and the schema that defines `InfraAutonomousSystem`, are
+[`examples/genericrestapi_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/sync-configuration.yml)
 and [`schema.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/schema.yml).
 
 ```yaml
@@ -285,6 +285,6 @@ correct, and the problem is in the mapping or the credential.
 - [Choose an adapter](./overview.mdx): which adapter reads which system.
 - [Manage adapter versions](../deploy/install/adapters.mdx): install, check and remove adapter versions.
 - [Manage stored credentials](./credentials.mdx): create the credential the source block names.
-- [Configuration package](../mapping/register-and-validate.mdx): register the sync configuration.
+- [Sync configuration](../mapping/register-and-validate.mdx): register the sync configuration.
 - [Peering Manager adapter](./peering-manager.mdx) and [Webex adapter](./webex.mdx): two adapters
   built on this one.
