@@ -304,10 +304,16 @@ def _package(value: Any) -> LockedPackage:
     ):
         detail = f"the metadata of the package {owner} has a table of another shape"
         raise _unreadable(detail)
+    source = _source(value.get("source"), f"the package {owner}")
+    if _DIRECTORY in source and len(source) != 1:
+        # A member is recognized by its `directory` key; a second key would make it both a member and a
+        # library of another place.
+        detail = f"the source of the package {owner} names a 'directory' and another place"
+        raise _unreadable(detail)
     return LockedPackage(
         name=name,
         version=version,
-        source=_source(value.get("source"), f"the package {owner}"),
+        source=source,
         wheels=tuple(_wheel(wheel, owner) for wheel in wheels),
         has_source_distribution="sdist" in value,
         requirements=_requirements(value.get("dependencies", []), owner),

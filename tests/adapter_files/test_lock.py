@@ -325,6 +325,22 @@ def test_a_directory_source_that_is_not_another_directory_of_the_repository_is_r
 
 
 @pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(f'registry = "{_PYPI}"', id="registry"),
+        pytest.param('editable = "../shared"', id="editable"),
+        pytest.param('git = "https://github.com/example/shared?rev=1#abc"', id="git"),
+    ],
+)
+def test_a_directory_source_that_names_another_place_too_is_refused(other: str) -> None:
+    with pytest.raises(LockError) as refused:
+        _lock(['{ name = "shared" }'], _package("shared", source=f'{{ directory = "../shared", {other} }}'))
+
+    assert refused.value.code == "adapter-source-lock-unreadable"
+    assert "names a 'directory' and another place" in str(refused.value)
+
+
+@pytest.mark.parametrize(
     ("directory", "path", "expected"),
     [
         pytest.param("adapters/peeringmanager", "../genericrestapi", "adapters/genericrestapi", id="sibling"),
