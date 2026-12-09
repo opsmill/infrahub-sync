@@ -1,0 +1,39 @@
+infrahub_sync/service/config_routes.py
+  s_0d23ea8744f689::t_15e7499f5c97fb 203-209
+  s_0d23ea8744f689::t_fff0ec97184de4 599
+  s_0d23ea8744f689::t_6cd243b12b765d 359-369
+  s_0d23ea8744f689::t_192d4f6bd756a1 903
+tests/service/test_config_routes.py
+  s_0d23ea8744f689::t_b3cacb127f92c2 2432-2443,2446-2451,2453-2461,2465-2466
+  s_0d23ea8744f689::t_86ac4fb4ac052f 2444-2445
+  s_0d23ea8744f689::t_0127573b319275 2452,2462-2464
+tests/client/test_client.py
+  s_0d23ea8744f689::t_2ce7dcb8a337b6 1642-1681
+changelog/+configs-register-refusal-cause.fixed.md
+  s_0d23ea8744f689::t_3e15a565cf1abc 1
+infrahub_sync/configuration/models.py
+  s_0d23ea8744f689::t_9e4fed426ffef3 143-152
+  s_0d23ea8744f689::t_04c2bae6e587e4 942
+infrahub_sync/product_store/configs.py
+  s_0d23ea8744f689::t_5febcd8a2424f9 111-116,120-132
+  s_0d23ea8744f689::t_1f1672726fcadd 777-796
+  s_0d23ea8744f689::t_006849b569cae6 133
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_e60d12bb848dcb 1531
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6927da161985fc0cd397c7ccad4540bad491b1d6",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
