@@ -2,184 +2,289 @@
 title: Generic REST API adapter
 ---
 
-Use the Generic REST API adapter to read data from a system with a REST/JSON API when no dedicated adapter exists. You configure the base URL, the authentication method, and the location of the records in each response.
+The Generic REST API adapter (`genericrestapi`) reads JSON records from a system that has a REST API
+and no adapter of its own, such as an in-house inventory service. You describe the API in the
+source block of a sync configuration, with its address, its authentication method and the key that
+holds the records, and you review and apply a plan for it as for any other source.
 
-## Use this adapter
+{/* TODO: the situation above is reasoned from the documentation plan (systems with a REST API and no adapter). The product owner confirms or replaces it. */}
 
-In a [configuration package](../mapping/configuration-package.mdx), name `genericrestapi` as the source. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../plan-and-apply/running-a-sync.mdx).
+## What the adapter reads, and when to use it
 
-The worker gets the values of the stored credential that the block names from the Sync API for each run. For a registered package, it reads no token, username or password from its environment, and address variables do not replace the declared URLs. The environment variables on this page apply only to direct adapter use. See [Credentials](./overview.mdx#credentials).
+For each `schema_mapping` entry, the adapter sends one `GET` request to
+`<url>/<api_endpoint>/<mapping>` and reads the records from that one response. It follows no
+link to a next page, and it sends no query parameter, so it reads only what the API returns for
+that request.
 
-## Requirements
+The adapter fits your API when all three of these are true:
 
-The `genericrestapi` adapter is an adapter project of its own, in [`adapters/genericrestapi/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/genericrestapi) of the `opsmill/infrahub-sync-adapters` repository. It left the Sync package. The adapter has no vendor client: it sends its requests with the shared REST client of the Sync package and with `requests`, which Sync provides. The Device42, LibreNMS, Observium and PeeringDB pages use this adapter.
+- The API returns all the records of one kind in one JSON response, under one top-level key.
+- The API accepts one of the authentication methods in
+  [The fields of the stored credential](#the-fields-of-the-stored-credential), or no
+  authentication.
+- Each record has an `id`, or another key whose name ends in `_id`.
 
-The Sync image carries no `genericrestapi` adapter. An Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. Without an active version, the Sync API refuses to register a configuration whose source names `genericrestapi`, with the finding `missing-adapter`, and runs are refused with `adapter-not-installed`. The [Peering Manager](./peering-manager.mdx) and [Webex](./webex.mdx) adapters subclass the classes of this adapter, and their projects name it as a dependency.
+If one of them is false, the system needs an adapter of its own; see
+[Write an adapter](./authoring-adapters.mdx). When an adapter exists for your system, such as
+NetBox or Nautobot, choose that adapter instead: it is written for the system's data model and
+handles its nested data and authentication, as [Choose an adapter](./overview.mdx) describes.
 
-## Sync directions supported
+## Direction
 
-- REST API source → Infrahub
+The adapter's declaration allows it only as a source. Registration refuses a sync configuration
+that names `genericrestapi` as its destination, with the finding `adapter-role-mismatch`.
 
-The Generic REST API adapter is a source only. It does not write to the source system.
+## Install the adapter {#requirements}
 
-## How the adapter reads data
+The Sync image includes only the Infrahub adapter. Before a sync configuration can name
+`genericrestapi`, an Adapter Manager or an administrator installs a version of it from the
+`adapters/genericrestapi` directory of the `opsmill/infrahub-sync-adapters` repository, on the
+Adapters page of the web interface or with the CLI. Replace `<source>` with the name of the
+adapter source that an administrator recorded for that repository:
 
-For each `schema_mapping` entry, the adapter sends one `GET` request to `<url>/<api_endpoint>/<mapping>` and reads the records from that one response. It does not follow pagination links. If the API returns records in pages, only the first page is read.
+{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
-In a registered package, each `mapping` must be a relative path without a query string or fragment, for example `devices` or `api/devices`. Registration refuses a full URL or a path with query parameters.
+```bash
+infrahub-sync adapters install --source <source> --ref genericrestapi/v1.0.1 --directory adapters/genericrestapi \
+  --reason "Generic REST API adapter 1.0.1"
+```
 
-## Configuration
+[Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the
+adapter sources, the checks of an install and the history of each adapter. The adapter needs no
+library beyond the ones Sync provides.
 
-Set `source.name` to `genericrestapi`. The block names a stored credential that holds the fields its `auth_method` needs; the package holds no token, username or password:
+Until a version is active, registration reports `missing-adapter` for a sync configuration whose
+source is `genericrestapi`, and a run is refused with `adapter-not-installed`.
+
+The [Peering Manager](./peering-manager.mdx) and [Webex](./webex.mdx) adapters reuse the code of
+this adapter: their projects depend on the `adapters/genericrestapi` directory of the same
+repository. Each of them is installed as an adapter of its own.
+
+## The fields of the stored credential
+
+The source block names a stored credential with `credential: <name>`. The fields the credential
+holds depend on `auth_method`, and so does the header the adapter sends with each request:
+
+| `auth_method` | Fields of the credential | Request authentication |
+| --- | --- | --- |
+| `token` (default) | `token` | `Authorization: Token <token>` |
+| `x-auth-token` | `token` | `X-Auth-Token: <token>` |
+| `api-key` | `token` | `Authorization: Api-Key <token>` |
+| `key` | `token` | `Authorization: Key <token>` |
+| `basic` | `username` and `password` | HTTP basic authentication |
+| `none` | none: do not name a credential | none |
+
+Registration refuses three mistakes in the source block:
+
+- a credential named with `auth_method: none`, with `credential-not-used`;
+- an `auth_method` that is not in the table, such as `bearer`, with `credential-method-unknown`;
+- a `token`, `username` or `password` written in `settings`, with `inline-credential-value`.
+
+A Credential Manager or an administrator creates the credential before you register the sync
+configuration. See [Manage stored credentials](./credentials.mdx).
+
+## Example sync configuration
+
+This sync configuration maps the networks that PeeringDB lists at
+`https://www.peeringdb.com/api/net` to `InfraAutonomousSystem` nodes, one for each network with an
+AS number up to 1000. The complete package, and the schema that defines `InfraAutonomousSystem`, are
+[`examples/genericrestapi_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/package.yml)
+and [`schema.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/schema.yml).
 
 ```yaml
 format_version: 1
 configuration:
-  name: rest-api-example
+  name: from-peeringdb
   source:
     name: genericrestapi
-    credential: rest-api-token
+    credential: peeringdb-api-key
     settings:
-      url: "https://api.example.com"
-      api_endpoint: "api/v1"
-      auth_method: "token"
+      url: "https://www.peeringdb.com"
+      api_endpoint: "api"
+      auth_method: "api-key"
+      response_key_pattern: "data"
+      timeout: 120
   destination:
     name: infrahub
     credential: infrahub-token
     settings:
-      url: "https://infrahub.example.com"
+      url: "http://localhost:8000"
   schema_mapping:
-    - name: InfraDevice
-      mapping: devices
-      identifiers: ["name"]
+    - name: InfraAutonomousSystem
+      mapping: net
+      identifiers: ["asn"]
+      filters:
+        - field: asn
+          operation: "<="
+          value: 1000
       fields:
+        - name: asn
+          mapping: asn
         - name: name
-          mapping: hostname
-        - name: serial_number
-          mapping: serial
-        - name: type
-          static: "Network Device"
+          mapping: name
+        - name: ipv4_max_prefixes
+          mapping: info_prefixes4
+        - name: ipv6_max_prefixes
+          mapping: info_prefixes6
 ```
 
-A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+PeeringDB returns its networks under the `data` key, so the source block sets
+`response_key_pattern: "data"`. The response holds every network PeeringDB lists, tens of
+thousands, and the filter keeps a few hundred of them. PeeringDB also answers requests without a
+key, with lower rate limits: set `auth_method: "none"` and remove the `credential` line of the
+source block.
 
-```bash
-infrahub-sync credentials create rest-api-token
-infrahub-sync credentials create infrahub-token
-```
+## Settings {#configuration-parameters}
 
-For `auth_method: basic`, create a credential that holds a username and a password. The command asks for the password:
-
-```bash
-infrahub-sync credentials create rest-api-account --username <username>
-```
-
-| Key of the block | Required | Description |
+| Setting | Description | Default |
 | --- | --- | --- |
-| `credential` | For every method except `none` | Name of a stored credential. The `token`, `x-auth-token`, `api-key` and `key` methods need the field `token`. `basic` needs the fields `username` and `password`. With `none`, do not name a credential. See [Manage stored credentials](credentials.mdx). |
+| `url` | Base address of the API: an absolute `http` or `https` URL, with no user name, password, query or fragment. Required. | none |
+| `api_endpoint` | Relative path between `url` and each mapping path. | `/api/v0` |
+| `auth_method` | Authentication method; see [The fields of the stored credential](#the-fields-of-the-stored-credential). | `token` |
+| `verify_ssl` | Verify the TLS certificate of the API. | `true` |
+| `timeout` | Time limit of each request, in seconds. | `30` |
+| `response_key_pattern` | Key of the response that holds the records. | the last part of the mapping path |
 
-### Configuration parameters
+Registration refuses any other setting with `undeclared-setting`, a `url` that is not an absolute
+address with `endpoint-not-absolute`, and an `api_endpoint` with a scheme or a host with
+`endpoint-not-relative`. To trust an API whose certificate an internal certificate authority
+signed, see [Use custom CA certificates](../deploy/install/private-ca.mdx); set `verify_ssl` to
+`false` only for a test system.
 
-| Parameter | Description | Default | Required |
-|-----------|-------------|---------|----------|
-| `url` | Base URL of the API | None | Yes |
-| `api_endpoint` | Path between the base URL and each mapping path | `/api/v0` | No |
-| `auth_method` | Authentication method: `token`, `x-auth-token`, `api-key`, `key`, `basic`, or `none` | `token` | No |
-| `verify_ssl` | Verify TLS certificates | `true` | No |
-| `timeout` | Request timeout in seconds | `30` | No |
-| `response_key_pattern` | Key that holds the records in each response. See [Response handling](#response-handling). | None | No |
+Each `mapping` of `schema_mapping` is a relative path, such as `devices` or `dcim/devices`.
+Registration refuses a full address, a query string or a fragment with
+`unsafe-rest-request-endpoint`, because such a mapping could send the request, and the
+credential with it, to another server.
 
-Registration refuses any other setting.
+### Where the records are in the response
 
-The authentication methods send these headers:
+By default, the adapter reads the records from the key named after the last part of the mapping
+path: for `dcim/devices`, the `devices` key. If the response has no such key, it tries the key
+named after the whole mapping path. `response_key_pattern` replaces the default key, and can use
+two placeholders:
 
-| `auth_method` | Request authentication |
-| --- | --- |
-| `token` | `Authorization: Token <token>` |
-| `x-auth-token` | `X-Auth-Token: <token>` |
-| `api-key` | `Authorization: Api-Key <token>` |
-| `key` | `Authorization: Key <token>` |
-| `basic` | HTTP basic authentication |
-| `none` | No authentication |
+- `{resource}`: the mapping path;
+- `{default}`: the last part of the mapping path.
 
-### Direct adapter use
+The value under that key can be a list of records, or an object whose values are records. The
+adapter skips any value that is not a JSON object.
 
-A registered package uses its declared settings and the fields of its stored credential. For direct adapter use without a registered package, these environment variables take precedence over the declared settings:
+## Example mapping
 
-| Setting | Environment variables |
-|---------|----------------------|
-| `url` | `GENERICRESTAPI_URL`, then `GENERICRESTAPI_ADDRESS` |
-| `token` | `GENERICRESTAPI_TOKEN` |
-| `username` | `GENERICRESTAPI_USERNAME` |
-| `password` | `GENERICRESTAPI_PASSWORD` |
+Consider an API that answers `GET https://inventory.example.com/api/v1/devices` with this response:
 
-Bare `URL`, `ADDRESS`, `TOKEN`, `USERNAME`, and `PASSWORD` variables are not read.
-
-### Response handling
-
-By default, the adapter reads the records from the response key that matches the last part of the mapping path. For example, the records for `api/devices` are read from the `devices` key. If that key is missing, it tries the full mapping path as the key. The records can be a list or an object whose values are records.
-
-If your API uses another key, set `response_key_pattern`:
-
-```yaml
-source:
-  name: genericrestapi
-  settings:
-    # ...other settings...
-    response_key_pattern: "data"
+```json
+{
+  "devices": [
+    {"id": 12, "hostname": "atl1-edge1", "serial": "FDO2121A0BC", "site": {"id": 3, "name": "atl1"}}
+  ]
+}
 ```
 
-The pattern can contain two placeholders:
-
-- `{resource}`: the mapping path
-- `{default}`: the last part of the mapping path
-
-## Schema mapping
-
-The schema mapping connects API paths to Infrahub kinds. A field can map a response field, set a static value, or reference another mapped kind:
+The same API returns its sites at `/api/v1/sites`, under the `sites` key, each with an `id` and a
+`name`. With this mapping, the sync writes an `InfraDevice` node for each device record, and sets
+its `site` relationship to the `LocationSite` node of the site record whose `id` is 3:
 
 ```yaml
 schema_mapping:
-  - name: InfraDevice      # Infrahub kind
-    mapping: devices       # API path
+  - name: LocationSite
+    mapping: sites
     identifiers: ["name"]
-    filters:
-      - field: hostname
-        operation: contains
-        value: "router"
     fields:
-      - name: name         # Infrahub field
-        mapping: hostname  # Response field
+      - name: name
+        mapping: name
+  - name: InfraDevice
+    mapping: devices
+    identifiers: ["name"]
+    fields:
+      - name: name
+        mapping: hostname
+      - name: serial_number
+        mapping: serial
+      - name: site
+        mapping: site
+        reference: LocationSite
       - name: type
         static: "Network Device"
-      - name: site         # Reference to another mapped kind
-        mapping: location
-        reference: LocationSite
 ```
 
-Filters remove records before mapping. For the filter operations, such as `==`, `!=`, `contains`, and `regex`, see [Available filter operations](../reference/schema-mapping.mdx#available-filter-operations).
+- `mapping` names a key of the record. With a dotted name, such as `site.name`, the adapter reads
+  a nested key.
+- `static` sets the same value on every node.
+- With `reference`, the adapter reads the `id` of the nested object and links the node to the
+  node created from the record with that `id`. When the API gives the identifier as a plain value
+  instead of an object, the adapter copies the value as it is.
+- The adapter identifies each record in the source by its `id`, or by the first non-empty key
+  whose name ends in `_id`.
+- Filters remove records after the adapter reads the response, so they do not reduce what the
+  API returns.
 
-The [LibreNMS](./librenms.mdx), [Observium](./observium.mdx), [Device42](./device42.mdx), and [PeeringDB](./peeringdb.mdx) pages link complete mapping examples for this adapter.
+The rules that apply to every mapping, including filters and transforms, are in the
+[schema mapping reference](../reference/schema-mapping.mdx).
 
-## Common issues
+## Limits
 
-### Authentication failures
+These limits describe the current behavior of version 1.0.1. If your API does not fit them, read
+it with an adapter of its own; see [Write an adapter](./authoring-adapters.mdx).
 
-1. Check that the stored credential the block names exists and holds the fields that `auth_method` needs: `infrahub-sync credentials show <name>` lists its fields. If the value is wrong, an administrator replaces it with `infrahub-sync credentials set <name>`.
-2. Check that `auth_method` matches what your API expects.
-3. Check that `url` and `api_endpoint` together form the correct API path.
+- **One response for each mapping entry.** The adapter follows no link to a next page. If the API
+  splits its records into pages, the sync reads only the first page.
+- **No query parameters.** The declaration does not allow a `params` setting, and a mapping path
+  cannot hold a query string. You cannot request a page size, a page or a filter from the API.
+- **A JSON object at the top of the response.** When the response is a JSON array, the read fails
+  with `Error fetching data from REST API`.
+- **One top-level key.** `response_key_pattern` names one key, not a path to a nested key.
+- **An identifier on every record.** The plan fails on a record that has no `id` and no non-empty
+  key ending in `_id`.
+- **No list attribute from a plain field.** Only a `reference` field can fill a list; the plan
+  fails when a plain `mapping` fills a list attribute.
+- **The authentication methods in the table only.** The adapter sends no `Bearer` token, runs no
+  OAuth flow and keeps no session.
+- **`GET` requests only.**
 
-### Response parsing errors
+A record that refers to a peer the API did not return is handled as for any source. Through an
+optional relationship, the node is written without that peer. Through a mandatory relationship,
+the plan leaves the record out. The plan records both with the cause `peer_not_found_in_source`; see
+[Review the problems and the left-out records](../plan-and-apply/running-a-sync.mdx#review-the-problems-and-the-left-out-records).
 
-1. Check the response format in the API documentation.
-2. Set `response_key_pattern` to the key that holds the records.
-3. If the API needs logic that configuration cannot express, the system needs a dedicated adapter. See [Choose an adapter](./overview.mdx#when-to-build-a-custom-adapter).
+## Troubleshooting
 
-### Timeouts and large responses
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Registration reports `missing-adapter` | No version of `genericrestapi` is active | Install the adapter; see [Install the adapter](#requirements) |
+| Registration reports `undeclared-setting` | The source block has a setting the adapter does not accept, such as `params` | Remove the setting |
+| Registration reports `unsafe-rest-request-endpoint` | A `mapping` is a full address, or holds a query string | Set the mapping to a relative path |
+| Registration reports `credential-not-used` or `credential-method-unknown` | The credential does not match `auth_method` | Name a credential only for a method that needs one, and use a method from the table |
+| The plan fails with `API request failed: 401` or `403` | The credential value is wrong, or `auth_method` does not match what the API expects | Replace the value with `infrahub-sync credentials set <name>`, or change `auth_method` |
+| The plan fails with `API request failed: 404` | `url`, `api_endpoint` and the mapping do not form the API's path | Correct the three parts |
+| The plan fails with `Response content is not valid JSON` | The path returns a page that is not JSON, such as a sign-in page | Check the path and the authentication |
+| The plan lists no node for a kind | The records are under another key than the one the adapter reads | Set `response_key_pattern` |
+| The plan fails with `No suitable identifier key found in object` | A record has no `id` and no key ending in `_id` | Read this resource with an adapter of its own |
 
-1. Increase `timeout`.
-2. Use filters to reduce the records that are mapped. Filters run after the response is read, so they do not reduce the response size.
+The messages in the table are the ones the adapter raises.
+[Find why a run failed](../plan-and-apply/running-a-sync.mdx#find-why-a-run-failed) shows what a
+failed plan prints.
 
-## For adapter developers
+{/* TODO: check on a running deployment whether `plan` and `runs show` print the adapter's message (for example "API request failed: 401 ...") or only the error class; the Sync service owner can confirm. */}
 
-The Peering Manager adapter extends this adapter's classes. To write an adapter for the repository, see [Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md). Sync provides only the `infrahub` adapter. Every other source, `genericrestapi` included, needs an active adapter version in the Sync API. See [Local adapters](./local-adapters.mdx).
+### Check the API on its own
+
+To find out whether a problem is in the API or in the mapping, send the request the adapter sends, with the same
+header, from a host that reaches the API. For `auth_method: token`:
+
+```bash
+curl -H "Accept: application/json" -H "Authorization: Token <token>" \
+  https://inventory.example.com/api/v1/devices
+```
+
+If the response is a JSON object with the records under the expected key, the API side is
+correct, and the problem is in the mapping or the credential.
+
+## Related pages
+
+- [Choose an adapter](./overview.mdx): which adapter reads which system.
+- [Manage adapter versions](./managing-adapters.mdx): install, check and remove adapter versions.
+- [Manage stored credentials](./credentials.mdx): create the credential the source block names.
+- [Configuration package](../mapping/configuration-package.mdx): register the sync configuration.
+- [Peering Manager adapter](./peering-manager.mdx) and [Webex adapter](./webex.mdx): two adapters
+  built on this one.
