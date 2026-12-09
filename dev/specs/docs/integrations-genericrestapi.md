@@ -1,7 +1,8 @@
 # Outline: the Generic REST API adapter page
 
-Status: outline for review. Nothing is drafted. The page is `docs/docs/integrations/genericrestapi.mdx`,
-which exists today (185 lines, moved by PR #476 at commit `72e373027`).
+Status: drafted on 2026-12-09 from this outline, with the user's decisions of the same day applied
+(see "Decisions after the outline" and "Drafting changes" at the end). The page is
+`docs/docs/integrations/genericrestapi.mdx` (185 lines before, moved by PR #476 at commit `72e373027`).
 
 Plan: [Infrahub Sync 3.0 documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93),
 cited below as "plan" with line numbers of its text export. Entries used: "Use one template for every
@@ -10,17 +11,14 @@ Generic REST API adapter" (plan 1151-1198), "Store source credentials" (plan 120
 (plan 975-1021), "Sync from a system with a REST API and no adapter" (plan 2606-2648), open questions
 (plan 4126-4166).
 
-Adapter code: repository `opsmill/infrahub-sync-adapters`, directory `adapters/genericrestapi/`. Two
-commits were read, because they differ (see open question 1):
-
-- `8d4c6f3` ("Package Generic REST and its subclasses independently of the Sync image"), the latest
-  commit of the local copy the brief names; declaration version `1.0.0`.
-- `ed49176` on `main` of `opsmill/infrahub-sync-adapters`, dated 2026-12-09, version `1.0.1`. Its
-  `adapter.py` is identical to the one at `8d4c6f3`; its declaration differs only in `version`.
-
-File references below without a repository name are in `adapters/genericrestapi/` at `8d4c6f3`:
-`infrahub-sync-adapter.json` (cited "declaration"), `infrahub_sync_genericrestapi/adapter.py`
-(cited "adapter.py"), and `tests/`. References to `infrahub_sync/...` are in this repository at
+Adapter code: repository `opsmill/infrahub-sync-adapters`, directory `adapters/genericrestapi/`, at
+`ed49176` on `main` (2026-12-09, declaration and `pyproject.toml` version `1.0.1`), which the user
+chose as the version the page describes. File references below without a repository name are in
+that directory at `ed49176`: `infrahub-sync-adapter.json` (cited "declaration"),
+`infrahub_sync_genericrestapi/adapter.py` (cited "adapter.py"), `pyproject.toml` and `tests/`.
+Re-checked for the draft: `adapter.py` at `ed49176` is byte-identical to the copy first read, and
+the declaration differs only in `version` (line 58), so every line number below holds; the three
+test names cited exist at `ed49176`. References to `infrahub_sync/...` are in this repository at
 `72e373027`.
 
 ## Decision
@@ -299,27 +297,25 @@ mappings for the Generic REST API adapter" and "Sync from a system with a REST A
 
 ## Open questions for the user
 
-1. **Which commit of the adapter repository does the page describe?** At `8d4c6f3` (local copy, version
-   `1.0.0`), Peering Manager and Webex carry a copy of this adapter's module. At `ed49176` (`main`,
-   2026-12-09, version `1.0.1`) they depend on `adapters/genericrestapi` through a `directory` source,
-   and the repository README says no Sync release accepts that yet. The current page line 17 says their
-   projects name it as a dependency. The behavior of `genericrestapi` itself is the same at both. This
-   also affects the Peering Manager and Webex pages. Raised by: `ed49176` README lines 18-23; current
-   page line 17.
-2. **Which repository address does the reader install from?** The pages link
-   `opsmill/infrahub-sync-adapters`, which is private; the local copy points to another repository.
-   The README of `main` says teams outside OpsMill can use it only once it is public. Raised by:
-   `managing-adapters.mdx` line 70; `ed49176` README "Reusing an adapter from another repository".
-3. **Which tag?** Tags have the form `genericrestapi/v<version>`, and none exists yet; the release
-   workflow creates them before each Sync release. Raised by: `ed49176` README "Releasing an adapter".
-4. **Who writes and tests a 3.0 example configuration for this adapter, and where does it live?** The
-   plan asks for a link to one (plan 1051); none exists. Raised by: plan 1074, 1197, 2645.
-5. **Can the page say that `params` is refused, or will the declaration allow it?** The code reads it;
-   the declaration refuses it. Raised by: adapter.py 45; declaration `allowed_settings`.
-6. **In which release, if any, does this adapter become a destination?** Raised by: plan 1077; plan open question 25.
-7. **Is a top-level JSON array response meant to be supported?** Today it fails the read (checked, see
-   "Limits"). If it is meant to work, it is a bug to file; if not, it is a limit on the page. Raised by:
-   adapter.py 146.
+1. **Which commit of the adapter repository does the page describe?** Answered 2026-12-09: `main` of
+   `opsmill/infrahub-sync-adapters` at `ed49176` (version `1.0.1`), where Peering Manager and Webex
+   depend on `adapters/genericrestapi` through a `directory` source. The repository README (lines
+   18-23) says no Sync release accepts that source yet; that affects the Peering Manager and Webex
+   pages, not this one.
+2. **Which repository address does the reader install from?** Answered: `opsmill/infrahub-sync-adapters`,
+   which becomes public, at least for the release.
+3. **Which tag?** Answered in part: the tag is not published yet. The page uses
+   `genericrestapi/v1.0.1` (the form of the repository README, "Releasing an adapter") under a
+   `TODO(release)` comment.
+4. **Who writes and tests a 3.0 example configuration for this adapter, and where does it live?**
+   Answered: written in this branch, in `examples/` of infrahub-sync; see "Drafting changes".
+5. **Can the page say that `params` is refused, or will the declaration allow it?** Open. The page
+   states the current behavior (refused, `undeclared-setting`, checked with the validation code).
+6. **In which release, if any, does this adapter become a destination?** Answered for this page: the
+   page describes the source role of version 1.0.1 from its declaration. Only Peering Manager is
+   planned as a destination.
+7. **Is a top-level JSON array response meant to be supported?** Open, in the backlog with the
+   first-page-only read. The page states both as the current behavior of version 1.0.1.
 
 ## Gate summaries
 
@@ -398,6 +394,72 @@ Not read: `03-patterns/hub-and-spokes.md`, `03-patterns/hub-and-spoke-scope.md`,
 recommended pattern is a single page with no tutorial; `03-patterns/comparison-page.md`, because the
 page is not a "which of these" page. The Draft, Build and Ship rows are not read, because the brief
 stops after this step.
+
+### Step 9, pre-PR audit
+
+- Factual pass: every behavior claim on the page re-checked against `adapter.py` at `ed49176`,
+  `rest_api_client.py`, `validation.py`, `declaration.py`, `credential_admission.py`,
+  `references.py` and `infrahub_sync/__init__.py` 820-898. Registration claims checked by validating
+  the example package and nine variants with the validation code (all finding codes as stated).
+  Found and fixed: "the plan lists both as `peer_not_found_in_source`" became "records both with the
+  cause", because an optional peer is kept, not listed as a problem (`running-a-sync.mdx` 356-358);
+  the adapter source name became a placeholder, because a start records `opsmill` and the web
+  interface records `opsmill-infrahub-sync-adapters`.
+- Not verified, left as a `TODO`: whether `plan` and `runs show` print the adapter's message text.
+- Placement pass: page path, sidebar entry and both inbound anchors unchanged; Integrations per the
+  navigation map.
+- Customer-data pass: no customer or person named. PeeringDB is a public database. Example values
+  use `example.com`, `atl1-edge1` and an invented serial number. The ASN bound (1000) is a filter
+  value, not an addressing value.
+- Voice pass: both walks in `dev/specs/docs/integrations-genericrestapi.checks.md` (75 sentences and
+  table rows, 7 rewritten; 41 verbs, 5 replaced); naturalness read once through.
+- Terminology pass: "node", "sync configuration", "stored credential", "Adapter Manager",
+  "Credential Manager", "plan" as the product uses them; identifiers checked against the code.
+- Corrections ledger: no user corrections.
+- Overview content: the opening says what the adapter reads and the situation (reasoned, `TODO`);
+  the fit conditions let a reader rule the adapter out; related pages are annotated.
+- Thin input: the why-layer rests on the plan only; carried to the PR body as an open question.
+
+Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+`01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`,
+`01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`,
+`01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-5-sidebar.md`,
+`02-workflow/step-6-build-verify.md`, `02-workflow/step-7-redirects.md`,
+`02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
+`02-workflow/step-9-pre-pr-audit.md`, `_checklist.md`.
+
+### Step 10, PR description
+
+Written to `dev/specs/docs/integrations-genericrestapi.pr.md`. The repository has no PR template,
+so the headings of the skill's example are used. No pull request is opened.
+
+Rules read since the last gate: `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
+
+## Decisions after the outline (2026-12-09)
+
+From the user, through the coordinator: the page describes `main` of `opsmill/infrahub-sync-adapters`
+at `ed49176` (1.0.1), which becomes public; the tag is written in the documented form under a
+`TODO(release)` comment; the page describes the source role of this version; new examples go in
+`examples/` of infrahub-sync; environment variables read outside a registered sync are not mentioned;
+a fact that is not known stays out of the prose, with a `TODO` comment. For this page: create and
+validate a 3.0 example package, keep the "Limits" section, and state the first-page-only read as
+the current behavior.
+
+## Drafting changes (spec drift, recorded per `spec-drift.md`)
+
+- **Example package added.** `examples/genericrestapi_to_infrahub/` (package, the same configuration
+  in `config.yml`, and a one-node schema), reading PeeringDB `net`. It is a new directory, not a file
+  beside the V2 `examples/peeringdb_to_infrahub/config.yml`, because the repository requires each
+  `package.yml` to hold the same configuration as the `config.yml` next to it
+  (`tests/cli/test_parity_and_closure.py` lines 483-491). The parity baseline
+  `tests/data/declaration_parity/findings.json` gets one entry for it.
+- **Section 5 uses the PeeringDB example** instead of the placeholder configuration of the current page.
+- **Section 7 keeps a placeholder API** with a sample response, as outlined.
+- **Install command:** `<source>` instead of a fixed adapter source name (see the Step 9 summary).
+- **Length:** 290 lines, above the outline's estimate of about 150 and the plan's 80-150. About 90
+  lines are code blocks. Raised as an open question in the PR body.
+- **Not changed:** the four PeeringDB, LibreNMS, Observium and Device42 pages, which still link to
+  this page's `#requirements` anchor.
 
 ## Corrections ledger
 
