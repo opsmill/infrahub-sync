@@ -1,0 +1,30 @@
+dev/specs/docs/integrations-aci.checks.md
+  s_902467517a6b7a::t_084725f1288fc8 1-159
+dev/specs/docs/integrations-aci.md
+  s_902467517a6b7a::t_5d8bb57c2f1593 3,420-489
+dev/specs/docs/integrations-aci.pr.md
+  s_902467517a6b7a::t_3c1a05882a8604 1-46,49-51,53-58,62-86
+  s_902467517a6b7a::t_7427528348a161 47-48,52,59-61
+docs/docs/integrations/aci.mdx
+  s_902467517a6b7a::t_0357876eae143a 19,38
+  s_902467517a6b7a::t_4c459fec50c255 111
+  s_902467517a6b7a::t_c63e213067ab05 90,160
+  s_902467517a6b7a::t_4d8dd5e008531e 5,7-8,10,12-17,21,27-31,33,35,37,39-42,44,46,48-50,52-56,67-68,73,76,78,80-84,86,88,103-104,128,130,132,134-140,142,144,146,148,150,152,154,158,162-163,165,167,169
+  s_902467517a6b7a::t_5afc6ccb11994b 23,156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b494dcbba5ab829ceb4c76cff7a35d397698e66",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
