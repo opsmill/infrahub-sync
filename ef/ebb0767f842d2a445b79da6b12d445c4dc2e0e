@@ -1,0 +1,56 @@
+docs/docs/guides/map-netbox-nautobot-data.mdx
+  s_902467517a6b7a::t_fdccf506ac33f7 100-101
+  s_902467517a6b7a::t_37971624807e34 1-4,6,8-12,14-99,102-120,124-154,157-215,218-249,251,253-263
+  s_902467517a6b7a::t_9f49b0f8c11acf 155-156
+  s_902467517a6b7a::t_482492a1a67bb1 121-123
+  s_902467517a6b7a::t_72c9399db38413 216-217,250,252
+  s_902467517a6b7a::t_4eda25d34aa15e 7
+  s_902467517a6b7a::t_b84ecda4d4f83f 5,13
+dev/specs/docs/integrations-rest-api-examples.checks.md
+  s_902467517a6b7a::t_facd2d111b4751 1-25
+dev/specs/docs/integrations-rest-api-examples.md
+  s_902467517a6b7a::t_d312e0c002d9ac 88-103
+dev/specs/docs/guides-map-netbox-nautobot-data.md
+  s_902467517a6b7a::t_d312e0c002d9ac 105-120
+dev/specs/docs/guides-netbox-feature-equivalents.md
+  s_902467517a6b7a::t_d312e0c002d9ac 98-113
+dev/specs/docs/guides-rest-api-without-adapter.checks.md
+  s_902467517a6b7a::t_a5bf6541ed7c30 11,13
+  s_902467517a6b7a::t_facd2d111b4751 1-10,12,14-21
+dev/specs/docs/guides-b.pr.md
+  s_902467517a6b7a::t_c8b336b634ecd1 1-82
+dev/specs/docs/guides-netbox-feature-equivalents.checks.md
+  s_902467517a6b7a::t_facd2d111b4751 1-25
+dev/specs/docs/guides-rest-api-without-adapter.md
+  s_902467517a6b7a::t_d312e0c002d9ac 96-111
+dev/specs/docs/guides-map-netbox-nautobot-data.checks.md
+  s_902467517a6b7a::t_b9962bb8d26101 1-8,10,12,14-21
+  s_902467517a6b7a::t_facd2d111b4751 9,11,13
+docs/docs/integrations/rest-api-examples.mdx
+  s_902467517a6b7a::t_b9962bb8d26101 24,55-56
+  s_902467517a6b7a::t_761de63891435a 1-23,25-54,57-74
+docs/docs/guides/rest-api-without-adapter.mdx
+  s_902467517a6b7a::t_4b3c4bc78d73c3 1-33,36-136
+  s_902467517a6b7a::t_b84ecda4d4f83f 34-35
+docs/docs/guides/netbox-feature-equivalents.mdx
+  s_902467517a6b7a::t_324abc58b6c6e8 1-6,8-20,22,24-66
+  s_902467517a6b7a::t_b9962bb8d26101 7
+  s_902467517a6b7a::t_6b32aef0760982 23
+  s_902467517a6b7a::t_769b9d28d3dbb0 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "efebb0767f842d2a445b79da6b12d445c4dc2e0e",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
