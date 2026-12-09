@@ -53,9 +53,9 @@ During this design, on 2026-12-08:
 4. **Sync base.** Branch 036 from `feat/git-only-adapter-alpha`. Rebase on project 1 (035) when the two stacks meet,
    once 035 is merged into `feat/adapter-runtime-and-browser-session`. *Updated later on 2026-12-08:* #465 and 035
    (#471) are both merged into `feat/adapter-runtime-and-browser-session`, and 036 is rebased onto its tip
-   (55c8cbd90). 036 is pushed after the user's xhigh review, without a pull request.
+   (55c8cbd90). 036 is pushed after the user's code review at the `xhigh` level, without a pull request.
 5. **Adapters base.** In `opsmill/infrahub-sync-adapters`, stack on PR #1 (`001-adapters-workspace`) as GitHub stacked
-   pull requests, reusing genericrestapi from there.
+   pull requests, reusing `genericrestapi` from there.
 6. **Start now.** Sync-side changes start now and do not edit the Infrahub module files (`infrahub_sync/adapters/`),
    which a Codex session is moving on #465. Confirmed again with the full list of files that 036 changes (see "Sync
    spec"), several of which the Codex session also changes: start with the parts least likely to conflict and rebase
@@ -82,7 +82,7 @@ During this design, on 2026-12-08:
    (`dev/specs/031-registered-adapters/tasks.md:2556-2558`). The cause code when that version cannot run, and where the
    version is recorded, are spec 031 T278, which is not decided yet. Today a removed version is refused with
    `adapter-version-removed` (`adapter_files/loading.py:677`). *Decided later on 2026-12-08 (spec 031 T278):* the
-   destination version is recorded in a `destination` row of `run_adapter_uses`, outside the checksummed plan content;
+   destination version is recorded in a `destination` row of `run_adapter_uses`, outside the plan content that the checksum covers;
    the existing cause codes are reused (`adapter-version-removed`, `adapter-sync-version-unsupported`,
    `adapter-checksum-mismatch`); and a configuration version is validated once against the destination adapter
    version, recorded in a `destination` row of `configuration_version_adapters`. Spec 031 T276: Sync recognizes the
@@ -173,7 +173,7 @@ This corrects the survey of 2026-12-08, which was made on `feature/v3-develop`.
 - **`verify` and resume.** `plan/destination_check.py` is adapter-neutral: the destination adapter reads nodes through
   `DestinationNodeReader` and resolves peers, and `compare_planned_operation` returns `matches`, `differs` or `missing`.
   A create that succeeded before a failure is detected the same way for any destination that implements the reader.
-- **HTTP client.** genericrestapi on PR #1 imports `RestApiClient` from `infrahub_sync.adapters.rest_api_client`, which
+- **HTTP client.** `genericrestapi` on PR #1 imports `RestApiClient` from `infrahub_sync.adapters.rest_api_client`, which
   sends only GET requests. The Peering Manager adapter reads only the first page of a list and ignores `next`.
 
 ## Approaches
@@ -222,8 +222,8 @@ A destination adapter outside Sync:
   changes with the destination classes passed in directly. Two points for T281 that project 2 needs:
     - a source and a destination that both live outside Sync load in one process, so their import paths must not clash
       (`loading.py` step 6 appends each directory after Sync's modules);
-    - the destination adapter version is pinned by the plan (decision 9). If T278 records the version in the checksummed
-      plan content, the plan fingerprint of an Infrahub destination changes, which is an anti-goal of this design.
+    - the destination adapter version is pinned by the plan (decision 9). If T278 records the version in the plan content that the checksum covers,
+      the plan fingerprint of an Infrahub destination changes, which is an anti-goal of this design.
       Recording it outside that content, for example in `run_adapter_uses`, avoids this.
 - **The capabilities invariant.** Change `capabilities.py:130` and `schema_validation.py:438-440`: in the Sync API
   process, the declared yes/no field sets `destination_schema_validation` without a schema-read function. Only a
@@ -253,7 +253,7 @@ A destination adapter outside Sync:
   branches (`schedule_admission.py`, `branch_review.py`).
 - **HTTP write failures.** Classify a failed HTTP write by status code (for example 400 and 422 as a rejected payload,
   401 and 403 as an access error, 404 as a missing peer, 5xx and timeouts as a destination fault). Today
-  `service/failure_cause.py`, potenda and the flow classify only GraphQL and Infrahub SDK errors.
+  `service/failure_cause.py`, `potenda` and the flow classify only GraphQL and Infrahub SDK errors.
 - **Configuration validation.** Remove the refusal of Peering Manager as a destination in `configuration/validation.py`
   that comes from the hard-coded capabilities (the builder confirms what remains on alpha, where declarations replaced
   the table).
@@ -265,7 +265,7 @@ A destination adapter outside Sync:
 
 - **HTTP client with writes.** A client in the adapters repository that sends GET, POST and PATCH, and follows `next`
   for every list read. The pagination fix also applies when Peering Manager is a source. *My call:* the new client
-  lives in the adapters repository, and 036 does not edit `infrahub_sync/adapters/rest_api_client.py`. genericrestapi
+  lives in the adapters repository, and 036 does not edit `infrahub_sync/adapters/rest_api_client.py`. `genericrestapi`
   keeps importing `RestApiClient`, `peer_unique_id` and `derive_identifier_key` from Sync
   (`adapters/genericrestapi/infrahub_sync_genericrestapi/adapter.py:17-19`) until the Codex move on #465 decides
   where those helpers go.
@@ -324,7 +324,7 @@ My call, from the user's answer on test targets:
   avoids those functions; its store changes are a `role` argument on the adapter-use and validation records and one new
   method, with no schema change.
 - CI filters `pull_request` events on `develop`, `feature/v3-develop`, `stable` and `main`, so a pull request based on
-  a stacked branch may get no CI after its first run (Hivemind note, 2026-12-07).
+  a stacked branch may get no CI after its first run (shared memory note, 2026-12-07).
 
 ## Left to the builder
 
