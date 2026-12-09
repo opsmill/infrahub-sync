@@ -161,3 +161,7 @@ ty
 formatters
 Entra
 OData
+FortiManager
+FortiGate
+ADOMs
+VDOMs

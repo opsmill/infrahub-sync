@@ -1,0 +1,111 @@
+---
+name: from-fortimanager
+source:
+  name: fortimanagersync
+  settings:
+    url: https://192.0.2.10
+    verify_ssl: true
+    adoms: [adom-a, adom-b, adom-c]
+    page_size: 50
+    timeout: 120
+# Set FORTIMANAGER_USERNAME and FORTIMANAGER_PASSWORD, or FORTIMANAGER_TOKEN.
+# Set INFRAHUB_API_TOKEN for the destination.
+destination:
+  name: infrahub
+  settings:
+    url: http://localhost:8000
+order:
+  - SecurityFortimanager
+  - SecurityFortimanagerAdom
+  - NetworkFirewall
+  - NetworkFirewallVdom
+  - NetworkFirewallInterface
+  - NetworkFirewallZone
+  - SecurityNormalizedInterface
+# Adapt these illustrative kinds and fields to your installed Infrahub schema.
+# This example assumes FortiGate names are unique across the selected ADOMs.
+schema_mapping:
+  - name: SecurityFortimanager
+    mapping: status
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: Hostname
+  - name: SecurityFortimanagerAdom
+    mapping: adom
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: name
+  - name: NetworkFirewall
+    mapping: device
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: name
+      - name: adom
+        mapping: adom
+        reference: SecurityFortimanagerAdom
+      - name: ha_mode
+        mapping: ha_mode
+  - name: NetworkFirewallVdom
+    mapping: vdom
+    identifiers: [device, name]
+    fields:
+      - name: name
+        mapping: name
+      - name: device
+        mapping: device
+        reference: NetworkFirewall
+      - name: adom
+        mapping: adom
+        reference: SecurityFortimanagerAdom
+  - name: NetworkFirewallInterface
+    mapping: interface
+    identifiers: [vdom, name]
+    transforms:
+      - field: vdom_key
+        expression: "{{ vdom | fmg_keys(device) | first }}"
+    fields:
+      - name: name
+        mapping: name
+      - name: vdom
+        mapping: vdom_key
+        reference: NetworkFirewallVdom
+      - name: type
+        mapping: type
+  - name: NetworkFirewallZone
+    mapping: zone
+    identifiers: [vdom, name]
+    transforms:
+      - field: vdom_key
+        expression: "{{ [vdom] | fmg_keys(device) | first }}"
+      - field: member_keys
+        expression: "{{ interface | fmg_keys(device ~ '__' ~ vdom) }}"
+    fields:
+      - name: name
+        mapping: name
+      - name: vdom
+        mapping: vdom_key
+        reference: NetworkFirewallVdom
+      - name: interfaces
+        mapping: member_keys
+        reference: NetworkFirewallInterface
+      - name: intrazone
+        mapping: intrazone
+  - name: SecurityNormalizedInterface
+    mapping: normalized_interface
+    identifiers: [adom, name]
+    transforms:
+      - field: default_local_name
+        expression: "{{ record.get('defmap-intf') if record.get('default-mapping') == 1 else None }}"
+      - field: interface_keys
+        expression: "{{ mapped_interfaces | map('join', '__') | sort(case_sensitive=True) }}"
+      - field: zone_keys
+        expression: "{{ mapped_zones | map('join', '__') | sort(case_sensitive=True) }}"
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: default_mapping, mapping: default_local_name}
+      - {name: interfaces, mapping: interface_keys, reference: NetworkFirewallInterface}
+      - {name: device_zones, mapping: zone_keys, reference: NetworkFirewallZone}

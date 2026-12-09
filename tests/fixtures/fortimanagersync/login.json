@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 1,
+      "method": "exec",
+      "params": [
+        {
+          "url": "sys/login/user",
+          "data": {
+            "user": "value-0966",
+            "passwd": "<redacted>"
+          }
+        }
+      ]
+    }
+  },
+  "status": 503,
+  "headers": {
+    "Date": "<redacted>",
+    "Strict-Transport-Security": "<redacted>",
+    "X-Frame-Options": "<redacted>",
+    "Content-Length": "<redacted>",
+    "Connection": "<redacted>",
+    "Content-Type": "text/html; charset=iso-8859-1"
+  },
+  "body": {
+    "_raw_text": "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head>\n<title>503 Service Unavailable</title>\n</head><body>\n<h1>Service Unavailable</h1>\n<p>The server is temporarily unable to service your\nrequest due to maintenance downtime or capacity\nproblems. Please try again later.</p>\n</body></html>\n"
+  }
+}

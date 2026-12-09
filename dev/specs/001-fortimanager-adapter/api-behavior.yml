@@ -1,0 +1,205 @@
+---
+# FortiManager JSON-RPC API behavior, read from live captures (FortiManager 7.4, read-only
+# probes). Every request is POST /jsonrpc; `path` is the JSON-RPC `url` parameter.
+# Paging: params[0].range = [offset, count]; a page shorter than count is the last page; a range past
+# the end returns data: [] with status code 0. No Link, rate-limit or Retry-After headers on any answer.
+# Errors come back as HTTP 200 with result[0].status.code != 0. An unknown URL returns -11
+# "No permission for the resource", the same code as a real permission error.
+# The device record carries its VDOMs inline (`vdom` list), also when `fields` selects other fields.
+# Raw captures stay outside the repository; redacted copies go to tests/fixtures/fortimanagersync/.
+endpoints:
+  - path: sys/status
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: none
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: none
+    filters_supported: []
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: false
+    captures:
+      - sys_status__page1_nofields.json
+      - sys_status__unknown_url.json
+    field_quirks:
+      reference_set: object
+      reference_empty: absent
+      unknown_selected_field: dropped_silently
+    subclass_rows: none
+  - path: dvmdb/adom
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: fields
+    filters_supported:
+      - filter
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: false
+    captures:
+      - dvmdb_adom__page1_nofields.json
+      - dvmdb_adom__page2.json
+      - dvmdb_adom__count.json
+      - dvmdb_adom__fields_selected.json
+      - dvmdb_adom__fields_unknown.json
+      - dvmdb_adom__filter_nomatch.json
+    field_quirks:
+      reference_set: id
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        oid: int
+        uuid: string
+    subclass_rows: none
+  - path: dvmdb/adom/{adom}/device
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: fields
+    filters_supported:
+      - filter
+      - option
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - adom_A__device__page1_nofields.json
+      - adom_A__device__page2.json
+      - adom_A__device__count.json
+      - adom_A__device__get_meta.json
+      - adom_A__device__fields_selected.json
+      - adom_A__device__fields_unknown.json
+      - adom_A__device__filter_nomatch.json
+      - adom_B__device__page1_nofields.json
+      - adom_C__device__page1_nofields.json
+    field_quirks:
+      reference_set: object
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        conn_status: int
+        ha_mode: int
+    subclass_rows: none
+  - path: pm/config/device/{device}/global/system/interface
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all                # about 150 fields per interface
+    field_selection: fields
+    filters_supported:
+      - filter
+      - option                         # option "syntax" returns the attribute definitions
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: false
+    captures:
+      - device_1__interface__page1_nofields.json
+      - device_1__interface__page2.json
+      - device_1__interface__count.json
+      - device_1__interface__fields_selected.json
+      - device_1__interface__fields_unknown.json
+      - device_1__interface__filter_nomatch.json
+      - device_2__interface__page1_nofields.json
+      - device_3__interface__page1_nofields.json
+      - intf_*.json                    # probe of 2026-12-09: syntax, HA and multi-VDOM devices
+    field_quirks:
+      reference_set: id                # interface and member are lists of interface names
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        type: int
+        vdom: list of one string
+        ip: list of two strings (address, netmask)
+      credential_fields: [password, eap-password, pptp-password]
+    subclass_rows: none
+  - path: pm/config/device/{device}/vdom/{vdom}/system/zone
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: fields
+    filters_supported:
+      - filter
+      - option
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - device_1__zone__page1_nofields.json
+      - device_1__zone__page2.json
+      - device_1__zone__count.json
+      - device_1__zone__fields_selected.json
+      - device_1__zone__fields_unknown.json
+      - device_1__zone__filter_nomatch.json
+      - device_2__zone__page1_nofields.json
+      - device_3__zone__page1_nofields.json
+    field_quirks:
+      reference_set: id                # interface is a list of member interface names
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        intrazone: int
+    subclass_rows: none
+  - path: pm/config/adom/{adom}/obj/dynamic/interface
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: none              # fields did not reliably limit the row (probe report finding 2)
+    filters_supported:
+      - filter
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - adom_A__obj_dynamic_interface__page1_nofields.json
+      - adom_A__obj_dynamic_interface__page2.json
+      - adom_A__obj_dynamic_interface__count.json
+      - adom_A__obj_dynamic_interface__fields_selected.json
+      - adom_A__obj_dynamic_interface__fields_unknown.json
+      - adom_A__obj_dynamic_interface__filter_nomatch.json
+      - adom_B__obj_dynamic_interface__page1_nofields.json
+      - adom_C__obj_dynamic_interface__page1_nofields.json
+      - ni_full_A.json                 # probe of 2026-12-09: every row of the three ADOMs
+      - ni_full_B.json
+      - ni_full_C.json
+    field_quirks:
+      reference_set: id                # local-intf is a list of local interface or zone names
+      reference_empty: null            # dynamic_mapping is null when there is no per-device mapping
+      unknown_selected_field: dropped_silently
+      value_types:
+        default-mapping: int
+        dynamic_mapping: "list of {_scope: [{name, vdom}], local-intf: [name], ...} or null"
+        platform_mapping: "list of {name: platform, intf-zone: name, ...}"
+    subclass_rows: none

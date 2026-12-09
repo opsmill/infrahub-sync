@@ -37,6 +37,7 @@ const sidebars: SidebarsConfig = {
         'adapters/aci',
         'adapters/device42',
         'adapters/msgraphsync',
+        'adapters/fortimanagersync',
         'adapters/genericrestapi',
         'adapters/infrahub',
         'adapters/ipfabric',

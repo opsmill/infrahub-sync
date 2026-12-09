@@ -1,0 +1,2 @@
+Add the `fortimanagersync` source adapter for FortiManager status, ADOMs, FortiGate devices and inline VDOMs, with session or API key authentication and bounded read retries. Read FortiGate interfaces and VDOM security zones with cached inventory, selected input fields and the `fmg_keys` transform filter for references.
+Read normalized interfaces and resolve their per-device mappings to interfaces and zones, with a warning for unresolved local names. Expose the current row as `record` in source transforms.

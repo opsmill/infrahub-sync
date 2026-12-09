@@ -1,0 +1,183 @@
+---
+title: FortiManager adapter
+---
+
+## What is FortiManager?
+
+FortiManager manages FortiGate devices in administrative domains (ADOMs).
+The `fortimanagersync` adapter reads its inventory into Infrahub through JSON-RPC.
+
+## Requirements
+
+Use an account with permission to read system status, ADOMs, device inventory, FortiGate interfaces, VDOM security zones and normalized interfaces,
+or an API key with those permissions. No additional Python dependencies are required.
+The response behavior was captured on FortiManager 7.4; API key authentication
+is covered by offline tests and still needs validation against your system.
+
+## Sync directions supported
+
+- FortiManager → Infrahub
+
+FortiManager is a source only. The client permits inventory `get` operations and
+the login and logout `exec` operations. It logs out after session runs, including
+failed reads. API key authentication sends no login or logout.
+
+Records removed from FortiManager stay in Infrahub because `InfrahubModel` has no delete.
+Every run reads the full source inventory; source incremental reads are unsupported.
+
+## Configuration
+
+See the [example configuration](https://github.com/opsmill/infrahub-sync/blob/main/examples/fortimanager_to_infrahub/config.yml).
+The kinds in that example are illustrative: map them to your installed Infrahub schema.
+The example assumes device names are unique across the selected ADOMs.
+
+```yaml
+source:
+  name: fortimanagersync
+  settings:
+    url: https://192.0.2.10
+    adoms: [adom-a, adom-b, adom-c]
+    verify_ssl: true
+    page_size: 50
+    timeout: 120
+```
+
+Supply credentials through `FORTIMANAGER_USERNAME` and `FORTIMANAGER_PASSWORD`,
+or `FORTIMANAGER_TOKEN`. Corresponding settings are `username`, `password` and
+`token`; environment variables take precedence. A token takes precedence over
+username/password and is sent as `Authorization: Bearer <token>`.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `url` | Required | HTTP(S) origin; requests go to `/jsonrpc`. |
+| `username`, `password` | Required without token | Session credentials. |
+| `token` | Required without session credentials | API key. |
+| `verify_ssl` | `true` | Verify the TLS certificate. |
+| `adoms` | All ADOMs | Names of the ADOMs to read. A missing ADOM stops the run. |
+| `page_size` | `50` | Positive integer count for offset pagination. |
+| `timeout` | `120` | Positive seconds per HTTP request. |
+
+## Schema mapping
+
+| Resource mapping | Records | Source identity | Added fields |
+| --- | --- | --- | --- |
+| `status` | One FortiManager | `Serial Number` | None |
+| `adom` | Selected ADOMs | `oid` | None |
+| `device` | FortiGates in the selected ADOMs | `oid` | `adom` |
+| `vdom` | Inline VDOMs of those FortiGates | Device `oid` / VDOM `oid` | `device`, `adom` |
+| `interface` | Interfaces of those FortiGates | Device `oid` / interface `name` | `device`, `adom` |
+| `zone` | Security zones of those VDOMs | Device `oid` / VDOM `name` / zone `name` | `device`, `vdom`, `adom` |
+| `normalized_interface` | Normalized interfaces of selected ADOMs | ADOM `oid` / normalized interface `name` | `adom`, `mapped_interfaces`, `mapped_zones` |
+
+Identities become string `local_id` values. Field names and value types remain as
+returned by the API, including status keys with spaces and integer `ha_mode`.
+Use configuration transforms for destination-specific conversions.
+An HA cluster produces one device row; its members remain in `ha_slave`.
+VDOM mappings reuse the device response and send no extra request.
+
+Interface reads use `pm/config/device/{device}/global/system/interface`; zone reads
+use `pm/config/device/{device}/vdom/{vdom}/system/zone`. Names are percent-encoded.
+Each device and VDOM has one paged read when that resource is mapped or needed by normalized interfaces.
+Both reuse the cached device inventory, and `adoms` limits all three resources.
+An interface keeps its API `vdom` list; a zone receives a scalar `vdom` name.
+Interface `interface` and `member` fields and zone `interface` fields remain lists
+of names. Integer interface `type` and zone `intrazone` values stay unchanged,
+including `intrazone: 0` (allow).
+
+Device, interface and zone requests select the mapped top-level fields, filter
+fields and variables read by transform expressions. Their required fields are
+`name`, `oid`, `vdom` for devices; `name`, `vdom` for interfaces; and `name` for
+zones. Synthetic fields and fields only written by transforms are not requested.
+The adapter never selects `adm_pass`, `adm_usr`, `psk`, `private_key`, `password`,
+`eap-password` or `pptp-password` and removes them from received rows recursively.
+Filters and transforms apply only on the source side.
+
+### Normalized interfaces
+
+Mapping `normalized_interface` reads `pm/config/adom/{adom}/obj/dynamic/interface`
+for each selected ADOM, with pagination and without `fields`. It also reads
+interfaces and zones, reusing cached reads when available. Built-in rows with
+only `platform_mapping` are included with empty mapping lists.
+
+For each `dynamic_mapping` entry, the adapter resolves every `_scope` device and
+VDOM with every `local-intf` name. A missing or empty scope VDOM means `root`.
+An interface must match the device, name and its own `vdom` list; otherwise a
+zone must match the device, VDOM and name. The adapter adds `[device, vdom, name]`
+lists to `mapped_interfaces` or `mapped_zones`, preserving order without
+duplicates. The original `dynamic_mapping` remains unchanged. Unresolved names
+are omitted and reported in one warning with their count and up to five examples.
+
+Transforms can access the whole current row through the Jinja global `record`,
+including keys containing hyphens. A transform using `record` disables field
+selection for its resource. For example:
+
+```yaml
+transforms:
+  - field: default_local_name
+    expression: "{{ record.get('defmap-intf') if record.get('default-mapping') == 1 else None }}"
+  - field: interface_keys
+    expression: "{{ mapped_interfaces | map('join', '__') | sort(case_sensitive=True) }}"
+  - field: zone_keys
+    expression: "{{ mapped_zones | map('join', '__') | sort(case_sensitive=True) }}"
+```
+
+Map these keys to interface and device-zone relationships with the same
+`[device, vdom, name]` identifier order. Load normalized interfaces after zones.
+`defmap-intf` can remain set while `default-mapping` is `0`; the expression above
+uses it only when default mapping is enabled. Some rows omit `default-mapping`
+entirely, so the expression reads both fields with `record.get`. A `None` transform
+result leaves the output field unset.
+
+### References with `fmg_keys`
+
+The adapter adds one Jinja filter: `names | fmg_keys(part, ...)` joins the given
+parts and each name with `__`, returning a list of Infrahub sync identifiers.
+`None` and an empty list return `[]`. For example,
+`['port1', 'wan1'] | fmg_keys('edge-a', 'tenant-a')` returns
+`['edge-a__tenant-a__port1', 'edge-a__tenant-a__wan1']`.
+
+In the example, VDOM identifiers are `[device, name]`. Interface identifiers are
+`[vdom, name]`, where `vdom` references that VDOM identifier. These source transforms
+build the VDOM reference for an interface and the member references for a zone:
+
+```yaml
+# Interface: the API returns vdom as a list.
+transforms:
+  - field: vdom_key
+    expression: "{{ vdom | fmg_keys(device) | first }}"
+# Zone: the adapter adds vdom as a scalar name.
+# Map member_keys to the interface relationship.
+```
+
+```yaml
+transforms:
+  - field: member_keys
+    expression: "{{ interface | fmg_keys(device ~ '__' ~ vdom) }}"
+```
+
+The filter constructs reference keys without changing the original API fields.
+Use the same identifier order in your mappings and load VDOMs before interfaces,
+then zones after interfaces, as the example's `order` does.
+
+## Errors and retries
+
+Empty device, zone and normalized interface lists are valid. An empty interface list stops the run and
+names the device. Empty status or ADOM results, missing data and
+nonzero JSON-RPC status codes stop the run. Code `-11` can mean either an unknown
+URL or a missing permission; the error identifies the requested URL.
+
+The client retries inventory reads on HTTP 429, 502, 503 and 504, timeouts and
+dropped connections, with five retries shared across these failures. It uses
+exponential backoff with jitter capped at 60 seconds. It honors `Retry-After`
+seconds and HTTP dates, and stops if the requested wait exceeds 300 seconds.
+TLS errors and authentication operations are not retried.
+
+If the hostname returns HTTP 503 with an Apache HTML page, try the appliance's IP
+address in `url`. The error includes the HTTP status and up to 200 characters of
+the response. An IP address may not match the certificate; use a matching
+certificate where possible, or set `verify_ssl: false` to disable verification.
+
+## Related guides
+
+- [Schema mapping reference](../reference/schema-mapping.mdx)
+- [Choose an adapter](./choosing-an-adapter.mdx)

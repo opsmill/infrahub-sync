@@ -1,0 +1,970 @@
+"""Offline contract tests backed exclusively by redacted FortiManager captures."""
+
+# Test fakes use arbitrary JSON, pytest injects positional parameters, and all credentials are invented.
+# ruff: noqa: ANN401, FBT001, INP001, S106
+
+from __future__ import annotations
+
+import json
+import socket
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+from pathlib import Path
+from typing import Any, cast
+from urllib.parse import quote
+
+import pytest
+import requests
+import yaml
+from pydantic import Field
+from requests.structures import CaseInsensitiveDict
+
+from infrahub_sync import SchemaMappingModel, SyncAdapter, SyncConfig
+from infrahub_sync.adapters import fortimanagersync as fmg
+from infrahub_sync.cache.cursors import CursorTier
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "fortimanagersync"
+
+
+def capture(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / name).read_text())
+
+
+def rows(name: str) -> list[dict[str, Any]]:
+    return capture(name)["body"]["result"][0]["data"]
+
+
+class CaptureSession:
+    """Serve captured rows with captured selection, paging and inline VDOM behavior."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.queued: list[dict[str, Any] | requests.RequestException] = []
+        self.pages = {
+            **{
+                f"pm/config/adom/adom-{letter}/obj/dynamic/interface": rows(
+                    "adom_B__normalized_interface__page1_nofields.json"
+                )
+                for letter in ("a", "b", "c")
+            },
+            "dvmdb/adom": rows("dvmdb_adom__page1_nofields.json"),
+            "dvmdb/adom/adom-a/device": rows("adom_A__device__page1_nofields.json")
+            + rows("adom_A__device__page2.json"),
+            "dvmdb/adom/adom-b/device": rows("adom_B__device__page1_nofields.json"),
+            "dvmdb/adom/adom-c/device": rows("adom_C__device__page1_nofields.json"),
+        }
+        devices = [row for endpoint, data in self.pages.items() if endpoint.endswith("/device") for row in data]
+        for index, device in enumerate(devices):
+            number = index % 3 + 1
+            endpoint = f"pm/config/device/{quote(device['name'], safe='')}/global/system/interface"
+            self.pages[endpoint] = rows(f"device_{number}__interface__page1_nofields.json")
+            for vdom in device["vdom"]:
+                endpoint = (
+                    f"pm/config/device/{quote(device['name'], safe='')}/vdom/{quote(vdom['name'], safe='')}/system/zone"
+                )
+                self.pages[endpoint] = rows(f"device_{number}__zone__page1_nofields.json")
+
+    def post(self, url: str, **kwargs: Any) -> requests.Response:
+        assert url == "https://192.0.2.10/jsonrpc"
+        assert kwargs["headers"]["Content-Type"] == "application/json"
+        assert kwargs["allow_redirects"] is False
+        payload = kwargs["json"]
+        self.requests.append(deepcopy(kwargs))
+        endpoint = payload["params"][0]["url"]
+        if self.queued:
+            answer = self.queued.pop(0)
+            if isinstance(answer, requests.RequestException):
+                raise answer
+        elif endpoint in {"sys/login/user", "sys/logout"}:
+            # Logout has the same success status envelope; no data is consumed.
+            answer = capture("login_ip.json")
+        elif endpoint == "sys/status":
+            answer = capture("sys_status__page1_nofields.json")
+        else:
+            params = payload["params"][0]
+            if endpoint.endswith("/interface"):
+                prefix = "device_1__interface" if "/system/" in endpoint else "adom_B__normalized_interface"
+            elif endpoint.endswith("/system/zone"):
+                prefix = "device_1__zone"
+            elif endpoint.endswith("/device"):
+                prefix = "adom_A__device"
+            else:
+                prefix = "dvmdb_adom"
+            answer = capture(f"{prefix}__page1_nofields.json")
+            offset, count = params["range"]
+            data = deepcopy(self.pages[endpoint][offset : offset + count])
+            if "fields" in params:
+                # Derive fields returned even without selection from the unknown-field capture.
+                sample = capture(f"{prefix}__fields_unknown.json")
+                returned = sample["body"]["result"][0]["data"][0]
+                selected = set(params["fields"]) | (
+                    returned.keys() - set(sample["request"]["body"]["params"][0]["fields"])
+                )
+                data = [{key: value for key, value in row.items() if key in selected} for row in data]
+            answer["body"]["result"][0]["data"] = data
+            # Exact captured queries return that snapshot, including nested state and ordering.
+            for path in sorted(FIXTURES.glob("*.json")):
+                candidate = capture(path.name)
+                if candidate["request"]["body"]["params"] == [params]:
+                    answer = candidate
+                    break
+        response = requests.Response()
+        response.status_code = answer["status"]
+        response.headers = CaseInsensitiveDict(answer["headers"])
+        body = answer["body"]
+        content = body["_raw_text"] if "_raw_text" in body else json.dumps(body)
+        response._content = content.encode()
+        response.encoding = "utf-8"
+        return response
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        pytest.fail("Network access is forbidden in adapter unit tests")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(requests.Session, "post", refuse)
+    for key in ("FORTIMANAGER_TOKEN", "FORTIMANAGER_USERNAME", "FORTIMANAGER_PASSWORD"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(fmg.time, "sleep", lambda _: None)
+
+
+def client(monkeypatch: pytest.MonkeyPatch, **settings: Any) -> tuple[fmg.FortimanagerClient, CaptureSession]:
+    instance = fmg.FortimanagerClient({"url": "https://192.0.2.10", "token": "test-api-key", **settings})
+    fake = CaptureSession()
+    monkeypatch.setattr(instance.http, "post", fake.post)
+    return instance, fake
+
+
+def adapter(
+    monkeypatch: pytest.MonkeyPatch,
+    mappings: list[dict[str, Any]] | None = None,
+    target: str = "source",
+    **settings: Any,
+) -> tuple[fmg.FortimanagersyncAdapter, CaptureSession]:
+    source = SyncAdapter(
+        name="fortimanagersync", settings={"url": "https://192.0.2.10", "token": "test-key", **settings}
+    )
+    config = SyncConfig(
+        name="test-fortimanager",
+        source=source,
+        destination=SyncAdapter(name="infrahub"),
+        schema_mapping=[SchemaMappingModel(**item) for item in (mappings or [])],
+    )
+    instance = fmg.FortimanagersyncAdapter(target, source, config)
+    fake = CaptureSession()
+    monkeypatch.setattr(instance.client.http, "post", fake.post)
+    return instance, fake
+
+
+def test_request_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch, token=None, username="reader", password="test-password", verify_ssl=False)
+    instance.login()
+    instance.rows("sys/status")
+    instance.logout()
+    login, read, logout = [item["json"] for item in fake.requests]
+    assert set(login) == {"id", "method", "params"}
+    assert login["params"] == [{"url": "sys/login/user", "data": {"user": "reader", "passwd": "test-password"}}]
+    assert read == {"id": 2, "method": "get", "params": [{"url": "sys/status"}], "session": "<redacted>"}
+    assert logout["method"] == "exec"
+    assert logout["params"] == [{"url": "sys/logout"}]
+    assert all(item["timeout"] == 120 and item["verify"] is False for item in fake.requests)
+
+
+@pytest.mark.parametrize(
+    ("method", "endpoint"),
+    [
+        ("set", "dvmdb/adom"),
+        ("add", "dvmdb/adom"),
+        ("delete", "dvmdb/adom"),
+        ("exec", "sys/reboot"),
+        ("get", "https://other.example/jsonrpc"),
+        ("get", "sys/statusx_nosuch"),
+        ("get", "dvmdb/adom/adom-a/device/other"),
+        ("set", "pm/config/device/edge/global/system/interface"),
+        ("delete", "pm/config/device/edge/vdom/root/system/zone"),
+        ("exec", "pm/config/device/edge/global/system/interface"),
+        ("set", "pm/config/adom/adom-a/obj/dynamic/interface"),
+        ("add", "pm/config/adom/adom-a/obj/dynamic/interface"),
+        ("delete", "pm/config/adom/adom-a/obj/dynamic/interface"),
+        ("exec", "pm/config/adom/adom-a/obj/dynamic/interface"),
+        ("get", "pm/config/adom/adom-a/obj/dynamic/interface/other"),
+        ("get", "pm/config/device/edge/unencoded/global/system/interface"),
+        ("get", "pm/config/device/edge/vdom/root/extra/system/zone"),
+        ("get", "pm/config/device/edge%XX/global/system/interface"),
+        ("get", "pm/config/device/edge name/global/system/interface"),
+    ],
+)
+def test_client_refuses_write_methods(monkeypatch: pytest.MonkeyPatch, method: str, endpoint: str) -> None:
+    instance, fake = client(monkeypatch)
+    with pytest.raises(ValueError, match=r"only inventory"):
+        instance.request(method, endpoint)
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_logout_after_failure(monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
+    instance, fake = adapter(monkeypatch, token=None, username="reader", password="test-password")
+    if fails:
+        fake.queued = [capture("login_ip.json"), capture("sys_status__unknown_url.json")]
+
+    def load(_self: Any) -> None:
+        instance.client.rows("sys/status")
+
+    monkeypatch.setattr(fmg.DiffSyncMixin, "load", load)
+    if fails:
+        with pytest.raises(fmg.FortimanagerError, match=r"-11"):
+            instance.load()
+    else:
+        instance.load()
+    assert fake.requests[-1]["json"]["params"] == [{"url": "sys/logout"}]
+    assert instance.client.session is None
+
+
+def test_jsonrpc_error_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch)
+    fake.queued.append(capture("sys_status__unknown_url.json"))
+    with pytest.raises(
+        fmg.FortimanagerError, match=r"sys/status: code -11: No permission.*unknown URL.*missing permission"
+    ):
+        instance.rows("sys/status")
+
+
+@pytest.mark.parametrize("filename", ["login.json", "login_retry.json"])
+def test_html_503_raises_clear_error(monkeypatch: pytest.MonkeyPatch, filename: str) -> None:
+    instance, fake = client(monkeypatch, token=None, username="reader", password="test-password")
+    answer = capture(filename)
+    fake.queued.append(answer)
+    with pytest.raises(fmg.FortimanagerError, match=r"HTTP 503.*not JSON") as error:
+        instance.login()
+    assert answer["body"]["_raw_text"][:200] in str(error.value)
+    assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize("size", [3, 5, 6, 50])
+def test_pagination_stops_on_short_page(monkeypatch: pytest.MonkeyPatch, size: int) -> None:
+    instance, fake = client(monkeypatch, page_size=size)
+    expected = fake.pages["dvmdb/adom/adom-b/device"]
+    assert instance.rows("dvmdb/adom/adom-b/device") == fmg._without_credentials(expected)
+    ranges = [item["json"]["params"][0]["range"] for item in fake.requests]
+    assert ranges == [[offset, size] for offset in range(0, len(expected) + 1, size)]
+
+
+def test_pagination_three_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch)
+    endpoint = "dvmdb/adom/adom-a/device"
+    # Repeat captured records to exercise a larger transport, without inventing record shapes.
+    fake.pages[endpoint] = (fake.pages[endpoint] * 3)[:120]
+    assert len(instance.rows(endpoint)) == 120
+    assert [item["json"]["params"][0]["range"][0] for item in fake.requests] == [0, 50, 100]
+
+
+@pytest.mark.parametrize(
+    ("resource", "missing"),
+    [
+        ("sys/status", False),
+        ("sys/status", True),
+        ("dvmdb/adom", False),
+        ("dvmdb/adom", True),
+        ("dvmdb/adom/adom-a/device", False),
+        ("dvmdb/adom/adom-a/device", True),
+        ("pm/config/device/edge-a/global/system/interface", False),
+        ("pm/config/device/edge-a/global/system/interface", True),
+        ("pm/config/device/edge-a/vdom/root/system/zone", False),
+        ("pm/config/device/edge-a/vdom/root/system/zone", True),
+        ("pm/config/adom/adom-a/obj/dynamic/interface", False),
+        ("pm/config/adom/adom-a/obj/dynamic/interface", True),
+    ],
+)
+def test_empty_results(monkeypatch: pytest.MonkeyPatch, resource: str, missing: bool) -> None:
+    instance, fake = client(monkeypatch)
+    answer = capture(
+        "adom_B__normalized_interface__empty.json"
+        if resource.endswith("/obj/dynamic/interface")
+        else "adom_A__device__filter_nomatch.json"
+    )
+    if missing:
+        del answer["body"]["result"][0]["data"]
+    fake.queued.append(answer)
+    if resource.endswith(("/device", "/zone", "/obj/dynamic/interface")) and not missing:
+        assert instance.rows(resource) == []
+    else:
+        with pytest.raises(fmg.FortimanagerError, match=r"empty|missing"):
+            instance.rows(resource)
+
+
+def test_adoms_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b", "adom-c"])
+    records = instance._fetch("device")
+    assert len(records) == 13
+    assert {row["adom"] for row in records} == {"adom-b", "adom-c"}
+    assert {item["json"]["params"][0]["url"] for item in fake.requests} == {
+        "dvmdb/adom",
+        "dvmdb/adom/adom-b/device",
+        "dvmdb/adom/adom-c/device",
+    }
+    instance, _ = adapter(monkeypatch, adoms=["missing-adom"])
+    with pytest.raises(fmg.FortimanagerError, match=r"missing-adom"):
+        instance._fetch("adom")
+    instance, _ = adapter(monkeypatch)
+    assert len(instance._fetch("adom")) == len(rows("dvmdb_adom__page1_nofields.json"))
+
+
+def test_device_fields_exclude_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    fields = ["ha_mode", "ha_slave", "ha_slave.name", "adm_pass", "adm_usr", "psk", "private_key"]
+    instance, fake = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "Firewall",
+                "mapping": "device",
+                "fields": [{"name": field, "mapping": field} for field in fields],
+            }
+        ],
+        adoms=["adom-b"],
+    )
+    records = instance._fetch("device")
+    sent = fake.requests[-1]["json"]["params"][0]["fields"]
+    assert set(sent) == {"ha_mode", "ha_slave", "name", "oid", "vdom"}
+    # Queue a complete captured page, simulating a server returning unsolicited credentials.
+    instance.client.rows("dvmdb/adom/adom-b/device")
+    assert all(not fmg.CREDENTIAL_FIELDS.intersection(row) for row in records)
+    assert all(not fmg.CREDENTIAL_FIELDS.intersection(row) for row in instance.client.rows("dvmdb/adom/adom-b/device"))
+
+
+def test_device_fields_include_transform_and_filter_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "Firewall",
+                "mapping": "device",
+                "filters": [{"field": "conn_status", "operation": "==", "value": 1}],
+                "transforms": [
+                    {"field": "form", "expression": "{{ 'single' if ha_mode == 0 else 'ha_cluster' }}"},
+                    {"field": "label", "expression": "{{ name }}-{{ adm_pass }}"},
+                ],
+                "fields": [
+                    {"name": "name", "mapping": "name"},
+                    {"name": "form", "mapping": "form"},
+                    {"name": "label", "mapping": "label"},
+                ],
+            }
+        ],
+        adoms=["adom-b"],
+    )
+    instance._fetch("device")
+    sent = fake.requests[-1]["json"]["params"][0]["fields"]
+    # Transform inputs and filter fields are requested; transform outputs and credentials are not.
+    assert set(sent) == {"conn_status", "ha_mode", "name", "oid", "vdom"}
+
+
+def test_vdom_rows_from_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    devices = instance._fetch("device")
+    requests_before = len(fake.requests)
+    vdoms = instance._fetch("vdom")
+    assert len(fake.requests) == requests_before
+    assert vdoms == [
+        {**vdom, "device": device["name"], "adom": "adom-b", "local_id": f"{device['oid']}/{vdom['oid']}"}
+        for device in devices
+        for vdom in device["vdom"]
+    ]
+
+
+def test_values_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "Firewall",
+                "mapping": "device",
+                "fields": [{"name": "ha_mode", "mapping": "ha_mode"}, {"name": "ha_slave", "mapping": "ha_slave"}],
+            }
+        ],
+        adoms=["adom-b"],
+    )
+    actual = instance._fetch("device")
+    expected = rows("adom_B__device__page1_nofields.json")
+    assert len(actual) == len(expected)
+    for result, original in zip(actual, expected, strict=True):
+        assert result["ha_mode"] == original["ha_mode"]
+        assert type(result["ha_mode"]) is int
+        assert result["ha_slave"] == fmg._without_credentials(original["ha_slave"])
+
+
+def test_local_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    for resource, key in [("status", "Serial Number"), ("adom", "oid"), ("device", "oid")]:
+        for record in instance._fetch(resource):
+            assert record["local_id"] == str(record[key])
+    assert all(isinstance(row["local_id"], str) and "/" in row["local_id"] for row in instance._fetch("vdom"))
+    assert instance.cursor_tier_for("Firewall") is CursorTier.NONE
+
+
+@pytest.mark.parametrize("failure", [429, 502, 503, 504, "timeout", "connection", "tls", 500, 403, 401])
+def test_retry_policy(monkeypatch: pytest.MonkeyPatch, failure: int | str) -> None:
+    instance, fake = client(monkeypatch)
+    waits: list[float] = []
+    answer: dict[str, Any] | requests.RequestException
+    monkeypatch.setattr(fmg.time, "sleep", waits.append)
+    if isinstance(failure, int):
+        answer = capture("login.json")
+        answer["status"] = failure  # Inject unobserved transport statuses; keep the captured body/headers.
+    else:
+        error = {
+            "timeout": requests.Timeout,
+            "connection": requests.ConnectionError,
+            "tls": requests.exceptions.SSLError,
+        }
+        answer = error[failure]("secret must never appear")
+    fake.queued.append(answer)
+    if failure in {500, 401, 403, "tls"}:
+        with pytest.raises(fmg.FortimanagerError):
+            instance.rows("sys/status")
+        assert len(fake.requests) == 1
+        assert waits == []
+    else:
+        assert instance.rows("sys/status")
+        assert len(fake.requests) == 2
+        assert len(waits) == 1
+        assert 1 <= waits[0] <= 2
+
+
+def test_retry_shared_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch)
+    waits: list[float] = []
+    bounds = []
+    monkeypatch.setattr(fmg.time, "sleep", waits.append)
+
+    def uniform(low: float, high: float) -> float:
+        bounds.append((low, high))
+        return high
+
+    monkeypatch.setattr(fmg.random, "uniform", uniform)
+    fake.queued = [requests.Timeout(), capture("login.json")] * 3
+    with pytest.raises(fmg.FortimanagerError):
+        instance.rows("sys/status")
+    assert len(fake.requests) == 6
+    assert waits == [2, 4, 8, 16, 32]
+    monkeypatch.setattr(fmg, "MAX_RETRIES", 7)
+    fake.queued = [requests.ConnectionError()] * 8
+    waits.clear()
+    with pytest.raises(fmg.FortimanagerError):
+        instance.rows("sys/status")
+    assert waits[-2:] == [60, 60]
+    assert all(low == 1 and high <= 60 for low, high in bounds)
+
+
+@pytest.mark.parametrize("header", ["120", "date", "301", "nan", "invalid"])
+def test_retry_after(monkeypatch: pytest.MonkeyPatch, header: str) -> None:
+    instance, fake = client(monkeypatch)
+    answer = capture("login.json")
+    if header == "date":
+        header = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=120), usegmt=True)
+    answer["headers"]["Retry-After"] = header
+    answer["headers"]["X-RateLimit-Reset"] = "reset-example"
+    fake.queued.append(answer)
+    waits: list[float] = []
+    monkeypatch.setattr(fmg.time, "sleep", waits.append)
+    if header == "301":
+        with pytest.raises(fmg.FortimanagerError, match=r"301s.*300s.*reset-example"):
+            instance.rows("sys/status")
+        assert waits == []
+    else:
+        instance.rows("sys/status")
+        assert len(waits) == 1
+        assert (119 <= waits[0] <= 120) if header not in {"nan", "invalid"} else (1 <= waits[0] <= 2)
+
+
+class InventoryModel(fmg.FortimanagersyncModel):
+    _modelname = "inventory"
+    _identifiers = ("name",)
+    _attributes = ("mode", "zero", "disabled", "empty")
+    name: str
+    mode: int = 0
+    zero: int = 0
+    disabled: bool = False
+    empty: str = ""
+    local_id: str | None = None
+
+
+class NormalizedInterfaceModel(fmg.FortimanagersyncModel):
+    _modelname = "inventory"
+    _identifiers = ("adom", "name")
+    _attributes = ("default_mapping", "interfaces", "device_zones")
+    adom: str
+    name: str
+    default_mapping: str | None = None
+    interfaces: list[str] = Field(default_factory=list)
+    device_zones: list[str] = Field(default_factory=list)
+
+
+@pytest.mark.parametrize("target", ["source", "destination"])
+def test_transforms_source_side(monkeypatch: pytest.MonkeyPatch, target: str) -> None:
+    original = rows("adom_B__device__page1_nofields.json")
+    instance, _ = adapter(
+        monkeypatch,
+        target=target,
+        mappings=[
+            {
+                "name": "inventory",
+                "mapping": "device",
+                "filters": [{"field": "name", "operation": "==", "value": original[0]["name"]}],
+                "transforms": [{"field": "ha_mode", "expression": "{{ ha_mode + 10 }}"}],
+                "fields": [
+                    {"name": "name", "mapping": "name"},
+                    {"name": "mode", "mapping": "ha_mode"},
+                    {"name": "zero", "static": 0},
+                    {"name": "disabled", "static": False},
+                    {"name": "empty", "static": ""},
+                ],
+            }
+        ],
+        adoms=["adom-b"],
+    )
+    instance.model_loader("inventory", InventoryModel)
+    loaded = cast("list[InventoryModel]", instance.get_all("inventory"))
+    assert len(loaded) == (1 if target == "source" else len(original))
+    assert loaded[0].mode == original[0]["ha_mode"] + (10 if target == "source" else 0)
+    assert (loaded[0].zero, loaded[0].disabled, loaded[0].empty) == (0, False, "")
+
+
+def test_model_is_read_only() -> None:
+    model = InventoryModel(name="example", local_id="1")
+    with pytest.raises(NotImplementedError):
+        InventoryModel.create(fmg.Adapter(), {}, {})
+    with pytest.raises(NotImplementedError):
+        model.update({})
+    with pytest.raises(NotImplementedError):
+        model.delete()
+
+
+def test_secrets_not_logged(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    instance, fake = client(monkeypatch, password="secret-password")
+    instance.session = "secret-session"
+    answer = capture("sys_status__unknown_url.json")
+    answer["body"]["result"][0]["status"]["message"] = "test-api-key secret-password secret-session"
+    fake.queued.append(answer)
+    with pytest.raises(fmg.FortimanagerError) as error:
+        instance.rows("sys/status")
+    text = str(error.value) + caplog.text
+    assert all(secret not in text for secret in ("test-api-key", "secret-password", "secret-session"))
+    answer = capture("login.json")
+    answer["body"]["_raw_text"] = "test-api-key secret-password secret-session"
+    fake.queued = [answer] * 6
+    with pytest.raises(fmg.FortimanagerError) as error:
+        instance.rows("sys/status")
+    assert all(
+        secret not in str(error.value) + caplog.text for secret in ("test-api-key", "secret-password", "secret-session")
+    )
+
+
+def test_token_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORTIMANAGER_TOKEN", "env-api-key")
+    instance, fake = client(monkeypatch, username="reader", password="test-password")
+    instance.login()
+    instance.rows("sys/status")
+    instance.logout()
+    assert len(fake.requests) == 1
+    assert fake.requests[0]["headers"]["Authorization"] == "Bearer env-api-key"
+    assert "session" not in fake.requests[0]["json"]
+    assert fake.requests[0]["json"]["method"] == "get"
+
+
+def test_environment_session_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORTIMANAGER_USERNAME", "environment-reader")
+    monkeypatch.setenv("FORTIMANAGER_PASSWORD", "environment-password")
+    instance, fake = client(monkeypatch, token=None)
+    instance.login()
+    assert fake.requests[0]["json"]["params"][0]["data"] == {
+        "user": "environment-reader",
+        "passwd": "environment-password",
+    }
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "adom_A__device__fields_selected.json",
+        "adom_A__device__fields_unknown.json",
+        "dvmdb_adom__fields_selected.json",
+        "dvmdb_adom__fields_unknown.json",
+    ],
+)
+def test_fake_field_selection_matches_captures(filename: str) -> None:
+    fake = CaptureSession()
+    expected = capture(filename)
+    response = fake.post(
+        "https://192.0.2.10/jsonrpc",
+        json=expected["request"]["body"],
+        headers={"Content-Type": "application/json"},
+        allow_redirects=False,
+    )
+    assert response.json()["result"][0]["data"] == expected["body"]["result"][0]["data"]
+
+
+def test_load_uses_contract_and_preserves_local_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "inventory",
+                "mapping": "device",
+                "fields": [{"name": "name", "mapping": "name"}],
+            }
+        ],
+        token=None,
+        username="reader",
+        password="test-password",
+        adoms=["adom-b"],
+    )
+    monkeypatch.setattr(type(instance), "top_level", ["inventory"])
+    monkeypatch.setattr(instance, "inventory", InventoryModel, raising=False)
+    instance.load()
+    loaded = cast("list[InventoryModel]", instance.get_all("inventory"))
+    assert len(loaded) == 6
+    assert {node.local_id for node in loaded} == {
+        str(row["oid"]) for row in rows("adom_B__device__page1_nofields.json")
+    }
+    assert fake.requests[-1]["json"]["params"] == [{"url": "sys/logout"}]
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_standalone_model_loader_authentication(monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
+    instance, fake = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "inventory",
+                "mapping": "device",
+                "fields": [{"name": "name", "mapping": "name"}],
+            }
+        ],
+        token=None,
+        username="reader",
+        password="test-password",
+        adoms=["adom-b"],
+    )
+    if fails:
+        fake.queued = [capture("login_ip.json"), capture("sys_status__unknown_url.json")]
+        with pytest.raises(fmg.FortimanagerError):
+            instance.model_loader("inventory", InventoryModel)
+    else:
+        instance.model_loader("inventory", InventoryModel)
+        assert len(instance.get_all("inventory")) == 6
+    assert fake.requests[0]["json"]["params"][0]["url"] == "sys/login/user"
+    assert fake.requests[-1]["json"]["params"][0]["url"] == "sys/logout"
+    assert instance.client.session is None
+
+
+def test_interface_and_zone_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch)
+    device = {"name": "edge /%é", "oid": 42, "adom": "adom-a", "vdom": [{"name": "tenant /%é", "oid": 7}]}
+    instance._records["device"] = [device]
+    interface_url = "pm/config/device/edge%20%2F%25%C3%A9/global/system/interface"
+    zone_url = "pm/config/device/edge%20%2F%25%C3%A9/vdom/tenant%20%2F%25%C3%A9/system/zone"
+    fake.pages[interface_url] = rows("device_1__interface__page1_nofields.json")
+    fake.pages[zone_url] = rows("device_1__zone__page1_nofields.json")
+    interfaces = instance._fetch("interface")
+    zones = instance._fetch("zone")
+    assert [item["json"]["params"][0]["url"] for item in fake.requests] == [interface_url, zone_url]
+    assert all(row["local_id"] == f"42/{row['name']}" for row in interfaces)
+    assert all(row["local_id"] == f"42/tenant /%é/{row['name']}" for row in zones)
+    assert all(row["device"] == device["name"] and row["adom"] == "adom-a" for row in interfaces + zones)
+    assert all(row["vdom"] == "tenant /%é" for row in zones)
+    assert all(isinstance(row["vdom"], list) for row in interfaces)
+
+
+@pytest.mark.parametrize("resources", [[], ["interface"], ["zone"], ["interface", "zone"]])
+def test_interface_zone_requests(monkeypatch: pytest.MonkeyPatch, resources: list[str]) -> None:
+    mappings = [
+        {"name": resource, "mapping": resource, "fields": [{"name": "name", "mapping": "name"}]}
+        for resource in resources
+    ]
+    instance, fake = adapter(monkeypatch, mappings=mappings, adoms=["adom-b"], page_size=5)
+    devices = instance._fetch("device")
+    vdoms = instance._fetch("vdom")
+    for resource in resources:
+        result = instance._fetch(resource)
+        assert result
+        assert {row["adom"] for row in result} == {"adom-b"}
+        count = len(fake.requests)
+        assert instance._fetch(resource) == result
+        assert len(fake.requests) == count
+    sent = [item["json"]["params"][0] for item in fake.requests]
+    device_requests = [p for p in sent if p["url"].endswith("/device")]
+    assert [p["range"] for p in device_requests] == [[0, 5], [5, 5]]
+    for resource, parents in [("interface", devices), ("zone", vdoms)]:
+        requests_for_resource = [p for p in sent if p["url"].endswith(f"/system/{resource}")]
+        if resource not in resources:
+            assert requests_for_resource == []
+            continue
+        assert len({p["url"] for p in requests_for_resource}) == len(parents)
+        for endpoint in {p["url"] for p in requests_for_resource}:
+            assert [p["range"] for p in requests_for_resource if p["url"] == endpoint] == [
+                [offset, 5] for offset in range(0, len(fake.pages[endpoint]) + 1, 5)
+            ]
+
+
+@pytest.mark.parametrize("resource", ["interface", "zone"])
+def test_interface_zone_fields(monkeypatch: pytest.MonkeyPatch, resource: str) -> None:
+    instance, fake = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "inventory",
+                "mapping": resource,
+                "filters": [{"field": "ipv6.ip6-address", "operation": "!=", "value": ""}],
+                "transforms": [
+                    {"field": "members", "expression": "{{ interface | fmg_keys(device, vdom) }}"},
+                    {"field": "label", "expression": "{{ name }}-{{ type }}"},
+                ],
+                "fields": [
+                    {"name": field, "mapping": field}
+                    for field in [
+                        "name",
+                        "members",
+                        "label",
+                        "adom",
+                        "device",
+                        "vdom",
+                        "local_id",
+                        "description",
+                        "password",
+                        "eap-password",
+                        "pptp-password",
+                    ]
+                ],
+            }
+        ],
+        adoms=["adom-b"],
+    )
+    instance._fetch(resource)
+    requests_for_resource = [
+        r["json"]["params"][0] for r in fake.requests if r["json"]["params"][0]["url"].endswith(f"/system/{resource}")
+    ]
+    expected = {"name", "interface", "ipv6", "type", "description"}
+    if resource == "interface":
+        expected.add("vdom")
+    assert requests_for_resource
+    assert all(set(p["fields"]) == expected for p in requests_for_resource)
+
+
+def test_interface_credentials_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch)
+    answer = capture("device_1__interface__page1_nofields.json")
+    fake.queued.append(answer)
+    actual = instance.rows("pm/config/device/value-0803/global/system/interface")
+    original = answer["body"]["result"][0]["data"]
+    assert any("eap-password" in row and "pptp-password" in row for row in original)
+    assert actual == fmg._without_credentials(original)
+
+    def assert_clean(value: Any) -> None:
+        if isinstance(value, dict):
+            assert not fmg.CREDENTIAL_FIELDS.intersection(value)
+            for nested in value.values():
+                assert_clean(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                assert_clean(nested)
+
+    assert_clean(actual)
+    assert {0, 1, 2, 4, 6, 7, 9} <= {row["type"] for row in rows("device_3__interface__page1_nofields.json")}
+
+
+@pytest.mark.parametrize(
+    ("names", "parts", "expected"),
+    [
+        (["port1", "wan1"], ("edge-a", "tenant-a"), ["edge-a__tenant-a__port1", "edge-a__tenant-a__wan1"]),
+        (None, ("edge-a",), []),
+        ([], (), []),
+        (["port1"], (), ["port1"]),
+    ],
+)
+def test_fmg_keys_filter(names: list[str] | None, parts: tuple[str, ...], expected: list[str]) -> None:
+    item = {"names": names, "device": "edge-a", "vdom": "tenant-a"}
+    before = deepcopy(item)
+    arguments = ", ".join(repr(part) for part in parts)
+    fmg.FortimanagersyncModel.apply_transform(item, "{{ names | fmg_keys(" + arguments + ") }}", "keys")
+    assert item.pop("keys") == expected
+    assert item == before
+    environment = fmg.Environment()
+    original_filters = set(environment.filters)
+    fmg.FortimanagersyncModel._add_custom_filters(environment, item)
+    assert set(environment.filters) - original_filters == {"fmg_keys"}
+
+
+def test_zone_members_resolve_to_interfaces() -> None:
+    for number in (1, 2, 3):
+        interfaces = rows(f"device_{number}__interface__page1_nofields.json")
+        zones = rows(f"device_{number}__zone__page1_nofields.json")
+        assert {name for row in zones for name in row["interface"]} <= {row["name"] for row in interfaces}
+    assert any(row["intrazone"] == 0 for row in rows("device_1__zone__page1_nofields.json"))
+
+
+def test_normalized_interface_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch)
+    instance._records.update(adom=[{"name": "adom /%é", "oid": 42}], interface=[], zone=[])
+    endpoint = "pm/config/adom/adom%20%2F%25%C3%A9/obj/dynamic/interface"
+    fake.pages[endpoint] = rows("adom_B__normalized_interface__page1_nofields.json")
+    actual = instance._fetch("normalized_interface")
+    assert fake.requests[0]["json"]["params"][0]["url"] == endpoint
+    assert all(row["adom"] == "adom /%é" and row["local_id"] == f"42/{row['name']}" for row in actual)
+
+
+@pytest.mark.parametrize("mapped", [False, True])
+def test_normalized_interface_requests(monkeypatch: pytest.MonkeyPatch, mapped: bool) -> None:
+    mappings = [
+        {
+            "name": "inventory",
+            "mapping": "normalized_interface",
+            "fields": [{"name": "name", "mapping": "name"}, {"name": "adom", "mapping": "adom"}],
+        }
+    ]
+    instance, fake = adapter(monkeypatch, mappings=mappings if mapped else [], adoms=["adom-b", "adom-c"], page_size=2)
+    if mapped:
+        instance.model_loader("inventory", NormalizedInterfaceModel)
+        before = len(fake.requests)
+        result = instance._fetch("normalized_interface")
+        result[0]["mapped_interfaces"].append(["changed"])
+        assert instance._fetch("normalized_interface")[0]["mapped_interfaces"] == []
+        assert len(fake.requests) == before
+    else:
+        instance.load()
+    params = [item["json"]["params"][0] for item in fake.requests]
+    selected = [p for p in params if "/obj/dynamic/interface" in p["url"]]
+    assert len(selected) == (6 if mapped else 0)
+    if mapped:
+        assert {p["url"] for p in selected} == {
+            f"pm/config/adom/adom-{letter}/obj/dynamic/interface" for letter in ("b", "c")
+        }
+        for endpoint in {p["url"] for p in selected}:
+            assert [p["range"] for p in selected if p["url"] == endpoint] == [[0, 2], [2, 2], [4, 2]]
+        assert all("fields" not in p for p in selected)
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_normalized_interface_mappings(monkeypatch: pytest.MonkeyPatch, cached: bool) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    if cached:
+        instance._fetch("interface")
+        instance._fetch("zone")
+    before = len(fake.requests)
+    actual = instance._fetch("normalized_interface")
+    if cached:
+        assert len(fake.requests) == before + 1
+    assert actual[1]["mapped_interfaces"] == [["value-0803", "name-0007", "port1"]]
+    assert actual[1]["mapped_zones"] == [["value-0803", "name-0007", "zone-050"]]
+    assert (
+        actual[1]["dynamic_mapping"] == rows("adom_B__normalized_interface__page1_nofields.json")[1]["dynamic_mapping"]
+    )
+    assert actual[0]["platform_mapping"]
+    assert actual[0]["mapped_interfaces"] == actual[0]["mapped_zones"] == []
+    # A same-name zone loses to an interface; an interface in a different VDOM cannot resolve.
+    instance._records["zone"].append({"adom": "adom-b", "device": "value-0803", "vdom": "name-0007", "name": "port1"})
+    del instance._records["normalized_interface"]
+    assert instance._fetch("normalized_interface")[1]["mapped_zones"] == actual[1]["mapped_zones"]
+    for row in instance._records["interface"]:
+        row["vdom"] = ["other-vdom"]
+    del instance._records["normalized_interface"]
+    changed = instance._fetch("normalized_interface")[1]
+    assert changed["mapped_interfaces"] == []
+    assert changed["mapped_zones"] == [["value-0803", "name-0007", "port1"], ["value-0803", "name-0007", "zone-050"]]
+    # A missing/empty scope VDOM means root, and matches the interface's own VDOM list.
+    for row in instance._records["interface"]:
+        row["vdom"] = ["root"]
+    del instance._records["normalized_interface"]
+    assert instance._fetch("normalized_interface")[1]["mapped_interfaces"] == [["value-0803", "root", "port1"]]
+
+
+def test_unresolved_mappings_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=3)
+    warnings: list[dict[str, Any]] = []
+    monkeypatch.setattr(fmg.log, "warning", lambda _message, **kwargs: warnings.append(kwargs))
+    endpoint = "pm/config/adom/adom-b/obj/dynamic/interface"
+    fake.pages[endpoint][1]["dynamic_mapping"][0]["local-intf"] += [f"missing-{i}" for i in range(7)]
+    instance._fetch("normalized_interface")
+    instance._fetch("normalized_interface")
+    assert len(warnings) == 1
+    assert warnings[0]["count"] == 9
+    assert len(warnings[0]["examples"]) == 5
+    assert warnings[0]["examples"][:2] == ["value-0803/name-0007/missing-local", "value-0803/name-0007/missing-0"]
+
+
+@pytest.mark.parametrize("resource", ["device", "interface", "zone", "normalized_interface"])
+def test_record_in_transforms(monkeypatch: pytest.MonkeyPatch, resource: str) -> None:
+    expression = "{{ record['defmap-intf'] if record['default-mapping'] == 1 else None }}"
+    instance, fake = adapter(
+        monkeypatch,
+        adoms=["adom-b"],
+        mappings=[
+            {
+                "name": "inventory",
+                "mapping": resource,
+                "transforms": [{"field": "default_local_name", "expression": expression}],
+                "fields": [{"name": "name", "mapping": "name"}, {"name": "default", "mapping": "default_local_name"}],
+            }
+        ],
+    )
+    instance._fetch(resource)
+    endpoint_suffix = {
+        "device": "/device",
+        "interface": "/system/interface",
+        "zone": "/system/zone",
+        "normalized_interface": "/obj/dynamic/interface",
+    }[resource]
+    params = [r["json"]["params"][0] for r in fake.requests if r["json"]["params"][0]["url"].endswith(endpoint_suffix)]
+    assert params
+    assert all("fields" not in p for p in params)
+    records = rows("adom_B__normalized_interface__page1_nofields.json")[2:]
+    environments: list[fmg.Environment] = []
+    original = fmg.FortimanagersyncModel._add_custom_filters
+
+    def hook(_cls: type[fmg.FortimanagersyncModel], environment: fmg.Environment, item: dict[str, Any]) -> None:
+        environments.append(environment)
+        original(environment, item)
+
+    monkeypatch.setattr(fmg.FortimanagersyncModel, "_add_custom_filters", classmethod(hook))
+    mapping = instance.config.schema_mapping[0]
+    actual = fmg.FortimanagersyncModel.transform_records(records, mapping)
+    assert actual[0]["default_local_name"] == "wan1"
+    assert "default_local_name" not in actual[1]
+    assert actual[1]["defmap-intf"] == "wan2"
+    assert environments[0] is not environments[1]
+    assert environments[0].globals["record"] is not environments[1].globals["record"]
+
+
+def test_synthetic_transform_fields_not_selected(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "inventory",
+                "mapping": "device",
+                "transforms": [{"field": "keys", "expression": "{{ mapped_interfaces + mapped_zones }}"}],
+                "fields": [{"name": "record", "mapping": "record"}],
+            }
+        ],
+    )
+    assert instance._device_fields() == ["name", "oid", "vdom"]
+
+
+def test_normalized_interface_example_transforms(monkeypatch: pytest.MonkeyPatch) -> None:
+    example = Path(__file__).resolve().parents[3] / "examples" / "fortimanager_to_infrahub" / "config.yml"
+    mapping = next(
+        item
+        for item in yaml.safe_load(example.read_text())["schema_mapping"]
+        if item["mapping"] == "normalized_interface"
+    )
+    instance, _ = adapter(monkeypatch, mappings=[mapping], adoms=["adom-b"])
+    instance.model_loader("SecurityNormalizedInterface", NormalizedInterfaceModel)
+    actual = cast("list[NormalizedInterfaceModel]", instance.get_all("inventory"))
+    assert len(actual) == 4
+    assert actual[1].interfaces == ["value-0803__name-0007__port1"]
+    assert actual[1].device_zones == ["value-0803__name-0007__zone-050"]
+    assert actual[2].default_mapping == "wan1"
+    assert actual[3].default_mapping is None
+    assert actual[0].interfaces == actual[0].device_zones == []
