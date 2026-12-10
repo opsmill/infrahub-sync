@@ -33,8 +33,8 @@ Rules:
   read that fails. It reads the token from `destination_token`. It performs I/O only when called.
 - Each attribute of the snapshot has a kind of `ATTRIBUTE_TYPE_DOMAIN` (`infrahub_sync/runtime_schema/models.py`).
   The kind `Float` holds a decimal value. Infrahub has no such kind, so only a destination outside Sync declares it.
-  Sync stores a `Float` value as a finite Python `float`, refuses NaN and the infinities, and refuses a `Float`
-  attribute as an identifier of a kind. `verify` matches a planned `Float` value with the same number read as an
+  Sync stores a `Float` value as a finite Python `float`, refuses NaN, the infinities and booleans, and refuses a
+  `Float` attribute as an identifier of a kind. `verify` matches a planned `Float` value with the same number read as an
   `int`, a `float`, a `Decimal` or a decimal string.
 - `branch` is `None` for a destination without branches. Only Infrahub has branches.
 - `PeerResolver` is the Protocol of `infrahub_sync/plan/peer_resolver.py`.

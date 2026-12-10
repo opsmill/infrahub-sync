@@ -25,7 +25,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
-from pydantic import AfterValidator, AllowInfNan, TypeAdapter, ValidationError
+from pydantic import AfterValidator, AllowInfNan, BeforeValidator, TypeAdapter, ValidationError
 
 from infrahub_sync.generator import get_attributes, get_identifiers, has_field, has_node
 
@@ -43,13 +43,24 @@ if TYPE_CHECKING:
     from .domain import DestinationSchemaSnapshot
 
 
+def _refuse_boolean(value: Any) -> Any:
+    """Refuse a boolean, which pydantic would otherwise read as 1.0 or 0.0."""
+    if isinstance(value, bool):
+        msg = "a boolean is not a decimal value"
+        raise ValueError(msg)  # noqa: TRY004 - pydantic reports a ValueError as a validation error
+    return value
+
+
 def _positive_zero(value: float) -> float:
     """Store -0.0 as 0.0: the two compare equal, so they must encode to the same plan bytes."""
     return value + 0.0
 
 
-# A finite float. `AllowInfNan(allow_inf_nan=False)` refuses NaN and the infinities, also as strings.
-FLOAT_VALUE = Annotated[float, AllowInfNan(allow_inf_nan=False), AfterValidator(_positive_zero)]
+# A finite float that is not a boolean. `AllowInfNan(allow_inf_nan=False)` refuses NaN and the
+# infinities, also as strings.
+FLOAT_VALUE = Annotated[
+    float, BeforeValidator(_refuse_boolean), AllowInfNan(allow_inf_nan=False), AfterValidator(_positive_zero)
+]
 
 # The kinds an Infrahub schema never declares: only a destination outside Sync declares them,
 # so the generator has no rendering of them.
@@ -105,7 +116,7 @@ def _attribute_field(attribute: NormalizedAttribute, *, kind: str) -> tuple[Any,
 def _float_default(attribute: NormalizedAttribute, *, kind: str, default: Any) -> float:
     """Return the declared default of a ``Float`` attribute as the float a loaded value would be."""
     try:
-        converted = None if isinstance(default, bool) else TypeAdapter(FLOAT_VALUE).validate_python(default)
+        converted = TypeAdapter(FLOAT_VALUE).validate_python(default)
     except ValidationError:
         converted = None
     if converted is None:

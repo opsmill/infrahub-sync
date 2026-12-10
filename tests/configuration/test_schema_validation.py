@@ -212,6 +212,32 @@ def test_schema_validation_refuses_a_float_identifier(monkeypatch: pytest.Monkey
     ]
 
 
+def test_a_kind_whose_only_key_holds_a_float_cannot_be_keyed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The identity must cover a whole key, and a `Float` attribute cannot be an identifier, so a
+    # kind whose every key holds a `Float` attribute gets a finding whichever identifiers it selects.
+    snapshot = copy.deepcopy(_SNAPSHOT)
+    device = snapshot["InfraDevice"]
+    device["attributes"]["name"]["unique"] = False
+    device["attributes"]["position"] = _attribute("Float")
+    device["human_friendly_id"] = []
+    device["uniqueness_constraints"] = [["name__value", "position__value"]]
+    _inject(monkeypatch, _table_with_accessor(_SpiedAccessor(snapshot)))
+
+    for identifiers in (["name"], ["name", "position"]):
+        content = _mapping_package_data(
+            fields=[{"name": "name", "mapping": "name"}, {"name": "position", "mapping": "position"}]
+        )
+        content["configuration"]["schema_mapping"][0]["identifiers"] = identifiers
+
+        findings = collect_destination_schema_findings(
+            package(content), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        ).findings
+
+        assert _codes_and_locations(findings) == [
+            ("destination-schema-mismatch", "/configuration/schema_mapping/0/identifiers")
+        ]
+
+
 def test_schema_validation_accepts_a_mapped_float_attribute(monkeypatch: pytest.MonkeyPatch) -> None:
     snapshot = copy.deepcopy(_SNAPSHOT)
     snapshot["InfraDevice"]["attributes"]["position"] = _attribute("Float")

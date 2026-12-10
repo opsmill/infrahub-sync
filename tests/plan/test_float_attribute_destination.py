@@ -197,3 +197,15 @@ def test_the_apply_writes_the_decimals_and_verify_and_a_second_plan_find_them(tm
 
     _, second_run_dir = _plan(tmp_path / "second", destination_class)
     assert load_plan_artifact(second_run_dir).operations == []
+
+
+def test_a_decimal_can_be_part_of_a_uniqueness_constraint(tmp_path: Path) -> None:
+    # The plan reads each key of the kind, so a decimal member of one must encode like any value.
+    destination_class = _destination_class()
+    snapshot = copy.deepcopy(FLOAT_SNAPSHOT)
+    snapshot[SYSTEM]["uniqueness_constraints"] = [["asn__value"], ["name__value", "latitude__value"]]
+    destination_class.snapshot = snapshot
+
+    _, run_dir = _plan(tmp_path, destination_class)
+
+    assert sorted(operation.action for operation in load_plan_artifact(run_dir).operations) == ["create", "update"]

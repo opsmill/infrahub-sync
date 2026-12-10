@@ -124,6 +124,7 @@ def test_a_float_field_holds_a_float(value: Any, expected: float) -> None:  # no
         pytest.param(float("-inf"), id="negative-infinity"),
         pytest.param("nan", id="nan-string"),
         pytest.param("1,5", id="not-a-number"),
+        pytest.param(True, id="boolean"),
     ],
 )
 def test_a_float_field_refuses_a_value_the_plan_cannot_hold(value: Any) -> None:  # noqa: ANN401
@@ -148,9 +149,10 @@ def test_an_integral_default_of_a_float_field_is_a_float() -> None:
     assert str(latitude) == "2.0"
 
 
-def test_a_default_that_is_not_a_number_is_refused() -> None:
+@pytest.mark.parametrize("default", [pytest.param("north", id="text"), pytest.param(True, id="boolean")])
+def test_a_default_that_is_not_a_number_is_refused(default: Any) -> None:  # noqa: ANN401
     snapshot = copy.deepcopy(SNAPSHOT)
-    snapshot["DcimDevice"]["attributes"]["latitude"]["default_value"] = "north"
+    snapshot["DcimDevice"]["attributes"]["latitude"]["default_value"] = default
 
     with pytest.raises(UnsupportedSchemaSemanticsError, match="latitude"):
         _models(snapshot)

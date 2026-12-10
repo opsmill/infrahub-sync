@@ -192,11 +192,12 @@ a destination other than Infrahub. For a `Float` attribute:
 - Sync reads an integer, a decimal string or a `Decimal` as the same decimal value, so 42 and 42.0
   are one value, and 1.5 and 1.50 are one value. A sync plans no update between them.
 - Sync refuses a record whose value is not a finite number, such as NaN or infinity, because the
-  plan cannot record it.
+  plan cannot record it. It also refuses a boolean.
 - A `Float` attribute cannot identify a record, because two tools can round the same decimal
   differently. The configuration check reports a `Float` attribute among the `identifiers` of a
-  kind, or selected as one because the attribute is unique. It can be part of a
-  `uniqueness_constraints` entry.
+  kind, or selected as one because the attribute is unique. A `uniqueness_constraints` entry can
+  hold a `Float` attribute, but the identifiers must cover a whole key without it: the
+  configuration check reports a kind whose every key holds a `Float` attribute.
 - `verify` matches the planned value with the same number that the adapter reads as an integer, a
   float, a `Decimal` or a decimal string.
 
