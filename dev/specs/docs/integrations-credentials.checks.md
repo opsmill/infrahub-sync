@@ -99,3 +99,6 @@ Rewrites made after the walk: 2 (26, 44).
 24. "pin a version" -> product term (schedule pins a version, from the reference)
 
 Replaced: 3 (6, 8, 9).
+
+## Round 2 additions
+Sentences added or rewritten: 7. Subject walk: the account/list sentence (every signed-in account -> can list, view: yes); "They" (list and view) -> show: yes; Registration -> checks: yes; The worker -> uses: yes; The description -> is, has, must not contain: yes; The command -> prints: yes; jq -> reads: yes; Another account -> sees: yes. Verb walk: 11 verbs listed (show, names, fills, reads, refuses, prints, sees, checks, follows, validates, holds); none figurative, 0 replaced.
