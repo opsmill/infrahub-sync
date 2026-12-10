@@ -125,3 +125,11 @@ Sections, each one short (what it does, what it connects to), in this order:
 
 - Placement: Introduction, per the navigation map. Pattern: single page. Why-layer: situation stated from repository sources only. Tutorial verdict: not applicable.
 - Rules read: none new.
+
+## Round 2 (branch `docs/page-introduction-architecture`)
+
+- The page carries the adapters section, so question 1 is settled in the page. The diagram now shows the Git server and the package indexes.
+- Links repaired: the install pages merged into `deploy/install/overview.mdx`, `credentials.mdx` is titled "Store source credentials", and the first-sync page replaces the old NetBox tutorial name.
+- Bootstrap sentence now matches `infrahub_sync/service/bootstrap.py`: product schema, bucket, work pool, service deployment, schedules in Prefect, then the record.
+- Kept TODOs: Kubernetes web interface (question 2), Prefect wording and placement (questions 3 and 5), product database records (question 4).
+- Gate summaries for round 2: Rules read: none new (the rules read in round 1 apply; no new structure).
