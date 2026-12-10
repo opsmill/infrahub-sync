@@ -1,93 +1,28 @@
 # Checks: Write a sync configuration
 
-Page: docs/docs/mapping/write-a-configuration.mdx. Prose sentences outside code and tables: 38 listed below.
+Page: docs/docs/mapping/write-a-configuration.mdx (110 lines). Prose sentences outside code, tables and headings: 58 walked (numbers 3 to 64 of the extraction, link-only list items counted with their sentence).
 
-## Subject walk (subject -> verb, can the subject perform it)
+## Subject walk (58 sentences; the subject can perform the verb in all but the 4 listed as rewritten or kept with a reason)
 
-1. A sync configuration -> is (definition)
-2. [the file] -> names (a file names systems; kept, the source says "describes ... names")
-3. You -> write, register (reader)
-4. every later sync -> reads (yes)
-5. A V2 `config.yml` file -> does not work (yes)
-6. convert it -> imperative (reader)
-7. start -> imperative
-8. choose, store, prepare -> imperatives
-9. Registering a sync configuration -> loads no schema (an act of registering does not load; rewritten, rewrite 1)
-10. This sync configuration -> maps (a configuration maps; kept, the mapping is part of the file)
-11. [Prepare the Infrahub schema] -> holds (page; link text)
-12. The Nautobot adapter -> needs (yes)
-13. The repository -> holds (yes)
-14. The sections -> describe (page parts; kept)
-15. The file -> has (property)
-16. A top-level `credentials` key -> is refused (passive; Infrahub Sync refuses; kept)
-17. The `configuration` key -> holds (property)
-18. It -> holds no token (property)
-19. [Sync instance configuration] -> lists (page)
-20. `source` and `destination` -> each name (blocks; property)
-21. `name` -> selects (a key selects an adapter; kept, source says "selects the adapter")
-22. A destination -> is (definition)
-23. A source -> is (definition)
-24. Registration -> refuses (the registration step; kept)
-25. `url` -> is (definition)
-26. the worker -> runs; `localhost` -> is (yes)
-27. declare -> imperative
-28. Environment variables -> do not replace (yes)
-29. To change ... register -> imperative
-30. `credential` -> names (key; kept)
-31. `settings` -> holds (property)
-32. The adapter page -> lists (page)
-33. Each block -> names (property)
-34. A Credential Manager or an administrator -> creates (yes)
-35. the file -> never holds (property)
-36. registration -> refuses (as 24)
-37. A block whose method needs no credential -> names none (yes)
-38. [Store source credentials] -> describes (page)
-39. Infrahub Sync -> writes (yes)
-40. `TestingSite` nodes -> are written (passive, Infrahub Sync writes; yes)
-41. Add -> imperative
-42. Every kind -> needs (property)
-43. [Automatic write order] -> describes (page)
-44. A plan -> lists (yes)
-45. Applying a plan -> writes, never applies (act; "applying writes" is the source phrase; kept)
-46. The plan -> lists (yes)
-47. [Deletes in a plan] -> describes (page)
-48. The optional `diffsync_flags` list -> changes (a list cannot change; rewritten, rewrite 2)
-49. `SKIP_UNMATCHED_SRC` -> removes (a flag removes the creates; kept, the reference says "removes creates")
-50. a sync -> updates (yes)
-51. `SKIP_UNMATCHED_DST` -> is (state)
-52. no flag -> makes (a flag cannot make an apply delete; kept as negation of effect)
-53. The destination schema -> decides (a schema cannot decide; rewritten, rewrite 3)
-54. a sync configuration -> registers (yes)
-55. Identifiers -> must stay (requirement)
-56. Two source records -> give (yes)
-57. The plan -> lists, leaves (yes)
-58. a `DcimDevice` -> is unique (property)
-59. A Dropdown attribute -> takes (property)
-60. Validation -> reports (yes)
-61. The plan -> reports (yes)
-62. Translate -> imperative
-63. Validate, Register, [Create...] -> imperatives
-64. To map ... see -> imperative
+- A sync configuration is (definition); the file names (a file declares names; kept, a definition); You write, register (reader); every later sync reads (yes); A V2 `config.yml` does not work (yes); convert, start, choose, store, prepare (reader imperatives).
+- "Registration loads no schema": the registered file loads nothing; a registration step does not perform a load, but the sentence states a property of registration. Kept, sourced to `prepare-the-schema.mdx` line 5.
+- This sync configuration maps (kept: the file contains the mapping); Prepare the Infrahub schema holds (link text, a page); The repository holds (yes).
+- You write (reader); `format_version` accepts only `1` (yes); a `credentials` key is refused (passive; Infrahub Sync refuses; kept, the refusal point is the file parser, `configuration/models.py` 251-275); The code accepts (yes); no guide describes (a guide does not describe: rewritten earlier from "the page"); The `configuration` key holds; The file holds no token; The reference lists; the Sync service accepts and does not use (yes).
+- `name` selects (kept, source wording); A destination is; A source is; Registration refuses a block (the registration step refuses; kept); `url` is; the worker runs, `localhost` there is; Environment variables do not replace it (yes); register (reader); `credential` names; `settings` holds; `settings.branch` is optional, the file declares, every run writes (yes).
+- Each block names (yes); A Credential Manager or an administrator creates (yes); the file never holds (yes); registration refuses (kept); A block ... names none; Store source credentials describes (page).
+- Infrahub Sync writes (yes); TestingSite nodes are written (passive, the sync writes; kept); `site` references (yes); Add (reader); Automatic write order describes (page).
+- A plan lists (yes); Applying a plan writes the creates and never applies a deletion (the apply performs it; kept); The plan lists (yes); Deletes in a plan describes; Add (reader); `SKIP_UNMATCHED_SRC` removes the creates (a flag removes operations from the plan; kept, same wording as `reference/config.mdx`); `SKIP_UNMATCHED_DST` is always in effect; no flag makes an apply delete (yes).
+- Two rules come from the destination schema; a sync configuration registers without an error (yes); Identifiers must be unique; Infrahub Sync keys (yes); `TestingDevice` is unique by `name` (property); two Nautobot devices are one node (yes); The plan lists, leaves out (yes); Filter, build (reader); Records ... are listed (passive, the plan lists; kept).
+- A Dropdown attribute takes one of the choices (an attribute accepts a value; kept); Validation reports (yes); The plan reports, leaves out (yes); Translate (reader).
+- Validate, Add, Register, Create (reader imperatives); To map ..., see (reader).
 
-Rewrites after the walk: 3 (9, 48, 53).
+Rewritten in this round: 4 (the top-level keys sentence "The file has two top-level keys" became "You write two top-level keys" plus the accepted extra keys; "unique under the uniqueness constraint of the kind" became "unique for each node" with the key rule; "the source and the destination in full" became "the destination in full"; the Nautobot `status` sentence became a pointer).
 
-1. "Registering a sync configuration loads no schema." -> "Registration loads no schema."
-2. "The optional `diffsync_flags` list under `configuration` changes what a plan contains." -> "Add the optional `diffsync_flags` list under `configuration` to change what a plan contains."
-3. "The destination schema decides two rules" -> "Two rules come from the destination schema".
+## Verb walk (31 non-technical verbs and expressions; 0 replaced this round, 1 replaced earlier)
 
-## Verb walk (non-technical verbs and expressions)
+holds (x6; "contains" in its literal sense; kept), names (x3; "states the name of"; kept, the YAML key is `name`), selects (adapter by `name`; source wording), reaches ("a container can reach" an address; literal network sense), replace ("replace the computed order"; literal: the list is used instead), write (x many; literal), keys ("keys each planned node"; the word `key` is the product term in `map-data.mdx`), leaves out (plan term, `reference/cache-layout`, `problems.py`), filter, translate (a transform converts values; kept, literal), build a unique name, register, convert, validate, start (a new file), come from ("rules come from the destination schema"; literal: the schema defines them), follow (a rule), loads, applies, removes, changes (what a plan contains), accepts, refuses, lists, describes, declares, are written, is in effect (kept, `resolve_effective_diffsync_flags`), stay unique (replaced by "must be unique for each node").
 
-1. "maps" -> product term (mapping)
-2. "start a new file" -> literal
-3. "reaches" (an address the container can reach) -> network sense, literal
-4. "replace" (environment variables do not replace the url) -> literal
-5. "holds" (a key holds) -> container sense; 6 uses; kept, product docs use it
-6. "removes the creates" -> literal (leaves them out of the plan)
-7. "leaves them out" -> product term ("left out")
-8. "break" (a rule) -> figurative; replaced: "does not follow"
-9. "filter one of them" -> product term
-10. "build a unique name" -> literal
-11. "decides"/"comes from" -> see rewrite 3
-12. "registers without an error" -> literal
+## Mechanical
 
-Replaced: 1 (8). Applied in the file.
+- `uv run rumdl check`: 0 issues. `vale`: 0 errors, 0 warnings. Manual word check for simple, simply, easy, easily, just: 0 matches.
+- Terminology: sync configuration (never "package" or "project"), Credential Manager, Adapter Manager not named, Dropdown, human-friendly ID, `configs check`, `configs version`, `configs convert` checked against `infrahub_sync/cli.py` (check at 1202, convert at 1305).
