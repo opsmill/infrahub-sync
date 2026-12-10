@@ -42,3 +42,27 @@ Plan entry: plan.txt line 2406 (the Notion connector is unavailable, so the plan
 ## Length
 
 Plan: 70 to 110 lines.
+
+## Revision round (skill pass, branch docs/page-guides-migrate-from-netbox-nautobot)
+
+Kind of work: reorganizing an existing guide (fuller rework kept). Route: plan entry (plan.txt 2406) as the agreed structure, so Step 2.5 applies; Step 3 scope unchanged.
+
+### Gate: audit, spec review, comparable docs (Steps 2, 2.5, 2.7)
+- Page read in full (83 lines). Neighbours read: side-by-side, keep-in-sync, map, feature-equivalents, create-review-apply, prepare-the-schema, netbox/nautobot adapter pages, schedules pages, infrahub adapter page.
+- Findings and fixes (code in parentheses):
+  - Phase 5 check "new plan shows nothing was dropped" was wrong for fields the mapping omits: models carry only mapped fields (`runtime_schema/models.py:123-141`, `generator/__init__.py:101-119`). Now three checks, one TODO kept.
+  - Phase 5 never said when a model changes owner. A matched node is overwritten each sync (side-by-side page); a schedule keeps its version (`automated-syncs/manage-schedules.mdx` line 50); `configs version` exists (`cli.py:888`). Added step 4.
+  - Identifiers are optional; key rule restated (`configuration/schema_validation.py:253-289`, `plan/keying.py:200-249`).
+  - Branch must exist (`runtime_schema/worker.py:388,442`); apply refuses another branch (`plan/verify.py:449-515`); left-out records need confirmation (`cli.py:2397`).
+  - Added "Before you start" (roles, adapter not in image, credentials) from adapter pages and vocabulary.
+  - Commands removed from Phase 3: the Guides overview says commands stay on task pages, and those pages have the interface tabs.
+  - Plan open question on tested versions: answered by link to adapter pages (NetBox 4.6.10, Nautobot 2.4.41 in `deploy/install/platforms-and-limits.mdx`).
+  - First-apply bullet: each managed plan reads in full (`reference/incremental-extraction.mdx`, `execution.py:1223`); wait timeout leaves the run going (`create-review-apply.mdx` 467).
+  - "Which workflow" TODO about opening situation resolved: the plan entry states it with sources.
+- Kept TODOs: Phase 5 checks (reasoned), Phase 6 retirement, reference-to-removed-kind (new).
+- Comparable docs (Airbyte/Meltano style migration guides): not benchmarked online in this run; the page's why-layer comes from the plan's cited sources.
+
+Rules read since the last gate: all files in the Start, Research, Plan, Draft, Build and Ship rows for a reorganization except `03-patterns/section-wide-migration.md` (one page moves), `03-patterns/decision-rules.md`, `03-patterns/overview-page-content.md` (not an overview), `02-workflow/step-5-sidebar.md`, `step-7-redirects.md` (no URL or sidebar change), `_checklist.md`.
+
+### Gate: outline
+Section list unchanged, plus "Before you start". Length 110 lines (plan: 70 to 110).
