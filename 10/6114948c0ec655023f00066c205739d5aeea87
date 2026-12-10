@@ -1,0 +1,33 @@
+dev/specs/docs/deploy-install-private-ca.checks.md
+  s_46079c0193eec4::t_83fb90246252ea 43-52
+dev/specs/docs/deploy-install-private-ca.md
+  s_46079c0193eec4::t_f78b22451bb8e1 34-42
+dev/specs/docs/deploy-install-private-ca.questions.md
+  s_46079c0193eec4::t_6ff3d84de1320e 1-7
+docs/docs/deploy/install/private-ca.mdx
+  s_1306cff40d88c5::t_510b7eba3c84c3 3,19-20,24-25,43-44,47-54,59-65,68,71,103-104,108-109,118-119,122,130-142,145-154,160-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "106114948c0ec655023f00066c205739d5aeea87",
+  "prompts": {},
+  "sessions": {
+    "s_1306cff40d88c5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a7019efdcc4325273",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_46079c0193eec4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a7b7b85b502dd5ba2",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
