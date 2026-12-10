@@ -1,5 +1,6 @@
 ---
 title: Ways to work with Infrahub Sync
+description: Compare the web interface, the CLI, the Python client and the HTTP API to choose which one each person and each tool uses to register configurations, start syncs and follow runs.
 ---
 
 Infrahub Sync has four interfaces: the web interface, the CLI, the Python client and the HTTP API. All four call the same Sync API, so a sync that one of them starts is listed in the others, and you do not have to choose one interface for your whole team. Choose per person and per tool: who or what starts the work decides which interface fits.
@@ -22,8 +23,6 @@ Each person and each script acts as an account. A person signs in with an accoun
 
 **Reference.** [Use the web interface](./web-interface.mdx).
 
-{/* TODO: the page "Use the web interface" has no section on the Schedules and Adapters pages, which exist in the web interface (dev/specs/docs/introduction-interfaces.md, question 3). */}
-
 ## A person or a script at a terminal
 
 ### The CLI
@@ -40,9 +39,7 @@ Each person and each script acts as an account. A person signs in with an accoun
 
 **When to use it.** Use the Python client from an orchestrator or a service written in Python.
 
-**What it can do.** `SyncClient` sends typed requests to the Sync API and returns typed resources. It registers configurations, starts plan and `sync` runs, verifies, applies, resumes and cancels runs, reads plans, results, logs and artifacts, and manages schedules, stored credentials, adapters, accounts and tokens. It does not load an adapter or run a sync in your process.
-
-{/* TODO: a maintainer states whether SyncClient covers every route of the Sync HTTP API. The page lists only what the client methods show (dev/specs/docs/introduction-interfaces.md, question 2). */}
+**What it can do.** `SyncClient` sends typed requests to the Sync API and returns typed resources. It registers configurations, starts plan and `sync` runs, verifies, applies, resumes and cancels runs, reads plans, results, logs and artifacts, and manages schedules, stored credentials, adapters, accounts and tokens. It has no method for `POST /schedules/next-starts`, which returns the next start times of a cron expression in a time zone. It does not load an adapter or run a sync in your process.
 
 **Reference.** [Python API](../reference/python-api.mdx).
 
@@ -50,7 +47,7 @@ Each person and each script acts as an account. A person signs in with an accoun
 
 **When to use it.** Use the HTTP API from any system that cannot import the Python client. The CLI, the web interface and the Python client are clients of it.
 
-**What it can do.** Every action of the other three interfaces goes through a request to this API.
+**What it can do.** Every action of the other three interfaces is a request to this API, so anything those interfaces do, your own software can do with an HTTP request.
 
 **Reference.** [Sync HTTP API](../reference/sync-http-api.mdx).
 
@@ -61,16 +58,18 @@ Each person and each script acts as an account. A person signs in with an accoun
 | Register a configuration or a new version | Yes | Yes | Yes |
 | Start a plan or a `sync` | Yes | Yes | Yes |
 | Read a plan and its results | Yes | Yes | Yes |
+| Read the logs of a run | Yes | Yes | Yes |
 | Verify, apply, resume | Yes | Yes | Yes |
 | Cancel a run or withdraw a plan | Yes | Yes | Yes |
 | Create and manage schedules | Yes | Yes | Yes |
+| List events | Yes, in the history of a schedule | Yes | Yes |
 | Manage stored credentials | Yes | Yes | Yes |
 | Install and view adapters | Yes | Yes | Yes |
 | Manage accounts and roles | Yes | Yes | Yes |
 | Create your own API tokens | Yes | Yes | Yes |
 | Convert a V1 or V2 configuration file | No | Yes | No |
 
-{/* TODO: the table has no HTTP API column and no rows for events and logs. The web interface shows logs on the run page and events in a schedule's history; whether each has the same coverage as the CLI is not checked. The product owner states whether the table lists each CLI command beside its HTTP route instead (dev/specs/docs/introduction-interfaces.md, question 5). */}
+The table has no HTTP API column because every row is also a request to the [Sync HTTP API](../reference/sync-http-api.mdx).
 
 ## Where to go next
 

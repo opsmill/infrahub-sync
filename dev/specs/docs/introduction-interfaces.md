@@ -127,3 +127,8 @@ Each section has the same three parts: when to use it, what it can do, where its
 
 - Placement: Introduction, per the plan and the navigation map. Pattern: comparison page. Why-layer: from the plan, with the repository confirming the operator tasks; the V2 contrast is not repeated. Tutorial verdict: not applicable.
 - Rules read: none new.
+
+## Revision round (page-introduction-interfaces)
+- Resolved from the code: question 3 (web-interface.mdx now has Schedules and Adapters sections), question 2 (the client has no method for `POST /schedules/next-starts`; every other route has one, checked by route path), question 5 (the table keeps tasks per interface; rows added for run logs and events, with an HTTP API sentence instead of a column).
+- Left open: question 1 (when-to-use sentences need the product owner).
+- Rules read: none new in this round.
