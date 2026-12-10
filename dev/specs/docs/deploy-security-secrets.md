@@ -1,40 +1,39 @@
 # Outline: Protect stored credentials and secrets (`docs/docs/deploy/security/secrets.mdx`)
 
-Plan entry: plan.txt line 3340 (https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93).
-Branch: `docs/outline-section-deploy-b`, built on `docs/v3-adapter-pages` (24b945dac). The page does not exist yet (plan status `[merge]`).
+Plan entry: plan.txt line 3341 (https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93).
+Branch: `docs/page-deploy-security-secrets`, from `origin/docs/v3-sidebar-sections` (PR #476, fa4d86ae5). Second pass: the page was drafted in an earlier round.
 
 ## Decision
 
-- Kind of work: new page that merges content from credentials.mdx, compose-deployment.mdx, kubernetes.mdx and day-2-operations.mdx. Page type: how-to.
-- Length: 80 to 120 lines (plan line 3381). No list of routes, and no detail of how values are replaced in text.
-- Pattern: single page. Placement: Deployment, security (docs-navigation-map.md, "User Management & Security").
-- What the research changed: plan line numbers point at old paths. Current sources: `docs/docs/integrations/credentials.mdx` ("The `worker` account" 286-326, "The encryption key" 327-365), `docs/docs/deploy/install/compose-deployment.mdx` (104, 192, 228, 361-375), `docs/docs/deploy/install/kubernetes.mdx` (145-224, 359-390), `docs/docs/deploy/observe/day-2-operations.mdx` ("Change credentials" 135-172).
-- Code and docs disagree on the worker routes: the plan says "two routes only", credentials.mdx:310 and accounts.mdx:202 say "three", and the code registers two (infrahub_sync/service/credential_routes.py:172 and 192). The page states two and the other two pages need a correction (question 1).
-- Pull request scope: one pull request for the four pages of this group.
+- Kind of work: reworking an existing page (a smaller update that grows into a rework). Page type: how-to.
+- Scope options. (a) The change that was asked for: correct the worker route count (2 to 3) and add the facts that the configure page dropped on the path of the worker's request, about 12 lines. (b) The fuller rework: (a) plus the audit findings below, about 25 lines changed and 15 removed. Recommendation: (b). Reason: the same facts about changing the key, the worker token and the `admin` token appear in three places on the page (lines 63-65, 79-101 and 123-127 of the base version), so a correction made once leaves two stale copies.
+- Pattern: single page. Placement: Deployment > User Management and Security (docs-navigation-map.md); no sidebar or URL change.
+- Length: plan line 3391 sets 80 to 120 lines. The base version has 133. The new section on the worker's request adds lines; the merge of the three change sections removes more.
+- What the research changed:
+  - the worker routes are three, not two (`infrahub_sync/service/credential_routes.py` 178, 198, 219);
+  - a worker needs the worker token and the proof of a claim for the two routes that return values (`credential_actions.py` 458-537; `store.py` 6870-6897);
+  - the plan's item 4 (path of the worker's request) is missing from the base version.
 
 ## Reader and situation
 
-- Reader: the person who runs Infrahub Sync, preparing it for production or answering their security team about where the passwords of the systems a sync reads from and writes to are kept.
+- Reader: the person who runs Infrahub Sync, preparing it for production or answering their security team about where the passwords and tokens of the systems a sync reads from and writes to are kept.
 - Reader question: where does Infrahub Sync keep the passwords and tokens of our systems, who can read them, and what must I protect?
-- Why-layer (sourced): V2 read source tokens from environment variables on the host that ran the sync, and people signed in with a shared token in clear text in the deployment file. A team preparing for production must show that no password or token is in a configuration file or in version control, and know which few values protect the rest: the encryption key and the worker token. Sources: roadmap INFP-779 "Why now" (https://app.notion.com/p/422228b830258110acc4c9b44af1b9cc); capabilities page "Store credentials encrypted" (https://app.notion.com/p/ad3228b830258330bc3a81fe0bb242ab); deploy/maintain/v2-to-v3.mdx.
+- Why-layer (sourced): in V2 the token settings of a configuration named environment variables (`deploy/maintain/v2-to-v3.mdx` line 19); in 3.0 an administrator or a Credential Manager stores the values in the Sync API and no value is in a configuration file (`integrations/credentials.mdx` line 8). A team preparing for production must show that and know which few values protect the rest: the encryption key and the worker token. Plan line 3347 and roadmap INFP-779 "Why now" (https://app.notion.com/p/422228b830258110acc4c9b44af1b9cc) give the same situation.
 
 ## Sections
 
 | # | Heading | What the section states | Sources |
 |---|---|---|---|
-| 1 | Opening | Where each secret is kept and what the reader must protect: the encryption key, the worker token, the files that hold them. | plan line 3343 |
-| 2 | Where values are kept | An administrator or a Credential Manager stores each password and token of a system that a sync reads from or writes to; the Sync API encrypts it with the encryption key. A configuration names the credential and never holds a value. Only `sync-api` holds the key. Only the `worker` account receives a value, for a run in progress; no role, the administrator level included, lets a person read one. | credentials.mdx:41-75, 327-330; accounts.mdx:57-58, 202-206; compose-deployment.mdx:361 |
-| 3 | The encryption key | 32 bytes, base64-encoded, `INFRAHUB_SYNC_ENCRYPTION_KEY`; generate with `head -c 32 /dev/urandom \| base64`. Keep a copy outside the installation: a database copy without the key reveals no value, and a restored database is of no use without the key it was written with. Changing the key is not supported in this version. | credentials.mdx:327-348; compose-deployment.mdx:104, 375 |
-| 4 | If the key is lost | `credentials list` and `credentials show` still work; a run that needs a value fails before reading the source with `credential-undecryptable`; a Credential Manager or an administrator runs `credentials set NAME` for every name. No package is registered again. | credentials.mdx:349-365 |
-| 5 | The `worker` token | Workers read the values of a stage from the Sync API with one shared token, `INFRAHUB_SYNC_WORKER_TOKEN`, set on `sync-api` and every `sync-worker`; at least 16 printable ASCII characters; must not equal the `admin` token. The account has no password, cannot sign in, is not an administrator, holds no role, and calls two worker routes. A worker receives values only for a stage it has claimed and that has not finished; an apply, a verify and a resume get the destination credential only. One worker cannot be revoked alone. To change the token: edit it, then recreate `sync-api` and every worker. | credentials.mdx:286-326; infrahub_sync/service/credential_routes.py:172, 192; accounts.mdx:194-209 |
-| 6 | What is hidden in logs and saved plans | Passwords and tokens are replaced in logs and saved plans, except values shorter than six characters, which still appear. | infrahub_sync/execution.py:135, 274; plan line 3347 |
-| 7 | The files that hold the values | Docker Compose: `.env`. Kubernetes: the Secret named in `credentials.existingSecret`. Never load `.env` into a shell with `source`; never put a credential on a command line. Restrict access to these files; keep the Sync API on 127.0.0.1 or behind TLS. | compose-deployment.mdx:182-256 (to be re-read at drafting); kubernetes.mdx:145-224; day-2-operations.mdx:135-172 |
-| 8 | Related pages | Store source credentials (create, change); Manage accounts and Create API tokens (people and scripts); Configure Infrahub Sync (the `admin` account). An external secret store is planned after 3.0 (INFP-780) and is not documented. | plan lines 3372-3380 |
-
-Flagged in the outline:
-
-- Section 7: the statements on `source`, command lines and 127.0.0.1 come from the plan; the exact current lines in compose-deployment.mdx were not re-read for this outline.
-- Section 5: "calls two worker routes" follows the code, not credentials.mdx.
+| 1 | Opening | What is stored, that no value is in a configuration file, that two values protect the rest, and what the reader finds here. | `credentials.mdx` 8; plan 3347 |
+| 2 | Where the values are kept | Administrator or Credential Manager stores each value; the Sync API encrypts it with the key; a configuration names it; only `sync-api` holds the key; only `worker` receives a value; no role reads one. | `account_roles.py` 62-98; `docker-compose.yml` 306 |
+| 3 | Keep a copy of the encryption key (anchor kept) | 32 bytes, base64; generate; keep a copy; changing it is not supported. | `settings.py` 286-300; `docker-compose.yml` 301-306 |
+| 4 | If you lose the encryption key | New key; `credentials list` and `show` work; a stage fails before reading the source with the cause that names the key; set every credential again. | `credential_actions.py` 310-330, 851; `failure_cause.py` 835-839 |
+| 5 | Protect the worker token (anchor kept) | One shared token; rules; account properties; three routes; claim proof; a worker holding another value fails the stage. | `settings.py` 311-360; `auth.py` 231-253; `credential_routes.py` 178-229; `failure_cause.py` 823-826 |
+| 6 | Keep the worker's requests on a network you trust | Compose: plain HTTP; the worker routes answer on the published port; keep `INFRAHUB_SYNC_BIND_ADDRESS` on `127.0.0.1` or put TLS in front; Kubernetes: `worker.apiUrl` with `https://`. | `docker-compose.yml` 333-334, 373; configure.mdx 535-560; overview.mdx 120-136 |
+| 7 | Protect the files that hold the values | `.env`; the Secret in `credentials.existingSecret`; never `source` `.env`; no value on a command line. | `docker-compose.yml` 1-40; infrahub-helm PR 129 `secret.yaml`, `api.yaml` |
+| 8 | Change a protected value | One table: where each value lives, how to change it, what restarts. | configure.mdx 93-131, 943-1000; accounts.mdx 175-215 |
+| 9 | What is hidden in logs and saved plans | Replaced values; six-character limit; the internal checkpoint is not replaced and is not served. | `execution.py` 135, 274, 383-426; `store.py` 10524-10537; durable-product-records.mdx 458-472 |
+| 10 | Related pages | Annotated links. | |
 
 ## Corrections ledger
 
@@ -42,19 +41,18 @@ No corrections from the user yet.
 
 ## Gate summaries
 
-Step 0 (triage). Kind of work: new page assembled from existing content. Missing: nothing blocks the outline. Route: Step 1, 2, 2.7, 3. Pull requests: one. Rules read: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`.
+Step 0 (triage). Kind of work: a rework of an existing page, reclassified from a smaller update because the audit found the same statement in three places. What is missing: the credential a worker receives when the destination is not Infrahub (open question 1). Route: Step 1, 2, 2.7, 3. One pull request, coordinated by the caller. Rules read since the start: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`.
 
-Step 2 (audit). Read: credentials.mdx 41-75, 286-365; accounts.mdx 194-209; compose-deployment.mdx 104, 361-375; kubernetes.mdx 145-224 by search. Findings: the worker route count is inconsistent across three places; credentials.mdx names a Credential Manager role that the plan's item 1 predates. Rules read: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`.
+Step 2 (audit). Read the whole page and the neighbours `configure.mdx`, `accounts.mdx`, `credentials.mdx`, `overview.mdx`. Findings: (1) line 59 says two worker routes, the code registers three; (2) lines 79-115 and 93 and 123-127 repeat the same three facts; (3) the configure page's passages on the plain HTTP request and the published port are missing here; (4) "Compose deployment guide" link text names a page that is now "Install overview" (`install/overview.mdx`); (5) the `admin` paragraph belongs on the configure page; (6) the situation paragraph claims "on the host that ran it", which no docs page says. Inbound anchors that stay: `#keep-a-copy-of-the-encryption-key` (configure.mdx 543), `#protect-the-worker-token` (accounts.mdx 85). Rules read: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.5-spec-review.md`.
 
-Step 2.7 (comparable docs and code). Comparable page: the plan's model page (Infrahub production-deployment `overview.mdx`); no external product page read. Code checked: credential_routes.py (two worker routes), execution.py (six characters). Domain lifecycle (credentials): create, change, delete and use are on "Store source credentials"; this page covers key, worker token, files and loss. Rules read: `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`.
+Step 2.7 (comparable docs and code). Comparable page: the plan's model page (Infrahub production deployment overview). Code checked: routes, claim proof, token rules, key rules, Compose ports and URL, redaction, roles (references in the table above). Domain lifecycle (stored credentials): create, change, delete and use are on "Store source credentials"; this page covers key, worker token, transport, files, change and loss. Gaps sourced: the claim proof, the worker-token-refused cause, the Kubernetes tab. Gaps not sourceable: question 1 and 3 below. Rules read: `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`.
 
-Step 3 (outline). Scope: new page, sections 1 to 8. Placement: Deployment, security. Pattern: single page. Why-layer: sourced. Tutorial verdict: not applicable. Pull request scope: one. Rules read: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`.
+Step 3 (outline). Scope: option (b). Placement: Deployment, security; no sidebar change. Pattern: single page. Why-layer: sourced. Tutorial verdict: not applicable. Pull request scope: one, coordinated by the caller. Rules read: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-4-create-files.md`, `_checklist.md`. Not read: `03-patterns/overview-page-content.md` (the page is not an overview), `03-patterns/comparison-page.md` (not a comparison page), `02-workflow/step-5-sidebar.md` and `step-7-redirects.md` (no sidebar or URL change).
 
-## Open questions (only the user, the product owner or a maintainer can answer)
+## Open questions (only the product owner or a maintainer can answer)
 
-1. Which is right, two or three worker routes? The code registers two; credentials.mdx:310 and accounts.mdx:202 say three. Source: infrahub_sync/service/credential_routes.py:172, 192.
-2. Which credential does a worker receive at each stage when the destination is not Infrahub, and is it stored the same way? Source: plan line 3374 (roadmap discussion of 8 December 2026 and the design for removing plan approval).
-3. Can the internal files of a sync, which Infrahub Sync stores without replacing values, hold a credential value? This decides who may read the object storage. Not known. Source: plan line 3373 (durable-product-records.mdx 541-546).
-4. Is a procedure to rotate the database and object store credentials planned? "This release has no tested procedure" (plan line 3372, day-2-operations.mdx). Not known.
-5. The six-character limit appears only in the contributor guide and on the capabilities page. Should this customer page state it? Source: plan line 3371.
-6. SYNC-82 (hiding values of any length) is planned. Does it ship before 3.0? Source: plan line 3370.
+1. Which credential does a worker receive at each stage when the destination is not Infrahub (Peering Manager, #479), and is it stored the same way? Not known. Source: plan line 3397.
+2. Is a procedure to rotate the database and object store credentials planned? "No tested procedure" (`configure.mdx` 80). Not known.
+3. Can the internal checkpoint of a run, which Infrahub Sync stores without replacing values and never serves, hold a credential value? This decides who may read the object storage. Not known. Source: `durable-product-records.mdx` 458-472, 564-572.
+4. Does hiding values of any length (SYNC-82) ship before 3.0? Not known.
+5. Does an Ingress or Gateway API route of the unpublished chart expose the worker routes? The chart templates point the Ingress and the HTTPRoute at the Sync API Service on every path under the prefix (infrahub-helm PR 129, `ingress.yaml`, `httproute.yaml`); the page states it with a TODO until the chart is published.
