@@ -19,7 +19,7 @@ You do the work in this order, because each step needs the result of the one bef
 7. Create a plan and review it.
 8. Apply the plan, and view the result in Infrahub.
 
-This page does not explain the mapping syntax, scheduling or recovery from a failed sync. Each step links to the page that does.
+The mapping syntax, scheduling and recovery from a failed sync are on other pages. Each step links to the page that it needs.
 
 ## Before you start
 
@@ -105,7 +105,7 @@ Registering is refused while a credential that the sync configuration names does
 
 ## Step 4: Load the Infrahub schema
 
-Infrahub holds the kinds a sync writes only when you have loaded a schema that defines them. Registering a sync configuration does not load a schema, and validation reports each mapped kind that the branch does not hold. This is the first problem a new reader meets, so load the schema before you write the sync configuration.
+Infrahub holds the kinds a sync writes only when you have loaded a schema that defines them. Registering a sync configuration does not load a schema, and validation reports each mapped kind that the branch does not hold. Load the schema before you write the sync configuration, so that you fix the schema once and not one finding at a time.
 
 For NetBox, the [`infrahub/traditional-infrastructure-sot` collection](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot) of the Infrahub Marketplace is the schema that the [NetBox adapter page](../integrations/netbox.mdx#example-sync-configuration) maps to. {/* TODO: confirm that the collection loads without edits into a trial Infrahub and that the kinds in step 5 exist in it. Who can supply it: the maintainer of the NetBox example. */} The pages of the other adapters link a schema that matches their example mapping.
 
