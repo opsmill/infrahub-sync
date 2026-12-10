@@ -2,79 +2,60 @@
 title: Supported platforms and limits
 ---
 
-There are [two ways to run V3](../../get-started/install.mdx#two-ways-to-run-v3). Both run the
-same Sync service. A source build has passed the pull request checks, but not the
-release checks that each published image passes.
+Check this page before you install Infrahub Sync, to see whether your hosts and versions were tested.
+Check it again when a sync does something that you did not expect.
 
-## Release image platforms
+## Platforms
 
-Each release publishes the Sync image for Linux `amd64` and Linux `arm64`, as one
-multi-platform tag. Docker pulls the platform that matches the host. Both platforms
-pass the same smoke test before the release pushes either one; see
-[Container image](container-image.mdx#supported-platforms).
+- OpsMill publishes the image for Linux `amd64` and Linux `arm64`, as one tag. Both platforms pass the
+  same smoke test before the release publishes either one. See [Container image](./container-image.mdx).
+- Only `amd64` has been tested on a server with nothing else installed.
+- Docker Compose 2.24 or later is required. An older Compose cannot read the `docker-compose.yml` file,
+  because the file carries the database set-up script as an inline `configs` entry.
+- Docker Desktop on macOS, including Apple Silicon, runs the `arm64` image. That platform is not
+  tested.
 
-The [Compose deployment](./overview.mdx) needs Docker Compose 2.24 or
-later on that host, because its `docker-compose.yml` carries the database bootstrap
-script as a top-level `configs` entry with inline `content`. An older Compose cannot
-parse the file.
+## Kubernetes {#what-a-kubernetes-deployment-does-not-do}
 
-## Other platforms, including Apple Silicon
+- One Sync API and one worker were tested. More than one replica of either is not tested.
+  `api.replicaCount` and `worker.replicaCount` default to 1.
+- Access through an Ingress or the Gateway API, with TLS, was not tested on a cluster.
+- OpenShift was not tested. The pods run as fixed user IDs: 10001 for the Sync pods, 70 for PostgreSQL
+  and 65532 for the object storage.
+{/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129). Check these limits against the published chart. The maintainer of the chart can supply it. */}
 
-Docker Desktop on macOS runs the Linux `arm64` image, but a desktop host is not a
-platform the release tests. To try the latest changes on any platform Docker supports,
-[run from source](../../development-stack.mdx#run-from-source). The image is built from
-your checkout for your host's own architecture.
+## Tested versions {#measured-versions}
 
-## Measured versions
+| System | Tested version |
+| --- | --- |
+| Infrahub, the destination | 1.10.6 |
+| NetBox, a source | 4.6.10 |
+| Nautobot, a source | 2.4.41, with the adapter setting `depth: 1` |
 
-The measured destination is Infrahub 1.10.6. The measured sources are NetBox
-4.6.10, and Nautobot 2.4.41 with the adapter setting `depth: 1` (see the
-[Nautobot adapter](../../integrations/nautobot.mdx#settings)). These
-version numbers come from working through the
-[NetBox](../../get-started/first-sync.mdx) and
-[Nautobot](../../get-started/first-sync.mdx) tutorials against
-those source versions and this destination version. They are not an automated
-compatibility matrix. Other Infrahub, NetBox, or Nautobot versions are not
-measured, and they are not excluded.
+These versions come from working through the first-sync tutorials, not from an automated compatibility
+test. Other versions are not tested, and they are not excluded. See the
+[Nautobot adapter](../../integrations/nautobot.mdx#settings) for `depth: 1`.
+{/* TODO: the tested Infrahub version is 1.10.6 here and 1.11.9 on the page "Configure Infrahub Sync". The maintainers of Infrahub Sync can say which one was tested last, and which destinations and versions will be tested when Infrahub Sync writes to systems other than Infrahub. */}
 
-## Product limits
+## Limits of what a sync does {#product-limits}
 
-- The [Compose deployment](./overview.mdx) runs on one host, with no clustering, no
-  public ingress, and no TLS.
-- The [Kubernetes deployment](./overview.mdx) runs one Sync API and one worker.
-  More than one replica of either is not tested. The chart can route traffic to the Sync API
-  through an Ingress or a Gateway API `HTTPRoute`, with TLS ending there; neither route was
-  tested on a cluster.
-- Deletes are recorded in plans but are not executed.
-- A sync cannot remove an optional single-object relationship from a destination
-  object, for example the rack of a device. When the source value is empty, apply
-  leaves the destination value in place and the worker logs a warning. Remove the
-  relationship in Infrahub directly.
-- There is no verified in-place upgrade, migration, rollback, backup, or restore
-  procedure.
-- A schedule starts runs with branch review, or writes to the branch that a `sync` of the
-  configuration writes to: the destination branch that the configuration declares, else the
-  default branch. Infrahub Sync sends no notification for a scheduled run. See
-  [Schedule sync runs](../../automated-syncs/overview.mdx).
+- A plan lists deletions, and applying the plan never deletes anything. A node that the source no longer
+  has stays in Infrahub.
+- A sync cannot remove the relationship to a single peer, such as the rack of a device. When the source
+  value is empty, applying the plan leaves the value in Infrahub, and the worker logs a warning. Remove
+  the relationship in Infrahub.
+  {/* TODO: another page says that the plan records that the relationship becomes empty and that applying removes the peer. A maintainer of Infrahub Sync decides which statement is correct. */}
+- A schedule writes to a review branch, or to the branch that a `sync` of the configuration writes to:
+  the destination branch that the configuration names, or else the default branch. See
+  [Overview of Automated syncs](../../automated-syncs/overview.mdx).
+- Infrahub Sync sends no notification for a scheduled sync.
 
-For the operating procedure of a release, including replacement with a fresh
-deployment, use the [Compose deployment guide](./overview.mdx) or the
-[Kubernetes deployment guide](./overview.mdx).
+## Limits of the installation
 
-## What a Compose deployment does not do
+No upgrade, migration, return to an earlier release, backup or restore has been verified. See
+[Upgrade Infrahub Sync](../maintain/upgrade.mdx).
 
-- It runs on one host, with no clustering. To run Infrahub Sync on the nodes of a Kubernetes
-  cluster, use the [Kubernetes deployment](./overview.mdx).
-- It has no public ingress and no TLS. Both published surfaces bind to
-  `127.0.0.1` by default.
-- It has no in-place state migration, and no backup or restore.
+## Size
 
-## What a Kubernetes deployment does not do
-
-- It has no web interface. The interface is tracked in
-  [issue #421](https://github.com/opsmill/infrahub-sync/issues/421).
-- More than one replica of the Sync API or of the worker is not tested. `api.replicaCount` and
-  `worker.replicaCount` default to 1, which is the only tested value.
-- OpenShift is not tested. The pods run as fixed user IDs: 10001 for the Sync pods, 70 for
-  PostgreSQL and 65532 for the object store.
-- It has no backup or restore, and no in-place state migration between Sync releases.
+Today, a sync of about 88,000 records stops before it applies anything.
+{/* TODO: the limit is not known. The roadmap lists a 64 MiB limit on a plan checkpoint and a 16 MiB limit on a read by an API client (INFP-776), and the limits may change before 3.0. A maintainer of Infrahub Sync can name them. Link "Run large syncs" when it exists. */}
