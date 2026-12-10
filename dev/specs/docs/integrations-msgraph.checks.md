@@ -241,3 +241,31 @@ reason:
 
 Read the page through once after the final walk. Several sections open with "The adapter"; they state
 different facts, and were left as they are. The Related entries each say what is on the other page.
+
+## Revision on `docs/page-integrations-msgraph` (2026-12-10): walks over the changed sentences
+
+Subject walk, 19 changed or new sentences (subject, verb, can the subject perform it):
+
+1. Version 1.0.1 of the adapter, declares: a version declares a role in its declaration. Pass.
+2. it, reads / writes nothing: the adapter. Pass.
+3. registration, refuses: validation refuses a configuration. Pass.
+4. An install, names: an install request names a tag. Pass.
+5. registration, refuses (missing-adapter). Pass.
+6. a sync of an already registered one, fails. Pass.
+7. Registering a sync configuration, does not load. Pass.
+8. GroupMember.Read.All, can replace: a permission replaces another. Pass.
+9. Graph, refuses the member read. Pass.
+10. Store source credentials, describes: a page describes commands. Pass.
+11. The directory, holds: a directory holds files. Pass.
+12. config.yml, holds the content. Pass.
+13. You (imperative), create / put / replace / register. Pass.
+14. the adapter, reads / sends (member read). Pass.
+15. a user, can be missing: state. Pass.
+16. the records, may not include. Pass.
+17. Microsoft, documents. Pass.
+18. Graph, answers from an index that might not be up to date. Pass.
+19. these keys, sit under `configuration`: keys sit under a key. Pass.
+
+Rewritten: 0. Verb walk, 14 non-technical verbs (declares, refuses, names, holds, sit under, replace, put, leave out, shorten, documents, describes, reads, sends, answers): all in their literal meaning; replaced 0. "sit under" is spatial and states nesting in YAML, so it stays.
+
+Naturalness read: done on the whole page; the sections differ in shape (table, list, procedure, troubleshooting entries) on purpose.

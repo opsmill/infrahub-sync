@@ -1,8 +1,7 @@
 ---
 title: Microsoft Graph adapter
+description: Check what the Microsoft Graph adapter reads from Microsoft Entra ID, set up the application registration and the stored credential, and map users, groups and group membership to Infrahub nodes.
 ---
-
-import ReferenceLink from "../../src/components/Card";
 
 The Microsoft Graph adapter, `msgraphsync`, reads users, groups and group membership from a Microsoft Entra ID tenant through Microsoft Graph, and loads them as nodes of the kinds in your Infrahub schema. Microsoft Entra ID, previously Azure Active Directory, is the Microsoft cloud directory of users, groups and applications.
 
@@ -19,27 +18,23 @@ The adapter:
 - Does not read devices, applications or any other Graph resource.
 - Reads the full collections on every sync. It has no read of only the changes since the last sync.
 
-## Sync directions supported
+## Direction
 
-| Direction | Supported |
-| --- | --- |
-| Microsoft Entra ID to Infrahub | Yes |
-| Infrahub to Microsoft Entra ID | No |
-
-The declaration of version 1.0.1 lists the source role only. When you register a [sync configuration](../mapping/register-and-validate.mdx) that names `msgraphsync` as the destination, Infrahub Sync refuses it with the finding `adapter-role-mismatch`.
+Version 1.0.1 of the adapter declares the source role only: it reads from Microsoft Entra ID and writes nothing to it. When you [register a sync configuration](../mapping/register-and-validate.mdx) that names `msgraphsync` as the destination, registration refuses it with the finding `adapter-role-mismatch`.
 
 ## Requirements
 
 Before the first sync, you need:
 
-- An installed version of the adapter. Until a version is installed, the Sync service refuses a sync configuration that names `msgraphsync`, and a run of one fails with `adapter-not-installed`.
+- An installed version of the adapter. Until a version is installed, registration refuses a sync configuration that names `msgraphsync` with the finding `missing-adapter`, and a sync of an already registered one fails with `adapter-not-installed`.
 - An application registration in the Entra ID tenant, with Microsoft Graph permissions and admin consent. An Entra ID administrator creates it.
 - A client secret of that application registration, and its Directory (tenant) ID and Application (client) ID.
 - Network access from the sync workers to the Microsoft sign-in service and to Microsoft Graph.
+- A schema in Infrahub that holds the kinds you map, such as the kinds of the example. Registering a sync configuration does not load a schema. See [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx).
 
 ### Install the adapter
 
-The adapter is a project of the `opsmill/infrahub-sync-adapters` repository, in the directory `adapters/msgraphsync`. The Sync image does not include it. An administrator records the repository as an adapter source once, and an Adapter Manager or an administrator installs a version from it:
+The adapter is a project of the `opsmill/infrahub-sync-adapters` repository, in the directory `adapters/msgraphsync`. The Sync image does not include it. An administrator records the repository as an [adapter source](../deploy/install/adapters.mdx#record-an-adapter-source) once, and an Adapter Manager or an administrator installs a version from it. An install names a tag of the repository:
 
 {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
@@ -49,7 +44,7 @@ infrahub-sync adapters install --source opsmill --ref msgraphsync/v1.0.1 --direc
 infrahub-sync adapters show msgraphsync
 ```
 
-Each sync worker then installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. For the install, see [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version); for the mount, see [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
+Each sync worker then installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. For the install, see [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version); for the mount, see [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
 
 ### Register the application in Entra ID
 
@@ -58,8 +53,8 @@ The adapter signs in as an application, so it reads the directory with applicati
 1. In the Microsoft Entra admin center, register an application.
 2. Under **API permissions**, add these Microsoft Graph permissions of type **Application**, not Delegated:
     - `User.Read.All`, to read users.
-    - `Group.Read.All`, to read groups and their members. `GroupMember.Read.All` can replace it, with access to fewer group properties.
-    - `Member.Read.Hidden`, when you map group members and the tenant has groups with hidden membership. Without it, Graph refuses the member read of such a group with HTTP 403, and the sync stops.
+    - `Group.Read.All`, to read groups and their members. `GroupMember.Read.All` can replace it.
+    - `Member.Read.Hidden`, when you map group members and the tenant has groups with hidden membership. Without it, Graph refuses the member read of such a group, and the sync stops.
 3. Grant admin consent for the tenant. Application permissions have no effect before consent.
 4. Under **Certificates & secrets**, create a client secret. Note the **Directory (tenant) ID** and the **Application (client) ID** on the overview page of the application.
 
@@ -79,7 +74,7 @@ A Credential Manager or an administrator creates the credential before the sync 
 infrahub-sync credentials create entra-application
 ```
 
-Store the secret value, not the secret ID that Entra ID also shows. When the secret expires, set the new value with `infrahub-sync credentials set entra-application`; the sync configuration does not change. Both commands are described in [Manage stored credentials](./credentials.mdx).
+Store the secret value, not the secret ID that Entra ID also shows. When the secret expires, set the new value with `infrahub-sync credentials set entra-application`; the sync configuration does not change. [Store source credentials](./credentials.mdx) describes both commands, and the Credentials page of the web interface.
 
 Infrahub Sync gives the secret to the adapter for each sync, so you do not write it in the source block. At registration, Infrahub Sync refuses:
 
@@ -93,24 +88,29 @@ When `tenant_id`, `client_id` or the secret is missing at the start of a sync, t
 In the source block, `name` selects the adapter, `credential` names the stored credential, and `settings` holds the two identifiers. Every other setting is optional:
 
 ```yaml
-source:
-  name: msgraphsync
-  credential: entra-application
-  settings:
-    tenant_id: "00000000-0000-0000-0000-000000000000"   # Directory (tenant) ID
-    client_id: "11111111-1111-1111-1111-111111111111"   # Application (client) ID
+format_version: 1
+configuration:
+  name: from-msgraphsync
+  source:
+    name: msgraphsync
+    credential: entra-application
+    settings:
+      tenant_id: "00000000-0000-0000-0000-000000000000"   # Directory (tenant) ID
+      client_id: "11111111-1111-1111-1111-111111111111"   # Application (client) ID
+  # destination and schema_mapping: see the example
 ```
 
+The directory [`examples/msgraphsync_to_infrahub`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/msgraphsync_to_infrahub) holds an Infrahub schema, `schema.yml`, with the kinds `IdentityEmployee`, `IdentityServiceAccount` and `IdentityGroup`, and `config.yml`, which holds the content of the `configuration` key.
+
 {/* TODO: the example has no sync-configuration.yml. It needs a 3.0 sync configuration when the examples are redone. */}
+{/* TODO(release): link the example at the Git reference of the release instead of feature/v3-develop. */}
 
-<ReferenceLink title="Entra ID to Infrahub example" url="https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/msgraphsync_to_infrahub" openInNewTab />
-
-The example directory holds an Infrahub schema, `schema.yml`, with the kinds `IdentityEmployee`, `IdentityServiceAccount` and `IdentityGroup`, and the configuration, `config.yml`. To try it:
+To try the example:
 
 1. Load the schema into Infrahub: `infrahubctl schema load examples/msgraphsync_to_infrahub/schema.yml`.
 2. Check that the adapter has an active version: `infrahub-sync adapters show msgraphsync`.
 3. Create the two stored credentials, `entra-application` for the client secret and `infrahub-token` for Infrahub.
-4. Copy `config.yml` into a sync configuration, replace the placeholder tenant ID and client ID, and register it. Then plan and apply, as described in [Run a sync](../plan-and-apply/create-review-apply.mdx).
+4. Create a file `sync-configuration.yml` with `format_version: 1`, put the content of `config.yml` under a `configuration` key, replace the placeholder tenant ID and client ID, and [register it](../mapping/register-and-validate.mdx). Then create, review and apply a plan, as [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) describes.
 
 ## Settings
 
@@ -122,7 +122,7 @@ The example directory holds an Infrahub schema, `schema.yml`, with the kinds `Id
 | `page_size` | `999` | 1 to 999 | Records per page, sent as `$top`. |
 | `timeout` | `60` | Seconds, greater than 0 | The wait for each attempt of a request. |
 | `max_retries` | `5` | 0 to 10 | Retries of one request after HTTP 429, 502, 503 or 504, a timeout or a lost connection. |
-| `membership` | `direct` | `direct`, `transitive` | Which group members the adapter reads. See [Group membership](#group-membership). |
+| `membership` | `direct` | `direct`, `transitive` | Which group members the adapter reads, for the `members` field and for a `member_of` collection. See [Group membership](#group-membership). |
 | `select` | None | Keys `users` and `groups`, each with property names | Graph properties to request in addition to those the mapping reads. |
 | `collections` | None | Collection names, each with a definition | Named reads of users or groups. See [Collections](#collections). |
 
@@ -135,7 +135,7 @@ The `mapping` of each schema mapping entry names what the adapter reads for that
 | `resource` | Yes | `users` or `groups`. |
 | `filter` | No | An OData `$filter` expression, sent to Graph unchanged. |
 | `advanced_query` | No | With `true`, the adapter sends the request as a Graph advanced query. The default is `false`. |
-| `member_of` | No | A group object ID. With `resource: users` only: the adapter reads the users that are members of this group. |
+| `member_of` | No | A group object ID. With `resource: users` only: the adapter reads the users that are members of this group. When Graph does not find the group, the sync stops. |
 
 A collection cannot be named `users` or `groups`. The adapter reads each collection once per sync, however many entries name it, and does not read a collection that no entry names.
 
@@ -166,13 +166,13 @@ To load the members of each group, add a field with `mapping: members` and a `re
         reference: IdentityEmployee
 ```
 
-`members` is not a Graph property: the adapter reads the members of each group and stores their IDs under that key. With `membership: direct`, it reads the users that are members of the group. With `membership: transitive`, it also reads the users of groups nested in it. Graph returns only users: groups, devices and service principals that are members are not read.
+`members` is not a Graph property: the adapter reads the members of each group and stores their IDs under that key. With `membership: direct`, it reads the users that are members of the group. With `membership: transitive`, it also reads the users of groups nested in it. Graph returns only users: groups, devices and service principals that are members are not read. The adapter reads the members of a group only for the groups that pass the `filters` of the entries that map `members`. It always sends the member read as an advanced query, so a user added to or removed from a group shortly before the sync can be missing from, or still in, that sync.
 
 The adapter resolves each member ID to a node of the referenced kind loaded earlier in the same sync. It leaves out the members that match no loaded node, for example users that a filter excludes, or users loaded as another kind, and logs a warning with the count for each field. When you set no `order` in the sync configuration, Infrahub Sync loads the users kind first, because the groups kind references it. When you set `order`, list every users kind before the groups kind that references it.
 
 ### Example mapping
 
-With the example configuration, the adapter reads enabled user accounts once, in an `accounts` collection, and loads them as two kinds: user principal names that start with `svc-` as `IdentityServiceAccount`, the others as `IdentityEmployee`. It reads the security groups that are not Microsoft 365 groups, with a filter that needs an advanced query, and loads their direct user members as `IdentityGroup.members`. In this extract of `config.yml`, the destination block is left out and the `IdentityServiceAccount` entry is shortened:
+With the example configuration, the adapter reads enabled user accounts once, in an `accounts` collection, and loads them as two kinds: user principal names that start with `svc-` as `IdentityServiceAccount`, the others as `IdentityEmployee`. It reads the security groups that are not Microsoft 365 groups, with a filter that needs an advanced query, and loads their direct user members as `IdentityGroup.members`. This extract of `config.yml` leaves out the destination block and shortens the `IdentityServiceAccount` entry. In a sync configuration file, these keys sit under `configuration`:
 
 ```yaml
 source:
@@ -238,7 +238,7 @@ A group member that is a service account is left out of `IdentityGroup.members`,
 
 - The adapter reads the full collections on every sync.
 - The adapter sends at least one member request per group, for four groups at a time. On a tenant with many groups, these are most of the requests of a sync. Add a `filter` to the groups collection, or `filters` to the entry, to read the members of fewer groups.
-- In a collection with `advanced_query: true` or `member_of`, the records may not include changes made shortly before the sync.
+- In a collection with `advanced_query: true` or `member_of`, and in every member read, the records may not include changes made shortly before the sync. Microsoft documents that Graph answers these requests from an index that might not be up to date with recent changes.
 - The `azure-identity` library reads `AZURE_AUTHORITY_HOST` and `AZURE_REGIONAL_AUTHORITY_NAME` from the environment of the worker. `AZURE_AUTHORITY_HOST` is the address of the sign-in service that receives the client secret.
 
 {/* TODO: the product owner to confirm whether a tenant in a Microsoft cloud other than the public one is supported, and how a worker is set up for it. */}
@@ -248,9 +248,9 @@ A group member that is a service account is left out of `IdentityGroup.members`,
 
 The adapter checks the settings, the collection names and the `members` fields when a sync starts, before any request to Graph.
 
-### The run fails with `adapter-not-installed` or `adapter-unpack-dir-noexec`
+### Registration reports `missing-adapter`, or the sync fails with `adapter-not-installed` or `adapter-unpack-dir-noexec`
 
-`adapter-not-installed` means that `msgraphsync` has no active version: [install one](#install-the-adapter). `adapter-unpack-dir-noexec` means that the adapter directory of the worker, set by `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, is on a mount that does not allow running compiled code. Move it to a mount that does.
+`missing-adapter` and `adapter-not-installed` mean that `msgraphsync` has no active version: [install one](#install-the-adapter). `adapter-unpack-dir-noexec` means that the adapter directory of the worker, set by `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, is on a mount that does not allow running compiled code. Move it to a mount that does.
 
 ### Access token request fails
 
@@ -265,7 +265,7 @@ The adapter got a token, and Graph refused the request:
 
 ### Page without a `value` list
 
-When a Graph response has an empty body, or a JSON object without a `value` list, the adapter stops the sync instead of reading zero records. The message names the request and ends with `The read stops so that the sync does not treat the missing records as deleted.` Without this stop, the plan would list a delete for every node that the adapter did not read; apply never runs a delete, as [Run a sync](../plan-and-apply/create-review-apply.mdx) describes. A proxy between the worker and Graph can cause such responses. A page with an empty `value` list is valid: the adapter reads zero records from it.
+When a Graph response has an empty body, or a JSON object without a `value` list, the adapter stops the sync instead of reading zero records. The message names the request and ends with `The read stops so that the sync does not treat the missing records as deleted.` Without this stop, the plan would list a delete for every node that the adapter did not read; apply never runs a delete, as [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) describes. A proxy between the worker and Graph can cause such responses. A page with an empty `value` list is valid: the adapter reads zero records from it.
 
 ### Throttling: HTTP 429, 502, 503 or 504
 
@@ -298,7 +298,8 @@ The adapter left out members that are not loaded as the referenced kind, and log
 ## Related
 
 - [Choose an adapter](./overview.mdx): compare the adapters and their directions.
-- [Manage stored credentials](./credentials.mdx): create, change and delete the client secret credential.
-- [Manage adapter versions](../deploy/install/adapters.mdx): install, update and remove adapter versions.
+- [Store source credentials](./credentials.mdx): create, change and delete the client secret credential.
+- [Install and manage adapters](../deploy/install/adapters.mdx): install, update and remove adapter versions.
+- [Map fields, identifiers and relationships](../mapping/map-data.mdx): the rules that apply to every mapping.
 - [Schema mapping reference](../reference/schema-mapping.mdx): the fields, filters and transforms of every mapping.
-- [Run a sync](../plan-and-apply/create-review-apply.mdx): plan, review and apply a sync.
+- [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx): plan, review and apply a sync.

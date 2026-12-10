@@ -668,3 +668,11 @@ Rules read since the last gate: `02-workflow/step-10-pr-description.md`
   forbids a push.
 
 Rules read since the last gate: `02-workflow/step-11-lint-commit-push.md`
+
+## Revision pass on `docs/page-integrations-msgraph` (2026-12-10)
+
+Gate summary (all gates in one note; the user is not available). Kind of work: smaller update of an existing page. Adapter code re-checked at `opsmill/infrahub-sync-adapters` `origin/main` `24dc154`: the adapter files are unchanged since `ed49176`. Sync code checked: `validation.py` (role mismatch, inline credential value, missing adapter), `models.py` (credential settings beside a named credential), `deploy/install/adapters.mdx`, `reference/config.mdx` (write order). Microsoft facts checked on Microsoft Learn (advanced query index, `Member.Read.Hidden`).
+
+Changes: front matter description; direction as a short section; `missing-adapter` at registration; schema requirement; adapter source link; example in the registered form (`format_version`, `configuration`); members are always read as advanced queries; `membership` applies to `member_of`; 404 for `member_of`; unverified claim about `GroupMember.Read.All` removed; link titles updated to the current page titles; the `ReferenceLink` component replaced by a plain link.
+
+Rules read since the last gate: every file of the Required reads table for Start, Research, Plan, Draft, Build and Ship, except `03-patterns/decision-rules.md`, `single-page-merge.md`, `hub-and-spokes.md`, `hub-and-spoke-scope.md`, `tutorial-extraction.md`, `comparison-page.md`, `section-wide-migration.md` and `01-principles/tutorial-shape-test.md` (one adapter page, no tutorial, no comparison), `02-workflow/step-2.5-spec-review.md` (no recommendations doc given), `step-5-sidebar.md` and `step-7-redirects.md` (sidebar and URL unchanged). `03-patterns/overview-page-content.md` was read.
