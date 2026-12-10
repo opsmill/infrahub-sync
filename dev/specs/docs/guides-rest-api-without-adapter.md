@@ -109,3 +109,36 @@ None.
 ### PR description (Step 10)
 
 Written once for the group at `dev/specs/docs/guides-b.pr.md`.
+
+
+## Second pass (2026-12-10), branch `docs/page-guides-rest-api-without-adapter`
+
+Kind of work: smaller update to an existing page (the page exists and its framing is in the plan). Route: Step 1, 2, 2.7 (lightweight), 3. One page, one commit series; the coordinator merges.
+
+### Audit findings and what changed
+
+| Section | Finding | Change | Source |
+|---|---|---|---|
+| Front matter | No description | One-sentence description added | page |
+| Prepare step 1 | Tag 1.0.1; adapter is 1.1.0 | `genericrestapi/v1.1.0`, TODO(release) kept; adapter source recorded by an administrator first | `infrahub-sync-adapters` origin/main `infrahub-sync-adapter.json` version 1.1.0; `deploy/install/adapters.mdx#record-an-adapter-source` |
+| When the system needs an adapter | A top-level JSON array was not listed | Added: it fails the plan as `internal_error` | adapter.py:155 (`response_data.get`), genericrestapi page limits |
+| Same section | TODO on whether "Write an adapter" is released; link text wrong | Resolved: `automate/build-an-adapter.mdx` ("Build an adapter") exists, describes install from Git; `adapters install` takes `--source`, `--ref`, `--directory` | `cli` help of `adapters install`; build-an-adapter.mdx:1-25 |
+| Check section | TODO on ServiceNow and Infoblox paging | The page names no system; comment removed, question kept in the questions file | plan line 2646 |
+| Register, plan and review | Signs relied on a plan "holding fewer nodes"; the second sign quoted the adapter's exception text | First sign now the `source_read` line of `runs show`; second sign is the failure type `record_load_failed` | `create-review-apply.mdx:76-98`; `infrahub_sync/__init__.py:428-447, 885-888`; `service/failure_cause.py:449, 671-676`; `cli.py` `_echo_failure_record` |
+| Register, plan and review | Link text "Run a sync" does not match the page title | "Create, review and apply a plan"; register and check commands added with the roles that need them | `mapping/register-and-validate.mdx`; facts of the earlier rounds |
+| Example | TODO said the example was not run | Now parsed with `parse_sync_configuration` (checksum computed); still not registered against an API, TODO reduced | `infrahub_sync/configuration/models.py:963` |
+| Length | 136 lines against 80 to 120 | 148 lines with the added commands; the plan's range is a recommendation, and the added lines are the register commands and the adapter source sentence | plan line 2643 |
+
+### Gate summaries (this pass)
+
+Triage: smaller update. Route 1, 2, 2.7 (lightweight, scoped to the page), 3. Pull requests: one. Rules read since the skill started: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`.
+
+Audit (Step 2): whole page read; neighbours read: the revised genericrestapi page (branch `docs/page-integrations-genericrestapi`), `integrations/overview.mdx`, `guides/overview.mdx`, `create-review-apply.mdx` 38-230, `build-an-adapter.mdx` opening. Findings in the table above. Rules read: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`.
+
+Spec review (Step 2.5): the plan entry (lines 2606-2649) and the earlier outline were checked for structure; no structural change. Rules read: `02-workflow/step-2.5-spec-review.md`.
+
+Comparable docs and code (Step 2.7): comparable external documentation was not read in this pass (single-page how-to whose structure the plan fixes; the model page is `webhooks/custom-transformation.mdx` of the Infrahub docs, not read). Code accuracy pass done against the adapter source on `origin/main` (adapter.py, declaration), `rest_api_client.py`, `infrahub_sync/__init__.py` (record load), `failure_cause.py`, CLI help of `adapters install`, `credentials create`, `configs register`. Domain lifecycle of adapters: install, version, remove, record a source; the page covers install and links the rest. Rules read: `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`.
+
+Outline (Step 3): scope = fix the facts and the failure signs, keep the structure. Placement unchanged (Guides, how-to, single page). Why-layer unchanged and still reasoned (TODO kept). Rules read: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/comparison-page.md`.
+
+Pre-PR audit (Step 9): see the checks file. Rules read: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read, with reason: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (no sidebar or URL change on this page), `03-patterns/overview-page-content.md` (the page is a how-to, not an overview).
