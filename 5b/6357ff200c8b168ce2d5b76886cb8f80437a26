@@ -1,0 +1,70 @@
+docs/docs/guides/inventory-from-discovery.mdx
+  s_902467517a6b7a::t_cbeb5d386862b6 28
+docs/docs/deploy/troubleshoot.mdx
+  s_902467517a6b7a::t_cbeb5d386862b6 24,59
+docs/docs/history-and-recovery/overview.mdx
+  s_902467517a6b7a::t_cbeb5d386862b6 55
+docs/docs/get-started/install.mdx
+  s_902467517a6b7a::t_78b26b5202df77 342-350
+  s_902467517a6b7a::t_4f95e0f0e7c2d9 351
+docs/docs/history-and-recovery/history.mdx
+  s_902467517a6b7a::t_ffce212b0ba130 150
+  s_902467517a6b7a::t_cbeb5d386862b6 138,176,235
+docs/docs/deploy/observe/logs.mdx
+  s_902467517a6b7a::t_9660e3d97cad76 213-214
+docs/docs/deploy/install/adapters.mdx
+  s_902467517a6b7a::t_ffce212b0ba130 96
+  s_902467517a6b7a::t_7ceb605321e7dc 267
+docs/docs/deploy/install/private-ca.mdx
+  s_902467517a6b7a::t_fe60110af170e3 24
+docs/docs/reference/incremental-extraction.mdx
+  s_902467517a6b7a::t_ffce212b0ba130 31
+  s_902467517a6b7a::t_cbeb5d386862b6 12
+docs/docs/automate/build-an-adapter.mdx
+  s_902467517a6b7a::t_fd8f24d9c9f10e 479-482,484-498
+  s_902467517a6b7a::t_823e63f11f6453 88-89,334,427
+docs/docs/integrations/aci.mdx
+  s_902467517a6b7a::t_7ceb605321e7dc 33
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_902467517a6b7a::t_cbeb5d386862b6 77
+docs/docs/deploy/maintain/upgrade.mdx
+  s_902467517a6b7a::t_823e63f11f6453 55,60
+tests/cli/test_parity_and_closure.py
+  s_902467517a6b7a::t_90f311672651de 502
+docs/docs/deploy/install/platforms-and-limits.mdx
+  s_902467517a6b7a::t_7ceb605321e7dc 32
+docs/docs/reference/config.mdx
+  s_902467517a6b7a::t_90f311672651de 35
+docs/docs/introduction/architecture.mdx
+  s_902467517a6b7a::t_cbeb5d386862b6 35
+docs/docs/deploy/install/overview.mdx
+  s_902467517a6b7a::t_7ceb605321e7dc 110-113,139
+docs/docs/deploy/install/configure.mdx
+  s_902467517a6b7a::t_7ceb605321e7dc 23
+dev/guides/adding-an-adapter.md
+  s_902467517a6b7a::t_a6dbd7e9dfed52 52,54-55
+tests/compose/test_documentation.py
+  s_902467517a6b7a::t_5137d6a0d1b179 43
+  s_902467517a6b7a::t_57747c67a2e31f 478,490
+docs/docs/deploy/observe/health.mdx
+  s_902467517a6b7a::t_0d8d858a98acd4 87-88,92
+  s_902467517a6b7a::t_25f18b3a4d2397 114-118
+docs/docs/reference/service-settings.mdx
+  s_902467517a6b7a::t_7ceb605321e7dc 8,103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b6357ff200c8b168ce2d5b76886cb8f80437a26",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
