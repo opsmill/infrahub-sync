@@ -1,10 +1,11 @@
 ---
 title: Schema mapping reference
+description: Look up the options of a mapping entry in a sync configuration, with their types, defaults and the filter operations, while you write a mapping.
 ---
 
 The `schema_mapping` list of a [sync configuration](./config.mdx) defines how records of the source system become nodes in Infrahub. Each entry maps one kind of source record to one Infrahub kind, with the fields, identifiers, filters and transforms of that pair. This page gives the exact syntax of each option. [Map fields, identifiers and relationships](../mapping/map-data.mdx) explains how to choose identifiers and map relationships, and [Map NetBox and Nautobot data](../guides/map-netbox-nautobot-data.mdx) gives worked NetBox and Nautobot mappings.
 
-When you register a version with a branch, validation checks each entry against the Infrahub schema of that branch and reports each mismatch as a finding. See [Validation messages](./validation-messages.mdx).
+A validation with a branch, `infrahub-sync configs validate --branch <name>`, checks each entry against the Infrahub schema of that branch and reports each mismatch as a finding. See [Validation messages](./validation-messages.mdx).
 
 ## Options of a mapping entry
 
@@ -27,15 +28,21 @@ For each record that the source returns for `dcim.sites`, Infrahub Sync creates 
 | Option | Type | Required | What it sets |
 | --- | --- | --- | --- |
 | [`name`](#name-and-mapping) | string | Yes | The Infrahub kind that the entry writes. |
-| [`mapping`](#name-and-mapping) | string | Yes | The path of the source data, for example `dcim.sites`. |
-| [`identifiers`](#identifiers) | list of strings | Yes | The fields that identify a node. |
+| [`mapping`](#name-and-mapping) | string | Depends on the adapter | The path of the source data, for example `dcim.sites`. |
+| [`identifiers`](#identifiers) | list of strings | No | The fields that identify a node. Without it, the unique attributes of the kind that `fields` maps identify the node. |
 | [`fields`](#field-mappings) | list of field mappings | Yes | One mapping for each field that the sync writes. |
-| [`filters`](#filters) | list of filters | No | The source records that the sync reads. |
+| [`filters`](#filters) | list of filters | No | The source records that the sync excludes. |
 | [`transforms`](#transforms-and-custom-jinja-filters) | list of transforms | No | Values that Infrahub Sync calculates from a source record. |
+
+One entry applies to both the source and the destination. A source adapter reads the records with `mapping`, applies `filters` and `transforms`, and fills each field from `mapping`, `static` or `reference`. When Infrahub is the destination, Infrahub Sync uses only the kind in `name`, `identifiers`, the `name` of each field and `reference`. When Infrahub is the source, the Infrahub adapter reads the nodes of the kind in `name`, applies `filters` and `transforms`, and does not use `mapping` or `static`.
 
 ### `name` and `mapping`
 
-`name` is the name of the Infrahub kind. `mapping` is the path that the source adapter uses to read the records. Its form depends on the adapter: the NetBox and Nautobot adapters use the plural endpoint name, such as `dcim.devices`. The page of each adapter lists the paths that it reads.
+`name` is the name of the Infrahub kind. `mapping` is the path that the source adapter uses to read the records. Its form depends on the adapter: the NetBox and Nautobot adapters use the plural endpoint name, such as `dcim.devices`. The page of each adapter lists the paths that it reads. The NetBox, Nautobot, ACI, Generic REST API, IP Fabric, Prometheus and Slurp’it adapters skip an entry without `mapping`, and read no records for it. The Infrahub adapter does not use `mapping`. The page of the Microsoft Graph adapter and the page of the Webex adapter say what an entry without `mapping` does.
+
+### Several entries for one kind
+
+Several entries can map the same kind. The `examples/netbox_to_infrahub/` sync configuration maps `DcimDevice` twice from `dcim.devices`. One entry has a filter that keeps the devices in a rack and refers to `LocationRack`, and the other has a filter that keeps the remaining devices and refers to `LocationSite`. Each entry loads the records that its own filters keep. The kind uses the `identifiers` of the first entry that sets them.
 
 ## Field mappings
 
@@ -43,10 +50,12 @@ Each item of `fields` has these options:
 
 | Option | Type | Required | What it sets |
 | --- | --- | --- | --- |
-| `name` | string | Yes | The name of the Infrahub field. |
+| `name` | string | Yes | The name of the Infrahub field, an attribute or a relationship of the kind. |
 | [`mapping`](#direct-and-nested-mappings) | string | No | The source field that supplies the value. |
 | [`static`](#static-values) | any | No | A value that does not come from the source. |
-| [`reference`](#references-to-other-kinds) | string | No | The mapped kind that the value points to. |
+| [`reference`](#references-to-other-kinds) | string | No | The mapped kind that the value refers to. |
+
+An adapter fills a field from `static` when the field has one, and otherwise from `mapping`. An adapter ignores a field with `reference` and no `mapping`. Some adapters do not accept a plain `mapping`, without `reference`, for a list-valued attribute; the page of your adapter says which.
 
 ### Direct and nested mappings
 
@@ -68,7 +77,9 @@ For nested source data, use dotted notation:
   mapping: primary_ip4.address
 ```
 
-Map Infrahub `Email`, `URL` and `Color` attributes to string values in the source.
+When the source value is missing or `null`, the adapter does not set the field.
+
+Infrahub `Email`, `URL` and `Color` attributes take string values. Map them to a source field that holds a string.
 
 ### Static values
 
@@ -79,7 +90,7 @@ Map Infrahub `Email`, `URL` and `Color` attributes to string values in the sourc
   static: netbox
 ```
 
-`static` sets any value that you declare, including `false`, `0`, `""` and `[]`:
+A `static` value can be any YAML value, including `false`, `0`, `""` and `[]`:
 
 ```yaml
 - name: full_depth
@@ -88,11 +99,15 @@ Map Infrahub `Email`, `URL` and `Color` attributes to string values in the sourc
 
 A field without `static`, or with `static: null`, has no static value and uses its `mapping` or `reference`. A field that declares both `static` and `mapping` takes the static value.
 
-Not every adapter sets these values yet. The NetBox, Nautobot and Prometheus adapters preserve `false`, `0`, `""` and `[]`. The ACI, Generic REST API, IP Fabric and Slurp’it adapters, and the custom-adapter example, drop them and write no field. That is a known defect in those adapters, and not a difference in intended behavior.
+Adapters differ in how they test for a `static` value, so not every adapter sets `false`, `0`, `""` or `[]`. The NetBox, Nautobot, Prometheus, Microsoft Graph and Webex adapters, and the custom adapter in `examples/custom_adapter/`, set these values. The ACI, Generic REST API, IP Fabric, Peering Manager and Slurp’it adapters test whether the value is true, so they do not set the field for these four values.
+
+{/* TODO: Whether the ACI, Generic REST API, IP Fabric, Peering Manager and Slurp'it adapters will set a static value of false, 0, "" or [] in 3.0 is not known. A maintainer of the adapters repository can supply this. */}
+
+A validation with a branch checks a literal `static` value against the Infrahub schema. A Dropdown attribute needs one of its choices (`destination-dropdown-value-not-in-choices`). A relationship needs a list when it has several peers, and a single value when it has one (`destination-schema-mismatch`).
 
 ### References to other kinds
 
-`reference` marks a field as a relationship to a node of another kind that the sync configuration also maps. Infrahub Sync resolves the value of `mapping` to the node of that kind with the same identifier:
+`reference` marks a field as a relationship to a node of another kind that the sync configuration also maps. The adapter resolves the value of `mapping` to that node, and the rule depends on the adapter. The NetBox, Nautobot and Generic REST API adapters match the `id` of the nested source record with the source ID of a record of the referenced kind. The IP Fabric and Slurp’it adapters build the identifier of the peer from the columns that map its identifiers in the same row. The page of each adapter describes its rule.
 
 ```yaml
 - name: device
@@ -100,21 +115,21 @@ Not every adapter sets these values yet. The NetBox, Nautobot and Prometheus ada
   reference: Device
 ```
 
-Infrahub Sync computes the write order from `reference`, and writes the referenced kind first. A reference to a field that is not in the `identifiers` of the kind is optional, and Infrahub Sync can drop it to break a cycle. See [Automatic write order](./config.mdx#automatic-write-order).
+Infrahub Sync computes the write order from `reference`, and writes the referenced kind first. For the write order, a reference to a field that is not in the `identifiers` of the kind is optional, and Infrahub Sync can drop it to break a cycle. See [Automatic write order](./config.mdx#automatic-write-order).
 
 #### Limits of references to generic kinds
 
 For an Infrahub destination, `reference` can name a generic kind. When Infrahub Sync plans, it looks up the loaded nodes under the mapped concrete kinds of the generic. This works for a relationship with one peer, or with several peers that all belong to one concrete kind.
 
 - Planning fails for a relationship with peers of more than one concrete kind, with `SourcePeerUnresolvedError` ("names peers of more than one kind"), because one saved reference cannot record several peer kinds.
-- Planning also fails when a peer is missing and the generic schema lists more than one possible concrete kind, even if only one is mapped. A destination node of the mapped kind with the same name does not show that it is the intended peer. The exception for a destination-only literal identity needs exactly one possible kind and a supported single-field destination key.
+- Planning also fails when the source names a peer that it did not return and the generic schema lists more than one concrete kind, even if only one of them is mapped, because Infrahub Sync cannot establish the kind of the peer. With one possible concrete kind, Infrahub Sync records the peer by its value only when every entry of that kind identifies it by the same single field, and that field is the human-friendly ID of the kind in Infrahub. Infrahub resolves the value when the plan is applied.
 - Mapping both the generic and its concrete kinds can produce duplicate matches for one peer. Infrahub Sync refuses these ambiguous matches when it plans.
 
 ## Identifiers
 
-`identifiers` lists the fields that identify a node. Infrahub Sync uses them to decide whether a record updates an existing node or creates a new one. Each identifier field must also be mapped in `fields`.
+`identifiers` lists the fields that identify a node. Infrahub Sync uses them to decide whether a record updates an existing node or creates a new one. Each identifier field must also be mapped in `fields`. Without `identifiers`, the unique attributes of the Infrahub kind that `fields` maps identify the node.
 
-A single field is enough for most kinds:
+A kind with one unique field takes a single identifier:
 
 ```yaml
 identifiers: ["name"]
@@ -126,7 +141,9 @@ A composite identifier lists several fields, which must be unique together. Infr
 identifiers: ["address", "ip_namespace"]
 ```
 
-Choose the identifiers that the destination uses, not the identifiers that the source happens to have. NetBox groups addresses by VRF and does not require them to be unique inside one, so the `examples/netbox_to_infrahub/` mapping converts each VRF name into an IP namespace and identifies on that. [Choose how IP namespaces are set](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set) describes the cases where this fails.
+Choose the identifiers that the destination uses, not the identifiers that the source happens to have. Infrahub identifies an address by its address and its IP namespace, and NetBox has no IP namespaces, so the `examples/netbox_to_infrahub/` mapping derives a namespace from each VRF name and identifies the address on both. [Choose how IP namespaces are set](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set) describes how to keep VRFs with the same name apart.
+
+When the value of an identifier changes in the source, the plan lists a create for the new value and a deletion for the node that has the old value. Apply writes the create and does not apply the deletion. See [Creates, updates, and deletes](../mapping/write-a-configuration.mdx#creates-updates-and-deletes).
 
 ### Destination key for Infrahub writes
 
@@ -135,15 +152,15 @@ Infrahub must be able to find each planned node again by a key. The key is one o
 - the human-friendly ID (`human_friendly_id`);
 - one uniqueness constraint (`uniqueness_constraints`).
 
-For each mapped kind, choose one key, list each of its fields in `identifiers`, and map each field in `fields`. Every field of the key must be writable. A value that Infrahub allocates or computes, such as a server-allocated ID, cannot be part of the key.
+For each mapped kind, choose one key, list each of its fields in `identifiers`, and map each field in `fields`. Every field of the key must be writable. A value that Infrahub allocates or computes, such as a server-allocated ID, cannot be part of the key. A component that crosses a relationship, such as `site__name__value`, starts with the relationship `site`: map `site` with a `reference`.
 
-Before it reads the source, Infrahub Sync checks this against the destination schema. It refuses a kind with a partial key, a key field that is not mapped, or no key. The error contains `no complete writable destination convergence identity` and names the unusable fields.
+When a plan or a sync starts, after Infrahub Sync reads the destination schema and before it reads the source, it checks this. It refuses a kind with a partial key, a key field that is not mapped, or no key. The error contains `no complete writable destination convergence identity` and names the unusable fields. A validation with a branch reports the same defect as a `destination-schema-mismatch` finding at `/configuration/schema_mapping/<index>/identifiers`.
 
 For example, if Infrahub allocates `rule_id` and also declares `hostname__value` as a uniqueness constraint, use `hostname` as the key:
 
 ```yaml
 schema_mapping:
-  - name: TestRule
+  - name: InfraRule
     identifiers: ["hostname"]
     fields:
       - name: hostname
@@ -154,13 +171,13 @@ The read-only `rule_id` can stay in the destination schema. If a kind has no key
 
 ## Filters
 
-`filters` limits which source records an entry reads. Each filter has these options:
+Use `filters` to exclude source records from an entry. A filter reads the source record before any transform runs. Each filter has these options:
 
 | Option | Type | Required | What it sets |
 | --- | --- | --- | --- |
-| `field` | string | Yes | The source field to test. |
-| `operation` | string | No | The operation. See the table below. |
-| `value` | string | Yes, except for `is_empty` and `is_not_empty` | The value that the operation compares with. |
+| `field` | string | Yes | The key of the source record to test. Use dots for nested keys, such as `status.value`. |
+| `operation` | string | Yes | The operation. See the table below. |
+| `value` | any | Yes, except for `is_empty` and `is_not_empty` | The value that the operation compares with. |
 
 ```yaml
 - name: Device
@@ -175,7 +192,9 @@ The read-only `rule_id` can stay in the destination schema. If a kind has no key
       mapping: name
 ```
 
-For this entry, Infrahub Sync reads only the devices with `status.value == "active"`. A filter excludes the other records on purpose.
+For this entry, the filter excludes every device whose `status.value` is not `active`.
+
+If a filter excludes the peer of an optional relationship with one peer, the relationship keeps the peer that Infrahub holds. If the relationship is required, the plan leaves the referring record out and lists the problem `required_peer_excluded_by_filter`.
 
 ### Filter operations
 
@@ -183,28 +202,30 @@ For this entry, Infrahub Sync reads only the devices with `status.value == "acti
 | --- | --- | --- |
 | `==` | any | The field equals the value. |
 | `!=` | any | The field does not equal the value. |
-| `>` | number | The field is greater than the value. |
-| `<` | number | The field is less than the value. |
-| `>=` | number | The field is greater than or equal to the value. |
-| `<=` | number | The field is less than or equal to the value. |
-| `in` | list or string | The field is in the value. |
+| `>` | integer | The field is greater than the value. |
+| `<` | integer | The field is less than the value. |
+| `>=` | integer | The field is greater than or equal to the value. |
+| `<=` | integer | The field is less than or equal to the value. |
+| `in` | list or string | The value is not empty and the field is in it. |
 | `not in` | list or string | The field is not in the value. |
-| `contains` | any | The field contains the value. |
-| `not contains` | any | The field does not contain the value. |
-| `is_empty` | none | The field is `None` or empty. |
-| `is_not_empty` | none | The field is not `None` and is not empty. |
-| `regex` | regular expression | The field matches the expression. |
-| `is_ip_within` | IP range | The field, an IP address, is within the range. |
+| `contains` | any | The field is not empty and contains the value. |
+| `not contains` | any | The field is not empty and does not contain the value. |
+| `is_empty` | none | The field is missing, `null`, an empty string, list or object, `0` or `false`. |
+| `is_not_empty` | none | The field holds any other value. |
+| `regex` | regular expression | The field matches the expression from its first character (Python `re.match`). |
+| `is_ip_within` | string or list of strings | The field, an IP address, is within the network or networks, for example `192.0.2.0/24`. |
 
-Several filters on one entry are combined with AND: a record must match all of them.
+The operations `>`, `<`, `>=` and `<=` convert both sides to integers with Python `int`. When a field or a value cannot be converted, such as the text `1.5`, Infrahub Sync raises an error while it reads the source.
+
+A record is kept only when it matches every filter of its entry.
 
 ## Transforms and custom Jinja filters
 
-`transforms` calculates a value from a source record. Each transform has these options:
+Use `transforms` to calculate a value from a source record. Each transform has these options:
 
 | Option | Type | Required | What it sets |
 | --- | --- | --- | --- |
-| `field` | string | Yes | The name of the target field. |
+| `field` | string | Yes | The key of the source record that the expression sets. A field mapping reads it with `mapping`. The key can be new. |
 | `expression` | string | Yes | A Jinja expression, evaluated against the source record. |
 
 ```yaml
@@ -219,9 +240,13 @@ Several filters on one entry are combined with AND: a record must match all of t
       expression: "{{ name | upper }}"
 ```
 
-Expressions run in a Jinja2 sandbox. An expression can read the fields of the source record, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. It cannot call arbitrary Python methods or functions, change a value in place (for example with `append` or `update`), or read a private attribute (a name that starts with `_`). An expression that tries fails the transform with an error that names the field. Registration checks the syntax of each expression, and a syntax error refuses the sync configuration.
+Transforms run after the filters and before the field mappings, in the order listed, and each one can use the result of the earlier ones. The result keeps its Python type: an expression that renders `123` gives a number, `True` a boolean and `[1, 2]` a list. To keep text that looks like one of these, such as a VRF named `123` or `None`, render it with `%r`, as `examples/netbox_to_infrahub/` does. An expression whose result is `None` leaves the key as it was. A key that the record lacks makes the expression fail, so test it first with `is defined`.
 
-An adapter can register custom Jinja filters with a `_add_custom_filters` class method on its model. The ACI adapter includes an `aci_device_name` filter that resolves ACI node IDs to device names. See [Build an adapter](../automate/build-an-adapter.mdx) for the pattern.
+Expressions run in a Jinja2 sandbox. An expression can read the keys of the source record, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. The sandbox refuses a private attribute (a name that starts with `_`), a method that changes a value in place (for example `append` or `update`) and a callable that it marks unsafe. When an expression fails for a record, Infrahub Sync leaves the record out, and the plan lists a `transform_failed` problem with the position of the transform and the field. See [Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
+
+Registration checks only the syntax of each expression, and a syntax error refuses the sync configuration. A Jinja filter that no adapter registers fails for each record that the sync reads.
+
+An adapter can register custom Jinja filters with a `_add_custom_filters` class method on its model. The ACI adapter registers `aci_device_name`, which replaces an ACI node ID with the name of the device, and returns the ID when it knows no device. See [Build an adapter](../automate/build-an-adapter.mdx) for the pattern.
 
 {/* TODO: Which options the planned "Transform and enrich source records during mapping" (INFP-654) adds to the Jinja transforms on this page is not known. A product owner of Infrahub Sync can supply this. */}
 
