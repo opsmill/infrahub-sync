@@ -1,0 +1,33 @@
+dev/specs/docs/integrations-netbox.checks.md
+  s_a62741789eabf8::t_55b70b870a5039 195-215
+dev/specs/docs/integrations-netbox.md
+  s_a62741789eabf8::t_b2c445aef040b2 534-557
+dev/specs/docs/integrations-netbox.questions.md
+  s_a62741789eabf8::t_699d1c63ae5efb 1-7
+docs/docs/integrations/netbox.mdx
+  s_9a8fcff574de32::t_530f045b297e26 3,24-27,40,55-57,125,172-174,176-178,192-194,209,213-216,220,222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8a471a8118d8e48d6ca0ec69782d6621dc608974",
+  "prompts": {},
+  "sessions": {
+    "s_9a8fcff574de32": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a8f22d0f3c93fb772",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a62741789eabf8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aae1aba89400856ce",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
