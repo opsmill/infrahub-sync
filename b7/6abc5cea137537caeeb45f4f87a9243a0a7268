@@ -1,0 +1,23 @@
+tests/integration/test_infrahub_group_members_integration.py
+  s_31c9a31680a410::t_511bb3a0d2dbb0 174-175,209
+  s_31c9a31680a410::t_c298eafd0bb484 1-25,27-38,40-95,97-141,144-173,176-179,184-189,191-208,211-215
+  s_31c9a31680a410::t_ea6cde6522d2be 96
+  s_31c9a31680a410::t_80edfc3b079af7 142-143,190,210
+  s_31c9a31680a410::t_2d9f32389d3090 26,39,180-183,216-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b76abc5cea137537caeeb45f4f87a9243a0a7268",
+  "prompts": {},
+  "sessions": {
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
