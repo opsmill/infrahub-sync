@@ -140,8 +140,7 @@ changes these steps of an image change:
   deployment accepts that parameter. In this Compose deployment, `docker compose up -d --wait`
   runs the `sync-bootstrap` job again when its image changes, and that job applies the
   deployment before `sync-api` starts. A deployment that is not run through this Compose file
-  applies it with `python -m infrahub_sync.service.deploy`; see
-  [Deploy the service flow](../../reference/sync-http-api.mdx#deploy-the-service-flow).
+  applies it with `python -m infrahub_sync.service.deploy`. The steps are in `dev/knowledge/service-from-source.md` in the repository.
 - The CLI: upgrade the CLI together with the Sync API. An earlier CLI cannot read the new
   response of `configs register` and `configs version`: the command stores the version and then
   fails. The registration is kept; read it with `configs show CONFIG_ID --version VERSION`.

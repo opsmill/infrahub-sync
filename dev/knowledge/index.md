@@ -69,6 +69,8 @@ rules see [Guidelines](../guidelines/index.md); for step-by-step procedures see
   Prefect caller, plan/verify/apply inputs and return types, failure handling and filesystem locks.
 - [Prefect orchestration](orchestration-prefect.md) — registered service execution, its inputs, results and optional
   dependencies, the retirement of direct planning, and the Prefect behaviors that schedules depend on.
+- [Run the Sync service from source](service-from-source.md) — installing the service profile, deploying the
+  service flow, starting a worker and starting the API from a repository checkout.
 
 ### Repository workflow
 

@@ -29,7 +29,7 @@ TLS verification is on, and the client refuses a redirect. HTTP does not encrypt
 
 Before the first request that needs a token, the client reads `GET /api/version` and requires the answer to declare `v3-unstable` in `api_versions`. Otherwise it raises `CompatibilityError`. A successful check is kept for that client.
 
-{/* TODO: python-api.mdx said the version check happens before the token is sent, and the HTTP API reference said the server does not reject clients by version. A maintainer of Infrahub Sync can confirm that both statements hold: the check is by the client, and the server never rejects a client. */}
+The server does not reject a client by its version: the HTTP API reference says so for `GET /version`, and the check above is made by the client.
 
 ## Rules that decide the arguments
 

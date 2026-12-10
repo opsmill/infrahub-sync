@@ -1,71 +1,159 @@
 ---
-title: Sync HTTP API
+title: HTTP API reference
 sidebar_position: 7
 ---
 
-The Sync HTTP API accepts authenticated run requests, records a stable Sync run
-identity, and delegates execution to a separate Prefect deployment. Sync owns the HTTP,
-authorization, plan, result, artifact, audit, and idempotency contracts. Prefect owns live
-execution state, workers, retries, logs, and cancellation.
+The Sync HTTP API is the interface that the web interface, the CLI and the [Python client](./python-api.mdx) call. Each entry below gives what a route accepts, returns and refuses. [Call the Sync HTTP API](../automate/http-api.mdx) gives the order of requests in a sync, with examples.
 
-The direct Prefect remote run is retired in 3.0: its
-four-parameter deployment refuses every request. Use the Sync API when a trusted automation
-client needs a plan, reviewed-plan apply, durable results, artifact retrieval, or actor-scoped
-mutation control.
+Every route is below `/api` on the address of the Sync service. For example, `GET /runs` is `$SYNC_URL/api/runs`. The service serves interactive documentation at `/api/docs` and the OpenAPI description at `/api/openapi.json`. The service serves the web interface at the root of the address. A script that calls the API adds `/api` to the address. The CLI adds it itself, so `INFRAHUB_SYNC_API_URL` holds the address without `/api`.
 
-Every route in this document is relative to `/api` on the address of the Sync service. For
-example, `GET /runs` is `http://127.0.0.1:8000/api/runs`, the interactive documentation is at
-`/api/docs` and the OpenAPI document is at `/api/openapi.json`. The root of the address serves the
-web interface. A script that calls the Sync API directly adds `/api` to the address of the Sync
-service. The `infrahub-sync` CLI adds it itself, so `INFRAHUB_SYNC_API_URL` holds the address
-without `/api`.
+A client sends an API token or a session token in `Authorization: Bearer <token>`. `POST /auth/sign-in`, `GET /health` and `GET /version` take no token. The examples on this page use the variables `$SYNC_URL` and `$CURL_CONFIG` as [Call the Sync HTTP API](../automate/http-api.mdx#sign-in-and-keep-the-token-private) sets them, so that the token is not on the command line.
 
-## Terms
+The [Glossary](./glossary.mdx) defines configuration, version, sync (run), plan and stage.
 
-- **Configuration**: a registered sync definition, identified by `config_id`. Its `name` is the
-  name in its newest version, and no other configuration has it. A configuration without a name
-  has `name: null`.
-- **Configuration version**: one immutable registered revision of a configuration,
-  identified by `config_id` and `registry_version`.
-- **Run**: one attempt to synchronize one configuration version to one branch, identified by
-  `run_id`. A run creates exactly one plan and applies that plan at most once. A resume does not
-  apply the plan again: it continues the interrupted apply from the operation after its last saved
-  position.
-- **Plan**: the creates, updates and recorded deletes that a run computes before it writes,
-  with their checksum. Verify and apply act on the plan of the run they name: they do not
-  compute a new plan.
-- **Stage**: one execution step of a run: `plan`, `verify`, `apply` or `sync`. Each stage runs
-  as one Prefect flow run.
+This page gives the rules that every route shares first: idempotency and retries, write safety, and errors. The route groups follow: accounts and API tokens, stored credentials, registered adapters, health and discovery, and the routes for sync configurations, syncs and plans, and schedules.
 
-## Install the service profile
+## Idempotency and retries
 
-The service profile requires Python 3.11 or later. Install it from a repository checkout on
-the API host and on every worker that can run its deployment:
+An exact retry by the same actor with the same `Idempotency-Key`, target, and JSON body
+returns the stored status and body. A different request using that actor and key returns
+`409 idempotency-conflict`.
 
-```bash
-uv sync --extra dev --extra prefect --extra service
+Sync stores a SHA-256 digest of the client key, never the raw key. Before dispatch, it
+atomically reserves a durable mutation receipt; run creation reserves the receipt and
+product run in one transaction. The receipt owns a separate opaque key passed to Prefect's
+native idempotency field. If an HTTP or Prefect response is lost after submission, retry the
+exact request. The retry reuses the receipt, opaque Prefect key, Sync run ID, and Prefect
+flow-run ID.
+
+Do not change the request body, including `reason`, while retrying. Use a new idempotency key
+for a new intent.
+
+A second request with the same key while the first one is still running is answered with
+`409 idempotency-in-progress`, with the `mutation_id` of the first request. If the Sync API
+stopped during a request, for example after a restart of its container, send the same request
+again with the same key:
+
+- When the stopped request had saved its change, the retry returns the stored answer, with the
+  same status and body as a request that was not interrupted. A schedule request is the
+  exception: its retry first matches the schedule with Prefect again, and answers
+  `503 orchestration-unavailable` while Prefect cannot be reached. The schedule and its answer
+  stay saved, and a retry with the same key once Prefect answers again returns the answer.
+- When the stopped request had saved nothing, the retry can answer
+  `409 idempotency-in-progress` for up to 15 minutes after the stopped request started. After
+  15 minutes, the retry runs the request as a first attempt.
+- When the first request is still running after 15 minutes, a retry with the same key also runs
+  the request. The first request then answers `409 idempotency-in-progress` and saves nothing.
+
+The change is made once, and one acceptance event is recorded, whatever the number of retries.
+A run cancel that was interrupted does not wait 15 minutes: when you send it again with the same
+key, it runs again at once. A run start (`plan`, `sync`), `verify`, `apply` and `runs resume`
+sent again with the same key are submitted again at once and find the same Prefect flow run, so
+no second run, stage or write starts.
+
+The first confirmed composed `sync` or reviewed `apply` permanently consumes that run's
+single write admission, including when the execution later fails, crashes, or is cancelled.
+Retry an uncertain request with its original idempotency key. To make another write attempt
+after a terminal failure or cancellation, create and review a new plan run. One case releases
+the admission: a `sync` that stops after its plan because the plan leaves out records
+dispatched no operation, so the service releases its write admission when the stop is
+recorded. That run then admits one confirmed apply, and every later submission is refused as
+below.
+
+A run admits its one write only while nothing else is in flight on it: no other write
+admission, no other unresolved plan, verify, apply, or sync submission, and no unfinished
+execution. Whichever request wins is decided before either competitor is submitted to
+Prefect, so the loser never starts work. It is answered with `409 run-execution-conflict`
+stored on its own receipt, and replaying that idempotency key replays the refusal. Once a
+run has admitted its write, every later plan, verify, apply, and sync submission on that run
+gets the same refusal — including after the write becomes terminal, because terminal write
+evidence is not reopened.
+
+A submission stays unresolved until it has a stored response, a stored refusal included. If
+a client abandons one — the process dies before it reads the reply, and the key is never
+replayed — that run cannot admit another stage. There is no receipt-expiry mechanism; create
+a new plan or sync run instead.
+
+## Write safety and reconciliation
+
+A managed apply or sync holds one PostgreSQL advisory guard for the registered configuration
+it writes, so two workers cannot write the same configuration at once. The guard is held
+across the destination-sensitive checks and the whole write loop, and its release is
+confirmed before any success is published.
+
+Public run resources carry `reconciliation_required`. It is `false` on every new run and
+becomes `true` only when a write execution ends without proving what reached the
+destination. Only a resume that ends `succeeded` sets it back to `false`; see
+[Resume an interrupted run](#resume-an-interrupted-run).
+
+| What happened | Durable outcome | Your next step |
+| --- | --- | --- |
+| Another writer held the guard for the whole deadline | `failed`; no destination was contacted and nothing was written | Create a new plan: the other writer may have changed the destination |
+| A destination-sensitive check failed under the guard | The existing specific refusal; nothing was written | Fix the cause and create a new plan |
+| The adapter failed after the first operation was dispatched | `interrupted` / `ambiguous`, `reconciliation_required: true`, with the partial `ApplyRecord` in the retained results | Verify the run, then resume it or create a new plan |
+| You cancelled a run whose worker already held the write | `interrupted` / `ambiguous`, `reconciliation_required: true`; the cancel request answers `409 cancellation-ambiguous` | Verify the run, then resume it or create a new plan |
+| You cancelled a finished plan before applying it | `cancelled` / `cancelled`; nothing was written, and `apply` now answers `409 run-cancelled` | Create a new plan run if you still want the change |
+| The worker or its guard session was lost | `interrupted` / `ambiguous`, `reconciliation_required: true` | Verify the run, then resume it or create a new plan |
+| The run completed normally | The existing succeeded result | Nothing; this run accepts no further write |
+
+Cancellation is not a clean-stop guarantee for a write. A worker that has already begun
+dispatching may have changed the destination before the cancellation reached it, so Sync
+records the conservative answer rather than a cancelled one — unless the normal completion
+path won first.
+
+### Reconcile an uncertain write
+
+Sync never retries a write by itself after an uncertain result. There are two ways to
+reconcile an interrupted run.
+
+Resume it on the same run, as [Resume an interrupted run](#resume-an-interrupted-run)
+describes: run `POST /runs/{run_id}/verify`, read the state of each uncertain operation in
+`results.verification.operations`, then call `POST /runs/{run_id}/resume`. A successful resume
+is the only request that clears `reconciliation_required`.
+
+Or plan again, for example when a node reported as `differs` holds a change that must stay:
+
+1. create a new plan run on the same registered configuration;
+2. read its summary. A plan with no operations means the destination currently matches the desired
+   state; it does not prove which run made the changes; and
+3. otherwise review the remaining operations and apply that new plan.
+
+## Errors and retained state
+
+Every error uses the same envelope:
+
+```json
+{
+  "error": {
+    "code": "checksum-conflict",
+    "message": "expected_checksum does not match the retained reviewed plan",
+    "status": 409,
+    "run_id": "20260810T1500-0123abcd",
+    "mutation_id": null
+  }
+}
 ```
 
-The profile directly installs FastAPI, HTTPX, Uvicorn, Prefect 3.8.6, Psycopg, and Boto3.
-The NetBox and Nautobot client libraries are not part of it: the locks of the NetBox and Nautobot
-adapters name them, and a worker installs them with the adapter. The profile no longer names
-`prometheus-client`, but Prefect requires it, so the profile still installs it and the lock of the
-Prometheus adapter does not name it. On Python 3.11 to 3.13 the `dev`
-extra installs `infrahubctl`; the `service` extra and the image do not. The OpsMill
-Prefect Extras integration ships with the package itself as a vendored copy of upstream
-commit `97465e75137f6121d0377cd637383cfb3530d734`. The base installation does not import
-any of these modules. Ordinary CLI and Python API imports remain Prefect-free.
+A refusal that has structured context also carries `details`, such as the `config_id` and `name` of the configuration that already has the
+name of a sync configuration in `configuration-name-in-use`, or the findings of a sync configuration that validation
+refused. Other errors have no `details` field.
 
-You also need:
+| Status | Meaning |
+| --- | --- |
+| `401` | Missing or invalid authentication. |
+| `403` | The account lacks the permission of the request (`forbidden`), or does not own the mutation. The message names the roles that allow the request. |
+| `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
+| `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a sync configuration whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
+| `410` | The retained plan or artifact has expired, or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
+| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. A `POST /runs` that names a `branch` for a destination other than Infrahub (`destination-has-no-branches`). A registration, a new version or a check whose sync configuration sets `destination.settings.branch` for a destination other than Infrahub reports the finding `destination-branch-unsupported`. |
+| `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved, or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
 
-- a Prefect API and an existing process work pool;
-- a Sync worker that takes runs from that work pool;
-- PostgreSQL for product records; and
-- an S3-compatible bucket for immutable artifacts.
+Error messages name "the orchestrator", not Prefect, and never hold its address.
 
-The API and worker each create a process-local client from the same PostgreSQL/S3 settings.
-They share durable records and artifacts through those services, not through a product filesystem.
-S3 credentials use Boto3's standard credential-provider chain.
+Prefect detail can expire or become unavailable while the durable Sync record, results,
+and published artifacts remain readable. Cancellation never deletes the product record or
+its execution history. The API adds no retry policy and no recovery state machine. A schedule
+has its own overlap policy, which applies only to its starts; see [Schedules](#schedules).
 
 ## Accounts and API tokens
 
@@ -75,14 +163,7 @@ presents an API token or a session token in `Authorization: Bearer <token>`, exc
 session token by signing in with the account name and password. A script uses an API token
 that an account created.
 
-The `admin` account always exists and is an administrator. Three variables of the API process
-define it and the sessions:
-
-| Variable | Required | Rule |
-| --- | --- | --- |
-| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | yes | The password of `admin`. 12 to 1,024 characters of valid UTF-8 text. No default value. |
-| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | no | One API token of `admin`. At least 16 printable ASCII characters with no space at either end, and it must not start with `ifs_pat_` or `ifs_ses_`. Empty or unset: `admin` has no API token. |
-| `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` | no | The number of seconds without a request after which a session ends. Default `28800` (8 hours). A whole number from 60 to 999999999999. Empty means the default. |
+The `admin` account always exists and is an administrator. Three settings of the API process define it and the sessions: `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`, `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` and `INFRAHUB_SYNC_SESSION_IDLE_SECONDS`. [Service settings](./service-settings.mdx#accounts-and-sessions) gives the rules of each.
 
 The API applies the first two at each start, then removes the password from its own process
 environment. A value that breaks a rule stops the start with a message that names the variable
@@ -346,7 +427,7 @@ A credential resource holds no value:
   through the Credential Manager role or administrator level.
 - A `422` answer never repeats the submitted body.
 - The Sync API does not start without `INFRAHUB_SYNC_ENCRYPTION_KEY`; see
-  [Start the API](#start-the-api).
+  [Service settings](./service-settings.mdx).
 - No route changes the name of a credential.
 
 #### Deletion of a credential
@@ -912,164 +993,6 @@ optional access token. Only an administrator reads and changes them.
   Sync API uses it only in the `git` processes of an install, for the address stored with it.
 - Each change writes `infrahub_sync.adapter.source_created`, `source_token_changed` or
   `source_deleted`, with no token.
-
-## Deploy the service flow
-
-Set the work pool name, then apply the service deployment:
-
-```bash
-export PREFECT_API_URL="http://127.0.0.1:4200/api"
-export INFRAHUB_SYNC_SERVICE_WORK_POOL="sync-process-pool"
-python -m infrahub_sync.service.deploy
-```
-
-The command validates and applies `infrahub-sync-service/run` through OpsMill Prefect
-Extras, then drives the deployment's pull steps to empty. It does not create a work pool
-or start a worker.
-
-Apply the deployment again each time you install a new release, before you start that
-release's Sync API. The deployment records the parameters the service flow accepts, and a
-newer Sync API can send a parameter that is missing from an older deployment's list, such as
-`confirm_left_out`.
-
-The Sync API and the worker also read a bootstrap record when they start, and refuse to start
-until it names their Sync version and work pool. `python -m infrahub_sync.service.deploy` does
-not write that record. To write it, run `python -m infrahub_sync.service.bootstrap` with the
-same database, object store and Prefect settings as the Sync API. It creates the bucket and the
-work pool when they are missing, applies this deployment, initializes the product schema, and
-writes the record as its last step. Run it again each time you install a new release or change
-the work pool.
-
-The deployment's entrypoint is the installed module path
-`infrahub_sync.service.flow.service_sync_run`. A worker resolves it by importing the
-installed `infrahub-sync` distribution, so it needs no repository checkout, no declared
-working directory, and no source-pull step. Applying the deployment removes any pull step
-an earlier release installed; without that, workers would keep entering a source tree
-that need not exist on their host. Install the same `infrahub-sync` version on every
-worker.
-
-## Start service workers
-
-Start each worker through the service entry point. The work pool must already exist, and the
-bootstrap of this release must have written its record for this work pool:
-
-```bash
-python -m infrahub_sync.service.worker \
-  --pool "$INFRAHUB_SYNC_SERVICE_WORK_POOL"
-```
-
-Each invocation generates a new UUID-suffixed worker name. After its Prefect heartbeat,
-the worker reads the exact Worker record for that name and work pool and records the
-server-issued UUID as its Prefect backend identity. Prefect 3.8.6 passes that identity
-to each `ProcessJobConfiguration` and injects `PREFECT__WORKER_ID` into that worker's
-flow-run child. The deployment stores no worker identity.
-
-A restarted process generates a new name and resolves its current server Worker UUID.
-It does not reuse an identity from the previous process.
-
-Plan, verify, apply, and sync share no Sync filesystem. Each stage creates its own
-private scratch directory, hands the next stage what it needs through internal artifacts
-in the product store, and releases the directory when it ends. An apply therefore runs on
-any worker, including one that never saw the plan: it resolves the plan from the run's
-internal checkpoint and refuses if that checkpoint is missing, oversized, corrupt,
-digest-mismatched, or another run's.
-
-Use this entry point for every worker eligible to run the service deployment; manually
-named or standard Prefect process workers are outside the supported topology.
-
-The worker does not poll for runs until its heartbeat is complete and the pool returns
-exactly one online record with its name, work pool, and a standard UUID string. An
-absent, malformed, offline, wrong-pool, or ambiguous record keeps polling disabled and
-fails with fixed, value-free text.
-
-Configure the worker environment before it starts:
-
-| Variable | Requirement |
-| --- | --- |
-| `PREFECT_API_URL` | Prefect API used by the deployment and worker. |
-| `INFRAHUB_SYNC_DATABASE_URL` | Non-empty PostgreSQL connection string accepted by Psycopg for product records. |
-| `INFRAHUB_SYNC_S3_BUCKET` | Non-empty bucket for immutable product artifacts. |
-| `INFRAHUB_SYNC_S3_PREFIX` | Optional object-key prefix; defaults to `infrahub-sync`. |
-| `INFRAHUB_SYNC_S3_ENDPOINT_URL` | Optional absolute `http` or `https` URL with no userinfo. The value reaches Boto3 unchanged; Boto3 owns any narrower SDK compatibility. |
-| `INFRAHUB_SYNC_S3_REGION` | Optional region passed to Boto3. |
-| `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | Optional: `path` puts the bucket in the request path, `virtual` in the host name. Unset, it is `path` when an endpoint URL is set, and Boto3 chooses when none is. Any other value stops the process. |
-| `INFRAHUB_SYNC_CA_DIRECTORY` | Optional directory of PEM CA certificate files, named `*.pem` or `*.crt`, that the process trusts next to the public roots of `certifi`. A file that holds a private key or is not a readable certificate stops the process. See [Trust a private certificate authority](../deploy/install/private-ca.mdx#trust-a-private-certificate-authority). |
-| `INFRAHUB_SYNC_SERVICE_WORK_POOL` | Name of the existing Prefect pool used by the deployment, worker, and API reconciliation. It is never returned by the API. |
-| `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | Optional decimal integer from 1 through 86400; defaults to 300. An unclaimed execution becomes abandoned at this inclusive deadline. |
-| `PREFECT_WORKER_QUERY_SECONDS` | Prefect worker polling interval. It must be a finite positive decimal no greater than 3600; the API derives its liveness thresholds from the same value. |
-| `INFRAHUB_SYNC_API_URL` | Address of the Sync API, for example `http://sync-api:8000`. An `http://` or `https://` address with a host and no user name or password. The worker asks this address for the stored credential values of each stage. |
-| `INFRAHUB_SYNC_WORKER_TOKEN` | Token of the `worker` account, the same value as on the Sync API. See [Stored credentials](#stored-credentials). |
-
-The worker reads no token, username or password of a source or a destination from its
-environment for a registered sync configuration, and adapter URL variables such as `NETBOX_URL` do not
-replace the declared URLs. No `INFRAHUB_SYNC_CREDENTIAL_*` variable is read.
-
-The service flow accepts exactly eight bounded parameters:
-
-| Parameter | Type | Purpose |
-| --- | --- | --- |
-| `run_id` | `str` | API-created Sync run identity. |
-| `stage` | `plan`, `verify`, `apply`, or `sync` | Execution stage accepted by the API. |
-| `config_id` | `str` or `null` | Registered configuration identity. |
-| `registry_version` | `int` or `null` | Immutable version of the registered configuration. |
-| `configuration_checksum` | `str` or `null` | Checksum bound to the registered sync configuration. |
-| `branch` | `str` or `null` | Optional Infrahub branch. |
-| `expected_checksum` | SHA-256 string or `null` | Reviewed checksum required by `apply`. |
-| `confirm_writes` | `bool` | Required for `apply` and composed `sync`. |
-
-`config_id`, `registry_version`, and `configuration_checksum` must all be present. The worker
-refuses an execution when any of them is `null`, and it refuses a run that has no registered
-configuration, before it reads the source or the destination.
-
-The API rejects configured secret values in flow-bound request fields. Credentials,
-endpoints, adapter instances, and filesystem paths are never flow parameters.
-
-## Start the API
-
-Set the same durable-store contract used by the worker and start Uvicorn through the packaged
-entry point:
-
-```bash
-export PREFECT_API_URL="http://127.0.0.1:4200/api"
-export INFRAHUB_SYNC_DATABASE_URL="postgresql://sync:replace-me@postgres/infrahub_sync"
-export INFRAHUB_SYNC_S3_BUCKET="infrahub-sync-artifacts"
-export INFRAHUB_SYNC_S3_PREFIX="infrahub-sync"
-export INFRAHUB_SYNC_SERVICE_HOST="127.0.0.1"
-export INFRAHUB_SYNC_SERVICE_WORK_POOL="sync-process-pool"
-python -m infrahub_sync.service.serve
-```
-
-:::warning A product database created by an earlier version is not upgraded
-
-Startup creates the tables, indexes and constraints of the product database when they are
-missing. It does not add a column to a table that already exists, so a table that an earlier
-version created keeps the columns of that version.
-
-Start this version on an empty database. On a database that an earlier version created,
-startup fails, or a later request fails, when it reaches a missing column. The runs,
-configurations and audit events in the earlier database are not copied to the new one.
-
-Several processes can start at the same time on the same database, whether it is empty or
-already has the tables.
-
-:::
-
-Also export `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`, and optionally
-`INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`, as [Accounts and API tokens](#accounts-and-api-tokens)
-describes. Without the password, the API does not start.
-
-Also export `INFRAHUB_SYNC_ENCRYPTION_KEY` (32 bytes, base64-encoded) and
-`INFRAHUB_SYNC_WORKER_TOKEN`. Without either, the API does not start, and the message names the
-missing variable. A value that is not accepted stops the start in the same way: a key that is
-not base64 or not 32 bytes, or a worker token that breaks the rules of the `admin` token or
-equals it. No message holds a value.
-
-The server listens on port `8000`. Its host defaults to `127.0.0.1`. Put TLS and any
-network access controls at your ingress boundary. Accounts and tokens authenticate the callers
-of the application. They do not replace transport security.
-
-Open `http://127.0.0.1:8000/api/docs`, select **Authorize**, and enter an API token or a
-session token without the `Bearer` prefix. Swagger UI adds the complete `Authorization` header.
 
 ## Discovery and health
 
@@ -2035,8 +1958,7 @@ Address the exact registered configuration revision by its `config_id` and
 `registry_version`:
 
 ```bash
-curl --request POST http://127.0.0.1:8000/api/runs \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs" \
   --header "Idempotency-Key: plan-inventory-2026-08-10" \
   --header "Content-Type: application/json" \
   --data '{
@@ -2060,12 +1982,7 @@ Acceptance returns `202` with the durable `ProductRun` and its first orchestrati
 The `run_id` in that response is the identity for every later stage, result, artifact, and
 Prefect execution link.
 
-Read the plan after the worker publishes it:
-
-```bash
-curl --header "Authorization: Bearer $SYNC_API_TOKEN" \
-  http://127.0.0.1:8000/api/runs/20260810T1500-0123abcd/plan
-```
+Read the plan with `GET /runs/{run_id}/plan` after the worker publishes it.
 
 The plan response includes its checksum, checksum verification state, summary, verification
 notes, per-object operations, and `schema_fingerprint`. For a registered plan,
@@ -2085,12 +2002,7 @@ The plan `summary` also holds the counts of the plan's problem check:
 - `deletes_withheld_by_kind`: the kinds for which the plan computes no delete.
 - `dropdown_values_checked`: `false` when the run had no destination schema snapshot.
 
-Three routes list the entries, in the order of the saved plan:
-
-```bash
-curl --header "Authorization: Bearer $SYNC_API_TOKEN" \
-  "http://127.0.0.1:8000/api/runs/20260810T1500-0123abcd/plan/problems?offset=0&limit=500&problem_type=dropdown_value_not_in_choices"
-```
+Three routes list the entries, in the order of the saved plan.
 
 `GET /runs/{run_id}/plan/problems`, `/plan/left-out` and `/plan/kept` take `offset` and `limit`
 (1 to 500) and the filter `kind`; `/plan/problems` also takes `problem_type`. Each returns the
@@ -2109,16 +2021,7 @@ credentials and network access that `apply` uses, and the service passes the run
 `destination_branch` as the branch. Verification does not take the configuration's write
 guard, and does not change the run's phase. It does not check the
 confirmation that the left-out records were reviewed: only an apply request carries it
-(`confirm_left_out`, described under the apply request):
-
-```bash
-curl --request POST \
-  http://127.0.0.1:8000/api/runs/20260810T1500-0123abcd/verify \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
-  --header "Idempotency-Key: verify-20260810T1500-0123abcd" \
-  --header "Content-Type: application/json" \
-  --data '{"reason":"verify the reviewed plan"}'
-```
+(`confirm_left_out`, described under the apply request).
 
 The checks, in the order they run and are reported:
 
@@ -2163,20 +2066,7 @@ credential, the record's `next_action` ends with running `verify` again, then `r
 
 ### Apply the reviewed plan
 
-Apply requires the exact retained checksum and explicit write confirmation:
-
-```bash
-curl --request POST \
-  http://127.0.0.1:8000/api/runs/20260810T1500-0123abcd/apply \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
-  --header "Idempotency-Key: apply-20260810T1500-0123abcd" \
-  --header "Content-Type: application/json" \
-  --data '{
-    "expected_checksum": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    "confirm_writes": true,
-    "reason": "plan reviewed by the network team"
-  }'
-```
+Apply requires the exact retained checksum (`expected_checksum`) and explicit write confirmation (`confirm_writes: true`).
 
 The worker verifies the saved plan again before its first destination write. Destination
 deletes remain disabled.
@@ -2288,20 +2178,7 @@ warning that names the run, the error class and the error code, without the erro
 A resume applies the run's saved plan from the operation after `position`, in a new execution
 of purpose `resume` on the same run. It does not read the source or create a plan, for an
 apply run and for a `sync` run. It requires the saved plan's checksum and explicit write
-confirmation:
-
-```bash
-curl --request POST \
-  http://127.0.0.1:8000/api/runs/20260810T1500-0123abcd/resume \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
-  --header "Idempotency-Key: resume-20260810T1500-0123abcd" \
-  --header "Content-Type: application/json" \
-  --data '{
-    "expected_checksum": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    "confirm_writes": true,
-    "reason": "resume after the worker restart"
-  }'
-```
+confirmation (`expected_checksum` and `confirm_writes: true`).
 
 `reason` is optional, and `confirm_left_out` works as for `apply`. Every account except `worker`
 can resume the run of any account. The service answers `202` with the
@@ -2587,150 +2464,9 @@ The route answers these refusals:
 with `409 scheduled-run-not-appliable`. The schedule's next run replaces it. Its plan and its
 results stay readable.
 
-## Idempotency and retries
-
-An exact retry by the same actor with the same `Idempotency-Key`, target, and JSON body
-returns the stored status and body. A different request using that actor and key returns
-`409 idempotency-conflict`.
-
-Sync stores a SHA-256 digest of the client key, never the raw key. Before dispatch, it
-atomically reserves a durable mutation receipt; run creation reserves the receipt and
-product run in one transaction. The receipt owns a separate opaque key passed to Prefect's
-native idempotency field. If an HTTP or Prefect response is lost after submission, retry the
-exact request. The retry reuses the receipt, opaque Prefect key, Sync run ID, and Prefect
-flow-run ID.
-
-Do not change the request body, including `reason`, while retrying. Use a new idempotency key
-for a new intent.
-
-A second request with the same key while the first one is still running is answered with
-`409 idempotency-in-progress`, with the `mutation_id` of the first request. If the Sync API
-stopped during a request, for example after a restart of its container, send the same request
-again with the same key:
-
-- When the stopped request had saved its change, the retry returns the stored answer, with the
-  same status and body as a request that was not interrupted. A schedule request is the
-  exception: its retry first matches the schedule with Prefect again, and answers
-  `503 orchestration-unavailable` while Prefect cannot be reached. The schedule and its answer
-  stay saved, and a retry with the same key once Prefect answers again returns the answer.
-- When the stopped request had saved nothing, the retry can answer
-  `409 idempotency-in-progress` for up to 15 minutes after the stopped request started. After
-  15 minutes, the retry runs the request as a first attempt.
-- When the first request is still running after 15 minutes, a retry with the same key also runs
-  the request. The first request then answers `409 idempotency-in-progress` and saves nothing.
-
-The change is made once, and one acceptance event is recorded, whatever the number of retries.
-A run cancel that was interrupted does not wait 15 minutes: when you send it again with the same
-key, it runs again at once. A run start (`plan`, `sync`), `verify`, `apply` and `runs resume`
-sent again with the same key are submitted again at once and find the same Prefect flow run, so
-no second run, stage or write starts.
-
-The first confirmed composed `sync` or reviewed `apply` permanently consumes that run's
-single write admission, including when the execution later fails, crashes, or is cancelled.
-Retry an uncertain request with its original idempotency key. To make another write attempt
-after a terminal failure or cancellation, create and review a new plan run. One case releases
-the admission: a `sync` that stops after its plan because the plan leaves out records
-dispatched no operation, so the service releases its write admission when the stop is
-recorded. That run then admits one confirmed apply, and every later submission is refused as
-below.
-
-A run admits its one write only while nothing else is in flight on it: no other write
-admission, no other unresolved plan, verify, apply, or sync submission, and no unfinished
-execution. Whichever request wins is decided before either competitor is submitted to
-Prefect, so the loser never starts work. It is answered with `409 run-execution-conflict`
-stored on its own receipt, and replaying that idempotency key replays the refusal. Once a
-run has admitted its write, every later plan, verify, apply, and sync submission on that run
-gets the same refusal — including after the write becomes terminal, because terminal write
-evidence is not reopened.
-
-A submission stays unresolved until it has a stored response, a stored refusal included. If
-a client abandons one — the process dies before it reads the reply, and the key is never
-replayed — that run cannot admit another stage. There is no receipt-expiry mechanism; create
-a new plan or sync run instead.
-
-## Write safety and reconciliation
-
-A managed apply or sync holds one PostgreSQL advisory guard for the registered configuration
-it writes, so two workers cannot write the same configuration at once. The guard is held
-across the destination-sensitive checks and the whole write loop, and its release is
-confirmed before any success is published.
-
-Public run resources carry `reconciliation_required`. It is `false` on every new run and
-becomes `true` only when a write execution ends without proving what reached the
-destination. Only a resume that ends `succeeded` sets it back to `false`; see
-[Resume an interrupted run](#resume-an-interrupted-run).
-
-| What happened | Durable outcome | Your next step |
-| --- | --- | --- |
-| Another writer held the guard for the whole deadline | `failed`; no destination was contacted and nothing was written | Create a new plan: the other writer may have changed the destination |
-| A destination-sensitive check failed under the guard | The existing specific refusal; nothing was written | Fix the cause and create a new plan |
-| The adapter failed after the first operation was dispatched | `interrupted` / `ambiguous`, `reconciliation_required: true`, with the partial `ApplyRecord` in the retained results | Verify the run, then resume it or create a new plan |
-| You cancelled a run whose worker already held the write | `interrupted` / `ambiguous`, `reconciliation_required: true`; the cancel request answers `409 cancellation-ambiguous` | Verify the run, then resume it or create a new plan |
-| You cancelled a finished plan before applying it | `cancelled` / `cancelled`; nothing was written, and `apply` now answers `409 run-cancelled` | Create a new plan run if you still want the change |
-| The worker or its guard session was lost | `interrupted` / `ambiguous`, `reconciliation_required: true` | Verify the run, then resume it or create a new plan |
-| The run completed normally | The existing succeeded result | Nothing; this run accepts no further write |
-
-Cancellation is not a clean-stop guarantee for a write. A worker that has already begun
-dispatching may have changed the destination before the cancellation reached it, so Sync
-records the conservative answer rather than a cancelled one — unless the normal completion
-path won first.
-
-### Reconcile an uncertain write
-
-Sync never retries a write by itself after an uncertain result. There are two ways to
-reconcile an interrupted run.
-
-Resume it on the same run, as [Resume an interrupted run](#resume-an-interrupted-run)
-describes: run `POST /runs/{run_id}/verify`, read the state of each uncertain operation in
-`results.verification.operations`, then call `POST /runs/{run_id}/resume`. A successful resume
-is the only request that clears `reconciliation_required`.
-
-Or plan again, for example when a node reported as `differs` holds a change that must stay:
-
-1. create a new plan run on the same registered configuration;
-2. read its summary. A plan with no operations means the destination currently matches the desired
-   state; it does not prove which run made the changes; and
-3. otherwise review the remaining operations and apply that new plan.
-
-## Errors and retained state
-
-Every error uses the same envelope:
-
-```json
-{
-  "error": {
-    "code": "checksum-conflict",
-    "message": "expected_checksum does not match the retained reviewed plan",
-    "status": 409,
-    "run_id": "20260810T1500-0123abcd",
-    "mutation_id": null
-  }
-}
-```
-
-A refusal that has structured context also carries `details`, such as the `config_id` and `name` of the configuration that already has the
-name of a sync configuration in `configuration-name-in-use`, or the findings of a sync configuration that validation
-refused. Other errors have no `details` field.
-
-| Status | Meaning |
-| --- | --- |
-| `401` | Missing or invalid authentication. |
-| `403` | The account lacks the permission of the request (`forbidden`), or does not own the mutation. The message names the roles that allow the request. |
-| `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
-| `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a sync configuration whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
-| `410` | The retained plan or artifact has expired, or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
-| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. A `POST /runs` that names a `branch` for a destination other than Infrahub (`destination-has-no-branches`). A registration, a new version or a check whose sync configuration sets `destination.settings.branch` for a destination other than Infrahub reports the finding `destination-branch-unsupported`. |
-| `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved, or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
-
-Error messages name "the orchestrator", not Prefect, and never hold its address.
-
-Prefect detail can expire or become unavailable while the durable Sync record, results,
-and published artifacts remain readable. Cancellation never deletes the product record or
-its execution history. The API adds no retry policy and no recovery state machine. A schedule
-has its own overlap policy, which applies only to its starts; see [Schedules](#schedules).
-
 ## Related
 
-- [Durable product records](./durable-product-records.mdx)
-- [Saved-plan review and apply](../plan-and-apply/create-review-apply.mdx)
-- Prefect remote run
+- [Call the Sync HTTP API](../automate/http-api.mdx) gives the order of requests in a sync, with examples.
+- [Python client reference](./python-api.mdx) lists the method that makes each call from Python.
+- [Run and plan resources](./cache-layout.mdx) describes what the record of a sync and its plan hold.
+- [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) explains the review of a plan.
