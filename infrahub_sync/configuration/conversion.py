@@ -303,7 +303,8 @@ _ENV_VARS_ADAPTERS = frozenset({"genericrestapi", "peeringmanager"})
 _ADAPTER_BLOCK_KEYS = frozenset({"name", "adapter", "settings"})
 _CREDENTIAL_KEY = "credential"
 _CUSTOM_ADAPTER_REASON = (
-    "an adapter loaded from a Python path is not supported; install the adapter from Git as an adapter version"
+    "an adapter value other than the v2 module of the named adapter is not supported; "
+    "install the adapter from Git as an adapter version"
 )
 _PLACEHOLDER_REASON = (
     "v2 did not read this setting from the environment and used the placeholder text as its value; "

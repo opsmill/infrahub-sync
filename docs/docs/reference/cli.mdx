@@ -454,7 +454,7 @@ or 127.0.0.1, and when an address came from a generic variable name.
 
 Exit status 1, nothing written, when the configuration has any of:
 - a source or destination name that is not a registered adapter
-- an adapter loaded from a Python path
+- an `adapter` value other than the v2 module of the named adapter
 - a destination adapter whose declaration does not state the role destination
 - a setting the registered adapter does not accept
 - an `auth_method` value v2 did not accept

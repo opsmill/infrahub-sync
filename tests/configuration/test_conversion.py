@@ -1055,7 +1055,8 @@ def test_v1_netbox_example_converts_like_the_v2_example() -> None:
 
 _KNOWN_NAMES = ", ".join(sorted(PACKAGED_CAPABILITIES))
 _CUSTOM_ADAPTER_REASON = (
-    "an adapter loaded from a Python path is not supported; install the adapter from Git as an adapter version"
+    "an adapter value other than the v2 module of the named adapter is not supported; "
+    "install the adapter from Git as an adapter version"
 )
 
 

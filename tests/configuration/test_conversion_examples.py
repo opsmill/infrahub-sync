@@ -62,7 +62,7 @@ REFUSED: dict[str, list[tuple[str, str]]] = {
         ("source.name", "mockdb is not a registered adapter; the known adapters are "),
         (
             "source.adapter",
-            "an adapter loaded from a Python path is not supported; install the adapter from Git as an adapter version",
+            "an adapter value other than the v2 module of the named adapter is not supported; install the adapter from Git as an adapter version",
         ),
     ],
     "infrahub_to_peering-manager": [
