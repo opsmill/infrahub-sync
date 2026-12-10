@@ -53,3 +53,32 @@ Step 3 (outline). Scope: new page, sections 1 to 7. Placement: Deployment, obser
 1. Capabilities page and the messaging brief FAQ ("What gets logged?") describe log forwarding as built (INFP-775), but forwarding does not exist yet (plan line 3078). Should orchestration.mdx line 638 ("Forward the worker's logs to your logging system.") be removed or linked to this page?
 2. Does a Kubernetes installation keep flow runs the way the Compose file does? Not known. Source: plan line 3080; kubernetes.mdx sets no Prefect vacuum setting that a search found.
 3. What should the Kubernetes tab say about service logs? kubernetes.mdx documents only `kubectl -n infrahub-sync logs <pod name> --previous` (line 73).
+
+
+## Round 2 (branch `docs/page-deploy-observe-logs`, from `docs/v3-sidebar-sections`)
+
+Kind of work: smaller update to an existing page, with a full re-check against the code. Placement unchanged (Deployment, observe). Pattern: single page. One local branch, not pushed.
+
+What the audit found on the old page and what changed:
+
+1. The page had two sections for the same procedure ("Read the logs of a service" and "Read the logs of a Compose deployment") and two for retention. Merged: Compose and Kubernetes are now two H3 sections under "Read the logs of a service"; retention is one section with the anchor `how-long-run-logs-are-kept`. Anchors kept: `read-the-logs-of-a-service`, `read-the-logs-of-a-compose-deployment`, `how-long-run-logs-are-kept`, `open-the-prefect-ui`, `valid-values-of-infrahub_sync_prefect_ui_url`.
+2. Added a Python client tab (`SyncClient.read_run_logs`, `iter_events`; `client/client.py` 1651, 1018).
+3. Web interface tab now names what the page shows: Timeline, Log, level switches, Search the log, Copy the log, Open in Prefect (`frontend/src/features/runs/StepLog.tsx` 340-480, 553-609; `RunTimeline.tsx` 578).
+4. CLI: added `--stage` (`plan`, `verify`, `apply`, `sync`, `resume`; `client/models.py` 88) and the tab-separated line format (`cli.py` 2973).
+5. Added the two failure states of the log: `log-expired` 410 and `log-unavailable` 503 (`service/service.py` 1702-1721).
+6. Service format claim corrected: `LEVEL | infrahub-sync | message` is printed only while no other handler receives the line (`log.py` 36-63, 141-153); lines Prefect handles use Prefect's format. The plan said all Infrahub Sync lines use it.
+7. Credential section: the replacement is `***` of each credential value the sync holds, in the lines written to the log of the sync (`execution.py` 135, 578-595; `orchestration/flow.py` 107-123).
+8. Retention: Prefect 3.8.6 defaults checked in `prefect/settings/models/server/services.py` 96-148 (default `events`; 90 days; more than 1 hour) and `server/services/db_vacuum.py` 268-287 (only terminal, top-level flow runs). The old page missed that `ENABLED` replaces the default, so `events` must stay in the list. Kubernetes: the unpublished chart sets neither setting and offers `prefectServer.extraEnv` (infrahub-helm branch `feat/infrahub-sync-chart`, `values.yaml` 237-253, `templates/prefect-server.yaml` 92-94).
+9. Kubernetes service logs: Deployment names from the install overview page and the chart templates; kept as TODO until the chart is published.
+10. Compose: services listed from `docker-compose.yml`; `cli` service needs `INFRAHUB_SYNC_API_TOKEN` (line 463).
+11. Removed the stale "Compose deployment guide" self-link.
+
+Not changed: the Prefect UI section (snippet, steps, valid values, merge, close). Each statement was checked: `prefect_ui.py` 15-49, `serve.py` 232, `cli.py` 1463, compose lines 184-218.
+
+### Gate summaries (written, not confirmed by the user)
+
+Step 0 (triage): smaller update with a full check. Rules read: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`.
+Step 2 and 2.7: whole page read; code checked as listed above. Comparable docs: no external page read this round (the earlier round used the plan's model page). Rules read: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`. Not read, with reason: `02-workflow/step-2.5-spec-review.md` (no outline or recommendations doc handed over; the plan entry is the spec).
+Step 3 (outline): scope is the whole page. Rules read: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`. Not read: `03-patterns/overview-page-content.md` (the page is a how-to, not a capability introduction); `step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change).
+Draft: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `actors-and-causality.md`, `right-altitude.md`, `explain-and-describe.md`, `steps-vs-sections.md`, `failure-modes.md`, `checking-prose.md`.
+Build and ship: `02-workflow/step-6-build-verify.md`, `step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `step-10-pr-description.md`, `step-11-lint-commit-push.md`. Step 10 and 11 skipped by instruction (coordinator merges).
