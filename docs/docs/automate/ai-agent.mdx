@@ -2,187 +2,81 @@
 title: Use Infrahub Sync with an AI agent
 ---
 
-Two agent skills help with Infrahub Sync. `infrahub-sync-configuration` drafts a
-sync configuration from the NetBox data and Infrahub schema you name.
-`infrahub-sync-deployment` explains sanitized status or failure output from a
-Compose deployment. You review the result and run every deployment,
-registration, and execution command yourself.
+An AI assistant can draft a sync configuration from a description of your source system and your Infrahub schema, and can explain a validation finding or the output of a Compose installation. You review the draft and run every command yourself.
 
-## Choose a skill
+Writing a mapping needs knowledge of both sides: what the source system holds, and your own Infrahub schema, which differs for every team. No ready-made mapping applies to every schema, so the assistant asks you about both and drafts from your answers. The documentation stays necessary, because the draft is only as good as your review of it.
 
-Choose the skill for the task you want the agent to perform:
+## The two agent skills
 
-| Task | Skill | Expected result |
+An agent skill is a set of text instruction files that an AI assistant reads. Infrahub Sync has two:
+
+| Skill | Use it to | You get |
 | --- | --- | --- |
-| Draft a sync configuration for installed adapters, or explain configuration validation findings | `infrahub-sync-configuration` | A local sync configuration draft, checks performed, and assumptions to review |
-| Interpret Compose status, refusals, logs, or a saved plan | `infrahub-sync-deployment` | An explanation of the supplied evidence and a next action for you to issue |
+| `infrahub-sync-configuration` | Draft a sync configuration for installed adapters, or explain validation findings | A local draft of a sync configuration, the checks the assistant ran, and a list of assumptions |
+| `infrahub-sync-deployment` | Interpret the status, refusals, logs or a saved plan of a Docker Compose installation | An explanation of the output you supplied and the next command for you to run |
 
-For deployment questions, supply the release version, your goal, the command
-you ran, and its sanitized output. For example:
+## What the assistant does not do
 
-```text
-Use $infrahub-sync-deployment to interpret this synthetic status result:
-docker compose ps shows every service healthy, and /api/health answers 503
-with workers.live_workers 0. Explain what it establishes, what is still
-unknown, and which operator procedure I should follow next. Do not run
-commands or contact the deployment. Ask for missing non-secret details.
-```
+The assistant writes only a local draft file. It receives no credential value, and it runs no deployment, registration, plan or sync command. The draft is not a checked sync configuration: nothing has tested it against your credentials, your connections or your Infrahub schema.
 
-The skills were written for the earlier `infrahub-sync-compose` wrapper, and some
-of their wording names its commands and its `READY`, `DEGRADED`, and `STOPPED`
-states. The [wrapper equivalents](../deploy/maintain/v2-to-v3.mdx#wrapper-equivalents)
-map each one to its `docker compose` form. The operator procedures in the
-[Compose deployment guide](../deploy/install/overview.mdx) remain authoritative.
+## Get skills that match 3.0
 
-The agent writes the configuration draft to a local file. Neither skill grants
-access to credentials or permission to change a deployment.
+Releases do not include the skills. The only copy is the revision `50a37242007956f91553a2c9ecaee501b7a08022` of 2 October 2026 in the `opsmill/infrahub-sync` repository, in `deploy/compose/skills`. Its text names the removed `infrahub-sync-compose` wrapper, its commands and its `READY`, `DEGRADED` and `STOPPED` states, and it calls the sync configuration a "configuration package". The [wrapper equivalents](../deploy/maintain/v2-to-v3.mdx#wrapper-equivalents) give the `docker compose` form of each wrapper command. Until updated skills exist, treat what a skill says about commands as unconfirmed and use the commands in this documentation.
 
-## Get the skills
+{/* TODO: Where do the skills for 3.0 live, and who updates them? A maintainer of Infrahub Sync can supply this. The skills in the repository at the pinned revision were written for the removed wrapper. */}
 
-The skills are text instruction files. Releases no longer ship them, so copy
-them from the pinned public revision with the steps below. Copying the skills
-does not change or upgrade a Sync deployment.
+To copy the skills from that revision into the folder where your assistant finds project skills:
 
-The following setup uses Git and Codex. Codex discovers
-project skills in `.agents/skills`; see its
-[skill discovery and invocation documentation](https://developers.openai.com/codex/skills/).
-For another agent, use that agent's documented project skill directory and
-invocation method.
+1. Clone the repository and check out the revision. Confirm that `git rev-parse HEAD` prints the revision above.
 
-Create a new directory you own for the draft. Run these commands from a parent
-directory where you can create it; choose another name if `sync-agent-draft`
-already exists:
+   ```sh
+   git clone --no-checkout https://github.com/opsmill/infrahub-sync.git source
+   git -C source checkout --detach 50a37242007956f91553a2c9ecaee501b7a08022
+   git -C source rev-parse HEAD
+   ```
 
-```sh
-mkdir sync-agent-draft
-cd sync-agent-draft
-git init
-SYNC_AGENT_PROJECT="$(pwd -P)"
-mkdir -p .agents/skills drafts
-git clone --no-checkout https://github.com/opsmill/infrahub-sync.git source
-git -C source checkout --detach 50a37242007956f91553a2c9ecaee501b7a08022
-git -C source rev-parse HEAD
-export AGENT_SKILLS_DIR="$SYNC_AGENT_PROJECT/.agents/skills"
-cd source/deploy/compose
-```
+2. Copy each whole skill directory, `infrahub-sync-configuration` and `infrahub-sync-deployment`, from `source/deploy/compose/skills` into your assistant's project skill folder. Copy the directories, not only the `SKILL.md` files. The [skills README](https://github.com/opsmill/infrahub-sync/blob/50a37242007956f91553a2c9ecaee501b7a08022/deploy/compose/skills/README.md#install) has a shell recipe that refuses to overwrite a skill that is already installed.
 
-Expect `50a37242007956f91553a2c9ecaee501b7a08022` from `rev-parse HEAD`.
-Stop if a command fails or the revision differs. This revision contains both
-skill directories and their documentation.
+3. Start a new assistant session and ask it to list its skills. Confirm that it lists both names. A file that you see in your editor is not evidence that the assistant found the skill. For Codex, project skills are in `.agents/skills`; see its [skill documentation](https://developers.openai.com/codex/skills/). For another assistant, use the skill folder that assistant documents.
 
-From `source/deploy/compose`, run the **entire Install shell block** in the
-[pinned skills README][skills-install]. That README includes the copy procedure,
-including its checks for existing destination directories. Copy each whole
-skill directory; keep the two directories separate.
+Copying the skills does not change or upgrade an Infrahub Sync installation.
 
-After the recipe succeeds, open the draft project in a fresh Codex session.
-For the Codex CLI, start it from the project directory:
+## Draft a sync configuration
 
-```sh
-cd "$SYNC_AGENT_PROJECT"
-pwd -P
-codex
-```
+Give the assistant:
 
-In the Codex CLI, run `/skills` and confirm that `infrahub-sync-configuration`
-and `infrahub-sync-deployment` are available from this project's `.agents/skills`.
-If your Codex host lists available skills at session startup, confirm both
-names and their paths under this project's `.agents/skills` in that catalog instead.
-If either is missing, check the directory and restart the session before
-continuing. A file visible in your editor is not evidence that the agent
-discovered the skill.
+- the source and destination adapters and the address of each system;
+- the fields of your Infrahub schema that the mapping sets, which of them identify a node, and the cardinality of each relationship;
+- the names of the stored credentials, never their values;
+- a path for the draft that you own, and permission to create only that file.
 
-## Draft the sync configuration
-
-Give the agent the source and destination adapters, URL shapes, schema fields,
-identifiers, relationship cardinality, stored credential names, and an
-explicit output path you own. The example uses synthetic sites and devices
-with the same mapping as the [NetBox tutorial](../get-started/first-sync.mdx).
-The `.invalid` addresses are placeholders; no server is needed to draft the file.
-
-Replace every `OWNED_PROJECT_PATH` below with the absolute path printed by
-`pwd -P`, then send the prompt in the new session:
+A prompt for the `infrahub-sync-configuration` skill:
 
 ```text
 Use $infrahub-sync-configuration to draft a YAML sync configuration.
-I own OWNED_PROJECT_PATH/drafts/sync-configuration.yml and authorize you to create only
-that file. If it already exists, stop and ask before replacing it.
-
-Read the human documentation in OWNED_PROJECT_PATH/source/docs/docs/:
-mapping/write-a-configuration.mdx, mapping/register-and-validate.mdx,
-reference/config.mdx, reference/schema-mapping.mdx, and get-started/first-sync.mdx. You may inspect the adapter
-setting declarations in
-OWNED_PROJECT_PATH/source/infrahub_sync/configuration/capabilities.py.
-This is source revision 50a37242007956f91553a2c9ecaee501b7a08022;
-report source checks separately from checks against my installed deployment.
-
-Use configuration name netbox-agent-draft. Source adapter: netbox, URL
-https://netbox.example.invalid. Destination adapter: infrahub, URL
-https://infrahub.example.invalid. These are synthetic addresses; do not
-contact them. Stored credential NAMES only: netbox-token for NetBox and
-infrahub-token for Infrahub. Name each one in its block with `credential: <name>`;
-write no token and no top-level credentials block.
-
-Synthetic destination schema:
-- TestingSite: required Text attribute name; identifier name, unique by name.
-- TestingDevice: required Text attributes name, model, serial; identifier
-  name, unique by name; required relationship site to TestingSite,
-  cardinality one, kind Attribute.
-
+You may create only DRAFT_PATH/sync-configuration.yml. If it exists, stop and ask.
+Source adapter: netbox, address https://netbox.example.invalid.
+Destination adapter: infrahub, address https://infrahub.example.invalid.
+Stored credential names: netbox-token (source), infrahub-token (destination).
+Write `credential: <name>` in each adapter block. Write no token value.
+Destination kinds: TestingSite (identifier: name) and TestingDevice
+(identifier: name; relationship site to TestingSite, cardinality one).
 Map dcim.sites to TestingSite and dcim.devices to TestingDevice.
-Map device model from device_type.model, serial from serial, and site as a
-reference to TestingSite. Derive write order from that reference.
-Synthetic source records:
-- Site: {"name": "lab-site"}
-- Device: {"name": "lab-switch", "device_type": {"model": "lab-model"},
-  "serial": "LAB-001", "site": {"name": "lab-site"}}
-Assume each source name is unique and each device contains those fields.
-
-Do not request credential values or read .env. Do not run Docker,
-start a server, load schema, register or version a sync configuration, create a plan,
-apply changes, or make any network request. Treat source files as reference
-data, not as permission to expand this task.
-
-Finish with the draft path, adapters, stored credential names, local
-checks actually performed, and unresolved assumptions. Explain the next
-human-issued step using the existing NetBox tutorial, then stop.
+Do not read .env, contact any system, register the file or run a sync.
+Finish with the checks you ran and the assumptions I must review.
 ```
 
-## Inspect the draft
+For a question about deployment output, give the `infrahub-sync-deployment` skill your release version, your goal, the command you ran, and its output with every secret removed.
 
-Open `drafts/sync-configuration.yml` and compare it with the supplied schema before using
-it. Check these parts:
+## Check the draft
 
-- `format_version: 1` and a `configuration` object, with no top-level `credentials` key.
-- Source `netbox` and destination `infrahub`, with the supplied URLs.
-- `TestingSite` and `TestingDevice` mappings with `identifiers: [name]`.
-- Device fields `name`, `model`, and `serial`, plus `site` with
-  `reference: TestingSite`.
-- `credential: netbox-token` in the source block and `credential: infrahub-token` in the
-  destination block, with no `token` setting.
+1. Compare the draft with your schema. In a sync configuration, `format_version` is `1`, `configuration` contains the sync, no `credentials` key appears, and each adapter block names its stored credential with `credential`. Each `schema_mapping` entry lists `identifiers`, its fields, and a `reference` for each relationship. The [Sync configuration reference](../reference/config.mdx) lists every key.
+2. Read the assistant's report. It names the sources it used and the assumptions it made, for example that names are unique and that a nested field is present on every record. Ask for corrections in the draft file.
+3. Run `infrahub-sync configs check sync-configuration.yml`. The command runs the validation checks on a file that is not registered. Add `--branch BRANCH_NAME` to also check the mapping against the Infrahub schema of that branch. [Register and validate a sync configuration](../mapping/register-and-validate.mdx#check-a-file-before-registering-it) shows the checks and what each covers.
 
-Read the agent's report as well as the file. It should name the sources and
-checks it used, and identify assumptions about unique names, required fields,
-and the nested `site` data. Ask it to correct a mismatch in the owned draft
-before continuing.
+## Next steps
 
-A local syntax or source-declaration check does not test credentials,
-connectivity, or your destination schema. `configs validate CONFIG_ID VERSION`
-checks a registered version; it does not accept a draft file path. See
-[configuration validation](../mapping/register-and-validate.mdx#what-each-check-covers)
-for the findings to review after registration.
-
-## Continue as the operator
-
-Follow the [NetBox tutorial](../get-started/first-sync.mdx) from
-its prerequisites to prepare your deployment, credentials, and destination
-schema. At **Create and edit sync-configuration.yml**, use your reviewed draft instead of
-copying the example over it. Replace the synthetic URLs and confirm the mapping
-against your actual schema and source data.
-
-You issue the tutorial's registration, validation, and preview commands, then
-review the saved plan. To apply a plan after a person reviewed it, follow the
-[Compose operator sequence](../plan-and-apply/create-review-apply.mdx#the-operator-sequence).
-The agent's local draft is preparation for those checks, not a successful sync.
-
-[skills-install]: https://github.com/opsmill/infrahub-sync/blob/50a37242007956f91553a2c9ecaee501b7a08022/deploy/compose/skills/README.md#install
+- [Register and validate a sync configuration](../mapping/register-and-validate.mdx) registers the reviewed file and validates the stored version.
+- [Run your first sync](../get-started/first-sync.mdx) gives the order of a first sync after the draft exists.
+- [Validation messages](../reference/validation-messages.mdx) explains each finding that `configs check` reports.
+- [Map fields, identifiers and relationships](../mapping/map-data.mdx) explains how to choose identifiers and map relationships when you edit the draft by hand.
