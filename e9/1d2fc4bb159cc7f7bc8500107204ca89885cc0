@@ -1,0 +1,19 @@
+tests/integration/test_infrahub_group_members_integration.py
+  s_1d1c1ccb13efa1::t_6994245ac866dc 25,96-109,127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e91d2fc4bb159cc7f7bc8500107204ca89885cc0",
+  "prompts": {},
+  "sessions": {
+    "s_1d1c1ccb13efa1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-affddb00da4d95356",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
