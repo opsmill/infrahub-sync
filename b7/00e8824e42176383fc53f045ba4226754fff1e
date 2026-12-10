@@ -1,0 +1,35 @@
+dev/specs/docs/deploy-maintain-upgrade.questions.md
+  s_902467517a6b7a::t_7a4c134d5c36fd 1-9
+docs/docs/deploy/maintain/upgrade.mdx
+  s_902467517a6b7a::t_e794d538f32dcc 54-57
+  s_902467517a6b7a::t_2a79164e0b1427 3,10-14,20-22,29-53,58-77,81,86-94,96,99-100,106-110,115,124-126,131-136,144,147-151,164-167,169-172,174-178,183,185-186,191-195,202-204,206-208,213-215,218-219,222-225,227-230,233,238-239,241-243,245-254,256,258-263,265,267-268,270,273-274,277,280,283-285,287,290,293-294
+  s_902467517a6b7a::t_e6e45900af32b5 295
+dev/specs/docs/deploy-maintain-upgrade.checks.md
+  s_902467517a6b7a::t_895f53f4f4dd42 3,5,7,9-16,18-20,24
+dev/specs/docs/deploy-maintain-upgrade.md
+  s_37830cb325f866::t_9ff70d55db01b0 34,41,66,68,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b700e8824e42176383fc53f045ba4226754fff1e",
+  "prompts": {},
+  "sessions": {
+    "s_37830cb325f866": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa1fe1f8da7a33ecc",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
