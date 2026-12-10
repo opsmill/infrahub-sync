@@ -105,7 +105,7 @@ transforms:
 
 Expressions run in a Jinja2 sandbox. An expression can read the fields of the source record, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. It cannot call arbitrary Python methods or functions, change a value in place (for example with `append` or `update`), or read private attributes whose names start with `_`. An expression that tries fails the transform with an error that names the field. Registration checks the syntax of each expression and refuses a sync configuration that has a syntax error.
 
-An adapter can register more Jinja filters. See [Local adapters](../integrations/local-adapters.mdx) for the pattern.
+An adapter can register more Jinja filters. See [Local adapters](../automate/build-an-adapter.mdx) for the pattern.
 
 {/* TODO: transforming and enriching source records during mapping is in progress (INFP-654). What it adds to the Jinja templates above is not known; the product owner can supply it. */}
 

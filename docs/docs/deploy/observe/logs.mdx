@@ -2,6 +2,8 @@
 title: Read logs
 ---
 
+import prefectUiSnippet from '!!raw-loader!../../snippets/prefect-ui.override.yml';
+import CodeBlock from '@theme/CodeBlock';
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
@@ -17,7 +19,7 @@ sync, or why a service stopped. OpsMill support asks for the same logs.
 
 ## Read the log of one sync
 
-<Tabs groupId="method" queryString>
+<Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
     Open the sync. Its page shows the log of each step.
@@ -129,7 +131,173 @@ the sync, its results, its files and its events stay.
 share its clock. When the Sync API and the workers run on different hosts, synchronize their clocks,
 for example with NTP. Otherwise a stage result can be listed before the request that started it.
 
+## Read the logs of a Compose deployment
+
+```bash
+docker compose logs --no-color --tail 200
+docker compose logs --no-color --tail 200 sync-worker
+```
+
+Credentials do not appear in the logs: run failures cross one redaction boundary
+before anything is rendered.
+
+To read the lines that Sync wrote during one run, without access to the containers, use the
+Sync API:
+
+```bash
+docker compose run --rm --no-deps -T cli runs logs RUN_ID
+docker compose run --rm --no-deps -T cli runs logs RUN_ID --follow
+docker compose run --rm --no-deps -T cli events --run-id RUN_ID
+```
+
+`runs logs` prints one line per log line: time, stage, level and message. `events` prints
+what happened to the run: each request the Sync API accepted or refused, and each stage
+result. See [Read a run's log](../../reference/sync-http-api.mdx#read-a-runs-log) and
+[List events](../../reference/sync-http-api.mdx#list-events).
+
+### How long run logs are kept {#how-long-run-logs-are-kept}
+
+The Sync API reads a run's log from the Prefect flow runs that ran its stages. Prefect keeps
+those flow runs, and their logs, until its database vacuum service deletes them. Two Prefect
+server settings control this:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED` | `events` | The kinds of record the vacuum service deletes. Flow runs are deleted only when the value includes `flow_runs`. |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD` | 90 days | How long after a flow run ends it can be deleted, in seconds. The minimum is 1 hour. |
+
+The Compose file sets neither setting, so this deployment keeps every flow run and its log.
+Sync itself never deletes a flow run. To delete old flow runs, set both settings on the
+`prefect-server` service in `docker-compose.override.yml`, for example to keep flow runs for 30
+days:
+
+```yaml
+services:
+  prefect-server:
+    environment:
+      PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED: "events,flow_runs"
+      PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD: "2592000"
+```
+
+After Prefect deletes a flow run, `runs logs` for that run fails with `log-expired`. The run
+record, its results, its artifacts and its events are stored by Sync and stay readable.
+
+### Event order and container clocks
+
+The Sync API records an event for each request it decides, and the worker records an event for
+each stage result. `GET /events` orders events by the time each container recorded them. If
+the clocks of the `sync-api` and `sync-worker` containers do not agree, event order can be
+wrong, for example a stage result listed before the request that started it. Containers on one
+Docker host share the host's clock. When you run the API and the worker on different hosts,
+synchronize their clocks, for example with NTP.
+
+## Open the Prefect UI
+
+The default deployment serves no Prefect UI and publishes no Prefect port. To view
+flow runs, work pools and their logs in the Prefect UI, for example during a
+support session, add the override snippet below for the time you need it, then
+remove it. The snippet makes three changes to the `prefect-server` service:
+
+- It turns the Prefect UI on.
+- It points the static files of the UI at `/tmp/infrahub-sync/prefect-ui`. The
+  container's root filesystem is read-only, and this directory is on the
+  container's in-memory `tmpfs` mount.
+- It publishes the Prefect port on `127.0.0.1` only, at
+  `INFRAHUB_SYNC_PREFECT_PORT` (default `4200`).
+
+<CodeBlock language="yaml" title="docker-compose.override.yml">{prefectUiSnippet}</CodeBlock>
+
+### Turn the Prefect UI on
+
+1. Save the snippet as `docker-compose.override.yml` in the directory that holds
+   `docker-compose.yml`. Docker Compose reads a file with this name automatically.
+   If the directory already has one, merge the snippet into it instead, as
+   described in the next section.
+2. Recreate the Prefect server:
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Browse to `http://127.0.0.1:4200`, or to the port set in
+   `INFRAHUB_SYNC_PREFECT_PORT`. On a remote host, forward that port over SSH,
+   for example with `ssh -L 4200:127.0.0.1:4200 <host>`: the snippet does not
+   publish the UI on any other address.
+4. The UI asks for a password once per browser. Enter the whole value of
+   `INFRAHUB_SYNC_PREFECT_AUTH_STRING`, which is the Prefect API credential. Read
+   it from `.env` in a text editor or with
+   `sed -n 's/^INFRAHUB_SYNC_PREFECT_AUTH_STRING=//p' .env`; never `source` the
+   file. Every Prefect API call, including the calls from the UI, is refused without it.
+5. Optional: to have `infrahub-sync runs show` and the run responses link each flow run
+   to its page in the UI, set `INFRAHUB_SYNC_PREFECT_UI_URL` in `.env` to the address you
+   browse to, for example `http://127.0.0.1:4200`, then run `docker compose up -d --wait`.
+   The Sync API adds `/runs/flow-run/<flow-run-id>` to that address, and keeps any path
+   in it, so a UI served under a path prefix also works. Leave it empty to turn the
+   link off; `runs show` then prints `prefect_flow_run_url: <none>`.
+
+The Prefect API answers on the same port, so anyone on the host who holds the
+credential can change the deployment the worker runs while the snippet is in
+place. See [Prefect API authentication](../install/container-image.mdx#prefect-api-authentication).
+
+### Valid values of `INFRAHUB_SYNC_PREFECT_UI_URL`
+
+The value must be empty, or an absolute `http` or `https` URL with a host. It must not
+hold a user name, a password, a query or a fragment. The Sync API reads the value when it
+starts. If the value is not valid, `sync-api` refuses to start, before it builds any other
+part of the service, and its log reads:
+
+```text
+INFRAHUB_SYNC_PREFECT_UI_URL must be an absolute http or https URL without credentials, query or fragment
+```
+
+The message does not repeat the value, because an address pasted from a browser can hold
+credentials. Correct the value in `.env`, then run `docker compose up -d --wait`.
+
+### Merge the snippet into an existing `docker-compose.override.yml`
+
+Docker Compose reads one `docker-compose.override.yml`, and merges it into
+`docker-compose.yml` key by key. If the file already exists, do not replace it:
+
+- If the file has no `prefect-server` entry under `services`, add the
+  `prefect-server` block of the snippet under the existing `services` key.
+- If the file already has a `prefect-server` entry, add the two `environment`
+  keys and the `ports` entry of the snippet to it. Keep the entries it already
+  has.
+- Check the result before you start it. The command prints the merged service without
+  filling in the values from `.env`, so it prints no credential. Look for
+  `PREFECT_UI_ENABLED: "true"` and one `prefect-server` port bound to `127.0.0.1`:
+
+  ```bash
+  docker compose config --no-interpolate prefect-server
+  ```
+
+  Without `--no-interpolate`, `docker compose config` prints every credential the service
+  receives. Do not run it that way, and do not share `docker inspect` output, which prints a
+  container's whole environment.
+
+To keep the snippet in its own file instead, save it under another name, for
+example `prefect-ui.override.yml`, and name every file on each command, starting
+with `-f docker-compose.yml -f docker-compose.override.yml` if you have one:
+`docker compose -f docker-compose.yml -f prefect-ui.override.yml up -d`. A command
+that omits the file runs the deployment without it.
+
+### Close the Prefect UI again
+
+Remove the snippet: delete `docker-compose.override.yml` if it holds nothing else,
+or remove the lines you merged into it. Then recreate the Prefect server:
+
+```bash
+docker compose up -d
+```
+
+If you set `INFRAHUB_SYNC_PREFECT_UI_URL`, empty it in `.env` before you run the command above, so that
+`runs show` no longer prints a link to a UI that is closed.
+
+The Prefect server restarts with the UI off and no published port. The Sync
+services reconnect to it on the deployment's network, and no data is lost:
+Prefect keeps its state in PostgreSQL.
+
 ## Related pages
 
 - [Check health](./health.mdx): find which component is down first.
-- [Compose deployment guide](../install/compose-deployment.mdx#logs): the full procedure.
+- [Compose deployment guide](#read-the-logs-of-a-compose-deployment): the full procedure.

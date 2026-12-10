@@ -14,18 +14,18 @@ Sync in one step when nobody needs to check the changes before they are written,
 
 ## Start the sync
 
-<Tabs groupId="method" queryString>
-  <TabItem value="cli" label="CLI" default>
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+In the dialog that starts a run, choose **Sync without review**, tick the confirmation, and select **Sync now**.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync sync --config-id CONFIG_ID --version 1 --branch BRANCH \
   --reason "inventory synchronization"
 ```
-
-  </TabItem>
-  <TabItem value="web" label="Web interface">
-
-In the dialog that starts a run, choose **Sync without review**, tick the confirmation, and select **Sync now**.
 
   </TabItem>
   <TabItem value="api" label="HTTP API">
@@ -52,7 +52,7 @@ In a script or a cron entry, where no one can answer, pass `--yes`. Without `--y
 
 ## Read the result
 
-The worker saves the plan before the first write. Read it afterwards with `infrahub-sync runs plan RUN_ID`; [Review the plan](./running-a-sync.mdx#review-the-plan) describes the output.
+The worker saves the plan before the first write. Read it afterwards with `infrahub-sync runs plan RUN_ID`; [Review the plan](./create-review-apply.mdx#review-the-plan) describes the output.
 
 ## When the sync stops after its plan
 
@@ -65,12 +65,12 @@ hint: Review the plan with `infrahub-sync runs plan <run_id> --problems` and `--
 
 No option of `sync` skips the stop. Choose one of two ways forward:
 
-- Review the left-out records, then apply the stopped run once with `--confirm-left-out`. [Create, review and apply a plan](./create-review-apply.mdx#left-out-records) describes the review.
-- Fix the problems of the records in the source data or in the package, then start a new `sync`. The new sync writes those records too.
+- Review the left-out records, then apply the stopped run once with `--confirm-left-out`. [Create, review and apply a plan](./create-review-apply.mdx#review-the-problems-and-the-left-out-records) describes the review.
+- Fix the problems of the records in the source data or in the sync configuration, then start a new `sync`. The new sync writes those records too.
 
 ## Related pages
 
 - [Create, review and apply a plan](./create-review-apply.mdx) when someone has to check each change before it is written.
 - [Review changes in a Proposed Change](./proposed-change.mdx) when a second person has to review the changes before they reach the default branch.
-- [Schedule sync runs](../automated-syncs/orchestration.mdx) to start the same sync at fixed times.
-- [Recover from an interrupted apply](./running-a-sync.mdx#recover-from-an-interrupted-apply) when the sync stops while it writes. It then ends with the phase `sync-interrupted`.
+- [Schedule sync runs](../automated-syncs/overview.mdx) to start the same sync at fixed times.
+- [Recover from an interrupted apply](../history-and-recovery/recover.mdx#find-which-case-the-sync-is-in) when the sync stops while it writes. It then ends with the phase `sync-interrupted`.

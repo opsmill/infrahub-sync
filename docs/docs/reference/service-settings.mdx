@@ -3,7 +3,7 @@ title: Service settings
 description: Every setting of an Infrahub Sync installation, with its accepted values, its default and the container that reads it.
 ---
 
-This page lists the settings that an administrator sets when installing, configuring or changing Infrahub Sync. Find the group that holds the setting, then read its default, the values that it accepts and the container that reads it. [Install Infrahub Sync with Docker Compose](../deploy/install/compose-deployment.mdx) describes the steps of an installation.
+This page lists the settings that an administrator sets when installing, configuring or changing Infrahub Sync. Find the group that holds the setting, then read its default, the values that it accepts and the container that reads it. [Install Infrahub Sync with Docker Compose](../deploy/install/overview.mdx) describes the steps of an installation.
 
 {/* TODO: add the Helm value that sets each variable, as a column of each table, once the Helm chart ships. The Kubernetes page says its pull request (opsmill/infrahub-helm 129) is not merged. Who can supply it: the maintainers. */}
 
@@ -36,7 +36,7 @@ Three credentials have no default value. When one is missing, Compose stops befo
 
 Changing `INFRAHUB_SYNC_ENCRYPTION_KEY` is not supported, and without the key every stored credential must be entered again. The tokens and passwords of your sources and of your destination Infrahub are not in `.env`: an administrator stores them in the Sync API.
 
-`sync-api` applies the `admin` password at each start and then removes it from its own process environment. To change it, see [Recover or rotate the `admin` account](../deploy/install/compose-deployment.mdx#recover-or-rotate-the-admin-account).
+`sync-api` applies the `admin` password at each start and then removes it from its own process environment. To change it, see [Recover or rotate the `admin` account](../deploy/install/configure.mdx#recover-or-rotate-the-admin-account).
 
 ## Internal credentials
 
@@ -59,7 +59,7 @@ The defaults are written in a public file. For a deployment that holds real data
 | --- | --- | --- |
 | `INFRAHUB_SYNC_BIND_ADDRESS` | `127.0.0.1` | The address that the published Sync API port binds to. |
 | `INFRAHUB_SYNC_API_PORT` | `8001` | The published Sync API port. |
-| `INFRAHUB_SYNC_PREFECT_PORT` | `4200` | The host port of the Prefect UI. The Compose file does not publish the Prefect port, so this setting has no effect without the override snippet in [Open the Prefect UI](../deploy/install/compose-deployment.mdx#open-the-prefect-ui). |
+| `INFRAHUB_SYNC_PREFECT_PORT` | `4200` | The host port of the Prefect UI. The Compose file does not publish the Prefect port, so this setting has no effect without the override snippet in [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui). |
 | `INFRAHUB_SYNC_PREFECT_UI_URL` | empty | The address that you open the Prefect UI at, for example `http://127.0.0.1:4200`. Run responses and `infrahub-sync runs show` then link each flow run to its Prefect UI page. Empty turns the links off. The Sync API refuses to start when the value is not an absolute `http` or `https` URL, or when it contains credentials, a query or a fragment. |
 
 ## Accounts and sessions
@@ -93,7 +93,7 @@ The API and the CLI refuse every change to the password, the tokens, the level o
 
 The service reads no access key or secret key of its own for the object store. It uses the standard credential chain of Boto3. The Compose file maps `INFRAHUB_SYNC_S3_ACCESS_KEY` to `AWS_ACCESS_KEY_ID` for this reason. When a Sync service starts, it creates the PostgreSQL schema, so the database role needs the privileges to create the product tables and to read and write their rows.
 
-See [Use your own S3-compatible store](../deploy/install/compose-deployment.mdx#use-your-own-s3-compatible-store).
+See [Use your own S3-compatible store](../deploy/install/configure.mdx#use-your-own-s3-compatible-store-with-compose).
 
 ## Automatic resume and run admission
 
@@ -102,7 +102,7 @@ See [Use your own S3-compatible store](../deploy/install/compose-deployment.mdx#
 | `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Read by `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. Accepted values: `true`, `1`, `yes`, `on`, `false`, `0`, `no`, `off`, in any case. Any other value, including an empty one, stops `sync-api` at startup. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | `300` | How long a run admission stays valid. A whole number from 1 to 86400. An execution that no worker claimed by this deadline becomes abandoned. |
 
-The Sync API reads `INFRAHUB_SYNC_AUTOMATIC_RESUME` each time it ends a write as interrupted. After you change it in `.env`, run `docker compose up -d --wait`. The cases in which the Sync API does not resume a run are in [Automatic resume of an interrupted write](../deploy/observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write), which also describes how to [turn it on](../deploy/observe/day-2-operations.mdx#turn-automatic-resume-on).
+The Sync API reads `INFRAHUB_SYNC_AUTOMATIC_RESUME` each time it ends a write as interrupted. After you change it in `.env`, run `docker compose up -d --wait`. The cases in which the Sync API does not resume a run are in [Automatic resume of an interrupted write](../history-and-recovery/recover.mdx#check-whether-automatic-resume-is-handling-the-sync), which also describes how to [turn it on](../history-and-recovery/recover.mdx#turn-automatic-resume-on).
 
 ## Health
 
@@ -111,7 +111,7 @@ The Sync API reads `INFRAHUB_SYNC_AUTOMATIC_RESUME` each time it ends a write as
 | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` | `3` | Read by `sync-api`. The number of seconds that `GET /api/health` waits for each component and for the read of the work pool. A component that does not answer in time is reported `down` with the error `timeout`. A whole number from 1 to 60. |
 | `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `1` | Read by `sync-api`. `GET /api/health` answers `503` when fewer workers than this number are live. A whole number from 1 to 999999999. |
 
-[Check health and status](../deploy/observe/day-2-operations.mdx#check-health-and-status) describes the health report.
+[Check health and status](../deploy/observe/health.mdx#read-the-result-on-a-compose-deployment) describes the health report.
 
 ## Prefect and workers
 
@@ -131,7 +131,7 @@ A worker also reads these values, which the Compose file sets for the worker:
 
 ## Adapter installs and package indexes
 
-These settings control how `sync-api` and `sync-worker` install adapter versions. The Compose file sets only `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-worker` and reads no other adapter limit from `.env`, so the services run with the defaults below. To change a limit, set it in `docker-compose.override.yml` on each service that reads it, and set the same value on both services. [Manage adapter versions](../integrations/managing-adapters.mdx#settings-of-the-deployment-for-adapter-files) describes each setting.
+These settings control how `sync-api` and `sync-worker` install adapter versions. The Compose file sets only `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-worker` and reads no other adapter limit from `.env`, so the services run with the defaults below. To change a limit, set it in `docker-compose.override.yml` on each service that reads it, and set the same value on both services. [Manage adapter versions](../deploy/install/adapters.mdx#settings-of-the-deployment-for-adapter-files) describes each setting.
 
 | Variable | Default | Read by | What it sets |
 | --- | --- | --- | --- |

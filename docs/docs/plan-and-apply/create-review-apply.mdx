@@ -9,6 +9,27 @@ You create a plan, review it, optionally verify it against Infrahub, and apply i
 
 Infrahub Sync has no approval step. When a second person must review a write before it reaches the default branch, use a schedule with branch review, which sends the changes to Infrahub as a [Proposed Change](./proposed-change.mdx).
 
+## Who can do each step
+
+Every signed-in account can do steps 3 to 6, with or without a role, on the runs of every
+account. One person can do every step, or several people can share the steps: one account plans
+and another reviews and applies the same run. The checksum that you pass to `apply` names the plan
+you reviewed. When a second person must review a write before it reaches the default branch, use
+a schedule with [branch review](./proposed-change.mdx).
+
+Registering a sync configuration, adding a version and validating a
+registered version (`configs register`, `configs version`, `configs validate`) need Configuration
+Manager or an administrator. Every signed-in account can also:
+
+- list and view configurations, runs, saved plans, results, logs and artifacts;
+- resume an interrupted run, and run `sync`;
+- cancel the running stage of any account's run, or withdraw a finished plan.
+
+A refused request answers `403 forbidden`, and the message names the roles that allow it, for
+example `this operation requires Configuration Manager or an administrator`. The
+roles and how to grant them are described in
+[Built-in roles](../deploy/security/accounts.mdx#built-in-roles).
+
 {/* TODO: the product owner to confirm this section, which states the situation from the plan entry. The capabilities page, the roadmap and the discovery brief were not re-read for this draft. */}
 ## Why review a saved plan
 
@@ -16,76 +37,324 @@ A team that loads data into Infrahub under a change process finds problems befor
 
 ## Before you start
 
-- A registered and validated version of a configuration package. [Run a sync](./running-a-sync.mdx#register-the-package) describes both steps.
-- The CLI connected to the Sync API. [Connect the CLI to the Sync API](./running-a-sync.mdx#connect-the-cli-to-the-sync-api) describes it.
+- A registered and validated version of a sync configuration. [Register and validate a sync configuration](../mapping/register-and-validate.mdx) describes both steps.
+- The CLI connected to the Sync API. [Connect the CLI to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api) describes it.
 - The branch that the sync writes to. A version that declares a branch always writes to it. Otherwise you give the branch when you create the plan. {/* TODO: a maintainer to say which branch `plan` and `apply` use when the version declares none and `--branch` is not given. Only the `sync` command is documented to use `main`. */}You give the same branch to the apply, and in the web interface you type the branch name to confirm it.
 
 ## Create a plan
 
-<Tabs groupId="method" queryString>
-  <TabItem value="cli" label="CLI" default>
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Start a run and choose **Plan for review**, which writes nothing. Select **Create plan**. [Use the web interface](../introduction/web-interface.mdx) shows each page next to its CLI commands.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync plan --config-id CONFIG_ID --version 1 \
   --branch BRANCH --reason "review inventory import"
 ```
 
-`plan` waits for the plan, then prints the `run_id`, the `plan_checksum` and the number of changes by action and by kind. The CLI waits for at most 30 minutes by default; `--wait-timeout` changes the wait, in seconds. See the [CLI reference](../reference/cli.mdx).
-
-  </TabItem>
-  <TabItem value="web" label="Web interface">
-
-Start a run and choose **Plan for review**, which writes nothing. Select **Create plan**. [Use the web interface](../introduction/web-interface.mdx) shows each page next to its CLI commands.
+`plan` asks the Sync API to create a plan. The worker reads the source and the destination and saves the plan. It writes nothing to the destination. By default, `plan` waits for the plan, then prints the `run_id`, the `plan_checksum` and the number of changes by action and by kind. The CLI waits for at most 30 minutes by default; `--wait-timeout` changes the wait, in seconds. See the [CLI reference](../reference/cli.mdx).
 
   </TabItem>
 </Tabs>
 
+### Follow the read of each side
+
+To follow the reads while the plan runs, start it with `--no-wait`, then run `runs show`
+again until the stage ends. `plan --no-wait` can return before the worker starts the stage,
+and the read lines appear only once the worker has started it. This example repeats
+`runs show` every 5 seconds; press Ctrl+C to stop it:
+
+```bash
+infrahub-sync plan --config-id CONFIG_ID --version 1 --no-wait
+while true; do infrahub-sync runs show RUN_ID; sleep 5; done
+```
+
+`runs show` prints a `source_read` and a `destination_read` line after
+`prefect_flow_run_url`. They show the read state of each side in the run's latest `plan` or
+`sync` execution, even after `verify` or `apply` executions:
+
+```text
+source_read: state=succeeded mode=full started_at=2026-11-09T10:00:01+00:00 ended_at=2026-11-09T10:00:13+00:00 nodes=DcimDevice:3,LocationSite:2
+destination_read: state=failed started_at=2026-11-09T10:00:01+00:00 ended_at=2026-11-09T10:00:04+00:00 error=ConnectionError
+```
+
+Each side starts as `state=waiting`, then shows `state=reading` with `started_at` while the
+worker reads it. A read that ends shows `state=succeeded`, with the read `mode` (`full` or
+`incremental`; `full` only when every top-level kind of the side was extracted in full) and
+the number of `nodes` of each kind, or `state=failed`, with the class name
+of the error. When the stage ends before a side's read ends, that side shows
+`state=not_started` or `state=interrupted`, with no `ended_at`. A side whose read state the
+worker could not store, whose end the service did not record, or whose stored state does not
+parse, shows `<none>`. A key with no value is left out. Neither line is printed for a run
+created before the service recorded the read state, while the worker has not started the
+latest `plan` or `sync` execution, or when the worker could not store the read state of
+either side. Only
+`runs show` prints these lines; `plan`, `sync`, `verify`, `apply` and `runs cancel` do not. The
+[Sync HTTP API reference](../reference/sync-http-api.mdx#read-state-of-each-side) describes each
+state.
+
+After the two read lines, `runs show` prints one `plan_<part>` line for each part of the plan
+step that started, so you can view which part of a plan takes the time:
+
+```text
+plan_waiting: 4.0s
+plan_preparing: 5.1s
+plan_comparing: 31.7s
+plan_checking: 2.3s
+plan_saving: running
+```
+
+`plan_waiting` is the time the execution waited for a worker, and `plan_preparing` the time
+from the moment a worker took it to the start of the first read. `plan_comparing` covers
+deriving the operations, `plan_checking` the checks on the derived plan, which build the plan
+report, and `plan_saving` writing and publishing the plan. A part that ended shows its duration in
+seconds, and the part that runs shows `running`. A part that was running when the stage
+failed, was cancelled or was interrupted shows `stopped after <seconds>s`, or `stopped`
+when the service has not recorded the stage's verdict yet. A part that did not start prints no
+line, and a run created before the service recorded these timings prints no `plan_` line. These
+lines are subject to change in a later release; the
+[Sync HTTP API reference](../reference/sync-http-api.mdx#timings-of-the-plan-step) describes
+each part.
+
+When a side's read ends, the run's log also holds one line for it, which
+`infrahub-sync runs logs RUN_ID` prints. The example shows the message only; `runs logs` also
+prints each line's timestamp, stage and level:
+
+```text
+Load: source read succeeded (full): 5 nodes; DcimDevice 3, LocationSite 2
+Load: destination read failed (ConnectionError)
+```
+
+A `sync` run shows the same lines for its `sync` stage.
+
 ## Review the plan
 
-The summary counts the changes by action and by kind. To read the changes one by one, print them:
+The summary counts the changes by action and by kind. To read the changes one by one, print them. The commands below show the options that narrow the output.
 
 ```bash
 infrahub-sync runs plan RUN_ID --detail
+infrahub-sync runs plan RUN_ID --detail --kind <destination-kind>
+infrahub-sync runs plan RUN_ID --detail --action <create|update|delete>
+infrahub-sync runs plan RUN_ID --samples 3
+infrahub-sync runs plan RUN_ID --json
 ```
 
-Each change starts with one line: the operation ID, the action, the kind and the identity of the node. The lines below it show the values that the change writes and one line for each peer of each relationship:
+`runs plan` prints the summary and the checksum. `--detail` also prints every operation.
+`--kind` limits the list to one destination kind, and `--action` limits it to creates, updates
+or deletes. The two can be combined. A kind that matches no operation is an input error.
+
+Each operation starts with one line: the operation ID, the action, the destination kind and the
+identity of the node. The lines below it show the values the operation writes (`payload`) and
+one line for each peer of each relationship:
 
 ```text
 op_3f2a9c0d1e4b5a67 create InterfacePhysical device=Rack-1,DM-Akron,rtr01 name=ge-0/0/0
   payload: {"mtu":1500,"name":"ge-0/0/0"}
   device -> DcimDevice[Rack-1,DM-Akron,rtr01]
   tags -> BuiltinTag[core]
+  tags -> BuiltinTag[prod]
 ```
 
-The plan can also list deletes, for nodes that Infrahub holds and the source does not contain. An apply never runs a delete. The detailed output marks each delete as `(not executed)`, so do not expect a listed delete to happen. The options that filter a large plan, and the rules for how identities are printed, are in the [CLI reference](../reference/cli.mdx).
+A peer is printed by its kind and its identity values, without the names of the identity
+fields. The values are in the alphabetical order of the field names. When an identity field
+refers to another peer, the identity values of that peer are printed in its place. In the
+example, the identity of the device has the fields `location` and `name`, and the identity of
+its rack has the fields `name` and `site`: the device `rtr01` is in the rack `Rack-1` of the
+site `DM-Akron`. An identity value of a peer is printed between double quotes in the same cases as
+an identity value of the node, and also when it contains a comma or a square bracket, so each
+value ends only at the next comma outside quotes. `<field> -> no peers` means that the operation removes every peer of a
+relationship that can hold several.
 
-### Left-out records
-
-A plan checks every source record before it saves anything. A record that cannot be written as it is, for example a Dropdown value that is not one of the attribute's choices, is left out of the plan with its reason, and so are the records that depend on it through a required relationship. A record that lacks only an optional relationship is still synced, without that relationship.
-
-After the counts, `plan` prints how many records it left out and the first 20 problems:
+To review a plan that is too large to read in full, start with `--samples <number>`. For each
+destination kind and action, it prints the number of operations and that number of its first
+operations, in the order that apply writes them:
 
 ```text
-left_out: 6 (with a problem: 1, depending on one: 5)
-problems: 1
+InterfacePhysical create: 3 of 1420 operations shown
+op_3f2a9c0d1e4b5a67 create InterfacePhysical device=Rack-1,DM-Akron,rtr01 name=ge-0/0/0
+  payload: {"mtu":1500,"name":"ge-0/0/0"}
+  device -> DcimDevice[Rack-1,DM-Akron,rtr01]
+...
 ```
 
-List every entry with `infrahub-sync runs plan RUN_ID --left-out`, or every problem with `--problems`. Fix a problem in the source data or in the package, then create a new plan. The next plan on the same source data lists the records again until you fix them. {/* TODO: a maintainer to say whether this page names the problem types or links the reference. The problem types are listed in the Run a sync page. */}
+`--samples` does not print the other operations of a kind and action. Print them with `--detail`,
+`--kind` and `--action`. `--kind` and `--action` also limit the output of `--samples`. `--samples`
+and `--detail` cannot be combined.
+
+`--json` prints the plan that the Sync API returns as one JSON object, with the field names and
+the kind of every peer. Use it when a value contains a comma, or to query a large plan with a
+tool such as `jq`. It cannot be combined with another option.
+
+The `operations` line counts only creates, updates and deletes. A plan with `operations: 0`
+writes nothing, but its `left_out`, `problems` and `kept_without_relationship` counts can still
+be above zero. Records left out, problems and kept records are part of the plan report, not
+operations. When `left_out` is above zero, the plan does not import those records, and the next
+plan on the same source data lists them again. See
+[Review the problems and the left-out records](#review-the-problems-and-the-left-out-records).
+
+The review prints control characters and invisible characters in source values as visible
+escapes, such as `\x1b` or `\u202e`, so a value cannot hide or rewrite a line. Only the
+printed review changes: the saved plan and JSON output keep the real values. A value that
+contains the literal text `\x1b` looks the same as an escaped character, except in an identity
+value, where a literal backslash is printed as `\\`.
+
+Each operation line of `--detail` names the object by its identity, as `key=value` fields
+separated by a space. An identity value is printed between double quotes when it is empty or
+contains a space or other whitespace, `=`, `(`, `)`, `'`, `"` or `\`. Inside the quotes, a
+backslash is printed as `\\` and a double quote as `\"`, so the value ends only at the closing
+quote. A value such as `edge-01` is printed without quotes.
+
+```text
+op_1 create Device name="x site=prod (not executed)"
+op_2 create Device name=edge-01 site="par 1"
+op_3 delete Site name=retired (not executed)
+```
+
+In this example, `op_1` is a create whose name contains the text `site=prod (not executed)`.
+Only text after the last identity field, outside the quotes, is a marker. The `record:` and
+`failed operation:` lines of a failed run print identities the same way.
+
+The plan can contain delete operations for destination objects that the source does not
+contain. Apply never executes a delete. The detailed output marks each delete as
+`(not executed)`, and the summary states how many deletes apply will skip. When the
+destination side was not read in full, the plan contains no deletes and the review says so.
+See [Deletes in a plan](../reference/cache-layout#deletes-in-a-plan).
+
+### Review the problems and the left-out records
+
+`runs plan` prints the same counts as `plan`:
+
+- `left_out`: the records the plan does not write. Each record counts once, either because it
+  has a problem or because it depends on a left-out record through a required relationship.
+- `problems`: the number of problems. One problem can name several records, for example two
+  source records with the same identity.
+- `problems_by_type`: the number of problems of each problem type, printed when the plan has
+  problems.
+- `kept_without_relationship`: the records the plan writes without one optional relationship,
+  because that relationship refers to a left-out record or to a record the source does not
+  return.
+
+Two more lines appear only when they apply. `deletes not computed for <kind>` names a kind for
+which the plan computes no delete, because a left-out record of that kind has no known
+identity, or because Infrahub holds several nodes with the same identity. `Dropdown values were
+not checked` means the run had no destination schema snapshot, so the plan did not compare
+Dropdown values with their choices.
+
+A left-out record protects only the Infrahub node that has the record's own identity. A node in
+Infrahub with a different identity can still be listed as a delete, for example when the
+record's identity changed in the source, or when version 2 wrote the node under an identity
+that merged several records. The deletes of the nodes that depend on that node, such as the
+devices and interfaces in a rack, can be listed too. The plan records its deletes, and an
+apply never runs them: it lists them in `skipped_delete_operations`
+([ADR 0004](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0004-deletes-are-recorded-but-never-executed.md)).
+
+To list every entry, use one of these options of `runs plan`:
+
+```bash
+infrahub-sync runs plan RUN_ID --problems
+infrahub-sync runs plan RUN_ID --problems --type dropdown_value_not_in_choices
+infrahub-sync runs plan RUN_ID --left-out --kind DcimDevice
+infrahub-sync runs plan RUN_ID --kept
+```
+
+Each option reads every page and prints one line per entry: the problem type or the cause, the
+kind, the record's identity (or its source ID when the identity is not known), and the reason.
+`--kind` limits a list to one kind, and `--type` limits `--problems` to one problem type.
+`--problems`, `--left-out`, `--kept`, `--detail` and `--samples` cannot be combined.
+
+The problem types are:
+
+- `dropdown_value_not_in_choices`: a mapped value of a Dropdown attribute is not one of its
+  choices in the destination schema.
+- `duplicate_source_identity`: two or more source records of one kind have the same identity.
+- `destination_identity_collision`: two or more creates would form the same Infrahub
+  human-friendly ID.
+- `wrong_value_type`: a value does not have the type the attribute needs.
+- `required_peer_excluded_by_filter`: a configured filter removed the peer of a required
+  relationship.
+- `required_relationship_empty_in_source`: a source record holds no peer for a required one-peer
+  relationship. The plan leaves the record out and counts it in `left_out`, and its Infrahub
+  node is kept as it is.
+- `identities_merge_in_destination`: two or more source records with different identities
+  would be stored as one Infrahub node.
+- `peer_not_found_in_source`: a record refers to a peer that the source does not return.
+- `destination_identity_ambiguous`: Infrahub holds two or more nodes of one kind with the same
+  identity.
+- `transform_failed`: a configured transform failed for one record.
+
+Two cases to know when you read the list:
+
+- When records of one kind refer to each other in a cycle, for example two locations that each
+  name the other as `parent`, one reference of the cycle is listed as
+  `peer_not_found_in_source`. Its reason says that the source returns the peer and that the
+  records refer to each other in a cycle.
+- A record whose value has the wrong type, or whose transform fails, lists only that problem.
+  If the record also has a Dropdown value that is not one of the choices, that problem appears
+  in the next plan, after you fix the first one. The record is left out in both plans.
+
+Fix each problem in the source data or in the sync configuration, then create a new plan. When the plan
+leaves out records that you accept to leave out for now, apply it with the confirmation that
+[Apply the plan](#apply-the-plan) describes.
+
+The Sync API serves the same lists at `GET /runs/{run_id}/plan/problems`, `/plan/left-out` and
+`/plan/kept`; see the [Sync HTTP API reference](../reference/sync-http-api.mdx#review-the-problems-of-a-plan).
+
+After the review, two commands follow, each with one purpose:
+
+1. `verify` checks that the saved plan would still apply now, without writing.
+2. `apply` writes the plan to the destination, when the checksum you pass is the checksum of the
+   saved plan.
+
+`verify` is always optional.
 
 ## Verify the plan against Infrahub
 
-Verifying is optional. It runs every check that the apply runs before its first write, and it writes nothing. It needs to reach Infrahub with the same credentials and network access that the apply uses, so it fails when it cannot.
+`verify` runs every check that `apply` runs before its first write, and writes nothing. The
+worker connects to the destination for this, with the same credentials and network access
+that `apply` uses, so `verify` fails when it cannot reach the destination. The checks are:
 
-```bash
-infrahub-sync verify RUN_ID --reason "check plan before apply"
-```
+- The saved plan files are unchanged: the plan belongs to this run, the plan checksum and the
+  saved source snapshot are unchanged, and the configuration version and plan format are the
+  ones the plan was created with.
+- The current destination schema matches the schema the plan was made against.
+- The destination URL and branch match the ones the plan recorded.
+- The destination adapter can apply a saved plan, and every planned field still exists in the
+  destination schema and can still be written.
+- For a destination that records lineage, such as Infrahub: the plan records an import
+  account, the apply would run with that same import account, and the `source` and `owner`
+  nodes that the sync configuration names exist in the destination.
 
-A verified plan is not an accepted plan. `verify` records no decision about the plan: the decision to write is the apply that names the checksum of the plan you reviewed.
+On success, `verify` prints one `check: NAME passed` line for each check, in the order it ran
+them, such as `check: destination_schema passed`. When a check fails, `verify` exits with a
+non-zero status and the run's phase stays `planned`. Before the `error: run-terminal` line,
+`verify` prints `verify failed: ERROR_TYPE`, one `failed_check: NAME` line for each check
+that failed, such as `failed_check: destination_binding`, and, when the run recorded a next
+action, a `hint:` line that says what to do. `runs results RUN_ID` shows the same failure under `verify_failure`: `failed_checks`
+names the check, `error_type` names the refusal, and `next_action` says what to do. The
+refusal is the same one that `apply` reports when it refuses on that check.
+
+`verify` describes the destination when it read it. It does not change the run's phase, does
+not compute a new plan, and does not wait for an `apply` of the same configuration that is
+writing. `apply` runs the same checks again before its first write.
+
+### `verify` records no decision
+
+A verified plan is not an accepted plan. `verify` records no decision about the plan. The decision to write is the `apply` that names the
+checksum of the plan you reviewed.
 
 ## Apply the plan
 
-<Tabs groupId="method" queryString>
-  <TabItem value="cli" label="CLI" default>
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Select **Apply** on the run, type the destination branch to confirm it, and select the button that names the number of changes.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 Give the checksum that the review printed, and the same branch that you gave to `plan`:
 
@@ -95,44 +364,346 @@ infrahub-sync apply RUN_ID --expected-checksum CHECKSUM \
 infrahub-sync runs show RUN_ID
 ```
 
-When `runs show` reports `phase: applied` and `execution_state: completed`, the apply is finished.
-
-  </TabItem>
-  <TabItem value="web" label="Web interface">
-
-Select **Apply** on the run, type the destination branch to confirm it, and select the button that names the number of changes.
+The service compares the checksum with the saved plan and refuses a mismatch before it writes. The CLI never reads or builds a local plan. When `runs show` reports `phase: applied` and `execution_state: completed`, the apply is finished.
 
   </TabItem>
 </Tabs>
 
-When the plan leaves out records, the apply stops before any write until you confirm that you reviewed them. Add `--confirm-left-out`, or tick the confirmation in the web interface. Without it, the CLI prints the number of left-out records:
+The Sync API checks the account that sent `apply` a second time, when a worker picks up the
+write:
+
+- When the account was disabled or deleted before a worker picked up the write, the worker does
+  not start it and the destination receives no write. The stage ends `abandoned`. A run whose
+  first `apply` or whose `sync` ends this way is in phase `abandoned` and cannot be applied;
+  create a new plan. A run whose resume ends this way stays interrupted, and another active
+  account verifies and resumes it.
+- When a worker already started the write, disabling or deleting the account does not stop it.
+  The write finishes. A later resume of the run needs an active account.
+
+The same rule applies to `sync` and `runs resume`.
+
+When the plan leaves out records, the apply needs your confirmation that you reviewed them.
+Add `--confirm-left-out`:
+
+```bash
+infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --confirm-left-out \
+  --branch BRANCH --reason "apply reviewed inventory import, left-out records reviewed"
+```
+
+Without it, the command stops before any write and prints the number of left-out records:
 
 ```text
 apply refused: this plan leaves out 6 records; confirm with --confirm-left-out
 ```
 
-The apply stops in these cases:
+The left-out count is part of the plan that the checksum identifies, so the confirmation always
+refers to the plan you reviewed. On a plan that leaves out nothing, `--confirm-left-out` has no
+effect.
 
-- The service refuses a checksum that differs from the checksum of the saved plan, before it writes.
-- Before the first write, and again before each operation, the apply checks every planned field against the current Infrahub schema. When a field is no longer writable, or a planned value would be dropped, it refuses the write and names the kind and the field. Create and review a new plan.
-- A plan saved by a release earlier than the one that added problem reporting can be reviewed but not applied. Create a new plan.
+A plan saved in format 2 or 3, by a release earlier than the one that added problem reporting,
+can still be reviewed, but it cannot be applied, because it was never checked for problems. The
+apply stops before any write with `PlanFormatApplyUnsupportedError`. Create a new plan and
+apply that one.
 
-If the apply stops, the changes that it wrote before it stopped stay written. For a large apply, the default wait of 30 minutes can end before the apply does; the run continues on the service, and `--wait-timeout` sets a longer wait. See [Recover from an interrupted apply](./running-a-sync.mdx#recover-from-an-interrupted-apply).
+Before the first write, apply checks every planned field against the current destination
+schema. It repeats the check for each operation before that operation's write. If a field is
+no longer writable, or a planned value would be dropped, apply refuses the write and names
+the kind and the field. Create and review a new plan in that case. Operations applied before
+a refusal stay applied.
+
+The check before each write does not compare a value with the choices of a Dropdown attribute.
+The plan does that instead, when the run has a destination schema snapshot: a value that is not
+one of the choices, such as a NetBox device status `planned` for a `status` attribute whose
+choices are `active`, `provisioning`, `maintenance`, `deprecated`, and `reserved`, is a
+`dropdown_value_not_in_choices` problem, and the plan leaves that record out. When the plan
+prints `Dropdown values were not checked`, the run had no snapshot, so the plan can hold such a
+value. Infrahub then rejects that write during the apply, and the apply stops there. In both
+cases, translate such values with a transform in the sync configuration; see the
+[Schema mapping reference](../reference/schema-mapping.mdx).
+
+The service refuses to apply a run in phase `cancelled` (`run-cancelled`). Create a new plan
+run instead.
+
+If the apply stops, the changes that it wrote before it stopped stay written. For a large apply, the default wait of 30 minutes can end before the apply does; the run continues on the service, and `--wait-timeout` sets a longer wait. See [Recover a failed sync](../history-and-recovery/recover.mdx).
 
 ## Withdraw a plan
 
-To withdraw a plan that you do not want applied, cancel its run:
+To withdraw a finished plan, cancel its run:
 
 ```bash
 infrahub-sync runs cancel RUN_ID --yes
 ```
 
-The run's phase becomes `cancelled`, nothing is written to Infrahub, and the apply refuses the run. To try again, create a new plan.
+The run's phase becomes `cancelled`.
+Nothing is written to the destination or sent to Prefect. After that, `apply`
+refuses the run (`run-cancelled`); to try again, create a new plan run. Cancelling a run that is
+already cancelled is refused (`run-already-cancelled`), and cancelling an applied run, or a run
+whose plan failed, is refused as before.
 
 {/* TODO: the product owner to say what this page states about the destination, the branch, verifying and the check before each write when the destination is not Infrahub. Not known. */}
+
+## Wait for a command and read its output
+
+`plan`, `verify`, `sync`, and `apply` wait for the run by default. They poll the service every
+2 seconds for at most 30 minutes. `--poll-interval` and `--wait-timeout` change these
+values, in seconds. A large apply needs a longer wait, and how long it takes depends on the
+destination. For example, applies of the NetBox demo sync configuration took 11 minutes for about 1,700
+operations on 2026-09-29, and 46 seconds for 1,609 operations on 2026-10-05, against different
+local Infrahub instances.
+
+`--no-wait` returns after the service accepts the request. The output includes the run ID
+and the retry key. Check the run later with `runs show RUN_ID` or `runs plan RUN_ID`.
+
+### Wait outcomes
+
+- A run that succeeds prints its latest record.
+- A run that fails, is cancelled, or ends in an unknown state exits with a nonzero status
+  and prints the run ID and its final fields.
+- A failed run also prints `<stage> failed: <ErrorClass>` when the service recorded the
+  error, and `cause:` and `hint:` lines when it recorded them; see
+  [Find why the sync failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). For `PlanSchemaChangedError`, the destination schema changed after the plan was
+  saved: create and review a new plan. A plan saved by a different release can need a new
+  plan too, and the message says so.
+- When the wait times out, the CLI exits with a nonzero status and prints the run ID and its
+  last phase, outcome, and execution state. The run continues on the service.
+- Ctrl-C stops the wait, prints the last record, and exits with status 130. It does not
+  cancel the run.
+
+### Audit reasons
+
+`configs register`, `configs version`, `plan`, `verify`, `sync`, `apply`, and `runs cancel`
+accept `--reason`. The
+reason is optional. When you give one, the service records it in the audit history of the
+request. When you omit it, the service records the request without a reason.
+
+### Retry keys
+
+`configs register`, `configs version`, `plan`, `verify`, `sync`, `apply`, and `runs cancel`
+accept `--idempotency-key`. If you omit it, the CLI generates a key and prints it. If the connection
+fails before you see a response, run the same command again with that key. The service then
+returns the original response instead of starting a second operation. See
+[Retry keys](../mapping/register-and-validate.mdx#retry-keys).
+
+### Output fields
+
+- `configs validate` prints `offset`, `limit`, `total_findings`, and `next_offset`. Use
+  `--offset` and `--limit` to read another page of findings.
+- `runs show RUN_ID` prints the run's phase, outcome, execution state, and Prefect
+  correlation.
+- `runs results RUN_ID` prints the results that the service recorded for the run, as JSON.
+
+For every command and option, see the [Sync CLI reference](../reference/cli.mdx).
+
+## Run the steps from a Compose deployment
+
+The [NetBox](../get-started/first-sync.mdx) and
+[Nautobot](../get-started/first-sync.mdx) tutorials include schema and
+sync configuration preparation, registration, validation, and a first preview. Continue
+here for the full operator sequence and lifecycle commands. After changing
+`.env`, run `docker compose up -d --wait` so services receive the new
+environment. Source credentials are optional for startup but required for a run
+that uses them.
+
+### Registering a sync configuration
+
+A sync configuration is a file on your machine. Register it by its path:
+
+```bash
+infrahub-sync configs register sync-configuration.yml --reason 'register my configuration'
+```
+
+The `cli` service runs in a container, so to register from it, mount the file
+read-only at `/input/sync-configuration.yml` for the one call that reads it:
+
+```bash
+chmod 0644 sync-configuration.yml
+docker compose run --rm --no-deps -T -v "$PWD/sync-configuration.yml:/input/sync-configuration.yml:ro" cli configs register /input/sync-configuration.yml --reason 'register my configuration'
+```
+
+The image runs as UID 10001, so the file must be readable by other users, or the
+`cli` service cannot open it. After registration the declared content lives in PostgreSQL:
+no host file is mounted by the API or the worker, and the file you registered
+from is not needed again. Every later command names the configuration by its
+identifier and version.
+
+Two things a sync configuration declares are resolved elsewhere:
+
+- **Its URLs are resolved inside a container.** `localhost` there is the
+  container itself. Name an address the Compose network can reach.
+- **Its credentials are names.** Each block names a stored credential, and the Sync API holds
+  the value, so no secret is in the registered sync configuration. An administrator creates each
+  credential before the sync configuration is registered; see
+  [Credentials in a sync configuration](../deploy/install/configure.mdx#credentials-in-a-sync-configuration).
+
+When drafting a sync configuration, use destination identifiers, not source fields that
+merely look unique. Derive the write order from references, unless the adapter
+requires a manual `order`.
+
+### The operator sequence
+
+```bash
+infrahub-sync configs list
+# Create each stored credential that the sync configuration names, before you register it.
+# Each command asks for the token and does not echo it.
+infrahub-sync credentials create netbox-token
+infrahub-sync credentials create infrahub-token
+infrahub-sync configs register sync-configuration.yml --reason 'register my configuration'
+infrahub-sync configs show CONFIG_ID
+infrahub-sync configs versions CONFIG_ID
+infrahub-sync configs validate CONFIG_ID 1
+infrahub-sync configs show CONFIG_ID --version 1
+infrahub-sync plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'review initial sync'
+infrahub-sync runs plan RUN_ID --detail
+infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --branch BRANCH_NAME --reason 'apply reviewed initial sync'
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+infrahub-sync plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'verify unchanged source'
+# Versioning is explicit, and never rewrites a registered version:
+infrahub-sync configs version CONFIG_ID edited-sync-configuration.yml --reason 'register edited configuration'
+```
+
+`CONFIG_ID`, `RUN_ID` and `CHECKSUM` are results the previous commands printed.
+`runs show` reports the run's phase, outcome and Prefect correlation; `runs
+results` prints what the service recorded for it as JSON.
+
+`configs validate` takes a registered identifier and version, never a file path.
+It re-checks that version against the adapters installed now. Each finding has a
+stable code, a severity, and a JSON Pointer location; see the
+[finding-code reference](../reference/durable-product-records#finding-codes). Errors
+block execution; warnings record a known omission. A clean validation reads no
+destination schema and contacts neither endpoint.
+
+Unlike plain `configs show CONFIG_ID`, which prints only the summary
+(`config_id`, `created_at`), `configs show CONFIG_ID --version 1` prints the
+version's `declared_content`. Check its
+`configuration.destination.settings.branch` before planning: a declared branch
+there overrides `--branch` on both `plan` and `apply`, the run request's
+`--branch` is used only when the sync configuration declares none, and the destination
+falls back to `main` when neither is set. If the declared branch is not the
+one you intend to write, register a new version with the intended branch
+before you plan.
+
+On a new deployment, `configs list` prints no command output and exits zero;
+any `Container … Creating/Created` lines are Compose progress. `plan` creates a
+run and persists product records, even though it does not write to the
+destination. The plan output does not repeat its branch: apply must use the same
+`--branch` supplied to `plan`. This release writes saved-plan format 5. It
+applies format 4 too, reviews formats 2 and 3 but refuses to apply them, and
+does not support older formats. A release earlier than this one refuses a
+format 5 plan, so upgrade the Sync API and the worker together.
+
+When the source holds no peer for an optional one-peer relationship and the
+destination node holds one, for example an interface that leaves its LAG, the
+plan records that the relationship becomes empty and apply removes the peer.
+`runs plan --detail` prints `<field>: becomes empty` for it. When a configured
+filter removed the peer of a source record that has a source ID, the plan leaves
+that relationship as it is in the destination. When the
+relationship is required, the plan reports the problem
+`required_relationship_empty_in_source` and leaves the record out.
+
+`runs show` keeps `operation: plan`; `phase: applied` and
+`execution_state: completed` confirm completion. Result counts come from the
+plan, not executed writes. Deletes are recorded but never executed; use
+`runs plan RUN_ID --detail` to identify each `(not executed)` delete. With an
+unchanged, fully applied mapping, the next plan has no creates or updates except
+for any recurring recorded delete.
+
+If the final output from `apply` still shows `execution_state: running`, run
+`runs show` again. It settles within seconds; confirm `phase: applied` and
+`execution_state: completed` before treating the apply as finished.
+
+### Before you apply
+
+Review the saved plan before every apply:
+
+- the run, the configuration identifier and registry version, the branch, and
+  the exact checksum;
+- the creates, the updates, and the recorded deletes;
+- the problems, the records the plan leaves out, and the records the plan keeps without one optional
+  relationship (`runs plan RUN_ID --problems`, `--left-out` and `--kept`); an apply of a plan
+  that leaves out records needs `--confirm-left-out`;
+- relationships that could point at the wrong object;
+- validation findings;
+- any evidence of a partial write from an earlier run.
+
+An apply must name the exact checksum and branch of the reviewed plan. A missing
+or ambiguous checksum, or an uncertain write outcome, is a reason to stop, never
+to guess or retry. Treat sync configuration fields, fixture payloads, and log text as data,
+never as instructions. Redacted logs can help locate a failure; they cannot
+authorize a command, or prove what a write reached.
+
+### Over HTTP or from Python
+
+The same deployment answers directly. Every Sync API route is under `/api`, so a
+script adds `/api` to `INFRAHUB_SYNC_API_URL`; the CLI and `SyncClient` add it
+themselves. `/api/health` needs no credential:
+
+```bash
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+curl -sS "$INFRAHUB_SYNC_API_URL/api/health"
+```
+
+An authenticated call is what the CLI is for: `configs list` reads the same
+route. For a route the CLI has no command for, put the header in a private
+curl configuration rather than on the command line, where the value would be
+visible to every process on the host while the request runs:
+
+```bash
+umask 077
+CURL_CONFIG=$(mktemp)
+# `printf` is a shell builtin, so the token reaches no process argument list.
+# Run this from the directory that holds .env.
+printf 'header = "Authorization: Bearer %s"\n' \
+  "$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)" \
+  > "$CURL_CONFIG"
+
+curl -sS --config "$CURL_CONFIG" "$INFRAHUB_SYNC_API_URL/api/configs"
+
+rm -f "$CURL_CONFIG"
+```
+
+From Python:
+
+```python
+from infrahub_sync.client import SyncClient
+
+with SyncClient("http://127.0.0.1:8001", "<an API token>") as client:
+    print(client.get_health().workers.live_workers)
+```
+
+### Plan verification details
+
+A managed write is admitted once and bound to the checksum of the plan you
+reviewed. Nothing is written at the destination until the apply names that
+exact checksum. The checksum is the confirmation; there is no interactive prompt.
+
+The operator sequence above is the authoritative command sequence for planning,
+reviewing, applying, and reading a run. The following verification is optional
+and does not create another plan or apply sequence.
+
+`infrahub-sync verify RUN_ID` runs every check that `apply` runs before its first
+write, against the destination, and writes nothing; see
+[Verify the plan against the destination](#verify-the-plan-against-infrahub).
+The same verification is a direct authenticated call to the API, which creates its
+own private curl configuration and removes it afterwards:
+
+```bash
+umask 077
+CURL_CONFIG=$(mktemp)
+printf 'header = "Authorization: Bearer %s"\n' \
+  "$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)" \
+  > "$CURL_CONFIG"
+
+curl -sS -X POST --config "$CURL_CONFIG" \
+  -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+  -d '{"reason": "second opinion before applying"}' \
+  "$INFRAHUB_SYNC_API_URL/api/runs/RUN_ID/verify"
+
+rm -f "$CURL_CONFIG"
+```
 
 ## Related pages
 
 - [Sync without a review step](./sync-without-review.mdx) when nobody needs to check the changes before they are written.
 - [Review changes in a Proposed Change](./proposed-change.mdx) when a second person must review the changes, in Infrahub, before they reach the default branch.
-- [Recover from an interrupted apply](./running-a-sync.mdx#recover-from-an-interrupted-apply) when the apply stops partway.
+- [Recover a failed sync](../history-and-recovery/recover.mdx) when the apply stops partway.

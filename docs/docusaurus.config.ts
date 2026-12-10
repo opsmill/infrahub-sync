@@ -42,7 +42,7 @@ const config: Config = {
           },
           {
             from: '/guides/run',
-            to: '/plan-and-apply/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
           },
           {
             from: '/guides/custom-certificates',
@@ -66,15 +66,15 @@ const config: Config = {
           },
           {
             from: '/tutorials/nautobot-to-existing-infrahub',
-            to: '/get-started/nautobot-to-existing-infrahub',
+            to: '/get-started/first-sync',
           },
           {
             from: '/tutorials/netbox-to-existing-infrahub',
-            to: '/get-started/netbox-to-existing-infrahub',
+            to: '/get-started/first-sync',
           },
           {
             from: '/quickstart-compose',
-            to: '/get-started/quickstart-compose',
+            to: '/get-started/install',
           },
           {
             from: '/adapters/aci',
@@ -82,7 +82,7 @@ const config: Config = {
           },
           {
             from: '/adapters/authoring-adapters',
-            to: '/integrations/authoring-adapters',
+            to: '/automate/build-an-adapter',
           },
           {
             from: '/guides/credentials',
@@ -90,7 +90,7 @@ const config: Config = {
           },
           {
             from: '/adapters/device42',
-            to: '/integrations/device42',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/genericrestapi',
@@ -98,7 +98,7 @@ const config: Config = {
           },
           {
             from: '/adapters/git-runtime',
-            to: '/integrations/git-runtime',
+            to: '/deploy/install/adapters',
           },
           {
             from: '/adapters/infrahub',
@@ -110,15 +110,15 @@ const config: Config = {
           },
           {
             from: '/adapters/librenms',
-            to: '/integrations/librenms',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/local-adapters',
-            to: '/integrations/local-adapters',
+            to: '/automate/build-an-adapter',
           },
           {
             from: '/adapters/managing-adapters',
-            to: '/integrations/managing-adapters',
+            to: '/deploy/install/adapters',
           },
           {
             from: '/adapters/msgraphsync',
@@ -134,7 +134,7 @@ const config: Config = {
           },
           {
             from: '/adapters/observium',
-            to: '/integrations/observium',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/choosing-an-adapter',
@@ -146,7 +146,7 @@ const config: Config = {
           },
           {
             from: '/adapters/peeringdb',
-            to: '/integrations/peeringdb',
+            to: '/integrations/rest-api-examples',
           },
           {
             from: '/adapters/prometheus',
@@ -162,7 +162,7 @@ const config: Config = {
           },
           {
             from: '/configuration-package',
-            to: '/mapping/configuration-package',
+            to: '/mapping/register-and-validate',
           },
           {
             from: '/creating-a-sync-project',
@@ -170,11 +170,11 @@ const config: Config = {
           },
           {
             from: '/running-a-sync',
-            to: '/plan-and-apply/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
           },
           {
             from: '/orchestration',
-            to: '/automated-syncs/orchestration',
+            to: '/automated-syncs/overview',
           },
           {
             from: '/migrating-from-netbox-or-nautobot',
@@ -186,7 +186,7 @@ const config: Config = {
           },
           {
             from: '/compose-deployment',
-            to: '/deploy/install/compose-deployment',
+            to: '/deploy/install/overview',
           },
           {
             from: '/container-image',
@@ -194,7 +194,7 @@ const config: Config = {
           },
           {
             from: '/kubernetes-deployment',
-            to: '/deploy/install/kubernetes',
+            to: '/deploy/install/overview',
           },
           {
             from: '/operations/supported-platforms-and-limits',
@@ -210,7 +210,7 @@ const config: Config = {
           },
           {
             from: '/operations/day-2-operations',
-            to: '/deploy/observe/day-2-operations',
+            to: '/deploy/observe/health',
           },
           {
             from: '/guides/accounts',
@@ -219,6 +219,74 @@ const config: Config = {
           {
             from: '/operations/compose-troubleshooting',
             to: '/deploy/troubleshoot',
+          },
+          {
+            from: '/plan-and-apply/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
+          },
+          {
+            from: '/mapping/configuration-package',
+            to: '/mapping/register-and-validate',
+          },
+          {
+            from: '/automated-syncs/orchestration',
+            to: '/automated-syncs/overview',
+          },
+          {
+            from: '/deploy/observe/day-2-operations',
+            to: '/deploy/observe/health',
+          },
+          {
+            from: '/get-started/netbox-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/get-started/nautobot-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/integrations/peeringdb',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/librenms',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/observium',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/device42',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/managing-adapters',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/integrations/git-runtime',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/integrations/local-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/integrations/authoring-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/deploy/install/compose-deployment',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/deploy/install/kubernetes',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/get-started/quickstart-compose',
+            to: '/get-started/install',
           },
           {
             from: '/use-with-an-ai-agent',

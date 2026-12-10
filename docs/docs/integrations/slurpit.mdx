@@ -32,7 +32,7 @@ Version 1.0.1 of the adapter declares the source role only. When a sync configur
 
 ## Requirements
 
-- **An installed version of the adapter.** The Sync image does not include it. An administrator records the `opsmill/infrahub-sync-adapters` repository once as an [adapter source](./managing-adapters.mdx#record-an-adapter-source). An Adapter Manager or an administrator then installs the adapter from it, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes:
+- **An installed version of the adapter.** The Sync image does not include it. An administrator records the `opsmill/infrahub-sync-adapters` repository once as an [adapter source](../deploy/install/adapters.mdx#record-an-adapter-source). An Adapter Manager or an administrator then installs the adapter from it, as [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes:
 
   {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
@@ -43,7 +43,7 @@ Version 1.0.1 of the adapter declares the source role only. When a sync configur
 
   Until a version is installed, registration refuses a sync configuration whose source is `slurpitsync`, with `missing-adapter`.
 
-- **Access to a package index from the sync workers.** Each sync worker installs the Slurp’it SDK (`slurpit-sdk`, version 0.9.52 or later and earlier than 0.10) and `python-toon` for the installed version, from the package index that [Set the package indexes](./managing-adapters.mdx#set-the-package-indexes) configures. You do not build a custom image.
+- **Access to a package index from the sync workers.** Each sync worker installs the Slurp’it SDK (`slurpit-sdk`, version 0.9.52 or later and earlier than 0.10) and `python-toon` for the installed version, from the package index that [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes) configures. You do not build a custom image.
 
 - **The address of the Slurp’it API and an API key.** The sync workers must reach that address.
 
@@ -67,7 +67,7 @@ infrahub-sync credentials create slurpit-api-key
 
 ## Example sync configuration
 
-The source block names the adapter, the stored credential and the address of the Slurp’it API. The full sync configuration, with its mapping, is [`examples/slurpit_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/slurpit_to_infrahub/package.yml).
+The source block names the adapter, the stored credential and the address of the Slurp’it API. The full sync configuration, with its mapping, is [`examples/slurpit_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/slurpit_to_infrahub/sync-configuration.yml).
 
 {/* TODO(release): link the example at the Git reference of the release instead of feature/v3-develop. */}
 
@@ -148,7 +148,7 @@ A planning entry uses the column names of the planning, for example `Interface`,
 - **Records with a missing peer are left out.** When a single-value reference names a node that the sync did not load, the adapter leaves the whole record out. For a list reference, it leaves out only the missing peer. The adapter logs the number of values it left out, at `info` level.
 - **A `static` value of `false`, `0` or `""` is not written.**
 - **A list attribute cannot take a plain `mapping`.** The sync fails with `NotImplementedError`.
-- **Nodes removed from Slurp’it stay in Infrahub.** The plan records the delete, and apply never runs it, as [Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan) describes.
+- **Nodes removed from Slurp’it stay in Infrahub.** The plan records the delete, and apply never runs it, as [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan) describes.
 - **Each sync reads every device first,** to check the connection, also when your mapping reads no device.
 - **Private certificate authorities:** whether the Slurp’it SDK trusts the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES` has not been checked. See [Trust a private certificate authority](../deploy/install/private-ca.mdx).
 
@@ -160,7 +160,7 @@ A planning entry uses the column names of the planning, for example `Interface`,
 | Registration reports `adapter-role-mismatch` | The sync configuration names `slurpitsync` as its destination | Name it as the source |
 | Registration reports `inline-credential-value` | The source settings hold an `api_key` value | Remove the value, and name a stored credential with `credential` |
 | Registration reports `endpoint-not-absolute` or `setting-contains-credential-material` | `url` is not an absolute `http` or `https` address, or holds a user name, password, query or fragment | Correct `url` |
-| A sync fails with `adapter-not-installed`, `adapter-package-index-unavailable` or `adapter-library-no-wheel` | The worker cannot load or install the adapter version | See [When a run cannot load its adapter](./managing-adapters.mdx#when-a-run-cannot-load-its-adapter) |
+| A sync fails with `adapter-not-installed`, `adapter-package-index-unavailable` or `adapter-library-no-wheel` | The worker cannot load or install the adapter version | See [When a run cannot load its adapter](../deploy/install/adapters.mdx#when-a-run-cannot-load-its-adapter) |
 | `Unable to connect to Slurpit API: ...` | Wrong address, a refused API key, or a server certificate that the worker does not trust | Check `url`, the value of the stored credential and the certificate of the Slurp’it server |
 | `No planning found for name: <slug>` | Slurp’it has no planning with that slug | Create the planning in Slurp’it, or correct the slug in `mapping` |
 | `Unsupported Slurp'it SDK mapping: <name>` | The mapping names an SDK method other than `device.get_devices` or `site.get_sites` | Use a mapping name from [Example mapping](#example-mapping) |
@@ -171,6 +171,6 @@ A planning entry uses the column names of the planning, for example `Interface`,
 ## Related pages
 
 - [Store source credentials](./credentials.mdx): create the credential that holds the Slurp’it API key, and change it when the key changes.
-- [Manage adapter versions](./managing-adapters.mdx): install, list and remove versions of the adapter.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx): register the sync configuration, then create, review and apply a plan.
+- [Manage adapter versions](../deploy/install/adapters.mdx): install, list and remove versions of the adapter.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx): register the sync configuration, then create, review and apply a plan.
 - [Schema mapping reference](../reference/schema-mapping.mdx): identifiers, filters, transforms and references for every adapter.

@@ -145,7 +145,7 @@ failure. Input refusals can happen before any run file exists.
 The registered service has its own failure boundary in `service_sync_run`. It records
 available write evidence and sanitizes the exception before raising to Prefect.
 Neither wrapper rolls back completed destination writes. Follow the
-[uncertain-write procedure](../../docs/docs/deploy/install/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain)
+[uncertain-write procedure](../../docs/docs/history-and-recovery/recover.mdx#reconcile-a-write-with-an-unknown-outcome)
 when a service run reports an ambiguous outcome. See
 [secret redaction](../guidelines/secret-redaction.md) for the shared redaction functions.
 

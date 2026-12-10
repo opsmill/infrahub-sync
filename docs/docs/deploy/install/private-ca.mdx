@@ -2,6 +2,9 @@
 title: Use custom CA certificates
 ---
 
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
 For sync sources or destinations that use TLS certificates signed by an internal CA — common in enterprise networks — the CA has to be trusted by whichever process actually opens that connection. The V3 CLI does not connect to sources or destinations itself; it submits a run to the Sync API and waits. The Sync worker opens the source and destination connections, so a custom CA has to be trusted there. When an adapter source or a package index uses a certificate signed by an internal CA, the Sync API and the worker must trust it too: see [The connections of an adapter install](#trusting-the-connections-of-an-adapter-install).
 
 ## Trusting the CLI-to-API connection
@@ -37,7 +40,7 @@ REST API, Nautobot, NetBox, Peering Manager and Prometheus adapters. The IP Fabr
 adapters use their vendors' Python libraries, and whether those libraries read the certificates
 has not been checked. The
 development stack in `development/docker-compose.yml` reads the same
-setting. See [Trust a private certificate authority](./compose-deployment.mdx#trust-a-private-certificate-authority)
+setting. See [Trust a private certificate authority](#trust-a-private-certificate-authority)
 for the rules: no private key in the directory, read access for user ID 10001, and a restart of
 `sync-api` and `sync-worker` after a change.
 
@@ -49,7 +52,7 @@ package indexes. Each worker installs the libraries of the version from the same
 On a Compose deployment, both services trust the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES`,
 so a Git server or a package index mirror whose certificate an internal CA signed can be used. The
 fetch from Git has no option to turn off the certificate check. See
-[The network of an adapter install](./compose-deployment.mdx#adapter-install-network).
+[The network of an adapter install](./adapters.mdx#adapter-install-network).
 
 ## Turning off verification
 
@@ -58,3 +61,91 @@ support that setting. It does not establish trust, so use it only for developmen
 `INFRAHUB_SYNC_CA_CERTIFICATES` names a directory that holds certificates, the services set
 `REQUESTS_CA_BUNDLE`. A NetBox or Nautobot source with `verify_ssl: false` still skips the
 certificate check.
+
+## The certificate settings, by installation
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+### Trust a private certificate authority
+
+When a source, Infrahub or your own object store presents a certificate that a private
+certificate authority signed, give the Sync services the certificate of that authority. Put one or more
+public CA certificate files in PEM text format, named `*.pem` or `*.crt`, in a directory, name it in `.env`, and start
+the deployment:
+
+```bash
+INFRAHUB_SYNC_CA_CERTIFICATES=./ca
+```
+
+The value is an absolute path or starts with `./`. `sync-bootstrap`, `sync-api` and `sync-worker`
+mount the directory read-only at `/etc/infrahub-sync/ca`, and each one trusts its certificates
+next to the public roots of the image. Certificate checks stay on. A flow run the worker starts
+trusts the same certificates. At every start, each of the three services logs the number of
+certificates it loaded and the path of the bundle it wrote, or that the directory holds no
+certificate file. When a trust variable such as
+`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `AWS_CA_BUNDLE` or `INFRAHUB_TLS_CA_FILE` is already set
+to a value, it wins, and the service logs a warning that names the variable and not its value.
+A variable set to an empty value counts as unset: when the service wrote a bundle, it points
+the variable at the bundle.
+
+- The directory holds public certificates only. A service stops at start when a file in it holds
+  a private key, and the error names the file and prints none of its content. A file that is not
+  a readable certificate stops it too.
+- User ID 10001, which the services run as, must be able to list the directory and read its files.
+- Each server certificate that the authority signed must carry an authority key identifier, and
+  the CA certificate a subject key identifier. Python 3.13 checks certificates in strict mode, and
+  the adapters refuse a server certificate without these extensions, even though the services
+  start and the object store accepts it. Most certificate tools add both by default.
+- The IP Fabric and Slurp'it adapters use their vendors' Python libraries. Whether those libraries read the bundle
+  has not been checked.
+- A change to the files takes effect only after `sync-api` and `sync-worker` restart:
+  `docker compose up -d` starts only `sync-bootstrap` again. Run
+  `docker compose restart sync-api sync-worker`.
+
+Unset, the mount is an empty named volume, and the services trust only the image's public roots.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+### Trust a private certificate authority
+
+When a source, Infrahub or your own object store presents a certificate that a private
+certificate authority signed, give the Sync API, the worker and the bootstrap the certificate of
+that authority, in one of two ways:
+
+- Set the PEM text in your values file. The chart creates a ConfigMap from it:
+
+  ```yaml
+  caCertificates:
+    certificates:
+      corporate-ca.pem: |
+        -----BEGIN CERTIFICATE-----
+        <certificate>
+        -----END CERTIFICATE-----
+  ```
+
+- Create a ConfigMap of `*.pem` or `*.crt` files yourself, and name it in
+  `caCertificates.existingConfigMap`:
+
+  ```bash
+  kubectl -n infrahub-sync create configmap corporate-ca --from-file=corporate-ca.pem
+  ```
+
+The chart refuses to render when both are set. It mounts the files read-only at
+`/etc/infrahub-sync/ca` in the three pods, and each one trusts them next to the public roots of
+the image.
+
+- The files hold public certificates only. A Sync process stops at start when a file in the
+  directory holds a private key.
+- A change to `caCertificates.certificates` replaces the Sync API and worker pods and runs a new
+  bootstrap Job on the next `helm upgrade`. A change to a ConfigMap you created does not; restart
+  the pods as in [Settings](./configure.mdx#settings).
+
+The other requirements on the certificates, and what each service logs, are the same as for the
+Compose deployment, and
+[Trust a private certificate authority](#trust-a-private-certificate-authority)
+describes them.
+
+  </TabItem>
+</Tabs>

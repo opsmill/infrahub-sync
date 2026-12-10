@@ -46,7 +46,7 @@ After the guarded block exits successfully, the service publishes the final chec
 and then commits product success. A release failure therefore prevents a success result,
 even if the destination operations completed. The service retains the completed or partial
 `ApplyRecord` for its failure report. An uncertain write needs destination inspection;
-follow the [uncertain-write procedure](../../docs/docs/deploy/install/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
+follow the [uncertain-write procedure](../../docs/docs/history-and-recovery/recover.mdx#reconcile-a-write-with-an-unknown-outcome).
 
 ### Deployment requirements
 

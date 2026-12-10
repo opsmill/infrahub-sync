@@ -7,7 +7,7 @@ The Cisco ACI adapter reads objects from an APIC through its REST API. Each mapp
 {/* TODO: the product owner to confirm the next sentence, which describes when to use the adapter. No source states it. */}
 Choose this adapter when the APIC already records your fabric's switches, interfaces and tenants, and you want them as nodes in Infrahub without entering them manually.
 
-The [example sync configuration](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/package.yml) maps these classes:
+The [example sync configuration](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/sync-configuration.yml) maps these classes:
 
 | APIC class | Infrahub kind |
 | --- | --- |
@@ -24,7 +24,7 @@ The declaration of adapter version 1.0.1 lists the source role only. Registratio
 
 ## Requirements
 
-- **An installed version of the adapter.** The Sync image does not include the ACI adapter. An Adapter Manager or an administrator installs it from the `adapters/aci` directory of the [OpsMill adapter repository](https://github.com/opsmill/infrahub-sync-adapters). Until a version is installed, registration refuses the sync configuration with `missing-adapter`, and a run is refused with `adapter-not-installed`. See [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version).
+- **An installed version of the adapter.** The Sync image does not include the ACI adapter. An Adapter Manager or an administrator installs it from the `adapters/aci` directory of the [OpsMill adapter repository](https://github.com/opsmill/infrahub-sync-adapters). Until a version is installed, registration refuses the sync configuration with `missing-adapter`, and a run is refused with `adapter-not-installed`. See [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version).
 - **An APIC account** with a username and a password. The adapter logs in with `aaaLogin.json` and then sends only GET requests.
   {/* TODO: the APIC role or security domain that the account needs, to be supplied by the adapter owner. */}
 - **Network access** from each sync worker to the APIC address. The worker opens the connection, not the CLI.
@@ -73,7 +73,7 @@ configuration:
       url: "http://localhost:8000"
 ```
 
-Replace both addresses with ones that the sync worker can reach. The full file, with its mapping, is [`examples/aci_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/package.yml).
+Replace both addresses with ones that the sync worker can reach. The full file, with its mapping, is [`examples/aci_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/sync-configuration.yml).
 
 ## Settings
 
@@ -137,11 +137,11 @@ A mapping entry with no `fields` reads nothing from the APIC. For filters, trans
 - **Fixed time limit and retries.** Each request has a time limit of 30 seconds. A GET request that receives HTTP 429, 500, 502, 503 or 504 is retried up to three times. The login request is not retried on these answers.
 - **Empty fixed values.** A `static` value of `false`, `0`, `""` or `[]` is not written.
 - **Source IDs for fabric nodes only.** Objects of other classes have no source ID, so two objects that produce the same identifier values are reported as `duplicate_source_identity`, and the second is left out.
-- **No deletes.** When the APIC no longer returns an object, the plan lists the delete of its node, and apply does not run it. See [Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan).
+- **No deletes.** When the APIC no longer returns an object, the plan lists the delete of its node, and apply does not run it. See [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
 
 ## Troubleshooting
 
-Problems with a record are listed in the plan: `infrahub-sync runs plan RUN_ID --problems`. When the plan itself fails, see [Find why a run failed](../plan-and-apply/running-a-sync.mdx#find-why-a-run-failed). The messages quoted below are written to the worker log.
+Problems with a record are listed in the plan: `infrahub-sync runs plan RUN_ID --problems`. When the plan itself fails, see [Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). The messages quoted below are written to the worker log.
 
 {/* TODO: where a reader views the worker log of a 3.0 run, and whether DEBUG logging can be turned on, to be supplied by the Sync maintainer. */}
 

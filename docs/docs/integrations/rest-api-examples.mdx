@@ -6,6 +6,15 @@ PeeringDB, LibreNMS, Observium and Device42 have no adapter of their own. The re
 
 {/* TODO: the situation above is reasoned from the messaging brief ("Connecting to a system without a pre-configured adapter"). The product owner confirms or replaces it. */}
 
+## The systems
+
+- [PeeringDB](https://www.peeringdb.com/) is a free, public, user-maintained database of network peering information. It catalogs autonomous systems, internet exchanges, points of presence and facilities.
+- LibreNMS is an open-source network monitoring system that discovers, monitors and alerts on network devices.
+- Observium is a network monitoring platform with auto-discovery, performance metrics and visualizations.
+- [Device42](https://www.device42.com/) is a commercial IT infrastructure and asset management platform. It inventories physical and virtual infrastructure and tracks the dependencies between the items.
+
+The Generic REST API adapter supports only one-way sync from each of these systems to Infrahub, and writes nothing back to them. PeeringDB is a community-maintained reference database, and writing to it is not supported.
+
 ## The settings that differ
 
 Only four settings of the source block change from one system to the next, plus the fields of the
@@ -19,7 +28,7 @@ credential; see [Manage stored credentials](./credentials.mdx).
 | Observium | `api/v0` | `basic` | `username` and `password` | not set |
 | Device42 | `/api/1.0` | `basic` | `username` and `password` | `objects` |
 
-With `auth_method: none`, name no credential. `url` is the address of your own system. The default of
+With `auth_method: none`, name no credential: validation refuses a source block that names a credential that its method does not use. PeeringDB allows public, rate-limited access with `auth_method: none`. `url` is the address of your own system. The default of
 `api_endpoint` is `/api/v0`; see the [settings of the adapter](./genericrestapi.mdx#configuration-parameters).
 Use this source block to read LibreNMS:
 
@@ -41,7 +50,7 @@ source:
 - Observium: groups and devices to `CoreStandardGroup`, `IpamIPAddress` and `InfraDevice`.
 - Device42: tags, customers and buildings to `BuiltinTag`, `OrganizationTenant` and `LocationSite`.
 
-{/* TODO: which Infrahub schema each example expects is not stated in any source. Only the PeeringDB package has a schema file. The adapter owner can supply it. */}
+{/* TODO: which Infrahub schema each example expects is not stated in any source. Only the PeeringDB sync configuration has a schema file. The adapter owner can supply it. */}
 
 The adapter reads only the first page of a response that is split into pages, so a system that returns
 more records than one response holds gives the sync only part of them. See the
@@ -51,20 +60,20 @@ more records than one response holds gives the sync only part of them. See the
 
 ## Start from an example
 
-- PeeringDB: [`examples/genericrestapi_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/package.yml)
-  is a package that registers, with its schema in `schema.yml`. See
+- PeeringDB: [`examples/genericrestapi_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/sync-configuration.yml)
+  is a sync configuration that registers, with its schema in `schema.yml`. The older file [`examples/peeringdb_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/peeringdb_to_infrahub/config.yml) is a `config.yml` file that registration refuses as it is. See
   [Example sync configuration](./genericrestapi.mdx#example-sync-configuration) for the mapping.
 - LibreNMS: [`examples/librenms_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/librenms_to_infrahub/config.yml).
 - Observium: [`examples/observium_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/observium_to_infrahub/config.yml).
 - Device42: [`examples/device42_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/device42_to_infrahub/config.yml).
 
 The LibreNMS, Observium and Device42 examples are `config.yml` files with the token or the user name and
-password in the source settings, and registration refuses them as they are. Convert one to a package and
+password in the source settings, and registration refuses them as they are. Convert one to a sync configuration and
 replace each inline value with `credential: <name>`; see
-[Convert a config.yml file](../mapping/configuration-package.mdx#convert-a-configyml-file) and
+[Convert a config.yml file](../mapping/register-and-validate.mdx#convert-a-configyml-file) and
 [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx).
 
-{/* TODO: whether the LibreNMS, Observium and Device42 examples become 3.0 packages before the release is not known. The product owner decides; then this section links the packages. */}
+{/* TODO: whether the LibreNMS, Observium and Device42 examples become 3.0 sync configurations before the release is not known. The product owner decides; then this section links the sync configurations. */}
 
 ## Related pages
 

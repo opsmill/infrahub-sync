@@ -21,7 +21,7 @@ The declaration of version 1.1.0 allows the adapter only as a source, so registr
 
 Before the first sync, you need three things.
 
-1. **An installed version of the adapter.** The Sync image does not include the Webex adapter. An Adapter Manager or an administrator installs a version from the `adapters/webex` directory of the [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. The steps and the options of an install are in [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version):
+1. **An installed version of the adapter.** The Sync image does not include the Webex adapter. An Adapter Manager or an administrator installs a version from the `adapters/webex` directory of the [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. The steps and the options of an install are in [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version):
 
    {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
@@ -63,7 +63,7 @@ When the credential has no `token` field, for example because it holds a usernam
 
 The example in [`examples/webex_to_infrahub/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/webex_to_infrahub) reads the locations, workspaces and devices of one Webex organization. Its source block names the credential and sets a page size for each resource:
 
-{/* TODO: the example has no package.yml yet; it needs a 3.0 sync configuration package when the examples are redone. */}
+{/* TODO: the example has no sync-configuration.yml yet; it needs a 3.0 sync configuration when the examples are redone. */}
 
 ```yaml
 source:
@@ -100,7 +100,7 @@ To run the example:
    infrahub-sync credentials create infrahub-token
    ```
 
-4. Put `config.yml` in the `configuration` of a [sync configuration](../mapping/configuration-package.mdx), register it, then create a plan, review it and apply it. The commands are in [Run a sync](../plan-and-apply/running-a-sync.mdx).
+4. Put `config.yml` in the `configuration` of a [sync configuration](../mapping/register-and-validate.mdx), register it, then create a plan, review it and apply it. The commands are in [Run a sync](../plan-and-apply/create-review-apply.mdx).
 
 ## Settings
 
@@ -178,7 +178,7 @@ List the parent kind before the child in `order`. The adapter does not work out 
 - **The token is not renewed.** A sync that starts after the token expires stops with HTTP 401. See [Stored credential](#stored-credential).
 - **Requests per sync.** With `parent`, the adapter reads the child resource once for each parent record, and with `details` it sends one more request for each record. When the requests exceed the Webex rate limit, Webex answers HTTP 429, and the adapter waits and tries again within `retries` and `max_retry_delay`. For a large inventory, `parent` and `details` add the most requests.
 - **Records without an ID.** A record with no `id` and no field ending in `_id` gets an identifier built from its request and its position in the response. When the order of the response changes, the same record gets another identifier; map identifiers from the record's own fields for such a resource.
-- **Deletes are not applied.** A plan can list deletes for nodes that Webex no longer returns, and an apply never runs them. For how a plan reports them, see [Run a sync](../plan-and-apply/running-a-sync.mdx).
+- **Deletes are not applied.** A plan can list deletes for nodes that Webex no longer returns, and an apply never runs them. For how a plan reports them, see [Run a sync](../plan-and-apply/create-review-apply.mdx).
 - **No option to skip records whose peer was not read.** The option `skip_unresolved_references` of the version 2 adapter is not available, and the adapter refuses it as an unknown resource option.
 
 {/* TODO: what a sync does with a record whose text reference, such as `locationId`, names a location that was not read (for example because a filter removed it); the adapter maintainers can supply it. */}
@@ -195,8 +195,8 @@ List the parent kind before the child in `order`. The adapter does not work out 
 | `missing configured response key` | The response does not contain the key of `response_key`. The adapter stops rather than reading the resource as empty. Set `response_key` for that resource, or `null` for a response that is one object or one list. |
 | `refused an endpoint, redirect or pagination link outside the configured HTTPS origin` | The adapter sends the token only to the address in `url`, and follows no redirect. Check `url` and the paths in `mapping` and `details`. |
 | `one organization per project` or `orgId differs from the project organization` | Two `orgId` values name different organizations. Use one organization per sync configuration. |
-| `the registered package gives no value for the setting token` | The source block names no credential, or the credential has no `token`. Name a credential with the field `token` in the source block. |
-| `auth_method service_app is not available in a registered configuration package` | The adapter received `auth_method: service_app`. Remove `auth_method`; registration refuses it. |
+| `the registered sync configuration gives no value for the setting token` | The source block names no credential, or the credential has no `token`. Name a credential with the field `token` in the source block. |
+| `auth_method service_app is not available in a registered sync configuration` | The adapter received `auth_method: service_app`. Remove `auth_method`; registration refuses it. |
 | `credential-field-missing` or `credential-not-found` | The credential that the source block names does not exist, or has no `token`. See [Store source credentials](./credentials.mdx). |
 
 Messages and logs contain no token, no response body and no URL.
@@ -205,7 +205,7 @@ Messages and logs contain no token, no response body and no URL.
 
 - [Choose an adapter](./overview.mdx): the other source systems that have an adapter.
 - [Store source credentials](./credentials.mdx): create, change and delete the Webex and Infrahub credentials.
-- [Manage adapter versions](./managing-adapters.mdx): install, list and remove versions of the Webex adapter.
+- [Manage adapter versions](../deploy/install/adapters.mdx): install, list and remove versions of the Webex adapter.
 - [Schema mapping reference](../reference/schema-mapping.mdx): fields, identifiers, references, filters and transforms.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx): create a plan, review it and apply it.
-- [Schedule sync runs](../automated-syncs/orchestration.mdx): run a Webex sync at fixed times.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx): create a plan, review it and apply it.
+- [Schedule sync runs](../automated-syncs/overview.mdx): run a Webex sync at fixed times.

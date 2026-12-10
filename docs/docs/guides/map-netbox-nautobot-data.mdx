@@ -9,8 +9,8 @@ The example sync configurations map a demonstration NetBox and a Nautobot 2.x wi
 ## Before you start
 
 - Run a first sync with the example for your system:
-  [NetBox](../get-started/netbox-to-existing-infrahub.mdx) or
-  [Nautobot](../get-started/nautobot-to-existing-infrahub.mdx). Start from a mapping that already runs.
+  [NetBox](../get-started/first-sync.mdx) or
+  [Nautobot](../get-started/first-sync.mdx). Start from a mapping that already runs.
 - Load an Infrahub schema that your mapping writes to. The NetBox example maps to the
   `infrahub/traditional-infrastructure-sot` schema collection, and the Nautobot example maps to the
   [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml).
@@ -20,10 +20,10 @@ The example sync configurations map a demonstration NetBox and a Nautobot 2.x wi
 NetBox and Nautobot models do not map one to one to Infrahub kinds. The NetBox example writes sites as
 `LocationSite` nodes. Nautobot 2.x has no site model: sites are records of `dcim.locations` with a
 location type, and the Nautobot example writes them as `LocationGeneric` nodes. The entries below use
-the kinds and endpoints of the example packages. Replace the kinds with the ones in your schema.
+the kinds and endpoints of the example sync configurations. Replace the kinds with the ones in your schema.
 
 The mapping syntax, with identifiers, filters and transforms, is in
-[Create a sync project](../mapping/write-a-configuration.mdx) and the
+[Write a sync configuration](../mapping/write-a-configuration.mdx) and the
 [schema mapping reference](../reference/schema-mapping.mdx).
 
 ## Map one model at a time
@@ -99,7 +99,7 @@ excerpt of the first entry shows the references to the device type, the platform
 
 NetBox allows a device without a name, and the identifier needs a name, so the example also filters out
 empty names. See
-[`examples/netbox_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/package.yml)
+[`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml)
 for the complete entries.
 
 ### Interfaces
@@ -243,15 +243,17 @@ its address and its prefix:
 ```
 
 Do not derive the namespace from the VRF name in Nautobot: the source already separates the objects, and
-two VRFs that share a name would collide.
+two VRFs that share a name would collide. Map the native namespace directly into the identity of the prefix, as the example above does, and into the identity of an address through its prefix: `InfraPrefix` is identified by `["prefix", "ip_namespace"]`, and `InfraIPAddress` by `["address", "ip_prefix"]`.
+
+In a measured run, the source supplied the namespaces `Global` and `a4-ns-blue`, and Infrahub also held its built-in `default` namespace. The first plan listed 17 creates and one delete of `default`. The apply created the intended nodes and left the built-in namespace unchanged in identifier, name and description. The second plan listed no create, no update and the same delete. A plan now leaves out the deletes of nodes that Infrahub creates itself, such as `default`, as [ADR 0047](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0047-a-plan-leaves-out-the-deletes-of-nodes-that-infrahub-creates-itself.md) describes, so a plan of this configuration no longer lists that delete. The plan still lists other nodes that exist only in Infrahub as deletes, and an apply never runs them. Review the identity of each listed delete. Treat any delete, create or update on a second plan of an unchanged mapping as a change to investigate.
 
 ## Register the sync configuration and check the plan
 
 Register the version, create a plan, and review the plan before you apply it. For the commands, see
-[Register the package](../plan-and-apply/running-a-sync.mdx#register-the-package) and
-[Create a plan](../plan-and-apply/running-a-sync.mdx#create-a-plan). In the review,
+[Register the sync configuration](../mapping/register-and-validate.mdx) and
+[Create a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan). In the review,
 look at the nodes that the plan leaves out and the problems it lists; see
-[Review the problems and the left-out records](../plan-and-apply/running-a-sync.mdx#review-the-problems-and-the-left-out-records).
+[Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
 
 ## Related pages
 

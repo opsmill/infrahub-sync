@@ -1,12 +1,12 @@
 ---
-title: Manage adapter versions
+title: Install and manage adapters
 ---
 
 The Infrahub adapter is part of Sync. Every other source adapter is installed from an HTTPS Git
 repository: an Adapter Manager or an administrator names an adapter source, a tag or a full commit SHA, and the directory of
 the project. The Sync API reads the project during the install request, checks it, and stores its files
 in the product database as the stored source of the version. Each sync worker installs the version from
-that stored source into a directory of its own. See [Git adapter runtime](./git-runtime.md) for the
+that stored source into a directory of its own. See [Git adapter runtime](#how-an-adapter-reaches-a-sync) for the
 path of an adapter from Git to a run.
 
 An Adapter Manager or an administrator installs a version of an adapter, and the installed version becomes the active
@@ -20,7 +20,7 @@ adapter, and how the operator of the deployment sets the package indexes. It als
 the sync workers install and remove versions, the settings of the deployment, and what happens to runs
 and schedules when a run cannot load its adapter.
 
-To write an adapter of your own, see [Write an adapter](./authoring-adapters.mdx).
+To write an adapter of your own, see [Write an adapter](../../automate/build-an-adapter.mdx).
 
 ## Who can do what
 
@@ -35,7 +35,7 @@ An administrator can perform every action. Sync refuses the other accounts with 
 records the refusal in the audit record. An Adapter Manager can install from an adapter source that an
 administrator recorded, with `adapters install --source NAME`, but cannot list or change the adapter
 sources. Adapter Manager does not allow registering a configuration or changing a stored credential.
-Roles and how to grant them are described in [Built-in roles](../deploy/security/accounts.mdx#built-in-roles).
+Roles and how to grant them are described in [Built-in roles](../security/accounts.mdx#built-in-roles).
 
 Each install, and each refusal of one, is written to the audit record with the account, the adapter
 name, the version and the checksum. The history of the adapter records each install with the reason
@@ -144,7 +144,7 @@ and the Sync worker account, and the `netrc` file of the package indexes when th
 A saved-plan `apply`, `verify` or `resume` uses only the destination.
 
 The source constructor receives its own resolved settings and the destination settings declared in
-the configuration package. Sync omits the released destination credential from that constructor's
+the sync configuration. Sync omits the released destination credential from that constructor's
 arguments. The Sync API also requires proof of the active run execution before releasing credentials
 to the worker. These checks govern the constructor arguments and API requests. The deployment provides
 no operating-system isolation between the adapter and the worker stage.
@@ -405,7 +405,7 @@ An adapter with compiled libraries, such as `ipfabricsync` and `msgraphsync`, lo
 directory on a mount that allows loading compiled code. The worker checks the mount before it installs
 such a version. When the mount has the option `noexec`, the run is refused with
 `adapter-unpack-dir-noexec`, and the message names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. The
-[Compose deployment](../deploy/install/compose-deployment.mdx#adapter-unpack-directory) mounts the named volume
+[Compose deployment](#adapter-unpack-directory) mounts the named volume
 `sync-worker-adapters` at `/var/lib/infrahub-sync-unpack` on the sync workers.
 
 ## Settings of the deployment for adapters {#settings-of-the-deployment-for-adapter-files}
@@ -482,7 +482,7 @@ the run log hold the class of the error, not its text.
 At each start, the Sync API logs a warning for each active version that a configuration runs with and
 that a run would refuse. The `adapters` check of `GET /api/health` reports the same facts, the readiness
 of the sync workers, their last install errors and the pending installs; a pre-heat error or a pending
-install makes the check `degraded`. See [`GET /health`](../reference/sync-http-api.mdx#get-health). The
+install makes the check `degraded`. See [`GET /health`](../../reference/sync-http-api.mdx#get-health). The
 check does not change the status of the answer.
 
 ### Schedules whose runs are refused for their adapter
@@ -502,14 +502,14 @@ warn about it and name the configuration and the cause code:
   `infrahub-sync configs version` and `infrahub-sync schedules change`.
 
 No run refused for its adapter counts toward stopping a schedule, whatever its cause. An install does
-not start a stopped schedule again. [A stopped schedule](../automated-syncs/orchestration.mdx#a-stopped-schedule)
+not start a stopped schedule again. [A stopped schedule](../../automated-syncs/manage-schedules.mdx#why-a-schedule-stopped-and-how-to-restart-it)
 describes the other reasons a schedule stops.
 
 ## Upgrade an alpha deployment {#upgrade-an-alpha-deployment}
 
 The Sync service refuses to start on a product database that an alpha release of Sync 3.0 created,
 because every alpha release stored plan approval columns that this build removed
-([Durable product records](../reference/durable-product-records.mdx#record-and-identity-contract)). Start the upgraded service on a
+([Durable product records](../../reference/durable-product-records.mdx#record-and-identity-contract)). Start the upgraded service on a
 new, empty product database.
 
 The image carries no adapter other than Infrahub, and the new product database holds no adapter
@@ -518,10 +518,319 @@ name, as [Install an adapter version](#install-an-adapter-version) describes: re
 configuration whose source adapter has no installed version, with the finding `missing-adapter`. Run
 `infrahub-sync adapters list` to view which versions are active.
 
+## How an adapter reaches a sync {#how-an-adapter-reaches-a-sync}
+
+reads and stores during an install, what each sync worker installs, and what each place keeps. The
+Infrahub adapter is part of the Sync package and does not take this path.
+[Install an adapter version](#install-an-adapter-version) describes the commands.
+
+### From an install to a run
+
+<details>
+<summary>Sequence of an install and a run, as text</summary>
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant API as Sync API
+    participant Git as HTTPS Git repository
+    participant Index as Package index
+    participant DB as Product database
+    participant Worker as Sync worker
+    participant Run as Plan or sync stage
+    Admin->>API: Install: adapter source, tag or commit, directory
+    API->>Git: Read the project at the commit, with the token of the adapter source
+    API->>Index: Read the metadata of each locked wheel, for linux/amd64 and linux/arm64
+    API->>DB: Store the source, the version, the history entry, the active version
+    DB-->>Worker: Notification of the install (PostgreSQL only)
+    Worker->>DB: Read the stored source of each active version
+    Worker->>Index: Install the locked wheels with uv, checked against the lock
+    Worker->>Worker: Write the directory and its manifest, publish them by rename
+    Run->>DB: Read the active version of the adapter of the configuration
+    Run->>Worker: Compare the installed directory with its manifest
+    Run->>Run: Import the adapter classes, record the version used
+```
+
+</details>
+
+1. An Adapter Manager or an administrator installs a version. During the request, the Sync API reads the project from the
+   repository at the tag or the commit, below the directory, with `git` and the token of the adapter
+   source. It checks the files as data, reads the metadata of each locked wheel from its package
+   indexes for both processor types of the image, and validates the configurations that name the
+   adapter. No code of the project or of a library runs. The fetch and the reads of the package indexes
+   have a time limit of 600 seconds together.
+2. In one transaction, the Sync API stores the files of the project as the stored source of the version,
+   with the commit SHA and the SHA-256 of the lock, makes the version active and records the history
+   entry. On PostgreSQL, the transaction sends a notification on the channel `infrahub_sync_adapters`.
+3. Each sync worker listens on that channel. For each active version that it has not installed, it
+   reads the stored source from the product database, checks its SHA-256 against the version, installs
+   the wheels of the lock with `uv`, binary wheels only and each checked against the lock, and checks
+   the installed libraries against the libraries that the install request stored. It writes the
+   directory of the version and its manifest, and publishes both by rename.
+4. A run reads the active version of its adapter, compares the installed directory with its manifest,
+   installs the version itself when the directory is missing, and imports the adapter classes. It
+   records the adapter name, the version, the commit SHA and the SHA-256 of the lock.
+
+A sync worker never reads Git, and the token of an adapter source never leaves the Sync API. A run
+that starts while the worker has not installed its version yet installs it in the run.
+
+### What each place keeps
+
+| Place | Contents | Lifetime |
+| --- | --- | --- |
+| Git repository of the adapter source | The project: `pyproject.toml`, `uv.lock`, the declaration and the package of the adapter | Read during an install only. A tag that moves later changes no installed version, because Sync records the commit. |
+| Product database | The adapter sources with their encrypted tokens, the versions with their stored sources, the active version of each adapter, the history, the pending installs, the readiness of each sync worker, and the adapter version that each run used | Durable. The stored source of a version that is not active and that no unfinished run uses is removed by the next install that makes another version of the adapter active. |
+| Sync worker: `<INFRAHUB_SYNC_ADAPTER_UNPACK_DIR>/installed/<name>/<version>/<sha256>` | The installed directory of a version: the package of the adapter, its declaration and the libraries that Sync does not provide | Kept while the version is active or a stage uses it. The Compose files mount the named volume `sync-worker-adapters` there, so the directories survive a restart of the container. |
+| Sync worker: the scratch directory of one install | The cache of `uv` of that install: the wheels it downloads, each checked against the SHA-256 that `uv.lock` records for that wheel | Removed when the install ends. No other install reads it. |
+| Object store | No adapter. Plans and run artifacts only | Separate from adapter code. |
+
+The `sha256` in the path of a directory is the checksum of the stored source of the version. Beside the
+directory, the worker keeps:
+
+- `<sha256>.manifest.json`, the digest of the directory when it was installed;
+- `<sha256>.use`, which a stage that uses the directory holds a shared lock on until it ends;
+- `<sha256>.make`, which a stage that installs the directory holds an exclusive lock on, so two stages
+  that need it at the same time install it once.
+
+The locks are `flock` locks. They hold across the containers that share one volume on one host, so the
+replicas of `sync-worker` on one host share the volume. They do not hold across hosts on a network file
+system.
+
+### Checks before each run
+
+Before each run that uses an installed directory, the worker computes the digest of the directory and
+compares it with its manifest, because the code of the adapter runs as the same user as the worker and
+could change the directory. A directory that differs is installed again when no other stage uses it,
+and the run fails with `adapter-checksum-mismatch` when another stage uses it.
+
+The worker also checks that the active version supports this Sync version and fits the libraries that
+this Sync release provides, and that the directory is on a mount that allows loading compiled code when
+the version holds compiled libraries.
+
+### Readiness and removal of installed versions
+
+The installs ahead of a run run in a thread of each sync worker. After each pass, and every 60 seconds
+while it waits, the worker records the versions that it has ready, and removes the directory of each
+version that is no longer active and that no running stage uses. It never removes an active version,
+whatever its size. A version counts as ready when its directory and its manifest exist; the readiness
+computes no digest.
+
+With a SQLite product store there is no notification: a worker reads the active versions at its start
+only, and the first run of a newer version installs it. Without `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, a
+worker keeps nothing between stages: each run installs its version into its own scratch directory.
+
+### What changes the version that a run uses
+
+An install accepts a tag or a full commit SHA, and Sync records the commit that it read. Pushing a new
+commit or moving a tag changes nothing in the deployment. Install a new version, or install an earlier
+version again, to change what later runs use. An install of an existing name and version with another
+checksum is refused. Each configuration names the adapter, and one active version applies across
+configurations. Verify, apply and resume of an existing plan use the saved destination plan.
+
+A sync configuration references source and destination credentials by name. The Sync API releases
+the required fields for a claimed run. A Git token belongs to the adapter source and is managed
+independently. Neither an installed directory nor the `uv` cache contains the stored credentials of a
+configuration.
+
+### Shared REST code
+
+The generic REST API adapter is a project of `opsmill/infrahub-sync-adapters`, not a module of the Sync
+package. The Peering Manager and Webex adapter projects subclass its classes. At commit
+`1814498101e0e9c163ff32e249e587c6423cd021` of that repository, their locks take it from the sibling
+directory `../genericrestapi`. A lock cannot take a library from a sibling project of the same
+repository, a local path or Git: an install refuses it with `adapter-source-local-path`. A library that
+several adapter projects share must be published to a package index that the deployment reads, and
+pinned with its SHA-256 in the lock of each project.
+
+### Earlier models
+
+During the development of this model, a worker built an adapter file, a zip archive with the adapter
+and its libraries, and stored it in the object store. No release had that model: the alpha releases
+published before this change carry the source adapters as modules of the Sync package. The records [Adapter file decision](https://github.com/opsmill/infrahub-sync/blob/4cf025a19/dev/adr/0058-a-maintained-adapter-is-a-registered-file.md)
+and [Worker build decision](https://github.com/opsmill/infrahub-sync/blob/4cf025a19/dev/adr/0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md)
+describe that model.
+
+## Install an adapter of your own
+
+Sync provides the `infrahub` adapter. For every other source, the worker loads the active version of the adapter that the configuration names, from the
+directory where it installed that version from its stored source, after it compared the directory with
+its manifest. It never loads an adapter from a file path, from the working directory, from
+`INFRAHUB_SYNC_ADAPTER_PATHS`, or from a package installed next to Sync. This page describes what
+adapter code you can still run on your own computer while you write an adapter, and how you test it
+in a deployment.
+
+For a source other than `infrahub`, a registered sync configuration must name an adapter that has an active
+version in the Sync API. Registration refuses any other name with the finding `missing-adapter`. It also
+refuses a sync configuration that sets `source.adapter`, with the finding `adapter-override-not-supported`, or
+`destination.adapter`, so a sync configuration cannot choose the code of its adapter. Installing your adapter next
+to Sync does not add its name.
+
+To run an adapter of your own in a deployment, write it as an adapter project, push it to an HTTPS Git
+repository, and have an Adapter Manager or an administrator install it from that repository at a tag or a commit.
+[Write an adapter](../../automate/build-an-adapter.mdx) describes the project and the install. The name `infrahub`
+is reserved for the adapter that is part of Sync.
+
+[Install an adapter version](#install-an-adapter-version) describes how an Adapter Manager or an administrator installs adapter versions, and how an administrator records adapter sources.
+
+## Load an adapter from a file path, for development only
+
+The plugin loader of the Sync package resolves the adapter of a run that does not go through the Sync
+API. The direct Prefect flow, which ran a `config.yml`
+file on a trusted development computer, was such a run; it is retired in 3.0 and refuses every request.
+What remains is a run that a test or a development script builds itself. The Sync API and its worker
+never load an adapter from a file path.
+
+The loader takes the adapter name, or the `adapter` value of the source or the destination, and tries
+in this order:
+
+1. A dotted import path, such as `my_package.adapter:MyAdapter`.
+2. A file path, such as `./my_adapter.py:MyAdapter`. The loader looks in each directory that
+   `INFRAHUB_SYNC_ADAPTER_PATHS` names, then relative to the working directory.
+   On Windows, separate directories with `;` (for example, `C:\adapters;D:\plugins`).
+   On Unix, use `:` or `;`. When the list contains a `;`, colons are part of the directory names.
+3. An installed package that declares an entry point in the group `infrahub_sync.adapters`.
+4. An adapter of the Sync package.
+
+None of these makes a name registrable, and none of them changes what a deployment runs.
+
+## Installed adapter versions on the worker of a Compose deployment {#adapter-unpack-directory}
+
+Each run loads its adapters from a directory that the worker installed from the stored source of the
+adapter version. The worker installs the libraries of the version with `uv`, from the package indexes
+of [The network of an adapter install](#adapter-install-network), and writes a manifest beside the
+directory. Before each run imports the adapter, the worker compares the directory with its manifest.
+The adapter code of a run runs as the same user as the worker and could change the directory, so the
+comparison runs before each run that uses it.
+
+`docker-compose.yml` gives `sync-worker` one named volume for the installed versions, and points the
+worker at it:
+
+```yaml
+environment:
+  INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
+volumes:
+  - "sync-worker-adapters:/var/lib/infrahub-sync-unpack"
+```
+
+- The installed versions are in `installed/` of the volume. Each install downloads its wheels into a
+  `uv` cache of its own in a scratch directory below `installed/`, checks each wheel against the SHA-256 that `uv.lock` records,
+  and removes that cache when the install ends.
+- Docker mounts a named volume without the option `noexec`, so the worker can load compiled code from
+  it. The adapters `ipfabricsync` and `msgraphsync` use libraries with compiled code. The three scratch
+  mounts of the Sync services are `tmpfs` mounts with `noexec`.
+- The volume is on the disk of the host and survives a restart of the worker, so a restarted worker
+  finds its versions installed. The first run after a restart reads the files from the disk.
+- Each worker installs every active adapter version before a run needs it. The Sync API sends a
+  PostgreSQL notification when an install makes a version active, and each worker installs that
+  version when it receives the notification. Every 60 seconds, each worker records which active
+  versions it holds ready; `infrahub-sync adapters list` and `adapters show` print the count as
+  `ready on <n> workers`.
+- After each install pass and every 60 seconds, the worker removes the directory of each version that
+  is no longer active and that no running stage uses, and what a stopped install left. It never
+  removes an active version, whatever its size. A version that a run still uses is removed at the next
+  pass after the run ends.
+- To remove every installed version, stop the worker, remove the volume with
+  `docker volume rm <project>_sync-worker-adapters`, and start the worker again; it installs every
+  active version again.
+- All replicas of `sync-worker` on one host share the one volume. A worker marks the directory that a
+  run uses with a `flock` lock, which holds between containers of one host. Do not put the volume on a
+  network file system that several hosts share.
+- When the directory is on a mount with `noexec`, for example after an override removes the volume
+  or points the setting at another directory, the worker refuses each run of an adapter with compiled
+  code with the cause `adapter-unpack-dir-noexec`. The message names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`.
+
+`sync-api` has a `tmpfs` mount at the same path that allows loading compiled code, with a size of
+512 MiB. In this release, `docker-compose.yml` does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on
+`sync-api`, and the Sync API installs no adapter version there. The Infrahub adapter is still part of
+the Sync package and runs in the Sync API and in the worker as Python code of the image.
+
+## Settings for adapter installs on Compose {#adapter-file-settings}
+
+`docker-compose.yml` sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-worker`, and reads no other
+limit of adapter installs from `.env`. `sync-api` and `sync-worker` therefore run with the defaults:
+
+- `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`, read by `sync-api` and `sync-worker`: 256 MiB for the
+  directory of one installed version. It does not limit the total of the installed versions.
+- `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`, read by `sync-api` and `sync-worker`: 40000 files in the
+  directory of one installed version.
+- `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, read by `sync-api`: 16 MiB for the stored source of one
+  adapter version.
+
+[Manage adapter versions](#settings-of-the-deployment-for-adapter-files)
+describes each setting. To change one, set it in `docker-compose.override.yml` on each service that
+reads it, for example:
+
+```yaml
+services:
+  sync-api:
+    environment:
+      INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES: "402653184"
+  sync-worker:
+    environment:
+      INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES: "402653184"
+```
+
+Then run `docker compose up -d --wait`, which recreates the services with the new values. A limit is
+a whole number of bytes or files from 1 to 999999999999. Any other value, including an empty one,
+stops `sync-api` at start, and makes each run that loads an adapter on `sync-worker` fail. Set a
+limit to the same value on both services: the Sync API applies it during an install, and the worker
+applies it again when it installs the version.
+
+## The network of an adapter install on Compose {#adapter-install-network}
+
+When an Adapter Manager or an Adapter Manager or an administrator installs an adapter version from an adapter source, `sync-api` reads the
+network during the request:
+
+- The fetch reaches the `https://` address of the adapter source, and follows no redirect. The fetch
+  and the reads of the package indexes of one install may take 600 seconds together; this limit has
+  no setting.
+- The check of the libraries reaches the main package index and each additional index, and reads the
+  metadata of each wheel that the lock of the adapter names. With the default, the public Python
+  Package Index, these are `pypi.org` and `files.pythonhosted.org`.
+
+`sync-api` stores the source of the version in the product database. Each `sync-worker` installs the
+version from that stored source and never reaches the Git server. It reaches the main package index
+and each additional index, and the file addresses that the pages of each index give, to install the
+libraries of the version.
+
+Sync does not limit the network of the containers: limiting the network of the deployment is your
+job, for example with a firewall rule. An install fails when a package index cannot be reached:
+the Sync API answers the install request with `502` and the cause `adapter-package-index-unavailable`,
+and stores nothing. A worker that cannot reach the package index fails the run that needs a
+version it has not installed yet with the same cause. When the install that the worker starts by itself
+fails, the worker records the cause as its last error, which `GET /api/health` reports.
+
+Set `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` in `.env`. Compose
+gives both to `sync-api` and `sync-worker`. For a private index, create a `netrc` file on the host
+and set `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` to its path. Compose mounts the file at
+`/run/secrets/runtime-netrc` in `sync-api` and `sync-worker`, and sets
+`INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to that path. The `netrc` file should contain a `machine` entry
+for each index host, with its `login` and `password`. Any installed adapter can read this file,
+because the adapter code runs as the same user as the worker. Give the `netrc` file an account that
+can only read the index, and keep the host file restricted.
+
+`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms reach `sync-api` and
+`sync-worker`. Compose adds `sync-api`, `prefect-server`, `object-store`, `postgres`, `localhost`
+and `127.0.0.1` after your own `NO_PROXY` and `no_proxy` entries, so calls between the containers
+do not go through the proxy. Set `NO_PROXY` to the other hosts that bypass the proxy, such as a
+source or destination of a sync or an external object store. The health check of
+`sync-api` ignores the proxy variables, so it always calls the Sync API on its loopback address. The
+Sync worker passes its own environment to a run. Recreate the services with `docker compose up -d --wait` after changing an
+index, `netrc` file, proxy or certificate directory; no image rebuild is needed.
+
+The fetch of an adapter source and the package index requests trust the certificates of
+`INFRAHUB_SYNC_CA_CERTIFICATES`, as [Trust a private certificate authority](./private-ca.mdx#trust-a-private-certificate-authority)
+describes, so a package index mirror or a Git server whose certificate an internal certificate authority
+signed can be used.
+
+The lock of `ipfabricsync` takes `urllib3-future` from the index
+`https://jawah.github.io/urllib3.future/isolation/simple/`. Before you install `ipfabricsync`, add that
+address to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`. [Install an adapter version](#install-an-adapter-version) describes the install.
+
 ## Related pages
 
-- [Choose an adapter](./overview.mdx)
-- [Git adapter runtime](./git-runtime.md)
-- [Local adapters](./local-adapters.mdx): adapter code during development
-- [Registered adapters in the Sync HTTP API](../reference/sync-http-api.mdx#registered-adapters)
-- [The `infrahub-sync adapters` commands](../reference/cli.mdx#infrahub-sync-adapters)
+- [Choose an adapter](../../integrations/overview.mdx)
+- [Git adapter runtime](#how-an-adapter-reaches-a-sync)
+- [Local adapters](../../automate/build-an-adapter.mdx): adapter code during development
+- [Registered adapters in the Sync HTTP API](../../reference/sync-http-api.mdx#registered-adapters)
+- [The `infrahub-sync adapters` commands](../../reference/cli.mdx#infrahub-sync-adapters)

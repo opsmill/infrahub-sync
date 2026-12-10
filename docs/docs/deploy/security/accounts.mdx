@@ -14,7 +14,7 @@ changes edits `.env` or restarts a service. The one exception is the `admin` acc
 deployment's environment defines.
 
 The commands on this page need a CLI connected to the Sync API, as
-[Connect the CLI to the Sync API](../../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api)
+[Connect the CLI to the Sync API](../../get-started/install.mdx#connect-the-cli-to-the-sync-api)
 describes. From a repository checkout, run each command as `uv run infrahub-sync <command>`.
 
 ## Built-in roles
@@ -37,7 +37,7 @@ for every configuration, adapter, credential or account of the instance:
 
 | Role | Key in the CLI and the API | Operations added by the role |
 | --- | --- | --- |
-| Configuration Manager | `configuration-manager` | Check, validate and register configuration packages and add versions to any configuration. |
+| Configuration Manager | `configuration-manager` | Check, validate and register sync configurations and add versions to any configuration. |
 | Adapter Manager | `adapter-manager` | Install an adapter version. |
 | Credential Manager | `credential-manager` | Create a credential, replace its value, change its description and delete it. |
 | Account Manager | `account-manager` | Create and manage ordinary accounts, grant the roles they hold, and request other role changes from an administrator. |
@@ -189,7 +189,7 @@ level, or of a deletion, says that `admin` is always an active administrator. An
 administrator can still end a refusal after repeated failed sign-ins for `admin` with
 `infrahub-sync accounts unlock admin`. To replace a lost `admin` password, or to rotate its token,
 edit the variable and recreate `sync-api` alone; see
-[Recover or rotate the `admin` account](../install/compose-deployment.mdx#recover-or-rotate-the-admin-account).
+[Recover or rotate the `admin` account](../install/configure.mdx#recover-or-rotate-the-admin-account).
 
 ## The `worker` account
 
@@ -595,7 +595,7 @@ These commands take `--json` to print the answer of the Sync API as JSON:
 
 ## Related pages
 
-- [Compose deployment](../install/compose-deployment.mdx): the `admin` variables in `.env`, and the
+- [Compose deployment](../install/overview.mdx): the `admin` variables in `.env`, and the
   upgrade from `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`
 - [Sync HTTP API](../../reference/sync-http-api.mdx#accounts-and-api-tokens): the sign-in, account
   and token routes

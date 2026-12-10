@@ -34,7 +34,7 @@ infrahub-sync runs list --schedule SCHEDULE
 infrahub-sync runs list --trigger-type scheduled
 ```
 
-`--config` limits the list to one configuration, and `--version` to one of its versions; `--version` requires `--config`. `--schedule` lists the syncs that one schedule started. `--trigger-type` limits the list to the syncs that a person started (`manual`) or that a schedule started (`scheduled`). The command prints one page of up to 50 syncs. `--limit` sets the page size, up to 200, and `--all` reads every page.
+`--config` limits the list to one configuration, and `--version` to one of its versions; `--version` requires `--config`. `--schedule` lists the syncs that one schedule started. `--trigger-type` limits the list to the syncs that a person started (`manual`) or that a schedule started (`scheduled`). The command prints one page of up to 50 syncs. When more syncs exist, it prints `more runs: rerun with --all, or --limit up to 200` on standard error. `--limit` sets the page size, from 1 to 200, and `--all` reads every page. A sync created before the service recorded its branch shows `-` for the branch. `configs list` takes the same `--limit` and `--all` options, and `configs list --name NAME` lists only the configurations with one exact name.
 
   </TabItem>
 </Tabs>
@@ -47,7 +47,9 @@ The list alone does not show the latest applied sync of a version, because you c
 infrahub-sync configs versions CONFIG_ID
 ```
 
-For each version, the command prints who registered it and why, and its `latest_run` and `latest_applied_run`, each with its `run_id`, phase and outcome. `latest_run` is the sync created most recently. `latest_applied_run` is the sync applied most recently, which can be an older plan.
+For each version, the command prints who registered it and why, and its `latest_run` and `latest_applied_run`, each with its `run_id`, phase and outcome. `latest_run` is the sync created most recently. `latest_applied_run` is the sync applied most recently, which can be an older plan. `latest_run` is shown with its start time (`started_at`), and `latest_applied_run` with the time its apply finished (`finished_at`). The command prints one page of versions, newest first; `--limit` sets the page size, up to 200, and `--all` reads every page. When more versions follow, it says so on standard error.
+
+The list does not show whether a version was registered without validation. Run `infrahub-sync configs show CONFIG_ID --version VERSION` and read `registered_without_validation`; see [Versions registered without validation](../mapping/register-and-validate.mdx#versions-registered-without-validation).
 
 ## Read one sync's record
 
@@ -66,7 +68,7 @@ infrahub-sync runs artifacts RUN_ID
 infrahub-sync runs plan RUN_ID
 ```
 
-`runs show` prints the phase, the outcome, the execution state and the Prefect correlation. `runs results` prints the results that Infrahub Sync recorded, as JSON. `runs artifacts` lists the files that Infrahub Sync kept. `runs plan` prints the saved plan.
+`runs show` prints the phase, the outcome, the execution state and the Prefect correlation. `runs results` prints the results that Infrahub Sync recorded, as JSON. `runs artifacts` lists the files that Infrahub Sync kept. `runs plan` prints the saved plan. `runs cancel RUN_ID` cancels a stage that is still running, or withdraws a finished plan; see [Withdraw a plan](../plan-and-apply/create-review-apply.mdx#withdraw-a-plan). Every signed-in account can cancel the stage of any account's sync. The command asks for confirmation, or refuses when it cannot ask; `--yes` skips the question. Cancelling a sync that is writing can leave an `ambiguous` outcome, because the worker may already have changed the destination.
 
 {/* TODO: it is not confirmed that `runs show` prints the account that started the sync; `runs list` does. A maintainer can confirm before this page says where to read the account. */}
 
@@ -86,7 +88,76 @@ infrahub-sync events --run-id RUN_ID
 
 ## Find the Prefect flow runs of a sync
 
-Each stage of a sync runs as one Prefect flow run, and the flow run records the error when the other records do not. In the Prefect UI or API, filter the flow runs by the tag `run:RUN_ID`, or by `config:CONFIG_ID`, `config-version:CONFIG_ID@VERSION` or `stage:STAGE`. When the Sync API has a Prefect UI address, `runs show` prints a `prefect_flow_run_url` line that opens the flow run. See [Find a run's flow runs in Prefect](../plan-and-apply/running-a-sync.mdx#find-a-runs-flow-runs-in-prefect).
+Each stage of a sync runs as one Prefect flow run, and the flow run records the error when the other records do not. In the Prefect UI or API, filter the flow runs by the tag `run:RUN_ID`, or by `config:CONFIG_ID`, `config-version:CONFIG_ID@VERSION` or `stage:STAGE`. When the Sync API has a Prefect UI address, `runs show` prints a `prefect_flow_run_url` line that opens the flow run. Without a Prefect UI address, the line reads `prefect_flow_run_url: <none>`. The `config:` and `config-version:` tags are set only on syncs of a registered configuration.
+
+In the Prefect UI, the worker's last line in each flow run's log names the stage, its outcome and the next step, and the flow run's Artifacts tab holds a summary of the sync. See [What a flow run of Infrahub Sync shows in Prefect](#what-a-flow-run-of-infrahub-sync-shows-in-prefect).
+
+### What a flow run of Infrahub Sync shows in Prefect
+
+Each stage of a Sync run (`plan`, `verify`, `apply` or `sync`) runs as one Prefect flow run.
+Each line that Sync writes to the flow run's log starts with the name of the Sync logger that
+wrote it, then ` | `, for example `infrahub_sync.service.flow |`. Lines that Prefect writes,
+such as `Finished in state Completed()`, have no such prefix.
+
+You do not need access to Prefect to read these lines. `infrahub-sync runs logs <run_id>` and
+`GET /runs/{run_id}/logs` read them through the Sync API and leave out Prefect's own lines;
+`--follow` prints new lines until the run ends. See
+[Read a run's log](../reference/sync-http-api.mdx#read-a-runs-log).
+
+When a stage fails with an error that Sync knows, such as a destination branch that does not
+exist, the worker writes one ERROR line with the cause and the next step, without a Python
+traceback, and the flow run ends `Failed` with the same text as its state message.
+
+When the stage ends, the worker writes its last INFO line to the flow run's log. Prefect then
+adds its own line with the flow run's final state.
+
+```text
+infrahub_sync.service.flow | service run <run_id> stage=<stage> outcome=<outcome>; next step: <action>
+```
+
+The next step is the next action that the run recorded for its failure, when there is one.
+Otherwise it is `` `infrahub-sync runs show <run_id>` ``. A stage that fails without a recorded
+outcome reports `outcome=failed`.
+
+After that line, the worker publishes a markdown artifact on the flow run, in the flow run's
+Artifacts tab. Its key is `sync-run-<run_id>-<stage>`, in lowercase, for example
+`sync-run-20261105t1514-f62dfb83-plan`. A later flow run of the same stage adds a version to the
+same key. The artifact holds:
+
+- the Sync run ID, the stage and the outcome;
+- the configuration and its version, and the destination branch, when the run has them;
+- the operation counts by action and by kind, when the run has them;
+- for a `plan` or `sync` stage, the number of records the plan left out, with how many have a
+  problem and how many depend on one, and the number of problems, when the run records them;
+- the next steps: `infrahub-sync runs show <run_id>`, then `infrahub-sync runs plan <run_id> --detail`
+  when the run saved a plan review, then `infrahub-sync runs plan <run_id> --problems` and
+  `--left-out` when the plan left out records, then the run's recorded next action, when there is one.
+
+A `sync` whose plan leaves out records stops after the plan, before any write. Its last log line
+reads `stage=sync outcome=left-out-review-required`, and its next step names the review commands
+and `infrahub-sync apply <run_id> --expected-checksum <checksum> --confirm-left-out`.
+
+The artifact is built from the run record's named fields and fixed text only, and the stage's
+secrets are removed from it. It never holds an error message. If the artifact cannot be
+published, the worker logs one WARNING line, `run summary artifact for run <run_id> stage <stage>
+could not be published (<ErrorType>)`, and the run's outcome does not change.
+
+A Sync run is not replayed from Prefect. The worker refuses a flow run that the Sync API did not
+submit and is not waiting for: a Prefect Retry, a run started by hand from the deployment, or an
+execution whose admission expired. The refused flow run reads and writes nothing, logs one ERROR
+line without a Python traceback, then ends `Failed` with the same text as its state message. The line
+reads, on one line in the log:
+
+```text
+service worker execution claim was refused: this Prefect flow run is not an execution the Sync API submitted
+for run <run_id> and is waiting for. A Prefect Retry, a run started by hand from the deployment, and an
+execution whose admission expired are refused. Nothing was read or written. A Sync run is not replayed from
+Prefect: check it with `infrahub-sync runs show <run_id>`, then start a new run with `infrahub-sync plan` or
+`infrahub-sync sync`, or apply a reviewed plan with
+`infrahub-sync apply <run_id> --expected-checksum <checksum>`.
+```
+
+A refused flow run gets no artifact and no `service run ... next step:` line.
 
 ## What the history does not keep
 
@@ -97,4 +168,4 @@ A reset deletes the history. See [Sync history and recovery](./overview.mdx#the-
 ## Next
 
 - [Recover a failed sync](./recover.mdx): when the sync failed or stopped partway.
-- [Manage schedules](../automated-syncs/orchestration.mdx#the-schedules-history): the history of a schedule, including skipped and missed starts.
+- [Manage schedules](../automated-syncs/manage-schedules.mdx#the-schedules-page-in-the-web-interface): the history of a schedule, including skipped and missed starts.

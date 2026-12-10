@@ -180,7 +180,7 @@ your scheduler or runtime uses.
 **Failure handling.** After a failed write, inspect the run record and the destination,
 then create a fresh plan. A failed operation can have written part of its change, unless
 the run records that it wrote nothing. See
-[Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/running-a-sync) for
+[Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) for
 recovery.
 
 **Deletes.** A plan records the destination objects that have no match in the source.
@@ -217,7 +217,7 @@ repository, and each sync worker installs the vendor SDK that the version locks.
 - A sync configuration can use the built-in `infrahub` adapter. Every other source, the Generic REST API
   adapter and a custom adapter included, needs an active version in the Sync API. The maintained
   source adapters live in `opsmill/infrahub-sync-adapters` and are installed from Git. See the
-  [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/integrations/local-adapters)
+  [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/automate/build-an-adapter)
   and the template at `examples/custom_adapter/`.
 
 ### Components
@@ -255,7 +255,7 @@ which imports the NetBox demo data into a local Infrahub.
 
 | | |
 |---|---|
-| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/mapping/write-a-configuration) · [Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/running-a-sync) |
+| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/mapping/write-a-configuration) · [Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) |
 | **Full documentation** | [Infrahub Sync V3 docs](https://feature-v3-develop.infrahub-sync.pages.dev/) |
 | **All adapters** | [Choose an adapter](https://feature-v3-develop.infrahub-sync.pages.dev/integrations/overview) |
 | **Configuration reference** | [Sync instance configuration](https://feature-v3-develop.infrahub-sync.pages.dev/reference/config) · [CLI reference](https://feature-v3-develop.infrahub-sync.pages.dev/reference/cli) |

@@ -304,7 +304,7 @@ For the CLI commands that call these routes, see [Manage accounts](../deploy/sec
 ## Stored credentials
 
 A Credential Manager or an administrator stores the tokens and passwords of sources and
-destinations as stored credentials. A configuration package names one in each adapter block with `credential: <name>`.
+destinations as stored credentials. A sync configuration names one in each adapter block with `credential: <name>`.
 [Manage stored credentials](../integrations/credentials.mdx) describes the CLI commands.
 
 A credential resource holds no value:
@@ -466,7 +466,7 @@ route releases the values to that stage.
 - The entries are ordered by the time of the release, oldest first. When a worker asks again
   for the same stage execution, the new entry replaces the earlier one for that execution and
   block.
-- The list is empty for a run whose stages received no stored credential: a run of a package
+- The list is empty for a run whose stages received no stored credential: a run of a sync configuration
   that names none, a run whose stage has not started, or a run of a version in the removed
   format.
 - No entry holds a value.
@@ -475,7 +475,7 @@ route releases the values to that stage.
 
 ### Checks of stored credentials on the other routes
 
-- `POST /configs` and `POST /configs/{config_id}/versions` refuse a package with
+- `POST /configs` and `POST /configs/{config_id}/versions` refuse a sync configuration with
   `422 configs-validation` when a block names a credential that does not exist
   (`credential-not-found`) or that lacks a field the block needs (`credential-field-missing`).
   The `reason` field of the error names the code of the first such block. The `details` field
@@ -484,11 +484,11 @@ route releases the values to that stage.
   block needs when the credential does not exist, and the fields the credential lacks
   otherwise. No entry holds a value.
 - Every `422 configs-validation` answer of these two routes and of `POST /configs/validate`
-  holds the findings of the refused package in `details.findings`, in the order of a validation
+  holds the findings of the refused sync configuration in `details.findings`, in the order of a validation
   report. Each finding has `code`, `severity`, `location` and `message`, and holds no value of a
-  setting. An administrator reads there why the package was refused, for example
+  setting. An administrator reads there why the sync configuration was refused, for example
   `missing-adapter` or `adapter-override-not-supported`.
-- The same two routes refuse a package that holds a `credentials` key, empty or not, or a
+- The same two routes refuse a sync configuration that holds a `credentials` key, empty or not, or a
   `$credential` reference, with the reason `credential-format-removed`. The message names
   `credential: <name>`.
 - The routes that start a plan, a sync, a verify, an apply or a resume refuse with
@@ -624,7 +624,7 @@ and that no unfinished run uses:
   to `registered`.
 
 Workers remove the installed directory of a version that is not active and that no running stage
-uses; see [Installed adapter versions on the worker](../deploy/install/compose-deployment.mdx#adapter-unpack-directory).
+uses; see [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
 
 ### Removal of an adapter version by an administrator
 
@@ -658,15 +658,15 @@ with the version of the adapter that is active when the run starts.
   validated it with, each with `name` and `version`. The registration answers, the version list
   and `GET /configs/{config_id}/versions/{registry_version}` hold it.
 - `POST /configs`, `POST /configs/{config_id}/versions` and `POST /configs/validate` validate the
-  package with the active version of the adapter that its source names. When the adapter has no
-  active version, the package is refused with the finding `missing-adapter`.
+  sync configuration with the active version of the adapter that its source names. When the adapter has no
+  active version, the sync configuration is refused with the finding `missing-adapter`.
 - A request names no adapter version. A body of `POST /configs/{config_id}/versions` with
   `adapter_version` is refused with `422 request-invalid`. A new configuration version may name
   another adapter than the earlier version.
 - `POST /configs/{config_id}/versions/{registry_version}/validate` validates the stored version
   with the active version of its adapter.
-- A package that sets `source.adapter` is refused with the finding
-  `adapter-override-not-supported`. A package that sets `destination.adapter` is refused when it
+- A sync configuration that sets `source.adapter` is refused with the finding
+  `adapter-override-not-supported`. A sync configuration that sets `destination.adapter` is refused when it
   is read, with `400 configs-request`, as before.
 
 `POST /configs` and `POST /configs/{config_id}/versions` refuse with these codes, and store
@@ -687,7 +687,7 @@ same refusal.
 
 A `plan` and a `sync` load the active version of the adapter that their source names when the stage
 starts.
-The worker does this after it verified the checksum of the configuration package and before it
+The worker does this after it verified the checksum of the sync configuration and before it
 asks the Sync API for the stored credentials, so a run that cannot load its adapter receives no
 credential value and reads nothing from the source. An `apply`, a `resume` and a `verify` load no
 source adapter.
@@ -978,7 +978,7 @@ Configure the worker environment before it starts:
 | `INFRAHUB_SYNC_S3_ENDPOINT_URL` | Optional absolute `http` or `https` URL with no userinfo. The value reaches Boto3 unchanged; Boto3 owns any narrower SDK compatibility. |
 | `INFRAHUB_SYNC_S3_REGION` | Optional region passed to Boto3. |
 | `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | Optional: `path` puts the bucket in the request path, `virtual` in the host name. Unset, it is `path` when an endpoint URL is set, and Boto3 chooses when none is. Any other value stops the process. |
-| `INFRAHUB_SYNC_CA_DIRECTORY` | Optional directory of PEM CA certificate files, named `*.pem` or `*.crt`, that the process trusts next to the public roots of `certifi`. A file that holds a private key or is not a readable certificate stops the process. See [Trust a private certificate authority](../deploy/install/compose-deployment.mdx#trust-a-private-certificate-authority). |
+| `INFRAHUB_SYNC_CA_DIRECTORY` | Optional directory of PEM CA certificate files, named `*.pem` or `*.crt`, that the process trusts next to the public roots of `certifi`. A file that holds a private key or is not a readable certificate stops the process. See [Trust a private certificate authority](../deploy/install/private-ca.mdx#trust-a-private-certificate-authority). |
 | `INFRAHUB_SYNC_SERVICE_WORK_POOL` | Name of the existing Prefect pool used by the deployment, worker, and API reconciliation. It is never returned by the API. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | Optional decimal integer from 1 through 86400; defaults to 300. An unclaimed execution becomes abandoned at this inclusive deadline. |
 | `PREFECT_WORKER_QUERY_SECONDS` | Prefect worker polling interval. It must be a finite positive decimal no greater than 3600; the API derives its liveness thresholds from the same value. |
@@ -986,7 +986,7 @@ Configure the worker environment before it starts:
 | `INFRAHUB_SYNC_WORKER_TOKEN` | Token of the `worker` account, the same value as on the Sync API. See [Stored credentials](#stored-credentials). |
 
 The worker reads no token, username or password of a source or a destination from its
-environment for a registered package, and adapter URL variables such as `NETBOX_URL` do not
+environment for a registered sync configuration, and adapter URL variables such as `NETBOX_URL` do not
 replace the declared URLs. No `INFRAHUB_SYNC_CREDENTIAL_*` variable is read.
 
 The service flow accepts exactly eight bounded parameters:
@@ -997,12 +997,12 @@ The service flow accepts exactly eight bounded parameters:
 | `stage` | `plan`, `verify`, `apply`, or `sync` | Execution stage accepted by the API. |
 | `config_id` | `str` or `null` | Registered configuration identity. |
 | `registry_version` | `int` or `null` | Immutable version of the registered configuration. |
-| `package_checksum` | `str` or `null` | Checksum bound to the registered configuration package. |
+| `configuration_checksum` | `str` or `null` | Checksum bound to the registered sync configuration. |
 | `branch` | `str` or `null` | Optional Infrahub branch. |
 | `expected_checksum` | SHA-256 string or `null` | Reviewed checksum required by `apply`. |
 | `confirm_writes` | `bool` | Required for `apply` and composed `sync`. |
 
-`config_id`, `registry_version`, and `package_checksum` must all be present. The worker
+`config_id`, `registry_version`, and `configuration_checksum` must all be present. The worker
 refuses an execution when any of them is `null`, and it refuses a run that has no registered
 configuration, before it reads the source or the destination.
 
@@ -1070,8 +1070,8 @@ unstable API identifier, and the installed Infrahub SDK version:
 {"server_version":"<installed version>","api_versions":["v3-unstable"],"stability":"unstable","sdk_version":"<installed infrahub-sdk version>"}
 ```
 
-`sdk_version` is the version of the `infrahub-sdk` package installed in the `sync-api`
-container. It is `null` when the service cannot read that package's metadata, or when
+`sdk_version` is the version of the `infrahub-sdk` sync configuration installed in the `sync-api`
+container. It is `null` when the service cannot read that sync configuration's metadata, or when
 the metadata does not hold a valid version. A Sync API
 older than this field does not return it.
 
@@ -1508,21 +1508,21 @@ reason and a `null` reason are the same value, and both differ from any text.
 created version as registered without validation. The service records the value that the request
 sends and does not check it. The web interface sends `true` when the destination could not be
 reached during validation; the CLI never sends it. For idempotency, an absent value and `false`
-are the same value, and both differ from `true`. When the package is identical to a version
+are the same value, and both differ from `true`. When the sync configuration is identical to a version
 already stored for the configuration (`created: false`), the field is ignored and that version is
 returned unchanged.
 
 | Route | Behavior |
 | --- | --- |
-| `POST /configs` | Register a new configuration package as version 1. Configuration Manager or administrator. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses and refuses as `POST /configs/validate` does: 400 `request` with the reason `invalid_package`, or 422 `validation` with the reason `v2_configuration`. Both or neither gets 400 `request`. The CLI sends `package`; the web interface sends `document`, so the stored package and its checksum are those of the file that was checked. For idempotency, a `document` is compared as text, and it differs from any `package`. The response names the version by `config_id`, `registry_version`, `package_checksum`, `created_at` and `registered_without_validation`, without its package content. Refused with `409 configuration-name-in-use` when another configuration already has the name of the package. |
-| `POST /configs/{config_id}/versions` | Register a new version of an existing configuration. Configuration Manager or administrator. The body holds `package` or `document` as for `POST /configs`. The response names the version as `POST /configs` does, without its package content. A new version can keep the configuration's name or rename it, and is refused with `409 configuration-name-in-use` when another configuration already has its name. The body can also hold `adapter_version`: see [The adapter version of a configuration](#the-adapter-version-of-a-configuration). |
+| `POST /configs` | Register a new sync configuration as version 1. Configuration Manager or administrator. The body holds exactly one of `configuration`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses and refuses as `POST /configs/validate` does: 400 `request` with the reason `invalid_package`, or 422 `validation` with the reason `v2_configuration`. Both or neither gets 400 `request`. The CLI sends `configuration`; the web interface sends `document`, so the stored sync configuration and its checksum are those of the file that was checked. For idempotency, a `document` is compared as text, and it differs from any `configuration`. The response names the version by `config_id`, `registry_version`, `configuration_checksum`, `created_at` and `registered_without_validation`, without its sync configuration content. Refused with `409 configuration-name-in-use` when another configuration already has the name of the sync configuration. |
+| `POST /configs/{config_id}/versions` | Register a new version of an existing configuration. Configuration Manager or administrator. The body holds `configuration` or `document` as for `POST /configs`. The response names the version as `POST /configs` does, without its sync configuration content. A new version can keep the configuration's name or rename it, and is refused with `409 configuration-name-in-use` when another configuration already has its name. The body can also hold `adapter_version`: see [The adapter version of a configuration](#the-adapter-version-of-a-configuration). |
 | `GET /me` | Return the actor that the bearer token authenticates as, its administrator flag, and its roles and permissions. Every account can call it. |
 | `GET /configs` | List registered configurations, newest first, one page at a time. Filter by exact `name`. |
 | `GET /configs/{config_id}` | Return one registered configuration's summary, with its `name` and `latest_version`. |
 | `GET /configs/{config_id}/versions` | List a configuration's version summaries, newest first, one page at a time. |
-| `GET /configs/{config_id}/versions/{registry_version}` | Return one registered version, with its package content. |
+| `GET /configs/{config_id}/versions/{registry_version}` | Return one registered version, with its sync configuration content. |
 | `POST /configs/{config_id}/versions/{registry_version}/validate` | Re-check a registered version against the adapter declarations installed now. With `branch=<name>`, also check the mapping, the import account's permissions and the named `source` and `owner` against that Infrahub branch; the Sync API reads Infrahub with the destination's stored credential. Every call also checks that each stored credential a block names exists and holds the fields the block needs. It does not check whether a source accepts a credential's value. |
-| `POST /configs/validate` | Check a package that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a request refused because the account holds neither is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` as the route above does. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `package_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A package that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
+| `POST /configs/validate` | Check a sync configuration that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a request refused because the account holds neither is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `configuration`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` as the route above does. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `configuration_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A sync configuration that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
 | `GET /runs` | List runs, newest first, one page at a time. Filter by `config_id`, `registry_version`, `trigger_type` and `schedule_id`. |
 | `POST /runs` | Create one Sync run and accept `plan` or confirmed composed `sync`. |
 | `GET /runs/{run_id}` | Return the durable product record, with current linked Prefect detail for non-terminal executions. |
@@ -1556,16 +1556,16 @@ value up as a name. A name belongs to one configuration only.
 
 | CLI command | API action |
 | --- | --- |
-| `infrahub-sync configs register PACKAGE` | `POST /configs` |
-| `infrahub-sync configs version CONFIG PACKAGE` | `POST /configs/{config_id}/versions` |
+| `infrahub-sync configs register CONFIGURATION` | `POST /configs` |
+| `infrahub-sync configs version CONFIG CONFIGURATION` | `POST /configs/{config_id}/versions` |
 | `infrahub-sync configs list` | `GET /configs` |
 | `infrahub-sync configs show CONFIG` | `GET /configs/{config_id}` |
 | `infrahub-sync configs show CONFIG --version VERSION` | `GET /configs/{config_id}/versions/{registry_version}` |
 | `infrahub-sync configs versions CONFIG` | `GET /configs/{config_id}/versions` |
 | `infrahub-sync configs validate CONFIG VERSION` | `POST /configs/{config_id}/versions/{registry_version}/validate` |
 | `infrahub-sync configs validate CONFIG VERSION --branch NAME` | `POST /configs/{config_id}/versions/{registry_version}/validate?branch=NAME` |
-| `infrahub-sync configs check PACKAGE` | `POST /configs/validate` with `package` |
-| `infrahub-sync configs check PACKAGE --branch NAME` | `POST /configs/validate?branch=NAME` with `package` |
+| `infrahub-sync configs check CONFIGURATION` | `POST /configs/validate` with `configuration` |
+| `infrahub-sync configs check CONFIGURATION --branch NAME` | `POST /configs/validate?branch=NAME` with `configuration` |
 | `infrahub-sync plan` | `POST /runs` with `operation: plan` |
 | `infrahub-sync sync` | `POST /runs` with `operation: sync` |
 | `infrahub-sync verify RUN_ID` | `POST /runs/{run_id}/verify` |
@@ -1654,9 +1654,9 @@ in the same envelope:
 - `GET /configs` orders configurations by `created_at`, newest first. Each item carries
   `config_id`, `name`, `latest_version` and `created_at`.
 - `GET /configs/{config_id}/versions` orders versions by `registry_version`, newest first. Each
-  item carries `config_id`, `registry_version`, `package_checksum`, `created_at`,
+  item carries `config_id`, `registry_version`, `configuration_checksum`, `created_at`,
   `registered_by`, `registration_reason`, `registered_without_validation`, `latest_run` and
-  `latest_applied_run`, and no package content. `registered_without_validation` is `true` for a
+  `latest_applied_run`, and no sync configuration content. `registered_without_validation` is `true` for a
   version registered with that field set to `true`, and `false` for every other version. `latest_run` is the version's newest run by `started_at`.
   `latest_applied_run` is the most recently applied run, ordered by the time its apply
   finished. An apply updates the plan run, so its `started_at` is the time the plan was
@@ -1664,7 +1664,7 @@ in the same envelope:
   `run_id`, `phase`, `outcome`, `started_at` and `finished_at`; `finished_at` is `null` for a
   run that has not finished. `registered_by` and `registration_reason` are `null` for versions
   registered before they were recorded. Read
-  `GET /configs/{config_id}/versions/{registry_version}` for the package content.
+  `GET /configs/{config_id}/versions/{registry_version}` for the sync configuration content.
 
 Both configuration lists previously returned a bare array and accepted `offset`. They now
 return the envelope above. `offset` is removed: the service ignores it, so a client that
@@ -1757,7 +1757,7 @@ The orchestrator keeps the log of a flow run for as long as it keeps the flow ru
 longer holds a flow run that the run record names, the route returns `410 log-expired`. When
 it cannot be reached, the route returns `503 log-unavailable`; `GET /runs/{run_id}`,
 `GET /runs/{run_id}/results` and `GET /events` keep answering. The deployment page explains
-[how long Prefect keeps flow runs](../deploy/install/compose-deployment.mdx#how-long-run-logs-are-kept).
+[how long Prefect keeps flow runs](../deploy/observe/logs.mdx#how-long-run-logs-are-kept).
 
 ### List events
 
@@ -2013,7 +2013,7 @@ form — `config_id`, `registry_version`, `branch`, `confirm_writes`, and `reaso
 forbids extra fields; it does not accept a `sync_name` or `configuration_reference` form.
 A legacy, directory-resolved configuration has no route: the
 direct Prefect deployment that ran one is retired in 3.0. Convert it
-with `infrahub-sync configs convert` and register the package.
+with `infrahub-sync configs convert` and register the sync configuration.
 
 Acceptance returns `202` with the durable `ProductRun` and its first orchestration link.
 The `run_id` in that response is the identity for every later stage, result, artifact, and
@@ -2093,7 +2093,7 @@ The checks, in the order they run and are reported:
 | `destination_binding` | The destination URL and branch match the ones the plan recorded. |
 | `write_surface` | The destination adapter can apply a saved plan. |
 | `planned_fields` | Every planned field exists in the destination schema and can be written. Reported only for an Infrahub destination. |
-| `lineage` | The plan records an import account, the apply would run with that same import account, and the `source` and `owner` nodes the package names exist in the destination. Reported only for a destination that records lineage, such as Infrahub. |
+| `lineage` | The plan records an import account, the apply would run with that same import account, and the `source` and `owner` nodes the sync configuration names exist in the destination. Reported only for a destination that records lineage, such as Infrahub. |
 
 On success, `GET /runs/{run_id}/results` holds the result under `verification`, with `checks`
 listing every check that passed, in order, `destination_checked: true`, and `flow_run_id`, the
@@ -2335,7 +2335,7 @@ concerns, `automatic_resumes` is an empty list and `automatic_resume_count` is `
 
 The reason codes are `not-resumable`, `no-progress`, `limit-reached`,
 `check-failed`, `check-found-differs`, `not-picked-up`, `refused` and `person-took-over`; see
-[Automatic resume of an interrupted write](../deploy/observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write).
+[Automatic resume of an interrupted write](../history-and-recovery/recover.mdx#check-whether-automatic-resume-is-handling-the-sync).
 The fields are plain strings, so a client also reads a code that a later release adds.
 
 The check and the resume run with the actor `sync:automatic-resume`, which every answer shows as
@@ -2375,7 +2375,7 @@ plan run to try again.
 
 A schedule starts a `sync` run, or a plan run, of one configuration version on a cron cadence,
 with the schedule's owner as the run's actor. Every account except `worker` can create, view and
-change schedules of both operations, with or without a role. [Schedule sync runs](../automated-syncs/orchestration.mdx) describes how a
+change schedules of both operations, with or without a role. [Schedule sync runs](../automated-syncs/overview.mdx) describes how a
 team uses it. Both write targets are turned on in this build: the default `branch-review`, and
 `default-branch`.
 
@@ -2457,7 +2457,7 @@ Each route answers with the schedule resource:
   for their adapter. One of them is set while the schedule is active, its latest run was refused for
   its adapter, and the version that the run could not load is still the active version of the
   adapter. Each holds `run_id` (the refused run), `config_id`, `configuration_name` (`null` when the
-  package declares no name), `reason` (the cause code of the refusal), `adapter_name` and
+  sync configuration declares no name), `reason` (the cause code of the refusal), `adapter_name` and
   `adapter_version` (`null` when the adapter has no active version).
   `waiting_for_adapter_action` is set when an install of an adapter version repairs the cause: `adapter-not-installed`, `adapter-declaration-unreadable`, `adapter-version-removed`, `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided`, `adapter-library-missing` and `adapter-load-failed`.
   `refused_for_adapter` is set for every other cause, `adapter-version-not-validated` included,
@@ -2667,7 +2667,7 @@ Every error uses the same envelope:
 ```
 
 A refusal that has structured context also carries `details`, such as the `config_id` and `name` of the configuration that already has the
-name of a package in `configuration-name-in-use`, or the findings of a package that validation
+name of a sync configuration in `configuration-name-in-use`, or the findings of a sync configuration that validation
 refused. Other errors have no `details` field.
 
 | Status | Meaning |
@@ -2675,7 +2675,7 @@ refused. Other errors have no `details` field.
 | `401` | Missing or invalid authentication. |
 | `403` | The account lacks the permission of the request (`forbidden`), or does not own the mutation. The message names the roles that allow the request. |
 | `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
-| `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a package whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
+| `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a sync configuration whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
 | `410` | The retained plan or artifact has expired, or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
 | `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. |
 | `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved, or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
@@ -2690,5 +2690,5 @@ has its own overlap policy, which applies only to its starts; see [Schedules](#s
 ## Related
 
 - [Durable product records](./durable-product-records.mdx)
-- [Saved-plan review and apply](../plan-and-apply/running-a-sync.mdx)
+- [Saved-plan review and apply](../plan-and-apply/create-review-apply.mdx)
 - Prefect remote run

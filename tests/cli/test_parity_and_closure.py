@@ -502,7 +502,7 @@ def test_configuration_docs_describe_registered_worker_execution() -> None:
     assert "loads installed or pre-rendered adapter classes" in config
     assert "builds runtime models from the registered package" not in config
     assert "generated in the same folder" not in config
-    assert "registers the `from-netbox` configuration package" in migration
+    assert "registers the `from-netbox` sync configuration" in migration
     assert "generates the `from-netbox` sync code" not in migration
 
 

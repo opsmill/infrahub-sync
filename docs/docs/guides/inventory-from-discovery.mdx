@@ -60,7 +60,7 @@ The source block of the sync configuration sets `url`, the address of the Slurp'
   </TabItem>
 </Tabs>
 
-If you already recorded the repository as an adapter source, skip the first command. [Manage adapter versions](../integrations/managing-adapters.mdx#install-an-adapter-version) describes what an install checks.
+If you already recorded the repository as an adapter source, skip the first command. [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes what an install checks.
 
 ## Map the discovered devices and interfaces
 
@@ -69,11 +69,11 @@ Start from the example sync configuration for your tool, and load the example sc
 - IP Fabric reads tables, such as `tables/inventory/devices` for the devices and `tables/inventory/interfaces` for the interfaces.
 - Slurp'it reads through names such as `device.get_devices` for the devices, and `planning_results.<slug>` for the result of a planning, such as `interfaces`.
 
-The adapter pages list every table or name in the example mapping, so this guide does not repeat them: [IP Fabric example mapping](../integrations/ipfabric.mdx#example-mapping) and [Slurp'it example mapping](../integrations/slurpit.mdx#example-mapping). [Create a sync project](../mapping/write-a-configuration.mdx) describes how to register the sync configuration.
+The adapter pages list every table or name in the example mapping, so this guide does not repeat them: [IP Fabric example mapping](../integrations/ipfabric.mdx#example-mapping) and [Slurp'it example mapping](../integrations/slurpit.mdx#example-mapping). [Write a sync configuration](../mapping/write-a-configuration.mdx) describes how to register the sync configuration.
 
 ## Create, review and apply the first plan
 
-Create a plan on a branch, review it, then apply it. [Run a sync](../plan-and-apply/running-a-sync.mdx) describes each step. Check that the nodes for your devices and interfaces appear in the plan before you apply it.
+Create a plan on a branch, review it, then apply it. [Run a sync](../plan-and-apply/create-review-apply.mdx) describes each step. Check that the nodes for your devices and interfaces appear in the plan before you apply it.
 
 ## Schedule the sync after each discovery
 
@@ -82,7 +82,7 @@ Create a schedule with a start time after your tool's discovery finishes, so eac
 - IP Fabric always reads the latest snapshot.
 - Slurp'it reads all of its data again in each sync. It does not read only the records that changed.
 
-A scheduled sync writes to a review branch and opens a Proposed Change by default, so someone on your team reviews the changes before they reach the default branch. [Schedule sync runs](../automated-syncs/orchestration.mdx) describes the schedule settings.
+A scheduled sync writes to a review branch and opens a Proposed Change by default, so someone on your team reviews the changes before they reach the default branch. [Schedule sync runs](../automated-syncs/overview.mdx) describes the schedule settings.
 
 {/* TODO: which fields the sync owns when a discovery tool and a person both edit the same Infrahub node is not known. A maintainer can answer (plan open question 21). */}
 
@@ -96,4 +96,4 @@ When a device is removed from the tool, its node stays in Infrahub. The plan lis
 
 - [IP Fabric adapter](../integrations/ipfabric.mdx) and [Slurp'it adapter](../integrations/slurpit.mdx): the settings, the credential fields, the limits and the messages of each adapter.
 - [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx): decide which system owns which data, and review each scheduled change.
-- [Schedule sync runs](../automated-syncs/orchestration.mdx): the schedule settings.
+- [Schedule sync runs](../automated-syncs/overview.mdx): the schedule settings.

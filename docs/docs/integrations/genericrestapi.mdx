@@ -25,7 +25,7 @@ The adapter fits your API when all three of these are true:
 - Each record has an `id`, or another key whose name ends in `_id`.
 
 If one of them is false, the system needs an adapter of its own; see
-[Write an adapter](./authoring-adapters.mdx). When an adapter exists for your system, such as
+[Write an adapter](../automate/build-an-adapter.mdx). When an adapter exists for your system, such as
 NetBox or Nautobot, choose that adapter instead: it is written for the system's data model and
 handles its nested data and authentication, as [Choose an adapter](./overview.mdx) describes.
 
@@ -49,7 +49,7 @@ infrahub-sync adapters install --source <source> --ref genericrestapi/v1.0.1 --d
   --reason "Generic REST API adapter 1.0.1"
 ```
 
-[Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the
+[Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes the
 adapter sources, the checks of an install and the history of each adapter. The adapter needs no
 library beyond the ones Sync provides.
 
@@ -87,8 +87,8 @@ configuration. See [Manage stored credentials](./credentials.mdx).
 
 This sync configuration maps the networks that PeeringDB lists at
 `https://www.peeringdb.com/api/net` to `InfraAutonomousSystem` nodes, one for each network with an
-AS number up to 1000. The complete package, and the schema that defines `InfraAutonomousSystem`, are
-[`examples/genericrestapi_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/package.yml)
+AS number up to 1000. The complete sync configuration, and the schema that defines `InfraAutonomousSystem`, are
+[`examples/genericrestapi_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/sync-configuration.yml)
 and [`schema.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/schema.yml).
 
 ```yaml
@@ -225,7 +225,7 @@ The rules that apply to every mapping, including filters and transforms, are in 
 ## Limits
 
 These limits describe the current behavior of version 1.0.1. If your API does not fit them, read
-it with an adapter of its own; see [Write an adapter](./authoring-adapters.mdx).
+it with an adapter of its own; see [Write an adapter](../automate/build-an-adapter.mdx).
 
 - **One response for each mapping entry.** The adapter follows no link to a next page. If the API
   splits its records into pages, the sync reads only the first page.
@@ -245,7 +245,7 @@ it with an adapter of its own; see [Write an adapter](./authoring-adapters.mdx).
 A record that refers to a peer the API did not return is handled as for any source. Through an
 optional relationship, the node is written without that peer. Through a mandatory relationship,
 the plan leaves the record out. The plan records both with the cause `peer_not_found_in_source`; see
-[Review the problems and the left-out records](../plan-and-apply/running-a-sync.mdx#review-the-problems-and-the-left-out-records).
+[Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
 
 ## Troubleshooting
 
@@ -262,7 +262,7 @@ the plan leaves the record out. The plan records both with the cause `peer_not_f
 | The plan fails with `No suitable identifier key found in object` | A record has no `id` and no key ending in `_id` | Read this resource with an adapter of its own |
 
 The messages in the table are the ones the adapter raises.
-[Find why a run failed](../plan-and-apply/running-a-sync.mdx#find-why-a-run-failed) shows what a
+[Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed) shows what a
 failed plan prints.
 
 {/* TODO: check on a running deployment whether `plan` and `runs show` print the adapter's message (for example "API request failed: 401 ...") or only the error class; the Sync service owner can confirm. */}
@@ -283,8 +283,8 @@ correct, and the problem is in the mapping or the credential.
 ## Related pages
 
 - [Choose an adapter](./overview.mdx): which adapter reads which system.
-- [Manage adapter versions](./managing-adapters.mdx): install, check and remove adapter versions.
+- [Manage adapter versions](../deploy/install/adapters.mdx): install, check and remove adapter versions.
 - [Manage stored credentials](./credentials.mdx): create the credential the source block names.
-- [Configuration package](../mapping/configuration-package.mdx): register the sync configuration.
+- [Sync configuration](../mapping/register-and-validate.mdx): register the sync configuration.
 - [Peering Manager adapter](./peering-manager.mdx) and [Webex adapter](./webex.mdx): two adapters
   built on this one.

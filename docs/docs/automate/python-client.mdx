@@ -130,7 +130,7 @@ Catch `SyncClientError` for every failure that the client reports. The narrower 
 ## Other actions
 
 - `verify_run` runs every pre-write check of `apply` against the destination without writing.
-- `resume_run` applies the rest of an interrupted run's plan, with the same checksum and confirmations as `apply_run`. See [recover a failed sync](../deploy/observe/day-2-operations.mdx#recover-from-a-write-with-an-unknown-outcome).
+- `resume_run` applies the rest of an interrupted run's plan, with the same checksum and confirmations as `apply_run`. See [recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result).
 - `cancel_run` cancels the running stage of a run, or withdraws a finished plan that was not applied.
 - `create_schedule`, `pause_schedule` and `resume_schedule` manage schedules.
 

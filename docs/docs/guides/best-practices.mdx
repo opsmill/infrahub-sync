@@ -16,11 +16,11 @@ A plan records the Infrahub account whose token the sync uses, and applying the 
 
 ## 2. Sync no more often than the data changes
 
-Choose the interval from how old the data in Infrahub may be. Each sync reads the source and Infrahub in full and writes only the differences, so with a shorter interval, each read is repeated more often. Check that each sync ends before the next start. [Choosing a cadence](../automated-syncs/orchestration.mdx#choosing-a-cadence) lists the common intervals.
+Choose the interval from how old the data in Infrahub may be. Each sync reads the source and Infrahub in full and writes only the differences, so with a shorter interval, each read is repeated more often. Check that each sync ends before the next start. [Choosing a cadence](../automated-syncs/overview.mdx#how-often-to-sync) lists the common intervals.
 
 ## 3. Write to a review branch when someone must check the change
 
-A scheduled sync writes to a review branch by default and opens a Proposed Change, so the merge is the review. A schedule that writes to the default branch applies each sync with nobody reviewing it. When the plan leaves out records, a sync that writes to the default branch stops after the plan unless you turn on the left-out setting. See [The two write targets](../automated-syncs/orchestration.mdx#the-two-write-targets).
+A scheduled sync writes to a review branch by default and opens a Proposed Change, so the merge is the review. A schedule that writes to the default branch applies each sync with nobody reviewing it. When the plan leaves out records, a sync that writes to the default branch stops after the plan unless you turn on the left-out setting. See [The two write targets](../plan-and-apply/proposed-change.mdx).
 
 {/* TODO: when to choose the default branch instead of a review branch is not decided. Question 17 of the best practices questions page. */}
 
@@ -34,7 +34,7 @@ A sync configuration has one source and one destination, and at most one schedul
 
 Infrahub Sync sends no notification when a scheduled sync fails, when a start is skipped or missed, or when a schedule stops. Check the schedule in the web interface or with the `schedules` commands, or connect a monitoring tool to the same Sync API routes. A schedule stops after five syncs in a row that failed, were interrupted or ended with an unknown outcome, and when its owner's account is disabled or deleted. A schedule does not run a failed start again: the next start runs as usual.
 
-After a failed write, inspect the run and the destination, then create a fresh plan. See [Check a schedule](../automated-syncs/orchestration.mdx#check-a-schedule), [A stopped schedule](../automated-syncs/orchestration.mdx#a-stopped-schedule) and [Recover from an interrupted apply](../plan-and-apply/running-a-sync.mdx#recover-from-an-interrupted-apply).
+After a failed write, inspect the run and the destination, then create a fresh plan. See [Check a schedule](../automated-syncs/manage-schedules.mdx#check-a-schedule-in-every-interface), [A stopped schedule](../automated-syncs/manage-schedules.mdx#why-a-schedule-stopped-and-how-to-restart-it) and [Recover from an interrupted apply](../history-and-recovery/recover.mdx#find-which-case-the-sync-is-in).
 
 {/* TODO: the monitoring that the team recommends is not decided (question 27). */}
 
@@ -42,7 +42,7 @@ After a failed write, inspect the run and the destination, then create a fresh p
 
 {/* TODO: the limit for a large sync is not known. A plan of about 88,000 records was reported as 66.5 MiB and over a 64 MiB limit, but the code names 64 MiB only for a stored bundle. A maintainer can name the limit (questions 36 to 39). Link the planned page "Run large syncs" when it exists. */}
 
-To review a plan that is too large to read in full, start with the `--samples` option. See [Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan).
+To review a plan that is too large to read in full, start with the `--samples` option. See [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
 
 ## 7. Treat a one-time migration and a continuous sync differently
 
@@ -52,6 +52,6 @@ In a migration, you move the data one model at a time while the old system keeps
 
 ## Related pages
 
-- [Schedule sync runs](../automated-syncs/orchestration.mdx): the schedule settings, the write targets and the commands to check a schedule.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx): create, review, apply and recover a sync.
+- [Schedule sync runs](../automated-syncs/overview.mdx): the schedule settings, the write targets and the commands to check a schedule.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx): create, review, apply and recover a sync.
 - [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx): the limits of the product.

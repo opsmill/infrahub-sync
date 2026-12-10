@@ -34,7 +34,7 @@ Marking which data a sync owns, instead of filtering, is planned and is not in 3
 
 ## Review a plan once by hand
 
-Create a plan and read it before you schedule anything. [Run a sync](../plan-and-apply/running-a-sync.mdx) describes how to create and review a plan.
+Create a plan and read it before you schedule anything. [Run a sync](../plan-and-apply/create-review-apply.mdx) describes how to create and review a plan.
 
 ## Schedule the sync to a review branch
 
@@ -45,7 +45,7 @@ Two cases change what the schedule does:
 - When someone approved a Proposed Change of the schedule and has not merged it, the schedule starts no sync until that Proposed Change is merged or closed.
 - When a person edits a value on the schedule's branch and does not approve or merge the Proposed Change, the next scheduled sync closes it and deletes the branch with the edit. To keep an edit, approve the Proposed Change first, or make the edit on another branch.
 
-By default, a start is also skipped while another sync of the same configuration is in progress. [Schedule sync runs](../automated-syncs/orchestration.mdx#how-a-schedule-starts-a-run) describes the settings for the write target, the overlap policy and missed starts. If your team already runs a scheduler, see [Other ways to start runs on a cadence](../automated-syncs/orchestration.mdx#other-ways-to-start-runs-on-a-cadence).
+By default, a start is also skipped while another sync of the same configuration is in progress. [Schedule sync runs](../automated-syncs/schedule.mdx#what-a-schedule-holds) describes the settings for the write target, the overlap policy and missed starts. If your team already runs a scheduler, see [Other ways to start runs on a cadence](../automated-syncs/external-schedulers.mdx).
 
 ## Choose how often to sync
 
@@ -58,7 +58,7 @@ Infrahub Sync sends no notification when a scheduled sync fails, when a start is
 - Five syncs in a row failed, were interrupted or ended with an unknown outcome. Check the last runs of the schedule, then resume it.
 - The account that owns the schedule is disabled or deleted. Another account takes the schedule over.
 
-[Check a schedule](../automated-syncs/orchestration.mdx#check-a-schedule) lists the commands, and [A stopped schedule](../automated-syncs/orchestration.mdx#a-stopped-schedule) describes how to resume it.
+[Check a schedule](../automated-syncs/manage-schedules.mdx#check-a-schedule-in-every-interface) lists the commands, and [A stopped schedule](../automated-syncs/manage-schedules.mdx#why-a-schedule-stopped-and-how-to-restart-it) describes how to resume it.
 
 ## What the schedule does not remove
 
@@ -66,7 +66,7 @@ When a record is deleted in the source system, the node stays in Infrahub. The p
 
 ## Related pages
 
-- [Schedule sync runs](../automated-syncs/orchestration.mdx): the schedule settings, the write targets and the commands.
-- [Run a sync](../plan-and-apply/running-a-sync.mdx): create, review and apply a plan.
+- [Schedule sync runs](../automated-syncs/overview.mdx): the schedule settings, the write targets and the commands.
+- [Run a sync](../plan-and-apply/create-review-apply.mdx): create, review and apply a plan.
 - [Schema mapping reference](../reference/schema-mapping.mdx): filters, identifiers and references.
 - [Best practices for running syncs in production](./best-practices.mdx): the choices behind a schedule that a team relies on.

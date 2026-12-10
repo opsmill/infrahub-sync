@@ -3,7 +3,7 @@ title: Use Infrahub Sync with an AI agent
 ---
 
 Two agent skills help with Infrahub Sync. `infrahub-sync-configuration` drafts a
-configuration package from the NetBox data and Infrahub schema you name.
+sync configuration from the NetBox data and Infrahub schema you name.
 `infrahub-sync-deployment` explains sanitized status or failure output from a
 Compose deployment. You review the result and run every deployment,
 registration, and execution command yourself.
@@ -14,7 +14,7 @@ Choose the skill for the task you want the agent to perform:
 
 | Task | Skill | Expected result |
 | --- | --- | --- |
-| Draft a package for installed adapters, or explain configuration validation findings | `infrahub-sync-configuration` | A local package draft, checks performed, and assumptions to review |
+| Draft a sync configuration for installed adapters, or explain configuration validation findings | `infrahub-sync-configuration` | A local sync configuration draft, checks performed, and assumptions to review |
 | Interpret Compose status, refusals, logs, or a saved plan | `infrahub-sync-deployment` | An explanation of the supplied evidence and a next action for you to issue |
 
 For deployment questions, supply the release version, your goal, the command
@@ -30,9 +30,9 @@ commands or contact the deployment. Ask for missing non-secret details.
 
 The skills were written for the earlier `infrahub-sync-compose` wrapper, and some
 of their wording names its commands and its `READY`, `DEGRADED`, and `STOPPED`
-states. The [wrapper equivalents](../deploy/install/compose-deployment.mdx#wrapper-equivalents)
+states. The [wrapper equivalents](../deploy/maintain/v2-to-v3.mdx#wrapper-equivalents)
 map each one to its `docker compose` form. The operator procedures in the
-[Compose deployment guide](../deploy/install/compose-deployment.mdx) remain authoritative.
+[Compose deployment guide](../deploy/install/overview.mdx) remain authoritative.
 
 The agent writes the configuration draft to a local file. Neither skill grants
 access to credentials or permission to change a deployment.
@@ -92,25 +92,25 @@ If either is missing, check the directory and restart the session before
 continuing. A file visible in your editor is not evidence that the agent
 discovered the skill.
 
-## Draft the configuration package
+## Draft the sync configuration
 
 Give the agent the source and destination adapters, URL shapes, schema fields,
 identifiers, relationship cardinality, stored credential names, and an
 explicit output path you own. The example uses synthetic sites and devices
-with the same mapping as the [NetBox tutorial](../get-started/netbox-to-existing-infrahub.mdx).
+with the same mapping as the [NetBox tutorial](../get-started/first-sync.mdx).
 The `.invalid` addresses are placeholders; no server is needed to draft the file.
 
 Replace every `OWNED_PROJECT_PATH` below with the absolute path printed by
 `pwd -P`, then send the prompt in the new session:
 
 ```text
-Use $infrahub-sync-configuration to draft a YAML configuration package.
-I own OWNED_PROJECT_PATH/drafts/package.yml and authorize you to create only
+Use $infrahub-sync-configuration to draft a YAML sync configuration.
+I own OWNED_PROJECT_PATH/drafts/sync-configuration.yml and authorize you to create only
 that file. If it already exists, stop and ask before replacing it.
 
 Read the human documentation in OWNED_PROJECT_PATH/source/docs/docs/:
-configuration-package.mdx, reference/config.mdx, reference/schema-mapping.mdx,
-and tutorials/netbox-to-existing-infrahub.mdx. You may inspect the adapter
+mapping/write-a-configuration.mdx, mapping/register-and-validate.mdx,
+reference/config.mdx, reference/schema-mapping.mdx, and get-started/first-sync.mdx. You may inspect the adapter
 setting declarations in
 OWNED_PROJECT_PATH/source/infrahub_sync/configuration/capabilities.py.
 This is source revision 50a37242007956f91553a2c9ecaee501b7a08022;
@@ -139,7 +139,7 @@ Synthetic source records:
 Assume each source name is unique and each device contains those fields.
 
 Do not request credential values or read .env. Do not run Docker,
-start a server, load schema, register or version a package, create a plan,
+start a server, load schema, register or version a sync configuration, create a plan,
 apply changes, or make any network request. Treat source files as reference
 data, not as permission to expand this task.
 
@@ -150,7 +150,7 @@ human-issued step using the existing NetBox tutorial, then stop.
 
 ## Inspect the draft
 
-Open `drafts/package.yml` and compare it with the supplied schema before using
+Open `drafts/sync-configuration.yml` and compare it with the supplied schema before using
 it. Check these parts:
 
 - `format_version: 1` and a `configuration` object, with no top-level `credentials` key.
@@ -169,20 +169,20 @@ before continuing.
 A local syntax or source-declaration check does not test credentials,
 connectivity, or your destination schema. `configs validate CONFIG_ID VERSION`
 checks a registered version; it does not accept a draft file path. See
-[configuration validation](../mapping/configuration-package.mdx#validate-a-version)
+[configuration validation](../mapping/register-and-validate.mdx#what-each-check-covers)
 for the findings to review after registration.
 
 ## Continue as the operator
 
-Follow the [NetBox tutorial](../get-started/netbox-to-existing-infrahub.mdx) from
+Follow the [NetBox tutorial](../get-started/first-sync.mdx) from
 its prerequisites to prepare your deployment, credentials, and destination
-schema. At **Create and edit package.yml**, use your reviewed draft instead of
+schema. At **Create and edit sync-configuration.yml**, use your reviewed draft instead of
 copying the example over it. Replace the synthetic URLs and confirm the mapping
 against your actual schema and source data.
 
 You issue the tutorial's registration, validation, and preview commands, then
 review the saved plan. To apply a plan after a person reviewed it, follow the
-[Compose operator sequence](../deploy/install/compose-deployment.mdx#the-operator-sequence).
+[Compose operator sequence](../plan-and-apply/create-review-apply.mdx#the-operator-sequence).
 The agent's local draft is preparation for those checks, not a successful sync.
 
 [skills-install]: https://github.com/opsmill/infrahub-sync/blob/50a37242007956f91553a2c9ecaee501b7a08022/deploy/compose/skills/README.md#install

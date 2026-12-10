@@ -131,7 +131,7 @@ the Sync package or the Sync image. An Adapter Manager or an administrator insta
 `infrahub-sync adapters install`, which makes it active. `infrahub-sync adapters list` shows the active version. Without
 one, the Sync API refuses the registration of the NetBox configuration with the finding
 `missing-adapter`. See [NetBox adapter](../integrations/netbox.mdx#requirements) and
-[Manage adapter versions](../integrations/managing-adapters.mdx).
+[Manage adapter versions](../deploy/install/adapters.mdx).
 
 1. As an administrator, store the NetBox and Infrahub tokens in the Sync API, as the stored
    credentials `netbox-token` and `infrahub-token`. The NetBox configuration names them. Each
@@ -207,7 +207,7 @@ create the branch in the Infrahub web interface.
 Plan and apply from the web interface or from the command line. To try both, create a second
 branch, such as `netbox-demo-2`, for the second import. The Kubernetes deployment has no web
 interface yet
-([What this deployment does not do](../deploy/install/kubernetes.mdx#what-this-deployment-does-not-do)),
+([What this deployment does not do](../deploy/install/platforms-and-limits.mdx#what-a-kubernetes-deployment-does-not-do)),
 so on Kubernetes, go to [Plan and apply from the command line](#plan-and-apply-from-the-command-line).
 
 ## Plan and apply from the web interface
