@@ -46,12 +46,12 @@ You need:
 
    The task:
 
-    - builds the Sync service image from your checkout;
-    - starts the Sync service, a local Infrahub and a local NetBox, and loads the NetBox `demo` dataset into a NetBox that does not exist yet;
+    - fetches the web interface source, a Git submodule, when your checkout does not have it, and builds the Sync service image when it is missing or was built from other inputs;
+    - starts the Sync service, a local Infrahub and a local NetBox, and loads the NetBox `demo` dataset into a NetBox that does not exist yet (an existing local NetBox keeps its data, and the task prints the command that loads the dataset);
     - installs the NetBox adapter from `opsmill/infrahub-sync-adapters`, because the Sync image holds no adapter;
     - loads the destination schema into Infrahub, creates the Infrahub branch `netbox-demo-1` for the import, and registers the NetBox sync configuration.
 
-   The task does not create a plan and does not apply one. The first start takes several minutes, because Docker downloads the images and the task downloads the dataset.
+   The task does not create a plan and does not apply one. {/* TODO: how long the first start takes is not known; no source gives a current value. The product owner can measure it on a clean machine. */}
 
 3. Read the end of the output. It names the configuration ID and its version, the address of the web interface, how to sign in, and the commands for a first plan:
 
@@ -65,7 +65,7 @@ You need:
          uv run infrahub-sync plan --config-id <config-id> --version <version> --branch netbox-demo-1 --reason "demo"
     ```
 
-   Your output shows real values in place of `<config-id>` and `<version>`; use them in the commands below. If you set the `admin` API token yourself with `ADMIN_ACCOUNT_TOKEN`, the task does not print it: export it as `INFRAHUB_SYNC_API_TOKEN` before you run the task.
+   Your output shows real values in place of `<config-id>` and `<version>`; use them in the commands below. The `INFRAHUB_API_TOKEN` value is the public development token of the local Infrahub unless you set `INFRAHUB_INITIAL_ADMIN_TOKEN`; then the output names that variable instead of printing the token. If you set the `admin` API token yourself with `ADMIN_ACCOUNT_TOKEN`, the task does not print it: export it as `INFRAHUB_SYNC_API_TOKEN` before you run the task.
 
 ## Create a plan
 
@@ -92,14 +92,14 @@ uv run infrahub-sync plan --config-id <config-id> --version <version> \
   --branch netbox-demo-1 --reason "demo"
 ```
 
-The command waits for the plan, then prints its `run_id`, its `plan_checksum` and the number of operations for each kind.
+The command waits for the plan, then prints its `run_id`, its `plan_checksum`, the number of operations, and the operations counted by action and by kind.
 
   </TabItem>
 </Tabs>
 
 ## Review the plan and apply it
 
-Into an empty branch, most of the changes in the first plan are creates. The plan also lists deletions and the records that the sync left out, if there are any. An apply does not run deletions.
+Into an empty branch, most of the changes in the first plan are creates. The plan also lists deletes and the records that the sync left out, if there are any. An apply does not run deletes.
 
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
@@ -107,9 +107,9 @@ Into an empty branch, most of the changes in the first plan are creates. The pla
 On the page of the run:
 
 1. When the plan is finished, review the changes that it lists.
-2. Select **Apply** followed by the number of changes, then confirm in the dialog.
+2. Select **Apply** followed by the number of changes. If the plan leaves out records, select the box that confirms you reviewed them. Type the branch name, `netbox-demo-1`, then confirm.
 
-The apply writes only the changes of the plan that you reviewed.
+The apply writes only the changes of the plan that you reviewed. You can apply a plan once.
 
   </TabItem>
   <TabItem value="cli" label="CLI">
@@ -120,7 +120,7 @@ List the operations of the plan. Add `--detail` to list every operation:
 uv run infrahub-sync runs plan <run-id>
 ```
 
-Apply the plan by its checksum:
+Apply the plan by its checksum. If the plan leaves out records, review them, then add `--confirm-left-out`:
 
 ```bash
 uv run infrahub-sync apply <run-id> --expected-checksum <checksum> \
@@ -138,7 +138,7 @@ Open Infrahub at `http://127.0.0.1:8000`, log in with `admin` and `infrahub`, an
 
 Create a plan for the same branch again, in the tab that you used before. After a successful apply, the new plan lists no creates, because the branch already holds the data of the dataset.
 
-To start the import again from an empty branch, run `uv run infrahub-sync demo prepare netbox` with a new branch name, such as `--branch netbox-demo-3`, and the addresses that the first run used. The command reports `unchanged` for a schema and a sync configuration that it already loaded. See [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) for its options, and for how to prepare a Sync service and an Infrahub that you already run instead of the local demo.
+To import again into an empty branch, run `uv run infrahub-sync demo prepare netbox` with a new `--branch` name and the same addresses as before. The command reports `unchanged` for a schema and a sync configuration that Infrahub already holds. See [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) for its options, and for how to prepare a Sync service and an Infrahub that you already run instead of the local demo.
 
 If a sync fails, see [Recover a failed sync](../history-and-recovery/recover.mdx).
 
