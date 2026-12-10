@@ -113,7 +113,7 @@ configuration again.
 ## Implementation details
 
 The sections below describe how the service stores its records internally. A customer task does not need them.
-{/* TODO: move every section from here to the end of the page to the contributor documentation, under docs/docs/development/knowledge/: record and identity, schedule and credential records, the safety baseline and the sizing evidence to a new "Product store" page; artifact publication and run bundles to plan-artifact.md; test injection to testing guidance. Tests read parts of this page (tests/test_service_storage_docs.py): update them in the same change. Statements below were not all re-checked against the code in this pass. */}
+{/* TODO: move every section from here to the end of the page to the contributor documentation, under dev/knowledge/: record and identity, schedule and credential records, the safety baseline and the sizing evidence to a new "Product store" page; artifact publication and run bundles to plan-artifact.md; test injection to testing guidance. Tests read parts of this page (tests/test_service_storage_docs.py): update them in the same change. Statements below were not all re-checked against the code in this pass. */}
 
 Infrahub Sync provides one storage contract for compact product records and immutable
 artifacts. It is independent of Prefect: a product run can retain any number of
@@ -201,7 +201,7 @@ seams, not a public custom-provider compatibility contract.
 
 ## Record and identity contract
 
-{/* TODO: move to docs/docs/development/knowledge/ (new Product store page). */}
+{/* TODO: move to dev/knowledge/ (new Product store page). */}
 
 `ProductRun` owns the stable Sync `run_id`, requested operation, immutable configuration
 reference, actor and audit links, product phase and outcome, timings, summary and results,
@@ -305,7 +305,7 @@ for both the destination and product lifecycle.
 
 ## Schedule records
 
-{/* TODO: move to docs/docs/development/knowledge/ (new Product store page). */}
+{/* TODO: move to dev/knowledge/ (new Product store page). */}
 
 The table `schedules` holds one row for each schedule, kept after the schedule is deleted. A row
 holds the schedule's name, configuration and version, cron expression and time zone, write
@@ -348,7 +348,7 @@ because there is no in-place upgrade.
 
 ## Stored credential records
 
-{/* TODO: move to docs/docs/development/knowledge/ (new Product store page); the customer summary is on Protect stored credentials and secrets. */}
+{/* TODO: move to dev/knowledge/ (new Product store page); the customer summary is on Protect stored credentials and secrets. */}
 
 Four tables hold stored credentials and their use. No column holds a value in clear text.
 
@@ -377,7 +377,7 @@ Four tables hold stored credentials and their use. No column holds a value in cl
 
 ## Destination check job records
 
-{/* TODO: move to docs/docs/development/knowledge/ (new Product store page). */}
+{/* TODO: move to dev/knowledge/ (new Product store page). */}
 
 A destination check that a person starts from the configuration page, or with `configs validate`
 or `configs check` and `--branch` or `--destination`, is one row of `destination_check_jobs`
@@ -403,7 +403,7 @@ existing database; it adds no column to another table.
 
 ## Artifact publication and lookup
 
-{/* TODO: move to docs/docs/development/knowledge/plan-artifact.md. */}
+{/* TODO: move to dev/knowledge/plan-artifact.md. */}
 
 Artifact keys contain their SHA-256 digest and never change. Publication first reserves a
 non-readable relational reference for the run-owned artifact identity. It then writes
@@ -536,7 +536,7 @@ exceed either bound cannot use this path; the refusal is explicit.
 
 ## Configuration safety baseline
 
-{/* TODO: move to docs/docs/development/knowledge/ (new Product store page). */}
+{/* TODO: move to dev/knowledge/ (new Product store page). */}
 
 A successful managed apply or sync records the source row counts its plan was computed
 against, and that it extracted in full. That baseline is stored per configuration and

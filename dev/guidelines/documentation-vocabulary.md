@@ -276,4 +276,5 @@ on a page. Writers and reviewers check pages against this list, and so does the 
     - "Branch review" and "Default branch", the two choices in the schedule form that set where a scheduled
       sync writes;
     - "Review branch", the heading on the page of a schedule that shows the branch and its Proposed Change;
-    - `branch-review` and `default-branch`, the same two choices in the CLI and the API.
+    - `branch-review` and `default-branch`, the same two choices as values of `write_target` in the API;
+    - `--write-to-branch-review` and `--write-to-default-branch`, the same two choices as options of the CLI.

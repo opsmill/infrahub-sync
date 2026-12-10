@@ -25,7 +25,7 @@ The declaration of adapter version 1.0.1 lists the source role only. Registratio
 
 ## Requirements
 
-- **An installed version of the adapter.** The Sync image does not include the ACI adapter. An Adapter Manager or an administrator installs it from the `adapters/aci` directory of the [OpsMill adapter repository](https://github.com/opsmill/infrahub-sync-adapters). Until a version is installed, registration refuses the sync configuration with `missing-adapter`, and a run is refused with `adapter-not-installed`. See [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version).
+- **An installed version of the adapter.** The Sync image does not include the ACI adapter. An Adapter Manager or an administrator installs it from the `adapters/aci` directory of the [OpsMill adapter repository](https://github.com/opsmill/infrahub-sync-adapters). Until a version is installed, registration refuses the sync configuration with `missing-adapter`, and a run is refused with `adapter-not-installed`. See [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version).
 - **An APIC account** with a username and a password. The adapter logs in with `aaaLogin.json` and then sends only GET requests.
   {/* TODO: the APIC role or security domain that the account needs, to be supplied by the adapter owner. */}
 - **Network access** from each sync worker to the APIC address. The worker opens the connection, not the CLI.
@@ -51,7 +51,7 @@ The source block names a stored credential that holds the fields `username` and 
 infrahub-sync credentials create apic-account --username <APIC username>
 ```
 
-Do not write `username` or `password` in `settings`: registration refuses a block that holds either. To create the credential in the web interface, or to change the password later, see [Manage stored credentials](./credentials.mdx).
+Do not write `username` or `password` in `settings`: registration refuses a block that holds either. To create the credential in the web interface, or to change the password later, see [Store source credentials](./credentials.mdx).
 
 ## Example sync configuration
 

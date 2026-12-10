@@ -510,7 +510,7 @@ sync configuration names, register the sync configuration with `infrahub-sync co
 
 `configs register`, `plan` and `runs plan` write nothing to the destination. `sync` plans and writes
 in one run, so run it only against a known-safe target. Run `apply` only after a person reviewed the
-plan, and only against a known-safe target. [Run a sync](../../docs/docs/plan-and-apply/create-review-apply.mdx)
+plan, and only against a known-safe target. [Create, review and apply a plan](../../docs/docs/plan-and-apply/create-review-apply.mdx)
 covers wait, idempotency, delete and failure behavior.
 
 ### How an adapter reaches a deployment
@@ -518,9 +518,9 @@ covers wait, idempotency, delete and failure behavior.
 - **The Sync image carries no adapter** other than Infrahub, which is part of the Sync package.
 - **From a Git repository.** An administrator records the repository as an adapter source, and an
   Adapter Manager or an administrator installs a version at a tag or a commit; see
-  [Manage adapter versions](../../docs/docs/deploy/install/adapters.mdx#install-an-adapter-version). The same
+  [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx#install-an-adapter-version). The same
   applies to an adapter of an author outside OpsMill; see
-  [Write an adapter](../../docs/docs/automate/build-an-adapter.mdx).
+  [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx).
 - **From the list of maintained adapters of a Sync release.** A start of the Sync API installs each
   version that the list names, from `https://github.com/opsmill/infrahub-sync-adapters`. The list of
   this release is empty.
@@ -545,6 +545,6 @@ covers wait, idempotency, delete and failure behavior.
 - [Writing an adapter](../guidelines/writing-an-adapter.md): the rules.
 - [Testing an adapter](testing-an-adapter.md): the tests to add.
 - [Testing tiers](../guidelines/testing-tiers.md): which suite proves what.
-- [Manage adapter versions](../../docs/docs/deploy/install/adapters.mdx): install adapter versions and record adapter sources.
-- [Write an adapter](../../docs/docs/automate/build-an-adapter.mdx): the public guide for authors outside OpsMill.
+- [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx): install adapter versions and record adapter sources.
+- [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx): the public guide for authors outside OpsMill.
 - [Repository tour](../knowledge/repository-tour.md): where each of these modules lives.

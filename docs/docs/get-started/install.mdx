@@ -105,7 +105,7 @@ curl -s http://127.0.0.1:8001/api/health
 
 `up -d --wait` pulls the images, runs the bootstrap jobs, and returns once every service is healthy. `--wait` has no time limit of its own, so `--wait-timeout 420` makes the command fail after 420 seconds when a service does not become healthy.
 
-In the `/api/health` response, `status` must be `healthy`, which needs `workers.live_workers` to be at least `workers.minimum` (1 by default). Shortly after the start, `status` can read `unhealthy` until the worker has sent its first heartbeat, and the Sync API then answers with HTTP status 503. Repeat the request after a few seconds. If `status` stays `unhealthy`, read `dependencies` and `workers` in the answer: a `dependencies` entry with `status` `down` and its `error`, or `workers.live_workers` below `workers.minimum`, identifies the cause. [Compose operator troubleshooting](../deploy/troubleshoot.mdx) gives the action for each cause, and for a failed `up`. A `healthy` answer confirms that the deployment is running. It does not check a source system or a destination. To check the workers in more detail, see [Status](../deploy/observe/health.mdx#the-status-procedure-of-a-compose-deployment).
+In the `/api/health` response, `status` must be `healthy`, which needs `workers.live_workers` to be at least `workers.minimum` (1 by default). Shortly after the start, `status` can read `unhealthy` until the worker has sent its first heartbeat, and the Sync API then answers with HTTP status 503. Repeat the request after a few seconds. If `status` stays `unhealthy`, read `dependencies` and `workers` in the answer: a `dependencies` entry with `status` `down` and its `error`, or `workers.live_workers` below `workers.minimum`, identifies the cause. [Troubleshoot a deployment](../deploy/troubleshoot.mdx) gives the action for each cause, and for a failed `up`. A `healthy` answer confirms that the deployment is running. It does not check a source system or a destination. To check the workers in more detail, see [Status](../deploy/observe/health.mdx#the-status-procedure-of-a-compose-deployment).
 
 To view the Sync web interface, open `http://127.0.0.1:8001` in a browser and sign in with the name and password of an account, for example `admin`. The Sync API is under `/api` at the same address. See [Open the web interface](../introduction/web-interface.mdx#open-the-web-interface).
 
@@ -289,8 +289,7 @@ second form the token is part of the pod definition, so prefer the port forward 
 cluster.
 
 The `infrahub-sync` commands in
-[Prepare the destination schema](../mapping/prepare-the-schema.mdx#prepare-the-destination-schema-for-a-compose-deployment) and
-[Prepare a configuration](../plan-and-apply/create-review-apply.mdx#run-the-steps-from-a-compose-deployment) read the same two
+[Run the steps from a Compose deployment](../plan-and-apply/create-review-apply.mdx#run-the-steps-from-a-compose-deployment) read the same two
 variables. Their `docker compose run` forms do not apply to this deployment.
 
 On a new release, `admin` is the only account. After you sign in, create an account for each person and an API token for each script, as [Manage accounts](../deploy/security/accounts.mdx) describes.
@@ -377,4 +376,4 @@ In the commands of the other pages, replace `CONFIG_ID`, `RUN_ID` and `CHECKSUM`
 - Go from a registered sync configuration to a reviewed plan and an apply: [Run your first sync](./first-sync.mdx).
 - See a sync with sample data before you connect your own systems: [Try Infrahub Sync with the NetBox demo](./demo.mdx).
 - Compare Docker Compose with Kubernetes: [Choose Docker Compose or Kubernetes](../deploy/install/overview.mdx).
-- Look up every setting of `.env`: [Configure Infrahub Sync](../deploy/install/configure.mdx).
+- Look up every setting of `.env`: [Service settings](../reference/service-settings.mdx).

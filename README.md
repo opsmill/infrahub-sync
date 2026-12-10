@@ -180,7 +180,7 @@ your scheduler or runtime uses.
 **Failure handling.** After a failed write, inspect the run record and the destination,
 then create a fresh plan. A failed operation can have written part of its change, unless
 the run records that it wrote nothing. See
-[Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) for
+[Create, review and apply a plan](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) for
 recovery.
 
 **Deletes.** A plan records the destination objects that have no match in the source.
@@ -255,10 +255,10 @@ which imports the NetBox demo data into a local Infrahub.
 
 | | |
 |---|---|
-| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/mapping/write-a-configuration) · [Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) |
+| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/mapping/write-a-configuration) · [Create, review and apply a plan](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) |
 | **Full documentation** | [Infrahub Sync V3 docs](https://feature-v3-develop.infrahub-sync.pages.dev/) |
 | **All adapters** | [Choose an adapter](https://feature-v3-develop.infrahub-sync.pages.dev/integrations/overview) |
-| **Configuration reference** | [Sync instance configuration](https://feature-v3-develop.infrahub-sync.pages.dev/reference/config) · [CLI reference](https://feature-v3-develop.infrahub-sync.pages.dev/reference/cli) |
+| **Configuration reference** | [Sync configuration reference](https://feature-v3-develop.infrahub-sync.pages.dev/reference/config) · [CLI reference](https://feature-v3-develop.infrahub-sync.pages.dev/reference/cli) |
 | **Custom CA certificates** | [Custom certificates guide](https://feature-v3-develop.infrahub-sync.pages.dev/deploy/install/private-ca) |
 | **Contribute** | [Contributing guide](https://feature-v3-develop.infrahub-sync.pages.dev/contributing) — development environment, tests, code standards · [Local development stack](https://feature-v3-develop.infrahub-sync.pages.dev/development-stack) — both local stacks |
 

@@ -27,7 +27,7 @@ pip install --pre infrahub-sync
 
 The base installation includes the client and HTTPX. FastAPI, Uvicorn, Prefect, Psycopg and Boto3 are optional dependencies of the service, and the client does not need them.
 
-The client does not compare its package version with the version of the service. Before its first call that needs a token, it reads `GET /api/version` and raises `CompatibilityError` when the service does not declare `v3-unstable`. The client does this before it sends the token. To compare versions yourself, read `server_version` from `client.get_version()`.
+The client does not compare its package version with the version of the service. Before its first call, except `get_version()` and `get_health()`, it reads `GET /api/version` and raises `CompatibilityError` when the service does not declare `v3-unstable`. The client does this before it sends a token. To compare versions yourself, read `server_version` from `client.get_version()`.
 
 The service reports its API as `v3-unstable` with `stability` set to `unstable`.
 

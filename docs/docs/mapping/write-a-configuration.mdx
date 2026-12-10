@@ -9,7 +9,7 @@ Before you start, [choose the adapter](../integrations/overview.mdx), [store the
 
 ## The complete sync configuration
 
-This sync configuration maps Nautobot locations and devices to the `TestingSite` and `TestingDevice` kinds. [Prepare the Infrahub schema](./prepare-the-schema.mdx) holds a schema that defines both kinds. The records that Nautobot must hold for the adapter to read them are listed under Requirements on the [Nautobot adapter](../integrations/nautobot.mdx) page.
+This sync configuration maps Nautobot locations and devices to the `LocationSite` and `DcimDevice` kinds of the `infrahub/traditional-infrastructure-sot` schema that [Prepare the Infrahub schema](./prepare-the-schema.mdx) loads. The records that Nautobot must hold for the adapter to read them are listed under Requirements on the [Nautobot adapter](../integrations/nautobot.mdx) page.
 
 ```yaml
 format_version: 1
@@ -27,25 +27,23 @@ configuration:
     settings:
       url: https://infrahub.example.invalid
   schema_mapping:
-    - name: TestingSite
+    - name: LocationSite
       mapping: dcim.locations
       identifiers: [name]
       fields:
         - name: name
           mapping: name
-    - name: TestingDevice
+    - name: DcimDevice
       mapping: dcim.devices
       identifiers: [name]
       fields:
         - name: name
           mapping: name
-        - name: model
-          mapping: device_type.model
-        - name: serial
+        - name: serial_number
           mapping: serial
-        - name: site
+        - name: location
           mapping: location
-          reference: TestingSite
+          reference: LocationSite
 ```
 
 The repository holds a second example in [`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml). The sections below describe each part.
@@ -71,12 +69,12 @@ Each block that authenticates names a stored credential with `credential: <name>
 
 ## Write order
 
-Infrahub Sync writes a referenced kind before the kinds that reference it. In the example, `TestingSite` nodes are written before `TestingDevice` nodes, because `site` references `TestingSite`. Add an `order` list under `configuration` only to replace the computed order:
+Infrahub Sync writes a referenced kind before the kinds that reference it. In the example, `LocationSite` nodes are written before `DcimDevice` nodes, because `location` references `LocationSite`. Add an `order` list under `configuration` only to replace the computed order:
 
 ```yaml
   order:
-    - "TestingSite"
-    - "TestingDevice"
+    - "LocationSite"
+    - "DcimDevice"
 ```
 
 {/* TODO: The reference says that every kind in `order` needs a `schema_mapping` entry. No check in the Infrahub Sync code refuses a kind that has none, so what happens is not known. A maintainer of Infrahub Sync can supply it. */}
@@ -98,7 +96,7 @@ Add the optional `diffsync_flags` list under `configuration` to change what a pl
 
 Two rules come from the destination schema, and a sync configuration that does not follow either one registers without an error.
 
-- **Identifiers must be unique for each node.** Infrahub Sync keys each planned node on the human-friendly ID or on one uniqueness constraint of its kind, as [Map fields, identifiers and relationships](./map-data.mdx#the-destination-key) describes. In the schema of [Prepare the Infrahub schema](./prepare-the-schema.mdx), `TestingDevice` is unique by `name`, so two Nautobot devices with the same name in different locations are one node to Infrahub. The plan lists them as a `duplicate_source_identity` problem and leaves both out. Filter one of them, or build a unique name with a transform. Records that would form the same human-friendly ID are listed as a `destination_identity_collision` problem.
+- **Identifiers must be unique for each node.** Infrahub Sync keys each planned node on the human-friendly ID or on one uniqueness constraint of its kind, as [Map fields, identifiers and relationships](./map-data.mdx#the-destination-key) describes. In the schema of [Prepare the Infrahub schema](./prepare-the-schema.mdx), the human-friendly ID of `DcimDevice` is its `name`, so two Nautobot devices with the same name in different locations are one node to Infrahub. The plan lists them as a `duplicate_source_identity` problem and leaves both out. Filter one of them, or build a unique name with a transform. Records that would form the same human-friendly ID are listed as a `destination_identity_collision` problem.
 - **A Dropdown attribute takes one of the choices of the schema.** Validation against a branch reports a fixed `static` value outside the choices as `destination-dropdown-value-not-in-choices`. The plan reports a value from a source record as a `dropdown_value_not_in_choices` problem and leaves the record out. Translate source values to the choices with a transform.
 
 ## Check and register the file

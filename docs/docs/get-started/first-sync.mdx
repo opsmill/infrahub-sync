@@ -70,12 +70,14 @@ infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory 
   --reason "NetBox adapter 1.0.1"
 ```
 
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+
 Run `infrahub-sync adapters list` to check that the version is active.
 
   </TabItem>
 </Tabs>
 
-[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes upgrades and removals.
+[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) describes upgrades and removals.
 
 ## Step 3: Store the credentials
 
@@ -99,7 +101,7 @@ infrahub-sync credentials create infrahub-token
   </TabItem>
 </Tabs>
 
-Use a NetBox API token for `netbox-token` and an Infrahub API token that you created in your Infrahub account settings for `infrahub-token`. [Manage stored credentials](../integrations/credentials.mdx) describes the fields and how to change or delete a credential.
+Use a NetBox API token for `netbox-token` and an Infrahub API token that you created in your Infrahub account settings for `infrahub-token`. [Store source credentials](../integrations/credentials.mdx) describes the fields and how to change or delete a credential.
 
 Registering is refused while a credential that the sync configuration names does not exist, so create both credentials before step 6.
 
@@ -289,8 +291,8 @@ For another adapter, change the adapter name, the stored credential and the sour
 
 ## Next steps
 
-- To keep Infrahub current without starting each sync, see [Schedule sync runs](../automated-syncs/overview.mdx).
+- To keep Infrahub current without starting each sync, see [Schedule syncs](../automated-syncs/schedule.mdx).
 - To map more kinds, see [Write a sync configuration](../mapping/write-a-configuration.mdx).
-- To migrate from NetBox or Nautobot, or to run Infrahub next to it, see [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) and [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx).
+- To migrate from NetBox or Nautobot, or to run Infrahub next to it, see [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) and [Run Infrahub alongside NetBox or Nautobot](../guides/netbox-nautobot-side-by-side.mdx).
 - To learn each step with data that you can discard, follow [Sync the public NetBox demo to a local Infrahub](../tutorials/netbox-demo-to-infrahub.mdx).
 {/* TODO: link the page "Review changes in a Proposed Change" when it exists. Who can supply it: the author of the Guides section. */}

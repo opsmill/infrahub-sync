@@ -15,7 +15,7 @@ To watch the same import without the setup steps, follow [Try Infrahub Sync with
 - [Python](https://www.python.org/downloads/) 3.11 to 3.13
 
 :::warning Public demo data
-Anyone can edit the public NetBox demo, so the counts, names and sample data differ from the examples in this tutorial. Other people also add records that stop a sync, such as two devices with the same name or two identical addresses with no VRF. [When a run fails](#when-a-run-fails) and [Troubleshooting](#troubleshooting) show how to find the record that caused it.
+Anyone can edit the public NetBox demo, so the counts, names and sample data differ from the examples in this tutorial. Other people also add records that the plan leaves out, such as two devices with the same name or two identical addresses with no VRF. [When a run fails](#when-a-run-fails) and [Troubleshooting](#troubleshooting) show how to find the record that caused it.
 :::
 
 ## Step 1: Start Infrahub
@@ -144,7 +144,7 @@ View the two stored credentials. The output shows their names, fields and revisi
 uv run infrahub-sync credentials list
 ```
 
-To replace a value later, run `uv run infrahub-sync credentials set netbox-token`. The command asks for the new token without echoing it, and the next sync uses it, with no container restart. See [Manage stored credentials](../integrations/credentials.mdx).
+To replace a value later, run `uv run infrahub-sync credentials set netbox-token`. The command asks for the new token without echoing it, and the next sync uses it, with no container restart. See [Store source credentials](../integrations/credentials.mdx).
 
 :::success Check
 `credentials list` shows `netbox-token` and `infrahub-token`.
@@ -161,13 +161,15 @@ uv run infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --dir
   --reason "NetBox adapter for the tutorial"
 ```
 
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+
 {/* TODO: the NetBox adapter page marks the tag `netbox/v1.0.1` as to be confirmed at release (docs/docs/integrations/netbox.mdx line 27). The maintainers of opsmill/infrahub-sync-adapters can confirm the first released tag, and whether the repository is public: for a private repository, the first command asks for an access token (add --public for a public repository). */}
 
 :::success Check
 `uv run infrahub-sync adapters list` shows an active version of the NetBox adapter.
 :::
 
-[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Manage adapter versions](../deploy/install/adapters.mdx) describes upgrades and removals.
+[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Install and manage adapters](../deploy/install/adapters.mdx) describes upgrades and removals.
 
 ## Step 7: Write and register the sync configuration
 
@@ -362,30 +364,22 @@ ERROR | One or more models are not present in the schema - ['LocationSite', ...]
 
 The destination does not hold the schema collection that this configuration maps to. Load every file of [step 3](#step-3-load-a-schema-into-infrahub), then create a new plan. Use a fresh Infrahub or a fresh branch if an existing `InfraDevice` or another overlapping kind prevents the collection from loading. The file `models/examples/netbox/netbox.yml` in the Infrahub source repository is not a replacement: it uses a different set of destination kinds.
 
-### `infrahub-sync` fails with `Object ... already present`
+### The plan lists a `duplicate_source_identity` problem
 
-Two source records resolved to one identifier while NetBox was being read. The sync stops there, before a plan exists and before anything is written to Infrahub, so the destination holds what the last successful sync left. The kind in the message says which of two problems you have. The public demo is shared, so other people can create duplicate records, such as two identical prefixes in one VRF.
+Two source records of one kind resolved to one identity while NetBox was being read. The read does not fail: the plan lists one `duplicate_source_identity` problem that names the records, and leaves all of them out, so nothing is written for them. The kind in the problem says which of two cases you have. The public demo is shared, so other people can create duplicate records, such as two identical prefixes in one VRF.
 
 #### Two IP addresses or prefixes in one namespace
 
-```text
-ValueError: An error occurred while loading Netbox: ('Object 172.16.0.2/24__default already present', IpamIPAddress "172.16.0.2/24__default")
-```
+The identity of an `IpamIPAddress` or `IpamPrefix` node holds its value and its IP namespace, so two NetBox addresses share both an address and a namespace. That happens when they are in the same VRF, when neither has a VRF and both go to `default`, or when one has no VRF and the other is in a VRF named `default`.
 
-The part after `__` is the IP namespace of the node, so two NetBox addresses share both an address and a namespace. That happens when they are in the same VRF, when neither has a VRF and both go to `default`, or when one has no VRF and the other is in a VRF named `default`.
-
-That does not mean that one of them is wrong: NetBox can hold the same address more than once on purpose, for example a shared VRRP or HSRP address. Open both rows in NetBox (**IPAM > IP Addresses**, searching the address from the message) and compare their VRF, tenant, role, assigned object and description before you change anything. Then choose one of two fixes:
+That does not mean that one of them is wrong: NetBox can hold the same address more than once on purpose, for example a shared VRRP or HSRP address. Open both rows in NetBox (**IPAM > IP Addresses**, searching the address from the problem) and compare their VRF, tenant, role, assigned object and description before you change anything. Then choose one of two fixes:
 
 - The source record is wrong. Correct or remove the entry in NetBox.
-- Both records are correct, and the mapping merges a distinction that Infrahub needs to keep. Change the namespace mapping or the destination schema so that the two addresses resolve to different namespaces. Editing `identifiers` does not help, because Infrahub identifies an address by its namespace and its value in either case. Two identical addresses in one namespace are refused under any namespace mapping.
+- Both records are correct, and the mapping merges a distinction that Infrahub needs to keep. Change the namespace mapping or the destination schema so that the two addresses resolve to different namespaces. Editing `identifiers` does not help, because Infrahub identifies an address by its namespace and its value in either case. Two identical addresses in one namespace are left out under any namespace mapping.
 
 #### Two VRFs with the same name
 
-```text
-ValueError: An error occurred while loading Netbox: ('Object MGMT already present', IpamNamespace "MGMT")
-```
-
-The example names each IP namespace after a NetBox VRF, so two VRFs called `MGMT` produce that namespace twice, and the second is refused. They are separate nodes in NetBox, each with its own `rd` value, and the sync does not merge them. Renaming one of the VRFs in NetBox fixes it. You can also [key the namespace on the VRF ID instead of its name](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set), which uses an identifier that NetBox cannot repeat. That recipe covers namespaces, prefixes and addresses. The `IpamVRF` entry of the full example is still keyed on the name, and needs its own transform before the example runs against such a source.
+The example names each IP namespace after a NetBox VRF, so two VRFs called `MGMT` produce the same `IpamNamespace` identity twice, and the plan leaves both out. They are separate nodes in NetBox, each with its own `rd` value, and the sync does not merge them. Renaming one of the VRFs in NetBox fixes it. You can also [key the namespace on the VRF ID instead of its name](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set), which uses an identifier that NetBox cannot repeat. That recipe covers namespaces, prefixes and addresses. The `IpamVRF` entry of the full example is still keyed on the name, and needs its own transform before the example runs against such a source.
 
 Create a new plan once NetBox or the mapping holds what you intend. Deleting a row only to clear the message can destroy real data.
 

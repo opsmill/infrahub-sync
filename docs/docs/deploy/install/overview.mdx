@@ -24,7 +24,7 @@ On the first start, a start-up job creates the databases and their roles, the pr
 | Where the file comes from | `docker-compose.yml` in the tag of each release. | The chart in [opsmill/infrahub-helm](https://github.com/opsmill/infrahub-helm), at `charts/infrahub-sync`. The chart is not in the registry yet, so you install it from a checkout of that repository. |
 | Where the steps are | The Docker Compose tab of [Start the service](../../get-started/install.mdx#start-the-service). | The Kubernetes tab of [Start the service](../../get-started/install.mdx#start-the-service). |
 
-[Supported platforms and limits](./platforms-and-limits.mdx) lists the tested versions. [Configure Infrahub Sync](./configure.mdx#every-setting-by-installation) lists the settings of each installation.
+[Supported platforms and limits](./platforms-and-limits.mdx) lists the tested versions. [Service settings](../../reference/service-settings.mdx) lists the settings of each installation.
 
 {/* TODO: the plan rule says overview pages describe only what is built, and the chart is not published (opsmill/infrahub-helm#129 is open). This page describes Kubernetes because the install page already has a Kubernetes tab. The product owner can confirm. Source: plan line 2745. */}
 
@@ -125,7 +125,7 @@ The chart passes the three variables that the Sync API and the worker need for s
 
 The chart passes no source or destination credential. An administrator stores the tokens and
 passwords of sources and destinations in the Sync API, and a sync configuration names them. See
-[Manage stored credentials](../../integrations/credentials.mdx).
+[Store source credentials](../../integrations/credentials.mdx).
 
 - Changing the encryption key is not supported in this version.
 - Losing the key means entering every credential again with `infrahub-sync credentials set`. Keep a

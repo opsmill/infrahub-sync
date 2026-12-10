@@ -48,7 +48,7 @@ Peering Manager has no branches, so these rules apply:
 
 You need four things before the first sync:
 
-- **An installed version of the adapter.** Infrahub Sync includes only the Infrahub adapter. An administrator records the OpsMill adapter repository as an adapter source, and an Adapter Manager or an administrator installs the `peeringmanager` adapter from it. [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes the install and what it checks.
+- **An installed version of the adapter.** Infrahub Sync includes only the Infrahub adapter. An administrator records the OpsMill adapter repository as an adapter source, and an Adapter Manager or an administrator installs the `peeringmanager` adapter from it. [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) describes the install and what it checks.
 
   {/* TODO(release): no tag is published in opsmill/infrahub-sync-adapters yet; confirm the tag name `peeringmanager/v<version>` of the version to install. main holds version 1.2.1. */}
 
@@ -59,7 +59,7 @@ You need four things before the first sync:
 
   Without an active version, registration refuses the sync configuration with `missing-adapter`, and a sync of a registered configuration fails with `adapter-not-installed`.
 - **A Peering Manager API token.** A token that Peering Manager created with **Write enabled** cleared restricts requests to read operations, as the [Peering Manager REST API documentation](https://docs.peering-manager.net/integrations/rest-api/) describes. As a source, the adapter sends only `GET` requests, so that token is enough. As a destination, the adapter sends `POST` and `PATCH` requests, so the token needs **Write enabled**. Peering Manager users create tokens on the API tokens page of their profile.
-- **Network access from the sync workers to Peering Manager** over HTTP or HTTPS. If a private certificate authority signed the Peering Manager certificate, trust it as [A custom CA on a Compose deployment](../deploy/install/private-ca.mdx#a-custom-ca-on-a-compose-deployment) describes.
+- **Network access from the sync workers to Peering Manager** over HTTP or HTTPS. If a private certificate authority signed the Peering Manager certificate, trust it as [Trust a certificate authority on Docker Compose](../deploy/install/private-ca.mdx#a-custom-ca-on-a-compose-deployment) describes.
 - **For a source, an Infrahub schema with the kinds your mapping writes to.** The example mapping on this page is written for the base demo schema and the Peering Manager extension in the `opsmill/infrahub` repository: [`models/base/`](https://github.com/opsmill/infrahub/tree/stable/models/base) and [`models/examples/extension_peering_manager.yml`](https://github.com/opsmill/infrahub/blob/stable/models/examples/extension_peering_manager.yml). [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch) shows how to load them.
 
 ## Stored credential
@@ -137,7 +137,7 @@ The adapter accepts the setting names of the [Generic REST API adapter](./generi
 | `timeout` | Time limit of each request, in seconds | `30` |
 | `verify_ssl` | Verify the TLS certificate of Peering Manager | `true` |
 
-The settings `token`, `username` and `password` take their values from the stored credential. Validation reports `inline-credential-value` for a value written in the sync configuration. Registration refuses any other setting with `undeclared-setting`, including `params` and `branch`.
+The settings `token`, `username` and `password` take their values from the stored credential. When the block names a credential and also writes one of these settings, Infrahub Sync refuses the file when it reads it. When the block names no credential, validation reports `inline-credential-value` for a value written in the sync configuration. Registration refuses any other setting with `undeclared-setting`, including `params` and `branch`.
 
 Each `mapping` is a path relative to `api_endpoint`, such as `bgp/communities`. Registration refuses a full address or a path with a query string, with `unsafe-rest-request-endpoint`.
 
@@ -216,7 +216,7 @@ Read the failure type, as [When a destination other than Infrahub refuses a writ
 | `adapter-role-mismatch` | The destination is `peeringmanager`, and the active version of the adapter does not declare the role `destination`. |
 | `destination-branch-unsupported` | The destination is `peeringmanager`, and the sync configuration sets `destination.settings.branch`. |
 | `undeclared-setting` | A setting that the adapter does not accept, such as `params`. |
-| `inline-credential-value` | A value in `token`, `username` or `password`. |
+| `inline-credential-value` | A value in `token`, `username` or `password`, in a block that names no credential. |
 | `unsafe-rest-request-endpoint` | A mapping that is a full address or has a query string. |
 | `credential-not-used` | The block names a credential, and `auth_method` is `none`. |
 | `missing-adapter` | No version of the adapter is installed. |

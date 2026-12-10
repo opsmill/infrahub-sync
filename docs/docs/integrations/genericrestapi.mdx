@@ -26,7 +26,7 @@ The adapter fits your API when all three of these are true:
 - Each record has an `id`, or another key whose name ends in `_id`.
 
 If one of them is false, the system needs an adapter of its own; see
-[Write an adapter](../automate/build-an-adapter.mdx). To check your API against these conditions
+[Build an adapter](../automate/build-an-adapter.mdx). To check your API against these conditions
 step by step, follow [Sync from a system with a REST API and no adapter](../guides/rest-api-without-adapter.mdx). When an adapter exists for your system, such as
 NetBox or Nautobot, choose that adapter instead: it is written for the system's data model and
 handles its nested data and authentication, as [Choose an adapter](./overview.mdx) describes.
@@ -51,7 +51,7 @@ infrahub-sync adapters install --source <source> --ref genericrestapi/v1.1.0 --d
   --reason "Generic REST API adapter 1.1.0"
 ```
 
-[Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes the
+[Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) describes the
 adapter sources, the checks of an install and the history of each adapter. The adapter needs no
 library beyond the ones Sync provides.
 
@@ -88,7 +88,7 @@ Registration also refuses a block that names a credential that does not exist, w
 `credential-field-missing`.
 
 A Credential Manager or an administrator creates the credential before you register the sync
-configuration. See [Manage stored credentials](./credentials.mdx).
+configuration. See [Store source credentials](./credentials.mdx).
 
 ## Example sync configuration
 
@@ -155,7 +155,7 @@ the source block.
 Registration refuses any other setting with `undeclared-setting`, a `url` that is not an absolute
 address with `endpoint-not-absolute`, and an `api_endpoint` with a scheme or a host with
 `endpoint-not-relative`. To trust an API whose certificate an internal certificate authority
-signed, see [Use custom CA certificates](../deploy/install/private-ca.mdx); set `verify_ssl` to
+signed, see [Trust a private certificate authority](../deploy/install/private-ca.mdx); set `verify_ssl` to
 `false` only for a test system.
 
 Each `mapping` of `schema_mapping` is a relative path, such as `devices` or `dcim/devices`.
@@ -234,7 +234,7 @@ Observium and Device42 are in [Example mappings for the Generic REST API adapter
 ## Limits
 
 These limits describe the current behavior of version 1.1.0. If your API does not fit them, read
-it with an adapter of its own; see [Write an adapter](../automate/build-an-adapter.mdx).
+it with an adapter of its own; see [Build an adapter](../automate/build-an-adapter.mdx).
 
 - **One response for each mapping entry.** The adapter follows no link to a next page. If the API
   splits its records into pages, the sync reads only the first page.
@@ -269,10 +269,10 @@ on the Prefect flow run of the sync; see
 | Registration reports `undeclared-setting` | The source block has a setting the adapter does not accept, such as `params` | Remove the setting |
 | Registration reports `unsafe-rest-request-endpoint` | A `mapping` is a full address, or holds a query string | Set the mapping to a relative path |
 | Registration reports `credential-not-used` or `credential-method-unknown` | The credential does not match `auth_method` | Name a credential only for a method that needs one, and use a method from the table |
-| Registration reports `credential-not-found` or `credential-field-missing` | The named credential does not exist, or lacks a field that `auth_method` needs | Create it, or add the field; see [Manage stored credentials](./credentials.mdx) |
+| Registration reports `credential-not-found` or `credential-field-missing` | The named credential does not exist, or lacks a field that `auth_method` needs | Create it, or add the field; see [Store source credentials](./credentials.mdx) |
 | The plan fails with `token_rejected` or `permission_missing` | The API answered `401` or `403`: the credential value is wrong, or `auth_method` does not match what the API expects | Replace the value with `infrahub-sync credentials set <name>`, or change `auth_method` |
 | The plan fails with `system_unreachable` | The worker cannot reach `url`, or the API answered a status other than `401` or `403`, such as `404` or `500`, so `url`, `api_endpoint` and the mapping may not form the API's path | Check the three parts, and the status in the worker log |
-| The plan fails with `system_timeout` or `tls_certificate_rejected` | The API did not answer within `timeout` seconds, or the worker does not trust its certificate | Raise `timeout`, or see [Use custom CA certificates](../deploy/install/private-ca.mdx) |
+| The plan fails with `system_timeout` or `tls_certificate_rejected` | The API did not answer within `timeout` seconds, or the worker does not trust its certificate | Raise `timeout`, or see [Trust a private certificate authority](../deploy/install/private-ca.mdx) |
 | The plan fails with `internal_error`, and the worker log shows `Response content is not valid JSON` or `'list' object has no attribute 'get'` | The path returns a page that is not JSON, such as a sign-in page, or a JSON array at the top level | Check the path and the authentication; an API that returns a top-level array needs an adapter of its own |
 | The plan fails with `record_load_failed` | A record has no `id` and no non-empty key ending in `_id`, or a plain `mapping` fills a list attribute | Read this resource with an adapter of its own, or map the list through a `reference` field |
 | The plan lists no node for a kind | The records are under another key than the one the adapter reads | Set `response_key_pattern` |
@@ -295,8 +295,8 @@ correct, and the problem is in the mapping or the credential.
 - [Choose an adapter](./overview.mdx): which adapter reads which system.
 - [Example mappings for the Generic REST API adapter](./rest-api-examples.mdx): the settings for PeeringDB, LibreNMS, Observium and Device42.
 - [Sync from a system with a REST API and no adapter](../guides/rest-api-without-adapter.mdx): check an API and run a first sync.
-- [Manage adapter versions](../deploy/install/adapters.mdx): install, check and remove adapter versions.
-- [Manage stored credentials](./credentials.mdx): create the credential the source block names.
+- [Install and manage adapters](../deploy/install/adapters.mdx): install, check and remove adapter versions.
+- [Store source credentials](./credentials.mdx): create the credential the source block names.
 - [Sync configuration](../mapping/register-and-validate.mdx): register the sync configuration.
 - [Peering Manager adapter](./peering-manager.mdx) and [Webex adapter](./webex.mdx): two adapters
   built on this one.

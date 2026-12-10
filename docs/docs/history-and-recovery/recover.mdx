@@ -245,8 +245,8 @@ The dialog shows the last saved position, the counts of written, unconfirmed and
 
 `runs resume` prints the run, the position the resume starts after (`start_after`) and, when it has waited for the resume to end, the progress lines of `runs show`.
 
-  </TabItem>
-  <TabItem value="python" label="Python client">
+   </TabItem>
+   <TabItem value="python" label="Python client">
 
 ```python
 from infrahub_sync.client import ResumeRunRequest, SyncClient
@@ -360,7 +360,7 @@ When every sync fails, for example because no worker is running, the cause is th
 
 ## Reconcile a write with an unknown outcome
 
-When a write ends without proving what reached the destination, Infrahub Sync does not retry it by itself. The record of the sync holds what is known, including how far the write got through the saved plan. `reconciliation_required` is a field of the sync itself, printed by `runs show` for both of its values. It is set when a write ends without a result, and an interrupted `plan` or `verify` never sets it. Only a resume that ends successfully sets it back to false.
+When a write ends without proving what reached the destination, Infrahub Sync does not retry it by itself, unless automatic resume is on and handles the sync; see [Check whether automatic resume is handling the sync](#check-whether-automatic-resume-is-handling-the-sync). The record of the sync holds what is known, including how far the write got through the saved plan. `reconciliation_required` is a field of the sync itself, printed by `runs show` for both of its values. It is set when a write ends without a result, and an interrupted `plan` or `verify` never sets it. Only a resume that ends successfully sets it back to false.
 
 You have two ways to reconcile. Verify and resume the sync, as in [Resume the sync](#resume-the-sync). Or read the record, inspect the destination, and create a new plan: a new plan reads the destination as it now is, so it proposes what is still outstanding. A failure that never began writing is an ordinary failed sync and needs only a new plan.
 

@@ -62,7 +62,7 @@ configuration (a registered version)
 A write that stops leaves earlier changes written, because nothing is rolled back. What you do next depends on how the run ended:
 
 - If the failed change is known not to have written, the run ends `apply-failed`. Remove the cause and create a new plan. The new plan compares the source with what Infrahub now holds, so it contains only what is still missing or different.
-- If Infrahub Sync cannot tell whether the change wrote, or the worker stopped, the run ends `apply-interrupted` (`sync-interrupted` for a `sync`). After a `verify` passes, you resume the run, and Infrahub Sync applies the rest of the saved plan without reading the source again.
+- If the worker cannot tell whether the change wrote, the run ends `apply-interrupted` (`sync-interrupted` for a `sync`). If the worker stopped, or the write was cancelled while it ran, Infrahub Sync ends the write itself and the phase is `interrupted`. In both cases the outcome is `ambiguous`. After a `verify` passes, you resume the run, and Infrahub Sync applies the rest of the saved plan without reading the source again.
 
 You can resume a run only when its write ended interrupted or with an unknown outcome, the run is not cancelled, it has a saved plan, and it has no unfinished execution. A failed, applied, never-applied, cancelled or still-running run cannot be resumed.
 

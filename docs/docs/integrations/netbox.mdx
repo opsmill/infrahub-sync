@@ -8,7 +8,7 @@ matching nodes in Infrahub. It reads any endpoint that your mapping names, such 
 `ipam.prefixes`, including the endpoints of NetBox plugins. Choose it when NetBox stays the system
 of record for some of your data and you need a current copy of that data in Infrahub, or when you
 move from NetBox to Infrahub one model at a time, as described in
-[Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx) and
+[Run Infrahub alongside NetBox or Nautobot](../guides/netbox-nautobot-side-by-side.mdx) and
 [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx).
 
 ## Direction
@@ -34,18 +34,21 @@ infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory 
   --reason "NetBox adapter 1.0.1"
 ```
 
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+
 The installed version includes the NetBox client library, `pynetbox`, so the sync workers need
 nothing else. `infrahub-sync adapters list` shows the active version. You can install version
 1.0.1 on Sync 3.0 and later 3.x releases. Without an active version, registration reports
 `missing-adapter`, and a sync of an existing configuration fails with `adapter-not-installed`. For
-upgrades and removals, see [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version).
+upgrades and removals, see [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version).
 
 **A NetBox API token** for an account that can read every endpoint your mapping names. A token with
 "write enabled" turned off is enough, because the adapter only reads.
 
 **Network access** from the sync workers to the NetBox address in your configuration.
 
-The tested NetBox version is 4.6.10, with Infrahub 1.10.6. Other versions are not tested, and not
+The nightly end-to-end suite runs NetBox 4.7 with Infrahub 1.11.9, and NetBox 4.6.10 with Infrahub 1.10.6 was
+tested by hand. Other versions are not tested, and not
 excluded either; see
 [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
 
@@ -68,7 +71,7 @@ itself.
 
 Do not write `token` in `settings`. Validation refuses a configuration that holds a token value,
 with `inline-credential-value`. To change or delete the value later, see
-[Manage stored credentials](./credentials.mdx).
+[Store source credentials](./credentials.mdx).
 
 ## Example sync configuration
 
@@ -162,8 +165,8 @@ example, shortened to six fields and two of its four filters, maps devices that 
   lists each pair. Change the pairs to what each status means for your team.
 
 The [Map NetBox and Nautobot data](../guides/map-netbox-nautobot-data.mdx)
-has more NetBox patterns: sites, interfaces, IP addresses with their namespaces and VRFs, and filters
-by tenant or tag.
+has more NetBox patterns: sites, interfaces, IP addresses with their namespaces and VRFs, and a filter
+by tenant.
 
 ## Limits
 
@@ -234,9 +237,9 @@ sync configuration.
 ## Related pages
 
 - [Choose an adapter](./overview.mdx): the other adapters, and when to use the Generic REST API adapter.
-- [Manage stored credentials](./credentials.mdx): create, change and delete the NetBox token.
-- [Manage adapter versions](../deploy/install/adapters.mdx): install and upgrade the adapter.
+- [Store source credentials](./credentials.mdx): create, change and delete the NetBox token.
+- [Install and manage adapters](../deploy/install/adapters.mdx): install and upgrade the adapter.
 - [Schema mapping reference](../reference/schema-mapping.mdx): the mapping syntax.
-- [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx): keep NetBox as the system of record for part of your data.
+- [Run Infrahub alongside NetBox or Nautobot](../guides/netbox-nautobot-side-by-side.mdx): keep NetBox as the system of record for part of your data.
 - [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx): move to Infrahub one model at a time.
 - [Sync the public NetBox demo to a local Infrahub](../tutorials/netbox-demo-to-infrahub.mdx): run the example end to end.

@@ -18,7 +18,7 @@ The adapter can be the source or the destination of a sync configuration. Regist
 
 One sync configuration syncs in one direction, from its source to its destination.
 
-{/* TODO(Q4): confirm with the Sync maintainers what the `mapping` key of a `schema_mapping` entry does when Infrahub is the source, and whether the source and destination kinds must have the same name. `InfrahubAdapter.model_loader` in infrahub_sync/adapters/infrahub.py reads the kind named in `name` and does not read `mapping`. */}
+As a source, the adapter does not read the `mapping` key of a `schema_mapping` entry, nor the `mapping` or `static` of a field: it reads the kind named in `name`, and each field by its name. The kind that a sync reads and the kind that it writes therefore have the same name.
 
 ## Requirements
 
@@ -28,11 +28,11 @@ The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. A 
 
 The sync also needs an Infrahub account with the [permissions listed below](#permissions-of-the-infrahub-account) and an API token for that account.
 
-{/* TODO(Q2): state the Infrahub version this adapter was tested against. The previous page said 1.11.9; platforms-and-limits.mdx line 30 says 1.10.6. The Sync maintainers can settle which one. */}
+The nightly end-to-end suite runs the adapter against Infrahub 1.11.9. Other versions are not tested, and not excluded either; see [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
 
 ## The stored credential
 
-The adapter needs one stored credential with one field, `token`: an API token of the Infrahub account the sync writes with. The `infrahub` block of the sync configuration, source or destination, names the credential with the `credential` key and never holds the token. The worker gets the token from the Sync API for each sync, and reads no token from its environment. To create the credential, change its value, or delete it, see [Manage stored credentials](./credentials.mdx).
+The adapter needs one stored credential with one field, `token`: an API token of the Infrahub account the sync writes with. The `infrahub` block of the sync configuration, source or destination, names the credential with the `credential` key and never holds the token. The worker gets the token from the Sync API for each sync, and reads no token from its environment. To create the credential, change its value, or delete it, see [Store source credentials](./credentials.mdx).
 
 Create one Infrahub account for each sync, for example `netbox`, and give its token only to that sync. Infrahub Sync records the account behind the token as the source of every value the sync writes, unless the sync configuration names another source. With an administrator token, Infrahub Sync records the administrator as the source of every value. Two syncs that share a token write with the same account, so Infrahub cannot tell their changes apart.
 
@@ -92,7 +92,7 @@ The worker connects to the `url` written in the registered sync configuration. T
 | `max_concurrent_execution` | integer, at least 1 | 5 | The number of pages read at the same time |
 | `parallel_read_kinds` | list of kinds | None | Deprecated, has no effect |
 
-Validation refuses a setting that is not in this table, with `undeclared-setting`, and a `token` written in `settings`, with `inline-credential-value`: the stored credential supplies the token. It also refuses `pagination_size` or `max_concurrent_execution` when the value is not an integer of at least 1, with `invalid-pagination-size` or `invalid-max-concurrent-execution`. `source`, `owner` and `protect` are described in [Where each value came from](#where-each-value-came-from).
+Validation refuses a setting that is not in this table, with `undeclared-setting`, and a `token` written in `settings` of a block that names no credential, with `inline-credential-value`: the stored credential supplies the token. When the block names a credential and also writes `token`, Infrahub Sync refuses the file when it reads it, before validation. It also refuses `pagination_size` or `max_concurrent_execution` when the value is not an integer of at least 1, with `invalid-pagination-size` or `invalid-max-concurrent-execution`. `source`, `owner` and `protect` are described in [Where each value came from](#where-each-value-came-from).
 
 ### Branch
 
@@ -113,10 +113,10 @@ Each setting takes precedence over the worker's `INFRAHUB_PAGINATION_SIZE` or `I
 ### Connection
 
 - Each request times out after 60 seconds. `INFRAHUB_TIMEOUT` does not change it.
-- `verify_ssl: false` turns off certificate checks. To trust a private certificate authority instead, see [Use custom CA certificates](../deploy/install/private-ca.mdx).
+- `verify_ssl: false` turns off certificate checks. To trust a private certificate authority instead, see [Trust a private certificate authority](../deploy/install/private-ca.mdx).
 - In a registered sync configuration, the `url` and the stored token are the only address and token the adapter uses. `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN` and the other address and token variables of the worker do not replace them.
 
-{/* TODO(Q7): the other INFRAHUB_* variables of the Infrahub SDK that the worker still reads (previous page, line 128) go to the "Service settings" reference page when it exists. */}
+The Infrahub SDK variables that the worker still reads, such as `INFRAHUB_PAGINATION_SIZE`, are listed in [Service settings](../reference/service-settings.mdx#infrahub-variables-on-the-worker).
 
 ## Where each value came from
 
@@ -283,4 +283,4 @@ List the branches with `infrahubctl branch list` and create the branch with `inf
 
 ### Certificate errors
 
-Trust the certificate authority as [Use custom CA certificates](../deploy/install/private-ca.mdx) describes. Use `verify_ssl: false` only on a development instance.
+Trust the certificate authority as [Trust a private certificate authority](../deploy/install/private-ca.mdx) describes. Use `verify_ssl: false` only on a development instance.

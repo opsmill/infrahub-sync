@@ -123,5 +123,5 @@ When a stage of the sync fails, `sync` prints `sync failed: ERROR_CLASS`, then `
 
 - [Create, review and apply a plan](./create-review-apply.mdx) when someone has to check each change before it is written.
 - [Review changes in a Proposed Change](./proposed-change.mdx) when a second person has to review the changes before they reach the default branch.
-- [Schedule sync runs](../automated-syncs/overview.mdx) to start the same sync at fixed times.
-- [Recover from an interrupted apply](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result) when the sync fails or stops while it writes. Its phase is then `interrupted` and its outcome is `ambiguous`.
+- [Schedule syncs](../automated-syncs/schedule.mdx) to start the same sync at fixed times.
+- [Recover from an interrupted apply](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result) when the sync fails or stops while it writes. Its phase is then `sync-interrupted` when the worker records the failure, or `interrupted` when Infrahub Sync ends the write itself, and its outcome is `ambiguous`.

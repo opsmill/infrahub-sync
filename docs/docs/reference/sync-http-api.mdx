@@ -389,7 +389,7 @@ For the CLI commands that call these routes, see [Manage accounts](../deploy/sec
 
 A Credential Manager or an administrator stores the tokens and passwords of sources and
 destinations as stored credentials. A sync configuration names one in each adapter block with `credential: <name>`.
-[Manage stored credentials](../integrations/credentials.mdx) describes the CLI commands.
+[Store source credentials](../integrations/credentials.mdx) describes the CLI commands.
 
 A credential resource holds no value:
 
@@ -2319,7 +2319,7 @@ plan run to try again.
 
 A schedule starts a `sync` run, or a plan run, of one configuration version on a cron cadence,
 with the schedule's owner as the run's actor. Every account except `worker` can create, view and
-change schedules of both operations, with or without a role. [Schedule sync runs](../automated-syncs/overview.mdx) describes how a
+change schedules of both operations, with or without a role. [Schedule syncs](../automated-syncs/schedule.mdx) describes how a
 team uses it. Both write targets are turned on in this build: the default `branch-review`, and
 `default-branch`.
 

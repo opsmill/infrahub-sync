@@ -23,7 +23,7 @@ Each entry in `schema_mapping` maps one source model to one Infrahub kind. An en
 ```yaml
 schema_mapping:
   - name: Device
-    mapping: dcim.device
+    mapping: dcim.devices
     identifiers: ["name"]
     fields:
       - name: name
@@ -34,7 +34,7 @@ schema_mapping:
         mapping: status.value
 ```
 
-For each `dcim.device` in the source, this entry creates or updates a `Device` node, with `name` as the identifier.
+For each record of `dcim.devices` in the source, this entry creates or updates a `Device` node, with `name` as the identifier.
 
 ## Match a source record to a node
 
@@ -113,7 +113,7 @@ Add `filters` to a mapping entry to leave out source records. A record is synced
 
 ```yaml
 - name: Device
-  mapping: dcim.device
+  mapping: dcim.devices
   identifiers: ["name"]
   filters:
     - field: status.value

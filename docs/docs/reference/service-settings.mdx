@@ -141,7 +141,7 @@ A `sync-worker` also reads these two values, which the Compose file sets and `.e
 
 ## Adapter installs and package indexes
 
-These settings control how `sync-api` and `sync-worker` install adapter versions. The Compose file reads none of them from `.env`, except the three package index variables, so the services run with the defaults below. To change a limit, set it in `docker-compose.override.yml` on each service that reads it, with the same value on both. [Manage adapter versions](../deploy/install/adapters.mdx#settings-of-the-deployment-for-adapter-files) describes each setting.
+These settings control how `sync-api` and `sync-worker` install adapter versions. The Compose file reads none of them from `.env`, except the three package index variables, so the services run with the defaults below. To change a limit, set it in `docker-compose.override.yml` on each service that reads it, with the same value on both. [Install and manage adapters](../deploy/install/adapters.mdx#settings-of-the-deployment-for-adapter-files) describes each setting.
 
 | Variable | Default | Read by | What it sets |
 | --- | --- | --- | --- |

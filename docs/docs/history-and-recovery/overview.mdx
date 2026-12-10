@@ -19,7 +19,7 @@ To find a sync and read its record, see [View sync history](./history.mdx).
 
 Infrahub Sync does not delete the record of a sync on its own. It has no retention setting. Prefect, which Infrahub Sync uses to run each sync, keeps its own flow runs under its own retention period.
 
-A fresh installation deletes the history, together with the retained plans, the registered configurations and the artifacts. Infrahub Sync has no migration of its stored records, so when a release needs a new state, you move to it with a fresh installation. The notes of each release say whether it needs one. See [Upgrade Infrahub Sync](../deploy/maintain/upgrade.mdx#replace-the-installation-with-a-fresh-one).
+A fresh installation deletes the history, together with the retained plans, the registered configurations and the artifacts. Infrahub Sync has no migration of its stored records, so when a release needs a new state, you move to it with a fresh installation. The notes of each release say whether it needs one. See [Upgrade Infrahub Sync](../deploy/maintain/upgrade.mdx#reset-the-deployment).
 
 {/* TODO: an upgrade that keeps the history is planned and not available. A maintainer must say in which release it arrives before this page describes it. Source: the upgrade page. */}
 

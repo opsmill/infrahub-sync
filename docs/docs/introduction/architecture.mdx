@@ -40,7 +40,7 @@ web interface / CLI / Python client --> Sync API --> PostgreSQL (product and Pre
 
 ## Credentials and certificates
 
-The Sync API stores each credential value encrypted, and gives values only to the `worker` account, for a sync in progress ([Store source credentials](../integrations/credentials.mdx)). A source system or Infrahub that presents a certificate from a private certificate authority needs that authority trusted where the connection starts. The worker and the Sync API trust the certificates in the directory that `INFRAHUB_SYNC_CA_CERTIFICATES` names. The CLI connects only to the Sync API, so the computer where you run it needs the authority trusted only for the Sync API address ([Use custom CA certificates](../deploy/install/private-ca.mdx)).
+The Sync API stores each credential value encrypted, and gives values only to the `worker` account, for a sync in progress ([Store source credentials](../integrations/credentials.mdx)). A source system or Infrahub that presents a certificate from a private certificate authority needs that authority trusted where the connection starts. The worker and the Sync API trust the certificates in the directory that `INFRAHUB_SYNC_CA_CERTIFICATES` names. The CLI connects only to the Sync API, so the computer where you run it needs the authority trusted only for the Sync API address ([Trust a private certificate authority](../deploy/install/private-ca.mdx)).
 
 ## How adapters reach a sync
 
