@@ -1,57 +1,63 @@
 ---
 title: Register and validate a sync configuration
+description: Check a sync configuration file, register it as a version, and validate that version before the first sync, in the web interface or with the CLI.
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-Registering stores a sync configuration file as a version in Infrahub Sync. Validating a version reports the problems in it, so that you find them before the first sync reads or writes data and not in the middle of a sync.
+Registering a sync configuration file stores it as a version in Infrahub Sync. Validating a file or a version reports its problems before a sync reads or writes any data. In V2, an error in a sync configuration appeared in the middle of a sync. Check, register and validate each new file and version before the first plan.
 
-There are three separate operations:
+## Before you start
+
+- A sync configuration file; see [Write a sync configuration](./write-a-configuration.mdx).
+- The stored credentials that the file names. Registration refuses a file that names a credential that does not exist. A Credential Manager or an administrator creates each one before the registration; the command asks for the value and does not echo it. For example: `infrahub-sync credentials create netbox-token`. See [Store source credentials](../integrations/credentials.mdx).
+- For validation against an Infrahub branch, the schema loaded into that branch; see [Prepare the Infrahub schema](./prepare-the-schema.mdx).
+- The Configuration Manager role, or an administrator, for every step on this page. Every other signed-in account can list and view configurations.
+
+## Three operations
 
 - **Check** a file that is not registered. A check stores nothing.
 - **Register** the file. Registration stores a version, and a version never changes.
-- **Validate** a registered version, with or without an Infrahub branch.
+- **Validate** a registered version, with or without a destination check.
 
-## What each check covers
+## What each check covers {#what-each-check-covers}
 
-Without a branch, a check or a validation covers the declared content of the file, which it compares with the adapter declarations of the Sync release that runs now. It also checks that each stored credential that a block names exists and holds the fields the block needs. It does not connect to the source or the destination, so it does not test URLs, tokens or the destination schema.
+Without a branch, a check or a validation covers the declared content of the file, which it compares with the adapter declarations of the Sync release that runs now. It also checks that each stored credential that a block names exists and holds the fields the block needs. It does not connect to the source system or the destination, so it does not test URLs, tokens or the destination schema. A stored credential that passes the check exists and has the right fields; the check does not show that the source system accepts it.
 
-With a branch of an Infrahub destination, or with a destination check for any destination, a sync worker also reads the destination schema in a destination check job, with the stored credential that the destination block names. The Sync API never reads the destination itself. Only an Infrahub destination has branches: for another destination, such as Peering Manager, the check names no branch. The check reports:
+With a branch of an Infrahub destination, or with a destination check for any destination, a sync worker also reads the destination schema in a destination check job. The worker uses the stored credential that the destination block names; the Sync API never reads the destination itself. Only an Infrahub destination has branches. For another destination, such as Peering Manager, the check names no branch. The check reports:
 
-- each mapped kind, attribute or relationship that the branch schema does not hold;
+- each mapped kind, attribute or relationship that the destination schema does not hold;
 - each literal Dropdown value in the mapping that is not one of the attribute's choices;
 - each permission that the import account lacks to view, create or update a mapped kind;
 - a `source` or `owner` setting that names no node, or more than one node.
 
-A stored credential that passes the check exists and has the right fields. The check does not show that the source system accepts it.
+A destination adapter takes part in a destination check only when its declaration states `destination_schema_read: true`. In `opsmill/infrahub-sync-adapters`, at the `main` branch, only the Peering Manager adapter states it. For any other adapter, `destination_read` is `not_read`, and a finding says so.
 
-{/* TODO: confirm that neither check contacts the source system, and name the code that shows it. The documentation plan cites an older page for this; a maintainer can confirm it. */}
-
-Each finding has a `code`, a `severity` of `error` or `warning`, a `location` in the file as a JSON Pointer, and a message. The codes are listed in [Finding codes](../reference/durable-product-records.mdx#finding-codes).
+Each finding has a `code`, a `severity` of `error` or `warning`, a `location` in the file as a JSON Pointer, and a message. The commands print findings in pages of 256 by default; read the next page with `--offset`. [Validation messages](../reference/validation-messages.mdx) explains each code.
 
 Validating a version again after an upgrade can report findings that the first validation did not, because validation uses the adapter declarations of the release that runs now.
+
+{/* TODO: the checks of Sync make no request to the source system. Whether the configuration validator that an adapter adds can contact the source system is not documented; the adapter authors can confirm. */}
 
 ## Check, register and validate
 
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
-Sign in to the web interface; see [Open the web interface](../introduction/web-interface.mdx#open-the-web-interface). Registering needs the Configuration Manager role. For an account without it, the drop areas are disabled.
+Sign in to the web interface; see [Open the web interface](../introduction/web-interface.mdx#open-the-web-interface). For an account without the Configuration Manager role, the drop areas are disabled.
 
 1. Open the Configurations page. To register a new configuration, drop the file on **Register a configuration**. To add a version to an existing configuration, drop the file on **Add a version** on that configuration's page. Both areas have a **choose a file** button.
 2. Read the review step. It shows the configuration name, the source and destination adapters, the names of the stored credentials without their values, and, for a new version, the changes to the mappings compared with the newest version.
-3. Set **Validation branch** to the branch that the sync writes to. The field defaults to the `branch` setting of the destination in the file, or to `main`. The review step shows the validation result against that branch.
-   While a sync worker has not taken the check, the review step shows "Waiting for a sync worker", and says when no sync worker has taken it yet. While the worker reads the destination, it shows "Reading the destination schema".
-4. Fix each error finding in the file and drop it again. **Register** is enabled only when the result is "Valid against branch B". Warnings do not disable it.
+3. For an Infrahub destination, set **Validation branch** to the branch that the sync writes to. The field defaults to the `branch` setting of the destination in the file, or to `main`. The review step shows the validation result against that branch.
+   While no sync worker has taken the check, the review step shows "Waiting for a sync worker", and says when no sync worker has taken it yet. While the worker reads the destination, it shows "Reading the destination schema".
+4. Fix each error finding in the file and drop it again. **Register** is enabled only when the result is "Valid against branch B" ("Valid against the destination" for a destination without branches). Warnings do not disable it.
 5. Select **Register**. The web interface opens the configuration's page at the new version.
 
-When another configuration already has the name in the file, **Register** stays disabled and the review step offers **Add as a new version**. When the sync worker cannot reach the destination, the button becomes **Register without validation**, and the version carries the mark "Registered without validation". Validate such a version against the branch once the destination can be reached.
+[Web interface checks and refusals](#web-interface-checks-and-refusals) lists every message of the review step.
 
   </TabItem>
   <TabItem value="cli" label="CLI">
-
-Registering and adding a version need the Configuration Manager role or an administrator.
 
 1. Check the file against the branch that the sync writes to:
 
@@ -59,7 +65,7 @@ Registering and adding a version need the Configuration Manager role or an admin
    infrahub-sync configs check sync-configuration.yml --branch BRANCH_NAME
    ```
 
-   For a destination without branches, such as Peering Manager, use `--destination` instead of `--branch`. The command prints `configuration_checksum`, `destination_read` (whether a sync worker read the destination schema), and one `finding:` line for each finding. It exits with code 1 when any page of findings has an error finding.
+   For a destination without branches, such as Peering Manager, use `--destination` instead of `--branch`. The command prints one `finding:` line for each finding, and exits with code 1 when any page of findings has an error finding. See [Check a file before registering it](#check-a-file-before-registering-it).
 
 2. Register the file:
 
@@ -69,15 +75,13 @@ Registering and adding a version need the Configuration Manager role or an admin
 
    The output includes the `config_id` and the `registry_version`, which is `1` for a new configuration.
 
-3. Validate the version against the branch and read every page of findings:
+3. Validate the version against the branch:
 
    ```shell
    infrahub-sync configs validate CONFIG_ID 1 --branch BRANCH_NAME
    ```
 
-   The output is paged, with 256 findings on a page. Pass `--offset` with the printed `next_offset` to read the next page, and `--limit` to change the page size. With `--branch`, the command exits with code 1 when a finding on the printed page is an error.
-
-   A sync worker reads the branch, in a destination check job, with the stored credential that the destination block names; the Sync API never reads the destination itself. The command waits for the job, 120 seconds by default (`--wait-seconds`). When no sync worker takes the job in that time, the command prints the check identifier with `worker_seen: false` when no sync worker runs, and exits with code 2. For a destination without branches, use `--destination` instead of `--branch`. Both options need the Configuration Manager role or an administrator.
+   The command waits for a sync worker to read the branch, 120 seconds by default (`--wait-seconds`). With `--branch` or `--destination`, it exits with code 1 when a finding on the printed page is an error. The output is paged, with 256 findings on a page: pass `--offset` with the printed `next_offset` to read the next page, and `--limit` to change the page size. When no sync worker takes the job in time, the command prints the check identifier and exits with code 2.
 
 4. Fix each finding in the file and register the result as a new version of the same configuration:
 
@@ -90,108 +94,24 @@ Registering and adding a version need the Configuration Manager role or an admin
 </TabItem>
 </Tabs>
 
-{/* TODO: `configs check --branch` needs the Configuration Manager role or an administrator according to the sync configuration page, and an administrator token according to the documentation plan. A maintainer can confirm which accounts may run it. */}
+The Sync HTTP API and the Python client run the same steps from code; see the [HTTP API reference](../reference/sync-http-api.mdx) and the [Python client reference](../reference/python-api.mdx).
 
-Names are unique: a name belongs to one configuration only. A new version can keep the name of its configuration or rename it, and it cannot take the name of another configuration. Each version records the account that registered it, and each run names one version by `config_id` and version number.
+## Check a file before registering it {#check-a-file-before-registering-it}
 
-Registration needs the stored credentials that the sync configuration names, and refuses a sync configuration that names a credential that does not exist. A Credential Manager or an administrator creates each one before the registration; the command asks for the value and does not echo it. See [Manage stored credentials](../integrations/credentials.mdx).
+`configs check` runs the checks of `configs validate` on a file that is not registered, and the Sync API stores nothing.
 
-```bash
-infrahub-sync credentials create netbox-token
-infrahub-sync credentials create infrahub-token
-```
-
-## When registration fails
-
-Registration checks the file before it stores anything.
-
-- `configuration-name-in-use` means another configuration has the name in the file. The message names that configuration, and the `hint` line prints the `configs version` command that adds the file to it as a new version. To keep two configurations instead, change `configuration.name` in the file and register it again.
-- `configs-validation` means the check failed, and nothing was stored. The response does not name the defect, and `configs validate` cannot check a file that was not stored. Run `configs check` on the file for the same refusal, and compare the file with the [Sync configuration reference](../reference/config.mdx) and the adapter page. Check these causes first:
-    - an adapter name that has no registered version in the Sync API; see [Choose an adapter](../integrations/overview.mdx);
-    - a setting that the adapter does not accept;
-    - a literal credential value in `settings`, instead of `credential: <name>` in the block;
-    - a `credentials` block or a `$credential` reference, which are removed;
-    - a stored credential that does not exist, or that lacks a field the block needs;
-    - a URL setting that is not an absolute URL.
-
-A configuration file for version 2 (`config.yml`) is refused with a message that names `infrahub-sync configs convert`; see [Convert a config.yml file](#convert-a-configyml-file).
-
-{/* TODO: registration refuses a sync configuration that names a local adapter. The reason the Sync API gives, if any, is not known; a maintainer can supply it. */}
-
-## Registration and versions
-
-Registering and adding a version need the Configuration Manager role, or an administrator. A
-Configuration Manager registers and versions every configuration of the instance, and each
-version records the account that registered it. The role does not allow changing a stored
-credential or installing an adapter. Every signed-in account, with or without a role, can list and
-view configurations and plan and apply their runs.
-
-- `configs register` always creates a new configuration with a new `config_id`, at version 1.
-- The configuration takes its name from `configuration.name` in the newest version. A name
-  belongs to one configuration only. `configs register` refuses a sync configuration whose name another
-  configuration already has, so registering the same named file again is refused. The refusal names
-  that configuration and prints the `configs version` command that adds the sync configuration to it as a
-  new version.
-- `configs version` adds the next version to an existing configuration. A new version can keep
-  the configuration's name or rename it. It cannot take the name of another configuration.
-- A sync configuration with an empty name is not checked. Several configurations can have no name.
-- Registered versions are immutable. A new version never changes an earlier one.
-- Each run names one registered version by `config_id` and version number. No run command
-  takes a file path.
-
-Both commands print the version's `config_id`, `registry_version`, `configuration_checksum`,
-`created_at` and `registered_without_validation`; see
-[Versions registered without validation](#versions-registered-without-validation). They do not
-print the sync configuration content in the registration response. Read it with
-`configs show CONFIG_ID --version VERSION`. `configs version` also prints `created`. It is `false`
-when the submitted content matches an existing version of that configuration. In that case
-the command prints the existing version and stores nothing.
-
-## Check a file before registering it
-
-`configs check` runs the checks of `configs validate` on a sync configuration file that is not
-registered. The Sync API stores nothing and records nothing in the audit history for a check
-that it accepts.
-
-```bash
+```shell
 infrahub-sync configs check sync-configuration.yml
 infrahub-sync configs check sync-configuration.yml --branch main
 infrahub-sync configs check sync-configuration.yml --destination
 ```
 
-- The command needs the Configuration Manager role, or an administrator, as `configs register`
-  does. The Sync API refuses any other account with HTTP 403 and records the refused attempt in
-  the audit history. With `--branch` or `--destination`, a sync worker connects to the destination
-  URL that the file declares and sends the token of the stored credential that the destination
-  names, so only a Configuration Manager or an administrator can choose that URL; see
-  [Who can use a stored value](../integrations/credentials.mdx#who-can-use-a-stored-value).
+- The command needs the Configuration Manager role, or an administrator. The Sync API refuses any other account with HTTP 403 and records the refused attempt in the audit history. With `--branch` or `--destination`, a sync worker connects to the destination URL that the file declares and sends the token of the stored credential that the destination names. Only a Configuration Manager or an administrator can choose that URL; see [Who can change, view and use a stored credential](../integrations/credentials.mdx#who-can-use-a-stored-value).
 - The file is a YAML or JSON sync configuration. The CLI reads it and sends its content to the Sync API.
-- With `--branch` (an Infrahub branch) or `--destination` (any destination, and the only choice
-  for a destination without branches), the Sync API queues a destination check job, and a sync
-  worker reads the destination schema. The command waits for the job, 120 seconds by default
-  (`--wait-seconds`), and prints the same output as a check without a job. When the wait ends
-  first, the command prints the check identifier, its state and `worker_seen`, and exits with code
-  2. `worker_seen: false` means that no sync worker has reported that it is ready
-  recently: check that a sync worker runs, or start one, then run the command again.
-  A job that fails prints its failure type and a message, and the command exits 1.
-- Without `--branch` and `--destination`, the command checks the declared content against the adapter
-  declarations of the Sync release that runs now, and whether each stored credential that a
-  block names exists and holds the fields the block needs. With `--branch` or `--destination`, it
-  also checks the mapping and the import account's permissions against the destination, as
-  `configs validate --branch` does.
-- For the same file, branch and destination state, the findings are the findings that
-  `configs validate` reports for the version that registering the file creates.
-- A file that registration refuses gets the same refusal, for example
-  `code: configs-validation`, also when a block names a stored credential that does not exist
-  or lacks a field the block needs. A v2 `config.yml` is refused with a message that names
-  `infrahub-sync configs convert`; see [Convert a config.yml file](#convert-a-configyml-file).
+- With `--branch` (an Infrahub branch) or `--destination` (any destination, and the only choice for a destination without branches), the Sync API queues a destination check job, and a sync worker reads the destination schema. The command waits for the job, 120 seconds by default (`--wait-seconds`). When the wait ends first, the command prints the check identifier, its state and `worker_seen`, and exits with code 2. `worker_seen: false` means that no sync worker has reported that it is ready: check that a sync worker runs, or start one, then run the command again. A job that fails prints its failure type and a message, and the command exits with code 1.
+- A file that registration refuses gets the same refusal; see [When registration fails](#when-registration-fails).
 
-The command prints `configuration_checksum`, `destination_read`, `destination_schema_fingerprint`,
-the page fields `offset`, `limit`, `total_findings` and `next_offset`, and one `finding:` line
-for each finding on the page. Findings have the format described in
-[What each check covers](#what-each-check-covers).
-
-`destination_read` states whether the sync worker read the schema of the destination:
+The command prints `configuration_checksum`, `destination_read`, `destination_schema_fingerprint`, the page fields `offset`, `limit`, `total_findings` and `next_offset`, and one `finding:` line for each finding on the page. `destination_read` states whether the sync worker read the schema of the destination:
 
 | Value | Meaning |
 | --- | --- |
@@ -205,142 +125,102 @@ for each finding on the page. Findings have the format described in
 | `unconfigured` | The sync configuration declares no destination URL. |
 | `credentials` | The stored credential that the destination names cannot be read, or holds no token. |
 
-For every value other than `not_requested`, `read` and `not_read`, the findings also include a
-`destination-schema-read-failed` finding.
+For every value other than `not_requested`, `read` and `not_read`, the findings also include a `destination-schema-read-failed` finding.
 
-The command exits 1 when any page of findings has an error finding, with or without `--branch`.
-When the printed page has no error finding, the command reads the following pages to find one, and
-names the `--offset` of the page where it is.
-A warning does not change the exit code. `configs validate` exits 1 only for an error finding,
-and only with `--branch`. The output is paged as the output of `configs validate` is; read every page with
-`--offset` to view all findings.
+The command exits with code 1 when any page of findings has an error finding, with or without `--branch`. When the printed page has no error finding, the command reads the following pages and names the `--offset` of the page where the first error finding is. A warning does not change the exit code. `configs validate` exits with code 1 for an error finding only with `--branch` or `--destination`, and only for a finding on the printed page.
 
-## Web interface checks and refusals
+## Web interface checks and refusals {#web-interface-checks-and-refusals}
 
 The web interface refuses some files before it opens the review step:
 
 - More than one file: "Drop one sync configuration file."
-- An empty file, or a file that is not YAML or JSON: "This file is not a YAML or JSON
-  sync configuration."
-- A v2 `config.yml`: a message that names `infrahub-sync configs convert`. Convert the file,
-  then drop the sync configuration; see [Convert a config.yml file](#convert-a-configyml-file).
-- A file that a proxy in front of the Sync API refuses as too large: "The file is larger than
-  the Sync API accepts."
+- An empty file, or a file that is not YAML or JSON: "This file is not a YAML or JSON sync configuration."
+- A V2 `config.yml`: a message that names `infrahub-sync configs convert`. Convert the file, then drop the sync configuration; see [Convert a config.yml file](#convert-a-configyml-file).
+- A file that a proxy in front of the Sync API refuses as too large: "The file is larger than the Sync API accepts."
 
 The review step then shows:
 
 - the configuration name, the source adapter and the destination adapter;
-- for a new version, the changes to the mappings compared with the newest version, and a
-  message when the version renames the configuration;
-- "A configuration named N already exists." when another configuration has the name of the
-  sync configuration, for a new configuration or for a version that renames its configuration.
-  Configuration names are unique, so **Register** stays disabled. Select **Add as a new
-  version** to review the same file as a new version of configuration N;
-- the name of the stored credential that the source and the destination each name, without
-  a value;
-- the validation result against the branch in the **Validation branch** field. The field
-  defaults to the destination's `branch` setting in the sync configuration, or to `main`. Change it to
-  validate again against another branch;
+- for a new version, the changes to the mappings compared with the newest version, and a message when the version renames the configuration;
+- "A configuration named N already exists." when another configuration has the name of the sync configuration, for a new configuration or for a version that renames its configuration. Configuration names are unique, so **Register** stays disabled. Select **Add as a new version** to review the same file as a new version of configuration N;
+- the name of the stored credential that the source and the destination each name, without a value;
+- the validation result against the branch in the **Validation branch** field, for an Infrahub destination. Change the branch to validate again against another one;
 - an optional reason, which the Sync API records with the version.
 
-**Register** is enabled only when the result is "Valid against branch B". Warnings are listed
-under that result and do not disable **Register**. When an error finding is
-listed, fix the sync configuration and drop it again. When the Sync API cannot
-reach the destination, the review step shows "Could not validate: the destination cannot be
-reached" and the button becomes **Register without validation**. When the check itself does not
-complete, the review step shows "Validation did not complete." and a **Validate again** button.
+**Register** is enabled only when the result is "Valid against branch B". Warnings are listed under that result and do not disable **Register**. When an error finding is listed, fix the sync configuration and drop it again. When a finding names a stored credential, the review step links to the credential. When a Credential Manager or an administrator creates that credential or gives it a new value, the review step validates the file again. **Validate again** stays for a change that the review step does not detect.
 
-After a registration, the web interface opens the configuration's page at the new version.
-When the sync configuration is the same as a version already stored for the configuration, not only the
-newest one, the review step shows "This sync configuration is the same as version N. No new version was
-registered." When the request does not complete, select
-**Retry**. The retry sends the same request with the same retry key, so the Sync API stores the
-version at most once; see [Retry keys](#retry-keys). The reason cannot be changed after the
-first attempt, because the Sync API refuses a retry key reused with a different request.
+When the sync worker cannot reach the destination, the review step shows "Could not validate: the destination cannot be reached" and the button becomes **Register without validation**. When the check itself does not complete, the review step shows "Validation did not complete." and a **Validate again** button.
 
-## Versions registered without validation
+After a registration, the web interface opens the configuration's page at the new version. When the sync configuration is the same as a version already stored for the configuration, not only the newest one, the review step shows "This sync configuration is the same as version N. No new version was registered." When the request does not complete, select **Retry**. The retry sends the same request with the same retry key, so the Sync API stores the version at most once; see [Retry keys](#retry-keys). The reason cannot be changed after the first attempt, because the Sync API refuses a retry key reused with a different request.
 
-A version registered with **Register without validation** carries a mark:
+## Registration and versions {#registration-and-versions}
 
-- In the web interface, the version bar of the configuration's page shows "Registered without
-  validation", and the list of versions shows "registered without validation" next to the
-  version number.
-- `configs show CONFIG_ID --version VERSION`, `configs versions CONFIG_ID`, `configs register`
-  and `configs version` print `registered_without_validation: true`. For every other version
-  they print `registered_without_validation: false`.
+Registering and adding a version need the Configuration Manager role, or an administrator. A Configuration Manager registers and versions every configuration of the instance. The role does not allow changing a stored credential or installing an adapter.
 
-The CLI never sets the mark. Run `configs validate CONFIG_ID VERSION --branch BRANCH` on a
-marked version once the destination can be reached.
+- `configs register` always creates a new configuration with a new `config_id`, at version 1.
+- The configuration takes its name from `configuration.name` in the newest version. A name belongs to one configuration only. `configs register` refuses a sync configuration whose name another configuration already has, so registering the same named file again is refused.
+- `configs version` adds the next version to an existing configuration. A new version can keep the name of its configuration or rename it, and it cannot take the name of another configuration.
+- A sync configuration with an empty name has no name to compare, so several configurations can have no name.
+- Registered versions are immutable. A new version never changes an earlier one.
+- Each version records the account that registered it, and each run names one registered version by `config_id` and version number. No run command takes a file path.
 
-A version without the mark is not known to be validated. `configs register` and
-`configs version` do not check a sync configuration against the destination before they register it,
-and versions registered before the mark existed have no mark. Run `configs validate` with
-`--branch` to check any version.
+Both commands print the version's `config_id`, `registry_version`, `configuration_checksum`, `created_at` and `registered_without_validation`. They do not print the content of the sync configuration; read it with `configs show CONFIG_ID --version VERSION`. `configs version` also prints `created`. It is `false` when the submitted content matches an existing version of that configuration. In that case the command prints the existing version and stores nothing.
 
-## Choose the destination branch
+To inspect what is registered, run `configs list`, `configs show CONFIG_ID` and `configs versions CONFIG_ID`.
 
-`configs show --version` prints the registered content. Check
-`configuration.destination.settings.branch`:
+## When registration fails {#when-registration-fails}
 
-- If the sync configuration declares a branch, every run writes to that branch, and `--branch` has no
-  effect.
-- If the sync configuration declares no branch, the run uses `--branch`. Without `--branch`, it uses
-  `main`.
+Registration checks the file before it stores anything, so a refused file creates no version. A refusal prints `code`, `reason` and, for a file that validation refused, one `finding:` line for each finding, in the form that `configs check` prints.
 
-The worker ignores `INFRAHUB_DEFAULT_BRANCH` and `INFRAHUB_DEFAULT_BRANCH_FROM_GIT` for this choice. After a completed run, the CLI prints `destination_branch`; `runs plan RUN_ID` shows the branch recorded in its saved plan. If the CLI cannot read the saved plan after a successful `sync` or `apply`, it prints `destination_branch: <unavailable>` and still exits successfully. A plan without a destination binding reports `destination_branch: <none>`.
+- `configuration-name-in-use` means another configuration has the name in the file. The message names that configuration, and the `hint` line prints the `configs version` command that adds the file to it as a new version. To keep two configurations instead, change `configuration.name` in the file and register it again.
+- `configs-validation` means that validation found at least one error. Read the `finding:` lines, and look up each `code` in [Validation messages](../reference/validation-messages.mdx). The findings also name a stored credential that does not exist or lacks a field that a block needs, an adapter name that has no registered version, and a setting that the adapter does not accept.
+- A source block that names a credential and also writes a credential setting, such as `token`, is refused when the file is read, before validation.
+- A source block that sets `adapter`, or a file that sets `adapters_path`, is refused, because Sync selects an adapter by its `name` and runs only registered adapters. A destination block cannot set `adapter`. The finding `adapter-override-not-supported` names the location. See [Choose an adapter](../integrations/overview.mdx).
+- A file for version 2 (`config.yml`) is refused with a message that names `infrahub-sync configs convert`; see [Convert a config.yml file](#convert-a-configyml-file).
 
-To inspect what is registered, use `configs list`, `configs show CONFIG_ID`, and
-`configs versions CONFIG_ID`.
+For the field names, compare the file with the [Sync configuration reference](../reference/config.mdx) and the page of the adapter.
 
-## Read validation findings in pages
+## Versions registered without validation {#versions-registered-without-validation}
 
-The output is paged. The default page holds 256 findings. The output reports
-`total_findings` and `next_offset`; to read the next page, pass `--offset <next_offset>`.
-`--limit` sets the page size.
+A version registered with **Register without validation** has a mark:
 
-## Retry keys
+- In the web interface, the version bar of the configuration's page shows "Registered without validation", and the list of versions shows "registered without validation" next to the version number.
+- `configs show CONFIG_ID --version VERSION`, `configs versions CONFIG_ID`, `configs register` and `configs version` print `registered_without_validation: true`. For every other version they print `registered_without_validation: false`.
 
-`configs register` and `configs version` accept `--idempotency-key`. If you omit it, the CLI
-generates a key and prints it before it sends the request.
+The CLI never sets the mark. Run `configs validate CONFIG_ID VERSION --branch BRANCH` on a marked version once the destination can be reached.
 
-If the connection fails, you cannot tell whether the service stored the version. Run the
-same command again with the printed key. For `configs version`, name the configuration by the
-`config_id` that the first attempt printed, not by its name: the name follows the newest
-version, so a stored version with a new name renames the configuration. If the service
-already accepted the first request,
-it returns the original response and stores nothing new. A retry with the same key but a
-different request is refused with `idempotency-conflict`.
+A version without the mark is not known to be validated against the destination. `configs register` and `configs version` do not read the destination before they register a version, and versions registered before the mark existed have no mark. Run `configs validate` with `--branch` or `--destination` to check any version.
 
-## Convert a config.yml file
+## Choose the destination branch {#choose-the-destination-branch}
 
-Several examples in the repository are `config.yml` files, not sync configurations. Registration
-refuses them as they are.
+A run writes to the branch that the registered version declares in `configuration.destination.settings.branch`. Read the registered content with `configs show CONFIG_ID --version VERSION`.
 
-`infrahub-sync configs convert config.yml` converts a v1 or v2 `config.yml` into a sync configuration. It
-prints each change it makes and asks before it writes `sync-configuration.yml`. It reads the declaration
-of the source adapter from the Sync API. See
-[Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) for the report,
-the keys it drops, and the configurations it refuses.
+- When the sync configuration declares a branch, every run writes to that branch, and `--branch` has no effect.
+- When it declares no branch, the run uses `--branch`, and without `--branch` it uses `main`.
+- A destination without branches has no branch.
 
-To convert a file by hand instead:
+After a completed run, the CLI prints `destination_branch`; `runs plan RUN_ID` shows the branch recorded in the saved plan. When the CLI cannot read the saved plan after a successful `sync` or `apply`, it prints `destination_branch: <unavailable>` and exits successfully.
+
+## Retry keys {#retry-keys}
+
+`configs register` and `configs version` accept `--idempotency-key`. When you omit it, the CLI generates a key and prints it before it sends the request.
+
+When the connection fails, you cannot tell whether the Sync API stored the version. Run the same command again with the printed key. For `configs version`, name the configuration by the `config_id` that the first attempt printed, not by its name: the name follows the newest version, so a stored version with a new name renames the configuration. When the Sync API already accepted the first request, it returns the original response and stores nothing new. A retry with the same key and a different request is refused with `idempotency-conflict`. The [HTTP API reference](../reference/sync-http-api.mdx#idempotency-and-retries) describes the rules for every route.
+
+## Convert a config.yml file {#convert-a-configyml-file}
+
+Several examples in the repository are `config.yml` files, not sync configurations, and registration refuses them as they are. `infrahub-sync configs convert config.yml` converts a V1 or V2 `config.yml` into a sync configuration. It prints each change it makes and asks before it writes `sync-configuration.yml`. See [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) for the report, the keys it drops, and the configurations it refuses.
+
+To convert a file manually instead:
 
 1. Add `format_version: 1`, and indent the whole file under a `configuration:` key.
-2. Remove each credential setting, such as `token`, from `settings`, and name a stored credential
-   in the block with `credential: <name>`.
-3. Name a stored credential in the Infrahub destination block too. Most `config.yml` examples
-   omit its token.
-4. Replace example URLs with addresses that the Sync worker can reach.
-5. Remove settings that the adapter does not accept in a registered sync configuration. The adapter
-   pages list the accepted settings.
-6. Write a destination `source` or `owner` group name as
-   `{kind: CoreAccountGroup, name: <name>}`. A registered sync configuration refuses a bare name.
+2. Remove each credential setting, such as `token`, from `settings`, and name a stored credential in the block with `credential: <name>`.
+3. Name a stored credential in the Infrahub destination block too. Most `config.yml` examples omit its token.
+4. Replace example URLs with addresses that the sync worker can reach.
+5. Remove settings that the adapter does not accept in a registered sync configuration. The adapter pages list the accepted settings.
+6. Write a destination `source` or `owner` group name as `{kind: CoreAccountGroup, name: <name>}`. A registered sync configuration refuses a bare name.
 
-A `config.yml` file was used directly only by the
-Prefect remote run, which is retired in 3.0 and refuses
-every request. In that use, the adapters read
-environment variables of the serving process, such as `NETBOX_URL` and `NETBOX_TOKEN`, before
-the declared settings, and no stored credential was used. The Sync API and its worker read no
-such variable for a registered sync configuration.
+Only the retired Prefect remote run used a `config.yml` file directly. In that use, the adapters read environment variables of the serving process, such as `NETBOX_URL` and `NETBOX_TOKEN`, before the declared settings, and no stored credential was used. The Sync API and its worker read no such variable for a registered sync configuration.
 
 ## Check the result
 
@@ -348,11 +228,6 @@ A registered version with no error finding against the branch that the sync writ
 
 Next:
 
-- [Update a sync configuration](./update.mdx) when the mapping or the schema changes.
-- [Manage stored credentials](../integrations/credentials.mdx) when a finding names a credential.
-- [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) to create and review the first plan.
-- The Sync HTTP API and the Python client run the same steps from code; see the [Python API reference](../reference/python-api.mdx).
-
-{/* TODO: re-point the links in this section when the pages "Store source credentials" and "Create, review and apply a plan" exist. */}
-
-{/* TODO: validation against a branch reads an Infrahub branch because the current build writes only to Infrahub. What validation checks when the destination is another system, and in which release, is not known; the product owner can supply it. */}
+- [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx), to create the first plan from the registered version.
+- [Update a sync configuration](./update.mdx), to add a version when the mapping or the schema changes.
+- [Store source credentials](../integrations/credentials.mdx), to create or change a credential that a finding names.
