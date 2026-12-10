@@ -1,0 +1,35 @@
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_2f7f37b325d266::t_81cb737dc20f6d 117
+docs/docs/reference/config.mdx
+  s_e98a513d06ce99::t_f60c582fffc156 34-35,61,63,95,99,103,116
+docs/docs/reference/python-api.mdx
+  s_e98a513d06ce99::t_a3dea93a355ebb 86,164,189
+docs/docs/reference/schema-mapping.mdx
+  s_e98a513d06ce99::t_65930b90cf806e 36
+tests/test_service_storage_docs.py
+  s_e98a513d06ce99::t_ef6c6fead19276 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc23b51874d0d2ecf7d778a74f4e71454d5f02b1",
+  "prompts": {},
+  "sessions": {
+    "s_2f7f37b325d266": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-acad99ac57f800036",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_e98a513d06ce99": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-af5b6d4a38b9fd72f",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
