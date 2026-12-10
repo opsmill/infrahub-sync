@@ -2468,7 +2468,7 @@ def test_a_registered_v2_document_is_refused_with_the_conversion_command(tmp_pat
 
 
 @pytest.mark.parametrize("route", ["register", "version"])
-def test_a_registered_v2_package_is_refused_with_the_conversion_command(tmp_path: Path, route: str) -> None:
+def test_a_registered_v2_configuration_is_refused_with_the_conversion_command(tmp_path: Path, route: str) -> None:
     """The CLI sends a file as `configuration`: a v2 `config.yml` gets the cause the check route gives (spec 036 T031)."""
     client, projection = _discovery_client(tmp_path)
     document = (_EXAMPLES / "netbox_to_infrahub" / "config.yml").read_text(encoding="utf-8")
@@ -2484,7 +2484,7 @@ def test_a_registered_v2_package_is_refused_with_the_conversion_command(tmp_path
 
 
 @pytest.mark.parametrize("route", ["register", "version"])
-def test_a_registered_package_that_does_not_parse_names_the_invalid_configuration_and_its_failures(
+def test_a_registered_configuration_that_does_not_parse_names_the_invalid_configuration_and_its_failures(
     tmp_path: Path, route: str
 ) -> None:
     """A sync configuration the parser refuses gets `invalid_configuration` and one finding per place it names (spec 036 T031)."""

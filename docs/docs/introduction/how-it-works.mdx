@@ -2,7 +2,7 @@
 title: How Infrahub Sync works
 ---
 
-{/* TODO: the product owner decides whether this page says Infrahub is the only destination in 3.0 and how it describes the direction of a sync. The page says "to Infrahub" only where the sources do (dev/specs/docs/introduction-how-it-works.md, question 3). */}
+{/* TODO: Peering Manager can also be a destination (spec 036, #479). The product owner decides whether this page says so and how it describes the direction of a sync. The page says "to Infrahub" only where the sources do (dev/specs/docs/introduction-how-it-works.md, question 3). */}
 
 A sync reads a source system and Infrahub, compares them, and saves a plan: the list of changes that would make Infrahub match the source. Nothing is written to Infrahub until the plan is applied. Applying writes exactly the plan that was saved, so the changes a person reviewed are the changes written to Infrahub.
 

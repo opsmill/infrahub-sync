@@ -47,9 +47,9 @@ def _destination_declaration() -> AdapterFileDeclaration:
     return parse_declaration(json.dumps(document).encode())
 
 
-def _read_schema(package_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+def _read_schema(sync_configuration_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
     """An accessor for a destination without branches: ``branch`` is ``None``."""
-    del package_
+    del sync_configuration_
     return {} if branch is None else {"branch": branch}
 
 

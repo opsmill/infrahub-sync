@@ -515,7 +515,7 @@ def _checked(client: MagicMock, *pages: ConfigurationCheckResource) -> None:
     client.read_destination_check.side_effect = done[1:]
 
 
-def test_configs_check_sends_the_file_as_package_and_prints_the_report(client: MagicMock, tmp_path: Path) -> None:
+def test_configs_check_sends_the_file_as_configuration_and_prints_the_report(client: MagicMock, tmp_path: Path) -> None:
     """contracts/sync-api.md (CLI, FR-006): the report of `configs validate`, plus `destination_read`.
 
     Spec 036, FR-022: with `--branch`, the command queues a destination check job and prints its result.

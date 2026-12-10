@@ -211,7 +211,7 @@ def test_an_authorized_release_commits_its_event(projection: ProductProjection) 
     assert [event.operation for event in page.items] == ["release-destination-check-credentials"]
 
 
-def test_a_finished_check_keeps_its_result_and_drops_its_package(projection: ProductProjection) -> None:
+def test_a_finished_check_keeps_its_result_and_drops_its_configuration(projection: ProductProjection) -> None:
     actor = _manager(projection)
     projection.create_destination_check(_job(actor), now=_NOW)
     _claimed(projection)
@@ -354,7 +354,9 @@ def test_a_new_check_replaces_the_earlier_open_check_of_the_same_person_and_vers
     )
 
 
-def test_a_new_check_of_a_package_replaces_the_earlier_check_of_the_same_package(projection: ProductProjection) -> None:
+def test_a_new_check_of_a_configuration_replaces_the_earlier_check_of_the_same_configuration(
+    projection: ProductProjection,
+) -> None:
     actor = _manager(projection)
     _submitted(projection, _job(actor, "chk-first", checksum="a" * 64))
     _submitted(projection, _job(actor, "chk-other", checksum="b" * 64))

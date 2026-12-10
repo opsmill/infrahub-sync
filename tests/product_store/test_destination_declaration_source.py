@@ -102,7 +102,9 @@ def test_a_destination_that_declares_the_role_registers_without_an_error_finding
     assert [(ref.name, ref.version) for ref in registered.version.validated_with] == [(SAMPLE, "1.1.0")]
 
 
-def test_the_declarations_of_a_package_validate_with_the_source_version_only(projection: ProductProjection) -> None:
+def test_the_declarations_of_a_sync_configuration_validate_with_the_source_version_only(
+    projection: ProductProjection,
+) -> None:
     install_peeringmanager(projection)
 
     declarations = projection.new_configuration_declarations(SAMPLE, destination_name=PEERINGMANAGER)

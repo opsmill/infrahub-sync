@@ -1677,7 +1677,7 @@ def test_check_configuration_v2_refusal_is_a_configs_api_error() -> None:
     assert raised.value.reason == "v2_configuration"
 
 
-def test_a_package_the_parser_refused_is_a_configs_api_error_with_its_findings() -> None:
+def test_a_sync_configuration_the_parser_refused_is_a_configs_api_error_with_its_findings() -> None:
     """Spec 036 T031: the reason and each place reach the CLI, which prints `reason:` and `finding:`."""
 
     def handler(request: httpx.Request) -> httpx.Response:

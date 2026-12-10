@@ -14,13 +14,13 @@ Each adapter handles two responsibilities for its target system: **communication
 
 | Adapter | Direction supported | Best for |
 | --- | --- | --- |
-| Infrahub | source or destination | The only destination for runnable registered sync configurations; also a source |
+| Infrahub | source or destination | A destination; also a source |
 | NetBox | NetBox → Infrahub | Existing NetBox deployments migrating to or syncing with Infrahub |
 | Nautobot | Nautobot → Infrahub | Existing Nautobot deployments migrating to or syncing with Infrahub |
 | IP Fabric | IP Fabric → Infrahub | Building Infrahub inventory from IP Fabric network discovery data |
 | Slurp'it | Slurp'it → Infrahub | Building Infrahub inventory from Slurp'it network discovery data |
 | Cisco ACI | Cisco ACI → Infrahub | Syncing data from Cisco ACI fabrics into Infrahub |
-| Peering Manager | Peering Manager → Infrahub | Syncing peering data from Peering Manager into Infrahub |
+| Peering Manager | Peering Manager → Infrahub; Infrahub → Peering Manager when the installed version declares the role `destination` | Syncing peering data between Peering Manager and Infrahub |
 | Prometheus | Prometheus → Infrahub | Pulling target or metric metadata from Prometheus into Infrahub |
 | Generic REST API | external system → Infrahub | A source with a REST/JSON API that follows supported request and response patterns |
 

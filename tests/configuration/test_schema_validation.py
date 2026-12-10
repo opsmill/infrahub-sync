@@ -111,15 +111,15 @@ class _SpiedAccessor:
         self.snapshot = _SNAPSHOT if snapshot is None else snapshot
         self.calls: list[str | None] = []
 
-    def __call__(self, package_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
-        del package_
+    def __call__(self, sync_configuration_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+        del sync_configuration_
         self.calls.append(branch)
         return self.snapshot
 
 
 def _raising_accessor(reason: str) -> Callable[[SyncConfiguration, str | None], Mapping[str, Any]]:
-    def read(package_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
-        del package_
+    def read(sync_configuration_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+        del sync_configuration_
         msg = f"schema read failed for branch {branch!r}"
         raise DestinationSchemaReadError(msg, reason=reason)
 
