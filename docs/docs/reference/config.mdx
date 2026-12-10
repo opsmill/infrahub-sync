@@ -1,5 +1,6 @@
 ---
 title: Sync configuration reference
+description: Look up what each field of a sync configuration accepts, whether it is required, and its default.
 ---
 
 A sync configuration is the YAML or JSON file that names the source system and the destination of one sync, and contains the mapping between them. [Write a sync configuration](../mapping/write-a-configuration.mdx) explains how to write one. The file contains no credential value: each adapter block names a [stored credential](../integrations/credentials.mdx) with `credential: <name>`.
@@ -31,7 +32,7 @@ configuration:
           mapping: slug
 ```
 
-Write the sync configuration as YAML or JSON and register it with `infrahub-sync configs register`. A sync selects the registered sync configuration by its configuration ID and registry version. The service worker resolves the registered configuration and loads installed or pre-rendered adapter classes. It reads the registered content, not the file.
+Write the sync configuration as YAML or JSON and register it with `infrahub-sync configs register`. A sync runs a registered version of the file, not the file on disk: a change to the file takes effect when you register it as a new version. [Register and validate a sync configuration](../mapping/register-and-validate.mdx) describes registration.
 
 `examples/netbox_to_infrahub/sync-configuration.yml` in the repository is a complete sync configuration.
 
@@ -41,6 +42,8 @@ Write the sync configuration as YAML or JSON and register it with `infrahub-sync
 | --- | --- | --- | --- |
 | [`format_version`](#top-level-keys) | integer | No | `1` |
 | [`configuration`](#top-level-keys) | object | Yes | None |
+| [`configuration_metadata`](#top-level-keys) | object | No | `adapter_api_version: 1` |
+| [`omissions`](#top-level-keys) | list of omission entries | No | Empty |
 | [`configuration.name`](#configuration) | string | Yes | None |
 | [`configuration.source`](#source-and-destination) | adapter block | Yes | None |
 | [`configuration.destination`](#source-and-destination) | adapter block | Yes | None |
@@ -55,10 +58,24 @@ Write the sync configuration as YAML or JSON and register it with `infrahub-sync
 | --- | --- | --- | --- | --- |
 | `format_version` | integer | No | `1` | The format of the file. Only `1` is accepted. |
 | `configuration` | object | Yes | None | The source, the destination and the mapping of one sync. |
+| `configuration_metadata` | object | No | `adapter_api_version: 1` | One key, `adapter_api_version`, which accepts only `1`. Leave it out. |
+| `omissions` | list of omission entries | No | Empty | Declarations that destination content is intentionally not synchronized. |
 
-A `credentials` key, or a `$credential` reference, is refused with the reason `credential-format-removed`. The code accepts two more top-level keys, `configuration_metadata` and `omissions`, that no guide describes.
+A file with any other key, at any level, is refused as `invalid_configuration`. A `credentials` key, or a `$credential` reference, is refused with the reason `credential-format-removed`.
 
-{/* TODO: Which of `configuration_metadata` (infrahub_sync/configuration/models.py line 659) and `omissions` (line 663) should readers use? A maintainer of Infrahub Sync can decide. validation-messages.mdx lists the findings of omissions: intentional-omission and omission-contradicts-mapping. */}
+### `omissions`
+
+Each entry of `omissions` has these fields:
+
+| Field | Type | Required | What it contains |
+| --- | --- | --- | --- |
+| `kind` | string | Yes | The kind of the destination content. |
+| `fields` | list of strings | No | The fields that the sync does not write. Leave it out to omit the whole kind. An empty list is refused. |
+| `reason` | string | No | Why the content is omitted: up to 160 printable characters. |
+
+An entry changes what validation reports and nothing that a sync writes. Validation returns the warning `intentional-omission` for each entry, with the reason. When a `schema_mapping` entry also maps the kind, or one of the fields, validation returns the error `omission-contradicts-mapping` instead. See [Validation messages](./validation-messages.mdx).
+
+{/* TODO: Should readers declare `omissions`? The code accepts it and uses it only for these two findings (infrahub_sync/configuration/models.py lines 612 to 633, configuration/warnings.py). The question is open in the questions list of the reference group. A maintainer of Infrahub Sync can decide. */}
 
 ## `configuration`
 
@@ -67,7 +84,7 @@ A `credentials` key, or a `$credential` reference, is refused with the reason `c
 | `name` | string | Yes | None | The name of the sync configuration. Another sync configuration with the same name is refused with `configuration-name-in-use`. |
 | `source` | adapter block | Yes | None | The system that the sync reads from. |
 | `destination` | adapter block | Yes | None | The system that the sync writes to. |
-| `order` | list of strings | No | Empty | The kinds, in the order that a sync writes them. |
+| `order` | list of strings | No | Empty | The kinds that a sync reads, compares and writes, in that order. |
 | `schema_mapping` | list of mapping entries | No | Empty | How records of the source become nodes of the destination. A sync configuration without mapping entries registers, and its syncs change nothing. |
 | `diffsync_flags` | list of flag names | No | Empty | Changes which operations a plan contains. |
 | `incremental` | object | No | None | Accepted, and not used by the Sync service. |
@@ -78,23 +95,27 @@ An adapter block names the adapter that connects to one system.
 
 | Field | Type | Required | Default | What it contains |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes | None | The adapter. For the destination, `infrahub`. For the source, `infrahub` or an adapter with an active version. See [Choose an adapter](../integrations/overview.mdx). |
+| `name` | string | Yes | None | The adapter. It must declare the role of the block, `source` or `destination`, or validation returns `adapter-role-mismatch`. `infrahub` serves both roles. Of the installed adapters, Peering Manager also serves as a destination, and the others serve as a source only. See [Choose an adapter](../integrations/overview.mdx). |
 | `credential` | string | No | None | The name of the stored credential that holds the token, or the username and password, of this block. 1 to 63 characters: lowercase letters, digits and hyphens, starting with a letter. Leave it out when the authentication method of the adapter uses no credential. |
-| `settings` | mapping | No | Empty | The settings that the adapter declares, such as `url`. A setting that holds a credential, such as `token`, `username` or `password`, is not written here. |
-| `adapter` | string | No | None | Source block only. Refused with `adapter-override-not-supported`: Infrahub Sync selects the adapter by `name`. |
+| `settings` | mapping | No | Empty | The settings that the adapter declares, such as `url`. A setting that holds a credential is not written here. When the block names a `credential`, a `settings` entry named `api_key`, `auth`, `password`, `token` or `username` makes the file invalid. Without `credential`, validation returns `inline-credential-value`. For an Infrahub destination, `branch` names the branch that a sync writes to; without it, a sync uses the branch of the request, then `main`. |
+| `adapter` | string | No | None | Do not set it. On the source, validation returns `adapter-override-not-supported`, because Infrahub Sync selects the adapter by `name`. On the destination, the file is invalid. |
+
+A destination other than `infrahub` has no branches: `destination.settings.branch` returns `destination-branch-unsupported`.
 
 A sync that runs a registered sync configuration uses the settings that the file declares:
 
 - The worker connects to the `url` that the file declares for each adapter. An environment variable such as `NETBOX_URL` or `INFRAHUB_ADDRESS` does not replace it, and the read of the destination schema uses the same `url`.
 - The worker sets the credential settings of each block from the stored credential that the block names. It receives the values from the Sync API when a stage of the sync starts, and it reads no token or password from its own environment.
 - To change a `url` or another setting, register a changed file as a new version with `configs version`, and run the new version.
-- A setting that the file does not declare stays unset, and TLS verification stays on. An adapter environment variable such as `CISCO_APIC_VERIFY`, `IPF_URL` or `IPF_TOKEN` does not change the address, the credentials or the TLS verification of a registered sync. Transport settings that a sync configuration cannot declare come from the worker. For example, the IP Fabric SDK reads `IPF_CERT`, `IPF_PROXY` and `IPF_TIMEOUT`, and a `.env` file in the working directory of the worker.
+- A setting that the file does not declare stays unset, and TLS verification stays on. An adapter environment variable such as `CISCO_APIC_VERIFY`, `IPF_URL` or `IPF_TOKEN` does not change the address, the credentials or the TLS verification of a registered sync. Transport settings that a sync configuration cannot declare, such as a CA file, a proxy or retries, still come from the worker. For example, the IP Fabric client reads other `IPF_*` variables and a `.env` file for each field that the file leaves unset.
 
 The findings for a wrong adapter block are `missing-adapter`, `adapter-role-mismatch`, `undeclared-setting`, `inline-credential-value`, `credential-not-used` and the stored credential codes. See [Validation messages](./validation-messages.mdx).
 
 ### `order`
 
-`order` lists the kinds in the order that a sync writes them. Leave it out: Infrahub Sync computes the order from the `reference` entries of the mapping, and writes a kind after the kinds that it references. [Automatic write order](#automatic-write-order) lists the cases where the computed order differs from this rule. When you declare `order`, it replaces the computed order, and every kind in it needs a `schema_mapping` entry.
+`order` lists the kinds in the order that a sync writes them. Leave it out: Infrahub Sync computes the order from the `reference` entries of the mapping, and writes a kind after the kinds that it references. [Automatic write order](#automatic-write-order) lists the cases where the computed order differs from this rule. When you declare `order`, it replaces the computed order. The sync reads, compares and writes only the kinds that `order` lists, so a mapped kind that `order` leaves out is not synced. Registration and validation do not check `order` against `schema_mapping`.
+
+{/* TODO: What a plan reports for a kind in `order` that has no `schema_mapping` entry is not known. The read of that kind looks up a model that does not exist (infrahub_sync/__init__.py lines 546 to 554). A maintainer of Infrahub Sync can run a plan and supply the failure. */}
 
 ### `schema_mapping`
 
@@ -107,11 +128,14 @@ The findings for a wrong adapter block are `missing-adapter`, `adapter-role-mism
 | Flag | Effect |
 | --- | --- |
 | `SKIP_UNMATCHED_SRC` | The plan contains no creates. Only nodes that already exist in the destination are updated. |
+| `SKIP_UNMATCHED_BOTH` | The same as `SKIP_UNMATCHED_SRC`, because `SKIP_UNMATCHED_DST` is always in effect. |
 | `SKIP_UNMATCHED_DST` | Always in effect. Listing it changes nothing. |
+| `NONE` | No effect. |
+| `CONTINUE_ON_FAILURE`, `LOG_UNCHANGED_RECORDS` | Accepted. They have no effect on a plan or an apply, because only the comparison reads the flags. |
 
-No flag makes an apply execute a delete. See [Creates, updates, and deletes](../mapping/write-a-configuration.mdx#creates-updates-and-deletes).
+No flag makes an apply execute a delete. See [Creates, updates, and deletes](../mapping/write-a-configuration.mdx#creates-updates-and-deletes). Any other name, including `SKIP_MODIFIED`, makes the file invalid. When a plan would need a write operation that the destination adapter does not declare, validation with a branch returns `unsupported-destination-write`.
 
-{/* TODO: Confirm what the other flags that DiffSync defines do in 3.0, and whether readers should use them. A maintainer of Infrahub Sync can supply this. */}
+{/* TODO: Confirm that readers should use only the `SKIP_UNMATCHED_*` flags. The code (infrahub_sync/potenda/__init__.py lines 635 and 1033) shows that the flags reach only the comparison; whether a later release gives the other flags an effect is not known. A maintainer of Infrahub Sync can supply this. */}
 
 ### `incremental`
 
@@ -122,14 +146,14 @@ No flag makes an apply execute a delete. See [Creates, updates, and deletes](../
 Without `order`, Infrahub Sync computes the write order from the `reference` entries of `schema_mapping`. These cases change the result:
 
 - A kind that references itself needs no ordering rule.
-- A reference to a field that is not in the `identifiers` of the kind is optional.
-- When references form a cycle, Infrahub Sync drops the optional references in the cycle, writes the kind before the kind it referenced, and logs each dropped reference at WARNING level. A cycle made only of references that identify a node is an error.
+- A reference to a field that is not in the `identifiers` of the kind is optional. Without `identifiers`, every reference of the kind is optional.
+- When references form a cycle, Infrahub Sync removes the optional references in the cycle from the ordering and logs each removed reference at WARNING level. A cycle made only of references that identify a node fails the plan.
 - A dependency that an identifier needs stays required, even when an optional field references the same peer.
-- For an Infrahub destination, Infrahub Sync writes a kind that has a `reference` to a generic kind after every mapped concrete kind in the `used_by` list of that generic in the live schema. When neither the generic nor any of its concrete kinds is mapped, the sync reports a configuration error before it loads records. Map the generic or its concrete kinds, or declare `order`.
-- A saved plan that references an Infrahub generic must be created and reviewed again after an upgrade, because the schema fingerprint of the plan includes the mapped concrete kinds.
+- For an Infrahub destination, Infrahub Sync writes a kind that has a `reference` to a generic kind after every mapped concrete kind in the `used_by` list of that generic in the live schema. When neither the generic nor any of its concrete kinds is mapped, the plan fails before it reads records. Map the generic or its concrete kinds, or declare `order`.
+- The schema fingerprint of a saved plan includes the mapped concrete kinds of each generic that the mapping references. An apply is refused when the destination schema that the sync configuration uses no longer matches the fingerprint.
 
-Declare `order` only to override the computed order for the quirk of an adapter. A sync writes the operations of a plan in that order, and there is no separate mode that writes in parallel.
+Declare `order` only to replace the computed order. An apply executes the operations of a saved plan in their stored order.
 
 ## Removed settings
 
-A `store` block is refused with `unsupported-sync-store`: Infrahub Sync 3.0 keeps sync data in memory and does not support a configured store, including Redis. Removing the block from your file does not change a version that you registered. Register a new version, and run it. See [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx).
+An `adapters_path` key makes the file invalid. A `store` block is refused with `unsupported-sync-store`: Infrahub Sync 3.0 keeps sync data in memory and does not support a configured store, including Redis. Removing the block from your file does not change a version that you registered. Register a new version, and run it. See [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx).
