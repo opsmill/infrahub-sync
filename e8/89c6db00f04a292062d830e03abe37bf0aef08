@@ -1,0 +1,25 @@
+dev/specs/docs/integrations-overview.checks.md
+  s_31c9a31680a410::t_824f7b5a5caff9 1,3,10,14-52,54,58-59,61-64,69-72,74
+docs/docs/integrations/overview.mdx
+  s_31c9a31680a410::t_62a5f7c580c857 8,33,40,62
+dev/specs/docs/integrations-overview.md
+  s_31c9a31680a410::t_703df65a489713 43,45-89
+dev/specs/docs/integrations-overview.questions.md
+  s_31c9a31680a410::t_b18cae6ee16b87 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e889c6db00f04a292062d830e03abe37bf0aef08",
+  "prompts": {},
+  "sessions": {
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
