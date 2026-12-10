@@ -1,5 +1,6 @@
 ---
 title: Slurp’it adapter
+description: Check what the Slurp’it adapter reads, prepare its requirements and stored credential, and write the source block and mapping of a sync from Slurp’it to Infrahub.
 ---
 
 The Slurp’it adapter reads the devices, sites and planning results that Slurp’it collects from your network, and gives them to a sync as source records. Your sync configuration maps those records to Infrahub nodes, so that Infrahub holds the devices, interfaces, prefixes, IP addresses, VLANs, hardware and software versions that Slurp’it discovered.
@@ -41,9 +42,13 @@ Version 1.0.1 of the adapter declares the source role only. When a sync configur
   infrahub-sync adapters install --source opsmill --ref slurpitsync/v1.0.1 --directory adapters/slurpitsync
   ```
 
+  {/* TODO(release): the repository is private today, so `sources create` asks for an access token. Remove this note when the repository is public. */}
+
+  `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so the command needs a token that can read it. For a public repository, add `--public` to create the adapter source with no token.
+
   Until a version is installed, registration refuses a sync configuration whose source is `slurpitsync`, with `missing-adapter`.
 
-- **Access to a package index from the sync workers.** Each sync worker installs the Slurp’it SDK (`slurpit-sdk`, version 0.9.52 or later and earlier than 0.10) and `python-toon` for the installed version, from the package index that [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes) configures. You do not build a custom image.
+- **Access to a package index from the sync workers.** Each sync worker installs the Slurp’it SDK (`slurpit-sdk`, version 0.9.52 or later and earlier than 0.10) and the libraries that the SDK requires, including `python-toon`, for the installed version, from the package index that [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes) configures. You do not build a custom image.
 
 - **The address of the Slurp’it API and an API key.** The sync workers must reach that address.
 
@@ -95,7 +100,7 @@ configuration:
 | `url` | No default | Address of the Slurp’it API. It must be an absolute `http` or `https` address, with no user name, password, query or fragment. |
 | `verify_ssl` | `true` | Whether the SDK checks the certificate of the Slurp’it server. Set it to `false` only to test against a server whose certificate the worker does not trust. |
 
-The API key comes from the stored credential. Registration refuses an `api_key` value in the settings with `inline-credential-value`, and a setting that the adapter does not declare with `undeclared-setting`.
+Do not write `api_key` or `token` in `settings`: the stored credential supplies the API key. When the block also names a credential, Infrahub Sync refuses the file when it reads it. When the block names no credential, validation reports `inline-credential-value`. Registration refuses a setting that the adapter does not declare with `undeclared-setting`.
 
 The SDK waits up to 30 seconds for each request to Slurp’it. No setting changes this.
 
@@ -150,15 +155,18 @@ A planning entry uses the column names of the planning, for example `Interface`,
 - **A list attribute cannot take a plain `mapping`.** The sync fails with `NotImplementedError`.
 - **Nodes removed from Slurp’it stay in Infrahub.** The plan records the delete, and apply never runs it, as [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan) describes.
 - **Each sync reads every device first,** to check the connection, also when your mapping reads no device.
-- **Private certificate authorities:** whether the Slurp’it SDK trusts the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES` has not been checked. See [Trust a private certificate authority](../deploy/install/private-ca.mdx).
+- **Private certificate authorities:** the Slurp’it SDK makes its requests with `httpx`, which reads `SSL_CERT_FILE` when `verify_ssl` is `true`. Sync sets `SSL_CERT_FILE` to a bundle that holds the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES`, so the adapter is expected to trust your certificate authority. {/* TODO: no sync has been run against a Slurp’it server whose certificate a private authority signed. The adapter owner can confirm. */} See [Trust a private certificate authority](../deploy/install/private-ca.mdx).
 
 ## Troubleshooting
+
+When `plan` or a later command fails, it prints `<stage> failed: <ErrorClass>`, then `cause:` and `hint:`. The failure record holds the error class and a failure type, not the message of the adapter. Read the message with `infrahub-sync runs logs <run-id>`, or on the Prefect flow run. For the connection check, the failure type comes from the `httpx` error that caused the message: `system_unreachable` when the server cannot be reached, presents a certificate that the worker does not trust, or answers 404 or 500, `token_rejected` for a response of 401, and `permission_missing` for 403. The last four rows below show messages of the adapter.
 
 | What you see | Cause | What to change |
 | --- | --- | --- |
 | Registration reports `missing-adapter` | No version of `slurpitsync` is installed | Install a version, as in [Requirements](#requirements) |
 | Registration reports `adapter-role-mismatch` | The sync configuration names `slurpitsync` as its destination | Name it as the source |
-| Registration reports `inline-credential-value` | The source settings hold an `api_key` value | Remove the value, and name a stored credential with `credential` |
+| Registration reports `inline-credential-value` | The source block names no credential, and its settings hold an `api_key` or `token` value | Remove the value, and name a stored credential with `credential` |
+| Registering the file fails when it is read, naming `api_key` or `token` in `settings` | The block names a credential and also writes a credential setting | Remove the setting from `settings` |
 | Registration reports `endpoint-not-absolute` or `setting-contains-credential-material` | `url` is not an absolute `http` or `https` address, or holds a user name, password, query or fragment | Correct `url` |
 | A sync fails with `adapter-not-installed`, `adapter-package-index-unavailable` or `adapter-library-no-wheel` | The worker cannot load or install the adapter version | See [When a run cannot load its adapter](../deploy/install/adapters.mdx#when-a-run-cannot-load-its-adapter) |
 | `Unable to connect to Slurpit API: ...` | Wrong address, a refused API key, or a server certificate that the worker does not trust | Check `url`, the value of the stored credential and the certificate of the Slurp’it server |
@@ -166,7 +174,7 @@ A planning entry uses the column names of the planning, for example `Interface`,
 | `Unsupported Slurp'it SDK mapping: <name>` | The mapping names an SDK method other than `device.get_devices` or `site.get_sites` | Use a mapping name from [Example mapping](#example-mapping) |
 | Fewer nodes than Slurp’it holds | Records left out because a peer was missing | Map the referenced kind, or check its identifiers |
 
-{/* TODO: where the messages of the adapter (the last four rows) appear in `infrahub-sync runs show` and on a sync's page in the web interface has not been checked. The Sync maintainers can confirm. */}
+{/* TODO: whether the page of a run in the web interface shows the log of the worker has not been checked. The Sync maintainers can confirm. */}
 
 ## Related pages
 

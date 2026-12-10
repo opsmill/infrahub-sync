@@ -519,3 +519,20 @@ No corrections from the user in this session. House rules carried from the plan:
   repository has no PR template. No pull request opened.
 - Rules read since the last gate: `02-workflow/step-10-pr-description.md`,
   `02-workflow/step-11-lint-commit-push.md`.
+
+## Second round (10 December 2026)
+
+Re-checked every statement of the page against `origin/main` of `opsmill/infrahub-sync-adapters`
+(`adapters/slurpitsync/`, declaration `1.0.1`) and the code at the branch head. Changes:
+
+- Added `description` to the front matter.
+- `adapters sources create` asks for an access token unless `--public` is given
+  (`cli_adapter_access.py` lines 208 to 237). The page now says so, and that the repository is private today.
+- Credential settings: a block that names a credential and writes `api_key` or `token` is refused when
+  the file is read; `inline-credential-value` applies only to a block that names no credential.
+- `python-toon` is a library that `slurpit-sdk` requires, so the sentence says so.
+- Troubleshooting: what `plan` prints, where the message of the adapter is (`runs logs`, Prefect flow run),
+  and the failure types of the connection check. Resolved the TODO on where the messages appear, except
+  the web interface, which stays a TODO.
+- Private certificate authority: `httpx` reads `SSL_CERT_FILE`, which Sync sets; not tested against a
+  Slurp'it server, so a TODO stays.
