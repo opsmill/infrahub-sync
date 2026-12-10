@@ -1,0 +1,37 @@
+docs/docs/integrations/genericrestapi.mdx
+  s_902467517a6b7a::t_11baa5691c2c28 139-142,231-232
+  s_902467517a6b7a::t_6333f7e1097ccc 264-265,272-277
+  s_902467517a6b7a::t_1f06d9eae6d126 296-297
+  s_902467517a6b7a::t_9faf1061e23647 223-224,243-244,261-263
+  s_902467517a6b7a::t_6d0dbb961ecbd7 3,29-30,50-51,61-62,82-88,236
+dev/specs/docs/integrations-genericrestapi.checks.md
+  s_bcf6954e32ff7f::t_4e300902f39aa4 156-188
+dev/specs/docs/integrations-genericrestapi.md
+  s_bcf6954e32ff7f::t_6d3bcb7365033f 467-504
+dev/specs/docs/integrations-genericrestapi.questions.md
+  s_bcf6954e32ff7f::t_7ebaceaf659c1c 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ac4ae0bf3fa1f6d48110f9e3acea51ae2b81cd9",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_bcf6954e32ff7f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a96b72431d3fada47",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
