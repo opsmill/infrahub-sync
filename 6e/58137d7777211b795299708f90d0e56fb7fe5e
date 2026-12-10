@@ -1,0 +1,43 @@
+dev/specs/docs/get-started-demo.checks.md
+  s_0d23ea8744f689::t_2727022513657e 1-23
+dev/specs/docs/get-started-demo.md
+  s_0d23ea8744f689::t_dce770c8bd7c18 1-41
+dev/specs/docs/get-started-install.checks.md
+  s_0d23ea8744f689::t_67e05439efe323 1-32
+dev/specs/docs/get-started-install.md
+  s_0d23ea8744f689::t_644f8ce1cf3305 1-36
+dev/specs/docs/intro.questions.md
+  s_0d23ea8744f689::t_979476cc712124 1-10
+dev/specs/docs/introduction-web-interface.checks.md
+  s_0d23ea8744f689::t_b2114cfde239ef 1-25
+dev/specs/docs/introduction-web-interface.md
+  s_0d23ea8744f689::t_b4d44b81922ea5 1-34
+dev/specs/docs/introduction-what-is-infrahub-sync.checks.md
+  s_0d23ea8744f689::t_d59939e2c6abd6 1-36
+dev/specs/docs/introduction-what-is-infrahub-sync.md
+  s_0d23ea8744f689::t_4a948626ef1ed6 1-55
+dev/specs/docs/tutorials-netbox-demo-to-infrahub.checks.md
+  s_0d23ea8744f689::t_c7e9b7709cba48 1-29
+dev/specs/docs/tutorials-netbox-demo-to-infrahub.md
+  s_0d23ea8744f689::t_925b2ce27020b9 1-35
+docs/docs/get-started/install.mdx
+  s_0d23ea8744f689::t_29a6c7c83f4670 8,10,12,14,16,18-19,21,25,34,40,42,44,46,48,55-57,66,70,74,78,96,105,107,109,113,115,117,121,127,135,137,139,141,272,344,392,397,399,405,413,415,417,421,425,428,430,432,438,440,442,444-447
+docs/docs/introduction/web-interface.mdx
+  s_0d23ea8744f689::t_fffe566946cf58 5,7,9,11,17,19,21,23-24,26-32,38,40-44,46,48,50,52,54,56,58,60,62,64,68,70,72,74,76-81,83,85-92,96-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6e58137d7777211b795299708f90d0e56fb7fe5e",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
