@@ -290,7 +290,7 @@ def test_postgresql_start_up_creates_the_run_discovery_schema_once() -> None:
 _EARLIER_TABLES = {
     "product_runs": (
         "CREATE TABLE product_runs (run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL)",
-        ("trigger_type", "schedule_id", "scheduled_start_at"),
+        ("trigger_type", "schedule_id", "scheduled_start_at", "configuration_checksum"),
     ),
     "audit_events": (
         "CREATE TABLE audit_events (event_id TEXT PRIMARY KEY, created_at TEXT NOT NULL)",
