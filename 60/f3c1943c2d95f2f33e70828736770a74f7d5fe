@@ -1,0 +1,43 @@
+docs/docs/deploy/security/accounts.mdx
+  s_902467517a6b7a::t_9d6b15971b7730 183-185
+  s_902467517a6b7a::t_e43671ae6d05a3 102-104
+  s_902467517a6b7a::t_7529e9afe00437 85-88
+  s_902467517a6b7a::t_0d506d6511d3d3 93-96
+  s_902467517a6b7a::t_098d5bf021ff35 168
+  s_902467517a6b7a::t_b1d3edad3ab19d 166-167,169-172
+  s_902467517a6b7a::t_807500f0d4f59e 127-146
+  s_902467517a6b7a::t_68ac0411bdd2c5 213-216
+  s_902467517a6b7a::t_d793775a226cbc 271-272
+  s_902467517a6b7a::t_11a383ec3ef211 67-68
+  s_902467517a6b7a::t_5ec4d1e31f4900 3
+dev/specs/docs/deploy-security-accounts.checks.md
+  s_1306cff40d88c5::t_498adc48a9714f 55-60
+dev/specs/docs/deploy-security-accounts.md
+  s_1306cff40d88c5::t_17c107ff577db5 36-41
+dev/specs/docs/deploy-security-accounts.questions.md
+  s_1306cff40d88c5::t_d29caac574b76a 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "60f3c1943c2d95f2f33e70828736770a74f7d5fe",
+  "prompts": {},
+  "sessions": {
+    "s_1306cff40d88c5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a7019efdcc4325273",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
