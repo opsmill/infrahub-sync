@@ -1,0 +1,38 @@
+docs/docs/automated-syncs/manage-schedules.mdx
+  s_902467517a6b7a::t_d6d1352fd31c51 3,9,11,15,20-25,30,43-62,66-74,79,83-96,106-107,111,115,117,119,121,125,127,131-132,134,138,140-146,150,152,154
+  s_902467517a6b7a::t_92ebb1510894fe 19
+  s_902467517a6b7a::t_494bda3f9b6161 97-98
+  s_902467517a6b7a::t_d33aa77e47a6a2 129-130
+  s_902467517a6b7a::t_79fb796d2721f4 153
+  s_8415de3c018974::t_6f66da06a4bb08 123,148
+dev/specs/docs/automated-syncs-manage-schedules.md
+  s_902467517a6b7a::t_3dad88f0d22a48 1,3-4,8-36,40
+dev/specs/docs/automated-syncs-manage-schedules.checks.md
+  s_902467517a6b7a::t_d833900a006b3b 1,3,5,7-15,19-21,23-34
+dev/specs/docs/automated-syncs-manage-schedules.questions.md
+  s_902467517a6b7a::t_d833900a006b3b 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ac5032d115f57c295abea7315b5868323a4cf5d",
+  "prompts": {},
+  "sessions": {
+    "s_8415de3c018974": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ab3a9bcad4aa0560a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
