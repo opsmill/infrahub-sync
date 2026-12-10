@@ -1,0 +1,31 @@
+dev/specs/docs/get-started-first-sync.checks.md
+  s_a20a473489c1e9::t_5bdc71d2fe309d 1,3,5,7,9-14,16,18,20,22-27
+dev/specs/docs/get-started-first-sync.md
+  s_4d8f31b91bc4d5::t_2ec8be7ba11cde 162-177
+dev/specs/docs/get-started-first-sync.questions.md
+  s_4d8f31b91bc4d5::t_70b28f8e6c809a 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "619e57cbd034d77a6fa7dabbd8017efc010bfe9f",
+  "prompts": {},
+  "sessions": {
+    "s_4d8f31b91bc4d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a3800607d0ac7a21a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a20a473489c1e9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a628060ccec40a4c7",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
