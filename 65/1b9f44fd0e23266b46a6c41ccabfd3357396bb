@@ -1,0 +1,34 @@
+docs/docs/integrations/infrahub.mdx
+  s_902467517a6b7a::t_5fe7f0b2fdea93 173
+  s_902467517a6b7a::t_d8d7fade3228a9 25
+  s_902467517a6b7a::t_2ec1117e6b8c32 274
+  s_902467517a6b7a::t_ae640656185650 39-40
+  s_902467517a6b7a::t_a9bdca334b4189 207
+  s_902467517a6b7a::t_af4bb1200a3818 111
+  s_902467517a6b7a::t_d73a4e57b0af82 3,8
+  s_902467517a6b7a::t_22d1d25249fde3 21
+  s_902467517a6b7a::t_0cdc709b96e6bc 234
+  s_902467517a6b7a::t_3d720854f6faa4 199
+dev/specs/docs/integrations-infrahub.checks.md
+  s_902467517a6b7a::t_c9538a9b5a2da0 219-239
+dev/specs/docs/integrations-infrahub.questions.md
+  s_902467517a6b7a::t_bf7f318a1e99f6 1-10
+dev/specs/docs/integrations-infrahub.md
+  s_902467517a6b7a::t_288713f00816d0 537-562
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "651b9f44fd0e23266b46a6c41ccabfd3357396bb",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
