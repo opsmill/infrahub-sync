@@ -1,0 +1,24 @@
+dev/specs/docs/deploy-maintain-v2-to-v3.checks.md
+  s_902467517a6b7a::t_1fdfc975bcdd69 1-49
+docs/docs/deploy/maintain/v2-to-v3.mdx
+  s_902467517a6b7a::t_eae3bd3998f00a 5-41,47-49,51,71-83,85-86,88-90,93-95,98,101-102,104-105,107,109-151,153-162,166-167,171-174,177-179,181
+  s_902467517a6b7a::t_9b92386aa1d246 182-183
+dev/specs/docs/deploy-maintain-v2-to-v3.md
+  s_902467517a6b7a::t_d1608b31ec7e22 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aecab9f3b488d6fc8c5f5be9d084ed62d6041758",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
