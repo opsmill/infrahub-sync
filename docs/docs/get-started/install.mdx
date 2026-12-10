@@ -1,11 +1,12 @@
 ---
 title: Install Infrahub Sync
+description: Install the Infrahub Sync service on one server with Docker Compose or Kubernetes, install the infrahub-sync CLI, and sign in.
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-Infrahub Sync runs as one service on one server: the Sync API, a worker, Prefect, PostgreSQL and object storage, all started from one container image. The server needs Docker, and needs no copy of the source code and no Python. After you install the service, you install the `infrahub-sync` CLI on any machine that can reach it, and sign in. No sync configuration and no credential is registered yet: [Run your first sync](./first-sync.mdx) registers the first.
+Infrahub Sync runs as one service on one server: the Sync API, a worker, Prefect, PostgreSQL and object storage, all started from one container image. The server needs Docker, and needs no copy of the source code and no Python. On this page you install the service, install the `infrahub-sync` CLI on any machine that can reach it, and sign in. The service then has no sync configuration and no stored credential. To register the first, follow [Run your first sync](./first-sync.mdx).
 
 To see a sync work before you install it for your own systems, follow [Try Infrahub Sync with the NetBox demo](./demo.mdx).
 
@@ -22,7 +23,7 @@ Both ways run the same Sync service:
 
 ## Run the container image {#run-the-container-image}
 
-The image is `registry.opsmill.io/opsmill/infrahub-sync`, tagged with the version of each release. You can pull it without signing in to the registry. [Container image](../deploy/install/container-image.mdx) covers the tags, the supported platforms, pulling, and checking the signature and the bills of materials of the image. [Start the service](#start-the-service) below starts the full service from the image.
+The image is `registry.opsmill.io/opsmill/infrahub-sync`, tagged with the version of each release. You can pull it without signing in to the registry. [Container image](../deploy/install/container-image.mdx) covers the tags, the supported platforms, pulling, and checking the signature and the bills of materials of the image. To run the Sync API, the worker and their databases from that image, follow [Start the service](#start-the-service).
 
 ## Start the service
 
@@ -67,7 +68,7 @@ The file starts these services:
 | `sync-worker` | The Sync worker that runs plans and applies. |
 | `cli` | The Sync CLI, in profile `cli`. It runs only when you call it. |
 
-The API and the worker share no mount, no volume and no scratch directory. Run state passes between them through PostgreSQL and the object store, so the worker needs no configuration mount, and replacing the worker loses nothing. PostgreSQL and the object store hold the data that a deployment keeps. The worker also keeps the adapter versions that it installed in the volume `sync-worker-adapters`, so that a restart finds them ready; removing that volume loses nothing that the worker cannot install again. See [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
+PostgreSQL and the object store hold the data that a deployment keeps. The API and the worker exchange run state through them, so the worker needs no configuration mount, and you lose nothing when you replace the worker. The worker keeps the adapter versions that it installed in the volume `sync-worker-adapters`, so that it has them after a restart; removing the volume deletes only versions that the worker can install again. See [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
 
 #### The object store image and its licence
 
@@ -104,17 +105,17 @@ curl -s http://127.0.0.1:8001/api/health
 
 `up -d --wait` pulls the images, runs the bootstrap jobs, and returns once every service is healthy. `--wait` has no time limit of its own, so `--wait-timeout 420` makes the command fail after 420 seconds when a service does not become healthy.
 
-In the `/api/health` response, `status` must be `healthy` and `workers.live_workers` at least `workers.minimum` (1 by default). Shortly after the start, `status` can read `unhealthy` until the worker has sent its first heartbeat; repeat the request after a few seconds. If it stays `unhealthy`, read `dependencies` and `workers` in the answer: an entry of `dependencies` with `status` `down` and its `error`, or `workers.live_workers` below `workers.minimum`, names the cause. [Compose operator troubleshooting](../deploy/troubleshoot.mdx) gives the action for each cause, and for a failed `up`. A `healthy` answer confirms that the deployment is running. It does not check a source system or a destination. To check the workers in more detail, see [Status](../deploy/observe/health.mdx#the-status-procedure-of-a-compose-deployment).
+In the `/api/health` response, `status` must be `healthy`, which needs `workers.live_workers` to be at least `workers.minimum` (1 by default). Shortly after the start, `status` can read `unhealthy` until the worker has sent its first heartbeat, and the Sync API then answers with HTTP status 503. Repeat the request after a few seconds. If `status` stays `unhealthy`, read `dependencies` and `workers` in the answer: a `dependencies` entry with `status` `down` and its `error`, or `workers.live_workers` below `workers.minimum`, identifies the cause. [Compose operator troubleshooting](../deploy/troubleshoot.mdx) gives the action for each cause, and for a failed `up`. A `healthy` answer confirms that the deployment is running. It does not check a source system or a destination. To check the workers in more detail, see [Status](../deploy/observe/health.mdx#the-status-procedure-of-a-compose-deployment).
 
-The same address serves the Sync web interface. Open `http://127.0.0.1:8001` in a browser and sign in with the name and password of an account, for example `admin`. The Sync API is under `/api` on that address. See [Open the web interface](../introduction/web-interface.mdx#open-the-web-interface).
+To view the Sync web interface, open `http://127.0.0.1:8001` in a browser and sign in with the name and password of an account, for example `admin`. The Sync API is under `/api` at the same address. See [Open the web interface](../introduction/web-interface.mdx#open-the-web-interface).
 
 ### What happens at the first start {#after-the-first-start}
 
 At the first start, the bootstrap jobs create the two databases and their owner roles, the product schema, the artifact bucket, the Prefect work pool and the Prefect deployment. A second `up` creates none of them twice. The bootstrap registers nothing: the service starts with no sync configuration, no stored credential and no destination. To check a registered sync configuration, run `configs validate`. The first sync that uses a configuration shows whether its destination answers.
 
-`sync-api` and `sync-worker` start only after `sync-bootstrap` has completed. The last step of `sync-bootstrap` records the Sync version and the name of the work pool that it set up. When `sync-api` or `sync-worker` starts, it reads that record. It stops with a line that starts with `refusing to start:` when the record is missing or names another version or work pool.
+`sync-api` and `sync-worker` start only after `sync-bootstrap` has completed. The last step of `sync-bootstrap` records the Sync version and the name of the work pool that it set up. When `sync-api` or `sync-worker` starts, it reads that record, and when the record is missing or names another version or work pool, it stops and logs a line that starts with `refusing to start:`.
 
-The deployment publishes one port, the Sync API, and binds it to the loopback address by default: `http://127.0.0.1:8001`. The same port serves the Sync web interface at its root and the Sync API under `/api`. The deployment serves no Prefect UI, and the Prefect API, PostgreSQL and the object store publish no port. To view the Prefect UI during a support session, see [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui). External exposure and TLS termination are not part of this topology.
+The deployment publishes one port, the Sync API, and binds it to the loopback address by default. The Prefect API, PostgreSQL and the object store publish no port, and the deployment does not serve the Prefect UI. To view the Prefect UI during a support session, see [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui). External exposure and TLS termination are not part of this topology.
 
 ### Check who you are signed in as
 
@@ -124,7 +125,7 @@ The bundled CLI sends the `admin` token from `.env`:
 docker compose run --rm --no-deps -T cli whoami
 ```
 
-The output shows `actor: admin` and `administrator: true`. The `admin` password is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` in `.env`. To add an account for each person and an API token for each script, see [Manage accounts](../deploy/security/accounts.mdx).
+The output shows `actor: admin` and `administrator: true`. The password of `admin` is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` in `.env`. To add an account for each person and an API token for each script, see [Manage accounts](../deploy/security/accounts.mdx).
 
 ### Identify your installed version
 
@@ -170,79 +171,28 @@ Create the namespace first:
 kubectl create namespace infrahub-sync
 ```
 
-The chart refuses to render without credentials, and no value has a default credential. Create
-one Secret that holds them and name it in `credentials.existingSecret`. Each key of the Secret
-is the variable name of the Compose `.env` file, so a Compose `.env` file creates the Secret as it
-is:
+The chart refuses to render without credentials, and no value has a default credential. Create one Secret that holds them and name it in `credentials.existingSecret`. Each key of the Secret is the variable name of the Compose `.env` file. The `.env` file of the Docker Compose tab sets only the three required values, because Compose supplies defaults for the rest, so it is not enough here. Write a `.env` file that sets every key of the next table with the script in [An example `.env`](../deploy/install/configure.mdx#an-example-env), keep it at mode 0600 and out of version control, and create the Secret from it:
 
 ```bash
 kubectl -n infrahub-sync create secret generic infrahub-sync --from-env-file=.env
 ```
 
-Each container reads only the keys it needs, so other lines of the file, such as
-`INFRAHUB_SYNC_API_TOKEN` or `VERSION`, are stored in the Secret and not read. To write a new
-`.env` file with random values, follow [The `.env` file](../deploy/install/configure.mdx#configuration-prerequisites)
-of the Compose deployment page, and keep the file at mode 0600, out of version control.
+Each container reads only the keys it needs, so other lines of the file, such as `INFRAHUB_SYNC_API_TOKEN` or `VERSION`, are stored in the Secret and not read.
 
-| Key | Required | Read by |
-| --- | --- | --- |
-| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | always | Sync API |
-| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | never | Sync API |
-| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | always | Prefect server, Sync API, worker, bootstrap |
-| `INFRAHUB_SYNC_S3_ACCESS_KEY` | always | Sync API, worker, bootstrap, bundled object store |
-| `INFRAHUB_SYNC_S3_SECRET_KEY` | always | Sync API, worker, bootstrap, bundled object store |
-| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | with the bundled PostgreSQL | PostgreSQL |
-| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | with the bundled PostgreSQL | PostgreSQL, Sync API, worker, bootstrap |
-| `INFRAHUB_SYNC_PREFECT_PASSWORD` | with the bundled PostgreSQL | PostgreSQL, Prefect server |
-| `INFRAHUB_SYNC_DATABASE_URL` | with your own PostgreSQL | Sync API, worker, bootstrap |
-| `INFRAHUB_SYNC_PREFECT_DATABASE_URL` | with your own PostgreSQL | Prefect server |
-| `INFRAHUB_SYNC_ENCRYPTION_KEY` | always | Sync API |
-| `INFRAHUB_SYNC_WORKER_TOKEN` | always | Sync API, worker |
+The Secret always needs these keys:
 
-The two `INFRAHUB_SYNC_ADMIN_ACCOUNT_*` keys define `admin`, the administrator account that
-always exists. Only the Sync API container receives them; the worker does not.
+| Key | Read by |
+| --- | --- |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | Sync API |
+| `INFRAHUB_SYNC_ENCRYPTION_KEY` | Sync API |
+| `INFRAHUB_SYNC_WORKER_TOKEN` | Sync API, worker |
+| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | Prefect server, Sync API, worker, bootstrap |
+| `INFRAHUB_SYNC_S3_ACCESS_KEY` | Sync API, worker, bootstrap, bundled object store |
+| `INFRAHUB_SYNC_S3_SECRET_KEY` | Sync API, worker, bootstrap, bundled object store |
 
-- `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` is the password of `admin`: 12 to 1,024 characters of
-  valid UTF-8 text, with no default value. You need it to sign in as `admin` with
-  `infrahub-sync login`.
-- `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` is one API token of `admin`: at least 16 printable ASCII
-  characters with no space at either end, and it must not start with `ifs_pat_` or `ifs_ses_`. Without the key, `admin` has no API token. The
-  token is a value you can give the CLI as `INFRAHUB_SYNC_API_TOKEN`.
+With the bundled PostgreSQL, the Secret also needs `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`, `INFRAHUB_SYNC_PRODUCT_PASSWORD` and `INFRAHUB_SYNC_PREFECT_PASSWORD`, which must be URL-safe because the chart builds the connection strings from them; hexadecimal output is. With your own PostgreSQL, it needs `INFRAHUB_SYNC_DATABASE_URL` and `INFRAHUB_SYNC_PREFECT_DATABASE_URL` instead. `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` is optional: without it, `admin` has no API token. The rules for each value, and the chart values that create the Secret for you, are in [Every setting, by installation](../deploy/install/configure.mdx#every-setting-by-installation) and [Stored credentials and the chart](../deploy/install/overview.mdx#stored-credentials-and-the-chart).
 
-The Sync API applies both keys each time it starts. When a value is not accepted, it does not
-start, and its log names the variable and never shows the value. The
-[`admin` account](../deploy/security/accounts.mdx#the-admin-account) section of the accounts guide
-describes what the Sync API refuses to change on `admin`.
-
-`INFRAHUB_SYNC_ENCRYPTION_KEY` is 32 bytes, base64-encoded, and `INFRAHUB_SYNC_WORKER_TOKEN` follows
-the rules of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` and must differ from it. When the chart creates the
-Secret from values, it refuses to render a key or a token that breaks these rules. With your own
-Secret, the Sync API refuses to start instead, and its log names the variable. See
-[Stored credentials and the chart](../deploy/install/overview.mdx#stored-credentials-and-the-chart).
-
-With the bundled PostgreSQL, the chart builds both connection strings in the pod environment from
-the role, the database and the password, so `INFRAHUB_SYNC_PRODUCT_PASSWORD` and
-`INFRAHUB_SYNC_PREFECT_PASSWORD` must be URL-safe. Hexadecimal output is. The chart does not read
-the two connection string keys while it runs the bundled PostgreSQL.
-
-The chart cannot read an existing Secret when it renders. A key that is missing from it stops the
-pod that needs the key, with the status `CreateContainerConfigError` and the key's name in the
-pod's events.
-
-You can instead set each credential as a value (`credentials.adminAccountPassword`,
-`credentials.adminAccountToken`, `credentials.prefectAuthString` and the others in
-`values.yaml`), and the chart creates the Secret. The values are then stored in your values file
-and in the Helm release record in the cluster, so a Secret you create yourself keeps them in fewer
-places.
-
-`credentials.adminAccountPassword` is required when `credentials.existingSecret` is empty: without
-it, the render fails with
-`credentials.adminAccountPassword is required when credentials.existingSecret is empty`.
-`credentials.adminAccountToken` is optional and empty by default; when it is empty, the chart
-leaves the key out of its Secret. When the chart creates the Secret, it refuses to render a
-password shorter than 12 characters, or a token shorter than 16 characters or one that starts with
-`ifs_pat_` or `ifs_ses_`. The chart cannot check an existing Secret. A value in it that the Sync
-API does not accept stops the Sync API at start, and its log names the variable.
+The chart cannot read an existing Secret when it renders. When a key is missing from it, the pod that needs the key does not start: its status is `CreateContainerConfigError`, and the events of the pod name the key. To change the `admin` password or token later, see [Recover or rotate the `admin` account](../deploy/install/configure.mdx#recover-or-rotate-the-admin-account).
 
 ### Install
 
@@ -343,33 +293,7 @@ The `infrahub-sync` commands in
 [Prepare a configuration](../plan-and-apply/create-review-apply.mdx#run-the-steps-from-a-compose-deployment) read the same two
 variables. Their `docker compose run` forms do not apply to this deployment.
 
-#### Create accounts after the first sign-in
-
-On a new release, `admin` is the only account. After you sign in as `admin` or present its
-token, create an account for each person and an API token for each script, as
-[Manage accounts](../deploy/security/accounts.mdx) describes. These changes are stored in the product
-database: they change no value, no Secret and no pod.
-
-#### Rotate the `admin` password or token
-
-Only the credentials Secret changes the password and the token of `admin`. To set a new password
-after a lost one, or to replace the token:
-
-- With a Secret you created, change the key in the Secret, then restart the Sync API Deployment
-  alone. No other pod reads the two keys:
-
-  ```bash
-  kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-api
-  ```
-
-- With chart values, change `credentials.adminAccountPassword` or `credentials.adminAccountToken`
-  and run `helm upgrade` as in [Run the upgrade](../deploy/maintain/upgrade.mdx#run-the-upgrade). The chart's Secret then
-  changes, so the upgrade replaces every pod that reads it, the worker included, and runs the
-  bootstrap Job again. Read [Before you upgrade](../deploy/maintain/upgrade.mdx#before-you-upgrade) first.
-
-At its next start, the Sync API stores the new password and ends every sign-in session of
-`admin` when the password changed. It replaces the `admin` token, or removes it when the key is
-missing or empty. No other account changes.
+On a new release, `admin` is the only account. After you sign in, create an account for each person and an API token for each script, as [Manage accounts](../deploy/security/accounts.mdx) describes.
 
 ### Reach the Sync API from outside the cluster
 
@@ -384,9 +308,10 @@ ways. Both are off by default, and the chart refuses to render with both on.
   Gateway instead, set `gatewayApi.gateway.enabled: true` and `gatewayApi.gateway.className`. The
   chart refuses `gatewayApi.enabled` with neither a parent reference nor its own Gateway.
 
-The Sync API serves plain HTTP; TLS ends at the Ingress or Gateway. Every request still needs an
-API token or a sign-in session of an account. Neither route was tested on a cluster for this chart
-version.
+The Sync API serves plain HTTP; the Ingress or the Gateway terminates TLS. Every request still needs an
+API token or a sign-in session of an account.
+
+{/* TODO: whether the Ingress and the Gateway API route were tested on a cluster is not stated in spec 018 or in the chart checkout. The previous page said they were not. Who can supply it: the chart owner. */}
 
   </TabItem>
 
@@ -394,7 +319,7 @@ version.
 
 ## Install the CLI {#install-the-cli}
 
-Run the `infrahub-sync` CLI on any machine that can reach the Sync API, such as your workstation, a CI runner or the Docker host. The CLI is published on [PyPI](https://pypi.org/project/infrahub-sync/) and needs Python 3.11 to 3.13.
+Run the `infrahub-sync` CLI on any machine that can reach the Sync API, such as the Docker host. A Compose deployment binds the Sync API to the loopback address by default, and `INFRAHUB_SYNC_BIND_ADDRESS` changes that bind address; [Configure Infrahub Sync](../deploy/install/configure.mdx) lists it. The CLI is published on [PyPI](https://pypi.org/project/infrahub-sync/) and needs Python 3.11 to 3.13.
 
 Install the version of the image that your deployment runs. The Sync API reports it as `server_version` at `/api/version`. To install the CLI with uv:
 
@@ -418,14 +343,14 @@ Run `infrahub-sync configs --help` to confirm that you installed V3. V2 has no `
 
 ## Connect the CLI to the Sync API {#connect-the-cli-to-the-sync-api}
 
-The CLI reads the address of the Sync API and a bearer token from two environment variables. Set them before the first command. For a Compose deployment with the default port, the address is `http://127.0.0.1:8001`, and the token is the value of `INFRAHUB_SYNC_API_TOKEN` in its `.env`:
+The CLI reads the address of the Sync API and a bearer token from two environment variables. Set them before the first command. For a Compose deployment with the default port, the address is `http://127.0.0.1:8001`, and the token is the value of `INFRAHUB_SYNC_API_TOKEN` in its `.env`. Run the CLI on a machine that can reach that address:
 
 ```bash
 export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
-export INFRAHUB_SYNC_API_TOKEN=<the value in .env>
+read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 ```
 
-The token has no command-line option, so it does not appear in the shell history or in the arguments of a process. `--api-url` overrides the address for one command.
+`read -rs` waits for you to paste the value of `INFRAHUB_SYNC_API_TOKEN` from `.env`. It prints nothing and writes nothing to the shell history. The CLI has no command-line option for the token, so the token does not appear in the arguments of a process either. `--api-url` overrides the address for one command.
 
 Instead of a token, a person can sign in with an account name and password. Leave `INFRAHUB_SYNC_API_TOKEN` unset and run `infrahub-sync login`. The CLI saves a session for the address in `INFRAHUB_SYNC_API_URL` and sends it with every later command. When `INFRAHUB_SYNC_API_TOKEN` is set and not empty, the CLI sends the variable and not the session, except for `login` and `logout`. See [Manage accounts](../deploy/security/accounts.mdx).
 
@@ -437,7 +362,7 @@ infrahub-sync whoami
 
 It prints the `actor` that the token authenticates as, whether that actor is an `administrator`, and its `roles` and `permissions`. When the service does not accept the token, the command fails with an authentication error.
 
-In the commands of the other pages, replace `CONFIG_ID`, `RUN_ID` and `CHECKSUM` with the values that the previous command printed, and `BRANCH` with the destination branch. Wherever a command takes `CONFIG_ID`, you can give the name of the configuration instead. The CLI tries the value as an identifier first, then as a name. A name belongs to one configuration only.
+In the commands of the other pages, replace `CONFIG_ID`, `RUN_ID` and `CHECKSUM` with the values that the previous command printed, and `BRANCH` with the destination branch. Wherever a command takes `CONFIG_ID`, you can give the name of the configuration instead. The CLI tries the value as an identifier first, then as a name. The CLI refuses a name that matches more than one configuration.
 
 ## Next steps
 
