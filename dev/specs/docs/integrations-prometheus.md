@@ -350,3 +350,27 @@ Rules read since the last gate: `02-workflow/step-10-pr-description.md`,
 31. `docs/docs/reference/schema-mapping.mdx:97`.
 32. `infrahub_sync/configuration/credentials.py:61-73`;
     `adapters/prometheus/tests/test_prometheus_client_settings.py:61-73`.
+
+## Round 3 (full pass, 2026-12-10)
+
+All rules of the Start, Research, Plan, Draft, Build and Ship rows were read in this round. Gates are recorded, not presented (the user was not available).
+
+### Gates
+
+- Step 0: kind of work is new feature docs applied to an existing page (code and the plan entry are the only sources). Route: Step 2, 2.5, 2.7, 3. One pull request, this page only.
+- Step 2 and 2.5: page read in full at 269 lines; it already follows the adapter template. Findings against code at `origin/main` of the adapters repository (`ed49176`, version 1.0.1):
+  1. `adapters sources create` needs an administrator (`docs/docs/deploy/install/adapters.mdx:25-38`); the page said an Adapter Manager or an administrator installs it, with no role for the source. Fixed, as in `nautobot.mdx`.
+  2. Link texts did not match the target titles ("Manage adapter versions", "Use custom CA certificates", "Manage stored credentials"). Fixed.
+  3. `lookup()` returns the default as text with a `match_path` (`adapter.py:328`, run: `0` gives `'0'`). Added to the argument table.
+  4. An empty `match_path` returns the first sample that has a value at `value_path` (`adapter.py:319-324`), not the first sample. Fixed.
+  5. A `match_path` without a dot is treated as a value looked up in the label `dialer_name` (`adapter.py:330-346`). Reworded.
+  6. `timeout` is the `requests` timeout (connect and read), not a total limit. Reworded.
+  7. `url` also refuses a fragment (`validation.py:326`). Added.
+  8. The `static` values the limit refers to are fixed `static` values (`reference/schema-mapping.mdx:91`). Reworded.
+  9. Transport failures `token_rejected`, `permission_missing`, `system_unreachable`, `system_timeout`, `tls_certificate_rejected` apply to this adapter (`failure_cause.py:226-230`); the page had none. Troubleshooting is now a table like `netbox.mdx`, with these rows and the registration findings `setting-contains-credential-material` and `credential-method-unknown`.
+  10. TODO on `1500.0` resolved: `Number` maps to `int` (`runtime_schema/models.py:49`); `model(**data)` is a pydantic model with default validation (`infrahub_sync/__init__.py:857`); run with pydantic 2.12.5, `1500.0` is accepted as `1500`, `1500.5` and a float for a `Text` attribute are refused, and the plan leaves the record out with `wrong_value_type` (`infrahub_sync/__init__.py:874-998`, `create-review-apply.mdx:276`).
+- Step 2.7: comparables unchanged (Telegraf, Grafana, Airbyte, the LDAP model page). Still no source for why a team syncs Prometheus data; the TODO stays (Notion questions page, "Why a team syncs this data into Infrahub").
+- Step 3: scope is the full rework to the template; the page keeps its placement, headings and anchors (`#requirements`, `#stored-credential`, `#settings`, `#limits`, `#direction` are linked inside the page; no other page links to an anchor).
+- Tag: no tag `prometheus/*` exists in `opsmill/infrahub-sync-adapters` (checked with `gh api`); the `TODO(release)` stays.
+
+Rules read in this round: 01-principles/gate-discipline, 02-workflow/step-0-triage, step-0.5-detect-repo, step-1-preflight, step-2-audit, step-2.5-spec-review, step-2.7-content-audit, 04-infrahub/domain-lifecycles, 01-principles/no-customer-pii, corrections-ledger, 02-workflow/step-3-outline, 04-infrahub/docs-navigation-map, 01-principles/product-terminology, 03-patterns/overview-page-content, 02-workflow/step-4-create-files, 01-principles/voice-and-tone, actors-and-causality, right-altitude, explain-and-describe, steps-vs-sections, failure-modes, checking-prose, 02-workflow/step-6-build-verify, step-8-cross-reference, 01-principles/audit-rigor, spec-drift, 02-workflow/step-9-pre-pr-audit, step-10-pr-description, step-11-lint-commit-push, _checklist.md. Not read: step-5-sidebar and step-7-redirects (no sidebar or URL change); decision-rules, single-page-merge, hub-and-spokes, tutorial-extraction, tutorial-shape-test (read or not needed in earlier rounds; single page, no tutorial).

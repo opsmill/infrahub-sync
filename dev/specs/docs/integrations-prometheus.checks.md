@@ -114,3 +114,11 @@ Item 23: "carry" fails the first-meaning test from `voice-and-tone.md`. Rewritte
 places after this walk.
 
 23 entries, 3 replaced ("reads" twice, "carry").
+
+## Round 3 walks (changed and new prose only)
+
+Subject walk, 35 entries (18 changed sentences and 17 rows of the Troubleshooting table, each with a subject that can perform its verb): administrator/records; Adapter Manager/installs; first command/records; page/computes the name; you/give; Credential Manager/creates; sync-configuration.yml/sets; plan/lists an update; plan/lists a deletion; applying the plan/does not execute; default/is returned; empty match_path/returns; lookup()/treats; label/is not used; Number attribute/accepts and stores; plan/leaves out; field/keeps; adapter/does not drop; and the table rows (cause columns state conditions, symptom columns state what the reader views). Rewritten: 0.
+
+Verb walk, 12 entries: records, computes, returns, treats, accepts, stores, refused, leaves out (Sync vocabulary), keeps, drops, converts, becomes (replaced: "`0` becomes `'0'`" kept, because it states a conversion of type; no figurative use). Replaced: 0.
+
+Naturalness read: the table rows and the limit bullets differ in shape on purpose. Terminology: sync configuration, adapter source, stored credential, Adapter Manager, Credential Manager checked against `dev/guidelines/documentation-vocabulary.md`.
