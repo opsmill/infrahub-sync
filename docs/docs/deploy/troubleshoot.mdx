@@ -10,18 +10,21 @@ describe a Docker Compose installation. For a sync that failed while the install
 
 ## Check the state first
 
-1. Check the health of the installation: run `docker compose ps`, then read the report of `/api/health`.
-   For the meaning of each field, read
-   [Check health](./observe/health.mdx#the-status-procedure-of-a-compose-deployment).
-   `/api/health` does not answer while `sync-api` is stopped, and `docker compose ps` then shows which
-   service stopped.
-2. Read the log of the service that has the problem, as in
-   [Read logs](./observe/logs.mdx#read-the-logs-of-a-compose-deployment). Infrahub Sync removes
-   credentials from the failure of a sync, but not a value shorter than six characters. Before you share a
-   log, read [What the logs hide](./observe/logs.mdx#what-the-logs-hide).
-3. When the validation of a sync configuration reports a finding, look it up by its code in the
-   [finding codes](../reference/durable-product-records.mdx#finding-codes). The message can change, and
-   the code does not.
+Check the health first, then read the log of the service that has the problem. Look up a finding code only
+when validation reports one.
+
+- Check the health of the installation: run `docker compose ps`, then read the report of `/api/health`.
+  For the meaning of each field, read
+  [Check health](./observe/health.mdx#the-status-procedure-of-a-compose-deployment).
+  `/api/health` does not answer while `sync-api` is stopped, and `docker compose ps` then shows which
+  service stopped.
+- Read the log of the service that has the problem, as in
+  [Read logs](./observe/logs.mdx#read-the-logs-of-a-compose-deployment). Infrahub Sync removes
+  credentials from the failure of a sync, but not a value shorter than six characters. Before you share a
+  log, read [What the logs hide](./observe/logs.mdx#what-the-logs-hide).
+- When the validation of a sync configuration reports a finding, look it up by its code in the
+  [finding codes](../reference/durable-product-records.mdx#finding-codes). The message can change, and
+  the code does not.
 
 ## Failures before the start
 
@@ -40,20 +43,23 @@ Docker Compose reports these failures itself, when you run `docker compose up -d
 
 `sync-bootstrap` runs once before `sync-api` and `sync-worker`, and they start only after it completes.
 When it fails, neither of them starts. Read its log with `docker compose logs sync-bootstrap`. The job
-reports a failure as one line, `refused: <name>`, and logs no detail from the system that failed, because
-that detail can hold an address or a credential. Run `docker compose up -d --wait` again after you remove
-the cause: the job is safe to repeat.
+reports most failures as one line, `refused: <name>`, and logs no detail from the system that failed,
+because that detail can hold an address or a credential. A file in the CA directory that the job refuses is
+reported on a line that names the file instead; the table in [Failures after the start](#failures-after-the-start)
+has its row. Run `docker compose up -d --wait` again after you remove the cause: the job is safe to repeat.
 
-| Name in `refused: <name>` | Cause | Action |
+| Line in the log | Cause | Action |
 | --- | --- | --- |
-| `object-store-unavailable` | The job cannot reach the object store, or the store answered with an error that is neither a refused credential nor a missing feature. | With the bundled store, run `docker compose ps --all object-store` and read its log. With your own store, check that the host reaches `INFRAHUB_SYNC_S3_ENDPOINT_URL` from the Compose network. |
-| `object-store-access-refused`, `object-store-unsupported`, `object-store-setting-invalid`, `object-store-endpoint-invalid`, `bundled-object-store-not-left-out` or `object-store-endpoint-not-set` | The job refuses a setting of your own object store, or the store refuses a permission of the credential. | For each name and its fix, read [Use your own S3-compatible store with Compose](./install/configure.mdx#use-your-own-s3-compatible-store-with-compose). |
-| `work-pool-unavailable` | The job could not read the Prefect work pool, or could not create it, at `prefect-server`. | Run `docker compose ps`, read the log of `prefect-server`, then run `docker compose up -d --wait`. |
-| `work-pool-conflict` | A Prefect work pool named by `INFRAHUB_SYNC_WORK_POOL` exists with a type other than `process`. | Set `INFRAHUB_SYNC_WORK_POOL` in `.env` to a name that no other work pool uses, then run `docker compose up -d --wait`. |
-| `deployment-failed` | The job could not apply the Prefect deployment that runs syncs. | Read the log of `prefect-server`, then run `docker compose up -d --wait`. |
-| `product-store-unavailable` or `bootstrap-record-failed` | The job could not open the product database in PostgreSQL, could not set up its tables, or could not write the bootstrap record. | Read the log of `postgres`, and check the database settings as for a `database` that is `down` in [Failures after the start](#failures-after-the-start). |
-| `product-database-from-earlier-build` | The product database was created by an earlier build of Infrahub Sync, or holds several configurations that have one name. The lines before the refusal name the tables and columns, or the configuration names. | Infrahub Sync does not upgrade a product database in place. Replace it with a new, empty database, as in [Replace the installation with a fresh one](./maintain/upgrade.mdx#replace-the-installation-with-a-fresh-one). Replacing the installation that way deletes both volumes. For several configurations that have one name, you can also register, with the earlier build, a new version with another name for all but one configuration of each name. |
-| `schedules-not-matched` | The job could not create again the Prefect schedules of the stored schedules. The line before the refusal names the class of the error. | Read the logs of `prefect-server` and `postgres`, then run `docker compose up -d --wait`. |
+| `refused: object-store-unavailable` | The job cannot reach the object store, or the store answered with an error that is neither a refused credential nor a missing feature. | With the bundled store, run `docker compose ps --all object-store` and read its log. With your own store, check that the host reaches `INFRAHUB_SYNC_S3_ENDPOINT_URL` from the Compose network. |
+| `refused: object-store-access-refused`, `refused: object-store-unsupported`, `refused: object-store-setting-invalid`, `refused: object-store-endpoint-invalid`, `refused: bundled-object-store-not-left-out` or `refused: object-store-endpoint-not-set` | The job refuses a setting of your own object store, or the store refuses a permission of the credential. | For each name and its fix, read [Use your own S3-compatible store with Compose](./install/configure.mdx#use-your-own-s3-compatible-store-with-compose). |
+| `refused: work-pool-unavailable` | The job could not read the Prefect work pool, or could not create it, at `prefect-server`. | Run `docker compose ps`, read the log of `prefect-server`, then run `docker compose up -d --wait`. |
+| `refused: work-pool-conflict` | A Prefect work pool named by `INFRAHUB_SYNC_WORK_POOL` exists with a type other than `process`. | Check the type of the work pool in Prefect: Infrahub Sync creates a work pool of type `process` and refuses another type. |
+| `refused: deployment-failed` | The job could not apply the Prefect deployment that runs syncs. | Read the log of `prefect-server`, then run `docker compose up -d --wait`. |
+| `refused: product-store-unavailable` or `refused: bootstrap-record-failed` | The job could not open the product database in PostgreSQL, could not set up its tables, or could not write the bootstrap record. | Read the log of `postgres`, and check the database settings as for a `database` that is `down` in [Failures after the start](#failures-after-the-start). |
+| `refused: product-database-from-earlier-build` | The product database was created by an earlier build of Infrahub Sync, or holds several configurations that have one name. The lines before the refusal name the tables and columns, or the configuration names. | Infrahub Sync does not upgrade a product database in place. Replace it with a new, empty database, as in [Replace the installation with a fresh one](./maintain/upgrade.mdx#replace-the-installation-with-a-fresh-one). Replacing the installation that way deletes both volumes. For several configurations that have one name, you can also register, with the earlier build, a new version with another name for all but one configuration of each name. |
+| `refused: schedules-not-matched` | The job could not create again the Prefect schedules of the stored schedules. The line before the refusal names the class of the error. | Read the logs of `prefect-server` and `postgres`, then run `docker compose up -d --wait`. |
+
+{/* TODO: the action that clears `refused: work-pool-conflict` is not documented. Setting `INFRAHUB_SYNC_WORK_POOL` to another name, or removing the other work pool in Prefect, may work; whether the schedules of earlier syncs follow a new work pool name is not known. A maintainer of Infrahub Sync can supply it. */}
 
 ## Failures after the start
 
@@ -63,11 +69,14 @@ start, or the health report names a component that is down.
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | No container is running | The installation is stopped. | Run `docker compose up -d --wait`. |
-| `sync-api` or `sync-worker` exits, and its log reads `refusing to start:` | The start check found no bootstrap record for this Sync version and work pool: the record is missing, or it names another version or another work pool. The refusal occurs when a service starts without the job that writes the record, for example `docker compose up -d --no-deps sync-api` after you changed `VERSION`. A line that names the product database means that the process cannot reach or read it. | Run `docker compose up -d --wait` without `--no-deps`. Compose runs `sync-bootstrap` again when its image or settings changed, and the job writes the record. For a product database that cannot be reached, follow the row for a `database` that is `down`. |
+| `sync-api` or `sync-worker` exits, and its log reads `refusing to start:` | The start check found no bootstrap record for this Sync version and work pool: the record is missing, or it names another version or another work pool. A line that names the product database means that the process cannot reach or read it. | Run the bootstrap for this version, as the log line says: `docker compose up -d --wait` runs `sync-bootstrap` before `sync-api` and `sync-worker`. For a product database that cannot be reached, follow the row for a `database` that is `down`. |
 | `/api/health` shows `workers.live_workers` below `workers.minimum`, or `sync-worker` is `unhealthy` | The worker stopped sending its heartbeat. Docker still lists a hung worker as `running`, and the health check of its container fails, so Docker marks it `unhealthy`. Docker runs no health check in a paused container, which shows as paused. `/api/health` lists a worker as `stale` when its last heartbeat is older than three heartbeat intervals or 30 seconds, whichever is longer. | Read the worker log, then run `docker compose restart sync-api sync-worker`. The stored records stay after a restart. A sync that was writing when the worker stopped ends with the outcome `ambiguous`: read [When a write may have reached the destination](#when-a-write-may-have-reached-the-destination). |
 | `/api/health` shows `database` and `task_manager_db` as `down` | One PostgreSQL service holds the product database and the Prefect database, so both components are `down` when `postgres` is stopped, paused or unreachable. | Read the log of `postgres`, then run `docker compose up -d --wait`. When `postgres` runs, read the `error` of each component in the report, and check the result of `db-bootstrap`. A password that you changed in `.env` after the first start does not change the password of the existing PostgreSQL role, because `db-bootstrap` creates a role only when it does not exist. This release has no tested procedure to rotate the database passwords: read [Replace the internal passwords](./install/configure.mdx#replace-the-internal-passwords). |
 | `/api/health` shows `object_store` or `task_manager` as `down` | The object store, or the Prefect server, cannot be reached or cannot serve requests. The `error` of the component names the reason. | Read the log of `object-store` or `prefect-server`, then run `docker compose up -d --wait`. With your own object store, check its endpoint and credential instead. |
+| `sync-bootstrap`, `sync-api` or `sync-worker` exits with a line that names a file in the CA directory | The CA directory holds a file that holds a private key, or a file that is not a readable certificate. The line reads `<file> holds a private key; the CA directory takes public certificates only`, `cannot read <file> in the CA directory` or `<file> is not a readable CA certificate`. | Remove the private key, or replace the file with a readable certificate. Read [Rules for the certificate files](./install/private-ca.mdx#rules-for-the-certificate-files). |
 | A changed `.env` value has no effect | A container reads its environment once, when Compose creates it. A restarted container keeps the old environment. | Run `docker compose up -d --wait`. |
+
+{/* TODO: when the refusal `refusing to start:` occurs on a Docker Compose installation is not known. Compose runs the bootstrap first, so the record is normally present (`start_check.py`). A maintainer of Infrahub Sync can give a case seen in practice, for example after a change of `VERSION` without a new bootstrap. */}
 
 To delete all data and start again, follow [Reset the deployment](./maintain/upgrade.mdx#reset-the-deployment).
 `docker compose down --volumes` cannot be undone. For the other ways to stop an installation, read
@@ -82,9 +91,9 @@ variable and the rule, never the value. Correct the value in `.env`, then run `d
 | --- | --- | --- |
 | The log reads `INFRAHUB_SYNC_PREFECT_UI_URL must be an absolute http or https URL without credentials, query or fragment` | The Prefect UI address in `.env` is not valid. | Set it to an absolute `http` or `https` URL without a user name, password, query or fragment, or leave it empty. Read [Valid values of `INFRAHUB_SYNC_PREFECT_UI_URL`](./observe/logs.mdx#valid-values-of-infrahub_sync_prefect_ui_url). |
 | The log names `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | The password has fewer than 12 or more than 1,024 characters, or is not valid UTF-8 text. | Set a password of 12 to 1,024 characters. |
-| The log names `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | The token has fewer than 16 characters, holds a character that is not printable ASCII, starts or ends with a space, starts with `ifs_pat_` or `ifs_ses_`, or is the value of an API token of another account. | Set a token that meets these rules, or leave the variable empty so that `admin` has no API token. |
+| The log names `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | The API token has fewer than 16 characters, holds a character that is not printable ASCII, starts or ends with a space, starts with `ifs_pat_` or `ifs_ses_`, or is the value of an API token of another account. | Set an API token that meets these rules, or leave the variable empty so that `admin` has no API token. |
 | The log names `INFRAHUB_SYNC_ENCRYPTION_KEY` | The key is not base64 text, or does not decode to 32 bytes. | Set a key that is the base64 encoding of 32 bytes. Infrahub Sync does not support changing the key of an installation that holds stored credentials. Read [Set the three required values](./install/configure.mdx#set-the-three-required-values). |
-| The log names `INFRAHUB_SYNC_WORKER_TOKEN` | The token does not meet a rule that applies to the `admin` token, equals `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`, or is the value of an API token of another account. A message about an account named `worker` means that an account of that name exists that the installation does not manage. | Set a token that meets the rules and differs from the `admin` token. For the account named `worker`, delete the existing account. |
+| The log names `INFRAHUB_SYNC_WORKER_TOKEN` | The API token does not meet a rule that applies to the API token of `admin`, equals `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`, or is the value of an API token of another account. A message about an account named `worker` means that an account of that name exists that the installation does not manage. | Set an API token that meets the rules and differs from the API token of `admin`. For the account named `worker`, delete the existing account. |
 | The log names `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` | The value is not a whole number from 60 to 999999999999. | Set a whole number in that range, or leave the variable empty for the default of 28800 seconds. |
 | The log names `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` or `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` is not a whole number of seconds from 1 to 60, or `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` is not a whole number from 1 to 999999999. | Set a whole number in the range. |
 
@@ -101,10 +110,10 @@ error. In the table, find the row whose first column matches the label and the f
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| `error: client-input` with `argument: token` | The CLI has no token: `INFRAHUB_SYNC_API_TOKEN` is empty or not set, and no saved session exists for the address. | On your machine, run `infrahub-sync login`, or set the variable. For the `cli` service, set the variable in `.env`, as in the next row. |
-| `error: api` with `status: 401` and `code: unauthenticated` | `INFRAHUB_SYNC_API_TOKEN` is not the API token of an account, or the saved session ended. When the CLI sent a saved session, it removes the session and prints a hint to run `infrahub-sync login`. | On a new installation, set `INFRAHUB_SYNC_API_TOKEN` in `.env` to the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`. When that variable is empty, `admin` has no API token: set `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` to a token of at least 16 characters, run `docker compose up -d --wait` so that `sync-api` applies it, and set `INFRAHUB_SYNC_API_TOKEN` to the same value. Or create a token for your own account, as in [Create API tokens](./security/api-tokens.mdx). A value that your shell exports overrides `.env`: after you change `.env`, unset the exported variable or open a new shell. |
-| `error: api` with `status: 401` and `code: token-expired` | The API token has expired. | Create a new token with `infrahub-sync tokens create NAME`, and delete the expired one with `infrahub-sync tokens delete TOKEN_ID`. |
-| `error: api` with `status: 403` and `code: forbidden` | The account lacks the permission that the command needs. Or `INFRAHUB_SYNC_API_TOKEN` holds the token of the `worker` account, which Infrahub Sync accepts on three worker routes only. | Send the token of `admin`, or of an account that holds the role that the command needs. A refusal names the roles that allow the command. Read [Built-in roles](./security/accounts.mdx#built-in-roles). |
+| `error: client-input` with `argument: token` | The CLI has no API token: `INFRAHUB_SYNC_API_TOKEN` is empty or not set, and no saved session exists for the address. | On your machine, run `infrahub-sync login`, or set the variable. For the `cli` service, set the variable in `.env`, as in the next row. |
+| `error: api` with `status: 401` and `code: unauthenticated` | `INFRAHUB_SYNC_API_TOKEN` is not the API token of an account, or the saved session ended. When the CLI sent a saved session, it removes the session and prints a hint to run `infrahub-sync login`. | On a new installation, set `INFRAHUB_SYNC_API_TOKEN` in `.env` to the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`. When that variable is empty, `admin` has no API token: set `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` to an API token of at least 16 characters, run `docker compose up -d --wait` so that `sync-api` applies it, and set `INFRAHUB_SYNC_API_TOKEN` to the same value. Or create an API token for your own account, as in [Create API tokens](./security/api-tokens.mdx). A value that your shell exports overrides `.env`: after you change `.env`, unset the exported variable or open a new shell. |
+| `error: api` with `status: 401` and `code: token-expired` | The API token has expired. | The CLI sends the expired token again, so it cannot create a new one. On your machine, unset `INFRAHUB_SYNC_API_TOKEN` and run `infrahub-sync login`. For the `cli` service, set `INFRAHUB_SYNC_API_TOKEN` in `.env` to an API token that has not expired, for example the one of `admin`. Then create a new API token with `infrahub-sync tokens create NAME`, and delete the expired one with `infrahub-sync tokens delete TOKEN_ID`. |
+| `error: api` with `status: 403` and `code: forbidden` | The account lacks the permission that the command needs. Or `INFRAHUB_SYNC_API_TOKEN` holds the API token of the `worker` account, which Infrahub Sync accepts on three worker routes only. | Send the API token of `admin`, or of an account that holds the role that the command needs. A refusal names the roles that allow the command. Read [Built-in roles](./security/accounts.mdx#built-in-roles). |
 | `error: client-input` with `argument: service_url` | `INFRAHUB_SYNC_API_URL` is empty, is not an absolute `http` or `https` address, or holds a user name, password, query or fragment. | Set `INFRAHUB_SYNC_API_URL`, or pass `--api-url`, to the address of the Sync service, for example `http://127.0.0.1:8001`. The CLI adds `/api`. |
 | `error: transport` | The CLI cannot reach the Sync API, or the request timed out. | Run `docker compose ps` to check that `sync-api` runs. Check the address and the port in `INFRAHUB_SYNC_API_URL` against `INFRAHUB_SYNC_API_PORT`. Compose publishes the port on `127.0.0.1` unless `INFRAHUB_SYNC_BIND_ADDRESS` names another address. |
 | `error: not-a-sync-api` | Something other than a Sync API answered at the address, for example a web page or a proxy page. | Check `INFRAHUB_SYNC_API_URL`. It holds the address of the Sync service, without `/api`. |
@@ -124,18 +133,18 @@ start, read [Start order and the bootstrap record](./install/overview.mdx#start-
 
 ## Problems when you register or run a sync
 
-The installation causes these problems, not the data of a source. `plan`, `apply` and `sync` print the
+The installation causes these problems, not the data of a source system. `plan`, `apply` and `sync` print the
 failure of a stage with a `failure type:` line, a `cause:` line and a `hint:` line, as in
 [Find why the sync failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). For errors that the
-data of a source causes, read the Troubleshooting section of the page of its adapter, for example the
+data of a source system causes, read the Troubleshooting section of the page of its adapter, for example the
 [NetBox adapter](../integrations/netbox.mdx#troubleshooting), and the Troubleshooting section of
 [Sync the public NetBox demo into Infrahub](../tutorials/netbox-demo-to-infrahub.mdx#troubleshooting).
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| Registration is refused with the finding `credential-not-found`, or a run is refused before it starts | The sync configuration names a stored credential that does not exist. Infrahub Sync refuses a version that names a deleted credential in the same way. | An administrator or a Credential Manager creates it with `infrahub-sync credentials create NAME`, which asks for the value and does not show it. Read [Create a credential](../integrations/credentials.mdx#create-a-credential). For the other causes, read [When a run cannot get its values](../integrations/credentials.mdx#when-a-run-cannot-get-its-values). |
+| Registration is refused with the finding `credential-not-found`, or a sync is refused before it starts | The sync configuration names a stored credential that does not exist. Infrahub Sync refuses a version that names a deleted credential in the same way. | An administrator or a Credential Manager creates it with `infrahub-sync credentials create NAME`, which asks for the value and does not show it. Read [Create a credential](../integrations/credentials.mdx#create-a-credential). For the other causes, read [When a run cannot get its values](../integrations/credentials.mdx#when-a-run-cannot-get-its-values). |
 | Registration is refused with the finding `missing-adapter` | No adapter is installed under the name that the sync configuration declares, or the name is misspelled. | Check the spelling and the case of the name. An Adapter Manager or an administrator installs the adapter version. Read [Install an adapter version](./install/adapters.mdx#install-an-adapter-version). |
-| A run fails with the failure type `adapter_unavailable` | The worker cannot load the adapter that the source names. | `infrahub-sync runs show RUN_ID` prints the cause and the action. For each cause, read [When a run cannot load its adapter](./install/adapters.mdx#when-a-run-cannot-load-its-adapter). |
+| A sync fails with the failure type `adapter_unavailable` | The worker cannot load the adapter that the `source` of the sync configuration names. | `infrahub-sync runs show RUN_ID` prints the cause and the action. For each cause, read [When a run cannot load its adapter](./install/adapters.mdx#when-a-run-cannot-load-its-adapter). |
 | `plan` or `sync` fails with `failure type: system_unreachable`, and the log of the worker says that the name of a host is not known | The worker is not connected to the container network that holds the host that the sync configuration names. In the worker, `localhost` is the worker container itself, not the host. | Give the sync configuration an address that the worker reaches from its own network, register a new version of the sync configuration, and plan again. |
 
 {/* TODO: the action that connects a worker to another container network is known only for the development stack (the NetBox tutorial, Troubleshooting). Whether to document `docker network connect` or an override file for a Docker Compose installation is not decided. A maintainer of Infrahub Sync can supply it. */}
@@ -144,6 +153,6 @@ data of a source causes, read the Troubleshooting section of the page of its ada
 
 A sync that stopped while it wrote, for example because `sync-worker` stopped or restarted, may have changed
 the destination. Do not apply that plan again. `infrahub-sync runs show RUN_ID` prints
-`reconciliation_required: true` for such a sync. To check what reached the destination, read
+`reconciliation_required: true` for such a sync, and a `resumable:` line that says whether you can resume it. To check what reached the destination, read
 [Check the changes with an unknown result](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result).
 Then [resume the sync](../history-and-recovery/recover.mdx#resume-the-sync), or create a new plan.
