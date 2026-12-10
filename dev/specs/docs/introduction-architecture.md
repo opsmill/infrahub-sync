@@ -125,3 +125,41 @@ Sections, each one short (what it does, what it connects to), in this order:
 
 - Placement: Introduction, per the navigation map. Pattern: single page. Why-layer: situation stated from repository sources only. Tutorial verdict: not applicable.
 - Rules read: none new.
+
+## Round 2 (branch `docs/page-introduction-architecture`)
+
+Changes after checking every statement against the Compose file, `bootstrap.py`, `start_check.py`, `orchestration/flow.py` and the install, adapters, private CA and configure pages:
+
+- Adapters section stays (question 1 settled in the page). The diagram shows the Git server and the package indexes.
+- Two bootstrap jobs, not one: `db-bootstrap` creates the databases and roles; `sync-bootstrap` prepares the product schema, bucket, work pool, service deployment and Prefect schedules, then writes the record.
+- The Compose file can leave out its object store and use your own S3-compatible store (`configure.mdx`).
+- Vocabulary: "sync", not "run", for the thing a person starts; "Infrahub Sync image", not "Sync image".
+- Links repaired (install pages merged into `deploy/install/overview.mdx`; `credentials.mdx` is "Store source credentials"; first-sync page).
+- Kept TODOs: Kubernetes web interface (question 2), Prefect wording and placement (questions 3 and 5), product database records (question 4).
+- Walks: `introduction-architecture.checks.md` holds the subject walk (50 sentences, 3 rewritten) and the verb walk (14 listed, 1 replaced).
+
+## Gate summaries, round 2
+
+### Triage (Step 0, 0.5, 1)
+
+- Kind of work: an update to an existing page (a revision of a page written in round 1). Route: 1, 2, 2.7, 3. One pull request, made by the coordinator. Repository: `opsmill/infrahub-sync`, docs in `docs/docs/`, Docusaurus, base `docs/v3-sidebar-sections`, local branch `docs/page-introduction-architecture`.
+- Rules read since the start: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`, `02-workflow/step-1-preflight.md`.
+
+### Audit (Step 2) and content audit (Step 2.7)
+
+- Page read in full (49 sentences). Found: stale link targets, one bootstrap job described where there are two, the object store described without the option to use your own, "run" used for a sync, a page named as the subject of "describes".
+- Comparable docs: the plan names the Infrahub architecture page as the model; not re-read in this round (the benchmark of round 1 stands).
+- Code accuracy pass: Compose file (services, ports, volumes, tmpfs), `bootstrap.py`, `start_check.py`, `worker.py`, `orchestration/flow.py`, the web interface and TLS statements in `install.mdx`.
+- Domain lifecycle: install, start, bootstrap, run, upgrade, backup. Upgrade and backup are on the Compose and Kubernetes pages, not here (plan line 651).
+- Rules read since the last gate: `02-workflow/step-2-audit.md`, `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`, `02-workflow/step-2.5-spec-review.md`.
+
+### Outline (Step 3)
+
+- Placement: Introduction, concept page, single page (`04-infrahub/docs-navigation-map.md`, "Introduction ... each a single page"). Pattern: single page (`03-patterns/decision-rules.md`, `03-patterns/single-page-merge.md`). Scope: unchanged from round 1 plus the fixes above. Pull request scope: one.
+- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md` (lines 1 to 150), `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`, `03-patterns/decision-rules.md`, `03-patterns/single-page-merge.md`, `dev/guidelines/documentation-vocabulary.md`.
+
+### Draft (Step 4) and audit (Steps 9, 10)
+
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
+- Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (no sidebar or URL change); `03-patterns/hub-and-spokes.md`, `tutorial-extraction.md`, `tutorial-shape-test.md`, `comparison-page.md` (not the pattern of this page); `04-infrahub/docs-navigation-map.md` lines 150 to the end (reference and project sections).
+- Step 11 push and pull request: skipped, the coordinator merges.
