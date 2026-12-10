@@ -1,0 +1,43 @@
+dev/specs/docs/reference-schema-mapping.checks.md
+  s_902467517a6b7a::t_a7393d6fe4cd69 3,5-7,9-106,108-169
+  s_902467517a6b7a::t_2bad9e88a35af7 107
+docs/docs/reference/schema-mapping.mdx
+  s_902467517a6b7a::t_75990ac731d714 41
+  s_902467517a6b7a::t_15c26e68dcd628 31
+  s_902467517a6b7a::t_d4c2bc38de13c6 104
+  s_902467517a6b7a::t_31b27668ab58de 3,8,32,34,38,43,53,56,80-82,93,105-106,118,125,130,132,144-146,157,163,178-180,195-197,205-209,211-212,214-216,228,244-245,249
+  s_902467517a6b7a::t_afb23e1309c685 218-220
+  s_902467517a6b7a::t_d336de04b5a50c 37
+  s_902467517a6b7a::t_705175e94f1442 42
+  s_902467517a6b7a::t_683cb5a67a2fae 44-45
+  s_902467517a6b7a::t_c2602941174645 57-58
+  s_902467517a6b7a::t_3b98334926bf84 102-103
+  s_902467517a6b7a::t_5b765b1bfed662 213
+  s_902467517a6b7a::t_cab3beef94856f 243
+  s_902467517a6b7a::t_9198cd921e0136 246-247
+  s_a5fe141b2dd59e::t_b711797c86a7c0 110,155,174,224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ced0d5868a3cdaf9d2f58ac832de7ca18a749445",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a5fe141b2dd59e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a255e610254dcfe7f",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
