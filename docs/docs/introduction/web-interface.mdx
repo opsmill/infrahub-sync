@@ -2,174 +2,110 @@
 title: Use the web interface
 ---
 
-The web interface and the CLI call the same Sync API. Open the Sync service address in a
-browser and sign in with your account name and password. The screenshots on this page show
-the real interface with **illustrative data**; the names, runs, counts and dates are examples.
+The web interface is the Infrahub Sync application that you open in a browser. In it, you register sync configurations, start syncs, view and apply plans, finish syncs that failed, manage schedules, adapters and stored credentials, and, as an administrator, manage accounts. It uses the same Sync API as the CLI, the Python client and the HTTP API, so it lists every sync, however it was started. [Ways to work with Infrahub Sync](./interfaces.mdx) compares the four interfaces.
 
-For the CLI commands below, first [connect to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api).
-From a repository checkout, prefix each command with `uv run`.
+The main menu has one entry for each page below, in this order. The screenshots show the web interface with illustrative data: the names, runs, counts and dates are examples. To open the web interface and sign in, see [Open the web interface](#open-the-web-interface).
 
-## Find and register configurations
+## Configurations
 
-The **Configurations** page groups sync configurations by the state of their latest run. Search by name,
-source, destination, branch or mapped kind. An administrator can drop a sync configuration file onto the
-page, inspect its validation result and register it. Open a configuration to see its versions,
-source and destination, mapping and recent runs.
+Open **Configurations** to find a sync configuration and register a new one. The page groups sync configurations by the state of their latest sync, and you can search by name, source system, destination, branch or mapped kind. Open a configuration to see its versions, source system and destination, mapping and recent syncs.
 
 ![Configurations grouped by their latest run state](../media/web-interface/configurations.png)
 
 ![A configuration's source, destination, mapping and latest runs](../media/web-interface/configuration-detail.png)
 
-The CLI equivalents are:
+To register a configuration or a new version, drop a sync configuration file onto the page or onto a configuration's page. The web interface validates the file and shows the result before it registers anything. You need the Configuration Manager role, or an administrator account, to register. See [Register and validate a sync configuration](../mapping/register-and-validate.mdx#web-interface-checks-and-refusals).
 
-```bash
-infrahub-sync configs list
-infrahub-sync configs show CONFIG_ID --version VERSION
-infrahub-sync configs versions CONFIG_ID
-infrahub-sync configs register sync-configuration.yml --reason "register inventory import"
-```
+### Start a sync
 
-See [Sync configuration](../mapping/register-and-validate.mdx) for validation and versioning.
+On a configuration's page, select **Start run**. In **Start a run**, choose the destination branch and one of two options:
 
-## Follow runs
+- **Plan for review** saves a plan and writes nothing. You view the plan, then apply it.
+- **Sync without review** creates the plan and applies it in one step, so nothing is reviewed before Infrahub is changed. It does not delete nodes.
 
-The **Runs** page lists plans and syncs, including runs that need review, failed runs and
-applied runs. Filter by configuration or state, then open a run for its timeline, files,
-credentials used and results.
+Select **Create plan** or **Sync now**. To start a sync of an earlier version of the configuration, select that version in the version list first, then select **Plan version** followed by its number. See [Plan and apply a sync](../plan-and-apply/overview.mdx).
+
+{/* screenshot: the "Start a run" dialog with its two options, so the reader can tell which option writes without review */}
+
+## Runs
+
+Infrahub Sync records each sync as a run. Open **Runs** to list plans and syncs, including those that wait for review, those that failed and those that were applied. Filter by configuration or state, then open a run to see its timeline, files, the stored credentials it used and its results.
 
 ![Runs with plans ready for review, applied runs and a failed run](../media/web-interface/runs.png)
 
 ![A run whose plan is waiting for review](../media/web-interface/run-plan-ready.png)
 
-The CLI equivalents are:
+On a run's page, you can:
 
-```bash
-infrahub-sync runs list
-infrahub-sync runs list --config CONFIG_ID --version VERSION
-infrahub-sync runs show RUN_ID
-infrahub-sync runs artifacts RUN_ID
-infrahub-sync runs results RUN_ID
-```
-
-## Review a plan before writing
-
-From a run that has a saved plan, select **Review** to inspect the creates, updates and
-deletes listed by the plan. The plan review can filter by action or kind and search for a
-node. Deletes are listed for review but are not applied.
+- **Review** a saved plan: view the creates and updates, filter them by action or kind, and search for a node. The plan also lists deletions, which are not applied.
+- **Check the plan** to run the checks that precede an apply, without writing anything.
+- **Apply** the reviewed plan. The apply writes exactly the plan that you reviewed, identified by its checksum.
+- **Resume the sync** or **Resume the apply** to finish a sync that was interrupted.
+- **Cancel run** to stop a running sync.
 
 ![The saved plan filtered to creates](../media/web-interface/plan-review.png)
 
-The CLI can show the same plan at different levels of detail:
+[Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan) explains the checksum, the destination branch and the records that a plan leaves out. [Recover a failed sync](../history-and-recovery/recover.mdx) explains when to resume.
 
-```bash
-infrahub-sync runs plan RUN_ID
-infrahub-sync runs plan RUN_ID --samples 3
-infrahub-sync runs plan RUN_ID --detail --action create
-```
+## Schedules
 
-To continue, **Check the plan** runs the pre-write checks without writing, and **Apply**
-writes the reviewed plan with its checksum. The CLI commands are:
+Open **Schedules** to create, pause and delete schedules, and to see when each schedule starts its next sync. A schedule starts syncs of one version of a configuration at the times that its cron expression sets. See [Manage schedules](../automated-syncs/manage-schedules.mdx).
 
-```bash
-infrahub-sync verify RUN_ID
-infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --branch BRANCH
-```
+{/* screenshot: the Schedules page with an active schedule and a paused schedule, so the reader can find the controls that pause and resume a schedule */}
 
-Review [Run a sync](../plan-and-apply/create-review-apply.mdx#review-the-plan) for the checksum, branch and left-out-record
-rules before applying.
+## Adapters
 
-## Manage credentials
+Open **Adapters** to view the installed adapter versions and the adapter sources they come from. An Adapter Manager or an administrator installs adapter versions from here. See [Manage adapter versions](../deploy/install/adapters.mdx) and [Choose an adapter](../integrations/overview.mdx).
 
-The **Credentials** page shows the names and fields of stored credentials, their revisions,
-and who last changed them. It never shows stored values. Every signed-in account can view
-the list; an administrator can create or change a credential.
+{/* screenshot: the Adapters page with the active version of one adapter, so the reader can find the install control */}
+
+## Credentials {#manage-credentials}
+
+Open **Credentials** to view the names and fields of stored credentials, their revisions and the account that last changed each one. The page never shows a stored value. Every signed-in account views the list. A Credential Manager or an administrator creates and changes credentials. See [Manage stored credentials](../integrations/credentials.mdx).
 
 ![Stored credentials without their values](../media/web-interface/credentials.png)
 
-```bash
-infrahub-sync credentials list
-infrahub-sync credentials show NAME
-infrahub-sync credentials create NAME
-infrahub-sync credentials set NAME
-```
+## Accounts {#manage-accounts}
 
-See [Manage stored credentials](../integrations/credentials.mdx) for supported fields, prompts and deletion
-rules.
-
-## Manage accounts
-
-An administrator uses **Accounts** to see each account's level and state, create an account,
-and open its actions. If you sign in with a locally created account, open **My account** in
-the account menu to change your password or create and delete API tokens. If you sign in as
-`admin`, you can view the token list there. The Sync service environment sets the password
-and API token for `admin`.
+Open **Accounts** to view each account's level and state, create an account and open the actions for an account. Only an Account Manager or an administrator sees this page. See [Manage accounts](../deploy/security/accounts.mdx).
 
 ![Account levels and states in the administrator's Accounts page](../media/web-interface/accounts.png)
 
-```bash
-infrahub-sync accounts list
-infrahub-sync accounts create NAME
-infrahub-sync accounts disable NAME
-infrahub-sync accounts enable NAME
-infrahub-sync tokens list
-```
+## Health and My account
 
-See [Manage accounts](../deploy/security/accounts.mdx) for administrator permissions, token creation and
-account recovery.
+Two pages are not in the main menu:
+
+- **Health** opens from the Sync service status in the header. It lists each component of the Sync service and each worker. See [Check health](../deploy/observe/health.mdx).
+- **My account** opens from the account menu in the header. On it, you change your password and create or delete your API tokens. If you sign in as `admin`, you can view the list of tokens there. The environment of the Sync service sets the password and the API token of `admin`.
+
+{/* screenshot: the Health page, so the reader can find the status of the workers */}
+
+## What each account sees
+
+Every signed-in account views configurations, runs, plans, schedules, adapters and the names and fields of stored credentials, and can start syncs, apply plans and manage schedules. A role adds the management of one part of Infrahub Sync, so a page or a button that you do not find can depend on your roles:
+
+- **Configuration Manager**: register sync configurations and their versions.
+- **Adapter Manager**: install adapter versions.
+- **Credential Manager**: create and change stored credentials.
+- **Account Manager**: create and manage accounts. Only this role and administrators see **Accounts** in the main menu.
+
+An administrator has every role. See [Built-in roles](../deploy/security/accounts.mdx#built-in-roles).
 
 ## Open the web interface
 
-The Sync API port also serves the Sync web interface, in which a person views
-configurations and runs and acts on them. Open the address of the Sync API port in
-a browser, by default `http://127.0.0.1:8001`. The web interface needs no other
-port, service or setting.
+The Sync service serves the web interface at the root of its address, on the same port as the Sync API. With Docker Compose, the address is by default `http://127.0.0.1:8001`. The web interface needs no other port, service or setting. [Install Infrahub Sync](../get-started/install.mdx) starts the service.
 
-Each person signs in to the web interface with the name and the password of their account:
+Each person signs in with the name and password of their account. An administrator creates the account; see [Manage accounts](../deploy/security/accounts.mdx).
 
-1. The web interface asks for an account name and a password. Enter them and select
-   **Sign in**.
-2. When the Sync API refuses the sign-in, the page shows one message, the same for a wrong
-   name, a wrong password, a disabled account and a name refused after repeated failures:
-   "The account name or the password is not accepted." When the Sync service is checking too
-   many sign-ins at once, the page asks you to try again in a moment.
-3. When the Sync API accepts the sign-in, it returns a session token. Every request the web
-   interface sends to the Sync API carries that session token, so the person acts with the
-   permissions of their account, as with the CLI.
+1. Open the address in a browser. **Sign in to Infrahub Sync** asks for an account name and a password.
+2. Enter them and select **Sign in**.
 
-The header of every page shows the signed-in account. Its menu opens **My account** and offers
-**Sign out**. Signing out ends the session in the Sync service and signs out all tabs and
-windows at the same Sync address in this browser profile. The
-web interface also removes the session token and shows the sign-in form again when the Sync
-API refuses a request with it, for example after the session was unused for the idle period
-(`INFRAHUB_SYNC_SESSION_IDLE_SECONDS`), after an administrator set a new password for the
-account, or after an administrator disabled or deleted the account. When a person changes their
-own password, the session that made the change stays signed in and their other sessions end.
+When the Sync API refuses a sign-in, the page shows one message, the same for a wrong name, a wrong password, a disabled account and a name refused after repeated failures: "The account name or the password is not accepted."
 
-The browser keeps the session token when you close a tab or window, so you can reopen the web
-interface while your session is valid. The web interface never keeps the password.
+After you sign in, every request that the web interface sends carries a session token, so you act with the permissions of your account, as with the CLI. The browser keeps the session token when you close a tab or window, and the web interface never keeps the password. The header of every page shows the signed-in account. Its menu opens **My account** and offers **Sign out**, which ends the session in the Sync service and signs out every tab and window at the same address in this browser profile.
 
-To give a person access, an administrator creates an account for the person with
-`infrahub-sync accounts create`. This step does not change `.env` or restart a service.
+The web interface shows the sign-in form again when the Sync API refuses a request with your session token. That happens after the session is unused for the idle period (`INFRAHUB_SYNC_SESSION_IDLE_SECONDS`, 8 hours by default), after an administrator sets a new password for the account, and after an administrator disables or deletes the account. When you change your own password, the session that made the change stays signed in and your other sessions end.
 
-The pages name the account that started a run and the account that registered a configuration
-version. A deleted account is shown as
-`Deleted account` followed by a short identifier.
-See [Manage accounts](../deploy/security/accounts.mdx).
+The pages name the account that started a run and the account that registered a configuration version. A deleted account appears as `Deleted account` followed by a short identifier.
 
-Every signed-in account can view, plan and apply the runs of every account, with or
-without a role. The roles of an account add the management of configurations, adapters, stored
-credentials and accounts. See
-[Built-in roles](../deploy/security/accounts.mdx#built-in-roles) and
-[Accounts and API tokens](../reference/sync-http-api.mdx#accounts-and-api-tokens).
-
-With the Configuration Manager role, or as an administrator, you can register a configuration or add a version by
-dropping a sync configuration file on the Configurations page or on a configuration's page. The
-web interface validates the sync configuration and shows the result before it registers it. See
-[Register a sync configuration from the web interface](../mapping/register-and-validate.mdx#web-interface-checks-and-refusals).
-
-The Sync API is served under `/api` on the same port, for example
-`http://127.0.0.1:8001/api/health`. Keep `INFRAHUB_SYNC_API_URL` set to the address
-without `/api`: the CLI adds it. A script that calls the Sync API directly adds
-`/api` to the address. A request outside `/api` from a client that does not accept
-HTML, such as an earlier route address called by a script, receives a "not found"
-error that states that the Sync API is served under `/api`.
+The Sync API is served under `/api` on the same port, for example `http://127.0.0.1:8001/api/health`. See [Call the Sync HTTP API](../automate/http-api.mdx) for the routes, and [Connect the CLI to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api) for the address that the CLI reads.
