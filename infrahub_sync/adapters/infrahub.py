@@ -2166,13 +2166,19 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         which the server matches on. Each create is checked before mutation so a missing
         component cannot become an unkeyed write.
 
-        That upsert is the **only** destination write the operation makes. It carries every
-        cardinality-many relationship as the plan's peer list, and `peers: []` means empty the
-        set rather than leave it alone. Surplus peers go because the destination's Upsert
-        mutation replaces a relationship list rather than merging it — a property of the
-        server, pinned by the live shrink test
+        The upsert carries every cardinality-many relationship as the plan's peer list, and
+        `peers: []` means empty the set rather than leave it alone. Surplus peers go because the
+        destination's Upsert mutation replaces a relationship list rather than merging it — a
+        property of the server, pinned by the live shrink test
         (`tests/integration/test_infrahub_replace_set_shrink_integration.py`) and recorded in
         ADR 0012.
+
+        One exception (ADR 0074): an update whose node's current peers were read, because a
+        relationship is large or an owner is set, writes each cardinality-many relationship as a
+        delta after the upsert, which leaves it out. `RelationshipRemove` removes the current
+        peers the plan does not list and `RelationshipAdd` adds the planned peers the node does
+        not hold, one page per mutation, so the relationship still ends with exactly the
+        planned peers and the peers it keeps are not sent again.
 
         Raises:
             SkippedDeleteOperation: the operation is a recorded delete (a designed
@@ -2336,6 +2342,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 current_node=current_node,
             )
         clear_lineage_on_pool_edges(create_data, node_schema)
+        deltas = _relationship_deltas(references=written_references, create_data=create_data, current_node=current_node)
         node = self._planned_write_node(operation=operation, node_schema=node_schema, create_data=create_data)
         # generate_payload_create retains unknown keys as empty dictionaries. The node
         # drops them while building the input to the mutation, so check that final input.
@@ -2372,8 +2379,27 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             raise
 
         node_id = _require_node_id(node, context=f"for operation {operation.operation_id!r}")
+        for delta in deltas:
+            self._write_relationship_delta(node_id=node_id, delta=delta)
         peers.remember(operation.kind, operation.identity, node_id)
         return node_id
+
+    def _write_relationship_delta(self, *, node_id: str, delta: _RelationshipDelta) -> None:
+        """Remove, then add, the peers of one cardinality-many relationship that change, one page per mutation.
+
+        `RelationshipRemove` and `RelationshipAdd` change only the peers they name, so the peers
+        the node keeps are not sent again. Each added edge carries the properties the upsert
+        would have sent for it: the source, the owner and the protection.
+        """
+        page_size = self.client.pagination_size
+        for mutation, edges in (("RelationshipRemove", delta.removed), ("RelationshipAdd", delta.added)):
+            for start in range(0, len(edges), page_size):
+                self.client.execute_graphql(
+                    query=_RELATIONSHIP_DELTA_QUERY.format(mutation=mutation),
+                    variables={"data": {"id": node_id, "name": delta.field, "nodes": edges[start : start + page_size]}},
+                    branch_name=self.client.default_branch,
+                    tracker=f"mutation-relationship-{mutation.lower()}-{delta.field}",
+                )
 
     def _resolve_peers_in_batches(
         self,
@@ -2669,6 +2695,56 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             "unkeyed and every re-apply would duplicate the object."
         )
         raise UnaccountedIdentityComponentError(msg)
+
+
+@dataclass(frozen=True)
+class _RelationshipDelta:
+    """The peers an update removes from and adds to one cardinality-many relationship."""
+
+    field: str
+    removed: list[dict[str, Any]]
+    added: list[dict[str, Any]]
+
+
+_RELATIONSHIP_DELTA_QUERY = "mutation ($data: RelationshipNodesInput!) {{ {mutation}(data: $data) {{ ok }} }}"
+
+
+def _relationship_deltas(
+    *,
+    references: Sequence[RelationshipReference],
+    create_data: dict[str, Any],
+    current_node: InfrahubNodeSync | _NotRead | None,
+) -> list[_RelationshipDelta]:
+    """Take out of the upsert each cardinality-many relationship to write as a delta, and return the deltas.
+
+    Only an update whose node's current peers were read: the peers it removes are the current
+    peers the plan does not list, and the peers it adds are the planned peers the node does not
+    hold. The relationship ends with exactly the planned peers, as with the upsert (ADR 0012).
+    A relationship with an edge allocated from a resource pool stays in the upsert.
+    """
+    if current_node is None or isinstance(current_node, _NotRead):
+        return []
+    deltas: list[_RelationshipDelta] = []
+    for reference in references:
+        edges = create_data.get(reference.field)
+        if reference.cardinality != "many" or not isinstance(edges, list):
+            continue
+        if any(not isinstance(edge, dict) or "from_pool" in edge or not edge.get("id") for edge in edges):
+            continue
+        current = set(getattr(current_node, reference.field).peer_ids)
+        planned = {edge["id"] for edge in edges}
+        added = [
+            {
+                "id": edge["id"],
+                **{f"_relation__{prop}": edge[prop] for prop in _LINEAGE_EDGE_PROPERTIES if prop in edge},
+            }
+            for edge in edges
+            if edge["id"] not in current
+        ]
+        removed = [{"id": peer_id} for peer_id in sorted(current - planned)]
+        del create_data[reference.field]
+        deltas.append(_RelationshipDelta(field=reference.field, removed=removed, added=added))
+    return deltas
 
 
 def _emptied_one_peer_fields(operation: PlannedOperation) -> list[str]:

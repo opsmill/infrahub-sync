@@ -193,5 +193,15 @@ def test_a_large_relationship_is_written_exactly_and_its_references_carry_the_hf
         peers=adapter.new_peer_resolver(),
     )
 
-    rack = client.get(kind=RACK_KIND, id=rack_id, only=["tags"], populate_store=False)
-    assert set(cast("RelationshipManagerSync", rack.tags).peer_ids) == {tag_ids[name] for name in second}
+    # The update wrote `tags` as a delta: the rack ends with exactly the planned tags, and each
+    # added edge carries the source the upsert would have sent. Read with a query of its own,
+    # because the SDK sets edge properties dynamically.
+    query = (
+        f'{{ {RACK_KIND}(ids: ["{rack_id}"]) {{ edges {{ node {{ tags {{ edges {{ node {{ id }} '
+        "properties { source { id } } } } } } } }"
+    )
+    edges = client.execute_graphql(query=query)[RACK_KIND]["edges"][0]["node"]["tags"]["edges"]
+    assert {edge["node"]["id"] for edge in edges} == {tag_ids[name] for name in second}
+    assert adapter.lineage is not None
+    sources = {edge["node"]["id"]: (edge["properties"]["source"] or {}).get("id") for edge in edges}
+    assert set(sources.values()) == {adapter.lineage.source.id}

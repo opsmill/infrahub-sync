@@ -125,9 +125,15 @@ def test_an_update_of_a_large_relationship_queries_only_the_peers_the_node_does_
     queries = _queries(client)
     assert len(queries) == 1, "The 15 new peers are resolved in one batch; the 25 current ones need no query."
     assert sorted(queries[0]["name__values"]) == [_tag_name(i) for i in range(PEERS, PEERS + 15)]
-    # The upsert still carries the full planned set (ADR 0012).
-    assert sorted(rendered_relationship_ids(client.mutations[0][1], "members") or []) == sorted(
-        _tag_id(i) for i in planned
+    # The upsert leaves `members` out; the delta removes the 5 current peers the plan drops and
+    # adds the 15 new ones, and the 25 peers the node keeps are not sent.
+    assert client.mutation_names == [f"{TEAM_KIND}Upsert", "RelationshipRemove", "RelationshipAdd"]
+    assert rendered_relationship_ids(client.mutations[0][1], "members") is None
+    assert sorted(rendered_relationship_ids(client.mutations[1][1], "members") or []) == sorted(
+        _tag_id(i) for i in range(5)
+    )
+    assert sorted(rendered_relationship_ids(client.mutations[2][1], "members") or []) == sorted(
+        _tag_id(i) for i in range(PEERS, PEERS + 15)
     )
 
 
@@ -204,3 +210,45 @@ def test_identities_that_record_a_destination_id_are_read_in_pages_of_ids() -> N
     for identity in identities:
         assert resolver.resolve(peer_kind=TAG_KIND, identity=identity, referring_operation_id="op") == identity["id"]
     assert len(_queries(client)) == 1, "Every peer was resolved from the batch."
+
+
+def test_an_empty_planned_list_removes_every_current_peer_through_the_delta() -> None:
+    """The relationship ends with exactly the planned peers, as with the upsert (ADR 0012)."""
+    client = TagDestination()
+    client.existing_peers[TEAM_KIND, "members"] = [_tag_id(i) for i in range(PEERS)]
+
+    _apply(client, _team("update", []), owner="owner-group-1")
+
+    assert client.mutation_names == [f"{TEAM_KIND}Upsert", "RelationshipRemove"]
+    assert sorted(rendered_relationship_ids(client.mutations[1][1], "members") or []) == sorted(
+        _tag_id(i) for i in range(PEERS)
+    )
+
+
+def test_the_delta_is_written_one_page_per_mutation() -> None:
+    client = TagDestination(count=PEERS * 3)
+    client.pagination_size = 20
+    client.existing_peers[TEAM_KIND, "members"] = [_tag_id(i) for i in range(PEERS)]
+    client.peer_hfids = {_tag_id(i): [_tag_name(i)] for i in range(PEERS)}
+
+    _apply(client, _team("update", range(PEERS, PEERS * 2 + 15)))
+
+    assert (
+        client.mutation_names
+        == [f"{TEAM_KIND}Upsert", "RelationshipRemove", "RelationshipRemove"] + ["RelationshipAdd"] * 3
+    )
+    added = [
+        rendered_relationship_ids(query, "members") or []
+        for name, query in client.mutations
+        if name == "RelationshipAdd"
+    ]
+    assert [len(page) for page in added] == [20, 20, 5]
+
+
+def test_an_update_whose_current_peers_are_not_read_keeps_the_upsert() -> None:
+    client = TagDestination()
+
+    _apply(client, _team("update", range(3)))
+
+    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert len(rendered_relationship_ids(client.mutations[0][1], "members") or []) == 3
