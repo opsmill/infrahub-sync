@@ -1,0 +1,46 @@
+dev/specs/docs/integrations-webex.md
+  s_902467517a6b7a::t_91276f2f48ebe6 1-112
+dev/specs/docs/integrations-webex.checks.md
+  s_902467517a6b7a::t_58023b0f5324b5 79
+  s_902467517a6b7a::t_412cbf759eaf4c 1,3-5,7,9,11-43,45,47,49-75,77,81,83-85
+  s_902467517a6b7a::t_b1f92864fc329f 76
+docs/docs/integrations/webex.mdx
+  s_902467517a6b7a::t_27949c1d426664 180
+  s_902467517a6b7a::t_f8290c0112a102 14,19
+  s_902467517a6b7a::t_38695b252c3344 3
+  s_902467517a6b7a::t_9437e00bd9188c 27
+  s_902467517a6b7a::t_f5d81ee49b9ff1 25
+  s_902467517a6b7a::t_93575c80e6ba70 130-132
+  s_902467517a6b7a::t_59245ad4b746c9 189
+  s_902467517a6b7a::t_08026a1c41a666 30,33
+  s_902467517a6b7a::t_1bef6379e5696d 59
+  s_902467517a6b7a::t_fc9e76fbe4f286 119
+  s_902467517a6b7a::t_0567464bc75360 190-191
+  s_0640602e88ec5a::t_a8a79a3bb94e4a 102,182-183,195-197,201-210,212,218,220-221
+dev/specs/docs/integrations-webex.questions.md
+  s_902467517a6b7a::t_c27ab8c25b795a 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eae47b962682278a9431e9b79b01c77fda00d696",
+  "prompts": {},
+  "sessions": {
+    "s_0640602e88ec5a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a807e3eac0a014836",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
