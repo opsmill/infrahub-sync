@@ -1,0 +1,27 @@
+dev/specs/docs/integrations-slurpit.questions.md
+  s_902467517a6b7a::t_c72c52df177323 1-15
+dev/specs/docs/integrations-slurpit.checks.md
+  s_902467517a6b7a::t_5132c8d2ab2c9a 145-185
+docs/docs/integrations/slurpit.mdx
+  s_902467517a6b7a::t_5132c8d2ab2c9a 158,162
+  s_902467517a6b7a::t_d0eccae9150403 3,45-48,51,103,168-169,177
+  s_902467517a6b7a::t_54755482308caf 163
+dev/specs/docs/integrations-slurpit.md
+  s_902467517a6b7a::t_5132c8d2ab2c9a 522-538
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "26b720a337cfbf20525db5bede8c3e75236a70dc",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
