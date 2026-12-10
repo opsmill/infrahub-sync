@@ -1,44 +1,50 @@
 # Checks: Guides overview (`docs/docs/guides/overview.mdx`)
 
-## Subject walk (24 sentences and list items with a verb)
+## Subject walk (28 sentences and list items with a verb)
 
-1. A guide — goes through (a page can lead the reader through a situation: ok)
+1. A guide — goes through (ok)
 2. It — links (ok)
-3. the commands and settings — stay (on the task pages: ok)
+3. the commands and settings — stay (on those pages: ok)
 4. you — have not synced (ok)
-5. imperative "start with" (reader: ok)
+5. imperative "start with" (ok)
 6. you — first need to know (ok)
-7. imperative "see" (ok)
-8. These guides — follow (the stages: acceptable for a guide's order; kept)
-9. a team — goes through (ok)
-10. one team — uses (ok)
-11. other teams or scripts — read (ok)
-12. you — decide (ok)
-13. imperative "move" (ok)
-14. imperative "map" (ok)
-15. the NetBox schema — is published (ok)
-16. only example sync configurations — exist (ok)
-17. another team — runs (ok)
-18. the system — comes from ... (ok)
-19. Infrahub — must stay current (ok)
-20. nobody — starts (ok)
-21. a discovery tool — finds (ok)
-22. you — want Infrahub to hold (ok)
-23. Infrahub — hold (ok)
-24. no guide — matches; you — read (ok)
+7. imperative "read" (ok)
+8. These guides — follow the stages (an order of guides: kept)
+9. you — run (first stage)
+10. you — migrate (second stage)
+11. the old system — keeps running (ok)
+12. you — keep both in sync (third stage)
+13. another team — owns (ok)
+14. the guide — covers (a guide can cover a stage: ok)
+15. one team — uses; other teams or scripts — read; you — decide (ok)
+16. imperative "move" (ok)
+17. imperative "change" (ok)
+18. Infrahub — offers; imperative "do" (ok)
+19. No guide — covers (states absence: ok)
+20. the Infrahub Marketplace — publishes (ok)
+21. the page "Prepare the Infrahub schema" — explains (link-sentence form used across the docs: kept)
+22. the Nautobot adapter page — links (ok)
+23. another team — runs; Infrahub — must stay current; anyone — starts (ok)
+24. a discovery tool — finds; you — want Infrahub to hold (ok)
+25. imperative "check", "sync" (ok)
+26. a team — relies; you — make (ok)
+27. imperative "read"; you — are doing (ok)
+28. no guide — matches (ok)
 
-Rewritten after the walk: 0.
+The five closing list items have no verb of their own.
+
+Rewritten after the walk: 1. The first draft of the stage sentence made each stage the subject of "runs", "migrates" and "keeps"; a stage cannot do these, so the verbs now belong to "you".
 
 ## Verb walk (9 non-technical verbs and expressions)
 
-1. "goes through" (a situation): means "covers each step of"; kept, literal enough.
+1. "goes through" (a situation): means "covers each step of"; kept.
 2. "start with": kept.
 3. "follow the stages": kept.
 4. "keep both in sync": the product's own phrase.
-5. "stay in sync": same.
-6. "arrive/arrives": not used.
-7. "stay on those pages": meaning "are described only on"; kept.
-8. "move your data": literal for data copied to Infrahub; kept, matches the migration page.
-9. "holds" (data): literal in this section; the docs use "holds".
+5. "keeps running" (the old system): literal.
+6. "owns" (data): the guides' own word.
+7. "holds" (data): literal here.
+8. "move your data": matches the migration page.
+9. "stay current": the guides' own phrase.
 
-Replaced: 0.
+Replaced: 0. Naturalness read: once, continuous.
