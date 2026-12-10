@@ -42,7 +42,7 @@ except ImportError as exc:
         raise
     # The optional extra is missing: exactly one actionable line naming it,
     # never a traceback. `from None` keeps the ImportError out of the output.
-    # `sys.stderr.write` rather than `print()` (which the sync configuration's AST test
+    # `sys.stderr.write` rather than `print()` (which the package's AST test
     # rejects) and rather than `logging`, so a startup refusal does not depend
     # on logging configuration that is not in place yet.
     sys.stderr.write(f"{MISSING_EXTRA_MESSAGE}\n")

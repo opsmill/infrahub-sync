@@ -8,7 +8,7 @@ stored source, the version row, the history entry and the event in one transacti
 created and no flow run starts. With ``check``, the Sync API fetches the source and runs every check, and
 stores nothing (T231).
 
-The repositories are served over HTTPS by ``git http-backend`` in a thread of the test, and the sync configuration
+The repositories are served over HTTPS by ``git http-backend`` in a thread of the test, and the package
 index by a thread of the test. Nothing reaches another computer.
 """
 

@@ -4,7 +4,7 @@ The reserved names of the image are removed (FR-020 removed, T217): any name is 
 adapter source. ``infrahub`` stays refused while it is part of Sync (``SYNC_ADAPTER_NAMES``): the
 install from an adapter source passes :func:`check_sync_adapter_name` to the checks of the source
 (``infrahub_sync/adapter_files/source_archive.py``). The generic REST API adapter left the Sync
-sync configuration (T282) and is installed like any other adapter.
+package (T282) and is installed like any other adapter.
 
 A refusal holds the name and the version that the declaration states, and no other content.
 """

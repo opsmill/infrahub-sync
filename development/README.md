@@ -103,9 +103,9 @@ sequence.
 
 ### The `from-netbox` example check
 
-The check runs the shipped `examples/netbox_to_infrahub` package against the `demo` dataset
-and a fresh development stack. The shipped package names the public NetBox demo, so
-`netbox.demo-package` writes a copy to `.netbox/from-netbox.local.yml` that differs only in
+The check runs the shipped `examples/netbox_to_infrahub` sync configuration against the `demo` dataset
+and a fresh development stack. The shipped sync configuration names the public NetBox demo, so
+`netbox.demo-configuration` writes a copy to `.netbox/from-netbox.local.yml` that differs only in
 its two `url` settings. [Testing tiers](../dev/guidelines/testing-tiers.md#the-from-netbox-example-check)
 lists every command, from a fresh Infrahub to `diff` and `sync`.
 

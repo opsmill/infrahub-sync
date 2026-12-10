@@ -5,7 +5,7 @@ One case for each stop point of ``quickstart.md`` section 1, and the install wit
 end of the process does, so no handler releases the receipt. The request is sent inside
 ``killed_process``, because a killed process runs no ``finally`` either.
 
-The repository is served over HTTPS by ``git http-backend`` in a thread of the test, and the sync configuration
+The repository is served over HTTPS by ``git http-backend`` in a thread of the test, and the package
 index by a thread of the test, as in ``test_adapter_install_adapter_source.py``. Nothing reaches
 another computer.
 

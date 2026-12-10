@@ -85,15 +85,15 @@ def test_bootstrap_has_no_step_that_installs_the_adapters_of_the_image() -> None
         assert not hasattr(bootstrap, name), name
 
 
-def test_the_sync_configuration_reads_no_list_of_the_image() -> None:
+def test_the_sync_package_reads_no_list_of_the_image() -> None:
     """No module of the Sync package names `image_adapters.json` or the directory of the files of the image."""
-    sync_configuration = REPO_ROOT / "infrahub_sync"
-    for path in sorted(sync_configuration.rglob("*.py")):
+    package = REPO_ROOT / "infrahub_sync"
+    for path in sorted(package.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert "image_adapters.json" not in text, path
         assert "/opt/infrahub-sync/adapters" not in text, path
-    assert not (sync_configuration / "adapter_files" / "names.py").exists()
-    assert not (sync_configuration / "adapter_files" / "image.py").exists()
+    assert not (package / "adapter_files" / "names.py").exists()
+    assert not (package / "adapter_files" / "image.py").exists()
 
 
 # --- The bootstrap job ---------------------------------------------------------------------------

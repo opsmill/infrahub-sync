@@ -236,7 +236,7 @@ services:
   # startup would make every restart a write.
   #
   # It registers nothing. A started deployment holds an empty configuration
-  # registry until an operator registers a package through the API, so this job
+  # registry until an operator registers a sync configuration through the API, so this job
   # takes no configuration input and reaches no destination.
   sync-bootstrap:
     image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a7}"
