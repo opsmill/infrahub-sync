@@ -244,6 +244,9 @@ Each worker installs every active version before a run needs it: when it starts,
 
 An adapter with compiled libraries, such as `ipfabricsync` and `msgraphsync`, loads only from a directory on a mount that allows loading compiled code. The worker checks the mount before it installs such a version. When the mount has the option `noexec`, the run is refused with `adapter-unpack-dir-noexec`, and the message names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`.
 
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
 ### On Docker Compose {#adapter-unpack-directory}
 
 `docker-compose.yml` gives `sync-worker` one named volume for the installed versions, and points the worker at it:
@@ -262,6 +265,9 @@ volumes:
 - When the directory is on a mount with `noexec`, for example after an override removes the volume or points the setting at another directory, the worker refuses each run of an adapter with compiled code with `adapter-unpack-dir-noexec`.
 - `sync-api` has a `tmpfs` mount at the same path that allows loading compiled code, with a size of 512 MiB. `docker-compose.yml` does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-api`, and the Sync API installs no adapter version there.
 
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
 ### On Kubernetes
 
 {/* TODO: the Helm chart is not published (infrahub-helm pull request 129, whose chart `appVersion` names an earlier pre-release), so everything in this subsection describes the chart source at commit 8950958 and a change that the chart needs, and can change. A maintainer of opsmill/infrahub-helm can confirm it at release. */}
@@ -269,6 +275,9 @@ volumes:
 The chart mounts the three scratch directories of the worker as `emptyDir` volumes in memory, with no size limit, and does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Whether these volumes allow loading compiled code on a cluster is not known. The flock locks hold between processes and containers that share one file system on one node. Give each worker pod a volume of its own, or a volume that only pods of one node share. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
 
 The chart has no value for a volume of installed adapter versions. The chart needs one volume for the installed versions of the worker, mounted without `noexec`, with `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` set to its path. A volume on disk keeps the installed versions across a restart of the pod, and an `emptyDir` volume loses them, so that the worker installs them again.
+
+</TabItem>
+</Tabs>
 
 ## Settings of the deployment for adapters {#settings-of-the-deployment-for-adapter-files}
 
@@ -286,6 +295,9 @@ Each setting is an environment variable of the Infrahub Sync services. A limit i
 
 Set a limit to the same value on every service that reads it: the Sync API applies it during an install, and the worker applies it again when it installs the version.
 
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
 ### Change a setting on Docker Compose {#adapter-file-settings}
 
 `docker-compose.yml` sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-worker` and reads no other limit of adapter installs from `.env`, so `sync-api` and `sync-worker` run with the defaults. To change one, set it in `docker-compose.override.yml` on each service that reads it:
@@ -301,6 +313,9 @@ services:
 ```
 
 Then run `docker compose up -d --wait`, which recreates the services with the new values.
+
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
 
 ### Change a setting on Kubernetes
 
@@ -318,6 +333,9 @@ worker:
     - name: INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES
       value: "402653184"
 ```
+
+</TabItem>
+</Tabs>
 
 ## Set the package indexes {#set-the-package-indexes}
 
@@ -344,11 +362,17 @@ The lock of the `ipfabricsync` adapter takes the library `urllib3-future` from t
 
 Infrahub Sync does not limit the network of the computer that the services run on. Limiting the network of the deployment is the job of the operator, for example with a firewall or a network policy that lets the services reach these addresses only.
 
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
 ### On Docker Compose {#adapter-install-network}
 
 Set `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` in `.env`. Compose gives both to `sync-api` and `sync-worker`. For a private index, create a `netrc` file on the host and set `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` to its path. Compose mounts the file at `/run/secrets/runtime-netrc` in `sync-api` and `sync-worker`, and sets `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to that path. The file holds a `machine` entry for each index host, with its `login` and `password`. Because any installed adapter can read this file, give it an account that can only read the index, and keep the host file restricted.
 
 `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms reach `sync-api` and `sync-worker`. Compose adds `sync-api`, `prefect-server`, `object-store`, `postgres`, `localhost` and `127.0.0.1` after your own `NO_PROXY` and `no_proxy` entries, so calls between the containers do not go through the proxy. Set `NO_PROXY` to the other hosts that bypass the proxy, such as a source or destination of a sync or an external object store. Recreate the services with `docker compose up -d --wait` after you change an index, the `netrc` file, a proxy or the certificate directory. No image rebuild is needed.
+
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
 
 ### On Kubernetes
 
@@ -357,6 +381,9 @@ Set `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URL
 The chart has no value for the package indexes, a `netrc` Secret, a proxy or an extra volume. At commit 8950958 the chart's only ways to pass these settings are `api.extraEnv` and `worker.extraEnv`. The chart needs the package index settings and a Secret that holds the `netrc` file, mounted in the Sync API pod and the worker pods, with `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` set to its path. The `netrc` file holds a `machine` entry for each index host. Give it an account that can only read the index.
 
 Pass `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms to both processes when a proxy is needed. Include the Sync API, the object store, Prefect and the sources and destinations that a sync reaches directly in `NO_PROXY`. A sync run inherits the environment of the worker. Limit the network of the Sync API pod and the worker pods with a network policy that permits the hosts above.
+
+</TabItem>
+</Tabs>
 
 ## When a run cannot load its adapter {#when-a-run-cannot-load-its-adapter}
 

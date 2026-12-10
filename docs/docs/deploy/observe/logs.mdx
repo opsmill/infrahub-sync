@@ -111,6 +111,9 @@ Read the log of a service when a component shows `down` on the Health page or a 
 service writes its log to its container output, and the container platform keeps it. Infrahub Sync has
 no log forwarding.
 
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
 ### Read the logs of a Compose deployment
 
 Print the last 200 lines of every service, or of one service:
@@ -126,6 +129,9 @@ jobs `db-bootstrap` and `sync-bootstrap` have logs too. A start that Infrahub Sy
 the service that refused it; for example, `sync-api` logs the message about an invalid
 `INFRAHUB_SYNC_PREFECT_UI_URL`.
 
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
 ### Read the logs of a Kubernetes deployment
 
 Read the log of a Deployment, or of one pod. The Deployments of a release are `infrahub-sync-api`,
@@ -140,6 +146,9 @@ kubectl -n infrahub-sync logs <pod name> --previous
 ```
 
 {/* TODO: the Helm chart is not published (opsmill/infrahub-helm#129). Check the Deployment names and these commands against the published chart. The maintainer of the chart can supply it. */}
+
+</TabItem>
+</Tabs>
 
 ### Format of the lines of Infrahub Sync
 
@@ -176,6 +185,9 @@ To delete old flow runs, set both settings on the `prefect-server` service:
 | `PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED` | `events` | The kinds of record that the vacuum service deletes. The value replaces the default, so keep `events` in the list and add `flow_runs`. |
 | `PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD` | 90 days | How long after a flow run ends it can be deleted, in seconds. The value must be more than 1 hour. |
 
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
 For Docker Compose, add the settings to `docker-compose.override.yml`. This example keeps flow runs for
 30 days:
 
@@ -186,6 +198,9 @@ services:
       PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED: "events,flow_runs"
       PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD: "2592000"
 ```
+
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
 
 The chart for Kubernetes sets neither setting either, so Prefect keeps every flow run there too. The
 chart passes extra environment variables to the Prefect server through `prefectServer.extraEnv` in the
@@ -201,6 +216,9 @@ prefectServer:
 ```
 
 {/* TODO: the Helm chart is not published (opsmill/infrahub-helm#129). The statements about the Kubernetes settings come from the chart in that pull request. Check them against the published chart. The maintainer of the chart can supply it. */}
+
+</TabItem>
+</Tabs>
 
 After Prefect deletes a flow run, `runs logs` for that sync fails with `log-expired`. The record of the
 sync, its results, its files and its events stay.

@@ -3,6 +3,9 @@ title: Troubleshoot a deployment
 description: Find the symptom of an installation that does not start, a service that stops or a CLI that cannot connect, and apply the action for its cause.
 ---
 
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
 When an installation of Infrahub Sync does not start, a service stops, or the CLI cannot connect, find the
 symptom in the table for the stage where it happens, and apply the action in the same row. The tables
 describe a Docker Compose installation. For a sync that failed while the installation works, follow
@@ -25,6 +28,9 @@ when validation reports one.
 - When the validation of a sync configuration reports a finding, look it up by its code in the
   [validation messages](../reference/validation-messages.mdx). The message can change, and
   the code does not.
+
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
 
 ## Failures before the start
 
@@ -97,6 +103,22 @@ variable and the rule, never the value. Correct the value in `.env`, then run `d
 | The log names `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` | The value is not a whole number from 60 to 999999999999. | Set a whole number in that range, or leave the variable empty for the default of 28800 seconds. |
 | The log names `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` or `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` is not a whole number of seconds from 1 to 60, or `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` is not a whole number from 1 to 999999999. | Set a whole number in the range. |
 
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
+## A pod that the start check refuses
+
+A Sync API pod or a worker pod that the start check refuses logs what it found in the bootstrap record and
+what it expected, then exits. Kubernetes restarts the pod, with a longer delay after each failure, until the
+bootstrap Job has written the record. Read the log of the pod that stopped with
+`kubectl -n infrahub-sync logs <pod name> --previous`. For the log line and the order in which the services
+start, read [Start order and the bootstrap record](./install/overview.mdx#start-order-and-the-bootstrap-record).
+
+{/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129), so this section covers only the start check. How the bootstrap Job reports a failure and how the pods report health are not documented. The maintainer of the chart can supply them. */}
+
+</TabItem>
+</Tabs>
+
 ## Failures of `infrahub-sync` commands
 
 The CLI sends `INFRAHUB_SYNC_API_TOKEN` when the variable is set and not empty. Otherwise it sends the
@@ -120,16 +142,6 @@ error. In the table, find the row whose first column matches the label and the f
 | `error: compatibility` | The version of the Sync API is one that the CLI cannot use. The lines `server_version` and `api_versions` show the versions. | Use a CLI of the same release as the Sync service. The `cli` service runs the image of the installation. |
 | A person's sign-in is refused although the password is right | After 5 failed sign-ins for one name in 15 minutes, Infrahub Sync refuses that name for 15 minutes, with the same message as a wrong password. | An administrator or an Account Manager runs `infrahub-sync accounts unlock NAME`. Only an administrator can unlock `admin` or another administrator. Restarting `sync-api` also ends the refusal of `admin`. Read [End a refusal after repeated failed sign-ins](./security/accounts.mdx#end-a-refusal-after-repeated-failed-sign-ins). |
 | The `cli` service cannot read a mounted sync configuration | The container runs as user ID 10001, so other users must be able to read the file. | Run `chmod 0644` on the file, and mount it read-only. Read [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration). |
-
-## Kubernetes
-
-A Sync API pod or a worker pod that the start check refuses logs what it found in the bootstrap record and
-what it expected, then exits. Kubernetes restarts the pod, with a longer delay after each failure, until the
-bootstrap Job has written the record. Read the log of the pod that stopped with
-`kubectl -n infrahub-sync logs <pod name> --previous`. For the log line and the order in which the services
-start, read [Start order and the bootstrap record](./install/overview.mdx#start-order-and-the-bootstrap-record).
-
-{/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129), so this section covers only the start check. How the bootstrap Job reports a failure and how the pods report health are not documented. The maintainer of the chart can supply them. */}
 
 ## Problems when you register or run a sync
 
