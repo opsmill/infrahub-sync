@@ -1,0 +1,34 @@
+dev/specs/docs/plan-and-apply-create-review-apply.checks.md
+  s_902467517a6b7a::t_100d9018a627be 3,5,7,10-11,13-16,18-72,74,76-87,91
+  s_902467517a6b7a::t_61efca5c19f46b 17
+dev/specs/docs/plan-and-apply-create-review-apply.md
+  s_902467517a6b7a::t_5841c126ed2b75 133-148
+dev/specs/docs/plan-and-apply-create-review-apply.questions.md
+  s_902467517a6b7a::t_e7abb98e7dd890 1-5
+docs/docs/plan-and-apply/create-review-apply.mdx
+  s_0640602e88ec5a::t_b8e86ffcf24714 3,9,11,15,17,20,23,33-36,43,55-82,86,88,95,104,106,108-109,111-114,126-129,131-141,151,153,163,165-169,171,173,179-186,197,201,203,205-207,209,214-215,217,219,224,230-240,242-267,270-279,286,302-318,320,322-323,325,327-330,343-357,363-371,377-390,392-397,401,403,408-411,415,419,423,430-431,519,550-552
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9984a760f5ef3f25fdb69656561ca5ac61cb8ddf",
+  "prompts": {},
+  "sessions": {
+    "s_0640602e88ec5a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a807e3eac0a014836",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
