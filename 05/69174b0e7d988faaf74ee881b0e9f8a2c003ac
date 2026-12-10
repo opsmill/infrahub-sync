@@ -1,0 +1,22 @@
+dev/specs/docs/deploy-install-adapters.md
+  s_902467517a6b7a::t_16e22b518f6b1e 1-47,49,51-94
+  s_902467517a6b7a::t_dc3244057d1d2b 48,50
+dev/specs/docs/deploy-install-adapters.questions.md
+  s_902467517a6b7a::t_d9060b6bc68826 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0569174b0e7d988faaf74ee881b0e9f8a2c003ac",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
