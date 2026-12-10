@@ -87,3 +87,20 @@ Count: 62 sentences or clauses. Rewritten: 3 (items 5 and 17, and the three link
 14. "refuses": a request or write is refused; used in the sources.
 
 Count: 14 listed, 2 replaced (items 2 and 9).
+
+## Round 3 (full pass against the code at 225d89617 and later)
+Claims verified, with sources:
+- Both sides read at the same time: `potenda/__init__.py:967-996` (`concurrent_load` default True; no caller sets False).
+- Any signed-in account plans, reviews, applies: `account_roles.py:69-97`.
+- Plan and sync read in full, apply and resume read only the destination schema: `runtime_schema/worker.py:63-65`; `reference/incremental-extraction.mdx`.
+- Missing mapped kind stops plan: `runtime_schema/worker.py:235-241, 448`.
+- Apply refuses a changed schema before reading the source: `service/flow.py:508-527`, `plan/errors.py:474-486`.
+- Deletes recorded, never executed: `plan/derive.py:1171`, `service/flow.py:1951`.
+- Left-out records: dependents left out, optional referrers kept: `plan/problems.py:674`; Dropdown reason `plan/problems.py:71`.
+- Sync with left-out records stops for a person; a schedule's left-out setting can write the rest: `service/flow.py:1579-1618, 1838`; `automated-syncs/schedule.mdx:32`.
+- Run phases `apply-failed`, `apply-interrupted`, `sync-interrupted`: `service/flow.py:2435-2477` (`f"{stage}-interrupted"`).
+- Resume conditions: `service/service.py:187-203, 790-900`.
+- Destination other than Infrahub: `runtime_schema/worker.py` `_destination_classes`; `integrations/peering-manager.mdx:11-38`.
+Changed in this round: record dependents ("requires"), schedule left-out setting, apply schema refusal, Proposed Change capitalised, link texts aligned to current page titles, destination paragraph added, Peering Manager TODO resolved.
+Subject walk of the sentences added or rewritten in round 3 (11): destination | is Infrahub; sentence about adapter | names; version | declares; Peering Manager | can have; page | describes (REWRITTEN below); a write to Peering Manager | has no branch; apply | stops; you | create; a plan saved before a change | is refused; schedule | has (left-out setting); schedule | starts. "This page describes" fails the actor test: rewritten to "A write to Infrahub is described here; where a write to another destination differs, the text says so" is not better, so the sentence now reads "The stages below are those of a write to Infrahub; the text says where a write to another destination differs."
+Verb walk of the round 3 additions (8): "names" (literal), "declares" (literal, matches the manifest term), "stops" (literal), "refused" (literal), "decides" (replaced by "has a setting ... with the setting off ... on"), "starts" (literal), "requires" (literal), "leaves out" (product term).
