@@ -87,3 +87,9 @@ Rewrites after the walk: 6 (7, 12, 28, 29, 33, 48). Rewrites 1, 2 and 6 are appl
 17. "raise `--wait-timeout`" -> literal (increase)
 
 Replaced: 3 (6, 11, 13) plus rewrites above; all applied in the file.
+
+## Revision round: subject and verb walks (new and rewritten sentences)
+
+Subject walk (subject -> verb; can it act?): 1 a Configuration Manager -> registers; 2 an Adapter Manager -> installs; 3 the Sync image -> does not include; 4 a Credential Manager -> stores; 5 every other account -> can create; 6 the adapter pages -> give; 7 the Nautobot adapter -> reads; 8 the fields -> must cover; 9 the plan -> refuses; 10 Infrahub Sync -> writes; 11 a plan for a missing branch -> fails; 12 the sync configuration -> declares; 13 every run -> writes; 14 the plan -> lists (x3); 15 the apply -> needs / refuses / writes; 16 you -> treat; 17 the nodes -> are; 18 the default branch -> does not change; 19 the `sync` command -> is, asks; 20 the old node -> stays; 21 Infrahub Sync -> does not move; 22 the changes -> are written (passive, actor is the schedule: kept, "so that the changes ... are written to Infrahub"); 23 the sync -> compares and writes; 24 a plan -> cannot show; 25 the run -> read; 26 a new plan -> lists; 27 a node -> is overwritten; 28 a person -> loses; 29 a schedule -> keeps running; 30 the destination -> sets; 31 the values -> stay protected; 32 the run -> continues; 33 each plan -> reads. 33 subjects, 0 rewritten after the walk (item 22 reworded earlier from "Infrahub receives").
+
+Verb walk (non-technical verbs): holds (data in the old sense "holds data": kept, literal), takes a risk (kept), drops data (kept, literal: data is not written), stay in production (kept), loses the edit (literal), leaves out (product term), stays (old node remains: literal), covers a key (kept: names the fields in the key), reads in full (literal). 9 listed, 0 replaced.
