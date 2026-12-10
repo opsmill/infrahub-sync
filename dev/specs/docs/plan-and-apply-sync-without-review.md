@@ -121,3 +121,25 @@ Operations of a run, from the CLI commands in `infrahub_sync/cli.py` (plan, `run
 - **Step 9 audit passes:** factual (final text re-checked against `cli.py`, `service.py`, `RunActions.tsx`, `StartRunDialog.tsx`, running-a-sync.mdx and orchestration.mdx), placement (path as outlined; no sidebar edit by instruction), customer data (none), voice failure modes and the naturalness read, terminology, corrections ledger (none), overview page content (overview page only), thin input (named in the TODO comments). Subject and verb walks: `dev/specs/docs/plan-and-apply-sync-without-review.checks.md`.
 - **Step 10:** group PR description at `dev/specs/docs/plan-and-apply.pr.md`.
 - Rules read since the last gate: `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-4-create-files.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`. Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md`, `02-workflow/step-11-lint-commit-push.md` (no sidebar or redirect edit; commit per the group brief).
+
+## Revision of 2026-12-10 (full pass at the head of `docs/v3-sidebar-sections`)
+
+Kind of work: smaller update to an existing page, with new facts from the code. Placement is unchanged (`plan-and-apply/sync-without-review.mdx`). Pull request: one, merged by the coordinator. Steps 2.5, 5 and 7 skipped by name: no outline from the user to check, no sidebar or URL change. Step 2.7 comparable docs: not done (no external comparison; the page documents one command of this product).
+
+### Gate summaries (revision)
+
+- Audit of the page (76 lines): the section order is sound. Weaknesses found: no Python client tab; the HTTP API tab had no request; the confirmation for a destination without branches was an open TODO although the code now answers it; the related-pages entry named the phase `sync-interrupted`, which the code never writes; the page did not say that the apply after a stop needs the same `--branch`; the page did not say what a failed sync prints.
+- Code facts, verified at this head (line numbers of the earlier round are obsolete):
+  - Prompt, `--yes`, exit codes 1 and 2: `infrahub_sync/cli.py` 2267-2286 (`_sync_confirmation`), 2350-2362, 2384-2386.
+  - A destination without branches has no branch in the prompt; only the adapter named `infrahub` has branches: `configuration/runtime.py` 36-54.
+  - `POST /runs` with a branch for a destination without branches is `422 destination-has-no-branches`; `sync` without `confirm_writes` is `409 confirmation-required`: `service/service.py` 526-554.
+  - Order inside a one-step sync: plan, save plan, stop when records are left out, verify step, apply: `service/flow.py` 1815-1878, 1988-2025.
+  - The stop text is printed to standard error: `cli.py` 2137-2160.
+  - Deletions are recorded and never executed: `dev/adr/0004-deletes-are-recorded-but-never-executed.md`; the dialog says "does not delete nodes": `StartRunDialog.tsx` 58-61.
+  - Web dialog: title "Start a run", options "Plan for review" and "Sync without review", button "Sync now", checkbox "I confirm this run writes to BRANCH without a review.": `StartRunDialog.tsx` 52-63, 184, 424-436. "Sync without review" only for the latest version: `ConfigurationPage.tsx` 305-313.
+  - The run page offers Apply only for phase `planned` with outcome `planned`: `RunPage.tsx` 322-325, 367, 503-504; a stopped sync has outcome `left-out-review-required`. Reported as a question.
+  - `apply` refuses a plan made for another branch and names the branch to use: `plan/verify.py` 449-515.
+  - A failed or lost write ends with phase `interrupted`, outcome `ambiguous`: `product_store/store.py` 3039-3042; `reference/sync-http-api.mdx` 93-96. No code writes `sync-interrupted`.
+  - Python client: `client/client.py` 343-355, 788-793, 1875-1933; the request model was built with isolated Python from this head.
+- Rules read since the last gate: every rule file of the Start, Research, Plan, Draft, Build and Ship rows except the ones named next. Not read: `03-patterns/overview-page-content.md` (the page introduces no capability), `03-patterns/decision-rules.md` and the pattern files (no new structure), `02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md` (no sidebar or URL change).
+- Corrections ledger: no user corrections in this session.
