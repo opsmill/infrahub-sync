@@ -148,7 +148,7 @@ changes these steps of an image change:
   `INFRAHUB_SYNC_WORKER_TOKEN`, and each worker needs `INFRAHUB_SYNC_WORKER_TOKEN`. The
   `INFRAHUB_SYNC_CREDENTIAL_*` variables are no longer read. A registered version that used a
   `$credential` reference is refused with `422 credential-format-removed`; see
-  [Versions registered with the earlier format](../../integrations/credentials.mdx#versions-registered-with-the-earlier-format).
+  [Configure Infrahub Sync](../install/configure.mdx) for the steps to register it again.
   A `worker_environments` table of an earlier release stays in the database, and nothing reads
   or writes it. If you return to an earlier image, that release needs the
   `INFRAHUB_SYNC_CREDENTIAL_*` variables again and cannot run a version that names a stored

@@ -32,7 +32,7 @@ These refusals come before the checks, and they are not findings:
 
 | Reason or code | What it means |
 | --- | --- |
-| `credential-format-removed` | The file has a top-level `credentials` key or a `$credential` reference. Name a stored credential with `credential: <name>` in the block instead. See [Manage stored credentials](../integrations/credentials.mdx#versions-registered-with-the-earlier-format). |
+| `credential-format-removed` | The file has a top-level `credentials` key or a `$credential` reference. Name a stored credential with `credential: <name>` in the block instead. See [Configure Infrahub Sync](../deploy/install/configure.mdx) for the steps. |
 | `v2_configuration` | The file is a V2 configuration (HTTP `422`). |
 | `invalid_configuration` | The file is not a valid sync configuration (HTTP `400`). |
 | `configuration-name-in-use` | Another sync configuration has this name (HTTP `409`). |
