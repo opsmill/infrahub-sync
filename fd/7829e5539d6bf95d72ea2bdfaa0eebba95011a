@@ -1,0 +1,37 @@
+docs/docs/automate/ai-agent.mdx
+  s_902467517a6b7a::t_2168038e133a9b 3,6-7,9-11,26,30-33,35,39-40,43,46-48,52,54,67,75-76,84,88-91,93-94,96-135,141
+  s_902467517a6b7a::t_6be8726eee19e9 92
+  s_902467517a6b7a::t_cc5e0ee421765f 28
+  s_902467517a6b7a::t_b752409c546b5a 27
+  s_902467517a6b7a::t_2937e49bb0ab5c 29
+dev/specs/docs/automate-ai-agent.checks.md
+  s_902467517a6b7a::t_7e73f5b9da4a16 5,7-61,73-84,86
+  s_902467517a6b7a::t_e2fda001a93a5c 62-64
+  s_856389cff6f511::t_015e2e8b241f3d 3,65
+dev/specs/docs/automate-ai-agent.questions.md
+  s_902467517a6b7a::t_6297e437cecb9e 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd7829e5539d6bf95d72ea2bdfaa0eebba95011a",
+  "prompts": {},
+  "sessions": {
+    "s_856389cff6f511": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-adb0ce1eaba45895d",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
