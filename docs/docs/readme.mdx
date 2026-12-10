@@ -1,172 +1,42 @@
 ---
-title: Infrahub Sync
+title: What is Infrahub Sync?
 ---
 
-Infrahub Sync synchronizes infrastructure data between Infrahub and other systems, such
-as NetBox, Nautobot, IP Fabric, Slurp’it, Cisco ACI, Peering Manager, and systems with a
-REST/JSON API. Describe the source, the destination, and the field mapping in one YAML or
-JSON sync configuration. Then use the `infrahub-sync` client to register the sync configuration,
-plan the changes, review the plan, and apply it.
+Infrahub Sync loads infrastructure data into Infrahub from the systems where a team already keeps it: NetBox, Nautobot, IP Fabric, Slurp'it, Cisco ACI, Prometheus, Peering Manager, and systems that have a REST API. You describe in a sync configuration which records of the source system become which nodes in Infrahub, view every change a sync would make, and apply the changes.
 
-These pages describe V3, built from the `feature/v3-develop` branch. V2 is the 2.x line on
-[PyPI](https://pypi.org/project/infrahub-sync/); select it from the version menu to read
-its documentation. Each V3 candidate's release
-page links the documentation as of that candidate.
+[Choose an adapter](./integrations/overview.mdx) lists every adapter and says which systems each one reads.
 
-## Get started
+## Situations Infrahub Sync is for
 
-1. **Choose how to run V3.** [Install Infrahub Sync](./get-started/install.mdx) describes the two
-   ways: run from source, or run the container image.
-2. **Run a first sync.** Run from source continues to a first sync from a local NetBox. The
-   container image continues to a tutorial for your own
-   [NetBox](./get-started/first-sync.mdx) or
-   [Nautobot](./get-started/first-sync.mdx).
-3. **Write your own configuration.** Continue with
-   [Write a sync configuration](./mapping/write-a-configuration.mdx) and
-   [Run a sync](./plan-and-apply/create-review-apply.mdx).
+- **Keep Infrahub current from a system that another team owns.** Run the same sync configuration again whenever the source changes. Each sync plans only the differences, and an apply writes only those differences. See [Keep Infrahub current from a system another team owns](./guides/keep-in-sync.mdx).
+- **Move from NetBox or Nautobot one model at a time.** Map one model, sync it, and map the next one, while the old system stays in use. See [Migrate from NetBox or Nautobot](./guides/migrate-from-netbox-nautobot.mdx).
+- **Build inventory from what is deployed on the network.** Read the state that IP Fabric or Slurp'it discovered into Infrahub. See [Build inventory from IP Fabric or Slurp'it](./guides/inventory-from-discovery.mdx).
+- **Load real data into a trial Infrahub.** Sync the public NetBox demo into a local Infrahub to evaluate Infrahub with realistic data. See [Try Infrahub Sync with the NetBox demo](./get-started/demo.mdx).
 
-## Use cases
+## Review every change before it is written
 
-- **Migrate from an existing system, one model at a time.** Move data from NetBox,
-  Nautobot, or another source into Infrahub while that system keeps running.
-- **Keep Infrahub in sync with another system.** Run the same configuration again. Each
-  run plans the differences, and apply writes only those differences.
-- **Build inventory from network discovery.** Read discovered state from IP Fabric or
-  Slurp’it into Infrahub.
-- **Translate between data models.** Map source fields to destination fields in YAML, with
-  identifiers, references, static values, filters, and transforms.
+A sync reads the source system and Infrahub, and saves a plan: the nodes it would create or update, and the relationships it would change. Nothing is written to Infrahub until a person reviews the plan and applies it. The apply writes exactly the plan that was reviewed.
 
-## How it works
+[Plan and apply a sync](./plan-and-apply/overview.mdx) describes how to view a plan and apply it. [How Infrahub Sync works](./introduction/how-it-works.mdx) describes each stage of a sync.
 
-### Concepts
+## What Infrahub Sync does not do in 3.0
 
-- **Sync configuration** — a JSON or YAML file that defines one synchronization
-  between two systems. When you register it, the Sync API assigns a configuration ID, a
-  version, and a checksum.
-- **Adapter** — the component that connects Infrahub Sync to one system. It handles the
-  API calls and authentication, and converts the system's data for the sync engine.
-- **Schema mapping** — the part of the sync configuration that maps source fields to destination
-  fields, with identifiers, references between models, and static values.
-- **Plan** — the list of creates, updates, and deletes that a run calculates. The Sync
-  API saves it with a checksum, so you can review it before anything is written.
+- **It does not delete nodes.** When a node in Infrahub has no record in the source system, the plan lists a deletion, and the apply does not run it.
+- **It writes to a destination other than Infrahub only for Peering Manager.** Peering Manager can be a destination when the installed version of its adapter declares that role. Every other adapter that OpsMill maintains is a source only. See [Choose an adapter](./integrations/overview.mdx).
 
-### Register, plan, review, apply
+{/* TODO: whether Infrahub Sync 3.0 will write to destinations other than Infrahub and Peering Manager is not known. The product owner can say which destinations are intended and when. */}
 
-1. `infrahub-sync configs register <sync-configuration.yml>` registers the sync configuration. Later commands use
-   the returned configuration ID and version.
-2. `infrahub-sync plan --config-id <id> --version <version> --reason <reason>` asks the
-   worker to read both systems and save a plan. The destination is not changed. The
-   client waits for the plan by default and prints its summary and checksum.
-3. `infrahub-sync runs plan <run-id> --detail` shows the saved plan again, for example
-   after you started the run with `--no-wait`.
-4. `infrahub-sync apply <run-id> --expected-checksum <checksum> --reason <reason>` writes
-   exactly the reviewed plan.
+## Ways to work with Infrahub Sync
 
-`infrahub-sync sync --config-id <id> --version <version> --reason <reason>` calculates a
-plan and writes it in one run, with no stop for review. It first asks you to confirm the
-destination branch; a script passes `--yes`.
+You can work with Infrahub Sync in the web interface, with the CLI, with the Python client, or with the HTTP API. All four use the same Sync API, so a sync that you start in one interface is listed in the others. [Ways to work with Infrahub Sync](./introduction/interfaces.mdx) says what each interface is for.
 
-When `order` is omitted, the write order comes from the mapping's references. A plan
-records destination objects that have no match in the source as deletes, and apply never
-executes them.
+## Where to go next
 
-After a failed write, inspect the run record and the destination before you create a
-fresh plan. A failed operation can have written part of its change, unless the run
-records that it wrote nothing. See [Run a sync](./plan-and-apply/create-review-apply.mdx) for recovery.
-
-→ [Write a sync configuration](./mapping/write-a-configuration.mdx) · [Sync configuration](./mapping/register-and-validate.mdx) · [Run a sync](./plan-and-apply/create-review-apply.mdx) · [Sync CLI](./reference/cli.mdx)
-
-### Choose a client
-
-| Client | Use it for | Runtime requirements |
-|---|---|---|
-| CLI | Configuration and run operations through the Sync API | Installed from PyPI from version 3.0.0 (see [Install the CLI](./get-started/install.mdx#install-the-cli)); also included in the Compose image and installed by a source checkout |
-| Python client | Typed access to every Sync API resource | A compatible V3 Python package and Sync API access |
-| Sync HTTP API | Authenticated remote runs, durable records and artifacts, reviewed apply, idempotency, and cancellation | `service` extra, Prefect, a work pool, a worker, and shared durable storage |
-
-Use the [Python API](./reference/python-api.mdx) or
-[Sync HTTP API](./reference/sync-http-api.mdx) reference for setup and contracts. The direct
-Prefect deployment is retired in 3.0 and refuses every request; see
-Prefect remote run.
-
-## What's included
-
-- **Adapters** for Infrahub, NetBox, Nautobot, IP Fabric, Cisco ACI, Peering Manager,
-  Prometheus, and Slurp’it, plus a Generic REST API adapter for systems with HTTP/JSON
-  APIs. The examples include Generic REST API configurations for LibreNMS, Observium,
-  Device42, and PeeringDB.
-- **Declarative configuration** — one sync configuration per sync defines the source, destination,
-  optional write order, and per-model schema mapping. Mappings support 14 filter
-  operations (including `regex` and `is_ip_within`), per-field transforms, custom Jinja
-  filters, and cross-reference resolution.
-- **Sync service** — the Sync API registers sync configurations, admits runs, and keeps run records,
-  saved plans, and artifacts. A Prefect worker reads the source and destination and
-  writes the reviewed plan.
-- **Custom CA certificates** — trust an internal CA for the CLI's connection to the Sync API. A
-  Compose worker cannot trust a custom CA yet; see [Use custom CA certificates](./deploy/install/private-ca.mdx).
-
-A sync configuration can use the built-in `infrahub` adapter. Every other source, the Generic REST API adapter
-and a custom adapter included, needs an active version in the Sync API. See
-[Local adapters](./automate/build-an-adapter.mdx).
-
-### Adapter reference
-
-| Adapter | Direction supported |
-|---|---|
-| Infrahub | source or destination |
-| NetBox | NetBox → Infrahub |
-| Nautobot | Nautobot → Infrahub |
-| IP Fabric | IP Fabric → Infrahub |
-| Cisco ACI | Cisco ACI → Infrahub |
-| Peering Manager | Peering Manager → Infrahub |
-| Prometheus | Prometheus → Infrahub |
-| Slurp’it | Slurp’it → Infrahub |
-| Generic REST API | external system → Infrahub |
-
-The Sync image carries no adapter. An Adapter Manager or an administrator installs each adapter version from a Git
-repository, and each sync worker installs the client libraries that the version locks. See
-[Manage adapters](./deploy/install/adapters.mdx).
-
-## Common questions
-
-**Do I have to migrate everything at once?**
-No. Map one model at a time and run each configuration when you choose. The existing
-system keeps running.
-
-**Does Infrahub Sync schedule runs?**
-Yes. `infrahub-sync schedules create` starts a `sync` run of one configuration version on a cron
-cadence. By default each run writes to a new branch and opens a proposed change for review in
-Infrahub; `--write-to-default-branch` writes instead to the branch that a `sync` of the
-configuration writes to (the destination branch it declares, else the default branch). See [Schedule sync runs](./automated-syncs/overview.mdx). Runs can also be
-started from cron, a CI job, or another scheduler you already use.
-
-**What happens if a sync run fails partway through?**
-Inspect the run record and the destination before you retry, and create a fresh plan after
-a failed write. The [run recovery guidance](./plan-and-apply/create-review-apply.mdx) explains how to read
-partial-write evidence.
-
-**Can a sync overwrite changes in the destination?**
-A sync never deletes a destination object that has no match in the source. For an object
-that does match, an update writes the mapped fields. Decide which system owns each model
-before you apply a plan, and review every update in the plan.
-
-**What if my source system doesn't have a pre-built adapter?**
-Many systems with a REST/JSON API can use the
-[Generic REST API adapter](./integrations/genericrestapi.mdx).
-
-**Can I run two sync configurations at the same time?**
-Yes. Each sync configuration is its own registered configuration, with its own sync configuration,
-configuration ID, and runs.
-
-## Additional resources
-
-| What you want to do | Where to go |
-|---|---|
-| Run V3 | [Install Infrahub Sync](./get-started/install.mdx) |
-| Configure a sync configuration | [Write a sync configuration](./mapping/write-a-configuration.mdx) · [Sync configuration reference](./reference/config.mdx) |
-| Run a sync | [Run a sync](./plan-and-apply/create-review-apply.mdx) |
-| Look up a command | [Sync CLI](./reference/cli.mdx) |
-| Choose an adapter | [Choose an adapter](./integrations/overview.mdx) |
-| Use custom CA certificates | [Use custom CA certificates](./deploy/install/private-ca.mdx) |
-| Contribute | [Contributing guide](./contributing.mdx) · [Local development stack](./development-stack.mdx) |
-| Read the source code | [github.com/opsmill/infrahub-sync](https://github.com/opsmill/infrahub-sync) |
+- [Install Infrahub Sync](./get-started/install.mdx) is the first step of **Get started**: it installs the service on one server, and [Run your first sync](./get-started/first-sync.mdx) follows.
+- [Choose an adapter](./integrations/overview.mdx) explains how to check that your system has an adapter and how to store the credentials it needs.
+- [Overview of the Mapping section](./mapping/overview.mdx) explains how to decide which source records become which nodes in Infrahub.
+- [Plan and apply a sync](./plan-and-apply/overview.mdx) explains how to view a plan and apply exactly what you reviewed.
+- [Overview of Automated syncs](./automated-syncs/overview.mdx) explains how to start syncs on a schedule.
+- [Sync history and recovery](./history-and-recovery/overview.mdx) explains how to find out what a sync did and how to finish a sync that failed.
+- [Guides](./guides/overview.mdx) go through complete situations, such as a migration from NetBox.
+- [Move from V2 to V3](./deploy/maintain/v2-to-v3.mdx) compares the two lines for a team that runs V2.
