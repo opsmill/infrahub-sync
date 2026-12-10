@@ -1,9 +1,9 @@
 ---
 title: Script syncs with the Python client
-description: Start a sync from Python code, wait for it to finish and apply a reviewed plan.
+description: Start a sync from Python code, wait for it to finish, read the plan and the result, and apply a reviewed plan.
 ---
 
-The Python client starts a sync on the Sync service from your own code, waits for it to finish, and returns the plan and the result as typed values. Use it when Python code has to act on the outcome, for example an orchestrator task that waits for a plan and stops the flow when the plan leaves out records.
+The Python client starts a sync on the Sync service from your own code, waits for it to finish, and returns the plan and the result as typed values. It fits Python code that has to act on the outcome, for example an orchestrator task that waits for a plan and stops the flow when the plan leaves out records.
 
 {/* TODO: confirm with the product owner that this is the situation to name for the client (recommendation based on the capabilities page and the order of the sections of the plan entry). */}
 
@@ -13,21 +13,27 @@ The sync runs on the Sync service and its workers, not in your process. If your 
 
 - To start syncs from a terminal or a shell script, use the [CLI](../reference/cli.mdx).
 - To start syncs from code in a language other than Python, or from a tool that sends HTTP requests, such as a CI step, [call the Sync HTTP API](./http-api.mdx).
-- To start syncs on a fixed time pattern without code, use a schedule in Infrahub Sync.
+- To start syncs on a fixed time pattern without code, use a schedule. [Manage schedules](../automated-syncs/manage-schedules.mdx) describes them, and [Start syncs from cron, CI or an orchestrator](../automated-syncs/external-schedulers.mdx) compares a schedule with an outside system that starts syncs.
 
-All of them call the same routes, so a sync that your code starts is listed on the Runs page of the web interface and by `infrahub-sync runs list`.
+All interfaces call the same routes, so a sync that your code starts is listed on the Runs page of the web interface and by `infrahub-sync runs list`. [Ways to work with Infrahub Sync](../introduction/interfaces.mdx) compares the four interfaces.
 
 ## Install and connect
 
-The client is part of the `infrahub-sync` package. The base installation includes the client and HTTPX. FastAPI, Uvicorn, Prefect, Psycopg and Boto3 are optional dependencies of the service and the client does not need them.
+The client is part of the `infrahub-sync` package, in Python 3.11 to 3.13. Releases before 3.0 do not include it. While 3.0 is published as pre-releases, `pip` installs one only with `--pre`:
 
 ```bash
-pip install infrahub-sync
+pip install --pre infrahub-sync
 ```
 
-{/* TODO: state which version of the package to install for a given Sync service, and the supported Python versions. The code checks only the API identifier of the service (infrahub_sync/client/client.py lines 1915 to 1922). Who can supply it: the maintainers. */}
+The base installation includes the client and HTTPX. FastAPI, Uvicorn, Prefect, Psycopg and Boto3 are optional dependencies of the service, and the client does not need them.
 
-You need the address of the Sync service and an API token of an account. Set them in the environment and create the client with `SyncClient.from_environment()`:
+The client does not compare its package version with the version of the service. Before its first call that needs a token, it reads `GET /api/version` and raises `CompatibilityError` when the service does not declare `v3-unstable`. The client does this before it sends the token. To compare versions yourself, read `server_version` from `client.get_version()`.
+
+The service reports its API as `v3-unstable` with `stability` set to `unstable`.
+
+{/* TODO: say what "unstable" commits to between 3.0 releases for the client methods and the routes. Who can supply it: the product owner. */}
+
+You need the address of the Sync service and an API token of an account. [Create API tokens](../deploy/security/api-tokens.mdx) describes how to create one. Set both in the environment and create the client with `SyncClient.from_environment()`:
 
 ```bash
 export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
@@ -42,17 +48,46 @@ with SyncClient.from_environment(timeout=30) as client:
     health = client.get_health()
 ```
 
-To pass the address and the token yourself, call `SyncClient("https://sync.example.com", token, timeout=30)`. The client adds `/api` to the address, and accepts an address that already ends in `/api`. It verifies TLS certificates and refuses redirects. Use HTTPS across networks that you do not trust, because HTTP does not encrypt the token.
+`from_environment()` raises `ClientInputError` when the address or the token is empty. To pass them yourself, call `SyncClient("https://sync.example.com", token, timeout=30)`. The client adds `/api` to the address, and accepts an address that already ends in `/api`. `timeout` is the limit of one request in seconds, not of a sync.
 
-Before the first call that needs a token, the client reads `GET /api/version` and raises `CompatibilityError` when the service does not declare `v3-unstable`. The client does this before it sends the token.
+The client verifies TLS certificates and does not follow redirects. Use HTTPS across networks that you do not trust, because HTTP does not encrypt the token. The client refuses a reply larger than 16 MiB with `ProtocolError`. `get_plan` returns every operation of a plan in one reply, so a very large plan can reach that limit.
 
-`get_health()` needs no token. It returns a report for both a `200` and a `503` answer, so read `health.status` (`healthy` or `unhealthy`), `health.dependencies` and `health.workers` to find the cause.
+{/* TODO: state the number of operations at which a plan reply reaches 16 MiB. Not known; a saved plan has its own limit of 64 MiB. Who can supply it: the maintainers. */}
 
-{/* TODO: say whether the client and the API are marked unstable in 3.0. GET /version returns "stability":"unstable". Who can supply it: the product owner. */}
+`get_health()` needs no token. It returns a report for a `200` answer, and for a `503` answer that carries an unhealthy report. Read `health.status` (`healthy` or `unhealthy`), `health.dependencies` and `health.workers` to find the cause. The client raises `APIError` for a `503` answer without a report.
+
+## Find the sync configuration to run
+
+A run names one registered sync configuration by its `config_id` and one `registry_version`. Every account except `worker` can start a sync. Find the configuration by its name:
+
+```python
+page = client.list_configs(name="inventory-sync")
+summary = page.items[0]
+config_id = summary.config_id
+registry_version = summary.latest_version
+```
+
+`name` matches the whole name. `latest_version` is the highest registered version. `list_config_versions(config_id)` lists every version, and `iter_configs()` reads every page of configurations.
+
+To register a configuration from code, an account with the Configuration Manager role or an administrator passes the parsed sync configuration, then validates the version that registration created:
+
+```python
+from infrahub_sync.client import ConfigMutationRequest
+
+registered = client.register_config(
+    ConfigMutationRequest(configuration=configuration, reason="Add the inventory sync"),
+    idempotency_key=f"register-inventory-sync-{task_id}",
+)
+version = registered.version
+report = client.validate_config(version.config_id, version.registry_version)
+errors = [finding for finding in report.findings if finding.severity == "error"]
+```
+
+`configuration` is the content of the file as a Python dictionary. `validate_config` reads no destination unless you give `branch` or `destination`. [Register and validate a sync configuration](../mapping/register-and-validate.mdx) explains the checks and the findings. `report.findings` is one page: `report.total_findings` is the total.
 
 ## Create a plan, wait for it and apply it
 
-A sync that writes to Infrahub has two stages. A plan lists the creates and updates, and an apply writes them. To create a plan from a registered sync configuration, wait for it, stop when the plan leaves out records and otherwise apply the plan that you read, run this code:
+A sync that writes to Infrahub has two stages. A plan lists the creates and updates, and an apply writes them. This code creates a plan, waits for it, stops when the plan has no change or leaves out records, and otherwise applies the plan that it read. `task_id` stands for an identifier that stays the same when your orchestrator retries the task:
 
 ```python
 from infrahub_sync.client import (
@@ -61,9 +96,9 @@ from infrahub_sync.client import (
     RunTerminalError,
     RunWaitTimeoutError,
     SyncClient,
-    SyncClientError,
 )
 
+stage = "plan"
 with SyncClient.from_environment(timeout=30) as client:
     try:
         accepted = client.plan(
@@ -71,19 +106,22 @@ with SyncClient.from_environment(timeout=30) as client:
                 operation="plan",
                 config_id=config_id,
                 registry_version=registry_version,
-                branch="main",
                 reason="Review inventory changes",
             ),
-            idempotency_key="plan-inventory-20260830",
+            idempotency_key=f"plan-{config_id}-{task_id}",
         )
         finished = client.wait_for_run(accepted, timeout=1800, poll_interval=2)
         run_id = finished.run.run_id
-        plan = client.get_plan(run_id)
 
+        if finished.run.outcome == "no-change":
+            raise SystemExit("The plan has no change.")
+
+        plan = client.get_plan(run_id)
         if plan.summary.left_out > 0:
             left_out = client.get_plan_left_out(run_id)
             raise SystemExit(f"The plan leaves out {left_out.total} records. Review them first.")
 
+        stage = "apply"
         applied = client.apply_run(
             run_id,
             ApplyRunRequest(
@@ -96,51 +134,98 @@ with SyncClient.from_environment(timeout=30) as client:
         client.wait_for_run(applied, timeout=3600, poll_interval=5)
         results = client.get_results(run_id)
     except RunTerminalError as exc:
-        print(exc.run_id, exc.terminal_state, exc.phase, exc.outcome)
+        failure = client.get_results(exc.run_id).stage_failure(stage)
+        print(exc.terminal_state, exc.outcome, failure and failure.failure_type)
         raise
     except RunWaitTimeoutError as exc:
         print(exc.run_id, exc.phase, exc.execution_state)
         raise
-    except SyncClientError:
-        raise
 ```
 
-`config_id` and `registry_version` identify the registered sync configuration and its version. `list_configs()` and `list_config_versions(config_id)` return them. `branch` is the Infrahub branch that the sync writes to.
+The branch that the sync writes to is the `branch` setting of the destination in the sync configuration. When the configuration does not declare one, it is the `branch` of the request, and when the request has none, it is `main`. A sync that you start from the client writes straight to that branch. Only a schedule can write to a separate branch for review. Only an Infrahub destination has branches, and a request with a `branch` for another destination is refused.
 
-`apply_run` sends the checksum of the plan that you read, so the service applies only that plan. When the plan leaves out records, the apply request must also contain `confirm_left_out=True`, the confirmation that a person reviewed them.
+`apply_run` sends the checksum of the plan that you read, so the service applies only that plan. When the plan leaves out records, the apply request must also contain `confirm_left_out=True`, the confirmation that a person reviewed them. A run accepts one write, so to write again after a failure, create and review a new plan.
 
-To create and apply a plan in one request, call `client.sync(CreateRunRequest(operation="sync", confirm_writes=True, ...), idempotency_key=...)`. A one-step sync that stops because the plan leaves out records ends with the phase `planned`. You can then apply that plan once with its checksum and `confirm_left_out=True`.
+To create and apply a plan in one request, call `client.sync(CreateRunRequest(operation="sync", confirm_writes=True, ...), idempotency_key=...)`. When the plan of a one-step sync leaves out records, `wait_for_run` returns without an error, nothing is written, and the run has the phase `planned` and the outcome `left-out-review-required`. Check `finished.run.outcome`. After a person reviews the left-out records, apply that plan once, with the checksum from `get_plan` and `confirm_left_out=True`.
 
 ## Retry with an idempotency key
 
-Every method that changes something takes an `idempotency_key`. When an answer is lost or uncertain, call the method again with the same key and the same request. The service returns the first answer and does not start a second sync. Use a new key for a new action.
+Every method that changes something takes an `idempotency_key`, and the key must not be blank. When an answer is lost or uncertain, call the method again with the same key and the same request, including the same `reason`. The service returns the first answer and does not start a second sync. Another request that uses the same key is refused with the `APIError` code `idempotency-conflict`. The key belongs to the account that sent it.
 
-{/* TODO: give a rule for building an idempotency key (for example from the configuration and the date). No source states one; the examples use fixed strings. Who can supply it: the maintainers. */}
+Build a key from something that is the same on every attempt of one task and different for the next task, such as `task_id` in the examples. A key that holds only the configuration and the date would return the first run when you plan the same configuration again on the same day. A key generated at random works when you keep it with the task and reuse it on a retry.
 
 ## Handle the end of a wait
 
-`wait_for_run` follows the last execution in the answer that you pass it. It ends in one of three ways:
+`wait_for_run` follows the last execution in the answer that you pass it. `timeout` and `poll_interval` are seconds and have no default. It ends in one of three ways:
 
-- It returns the run when the execution succeeded.
-- It raises `RunTerminalError` when the execution failed, was cancelled, was abandoned, or has an outcome that cannot be told. The error has `run_id`, `terminal_state`, `terminal_outcome`, `phase` and `outcome`.
+- It returns the run when the execution succeeded. A run that returns can still have written nothing, for example with the outcome `no-change` or `left-out-review-required`.
+- It raises `RunTerminalError` when the execution failed, was cancelled, was abandoned, or was interrupted. The error has `run_id`, `terminal_state`, `terminal_outcome`, `phase` and `outcome`.
 - It raises `RunWaitTimeoutError` when the deadline passes. The error has `run_id`, `phase`, `outcome` and `execution_state`. The run keeps going on the service.
 
-Catch `SyncClientError` for every failure that the client reports. The narrower types cover input errors, an incompatible service, transport errors and timeouts, a refusal by the API (`APIError`), and an address that does not answer as a Sync API (`NotSyncAPIError`).
+After a `RunTerminalError`, read the failure that the run recorded: `client.get_results(run_id).stage_failure("apply")` returns its `failure_type`, `cause` and `next_action`. Use `"plan"`, `"verify"` or `"sync"` for another stage. The record names the error class and a failure type, not the text of the error of the source or the destination, which is in the log of the run (`client.read_run_logs(run_id)`). Failure types that a script can act on include `write_guard_contended`, which means another write of the same configuration held the write guard for 30 seconds, and `token_rejected`.
+
+When `terminal_outcome` is `ambiguous`, the write may have reached the destination. Do not create a new plan. [Recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result) describes how to check the changes and resume.
+
+Catch `SyncClientError` for every failure that the client reports. The narrower types cover input errors (`ClientInputError`), an incompatible service (`CompatibilityError`), transport errors and timeouts (`TransportError`, `ClientTimeoutError`), a reply that breaks the contract of the API (`ProtocolError`), a refusal by the API (`APIError`, with `status` and `code`), and an address that does not answer as a Sync API (`NotSyncAPIError`).
 
 ## Other actions
 
-- `verify_run` runs every pre-write check of `apply` against the destination without writing.
-- `resume_run` applies the rest of an interrupted run's plan, with the same checksum and confirmations as `apply_run`. See [recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result).
-- `cancel_run` cancels the running stage of a run, or withdraws a finished plan that was not applied.
-- `create_schedule`, `pause_schedule` and `resume_schedule` manage schedules.
+Verify a plan against the destination before you apply it. Nothing is written:
+
+```python
+from infrahub_sync.client import VerifyRunRequest
+
+verifying = client.verify_run(run_id, VerifyRunRequest(), idempotency_key=f"verify-{run_id}")
+client.wait_for_run(verifying, timeout=900, poll_interval=5)
+```
+
+Resume the apply of an interrupted run when `apply_progress.resumable` is true. `verify_required` is true until a verify passes after the interruption:
+
+```python
+from infrahub_sync.client import ResumeRunRequest
+
+progress = client.get_run(run_id).apply_progress
+if progress is not None and progress.resumable and not progress.verify_required:
+    resuming = client.resume_run(
+        run_id,
+        ResumeRunRequest(expected_checksum=plan.checksum, confirm_writes=True),
+        idempotency_key=f"resume-{run_id}",
+    )
+    client.wait_for_run(resuming, timeout=3600, poll_interval=5)
+```
+
+When the plan left out records, `ResumeRunRequest` also needs `confirm_left_out=True`. `cancel_run(run_id, CancelRunRequest(), idempotency_key=...)` cancels the running stage of a run, or withdraws a finished plan that was not applied.
+
+Create a schedule from code, then pause and resume it:
+
+```python
+from infrahub_sync.client import CreateScheduleRequest, ScheduleActionRequest
+
+schedule = client.create_schedule(
+    CreateScheduleRequest(
+        name="inventory-nightly",
+        config_id=config_id,
+        registry_version=registry_version,
+        cron="0 2 * * *",
+        timezone="UTC",
+    ),
+    idempotency_key="create-inventory-nightly",
+)
+client.pause_schedule(schedule.schedule_id, ScheduleActionRequest(), idempotency_key="pause-inventory-nightly")
+client.resume_schedule(schedule.schedule_id, ScheduleActionRequest(), idempotency_key="resume-inventory-nightly")
+```
+
+Without `write_target`, a schedule writes to a branch for review. [Manage schedules](../automated-syncs/manage-schedules.mdx) describes the settings.
 
 ## What Infrahub Sync does for you
 
 - The client checks the service version before it sends the token.
 - The service records the account that made each change and the reason that you give.
-- `get_artifact` compares each file with its digest before it returns the file.
+- `get_artifact` compares each file with its digest and raises `ProtocolError` when they differ.
 
 ## Next steps
 
-- [Python API reference](../reference/python-api.mdx) lists every method, its arguments and the types that it returns.
+- [Python client reference](../reference/python-api.mdx) lists every method, its arguments and the types that it returns.
 - [Call the Sync HTTP API](./http-api.mdx) shows the same requests over HTTP.
+- [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) describes how a person reviews a plan before it is applied.
+- [Store source credentials](../integrations/credentials.mdx) shows the Python client tab for stored credentials.
