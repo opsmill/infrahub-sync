@@ -531,3 +531,27 @@ The user is not available; each gate is recorded here instead of being sent.
 - Written to `dev/specs/docs/integrations-netbox.pr.md`; the repository has no PR template, so the
   skill's headings are used. Not opened as a pull request.
 - Rules read since the last gate: `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
+
+## Round 3 (revision against the code at `fa4d86ae5` and adapters `origin/main` `24dc154`)
+
+The user is not available; gates are recorded here.
+
+### Findings from re-checking every claim
+
+- Adapter files `adapters/netbox/` are identical between `ed49176` and `24dc154`; version 1.0.1, no tag published (TODO(release) stays).
+- Wrong claim removed: the VRF bullet said the sync fails while it reads NetBox. Since spec 007 the second VRF is a `duplicate_source_identity` entry of the load report and the read continues (`adapters/netbox/tests/test_netbox_namespace_identity.py:240-252`; `infrahub_sync/__init__.py:1012-1044`); the plan lists one problem naming both records and leaves both out (`infrahub_sync/plan/problems.py:417-455`, `367-372`).
+- Wrong claim removed: the list-attribute bullet quoted "It's not supported yet…". The adapter raises it at `adapter.py:157-159`, but the read loop wraps every other error as `RecordLoadError` (`infrahub_sync/__init__.py:887-888`), recorded as `record_load_failed` with the kind and source ID (`failure_cause.py:671-676`).
+- Wrong claim removed: the troubleshooting row quoted "Invalid NetBox mapping path". The failure record holds the class of an unknown error, not its text (`infrahub_sync/service/flow.py:2190-2198`; `reference/sync-http-api.mdx:1905`); the row now says `internal_error`.
+- Added: the adapter declares incremental extraction (`infrahub-sync-adapter.json:20`), and managed plans and syncs always extract in full (`reference/incremental-extraction.mdx:14-26`).
+- Roles: recording an adapter source needs an administrator (`deploy/install/adapters.mdx:25-38`); an Adapter Manager installs from a saved source.
+- Example excerpt: the device entry in the example has four filters and more fields; the page now says it is shortened.
+- Vocabulary: "run" replaced by "sync"; "left out" kept for problem records only (`dev/guidelines/documentation-vocabulary.md`).
+
+### Gate summaries (Round 3)
+
+- Step 0: smaller update to an existing page, rewrite against a plan entry; route 1, 2, 2.7, 3; one pull request.
+- Step 2: whole page read; findings above; no section needed restructuring.
+- Step 2.7: comparable products and the code accuracy pass done in earlier rounds; re-run against the code at the new head.
+- Step 3: scope B kept, plus the three corrections above. Placement unchanged.
+- Rules read since the start of Round 3: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`, `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`, `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`, `_checklist.md`
+- Not read, with reason: `03-patterns/overview-page-content.md`, `03-patterns/decision-rules.md`, `03-patterns/single-page-merge.md` (read in an earlier round, not an overview page); `02-workflow/step-2.5-spec-review.md` (the plan entry was checked in round 1); `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (no sidebar or URL change); `01-principles/tutorial-shape-test.md`, hub-and-spokes files, `03-patterns/comparison-page.md`, `03-patterns/section-wide-migration.md` (not in scope).
