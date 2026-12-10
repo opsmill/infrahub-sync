@@ -1,0 +1,33 @@
+dev/specs/docs/plan-and-apply-sync-without-review.md
+  s_902467517a6b7a::t_4d10188b671d09 124-145
+dev/specs/docs/plan-and-apply-sync-without-review.questions.md
+  s_902467517a6b7a::t_285a317003dc72 1-5
+dev/specs/docs/plan-and-apply-sync-without-review.checks.md
+  s_902467517a6b7a::t_b2f8c0abbee796 3,5,9-13,15-81,85
+docs/docs/plan-and-apply/sync-without-review.mdx
+  s_902467517a6b7a::t_ff4578d7f43059 95
+  s_902467517a6b7a::t_adc4323c1b3e71 3,9,13,21,31-56,60-72,79,86,91,93,103,115-119,127
+  s_902467517a6b7a::t_49c225565a7589 89
+  s_902467517a6b7a::t_d4923d242bea35 74
+  s_902467517a6b7a::t_97e95b00b32289 120
+  s_902467517a6b7a::t_dc702d796cca64 99
+  s_902467517a6b7a::t_690446dfb524d9 112
+  s_902467517a6b7a::t_36db50d1fb859c 83
+  s_902467517a6b7a::t_0c4776ac1fa401 73,80,90,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7ef35395e06433a8b5ce2f8c578026556a5dbf67",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
