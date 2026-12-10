@@ -1,31 +1,20 @@
-# Checks: Overview of Automated syncs (`docs/docs/automated-syncs/overview.mdx`)
+# Checks: Overview of Automated syncs (`docs/docs/automated-syncs/overview.mdx`), revision 2
 
-Subject walk: 38 prose sentences and list items listed. Verb walk: 14 non-technical verbs listed. Rewritten: 4 (see end).
+Subject walk: 41 prose sentences and list items. Verb walk: 16 non-technical verbs. Rewritten: 3.
 
-## Subject and verb of each sentence
+## Subjects and verbs
 
-1. A schedule / starts. 2. Each scheduled sync / appears. 3. You / can start.
-4. Its changes / appear (was "reach"; replaced). 5. A sync / ran (V2). 6. Teams / started, maintained.
-7. A script / stops running; the source system and Infrahub / differ. 8. Automation / works.
-9. You / choose; a worker / starts. 10. A schedule in Infrahub Sync / is (the recommended way). 11. (imperative) Choose.
-12. A worker / starts (list item, what starts the sync). 13. The Sync API / is not involved (was "takes no part"; replaced). 14. A start / happens.
-15. Prefect / stores (was "holds"; replaced). 16. The Prefect server and a worker / must be running.
-17. Infrahub Sync / applies; records. 18. The sync / repeats (when it fits).
-19. A scheduled sync / writes; your team / reviews, merges; it / writes; you / choose.
-20. A Proposed Change / is (how a second person reviews). 21. Infrahub Sync / has no plan approval.
-22. A system you run / (starts, fragment). 23. You / maintain. 24. The sync / must start.
-25. A service you run / receives, starts. 26. The data / must be current; the source system / sends events.
-27. Starting a sync from an Infrahub event / is planned. 28. It / is not in this release.
-29. Each sync / reads, writes. 30. (imperative) Choose. 31. A large source / limits; each sync / must end.
-32. Syncing only the records that changed / is planned.
-33. Infrahub Sync / sends no notification. 34. A schedule / does not replace. 35. (imperative) Check.
-36. Whether notifications will be added / is not decided.
-37-38. Catalog items: (imperative) Create, Change, Start.
+Opening: A schedule / starts; Each scheduled sync / appears; You / can start.
+Situation: changes / appear; Infrahub Sync / had no scheduler; A cron entry, a CI job or a workflow tool / ran; the V2 documentation / told; such a script / stops; the source system and Infrahub / differ; automation / works. (You) choose; a worker / starts.
+Ways: A schedule is recommended; (imperative) Choose; each way / is described. Schedule: a worker / starts; The Sync API / is not involved; Prefect / stores; Infrahub Sync / applies, records. External: a system you run / starts; (you) maintain; the sync / must start. Handler: a service you run / receives, starts. A schedule / starts; an event handler / starts (by time, by a change); starting a sync from an Infrahub event / is planned; It / is not in this release.
+Write target: You / choose; each sync / writes, opens; your team / reviews, merges; A Proposed Change / is; Infrahub Sync / has no plan approval; each sync / writes; nobody / reviews. A schedule / can save; the next sync / would change; Only an Infrahub destination / has branches; the Sync API / refuses; you / choose.
+Cadence: Each sync / reads, writes; syncing only changed records / is planned; (you) Choose; A large source / limits; each sync / must end; The shortest cadence / is; the overlap policy / skips or waits; a missed start / costs little; the next sync / writes; A cadence / starts, gives.
+Notifications: Infrahub Sync / sends no notification; a schedule / does not replace; (you) Check; notifications / is not decided; A schedule / does not start; its next start / runs; (you) Read; (you) see.
 
-All subjects can perform their verbs. "Is not decided" has a state as subject, sourced from the plan (INFP-777).
+All subjects can perform their verbs. "A missed start costs little" is a state with a reasoned consequence, marked in a TODO. Rewritten: "Whether notifications will be added" kept; replaced "takes no part" (earlier round) and, this round, "had to start ... from wrappers" with the V2 documentation wording, and "run again" with "start again".
 
 ## Verbs and expressions
 
-appear in, ran (V2), started (a script), stops running, differ, works from, choose, stores, is not involved in, applies (a policy), records (a missed start), writes to, reviews and merges, replace, limits, holds (replaced), reach (replaced), takes no part (replaced), "from outdated data".
+appears in, had no scheduler, wrap (the V2 documentation's word, kept for a script around a cron entry), stops running, differ, works from, stores, is not involved in, applies (a policy), records (a missed start), writes to, reviews and merges, replace, limits, costs little, divide a day, gives (one shorter gap), starts again at midnight, skips, finish (a write).
 
-Replaced: "reach" to "appear in"; "takes no part in" to "is not involved in"; "holds" to "stores"; the layout-referential "This section describes" to a statement of what the reader can do.
+Replaced: none this round beyond the earlier ones; "costs little" kept because it is literal about work lost.
