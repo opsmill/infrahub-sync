@@ -85,3 +85,52 @@ The user approved the drafting round, so these gates are written here and the wo
 - Step 9 audit passes run: factual (claims re-checked against `infrahub_sync/cli.py`, `frontend/src/features/configurations/PackageReview.tsx` and the existing pages), placement (file path matches this outline), customer data (no customer or personal name in the page), voice failure modes and naturalness (read through; subject and verb walks in `dev/specs/docs/mapping-prepare-the-schema.checks.md`), terminology, corrections ledger (no user corrections in this session: none to apply), overview page content (overview page only), thin input (the why-layer comes from Notion; open items are TODO comments).
 - Step 10: the pull request description for the group is `dev/specs/docs/mapping.pr.md`.
 - Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`. Not read: `step-5-sidebar.md`, `step-7-redirects.md` (the sidebar and redirects are done once at merge), `step-11-lint-commit-push.md`, `_checklist.md`.
+
+## Revision round (page brief: align the example with first-sync)
+
+Gate summaries written for the unattended run. The user is not available.
+
+### Gate 0: kind of work and route
+
+- Kind of work: smaller update to an existing page (the page exists at `origin/docs/v3-sidebar-sections`). The framing exists on the page. The whole page is read and checked against the code.
+- Route: Step 1, 2, 2.5 (the approved plan is the agreed structure), 2.7, 3. One pull request; the coordinator merges.
+- Repository: `opsmill/infrahub-sync`, docs in `docs/docs/` (Docusaurus). Redirects and sidebar: not changed (Steps 5 and 7 skipped: the path does not change).
+- Rules read since the last gate: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`
+
+### Gate 2: existing content (the whole page)
+
+Findings, by section:
+
+1. Opening (lines 5-9): states the limit twice, then the NetBox sentence; opens on mechanism. Rewritten to open on what the branch needs before a sync.
+2. "Find the schema to load": lists five adapters; Microsoft Graph, Webex, Prometheus and Generic REST API also have an example schema, linked from their pages. ACI has `examples/aci_to_infrahub/schema.yml` but its page does not link it (change needed elsewhere).
+3. "Load the schema into the branch": step 2 says to use `destination.settings.url` for `INFRAHUB_ADDRESS`. The worker reaches Infrahub at that address; the shell that runs `infrahubctl` can need another one (`first-sync.mdx` step 5, `netbox-demo-to-infrahub.mdx` line 185). Corrected.
+4. "Prepare the destination schema for a Compose deployment" (lines 38-114): a `TestingSite`/`TestingDevice` schema that no adapter page and no first-sync step loads, then a second copy of the load procedure, which repeats section 3 with a different token method. `first-sync.mdx` now maps `BuiltinTag` and `LocationSite` from the Marketplace collection. Replaced by one method and a short Compose section (the anchor is kept: `install.mdx` links it).
+5. "Check the result": correct; the command now names `CONFIG` as the CLI does.
+6. Missing: the case of a destination that has no branches (Peering Manager can be a destination, #479); a caution to load into an instance that holds no incompatible schema (`examples/netbox_to_infrahub/README.md`); what to do when the schema changes later (`update.mdx`).
+- Inbound links: `first-sync.mdx` (`#load-the-schema-into-the-branch`), `install.mdx` (`#prepare-the-destination-schema-for-a-compose-deployment`), adapter pages, `mapping/overview.mdx`, `write-a-configuration.mdx`, `integrations/overview.mdx`, `integrations/infrahub.mdx`.
+- Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`, `02-workflow/step-2.5-spec-review.md`
+
+### Gate 2.7: comparable docs and lifecycle
+
+- Benchmark: Infrahub `ipam/build-your-ipam-schema.mdx` (the plan's model page) was not opened in this environment; NetBox's populating-data page and Airbyte/Meltano were not opened either. Not known: what they add. The structure rests on the plan and the code.
+- Lifecycle: load the schema, validate against the branch (`configs validate --branch`, `cli.py` 979), change the schema later (`update.mdx` 66-72), destination without branches (`--destination`). There is no command in this repository that loads, edits or removes a schema.
+- Sourceable gaps: all content below; each line has a source in the section table.
+- Questions for the owner: see `dev/specs/docs/mapping-prepare-the-schema.questions.md`.
+- Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`
+
+### Gate 3: outline of the revision
+
+| Section | After | Source |
+|---|---|---|
+| Opening | What the receiving branch needs before a sync; Infrahub Sync loads no schema; why the schema comes first | plan 1320-1322; `register-and-validate.mdx` 22 |
+| Other destinations | A destination without branches is checked with `--destination`; no Infrahub schema to load there | `peering-manager.mdx` 31; `cli.py` 979-1000 |
+| Find the schema to load | NetBox collection; each adapter page names its example; own schema: Infrahub docs | adapter pages; plan 1332 |
+| Load the schema into the branch | One method: venv, prompt for token in a subshell, five steps; Marketplace download for NetBox | `netbox-demo-to-infrahub.mdx` 68-88; old page |
+| Compose deployment | `infrahubctl` runs on the Docker host, outside the containers; the address is the one the host reaches | old page 76-87; `first-sync.mdx` |
+| Check the result | `configs validate CONFIG VERSION --branch BRANCH_NAME` | `cli.py` 979 |
+| After a schema change | link to `update.mdx` | `update.mdx` 66-72 |
+
+- Scope: the whole page is revised (the user's brief names the example; the audit found the other problems above). Left out: schema file contents, designing a schema.
+- Pull request: the coordinator merges.
+- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`
+- Not read, with the reason: `03-patterns/decision-rules.md`, `03-patterns/hub-and-spokes.md`, `03-patterns/hub-and-spoke-scope.md`, `03-patterns/single-page-merge.md`, `03-patterns/tutorial-extraction.md`, `01-principles/tutorial-shape-test.md` (the plan fixes the pattern: one task page, no tutorial); `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (no sidebar or URL change).
