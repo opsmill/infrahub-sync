@@ -60,7 +60,10 @@ CONVERTED = [
 REFUSED: dict[str, list[tuple[str, str]]] = {
     "custom_adapter": [
         ("source.name", "mockdb is not a registered adapter; the known adapters are "),
-        ("source.adapter", "custom adapters are not available in this release (INFP-654, planned for 3.0)"),
+        (
+            "source.adapter",
+            "an adapter loaded from a Python path is not supported; install the adapter from Git as an adapter version",
+        ),
     ],
     "infrahub_to_peering-manager": [
         ("destination.name", "the peeringmanager adapter does not declare the role destination"),

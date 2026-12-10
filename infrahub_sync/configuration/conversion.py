@@ -302,7 +302,9 @@ _ENV_VARS_SUFFIX = "_env_vars"
 _ENV_VARS_ADAPTERS = frozenset({"genericrestapi", "peeringmanager"})
 _ADAPTER_BLOCK_KEYS = frozenset({"name", "adapter", "settings"})
 _CREDENTIAL_KEY = "credential"
-_CUSTOM_ADAPTER_REASON = "custom adapters are not available in this release (INFP-654, planned for 3.0)"
+_CUSTOM_ADAPTER_REASON = (
+    "an adapter loaded from a Python path is not supported; install the adapter from Git as an adapter version"
+)
 _PLACEHOLDER_REASON = (
     "v2 did not read this setting from the environment and used the placeholder text as its value; "
     "write the value in config.yml"
@@ -313,7 +315,7 @@ _ROLE_ORDER: Mapping[str, int] = MappingProxyType({"source": 0, "destination": 1
 _DROP_REASONS: Mapping[str, str] = MappingProxyType(
     {
         "store": "V3 keeps sync data in memory during a run",
-        "adapters_path": "V3 runs only registered adapters; custom adapters are planned for 3.0 (INFP-654)",
+        "adapters_path": "V3 runs only installed adapters; install a custom adapter from Git as an adapter version",
     }
 )
 _ENV_VARS_REASON = (

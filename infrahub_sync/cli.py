@@ -1363,7 +1363,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     \b
     Exit status 1, nothing written, when the configuration has any of:
     - a source or destination name that is not a registered adapter
-    - a custom adapter (INFP-654, planned for 3.0)
+    - an adapter loaded from a Python path
     - a destination adapter whose declaration does not state the role destination
     - a setting the registered adapter does not accept
     - an `auth_method` value v2 did not accept

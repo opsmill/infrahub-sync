@@ -11,7 +11,7 @@ has: the source block names a stored credential and states no secret. The exampl
 yet, for two reasons:
 
 - The Sync package holds no declaration of the `webex` adapter. The Sync service accepts a sync configuration that
-  names `webex` only after a version of [`adapters/webex/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/webex) of `opsmill/infrahub-sync-adapters` is installed
+  names `webex` only after a version of [`adapters/webex/`](https://github.com/opsmill/infrahub-sync-adapters/tree/main/adapters/webex) of `opsmill/infrahub-sync-adapters` is installed
   from Git.
 - The tests of this repository validate every `examples/*/sync-configuration.yml` with the copies of the adapter
   declarations in `tests/fixtures/maintained_adapters/`.

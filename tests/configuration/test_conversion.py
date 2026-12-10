@@ -956,7 +956,7 @@ def test_store_and_adapters_path_are_dropped_with_reasons() -> None:
     assert "adapters_path" not in configuration
     reasons = {entry.location: entry.reason for entry in result.dropped}
     assert "memory" in reasons["store"]
-    assert "INFP-654" in reasons["adapters_path"]
+    assert "install a custom adapter from Git" in reasons["adapters_path"]
 
 
 def test_generic_rest_env_vars_settings_are_dropped() -> None:
@@ -1054,7 +1054,9 @@ def test_v1_netbox_example_converts_like_the_v2_example() -> None:
 # --- T020: refusals (FR-015, FR-016) ----------------------------------------------------
 
 _KNOWN_NAMES = ", ".join(sorted(PACKAGED_CAPABILITIES))
-_CUSTOM_ADAPTER_REASON = "custom adapters are not available in this release (INFP-654, planned for 3.0)"
+_CUSTOM_ADAPTER_REASON = (
+    "an adapter loaded from a Python path is not supported; install the adapter from Git as an adapter version"
+)
 
 
 def _with_source_adapter(adapter: str) -> dict[str, Any]:

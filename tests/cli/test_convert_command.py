@@ -621,7 +621,7 @@ def test_refusal_prints_every_reason_to_stderr_in_the_contract_layout(tmp_path: 
     assert stderr.splitlines() == [
         "error: config.yml cannot be converted (2 reasons)",
         "  source.adapter          ./custom_adapter.py:MockdbAdapter   "
-        "custom adapters are not available in this release (INFP-654, planned for 3.0)",
+        "an adapter loaded from a Python path is not supported; install the adapter from Git as an adapter version",
         "  destination.name        peeringmanager                      "
         "the peeringmanager adapter does not declare the role destination",
     ]

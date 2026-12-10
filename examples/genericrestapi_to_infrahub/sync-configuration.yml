@@ -33,7 +33,7 @@ configuration:
 
   schema_mapping:
     # PeeringDB networks -> InfraAutonomousSystem (examples/genericrestapi_to_infrahub/schema.yml).
-    # The response holds every network PeeringDB lists, tens of thousands. The filter keeps
+    # The response holds every network PeeringDB lists. The filter keeps
     # the networks with an AS number up to 1000; remove it to map all of them.
     - name: InfraAutonomousSystem
       mapping: net

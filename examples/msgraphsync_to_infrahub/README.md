@@ -13,7 +13,7 @@ yet, for two reasons:
 
 - The Sync package holds no declaration of the `msgraphsync` adapter. The Sync service accepts a
   sync configuration that names `msgraphsync` only after a version of
-  [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/msgraphsync) of `opsmill/infrahub-sync-adapters` is installed from Git.
+  [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/main/adapters/msgraphsync) of `opsmill/infrahub-sync-adapters` is installed from Git.
 - The tests of this repository validate every `examples/*/sync-configuration.yml` with the copies of the adapter
   declarations in `tests/fixtures/maintained_adapters/`.
 
