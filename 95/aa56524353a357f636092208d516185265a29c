@@ -1,0 +1,48 @@
+tests/configuration/test_schema_validation.py
+  s_902467517a6b7a::t_0326a29b7a2ae2 114-115,121-122
+tests/client/test_client.py
+  s_902467517a6b7a::t_0326a29b7a2ae2 1680
+changelog/+configs-register-refusal-cause.fixed.md
+  s_902467517a6b7a::t_646d39f5caabcb 1
+tests/product_store/test_destination_check_jobs.py
+  s_902467517a6b7a::t_0326a29b7a2ae2 214,357,359
+  s_902467517a6b7a::t_40e11ad3b2bdd8 358
+docs/docs/introduction/how-it-works.mdx
+  s_902467517a6b7a::t_3b37a841a4a878 5
+tests/cli/test_client_commands.py
+  s_902467517a6b7a::t_0326a29b7a2ae2 518
+tests/service/test_config_routes.py
+  s_902467517a6b7a::t_0326a29b7a2ae2 2471,2487
+docs/docs/integrations/peering-manager.mdx
+  s_902467517a6b7a::t_3ca14e5757357a 54
+docs/docs/mapping/register-and-validate.mdx
+  s_902467517a6b7a::t_f6db90e12742f5 49
+tests/configuration/test_destination_capabilities.py
+  s_902467517a6b7a::t_0326a29b7a2ae2 50,52
+docs/docs/integrations/overview.mdx
+  s_902467517a6b7a::t_3b37a841a4a878 23
+  s_902467517a6b7a::t_9e98b694f4cf15 17
+tests/product_store/test_destination_declaration_source.py
+  s_902467517a6b7a::t_0326a29b7a2ae2 105,107
+  s_902467517a6b7a::t_1c8d840e3fae9d 106
+changelog/+destination-active-version-check.changed.md
+  s_902467517a6b7a::t_646d39f5caabcb 1
+docs/docs/reference/sync-http-api.mdx
+  s_902467517a6b7a::t_c9536393715183 1532
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "95aa56524353a357f636092208d516185265a29c",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
