@@ -158,7 +158,7 @@ example maps devices that are in a rack:
   translates each NetBox status; the [example README](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/README.md#device-status-translation)
   lists each pair. Change the pairs to what each status means for your team.
 
-The [schema mapping reference](../reference/schema-mapping.mdx#common-patterns-for-netbox--infrahub)
+The [Map NetBox and Nautobot data](../guides/map-netbox-nautobot-data.mdx)
 has more NetBox patterns: sites, interfaces, IP addresses with their namespaces and VRFs, and filters
 by tenant or tag.
 
@@ -186,7 +186,7 @@ by tenant or tag.
 - **VRFs with the same name.** The example names each IP namespace after a NetBox VRF. Two VRFs with
   the same name produce the same namespace record twice, and the run fails while it reads NetBox,
   before a plan exists. To keep them apart, key the namespace on the VRF ID, as
-  [the schema mapping reference](../reference/schema-mapping.mdx#key-the-namespace-on-the-vrf-id-instead-of-its-name)
+  [Choose how IP namespaces are set](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set)
   shows.
 
 {/* TODO: with NetBox 4.7, an interface returns a count of IP addresses instead of the list the example's `ip_addresses` mapping reads (adapters/netbox/tests/test_netbox_benchmark_changes.py). The adapter maintainer can confirm whether the page or the example should cover it. */}
@@ -230,7 +230,7 @@ sync configuration.
 - [Choose an adapter](./overview.mdx): the other adapters, and when to use the Generic REST API adapter.
 - [Manage stored credentials](./credentials.mdx): create, change and delete the NetBox token.
 - [Manage adapter versions](../deploy/install/adapters.mdx): install and upgrade the adapter.
-- [Schema mapping reference](../reference/schema-mapping.mdx): the mapping syntax, with NetBox patterns.
+- [Schema mapping reference](../reference/schema-mapping.mdx): the mapping syntax.
 - [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx): keep NetBox as the system of record for part of your data.
 - [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx): move to Infrahub one model at a time.
 - [Sync the public NetBox demo to a local Infrahub](../tutorials/netbox-demo-to-infrahub.mdx): run the example end to end.

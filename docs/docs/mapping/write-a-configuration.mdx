@@ -52,7 +52,7 @@ configuration:
           reference: TestingSite
 ```
 
-The sections below explain each part. For the fields inside `configuration`, see [Sync instance configuration](../reference/config.mdx) and the [Schema mapping reference](../reference/schema-mapping.mdx).
+The sections below explain each part. For the fields inside `configuration`, see [Sync configuration reference](../reference/config.mdx) and the [Schema mapping reference](../reference/schema-mapping.mdx).
 
 ## The structure of the file
 
@@ -61,7 +61,7 @@ A sync configuration has two top-level keys:
 | Key | Required | Content |
 | --- | --- | --- |
 | `format_version` | No | The format of the file. Only `1` is accepted, and it is the default. |
-| `configuration` | Yes | The source, the destination, and the mappings. See [Sync instance configuration](../reference/config.mdx). |
+| `configuration` | Yes | The source, the destination, and the mappings. See [Sync configuration reference](../reference/config.mdx). |
 
 A top-level `credentials` key is refused. See [Credentials](#credentials).
 
@@ -246,7 +246,7 @@ No flag makes apply execute a delete.
 
 When the sync configuration is complete, register it, validate it, and create a plan. See
 [Register and validate a sync configuration](./register-and-validate.mdx) and [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx). For the other fields of `configuration`, see
-[Sync instance configuration](../reference/config.mdx).
+[Sync configuration reference](../reference/config.mdx).
 
 ## Example schema
 

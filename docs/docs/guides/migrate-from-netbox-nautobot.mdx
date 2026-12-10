@@ -105,7 +105,7 @@ Models must be synced in dependency order: anything referenced by another model 
 
 The exact order depends on your schema. When you set an explicit `order` key it always wins;
 when you omit it, infrahub-sync derives the write order from the `reference` fields in your
-schema mapping instead. See [Sync instance configuration](../reference/config.mdx) for the
+schema mapping instead. See [Sync configuration reference](../reference/config.mdx) for the
 `order` syntax and how the automatic ordering works.
 
 IP namespaces are on that list because Infrahub identifies a prefix by namespace plus prefix, and an IP address by namespace plus address. Which mapping you need depends on whether your source has a namespace object of its own.

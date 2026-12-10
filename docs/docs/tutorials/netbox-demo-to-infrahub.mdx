@@ -402,7 +402,7 @@ The imported data lives on the `netbox-import` branch, not on `main`. Open [the 
    NetBox VRF name, and puts prefixes and addresses with no VRF in Infrahub's built-in
    `default` namespace. Infrahub identifies a prefix or an address by namespace plus value, so
    the same address in two VRFs stays two objects. The
-   [schema mapping reference](../reference/schema-mapping.mdx#key-the-namespace-on-the-vrf-id-instead-of-its-name)
+   [Choose how IP namespaces are set](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set)
    explains the recipe and what to do when two VRFs share a name.
 
    :::info This is a minimal mapping
@@ -560,7 +560,7 @@ ValueError: An error occurred while loading Netbox: ('Object MGMT already presen
 
 The example names each IP namespace after a NetBox VRF, so two VRFs called `MGMT` produce that namespace record twice and the second is refused. They are separate objects in NetBox, each with its own `rd` value, and the sync does not merge them — it stops. The same source also collides at `IpamVRF`, which is keyed on the VRF name as well; namespaces load first, so the namespace is the one the message names.
 
-Renaming one of the VRFs in NetBox resolves it, but you do not have to touch NetBox: [key the namespace on the VRF ID instead of its name](../reference/schema-mapping.mdx#key-the-namespace-on-the-vrf-id-instead-of-its-name), which uses an identifier NetBox cannot repeat. That recipe covers namespaces, prefixes and addresses; the full example's `IpamVRF` entry is still keyed on the name and needs its own transform before the whole example runs against such a source.
+Renaming one of the VRFs in NetBox resolves it, but you do not have to touch NetBox: [key the namespace on the VRF ID instead of its name](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set), which uses an identifier NetBox cannot repeat. That recipe covers namespaces, prefixes and addresses; the full example's `IpamVRF` entry is still keyed on the name and needs its own transform before the whole example runs against such a source.
 
 Re-run the command once NetBox or the mapping reflects what you intend. Deleting a row purely to clear the message can destroy real data.
 

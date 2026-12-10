@@ -106,7 +106,7 @@ infrahub-sync credentials create infrahub-token
 Registration checks the file before it stores anything.
 
 - `configuration-name-in-use` means another configuration has the name in the file. The message names that configuration, and the `hint` line prints the `configs version` command that adds the file to it as a new version. To keep two configurations instead, change `configuration.name` in the file and register it again.
-- `configs-validation` means the check failed, and nothing was stored. The response does not name the defect, and `configs validate` cannot check a file that was not stored. Run `configs check` on the file for the same refusal, and compare the file with the [Sync instance configuration](../reference/config.mdx) and the adapter page. Check these causes first:
+- `configs-validation` means the check failed, and nothing was stored. The response does not name the defect, and `configs validate` cannot check a file that was not stored. Run `configs check` on the file for the same refusal, and compare the file with the [Sync configuration reference](../reference/config.mdx) and the adapter page. Check these causes first:
     - an adapter name that has no registered version in the Sync API; see [Choose an adapter](../integrations/overview.mdx);
     - a setting that the adapter does not accept;
     - a literal credential value in `settings`, instead of `credential: <name>` in the block;

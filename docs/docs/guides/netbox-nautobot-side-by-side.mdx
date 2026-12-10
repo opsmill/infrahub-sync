@@ -31,7 +31,7 @@ This pattern is also the typical starting point for a gradual migration. See [Mi
 
 ## Choosing which tool owns which data
 
-Decide which system is authoritative for each type of data before configuring a sync configuration. NetBox and Nautobot are always the source and Infrahub is always the destination, so a synced model's data comes from the existing system; Infrahub only mirrors it, subject to `diffsync_flags` — the setting that governs what each run is allowed to change, for example whether a source-only object is created in the destination. A destination-only object is never deleted, whatever flags are set. See [Sync instance configuration](../reference/config.mdx) for the field.
+Decide which system is authoritative for each type of data before configuring a sync configuration. NetBox and Nautobot are always the source and Infrahub is always the destination, so a synced model's data comes from the existing system; Infrahub only mirrors it, subject to `diffsync_flags` — the setting that governs what each run is allowed to change, for example whether a source-only object is created in the destination. A destination-only object is never deleted, whatever flags are set. See [Sync configuration reference](../reference/config.mdx) for the field.
 
 Common patterns:
 
