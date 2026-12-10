@@ -1,5 +1,6 @@
 ---
 title: Sync from a system with a REST API and no adapter
+description: Check whether the Generic REST API adapter can read the API of your system, then install the adapter, store the credential, write the sync configuration and review the first plan.
 ---
 
 To sync a system that has a REST API and no adapter of its own, such as an in-house inventory service,
@@ -29,8 +30,6 @@ curl -H "Accept: application/json" -H "Authorization: Token <token>" \
   https://inventory.example.com/api/v1/devices
 ```
 
-{/* TODO: whether the APIs of ServiceNow, Infoblox and typical internal IPAM systems return paged responses is not known. The product owner confirms before the page names any system as a fit. */}
-
 For the authentication methods and the limits, see
 [What the adapter reads, and when to use it](../integrations/genericrestapi.mdx#what-the-adapter-reads-and-when-to-use-it).
 
@@ -40,21 +39,23 @@ The system needs an adapter of its own when one of these is true:
 
 - The API is not REST.
 - The API needs custom authentication or a session.
-- The API returns its records over several pages.
+- The API returns its records over several pages, or as a JSON array at the top level of the response.
 - The records need transformations that Jinja cannot express.
 
-{/* TODO: how a team adds an adapter of its own, and whether "Write an adapter" (authoring-adapters.mdx) is released for 3.0, is not known. The product owner confirms; then this section links to it. */}
+To write one, and for an Adapter Manager or an administrator to install it from a Git repository, see
+[Build an adapter](../automate/build-an-adapter.mdx).
 
 ## Prepare
 
 1. Install the `genericrestapi` adapter. An Adapter Manager or an administrator installs it from the
-   `opsmill/infrahub-sync-adapters` repository. Replace `<source>` with the name of the adapter source:
+   `opsmill/infrahub-sync-adapters` repository, after an administrator has recorded that repository as an
+   adapter source. Replace `<source>` with the name of the adapter source:
 
    {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
    ```bash
-   infrahub-sync adapters install --source <source> --ref genericrestapi/v1.0.1 --directory adapters/genericrestapi \
-     --reason "Generic REST API adapter 1.0.1"
+   infrahub-sync adapters install --source <source> --ref genericrestapi/v1.1.0 --directory adapters/genericrestapi \
+     --reason "Generic REST API adapter 1.1.0"
    ```
 
 2. Store the credential of the API. The fields of the credential depend on `auth_method`. A Credential
@@ -64,18 +65,21 @@ The system needs an adapter of its own when one of these is true:
    infrahub-sync credentials create inventory-token
    ```
 
-3. Load an Infrahub schema that holds the kinds your mapping writes to.
+3. Load an Infrahub schema that holds the kinds your mapping writes to. The example below writes to
+   `LocationSite` and `InfraDevice`, with a `site` relationship from the device to the site.
 
 See [Install the adapter](../integrations/genericrestapi.mdx#requirements),
-[The fields of the stored credential](../integrations/genericrestapi.mdx#the-fields-of-the-stored-credential)
-and [Manage stored credentials](../integrations/credentials.mdx).
+[The fields of the stored credential](../integrations/genericrestapi.mdx#the-fields-of-the-stored-credential),
+[Install and manage adapters](../deploy/install/adapters.mdx#record-an-adapter-source),
+[Store source credentials](../integrations/credentials.mdx) and
+[Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx).
 
 ## Write the sync configuration
 
 Consider an API that answers `GET https://inventory.example.com/api/v1/devices` with the devices under the
 `devices` key, and `GET https://inventory.example.com/api/v1/sites` with the sites under the `sites` key.
-Each record has an `id`. This sync configuration writes a `LocationSite` node for each site and an
-`InfraDevice` node for each device, and links each device to its site:
+Each record has an `id`. Save this sync configuration as `sync-configuration.yml`. With it, the sync writes a `LocationSite`
+node for each site and an `InfraDevice` node for each device, and links each device to its site:
 
 ```yaml
 format_version: 1
@@ -115,18 +119,26 @@ Set `response_key_pattern` only when the records are under a key other than the 
 path. Each setting, and where the adapter reads the records, are described on the
 [Generic REST API adapter page](../integrations/genericrestapi.mdx#configuration-parameters).
 
-{/* TODO: this example was not registered or run. A maintainer runs it against a test API, or the page uses the PeeringDB sync configuration in examples/genericrestapi_to_infrahub/ as its registrable example. */}
+{/* TODO: this example parses as a sync configuration, but it was not registered or run against an API. A maintainer runs it against a test API, or the page uses the PeeringDB sync configuration in examples/genericrestapi_to_infrahub/ as its registrable example. */}
 
 ## Register, plan and review
 
-Register the sync configuration, create a plan, review it and apply it. The steps are in
-[Run a sync](../plan-and-apply/create-review-apply.mdx); the first plan is the check of your mapping. In this
-case, look for two signs:
+A Configuration Manager or an administrator checks and registers the sync configuration:
 
-- The plan holds fewer nodes than the system holds records. The API probably returns its records over
-  several pages, or a filter removed them.
-- The plan fails with `No suitable identifier key found in object`. A record has no `id` and no key that
-  ends in `_id`, so read that resource with an adapter of its own.
+```bash
+infrahub-sync configs check sync-configuration.yml
+infrahub-sync configs register sync-configuration.yml
+```
+
+Then create, review and apply a plan as [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx)
+describes. The first plan is the check of your mapping. Look for two signs:
+
+- The `source_read` line of `runs show` shows fewer nodes of a kind than the system holds records. The API
+  probably returns its records over several pages. A filter, or a record that the plan leaves out, also
+  lowers the count.
+- The plan fails with the failure type `record_load_failed`. A record has no `id` and no key that ends in
+  `_id`, so read that resource with an adapter of its own. To read the failure, see
+  [Recover a failed sync](../history-and-recovery/recover.mdx#find-why-the-sync-failed).
 
 ## Related pages
 
