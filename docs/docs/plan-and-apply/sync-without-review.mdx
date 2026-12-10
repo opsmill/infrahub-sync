@@ -1,15 +1,16 @@
 ---
 title: Sync without a review step
+description: Start a sync that creates a plan and writes it in one run, confirm where it writes, and handle a sync that stops after its plan.
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-A one-step sync creates a plan and applies it in the same run, without a pause for review. Compared with [a reviewed plan](./create-review-apply.mdx), it skips the review of the changes before they are written. It still asks you to confirm the destination and the branch, it still saves the plan before the first write, and it still stops when the plan leaves records out. A one-step sync creates and updates nodes and deletes none.
+A one-step sync creates a plan and applies it in the same run, without a pause for you to review the changes. Compared with [a reviewed plan](./create-review-apply.mdx), it skips the review of the changes before they are written. It still asks you to confirm the destination before it starts, saves the plan before the first write, runs the checks that `verify` runs, and stops after the plan when the plan leaves out records. A one-step sync creates and updates in the destination. The plan can list deletions, and no sync applies them.
 
 ## When to sync in one step
 
-{/* TODO: the product owner to confirm this section. Only the NetBox demo tutorial states when to choose a one-step sync. */}
+{/* TODO: the product owner to confirm this section. Only an earlier version of the NetBox demo tutorial stated when to choose a one-step sync; the current pages do not. */}
 Sync in one step when nobody needs to check the changes before they are written, for example after you have reviewed plans of the configuration and trust its mapping. A one-step sync does not apply a plan that you reviewed earlier; it creates a new one. To check the exact changes first, [create, review and apply a plan](./create-review-apply.mdx).
 
 ## Start the sync
@@ -17,7 +18,7 @@ Sync in one step when nobody needs to check the changes before they are written,
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
-In the dialog that starts a run, choose **Sync without review**, tick the confirmation, and select **Sync now**.
+On the page of a configuration, select **Start run**. In **Start a run**, choose **Sync without review**, select the confirmation, and select **Sync now**. The dialog offers **Sync without review** only for the latest version of the configuration. For an earlier version, select **Plan version** followed by its number, which creates a plan to review.
 
   </TabItem>
   <TabItem value="cli" label="CLI">
@@ -27,36 +28,79 @@ infrahub-sync sync --config-id CONFIG_ID --version 1 --branch BRANCH \
   --reason "inventory synchronization"
 ```
 
+By default, `sync` waits for the sync for at most 30 minutes. `--no-wait` returns after the Sync API accepts the request. See the [CLI reference](../reference/cli.mdx#infrahub-sync-sync) for every option.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import CreateRunRequest, SyncClient
+
+with SyncClient.from_environment() as client:
+    accepted = client.sync(
+        CreateRunRequest(
+            operation="sync",
+            config_id="CONFIG_ID",
+            registry_version=1,
+            branch="BRANCH",
+            confirm_writes=True,
+            reason="inventory synchronization",
+        ),
+        idempotency_key="inventory-sync-2026-12-10",
+    )
+    finished = client.wait_for_run(accepted, timeout=1800, poll_interval=2)
+    print(finished.run.phase, finished.run.outcome)
+```
+
+`sync` raises an error when `confirm_writes` is not `True`. See [Script syncs with the Python client](../automate/python-client.mdx).
+
   </TabItem>
   <TabItem value="api" label="HTTP API">
 
-{/* TODO: an HTTP API request example. The reference lists `POST /runs` and the parameter `confirm_writes`, but no request body was verified for this draft. */}
-`POST /runs` with the operation `sync` requires `confirm_writes`. See the [Sync HTTP API reference](../reference/sync-http-api.mdx).
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs" \
+  --header "Idempotency-Key: inventory-sync-2026-12-10" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "operation": "sync",
+    "config_id": "'"$CONFIG_ID"'",
+    "registry_version": 1,
+    "branch": "BRANCH",
+    "confirm_writes": true,
+    "reason": "inventory synchronization"
+  }'
+```
+
+The Sync API answers `202` with the `run_id`. Without `"confirm_writes": true`, it answers `409 confirmation-required`. To set `$SYNC_URL` and `$CURL_CONFIG`, see [Call the Sync HTTP API](../automate/http-api.mdx#sign-in-and-keep-the-token-private). For every field, see the [Sync HTTP API reference](../reference/sync-http-api.mdx).
 
   </TabItem>
 </Tabs>
 
+The branch is the one that the configuration version declares. When the version declares none, it is the `branch` of the request, and otherwise `main`. Only an Infrahub destination has branches. For any other destination, send no branch: the Sync API refuses a request with a `branch` as `422 destination-has-no-branches`.
+
 ## Confirm the destination and the branch
 
-A one-step sync has no reviewed plan to stop a write you did not intend, so the confirmation is the point where you can stop it. Before it sends the run, `sync` asks:
+Nobody reviews the plan of a one-step sync before it writes, so the confirmation is the point where you can stop a write that you did not intend. Before it sends the run, `sync` asks:
 
 ```text
-Write to branch BRANCH of infrahub at http://infrahub:8000? The sync plans and writes in one run, with no review of the plan.
+Write to branch BRANCH of infrahub at http://infrahub:8000? The sync plans and writes in one run, with no review of the plan. [y/N]:
 ```
 
-The branch is the one that the configuration version declares, then `--branch`, then `main`. Answer `y` to send the run. Any other answer sends nothing and exits with the code 1.
+Answer `y` to send the run. With any other answer, `sync` sends nothing, prints `nothing written` and exits with the code 1. For a destination without branches, the question names the destination and its address, for example `Write to peeringmanager at https://peering-manager.example.com?`, and no branch.
 
-In a script or a cron entry, where no one can answer, pass `--yes`. Without `--yes`, `sync` sends nothing and exits with the code 2. The web interface asks for the same confirmation with a checkbox.
+In a script or a cron entry, where no one can answer, pass `--yes`. Without `--yes`, `sync` sends nothing, prints `error: sync needs --yes when standard input is not interactive` and exits with the code 2. The web interface asks for the same confirmation with a checkbox, such as `I confirm this run writes to BRANCH without a review.`, and enables **Sync now** only when you select it. The Python client and the HTTP API ask nothing; `confirm_writes` is their confirmation.
 
-{/* TODO: the product owner to say what the confirmation asks when the destination has no branches. Not known. */}
+## What the sync does after you confirm
+
+The worker reads the source and the destination, creates the plan and saves it before the first write. When the plan leaves out records, the sync stops there, as the next sections describe. Otherwise, the worker runs the checks that [`verify`](./create-review-apply.mdx#verify-the-plan-against-infrahub) runs. When a check fails, the sync ends before anything is written. When all checks pass, the worker writes the plan.
 
 ## Read the result
 
-The worker saves the plan before the first write. Read it afterwards with `infrahub-sync runs plan RUN_ID`; [Review the plan](./create-review-apply.mdx#review-the-plan) describes the output.
+When the sync finishes, the CLI prints `phase: applied` and `execution_state: completed`, and `destination_branch` for a destination with branches. In the web interface, you land on the page of the run when you select **Sync now**. Read the saved plan afterwards with `infrahub-sync runs plan RUN_ID`. For its output, see [Review the plan](./create-review-apply.mdx#review-the-plan).
 
 ## When the sync stops after its plan
 
-When the plan leaves out records, the run stops after the plan, before any write. It ends with the phase `planned` and the outcome `left-out-review-required`, and the command exits with the code 1 and prints:
+When the plan leaves out records, the sync stops after the plan and writes nothing. Its phase is `planned` and its outcome is `left-out-review-required`. With the default wait, the CLI exits with the code 1 and prints to standard error:
 
 ```text
 sync stopped: left_out_review_required (6 records left out)
@@ -65,12 +109,19 @@ hint: Review the plan with `infrahub-sync runs plan <run_id> --problems` and `--
 
 No option of `sync` skips the stop. Choose one of two ways forward:
 
-- Review the left-out records, then apply the stopped run once with `--confirm-left-out`. [Create, review and apply a plan](./create-review-apply.mdx#review-the-problems-and-the-left-out-records) describes the review.
+- Review the left-out records, then apply the stopped run once with `--confirm-left-out`. When you gave `--branch` to `sync`, give the same branch to `apply`, because `apply` refuses a plan that was made for another branch. For the review, see [Create, review and apply a plan](./create-review-apply.mdx#review-the-problems-and-the-left-out-records).
 - Fix the problems of the records in the source data or in the sync configuration, then start a new `sync`. The new sync writes those records too.
+
+{/* TODO: the product owner to confirm that the web interface should not offer Apply for a stopped sync. The run page offers Apply only for the outcome `planned` (frontend/src/features/runs/RunPage.tsx lines 322-325 and 367), so apply the stopped run with the CLI or the HTTP API. */}
+The run page of the web interface does not offer **Apply** for a sync that stopped after its plan.
+
+## When the sync fails
+
+When a stage of the sync fails, `sync` prints `sync failed: ERROR_CLASS`, then `cause:` and `hint:` lines. The failure record holds the error class and a failure type, not the message of an adapter. To read the message, see [Find why the sync failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). A failure before the first write leaves the destination unchanged.
 
 ## Related pages
 
 - [Create, review and apply a plan](./create-review-apply.mdx) when someone has to check each change before it is written.
 - [Review changes in a Proposed Change](./proposed-change.mdx) when a second person has to review the changes before they reach the default branch.
 - [Schedule sync runs](../automated-syncs/overview.mdx) to start the same sync at fixed times.
-- [Recover from an interrupted apply](../history-and-recovery/recover.mdx#find-which-case-the-sync-is-in) when the sync stops while it writes. It then ends with the phase `sync-interrupted`.
+- [Recover from an interrupted apply](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result) when the sync fails or stops while it writes. Its phase is then `interrupted` and its outcome is `ambiguous`.
