@@ -1,56 +1,74 @@
 ---
 title: Run and plan resources
+description: Look up the fields of a run and of its saved plan, how a plan lists deletes, and what a run's artifacts contain.
 ---
 
-The Sync API owns durable run records and saved plan artifacts. CLI and Python callers do
-not select a cache directory or read service storage directly.
+{/* TODO(plan, lines 385-395 and 3649-3700): merge this page into reference/sync-http-api.mdx and remove it. The plan says it repeats part of that page. The sections below name where each part goes. Keep the anchor #deletes-in-a-plan until the pages that link to it (mapping/write-a-configuration.mdx, plan-and-apply/create-review-apply.mdx, integrations/ipfabric.mdx, the 2.0.0 release notes) point to the new place. */}
+
+A run is the record of one plan, verify, apply or sync of a registered sync configuration. A saved plan is the review document that the plan stage publishes for a run. The CLI, the Python client and the HTTP API return both.
 
 ## Run identity
 
-The service allocates `run_id` when it accepts a plan or sync. Later get, verify, apply,
-artifact, and plan operations use that returned identity. An apply extends the reviewed
-run instead of creating a caller-selected local run.
+{/* TODO(merge): move to sync-http-api.mdx, section "List runs and configurations" (the `run` object) and section "Create a plan" (the `run_id`). The orchestration entries are already described there under "Run liveness and cancellation", "Read state of each side" and "Timings of the plan step". */}
 
-Each public run resource includes:
+Infrahub Sync assigns the `run_id` when it accepts `POST /runs` with `operation` set to `plan` or `sync`. The request has no field to choose it. The routes that verify, apply and resume a run take its `run_id` in the path and act on that run, so one run contains a plan and the write that applies it.
 
-- the service run ID and operation;
-- the registered configuration identity, registry version, and sync configuration checksum;
-- product phase, outcome, timings, summary, and results;
-- immutable artifact references; and
-- retained orchestration entries for each worker execution.
+`GET /runs/{run_id}`, `SyncClient.get_run()` and `infrahub-sync runs show` return the run with its orchestration history. The run is under the key `run` and contains:
 
-The product record is authoritative. Live worker state is diagnostic and cannot replace a
-durable terminal outcome.
+- `run_id` and `operation` (`plan`, `verify`, `apply` or `sync`).
+- `config_id`, `registry_version` and `configuration_checksum`: the registered configuration version the run used.
+- `phase`, `outcome`, `started_at` and `finished_at`. `finished_at` is null until the run has finished, and a finished run always has an `outcome`.
+- `summary` and `results`: the counts and the results that the stages recorded.
+- `reconciliation_required`: whether a write ended without proving what reached the destination.
+- `destination_branch`: the branch the run writes to. It is null for a run created before Infrahub Sync recorded it.
+- `trigger_type` (`manual` or `scheduled`), and for a scheduled run, `schedule_id` and `scheduled_start_at`.
+- `actor`, `automatic_resume_count` and `adapter`.
+- `artifact_refs`: the references to the run's artifacts. See [Artifacts](#artifacts).
+- `prefect_executions`: one link for each execution of a stage.
+
+The same answer also contains `orchestration`, with one entry for each execution of a stage, and the fields `apply_progress`, `resumes`, `credentials_used` and `automatic_resumes`. `GET /runs` returns the fields under `run` for each run, with `artifact_refs` and `prefect_executions` empty and without `orchestration`.
+
+`terminal_state` and `terminal_outcome` of an orchestration entry state how an execution ended. When an entry has a `terminal_state`, its `state` is that value, even when Prefect still reports an earlier state. A stage has ended when the latest entry has a `terminal_outcome`.
 
 ## Saved plan review
 
-`GET /runs/{run_id}/plan`, exposed as `SyncClient.get_plan()` and `infrahub-sync runs
-plan`, returns the service-owned review document:
+{/* TODO(merge): move to sync-http-api.mdx, section "Create a plan" (the paragraph that starts "Read the plan with") and section "Review the problems of a plan" (the counts of `summary`). The fields `destination_branch`, `lineage` and `last_changes` are not described there yet. */}
 
-- `run_id`;
-- full plan checksum and checksum-verification verdict;
-- the destination schema fingerprint recorded when the plan was created;
-- verification notes;
-- counts by action and destination kind;
-- whether delete operations were computed;
-- how many recorded deletes will not execute; and
-- the full ordered operation set.
+`GET /runs/{run_id}/plan`, `SyncClient.get_plan()` and `infrahub-sync runs plan` return the saved plan of a run. The answer contains:
 
-The checksum printed by the CLI comes from this resource. Apply sends it back as
-`expected_checksum`; the client does not reconstruct plan bytes.
+- `run_id`.
+- `checksum`: the 64-character SHA-256 checksum of the saved plan.
+- `checksum_ok`: whether the checksum that Infrahub Sync recomputes from the saved plan equals the recorded one.
+- `verification_notes`: a note for each check that did not pass.
+- `summary`: `by_action`, `by_kind` and `total`, `delete_operations_computed` and `deletes_not_executed` (see [Deletes in a plan](#deletes-in-a-plan)), and the counts of the problem check: `left_out`, `left_out_with_problem`, `left_out_dependent`, `left_out_by_kind`, `problems`, `problems_by_type`, `kept`, `deletes_withheld_by_kind` and `dropdown_values_checked`.
+- `operations`: every operation of the plan, in the order an apply writes them. Each contains `operation_id`, `action` (`create`, `update` or `delete`), `kind`, `identity`, `tier`, and for a create or an update the `payload` and the `relationships`. An update also contains the `destination_id` of the node it changes.
+- `schema_fingerprint`: the SHA-256 digest of the destination schema that the plan was computed against. It is null for a plan that is not registered.
+- `destination_branch`, `lineage` (the import account, the source, the owner and the protection that the plan writes) and `last_changes` (who last changed each field an update proposes to change, and when). `lineage` and `last_changes` are null for a plan that records none.
+
+An apply takes the checksum back as `expected_checksum`: `infrahub-sync apply` and `runs resume` take it as `--expected-checksum`, and `runs plan` prints it as `plan_checksum`. When the retained plan has another checksum, the Sync API refuses the request with `409 checksum-conflict`. A `sync` starts with no checksum, because it plans and applies in one run.
 
 ## Deletes in a plan
 
-Delete operations are reviewable but are not executed. Summary output states the skipped
-delete count. Detailed output marks each delete as `(not executed)`.
+{/* TODO: no section of reference/sync-http-api.mdx describes deletes in a plan. The same text is in plan-and-apply/create-review-apply.mdx ("Review the plan") and mapping/write-a-configuration.mdx. Decide where it stays when this page is removed. Also: those two pages say a plan has no deletes when "the destination side was not read in full". The code requires both sides to be read in full (potenda/__init__.py, `deletes_computed`). */}
 
-When a worker cannot enumerate the full destination, the plan summary sets
-`delete_operations_computed` to false. This is different from a complete plan with zero
-deletes, and the CLI discloses it explicitly.
+A plan lists a delete for each node that the destination contains and the source does not. An apply or a sync never writes a delete. It records each delete as skipped in the run `summary`, under `skipped_delete_operations` and `skipped_delete_count`, and the Infrahub adapter refuses to execute one.
+
+- `runs plan` prints the number of deletes: `<n> delete operation(s) are recorded and NONE will be executed by apply.`, or `0 delete operations are recorded; apply has no deletes to skip.`
+- `runs plan --detail` prints each delete with the marker `(not executed)` after its identity.
+
+The plan does not list a delete in these cases:
+
+- For an Infrahub destination, the node is one that Infrahub created itself.
+- The node belongs to a record that the plan leaves out, or its identity is held by more than one node.
+- The kind appears in `deletes_withheld_by_kind`. A left-out source record without a known identity may be any node of its kind, or more than one destination node of the kind has the same identity, so the plan computes no delete of that kind.
+- The plan did not read both sides in full. `delete_operations_computed` is then `false`, and the CLI prints `Delete operations were NOT computed for this plan; the review may omit destination deletes.` A plan with `delete_operations_computed` set to `true` and no deletes has none because the destination contains no node that the source lacks. The Sync service reads both sides in full for every plan it creates, so a new plan reports `true`.
 
 ## Artifacts
 
-Artifact list and content routes expose service-approved references. Content responses
-carry a required SHA-256 `Digest`; the shared client verifies that digest before returning
-bytes to the caller. Storage locations and provider credentials are not part of the public
-client contract.
+{/* TODO(merge): move to sync-http-api.mdx, section "Routes" (the rows for `GET /runs/{run_id}/artifacts` and `GET /runs/{run_id}/artifacts/{artifact_id}`) and section "Errors and retained state" (the 404, 410 and 503 rows). */}
+
+`GET /runs/{run_id}/artifacts`, `SyncClient.list_artifacts()` and `infrahub-sync runs artifacts` list the artifacts that a run published for readers. A plan or sync run publishes one: the saved plan, with `artifact_id` `plan-review`, `kind` `saved-plan-review` and `media_type` `application/json`. Its content is the document that `GET /runs/{run_id}/plan` returns, with the lines of the plan report that the report routes read. The checkpoints that Infrahub Sync keeps for an apply are not listed.
+
+Each reference contains `artifact_id`, `run_id`, `kind`, `media_type`, `digest` (SHA-256), `size`, `created_at` and `expires_at` (null when the artifact does not expire). It also contains `object_key` and `manifest_key`: the keys of the artifact in product storage, each of which contains the digest. The CLI prints every field except the keys and `run_id`.
+
+`GET /runs/{run_id}/artifacts/{artifact_id}` returns the bytes of one artifact, with its `Content-Type` and a `Digest` header of the form `sha-256=<digest>`. `SyncClient.get_artifact()` raises a protocol error when the header is missing, repeated, or different from the SHA-256 of the bytes it received. The route answers `404 artifact-not-found` for an artifact the run does not contain, `410 artifact-expired` after `expires_at`, and `503 artifact-unavailable` when the stored bytes cannot be read.
