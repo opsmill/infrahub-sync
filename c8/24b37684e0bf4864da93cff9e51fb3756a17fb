@@ -1,0 +1,27 @@
+dev/specs/docs/automate-http-api.checks.md
+  s_902467517a6b7a::t_b669edc173ed24 1-23,25,28-31,35,40
+  s_902467517a6b7a::t_81cb0965ab5546 24,26-27
+dev/specs/docs/automate-http-api.md
+  s_902467517a6b7a::t_b669edc173ed24 120-132
+docs/docs/automate/http-api.mdx
+  s_902467517a6b7a::t_1f11000db5ca9b 3,12-14,22,30,33,39,47,50,58,72-78,84-86,95,117,123-130,132-141,144-146,151,155-156,163-164,167-168,170-175
+  s_902467517a6b7a::t_639a690362bb0a 169
+  s_902467517a6b7a::t_81cb0965ab5546 35,54,104,131,179
+  s_902467517a6b7a::t_b5e554c92d8fa5 34,176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c824b37684e0bf4864da93cff9e51fb3756a17fb",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
