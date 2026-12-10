@@ -142,3 +142,44 @@ table (settings), instruction-like statement (mapping), bold rules (limits), tab
 - Every `##` opener says what the section is for: yes.
 - The reader can decide: whether the adapter reads their data, what to install, which plannings must
   exist, and what to change for each error.
+
+## Second round (page revision of 10 December 2026)
+
+Changed prose: the adapter-source note, the settings paragraph on credential settings, the private
+certificate authority limit, the troubleshooting lead paragraph and one new table row.
+
+Subject walk (17 sentences, 0 rewritten after the walk; 1 verb phrase rewritten):
+
+1. `sources create` → asks (for a token) → yes (command).
+2. `sources create` → reads (from standard input) → yes.
+3. The repository → is private → state.
+4. The command → needs (a token) → yes.
+5. (reader) → add `--public` → imperative.
+6. (reader) → do not write `api_key` or `token` → imperative.
+7. The stored credential → supplies → yes.
+8. Infrahub Sync → refuses (the file) → yes.
+9. Validation → reports → yes.
+10. Registration → refuses → yes.
+11. The Slurp’it SDK → makes (requests) → yes.
+12. `httpx` → reads (`SSL_CERT_FILE`) → yes (library; verified in httpx 0.28.1 `create_ssl_context`).
+13. Sync → sets (`SSL_CERT_FILE`) → yes (`service/trust_store.py` lines 3 to 12).
+14. `plan` or a later command → fails / prints → yes.
+15. The failure record → holds → yes.
+16. (reader) → read (the message) → imperative.
+17. The failure type → comes from (an error) → yes. Rewritten: "the error that the message wraps" (a message cannot wrap an error) became "the error that caused the message".
+
+Verb walk (14 expressions, 1 replaced): asks, reads, needs, add, supplies, refuses, reports, makes,
+sets, holds, prints, comes from, caused, show (rows show messages). Replaced: "points `SSL_CERT_FILE` at"
+became "sets `SSL_CERT_FILE` to". The other 13 keep their literal meaning.
+
+Sources for the new claims:
+
+- `--public`, `--token-stdin`: `infrahub_sync/cli_adapter_access.py` lines 208 to 237.
+- Credential settings beside a named credential: `configuration/models.py` lines 27 to 46 and 55;
+  `CREDENTIAL_SETTING_NAMES` line 49; `inline-credential-value`: `configuration/validation.py` lines 285 to 305.
+- Failure output: `cli.py` lines 2055 to 2068; `runs logs`: `cli.py` line 2990. Failure types for `httpx`:
+  `service/failure_cause.py` lines 233 to 234 and 498 to 526; the SDK re-raises `httpx.HTTPStatusError`
+  (`slurpit/apis/baseapi.py` lines 34 to 37, SDK 0.9.158); the adapter raises `ValueError ... from e`
+  (`adapter.py` lines 94 to 97).
+- 30-second timeout, `verify`: `slurpit/apis/baseapi.py` line 14. All pages are read because
+  `auto_pagination` is true, so `limit=30000` in `adapter.py` line 230 does not cap the read.
