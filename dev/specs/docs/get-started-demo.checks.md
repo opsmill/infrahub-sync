@@ -21,3 +21,11 @@ watch, plan (a sync plans), apply, view, remove, starts, prepares, holds (a data
 ## Naturalness read
 
 Read continuously. The tabs repeat in two sections by design. No section opens with the word "use".
+
+## Round 2: new and changed sentences
+
+Subject walk (14 sentences): "The task" / fetches, builds (ok); "an existing local NetBox" / keeps its data (ok, property); "the task" / prints (ok); "The task" / does not create a plan; "The `INFRAHUB_API_TOKEN` value" / is the token (ok, definition); "the output" / names (ok); "The command" / waits, prints; "the plan" / leaves out records (ok: a plan lists left-out records); "you" / select, type, confirm (imperatives); "The apply" / writes only the changes (ok); "You" / can apply a plan once; "the command" / reports `unchanged`; "Infrahub" / holds (ok); "plan" / does not (ok). Rewritten after the walk: 0.
+
+Verb walk (11 verbs): fetches, builds (literal), keeps, prints, names, waits, leaves out (term), confirm, apply (term), reports, holds. Replaced: 0. "deletions" changed to "deletes" for the product term.
+
+Naturalness read: read the page through again; the two tab pairs repeat on purpose; the apply step is longer because the dialog has three actions.
