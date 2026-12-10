@@ -1,0 +1,21 @@
+docs/docs/introduction/interfaces.mdx
+  s_1596bd2436d145::t_ac2a6d800698d6 3,42,50,61,65,72
+dev/specs/docs/introduction-interfaces.md
+  s_1596bd2436d145::t_27dfb6104fb21a 130-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a6422826f36ce71b43bbac558823ad52ed0ac0c",
+  "prompts": {},
+  "sessions": {
+    "s_1596bd2436d145": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ab21d4eb263474d8f",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
