@@ -1,0 +1,50 @@
+docs/docs/get-started/first-sync.mdx
+  s_902467517a6b7a::t_6892d483269cc5 163
+  s_902467517a6b7a::t_c5a65f9bb68176 74
+docs/docs/integrations/infrahub.mdx
+  s_902467517a6b7a::t_4914404553cf9d 153,201
+  s_902467517a6b7a::t_a71271d2df061a 21
+docs/docs/integrations/aci.mdx
+  s_902467517a6b7a::t_b4c8adc7781ae3 162
+.vale/styles/Infrahub/sentence-case.yml
+  s_902467517a6b7a::t_cf96cf0d8d4457 63
+docs/docs/plan-and-apply/overview.mdx
+  s_902467517a6b7a::t_3ebd599d4b7831 17
+docs/docs/integrations/prometheus.mdx
+  s_902467517a6b7a::t_6892d483269cc5 136-137
+  s_902467517a6b7a::t_e5826f9716f7ac 249
+docs/docs/integrations/nautobot.mdx
+  s_902467517a6b7a::t_c5a65f9bb68176 25-26
+  s_902467517a6b7a::t_6ca69aeb69b32c 96,102,108,110,112,115
+docs/docs/integrations/netbox.mdx
+  s_902467517a6b7a::t_6892d483269cc5 73-74
+  s_902467517a6b7a::t_c5a65f9bb68176 38
+infrahub_sync/testcontainers/docker-compose.yml
+  s_902467517a6b7a::t_9be579d24c85dc 391-392
+docs/docs/mapping/write-a-configuration.mdx
+  s_902467517a6b7a::t_3ebd599d4b7831 85
+docker-compose.yml
+  s_902467517a6b7a::t_9be579d24c85dc 391-392
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_902467517a6b7a::t_c5a65f9bb68176 165
+docs/docs/integrations/ipfabric.mdx
+  s_902467517a6b7a::t_c5a65f9bb68176 36
+  s_902467517a6b7a::t_4914404553cf9d 86-87
+  s_902467517a6b7a::t_6892d483269cc5 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4787f32be207664874d1f6f80fe5829de44b216f",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
