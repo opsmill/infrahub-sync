@@ -159,3 +159,19 @@ See the Notion list; numbered 1 to 7 there in this order:
 - Drafted at `docs/docs/get-started/first-sync.mdx` (206 lines, within the 220-line limit). Deviations from the outline: no web interface tabs and no per-adapter source-field column, because open questions 3 and the adapter pages are unanswered; both are TODO comments in the page. The tag form `netbox/v1.0.1` and the TODO(release) comment follow the decision of the coordinator.
 - Step 9 passes: factual, placement, customer data (no names or real addressing in the page), voice failure modes, terminology, corrections ledger, thin input. Results are in `dev/specs/docs/get-started.pr.md`.
 - Rules read since the last gate: `01-principles/voice-and-tone.md`, `actors-and-causality.md`, `right-altitude.md`, `explain-and-describe.md`, `steps-vs-sections.md`, `failure-modes.md`, `checking-prose.md`, `audit-rigor.md`, `spec-drift.md`, `02-workflow/step-4-create-files.md`, `step-6-build-verify.md`, `step-8-cross-reference.md`, `step-9-pre-pr-audit.md`, `step-10-pr-description.md`.
+
+## Round 2 (revision of the drafted page)
+
+Decision. Smaller update and reorganization of a drafted page. Scope: the page was 285 lines and carried a 70-line copy of the Compose and CLI setup, a failure section between steps 7 and 8, no web interface tabs, an example (`TestingSite`) that did not match the schema step, and an unverified flag set. After the revision: about 245 lines.
+
+What the code and the sibling pages changed:
+
+1. `adapters sources create` needs an administrator (`infrahub-sync adapters sources create --help`); only the install needs the Adapter Manager role. The roles table has both rows.
+2. The CLI is on PyPI (`get-started/install.mdx` "Install the CLI"), so the TODO about the install path is resolved and removed.
+3. The web interface offers each step (`frontend/src/features/adapters`, `credentials`, `configurations/ConfigurationDropArea.tsx`, `runs/StartRunDialog.tsx`, `runs/RunActions.tsx`), so the page now has web interface and CLI tabs (`groupId="interface"`). Python client and HTTP API tabs are not added: no step differs there, and the page links to the interface comparison.
+4. The example now maps `BuiltinTag` and `LocationSite`, shortened from `examples/netbox_to_infrahub/sync-configuration.yml`, which targets the Marketplace collection that step 4 names.
+5. The write order comes from `reference` fields (`docs/mapping/overview.mdx` line 33). The TODO about the plan reading the schema is removed, because the page no longer claims it.
+6. Removed the copy of the Compose and CLI setup (install.mdx and create-review-apply.mdx hold it) and the sentence "Do not run `source .env`", which no source states.
+7. The adapter table lists the credential fields of all ten source adapters, from each `infrahub-sync-adapter.json` (`credential_fields`).
+
+Rules read since the last gate: all files of the Start, Research, Plan, Draft, Build (step 6, 8) and Ship rows of the Required reads table. Not read: `03-patterns/hub-and-spokes.md`, `hub-and-spoke-scope.md`, `tutorial-extraction.md`, `comparison-page.md` (page is a single page, not a hub or comparison), `section-wide-migration.md` (one page), `step-5-sidebar.md` and `step-7-redirects.md` (no sidebar or URL change: Step 5 and Step 7 skipped).
