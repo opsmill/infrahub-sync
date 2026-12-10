@@ -1,0 +1,36 @@
+dev/specs/docs/deploy-install-private-ca.checks.md
+  s_902467517a6b7a::t_5fe54304758f8c 3
+dev/specs/docs/deploy.questions.md
+  s_902467517a6b7a::t_ad17aeab010dd8 1-22
+dev/specs/docs/deploy-troubleshoot.checks.md
+  s_902467517a6b7a::t_97ed6d85bef32a 1-42
+dev/specs/docs/deploy-troubleshoot.md
+  s_902467517a6b7a::t_d3a0e5b45be052 1-33
+dev/specs/docs/deploy-install-container-image.checks.md
+  s_902467517a6b7a::t_8fc4dffd1ed767 3
+docs/docs/deploy/troubleshoot.mdx
+  s_902467517a6b7a::t_d2d70e488af2c8 70-72
+  s_902467517a6b7a::t_3ec2ca86a2990d 2,5-8,10,12-19,23-29,33-39,42-69,73
+  s_902467517a6b7a::t_aff45bf1f3ab96 40
+  s_902467517a6b7a::t_b9a12d79b06723 41
+tests/compose/test_documentation.py
+  s_902467517a6b7a::t_1f4779ef9bbfee 536-537,539-540
+dev/specs/docs/deploy-security-accounts.checks.md
+  s_902467517a6b7a::t_1dd295304bfea7 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d28a743406de2e09ea3ebcaddb3a5345b0e73a7c",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
