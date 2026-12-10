@@ -1,146 +1,78 @@
 # Outline: Upgrade Infrahub Sync
 
-- Page: `docs/docs/deploy/maintain/upgrade.mdx` (new file, merged from existing pages). Plan entry: [plan.txt lines 3105-3159](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93).
-- Kind of work: reorganizing existing docs (a merge). Sources: `docs/docs/deploy/observe/day-2-operations.mdx`, `docs/docs/deploy/install/compose-deployment.mdx`, `docs/docs/deploy/install/kubernetes.mdx`.
-- Page type: how-to with a tab for Docker Compose and a tab for Kubernetes. Proposed length: 80 to 130 lines while only the reset exists, with a warning at the top about the deleted history.
-- Branch: `docs/outline-section-deploy-a`. One pull request for the section (to confirm).
+- Page: `docs/docs/deploy/maintain/upgrade.mdx`. Plan entry: plan.txt lines 3105-3159 ([documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)).
+- Kind of work: reorganizing existing docs (the page holds merged text from the earlier day-2, Compose and Kubernetes pages, and the merge left the old text below the new text). Page type: how-to with a Docker Compose tab and a Kubernetes tab.
+- Branch: `docs/page-deploy-maintain-upgrade` (local, from `origin/docs/v3-sidebar-sections`). One pull request for the section (the coordinator merges).
+- Placement per the navigation map: Deployment & Management, "Maintain & upgrade" (`deploy/maintain/`). Matches the sidebar (`docs/sidebars.ts` line 136).
 
-## Decision
+## Gate summary: triage (Step 0)
 
-- Scope options:
-  - Asked for: the page from the plan, which states what an upgrade deletes today.
-  - Fuller: also remove the same procedure from `day-2-operations.mdx` lines 71-133 and the reset text in `compose-deployment.mdx` lines 1587-1665 and `kubernetes.mdx` lines 717-730, so that one page owns it.
-- Recommendation: the fuller scope in Step 8. Reason: three pages describe the same reset today, and "Resetting this alpha to a fresh deployment" is linked from four places (`day-2-operations.mdx` line 127, `kubernetes.mdx` line 730, `troubleshoot.mdx` line 41, `compose-deployment.mdx`).
-- Open: whether the page is written for 3.0.0 final only, or for the alpha as well (question 1).
+- Kind of work: reorganizing existing docs. The page of 495 lines holds two layers: a new draft (lines 1-210) that follows the plan, and the old merged text (lines 212-495) that the plan marks as removed or moved.
+- Missing input: nothing blocks. The open questions of the Notion page (alpha or 3.0 only; the refusal of an earlier database; the first release that needs a fresh installation; the Kubernetes tab) are already raised and are not asked again.
+- Route: Step 1, 2, 2.7, 3. Repository: `opsmill/infrahub-sync`, docs in `docs/docs/`, Docusaurus sidebar, no redirects mechanism (Step 7 skipped), build `cd docs && pnpm run build`.
+- Rules read since the skill started: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`
 
-## What the research changed
+## Gate summary: audit (Step 2) and comparable docs (Step 2.7)
 
-- The domain lifecycle for an upgrade, built from the code and pages rather than from memory: choose a release, stop new work, wait for unfinished runs, upgrade the CLI and the services, check health, replace with a fresh installation, go back to an earlier release, back up and restore. Going back and backup have no verified procedure (`deploy/install/platforms-and-limits.mdx` lines 52-53). The page says so, since the reader's next question after an upgrade is how to go back.
-- The refusal to start on an older product database is real in code: `infrahub_sync/product_store/store.py` lines 536-546 list the approval columns of `product_runs`. It exists because of plan approval's removal (ADR 0071) and applies to databases created by an alpha. Whether it matters for 3.0.0 final readers is not known (question 2).
-- Kubernetes upgrade facts the plan omits and the sources hold: the bootstrap Job is named after a hash of its inputs and runs again when one changes (`kubernetes.mdx` lines 672-682); the new Sync API pod refuses to start until the Job writes its bootstrap record (lines 686-688); do not send requests before `helm upgrade` returns when a setting changed without a version change (lines 693-698). The outline includes these as one short list because they decide what the reader does after the command.
-- Not carried over: the timing numbers from one test cluster (`kubernetes.mdx` lines 683-691). They describe one upgrade, and the plan does not list them.
+Audit of the whole page (what each section does today):
 
-## Section plan
+| Lines | Section | Finding |
+| --- | --- | --- |
+| 8-26 | Danger notice and opening | Correct in substance. The notice says "the notes of each release say whether it needs a fresh installation" with no release named (TODO kept). Missing: what is deleted besides runs and plans (stored credentials, schedules, accounts, adapter versions, Prefect history). |
+| 28-40 | Before you upgrade | Sound. The link text "When the outcome of a write is uncertain" does not match its target heading. |
+| 42-71 | Choose and pin the release | Sound. The Compose sentence "can require services, settings or a schema" repeats `container-image.mdx` and is not verifiable in the Compose file; the file states that `VERSION` defaults to its own release (`docker-compose.yml` lines 15-17). |
+| 73-117 | Run the upgrade | Sound; Kubernetes bullets verified in the chart (see below). |
+| 119-167 | "Change the image of a Compose deployment" and "Changes when you move to the release that reports plan problems" | Duplicates "Run the upgrade". The second part is text for a release that is not published; the plan moves it to the notes of that release (plan line 3153). Removed. |
+| 169-210 | Replace the installation with a fresh one | Says durable state is in two volumes; `docker-compose.yml` lines 517-524 has a third, `sync-worker-adapters`. |
+| 212-359 | Stop, restart, reset (Compose) | Duplicates the reset above, holds the "alpha" wording that the plan removes ("Resetting this alpha", plan line 3157), the paragraph about an earlier alpha that ran Prefect from the Prefect image (plan line 3158), and a section on plan approval. The stop, restart and configuration check text is on no other page and is linked from `troubleshoot.mdx` and `dev/knowledge/sync-architecture.md` (anchor `stop-restart-and-reset`). |
+| 360-495 | Kubernetes tab, second half | Duplicates "Run the upgrade"; holds one-cluster timing numbers (not carried over), `credentials.bearerTokens` (plan line 3156: removed), "During the alpha". |
 
-Paths relative to `docs/docs/`.
+Inbound anchors that stay: `before-you-upgrade`, `run-the-upgrade`, `reset-the-deployment`, `stop-restart-and-reset` (from `get-started/install.mdx`, `deploy/install/overview.mdx`, `deploy/troubleshoot.mdx`, `deploy/maintain/v2-to-v3.mdx`, `history-and-recovery/overview.mdx`, `dev/knowledge/sync-architecture.md`). Page path stays (sidebar, `tests/compose/test_documentation.py`).
 
-### Warning at the top (2 to 3 lines)
+Facts checked against the code at branch head (3.0.0a7):
 
-- Infrahub Sync has no in-place migration of stored records. A release that needs a new state needs a fresh installation, which deletes every registered sync configuration, run, saved plan and file. The release notes say which release needs one. Source: `deploy/observe/day-2-operations.mdx` lines 75-78; `deploy/install/compose-deployment.mdx` lines 1597-1601 and 1616-1627; `deploy/install/kubernetes.mdx` lines 722-730.
-- No upgrade or return to an earlier release is verified. Source: `day-2-operations.mdx` lines 119-120; `platforms-and-limits.mdx` lines 52-53.
+1. A product database from an earlier build is refused. `infrahub_sync/product_store/store.py` lines 519-558 and 1224-1245 (message and the `EarlierProductDatabaseError`); `infrahub_sync/service/bootstrap.py` lines 413-424 and 462-465: the start-up job `sync-bootstrap` logs the message, then `refused: product-database-from-earlier-build`, and exits 1. `docker-compose.yml` lines 264 and 360: `sync-api` and `sync-worker` depend on `sync-bootstrap`. The check changes nothing in the database (`store.py` line 2279 docstring). The store has no migration: a new column reaches only a new database (`store.py` lines 519-526). The columns it refuses today include the plan approval columns and `package_checksum`, which every earlier alpha created (lines 549-566).
+2. The refusal also covers configuration names shared by several configurations (`DuplicateConfigurationNamesError`, `store.py` lines 1247-1262).
+3. Terminal values of `execution_state`: `completed`, `failed`, `cancelled`, `abandoned`, `interrupted` (`product_store/models.py` line 154; `client/models.py` line 31; `cli.py` line 1458 prints `terminal_state` or else the provider state).
+4. The CLI fails with a `protocol` finding when a response lacks what it expects, and with `compatibility` when the Sync API does not offer `v3-unstable` (`client/client.py` lines 2097-2103; `cli.py` lines 369-377 and 450-451). The earlier statement "an earlier CLI cannot read some responses of a newer Sync API" came from one release; the general fact is the two findings.
+5. Compose volumes: `postgres-data`, `object-store-data`, and `sync-worker-adapters` (installed adapter versions, recoverable) (`docker-compose.yml` lines 517-524). `object-store-init` changes the owner of the object store volume to 65532:65532 when it differs (lines 131-149).
+6. Kubernetes chart (local checkout `infrahub-helm-sync-chart`, branch `feat/infrahub-sync-chart`, not published; `appVersion` 3.0.0a5): the bootstrap Job name ends with a hash of the image, its environment, the credentials Secret and CA ConfigMap checksums, the `bootstrap` values, the chart version and other pod-template values (`templates/_helpers.tpl` lines 531-565, `templates/bootstrap-job.yaml` lines 1-12); a plain Job, not a Helm hook; the worker uses `Recreate` (`templates/worker.yaml` line 13); PostgreSQL and the object store are StatefulSets with `volumeClaimTemplates`; `--wait --wait-for-jobs --timeout 10m` is the chart README's install command. The Sync API pod refuses to start until the bootstrap record names its version (`infrahub_sync/service/serve.py` line 195-221; `deploy/install/overview.mdx` lines 63-100).
 
-### What a team keeps and loses today
+Comparable docs (Step 2.7): the model page is `deploy-manage/maintain-upgrade/upgrade/overview.mdx` of the Infrahub documentation, named in the plan (before an upgrade: path, backup, release notes; then what the upgrade does). Data-sync products and Kubernetes charts state what an upgrade keeps and what it removes before the steps; this page does the same in its warning. I did not read other products' pages again for this pass; the plan's model page is the benchmark.
 
-- Situation: a team that runs Infrahub Sync for months needs the history of each sync, including who started it and what it changed; today the only documented move to a new release resets that history. Source: plan line 3111 (capabilities page "Run Infrahub Sync as a production service", messaging brief "3. Jobs", roadmap INFP-663). Reasoned from sources the plan cites; the pages themselves were not read for this outline.
-- Planned, not available: an upgrade from one 3.x release to the next that keeps past syncs and saved plans (INFP-663). The page marks it as planned and is rewritten when it is built. Source: plan lines 3118-3121.
-- What is kept: on Kubernetes the volume claims of PostgreSQL and the object store (`kubernetes.mdx` lines 669-670 and 719-720); on Compose the two named volumes (`compose-deployment.mdx` lines 1589-1591). Whether a given release reads them depends on that release (`kubernetes.mdx` lines 722-724).
+Gaps:
 
-### Before you upgrade (steps; the order is a dependency)
+- Sourceable and added: what a fresh installation deletes (accounts, stored credentials, schedules, adapter sources and versions, Prefect history) from the product tables (`store.py` `CREATE TABLE` names) and the Compose databases; the third volume; the alternative of a new directory that keeps the old volumes (`get-started/install.mdx` lines 137-141); the exact refusal text and where a reader sees it.
+- Not sourceable (kept as TODO or question): which release first needs a fresh installation and where its notes say so; whether any later release keeps records (INFP-663); whether the Kubernetes tab stays before the chart is published; the situation paragraph (reasoned from the plan's sources).
 
-1. Read the release notes and check whether the release needs a fresh installation (`kubernetes.mdx` lines 723-724).
-2. Ask everyone who starts syncs to stop, then check each run with `infrahub-sync runs show RUN_ID` until `execution_state` is `completed`, `failed`, `cancelled`, `abandoned` or `interrupted`. Replacing the worker ends the run it executes. A live worker says nothing about idleness. Source: `compose-deployment.mdx` lines 1527-1539; `kubernetes.mdx` lines 646-657.
-3. Keep a copy of anything needed outside the installation (`compose-deployment.mdx` lines 1599-1600).
-4. If a write ended without a record of what reached the destination, follow "Recover a failed sync" first (`compose-deployment.mdx` lines 1667-1708).
+Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`
 
-### Choose and pin the release
+## Gate summary: outline (Step 3)
 
-- Compose: set `VERSION` in `.env`, and prefer the `docker-compose.yml` of the same release. A file from another release can expect services, settings or a schema that an older image lacks (`compose-deployment.mdx` lines 774-806; `docker-compose.yml` line 185). A variable exported in the shell overrides the same name in `.env` (`compose-deployment.mdx` line 255).
-- Kubernetes: the chart version and the release it deploys (`appVersion`) are two numbers. Set `image.tag` to run another release (`kubernetes.mdx` lines 632-642).
-- Upgrade the CLI to the same release: an earlier CLI cannot read some responses of a newer Sync API; the command stores its result and then fails (`day-2-operations.mdx` lines 97-99). Link: "Install the CLI" (`get-started/install.mdx`).
+- Scope options. Asked for: the page from the plan (80 to 130 lines). Fuller: also remove the duplicated procedures on the other pages. Chosen: the page only, because the brief forbids editing other pages. Everything on this page that another page already holds is removed from this page; what no other page holds (stop, restart and the configuration check) stays, shortened, under `stop-restart-and-reset`. This makes the page longer than the plan's 130 lines. Reported under "Changes needed elsewhere".
+- Pattern: single-page merge of a how-to (`decision-rules.md`, `single-page-merge.md`). Steps are numbered only where the order is a dependency (Before you upgrade).
+- The why-layer (reasoned, labelled with the existing TODO): a team that runs Infrahub Sync for months needs the history of each sync; today the only documented path resets it.
+- Tutorial test: not a tutorial. No pull request scope change.
 
-### Run the upgrade (tabs)
+Section plan (every line is something the page states):
 
-- Compose: `docker compose up -d --wait`. Compose recreates only services whose image changed, and `sync-bootstrap` runs again and applies the Prefect deployment before `sync-api` starts. Source: `day-2-operations.mdx` lines 73-74 and 89-96.
-- Kubernetes: `helm upgrade ... --wait --wait-for-jobs --timeout 10m` with the same values file; the volume claims are kept (`kubernetes.mdx` lines 659-670). Then the short list above (Job hash, Sync API pod waits, no requests until the command returns).
+1. Front matter `description`: one sentence.
+2. Danger notice: no in-place migration; a release that changes the stored records needs a fresh installation, which deletes the listed records; start-up refuses the earlier database and changes nothing; the notes of each release say which; no upgrade or return is verified.
+3. Situation paragraph, planned-not-available paragraph, V2 pointer; TODOs kept (alpha or final; first release that needs a fresh installation, now with the refusal as the fact).
+4. `## What an upgrade keeps and a fresh installation deletes`: kept: the PostgreSQL and object store volumes; deleted: the list; the refusal and how a reader recognises it; the new-directory alternative.
+5. `## Before you upgrade` (numbered, dependency order): release notes; stop new syncs and wait for terminal execution states; copy what is needed (`.env`, configuration files, saved output); recover an uncertain write first (link target to `recover.mdx#find-which-case-the-sync-is-in`).
+6. `## Choose and pin the release` (tabs): Compose `VERSION` and the file of the same release; Kubernetes chart version versus `appVersion`, `image.tag`, minimum Sync version; then the CLI paragraph (version and the two findings).
+7. `## Run the upgrade` (tabs): Compose command and what Compose recreates; Kubernetes command and three facts (Job name hash; Sync API pod waits; no requests before the command returns).
+8. `## Replace the installation with a fresh one {#reset-the-deployment}` (tabs, danger): Compose command, cold start, project name; Kubernetes uninstall and claim deletion; after: register again (configuration, credentials, adapters, schedules, accounts).
+9. `## After the upgrade`: check health (link), compare a retained configuration.
+10. `## Stop, restart and reset a Compose deployment {#stop-restart-and-reset}`: stop and resume; restart `sync-api` and `sync-worker`; short pointer to the reset section.
 
-### Replace the installation with a fresh one (tabs, with a danger notice)
+Not on this page: notes for the release that reports plan problems (plan line 3153: its release notes); `credentials.bearerTokens` upgrade (plan line 3156); plan approval removal text (the page `deploy/install/adapters.mdx#upgrade-an-alpha-deployment` and ADR 0071 hold it; the upgrade rule is the refusal above); the earlier-alpha Prefect image paragraph (plan line 3158); one-cluster timing numbers; a write with an unknown result (`history-and-recovery/recover.mdx`).
 
-- Compose: `docker compose down --volumes --remove-orphans`, then `docker compose up -d --wait`. Nothing asks for confirmation and nothing can undo it. `.env` stays. Source: `compose-deployment.mdx` lines 1587-1612 and 1620-1623.
-- Kubernetes: uninstall, delete the volume claims, install again (`kubernetes.mdx` lines 732-760).
-- Register each sync configuration again. Set `COMPOSE_PROJECT_NAME` in `.env`: moving or renaming the directory starts a different, empty installation (`compose-deployment.mdx` lines 1609-1612).
+Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/decision-rules.md`, `03-patterns/single-page-merge.md`, `01-principles/tutorial-shape-test.md`. Not read, with the reason: `03-patterns/overview-page-content.md` and `03-patterns/comparison-page.md` (the page introduces no capability and is not a "which do I use" page); `03-patterns/section-wide-migration.md` (one page moves); `02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md` (no sidebar or URL change).
 
-### After the upgrade
+## Gate summary: draft (Step 4)
 
-- Check health ("Check health"). After a fresh installation, register each configuration again. After an upgrade that kept data, read a retained configuration with `infrahub-sync configs show CONFIG_ID --version VERSION` and compare it with the copy saved before (`compose-deployment.mdx` lines 1573-1585).
+Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`. Tab order follows the sibling pages: Docker Compose first (default), Kubernetes second, `groupId="installation"`.
 
-## Not on this page
-
-- Notes for the release that reports plan problems (`day-2-operations.mdx` lines 80-117): the notes of that release (plan line 3153, recommended).
-- Upgrading from `credentials.bearerTokens` (`kubernetes.mdx` lines 700-715): removed with the other notes about earlier builds.
-- A write with an unknown result: "Recover a failed sync".
-
-## Text to remove while merging (alpha wording)
-
-- "V3 releases are test versions" (`day-2-operations.mdx` line 124); the heading "Resetting this alpha to a fresh deployment" (`compose-deployment.mdx` line 1614, linked from `day-2-operations.mdx` line 127, `kubernetes.mdx` line 730 and `troubleshoot.mdx` line 41); "During the alpha" (`kubernetes.mdx` line 723); the paragraph about an earlier alpha that ran Prefect from the Prefect image (`compose-deployment.mdx` lines 1629-1640); the section "A deployment of an alpha with plan approval" (`compose-deployment.mdx` lines 1642-1665). Each inbound link changes in Step 8.
-- The plan's line numbers (plan lines 3158-3159) differ from the current files; the list above uses the current ones.
-
-## Corrections ledger
-
-- None yet in this session.
-
-## Source mapping
-
-| Section | Open these before drafting |
-| --- | --- |
-| Warning, what is kept | `day-2-operations.mdx` lines 71-133; `compose-deployment.mdx` lines 1587-1665; `kubernetes.mdx` lines 717-730; `platforms-and-limits.mdx` lines 40-56 |
-| Before you upgrade | `compose-deployment.mdx` lines 1525-1539 and 1667-1708; `kubernetes.mdx` lines 644-657 |
-| Choose the release | `compose-deployment.mdx` lines 774-806; `kubernetes.mdx` lines 632-642; `day-2-operations.mdx` lines 97-99 |
-| Run the upgrade | `day-2-operations.mdx` lines 71-96; `kubernetes.mdx` lines 659-698 |
-| Fresh installation | `compose-deployment.mdx` lines 1587-1627; `kubernetes.mdx` lines 732-760 |
-
-## Gate summaries
-
-### Gate 0: triage
-
-- Kind of work: reorganizing existing docs, a merge of three procedures into one page. The plan is the outline.
-- Gap that matters: the plan states that a backup and an in-place migration do not exist; no source describes the planned design, so the page names them as planned and nothing more.
-- Pull requests: one for the section, to confirm.
-- Rules read since the skill started: shared reads, listed in `dev/specs/docs/deploy-install-overview.md`, Gate 0.
-
-### Gate 2: audit
-
-- Pages read: `day-2-operations.mdx` lines 47-175; `compose-deployment.mdx` lines 774-807 and 1525-1724; `kubernetes.mdx` lines 630-770; `platforms-and-limits.mdx` in full.
-- Inconsistency: three pages describe the same reset and each links to the heading "Resetting this alpha to a fresh deployment". The page merges them.
-- Rules read since the last gate: none new.
-
-### Gate 2.5: spec review
-
-- Placement: Maintain & upgrade, how-to; matches the navigation map. The category has `v2-to-v3` only today (`sidebars.ts` lines 110-116), so the page is added there. It is a single page, not a hub.
-- Merge: the plan already treats the three pages as one move. No missing spoke except "Back up and restore Infrahub Sync", which is planned and not written (plan line 3164).
-- Rules read: none new.
-
-### Gate 2.7: comparable docs and gaps
-
-- Comparable page: Infrahub's `upgrade/overview.mdx` (plan line 3108): what to do before an upgrade, then what the upgrade does. The outline follows that order.
-- Adjacent page the reader could confuse: "Move from V2 to V3" (a switch of product lines, a fresh installation) against this page (a move between V3 releases). One sentence settles it. Source: `get-started/install.mdx` lines 9-13.
-- Sourceable: every step above. Not sourceable: question 2 (alpha-only refusals) and question 3.
-- Rules read: none new.
-
-### Gate 3: outline
-
-- Pattern: single-page merge with tabs. Steps are numbered only in "Before you upgrade", where the order is a dependency.
-- Rules read: none new.
-
-## Open questions
-
-1. Is this page written for the first 3.0 release, so alpha wording and the product-database refusal are removed, or does it also cover the alpha? The plan removes text written before release ([plan lines 3158-3159](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)).
-2. The Sync API refuses to start on a product database that an earlier alpha created, because of the approval columns ([`infrahub_sync/product_store/store.py` lines 536-546](https://github.com/opsmill/infrahub-sync/blob/docs/v3-adapter-pages/infrahub_sync/product_store/store.py#L536-L546)). Does any 3.0 final release need to document this refusal? Not known.
-3. Which 3.x release, if any, is the first that needs a fresh installation, and where do its notes say so ([plan line 3113](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93))? Not known.
-4. Is the Kubernetes tab written before the Helm chart is published ([plan line 3162, same open question 5 as the other pages](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93))?
-
-## Gate summaries after drafting
-
-### Gate 9: pre-PR audit
-
-- Page: `docs/docs/deploy/maintain/upgrade.mdx`. Written at the path of this outline; the sidebar entry, removals and redirects are left for the merge.
-- Factual pass: each claim was checked again against the current Compose, Kubernetes and day-2 pages, and the password length and encryption key size against `infrahub_sync/service/settings.py` lines 76-91. The "VERSION exported in the shell" claim is sourced at compose-deployment.mdx line 255.
-- Placement pass: path and section match this outline and the navigation map (Deployment & Management).
-- Customer-data pass: no customer or personal names; example host `s3.example.com` only. The plan line that cites a customer call is not carried onto the page.
-- Voice, terminology and naturalness passes: counts and path in `upgrade` checks file named in `deploy-a.pr.md`. Corrections ledger: no corrections made in this session.
-- Thin-input tell: the situation paragraphs are reasoned and marked with TODO comments.
-- Build passed, rumdl and Vale clean (3 pages).
-- Rules read: the Draft, Build and Ship rows of the required reads (listed in `deploy-a.pr.md`).
-
-### Gate 10: PR description
-
-- Written once for the group at `dev/specs/docs/deploy-a.pr.md`.
+Rules read for build and ship: `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
