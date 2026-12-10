@@ -19,7 +19,7 @@ A schedule in Infrahub Sync is the recommended way to start syncs automatically.
 
 ### A schedule in Infrahub Sync
 
-- What starts the sync: a worker, at each time of the cron expression. Prefect stores the cadence, so the Prefect server and a worker must be running. The worker also asks the Sync API for the credential values of the sync and, with branch review, for the states of earlier Proposed Changes, so the Sync API must be running too.
+- What starts the sync: a worker, at each time of the cron expression. Prefect stores the cadence, so the Prefect server and a worker must be running. The worker decides a start from the stored schedule without the Sync API. The sync it starts needs the Sync API when its configuration names a stored credential, because the Sync API releases the credential values to the worker. A start with branch review also asks the Sync API for the states of earlier Proposed Changes when the destination names a stored credential. Keep the Sync API running in those cases.
 - What you maintain: the schedule. Infrahub Sync applies an overlap policy when the previous sync is still running, and records a missed start.
 - When it fits: the sync repeats on a cadence and nothing outside Infrahub Sync needs to start it.
 

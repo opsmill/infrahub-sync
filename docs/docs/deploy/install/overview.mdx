@@ -109,8 +109,10 @@ period. A container from an earlier image fails to start, because the image has 
 The first release that contains the Prefect server, the start check, `tini` and the stored
 credentials is the pre-release that OpsMill published on GitHub on 26 November 2026. The `appVersion`
 of the chart in the open pull request names the pre-release before it, so a release installed with the
-default image tag starts containers that fail. Set `image.tag` to the pre-release of 26 November 2026
-or a later release.
+default image tag starts containers that fail. Set `image.tag` to the Git tag of the pre-release of 26
+November 2026, or of a later release, as the
+[releases page of Infrahub Sync](https://github.com/opsmill/infrahub-sync/releases) lists it. The image tag
+is the same text as the Git tag ([Container image](./container-image.mdx)).
 
 ### Stored credentials and the chart
 

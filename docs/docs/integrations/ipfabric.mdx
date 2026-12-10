@@ -83,7 +83,7 @@ Any other setting is refused with `undeclared-setting`. The adapter stops a sync
 
 Setting `IPF_VERIFY` or `IPF_SNAPSHOT`, which the IP Fabric library reads, on a sync worker has no effect on a registered sync: the adapter always sets certificate checks from `verify_ssl` and always reads the `$last` snapshot.
 
-The HTTP library of the IP Fabric SDK reads `REQUESTS_CA_BUNDLE`, which Infrahub Sync sets when you trust a certificate authority; see [Where Infrahub Sync uses the certificate](../deploy/install/private-ca.mdx#where-infrahub-sync-uses-the-certificate).
+Whether the IP Fabric adapter trusts a private certificate authority is not confirmed. The HTTP library of the IP Fabric SDK reads `REQUESTS_CA_BUNDLE`, which Infrahub Sync sets when you trust a certificate authority, but this comes from reading the library, not from a run against a server whose certificate a private certificate authority signed. See [Where Infrahub Sync uses the certificate](../deploy/install/private-ca.mdx#where-infrahub-sync-uses-the-certificate).
 {/* TODO: this comes from reading the library, not from a run against a server whose certificate an internal certificate authority signed. To be confirmed by the adapter's owner with such a test. */}
 
 ## Example mapping

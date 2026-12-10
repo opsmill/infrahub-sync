@@ -16,15 +16,30 @@ describe a Docker Compose installation. For a sync that failed while the install
 Check the health first, then read the log of the service that has the problem. Look up a finding code only
 when validation reports one.
 
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
 - Check the health of the installation: run `docker compose ps`, then read the report of `/api/health`.
   For the meaning of each field, read
   [Check health](./observe/health.mdx#the-status-procedure-of-a-compose-deployment).
   `/api/health` does not answer while `sync-api` is stopped, and `docker compose ps` then shows which
   service stopped.
 - Read the log of the service that has the problem, as in
-  [Read logs](./observe/logs.mdx#read-the-logs-of-a-compose-deployment). Infrahub Sync removes
-  credentials from the failure of a sync, but not a value shorter than six characters. Before you share a
-  log, read [Credential values in logs](./observe/logs.mdx#credential-values-in-logs).
+  [Read logs](./observe/logs.mdx#read-the-logs-of-a-compose-deployment).
+
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
+- Check the health of the installation: read the report of `/api/health`, as in
+  [Check health](./observe/health.mdx#view-the-result).
+- Read the log of the Deployment or the pod that has the problem, as in
+  [Read logs](./observe/logs.mdx#read-the-logs-of-a-kubernetes-deployment).
+
+</TabItem>
+</Tabs>
+
+- Infrahub Sync removes credentials from the failure of a sync, but not a value shorter than six
+  characters. Before you share a log, read [Credential values in logs](./observe/logs.mdx#credential-values-in-logs).
 - When the validation of a sync configuration reports a finding, look it up by its code in the
   [validation messages](../reference/validation-messages.mdx). The message can change, and
   the code does not.

@@ -55,7 +55,7 @@ The Sync image does not include any adapter. Until an active version of the adap
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
-1. Open **Adapters**. As an administrator, select **Add the OpsMill repository**. This saves `https://github.com/opsmill/infrahub-sync-adapters` with no token.
+1. Open **Adapters**. As an administrator, select **Add a source**. Enter `https://github.com/opsmill/infrahub-sync-adapters` as the **Repository address**, keep **Private: needs a token**, enter a token that can read the repository, and select **Save the source**. The repository is private today. **Add the OpsMill repository** saves it with no token, so an install from that source fails until the repository is public.
 2. Select the saved adapter source, then **Install from** and its name. Enter `netbox/v1.0.1` as the tag and `adapters/netbox` as the directory.
 3. Select **Check** to run the checks of an install without storing anything, or **Install without a check**.
 
@@ -71,7 +71,7 @@ infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory 
 ```
 
 `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
-{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
+{/* TODO(release): when opsmill/infrahub-sync-adapters is public, remove the sentences about the private repository here and in the web tab, add `--public` to the command, and make the web step select **Add the OpsMill repository**. */}
 
 Run `infrahub-sync adapters list` to check that the version is active.
 

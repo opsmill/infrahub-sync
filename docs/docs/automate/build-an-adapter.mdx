@@ -85,7 +85,7 @@ build-backend = "hatchling.build"
   `dynamic`, because only a build backend could compute it, and no build backend runs.
 - Require `infrahub-sync` with the range of Sync versions that the adapter supports, and the client
   library of the source system with its range. Sync treats a pre-release as a version like any other when it
-  checks the range, so `>=3.0.0a1,<4` accepts every 3.0 pre-release, and a range that starts at `3.0.0` refuses them. The
+  checks the range, so `>=3.0.0a1,<4` accepts the 3.0 pre-releases from its lower bound on, and a range that starts at `3.0.0` refuses them. The
   adapter projects of OpsMill state `>=3.0.0a1,<4`. An install refuses a project whose range does not include the
   Sync version of the deployment with `adapter-sync-version-unsupported`.
 - The Sync image runs Python 3.13. The adapter projects of OpsMill declare

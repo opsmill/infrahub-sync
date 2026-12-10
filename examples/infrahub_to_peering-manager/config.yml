@@ -1,7 +1,9 @@
 ---
 # Peering Manager is a destination when the installed version of the peeringmanager
-# adapter declares the role `destination`; a sync then creates and updates records and
-# deletes none. See docs/docs/integrations/peering-manager.mdx.
+# adapter declares the role `destination`. Validation refuses a configuration that needs a
+# write operation that version does not declare; version 1.2.1 declares `create` and
+# `update`, so a sync creates and updates records and deletes none.
+# See docs/docs/integrations/peering-manager.mdx.
 name: to-peering-manager
 source:
   name: infrahub
