@@ -54,6 +54,7 @@ from infrahub_sync.runtime_schema import (
     compute_consumed_schema_fingerprint,
     normalize_destination_schema,
 )
+from infrahub_sync.runtime_schema.models import float_identifiers, float_identifiers_reason
 
 from .capabilities import (
     DeclarationSource,
@@ -269,6 +270,17 @@ def _identity_findings(package: ConfigurationPackage, normalized: DestinationSch
             continue
         mapped_fields = {field.name for field in mapping.fields or ()}
         identifiers = get_identifiers(node=cast("NodeSchema", node), config=package.configuration) or ()
+        floats = float_identifiers(node, identifiers)
+        if floats:
+            # The worker refuses to build the models of this kind (`build_runtime_models`).
+            findings.append(
+                _finding(
+                    code=_CODE_DESTINATION_SCHEMA_MISMATCH,
+                    location=f"/configuration/schema_mapping/{index}/identifiers",
+                    message=float_identifiers_reason(mapping.name, floats),
+                )
+            )
+            continue
         reason = writable_convergence_reason(
             node=node,
             identity_fields={field for field in identifiers if field in mapped_fields},
