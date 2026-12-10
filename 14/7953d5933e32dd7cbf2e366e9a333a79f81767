@@ -1,0 +1,25 @@
+docs/docs/automated-syncs/external-schedulers.mdx
+  s_902467517a6b7a::t_7d7c82082f775d 23
+  s_902467517a6b7a::t_850773ac7e01f4 3,9,11,13,15,17-19,25,29-30,38-40,52,60-62,65,71,76,83,88,90,92,94,96,98,100,102,104,106,108,110,112,116-119
+  s_902467517a6b7a::t_e1e93839c777e3 24
+dev/specs/docs/automated-syncs-external-schedulers.checks.md
+  s_902467517a6b7a::t_eeb4a79115ca5e 1,3,5,7-14,19-20
+dev/specs/docs/automated-syncs-external-schedulers.md
+  s_902467517a6b7a::t_5bd69c4d6ccbd8 75-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "147953d5933e32dd7cbf2e366e9a333a79f81767",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
