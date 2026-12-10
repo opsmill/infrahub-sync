@@ -58,3 +58,15 @@ Read once. Several sections open with an imperative or a definition in turn; no 
 ## Mechanical checks
 
 rumdl 0 issues. Vale 0 errors. Word grep: 0 matches.
+
+
+## Revision round
+
+Prose sentences outside tables, code and tabs headings: about 75 (opening 6, account 11, create 17, use 6, view and delete 7, other account 8, stops working 8, related 4).
+
+Subject walk: every subject listed was checked for ability to perform its verb. Notable cases: "A token" holds, "the Sync API" reads and refuses, "the page" shows (web interface page), "the value" is gone (state), "Disabling" deletes (an action; the account is disabled by a person; kept, source accounts.mdx), "An Account Manager who creates the account" knows. Rewritten: 2 ("a role ... is refused" became "no longer applies"; "You or another person ... deleted" became "The token was deleted").
+
+Verb walk: "acts as" (literal in this docs set), "holds" (permissions; literal), "refuses", "stops working", "keep working", "sign in as", "is gone". Replaced: 0.
+
+Naturalness read: done once; tabs open alike by design (same task, different interface).
+Mechanical: rumdl 0 issues; Vale 0 errors, 0 warnings; word grep 0 matches; docs build SUCCESS with no broken links.
