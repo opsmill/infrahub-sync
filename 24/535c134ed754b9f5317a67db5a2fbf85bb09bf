@@ -1,0 +1,31 @@
+infrahub_sync/service/config_routes.py
+  s_0d23ea8744f689::t_079070f024615c 924
+tests/service/test_config_routes.py
+  s_0d23ea8744f689::t_83dfd6e36e6a39 2054
+tests/cli/test_parity_and_closure.py
+  s_5890675aa67103::t_17b0cc77db94ec 473,483-486,488-491,503,505
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "24535c134ed754b9f5317a67db5a2fbf85bb09bf",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_5890675aa67103": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a4ea3eedda1fd70c3",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
