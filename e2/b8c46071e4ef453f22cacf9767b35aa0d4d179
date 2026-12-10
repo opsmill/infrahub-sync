@@ -1,0 +1,21 @@
+dev/specs/docs/integrations-overview.md
+  s_1596bd2436d145::t_f93b8850652f70 42-45
+docs/docs/integrations/overview.mdx
+  s_1596bd2436d145::t_5b0016b92bbaf2 3,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e2b8c46071e4ef453f22cacf9767b35aa0d4d179",
+  "prompts": {},
+  "sessions": {
+    "s_1596bd2436d145": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ab21d4eb263474d8f",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
