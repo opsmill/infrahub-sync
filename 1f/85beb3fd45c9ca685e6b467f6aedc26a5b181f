@@ -1,0 +1,28 @@
+docs/docs/integrations/rest-api-examples.mdx
+  s_902467517a6b7a::t_d4381eaded701d 3,17,21,32,46-47,53,59,64,71-72
+  s_902467517a6b7a::t_2a7ea2918911db 30
+  s_902467517a6b7a::t_86eb4a486c6fa6 48
+  s_902467517a6b7a::t_bc3039640cf0bc 31
+dev/specs/docs/integrations-rest-api-examples.checks.md
+  s_902467517a6b7a::t_6d2be418bd6a1a 3,5,7,9,11,15-24,28
+dev/specs/docs/integrations-rest-api-examples.md
+  s_902467517a6b7a::t_00580d0dec577e 104-129
+dev/specs/docs/integrations-rest-api-examples.questions.md
+  s_902467517a6b7a::t_dafe9985c3663a 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1f85beb3fd45c9ca685e6b467f6aedc26a5b181f",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
