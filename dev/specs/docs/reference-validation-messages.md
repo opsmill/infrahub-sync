@@ -94,3 +94,20 @@ Written without a user; each gate continued automatically.
 - Subject and verb walks: see the checks file beside this outline, with counts.
 - Step 10: the pull request description for the group is `dev/specs/docs/automate-reference.pr.md`.
 - Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read, with the reason: `02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md` (the sidebar and redirects are not changed in this round).
+
+## Revision round (code re-check)
+
+Corrections from the code, each applied to the page:
+- `destination-branch-unsupported` was missing (`validation.py` 69, 574-592): the content group has 14 codes.
+- Line ~24: a validation without `--branch` or `--destination` reads no destination (`cli.py` 1017-1019); `--destination` alone reads `destination.settings.branch` or `main` (`schema_validation.py` 481-485); permission and lineage checks need a branch (`_access_findings`, 335).
+- `adapter-override-not-supported` is a finding for the source only; a destination `adapter` is refused at parse (`models.py` 282-289).
+- `inline-credential-value` applies only without a named credential; the other case is refused at parse (`models.py` 251-270), listed under `invalid_configuration`.
+- Parser refusals give findings with code `invalid-configuration` (`product_store/configs.py` 136, 796-810).
+- `adapter-validator-finding` message holds no adapter text (`validation.py` 391-406); the old "read the findings of the adapter" was wrong.
+- Added codes: `invalid-lineage-setting`, `invalid-pagination-size`, `invalid-max-concurrent-execution`, `invalid-parallel-read-kinds` (`infrahub_lineage.py`, `capabilities.py` 188-225); `unsafe-rest-request-endpoint` adapters resolved (adapters repo `origin/main`: djangorestapi, genericrestapi, peeringmanager, webex).
+- Read-failure reasons (`capabilities.py` 355-387), the 60-second wait (line 285), credential commands run by a Credential Manager (`credential_admission.py` 157), per-stage credential blocks (`STAGE_CREDENTIAL_BLOCKS`), finding-limit applies to the content check only (`validation.py` 709-727), sort order (`models.py` 979-984), web interface shows location and message only (`ConfigurationReview.tsx` 871).
+- Message wording added from the code for codes with fixed templates.
+- Left out: `configuration-version-invalid` (only in adapter install pre-checks; the API lists its 503).
+- Coordinator message: linked `incremental-extraction.mdx`; kept "every extraction runs in full".
+
+Steps 5 and 7 skipped (no sidebar or URL change). Rules read: all files in the Start, Research, Plan, Draft, Build and Ship rows of SKILL.md except `03-patterns/*`, `02-workflow/step-2.5-spec-review.md`, step-5, step-7 (not needed: reference page, no outline from user, no sidebar change).
