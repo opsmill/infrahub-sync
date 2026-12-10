@@ -2,135 +2,97 @@
 title: Container image
 ---
 
-Infrahub Sync ships as one container image. It carries the Sync API, the service
-worker, the deployment bootstrap, and one-off CLI or Python commands, so a deployment
-runs one artifact instead of four.
+Every part of an Infrahub Sync installation runs one container image: the Sync API, the worker, the
+start-up jobs, the CLI and Python. You approve and pin one image, and that approval covers each
+part. This page gives the tag to pull, the platforms, the paths the image writes to, and the commands
+that check who built it.
 
-## Where the image lives
+## Pull the image
 
-Every release publishes the image to the OpsMill registry:
+OpsMill publishes the image to this registry path:
 
 ```text
 registry.opsmill.io/opsmill/infrahub-sync
 ```
 
-The release workflow builds the image from the release commit and smoke-tests
-every platform. No tag is applied until every platform has passed its smoke test;
-the workflow then tags, signs, and attaches the bills of materials.
-
-## Tags
-
-| Tag | Applied to | Moves? |
-| --- | --- | --- |
-| `<version>`, for example `3.0.0` | Every release, stable or pre-release | No. It names one release. |
-| `latest` | Stable releases only | Yes. It follows the newest stable release. |
-
-Tags carry the bare version, with no `v` prefix, the same string as the Git tag and
-the PyPI version. A pre-release never moves `latest`. Neither does a stable patch for
-an older line: `latest` only moves when the release is also the latest release on
-GitHub.
-
-Pin a version tag in anything you deploy. `latest` is a convenience for trying the
-image, not a deployment target.
-
-## Supported platforms
-
-Each tag is a multi-platform manifest list:
-
-- `linux/amd64`
-- `linux/arm64`
-
-Docker pulls the platform that matches the host. Both platforms pass the same smoke
-test before the release pushes either one.
-
-## Pull the image
-
-Pull a version without signing in to the registry:
+You can pull the image without signing in to the registry:
 
 ```bash
 docker pull registry.opsmill.io/opsmill/infrahub-sync:<version>
 ```
 
-## Choose an image
+| Tag | Applied to | Does it move? |
+| --- | --- | --- |
+| `<version>`, for example `3.0.0` | Every release, stable or pre-release | No. It names one release. |
+| `latest` | Stable releases only | Yes. It follows the newest stable release. |
 
-Every Sync service runs `${INFRAHUB_SYNC_DOCKER_IMAGE}:${VERSION}`. `VERSION`
-defaults to this file's release, so the file and the image stay in step;
-`INFRAHUB_SYNC_DOCKER_IMAGE` defaults to `registry.opsmill.io/opsmill/infrahub-sync`.
-To run another release, or the same release from a mirror, set either one in
-`.env`:
+A tag is the bare version, with no `v` prefix: the same text as the Git tag and the PyPI version. A
+pre-release never moves `latest`, and neither does a stable patch release of an older line.
+
+Pin a version tag in every installation. A tag that moves changes what runs after a restart. Use
+`latest` only to try the image.
+
+The release workflow builds the image from the release commit for each platform and runs a smoke test on
+each one. It applies a tag only after every platform passes. It then signs the image and attaches the
+bills of materials.
+
+## Supported platforms
+
+Each tag is one multi-platform image for `linux/amd64` and `linux/arm64`. Docker pulls the platform
+that matches the host. [Supported platforms and limits](./platforms-and-limits.mdx) lists the
+platforms that have been tested.
+
+## Choose an image on Docker Compose {#choose-an-image}
+
+Every service in the Compose file runs `${INFRAHUB_SYNC_DOCKER_IMAGE}:${VERSION}`. `VERSION` defaults
+to the release that the Compose file belongs to, and `INFRAHUB_SYNC_DOCKER_IMAGE` defaults to
+`registry.opsmill.io/opsmill/infrahub-sync`. To run another release, or the same release from your own
+mirror, set either value in `.env`:
 
 ```dotenv
 VERSION=<version>
 INFRAHUB_SYNC_DOCKER_IMAGE=registry.example.net/mirror/infrahub-sync
 ```
 
-Then apply the change:
+Apply the change. Compose recreates only the services whose image changed:
 
 ```bash
 docker compose up -d --wait
 ```
 
-Compose recreates only the services whose image changed. Pin a version tag:
-`latest` follows the newest stable release and is not a deployment target. See
-[Tags](#tags) and [Supported platforms](#supported-platforms) for the tags and platforms, and
-[Verify the signature and the bills of materials](#verify-the-signature-and-the-bills-of-materials) for
-checking the image's signature.
+If Compose cannot pull the image, `up` stops with a pull error that names the image reference. Check
+that you can reach the registry, and check `VERSION` and `INFRAHUB_SYNC_DOCKER_IMAGE`. If your mirror
+requires a sign-in, run `docker login` for its host first.
 
-If the image cannot be pulled, `up` stops with a pull error that names the image
-reference, for example `registry.opsmill.io/opsmill/infrahub-sync:<version>`.
-Check registry reachability, `VERSION`, and `INFRAHUB_SYNC_DOCKER_IMAGE`.
-If your private mirror requires authentication, sign in to its host before retrying,
-for example with `docker login registry.example.net` for the mirror above.
+A Compose file from a newer release can expect services, settings or a schema that an older image does
+not have. Fetch the `docker-compose.yml` of the release that you run.
 
-A file from a newer release can expect services, settings, or a schema that an
-older image does not have. Prefer fetching the `docker-compose.yml` of the release
-you run over pointing an old file at a new image.
+## Start each part from the image
 
-### Prefect API authentication
+The image starts the Sync API by default. Each other part is a command that you give explicitly.
+Replace `IMAGE` with the image reference that you pulled.
 
-The Prefect server requires basic authentication on its whole API. A caller that
-can create a deployment in the work pool decides what the worker runs, so no
-Prefect call is accepted without `INFRAHUB_SYNC_PREFECT_AUTH_STRING`. The Sync
-API, the worker, and the bootstrap job present it; the `cli` service is not given
-it. Only the health and readiness probes answer without it.
-
-The worker adds a second boundary of its own. It starts a flow run only when the
-run belongs to the service's own deployment exactly as bootstrap applied it: the
-installed service entrypoint, no pull steps, no job variables, and the process
-pool's default job template. Any other flow run in the pool is marked `Crashed`
-with a fixed reason, and no process is started for it. The process that starts
-reads the deployment from Prefect again, so this check relies on the Prefect
-credential above: anyone who holds it could change the deployment between the
-check and the start.
-
-The default deployment serves no Prefect UI and does not publish the Prefect
-port. Only the Sync services reach the Prefect API, on the deployment's own
-network.
-
-## Command forms
-
-The image defaults to the Sync API. Every other form is an explicit override, because
-the module and console entry points already name the commands. Replace `IMAGE` with
-the reference you pulled, such as `registry.opsmill.io/opsmill/infrahub-sync:<version>`.
-
-| Purpose | Command |
+| Part | Command |
 | --- | --- |
 | Sync API | `docker run IMAGE` |
-| Service worker | `docker run IMAGE python -m infrahub_sync.service.worker --pool POOL` |
-| Deployment bootstrap | `docker run IMAGE python -m infrahub_sync.service.deploy` |
-| Service bootstrap, which the Sync API and the worker require before they start | `docker run IMAGE python -m infrahub_sync.service.bootstrap` |
+| Worker | `docker run IMAGE python -m infrahub_sync.service.worker --pool POOL` |
+| Start-up job that prepares the deployment | `docker run IMAGE python -m infrahub_sync.service.deploy` |
+| Start-up job that the Sync API and the worker require before they start | `docker run IMAGE python -m infrahub_sync.service.bootstrap` |
 | CLI | `docker run IMAGE infrahub-sync --help` |
 | Python | `docker run IMAGE python -c "import infrahub_sync"` |
 
-To run the whole service, with its database, Prefect, and object storage, use the
-[Compose deployment](./overview.mdx).
+On Docker Compose, a `command` keeps the image's entrypoint. On Kubernetes, a `command` replaces it, so
+the Helm chart starts each command with `/usr/bin/tini -g --`.
+{/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129). Check this sentence against the published chart. The maintainer of the chart can supply it. */}
 
-## Writable paths
+To run the whole installation, with its database, Prefect and object storage, see
+[Choose Docker Compose or Kubernetes](./overview.mdx).
 
-The image runs as the numeric user `10001:10001`. The interpreter, the installed
-distribution, and the recorded lock stay owned by root and are not writable, so the root
-filesystem can be mounted read-only with writable mounts at three paths, and a fourth on a
-service that installs adapter versions.
+## Paths that the image writes to
+
+The image runs as the user `10001:10001`. The interpreter and the installed software belong to the root
+user and cannot be written to, so you can run the container with a read-only root file system. Mount a
+writable path at each of these locations:
 
 | Path | Holds |
 | --- | --- |
@@ -139,9 +101,8 @@ service that installs adapter versions.
 | `/tmp/infrahub-sync` | `TMPDIR` |
 | `/var/lib/infrahub-sync-unpack` | The adapter versions that a worker installs, when `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names it. The image creates it owned by `10001:10001`. |
 
-Hand each mount to the runtime user. A mount takes its own ownership, so a bare
-`--tmpfs` arrives owned by root and the container cannot write to it however the image
-created the directory underneath:
+Each mount must be owned by user `10001:10001` before the container starts. A `--tmpfs` mount takes its
+own ownership and arrives owned by root, so set the owner on the mount:
 
 ```bash
 docker run --rm --read-only \
@@ -151,36 +112,42 @@ docker run --rm --read-only \
   IMAGE infrahub-sync --help
 ```
 
-A named volume or host bind takes the same treatment: the mounted directory has to be
-owned by `10001:10001` before the container starts.
+A named volume or a bind mount of a host directory needs the same owner.
 
-## Adapters and the programs that install them
+## Prefect API authentication
 
-The image holds no source adapter. One adapter is still part of the Sync package in the image: the
-Infrahub adapter. It stays there until it is released from `opsmill/infrahub-sync-adapters`; when that
-happens is not known. The maintained source adapters, `genericrestapi` included, are projects of that
-repository.
+The Prefect server requires basic authentication on its whole API, because a caller that can create a
+deployment in the work pool decides what the worker runs. The Sync API, the worker and the start-up jobs
+present `INFRAHUB_SYNC_PREFECT_AUTH_STRING`. The `cli` service does not receive it. Only the health and
+readiness checks answer without it.
 
-An Adapter Manager or an administrator installs every other adapter from an adapter source, a Git repository over HTTPS.
-The Sync API reads the project with the `git` program of the image and stores its source. Each worker
-installs the stored source and its libraries with the `uv` program of the image, from the package
-indexes of the deployment. The image holds both programs, each at a fixed version.
-[Manage adapter versions](./adapters.mdx) describes the install, and
-[Installed adapter versions on the worker](./adapters.mdx#adapter-unpack-directory) describes
-the directories and the network access.
+The worker starts a flow run only when the run belongs to the service's own deployment, exactly as the
+start-up job applied it. It marks any other flow run in the pool as `Crashed`, with a fixed reason, and
+starts no process for it. The default installation serves no Prefect UI and does not publish the Prefect
+port.
+
+## Adapters in the image
+
+The image holds one adapter: the Infrahub adapter. It stays in the image until it is released from
+`opsmill/infrahub-sync-adapters`.
+{/* TODO: when the Infrahub adapter moves to opsmill/infrahub-sync-adapters is not known. The maintainers of Infrahub Sync can supply it. */}
+
+An Adapter Manager or an administrator installs every other adapter from an adapter source, a Git
+repository over HTTPS. For the adapters that OpsMill maintains, the source is
+`opsmill/infrahub-sync-adapters`, and the tag of a version is `<adapter>/v<version>`. The Sync API reads
+the repository with the `git` program in the image. Each worker installs the stored version and its
+libraries with the `uv` program in the image. The image holds both programs, each at a fixed version.
+[Manage adapter versions](./adapters.mdx) describes the install.
 
 ## Image labels
 
-Each published image carries the standard OCI labels that trace it back to its
-release:
+Each published image carries these labels, which trace it to its release:
 
 | Label | Value |
 | --- | --- |
 | `org.opencontainers.image.source` | `https://github.com/opsmill/infrahub-sync` |
 | `org.opencontainers.image.version` | The release version |
-| `org.opencontainers.image.revision` | The full commit SHA the image was built from |
-
-Read them with `docker image inspect`:
+| `org.opencontainers.image.revision` | The full commit SHA that the image was built from |
 
 ```bash
 docker image inspect --format '{{json .Config.Labels}}' \
@@ -189,12 +156,11 @@ docker image inspect --format '{{json .Config.Labels}}' \
 
 ## Verify the signature and the bills of materials
 
-The release workflow signs each image with [cosign](https://docs.sigstore.dev/). The
-signature uses no long-lived key: it is bound to this repository's GitHub Actions
-identity. The workflow also attaches an
-SPDX JSON and a CycloneDX JSON bill of materials as signed attestations.
-The bills of materials list what the image holds. They do not cover the adapters that a deployment
-installs from adapter sources, or the libraries that a worker installs for them.
+The release workflow signs each image with [cosign](https://docs.sigstore.dev/). The signature uses no
+long-lived key. It is bound to the release workflow of the `opsmill/infrahub-sync` repository on GitHub.
+The workflow also attaches a bill of materials in the SPDX JSON format and one in the CycloneDX JSON
+format, as signed attestations. They list the software in the image. They do not list the adapters that
+you install from adapter sources, or the libraries that a worker installs for them.
 
 Check the signature:
 
@@ -204,7 +170,7 @@ cosign verify registry.opsmill.io/opsmill/infrahub-sync:<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Check both bills of materials, with the same identity flags:
+Check each bill of materials with the same identity options:
 
 ```bash
 cosign verify-attestation --type spdxjson \
@@ -218,18 +184,7 @@ cosign verify-attestation --type cyclonedx \
   registry.opsmill.io/opsmill/infrahub-sync:<version>
 ```
 
-Each command exits non-zero when the signature or attestation is missing or was not
-issued to this repository's image workflow at a release tag. The release notes of each release
-name the image by its digest and repeat these commands for it. Cosign can read the signature
-and attestations from the public registry without signing in.
-
-## Build the image locally
-
-To build from a checkout instead of pulling, run from the repository root:
-
-```bash
-docker build -f development/Dockerfile -t infrahub-sync:local .
-```
-
-A local build is unsigned and carries no release labels. Use it for development and
-testing. Deploy from a published version tag.
+Each command exits with an error when the signature or the attestation is missing, or when it was not
+issued to the release workflow of this repository at a release tag. Cosign reads the signature and the
+attestations from the public registry without signing in. The release notes of each release name the
+image by its digest and repeat these commands for it.
