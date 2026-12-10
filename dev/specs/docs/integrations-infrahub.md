@@ -534,6 +534,32 @@ Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-princi
 `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
 Not read: `rules/_checklist.md`, an index of the files above.
 
+## Revision round (2026-12-10), branch `docs/page-integrations-infrahub`
+
+Gates written for the file because the user is not available. Kind of work: update to an existing page against its plan entry
+(the page exists and the outline above was approved earlier). Pull requests: none from this branch; the coordinator merges.
+
+- Step 2 audit: the page (288 lines) read in full. Weak points found: the second paragraph began "Read this page when" (a
+  reference to the page, not a statement); three links pointed at pages that now exist (`mapping/map-data.mdx`,
+  `mapping/prepare-the-schema.mdx`, `plan-and-apply/proposed-change.mdx`) with TODO(Q11) comments; one sentence described pool
+  edges that no V3 write path allocates (`clear_lineage_on_pool_edges` docstring); `adapters list` clause had no source;
+  `parallel_read_kinds` sentence was wider than the code (`capabilities.py` lines 161-171, 211-227); no front matter description.
+- Step 2.5/2.7: Q11 resolved by the pages that now exist. Still open and already in Notion: Q2, Q3, Q4, Q6, Q12, Q13. Not in
+  Notion: Q5, Q7 (`dev/specs/docs/integrations-infrahub.questions.md`). Peering Manager as a destination (#479) is already on the
+  page and links to `peering-manager.mdx#write-to-peering-manager`, which exists. The Infrahub adapter is not yet in
+  `opsmill/infrahub-sync-adapters` (`git ls-tree origin/main`), so TODO(spec 031) stays.
+- Step 3: scope unchanged from the approved fuller rework; this round only corrects the items above.
+- Step 9: each claim re-checked against `infrahub.py` (settings, lineage, import account, upsert, owner on creates, 60 s timeout),
+  `capabilities.py`, `validation.py` (all 11 finding codes found by grep), `service.py`/`schedule_admission.py`
+  (`destination-has-no-branches`), `runtime.py` (`destination_has_branches`), `credentials.py` (no environment fallback in a
+  registered context). Terminology, customer-data (only `example.com`) and corrections-ledger passes: nothing found.
+
+Rules read since the last gate: all files in the required-reads table for Start, Research, Plan, Draft, Build (`step-6`, `step-8`)
+and Ship, plus `02-workflow/step-2.5-spec-review.md`, `03-patterns/decision-rules.md`, `03-patterns/overview-page-content.md`,
+`03-patterns/single-page-merge.md`. Not read: `step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change),
+`hub-and-spokes.md`, `hub-and-spoke-scope.md`, `tutorial-extraction.md`, `tutorial-shape-test.md`, `comparison-page.md`,
+`section-wide-migration.md`, `_checklist.md` (single page, no tutorial, no comparison).
+
 ### Step 10, PR description
 
 Written to `dev/specs/docs/integrations-infrahub.pr.md`. This repository has no PR template, so the skill's example headings are
