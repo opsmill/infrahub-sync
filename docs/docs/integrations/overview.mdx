@@ -1,5 +1,6 @@
 ---
 title: Choose an adapter
+description: Find the adapter that reads your system, check which roles and credential fields it has, and see what to do when no adapter exists.
 ---
 
 An adapter is the part of Infrahub Sync that connects to one system. A source adapter reads the records of that system and passes them to the mapping; a destination adapter writes the creates and updates of a plan. Each [sync configuration](../mapping/write-a-configuration.mdx) names one source adapter and one destination adapter, so a team that keeps data in several systems registers one sync configuration for each source system. Each has its own mapping and write order, and you plan, review and apply each one separately.
@@ -51,7 +52,7 @@ A system that fails one of the three conditions needs an adapter of its own. An 
 
 A sync configuration can name an adapter other than Infrahub as its destination when the declaration of the installed version of that adapter contains the role `destination`. In the adapters above, Peering Manager can have the role. [Write to Peering Manager](./peering-manager.mdx#write-to-peering-manager) describes how to read the declaration and what differs from a write to Infrahub, such as the absence of branches.
 
-{/* TODO: the release in which each adapter can be a destination, and whether the reader prepares anything in that system before the first sync, are not known. The product owner can supply them. */}
+{/* TODO: the first released version of the Peering Manager adapter that declares the role `destination` is not known; the same TODO is on the Peering Manager page. The adapters repository on `main` declares the role for Peering Manager only. Whether the reader prepares anything in Peering Manager before the first sync is not known. The product owner can supply both. */}
 
 ## Related pages
 

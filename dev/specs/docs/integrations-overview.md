@@ -39,3 +39,7 @@ Plan entry: plan.txt line 966 (the Notion connector is unavailable, so the plan 
 ## Length
 
 Plan: 50 to 80 lines with one table. No commands and no configuration examples.
+
+## Round 2 gate
+
+Rules read: SKILL.md rules not re-read in this round (page already revised); checked against the adapters repository on `origin/main`: roles of ten adapters match the table. The `djangorestapi` directory is a base library for Peering Manager, not an adapter a reader names, so it is not in the table.
