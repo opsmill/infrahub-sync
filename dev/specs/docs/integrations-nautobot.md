@@ -561,3 +561,15 @@ The three that most block drafting: 1 (where to install from), 2 (which example)
 - Comparable docs: <https://docs.airbyte.com/integrations/sources/github>,
   <https://docs.nautobot.com/projects/ssot/en/latest/admin/integrations/servicenow_setup/>.
 - Model page: `opsmill/infrahub` `docs/docs/deploy-manage/user-management/ldap/configure-ldap.mdx`.
+
+## Revision of 2026-12-10 (page revised again on docs/page-integrations-nautobot)
+
+Re-verified against `opsmill/infrahub-sync-adapters` `origin/main` at `24dc154` (the Nautobot project is unchanged since `ed49176`) and the branch head. Changes:
+
+- `sources create` now has `--public`: without it the command asks for a token (`cli_adapter_access.py` lines 207-238).
+- List attribute with a plain `mapping`: the run fails with `record_load_failed`, and the record holds the kind and source ID, not the message (`infrahub_sync/__init__.py` lines 885-888, 428-443; `failure_cause.py` lines 449 and 671-676).
+- Invalid `depth`, invalid mapping path and Nautobot 1.x: failure type `internal_error`, class only, no message (`utils.py` lines 177-181, `failure_cause.py` lines 526 and 718-721). Resolves the TODO on the failure type.
+- Limits claim on full reads confirmed by `reference/incremental-extraction.mdx` lines 14-26.
+- Added `description`; linked the log page for the worker log.
+- Still open: Nautobot's HTTP status for a wrong token and a missing permission; the token's Nautobot permissions; the release tag (the repository is private and has no tags today); whether `status` and `role` are required for every Nautobot 2.x version.
+- Rules read: all files of the Start, Research, Plan (except overview-page-content, tutorial/pattern files: single adapter page), Draft, Build (step-6, step-8) and Ship rows.
