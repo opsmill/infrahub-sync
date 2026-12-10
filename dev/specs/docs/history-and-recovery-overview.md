@@ -1,73 +1,62 @@
-# Outline: Overview of the Sync history and recovery section
+# Outline: Sync history and recovery overview (revision)
 
-File: `docs/docs/history-and-recovery/overview.mdx`. Plan entry: plan.txt line 2068 ([documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)).
-Branch base: `docs/v3-adapter-pages`. Source paths below are at that branch, so line numbers differ from the plan's commit a1480626.
+File: `docs/docs/history-and-recovery/overview.mdx`. Plan entry: plan.txt line 2069 ([documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)). Branch: `docs/page-history-and-recovery-overview`, from `origin/docs/v3-sidebar-sections` (PR #476). Source paths are at that branch.
 
 ## Decision
 
-- Kind of work: new feature docs (a new page; the section skeleton has no content). Recommended page type: overview of a section, concept quadrant, with a catalog of the two task pages (overview-page-content.md, "Fronts a section of several pages").
-- Scope option 1 (recommended): 50 to 80 lines as the plan states. Five statements and two links. No commands, no output.
-- Scope option 2: add a table of failure cases. Not recommended: the table belongs on "Recover a failed sync" and would duplicate it.
+- Kind of work: new feature docs (the page began as a section skeleton), now revised against the code. Page type: overview of a section, concept quadrant, with a catalog of two task pages (overview-page-content.md, "Fronts a section of several pages"; closest model `ipam/overview.mdx` in the Infrahub documentation, not available in this checkout).
+- Scope: about 60 lines, as the plan states 50 to 80. Statements and two links; no commands, no output.
 - Placement: Sync repo docs, section "Sync history and recovery". The Sync site is the canonical home for how Infrahub Sync works (docs-navigation-map.md, "Cross-repo placement"). No page is needed in the Infrahub repository.
-- Pull request scope: one pull request for the three pages of this section, to be confirmed.
-- What the research changed: the plan's open question about web recovery actions is settled by the code (see Corrections). Plan approval is not mentioned.
+- Pull request scope: not opened by this agent; the coordinator merges.
+- What the research changed (the code overrides the plan and the earlier draft):
+  1. The page said the documented Compose upgrade is a reset. `deploy/maintain/upgrade.mdx` says instead that Infrahub Sync has no migration of its stored records, that a release that needs a new state needs a fresh installation, and that a fresh installation deletes the history. The page now says that.
+  2. The page said the history "has no time limit". No code or setting deletes run records; `reference/durable-product-records.mdx` (line 456) says the product does not expire or delete product records or artifacts automatically, and Prefect retention is independent (`deploy/observe/logs.mdx:167`). The page states that.
+  3. The V2 comparison said V2 saved no result. The V2 code writes `run.json` (`status`, `mode`, `summary`, `finished_at`) to `.infrahub-sync-cache/<sync>/<run_id>/` (`origin/main:infrahub_sync/cache/sidecars.py:69-76`, `cli.py:146,244,322`). The page now states that, and a TODO asks the product owner whether to describe V2 at all.
+  4. The two failure cases were written as "failed means a change failed". The code also gives `failed` to any stage failure before a write started (`service/flow.py:2403-2435`). The page says so.
+  5. The TODO about web interface recovery actions is resolved from the code: the run page has Verify, Resume and Cancel or Withdraw (`frontend/src/features/runs/RunPage.tsx:705-742`, `RunActions.tsx:519-560,704`).
+  6. The internal ticket number INFP-650 is removed from the page; a reader cannot open it.
+  7. Plan approval: not mentioned (it does not exist).
 
 ## Page structure
 
-1. Opening (capability lead). A team that starts syncs, or checks scheduled ones, can find what any sync did and finish one that stopped partway. Sources: plan.txt 2073-2075.
-2. "The history of every sync" (why you would use it plus statement 1).
-   - Infrahub Sync records every sync with its saved plan, the account or schedule that started it, the version of the sync configuration, the destination branch and how it ended. Sources: `docs/docs/plan-and-apply/running-a-sync.mdx:555-560` (list fields); frontend `RunsTable.tsx`, `RunsPage.tsx:57-62`.
-   - The web interface and the commands call each sync a "run" (**Runs** page in the web interface, `runs` commands). Source: `frontend/src/routes/__root.tsx:538`; `running-a-sync.mdx:555`.
-   - The history has no time limit. Source: capabilities page "History is retained indefinitely; there is no retention setting yet" (plan.txt 2117). Not checked in code: no retention setting found in `infrahub_sync/product_store/` (search for "retention", no result).
-   - Sentence on why it matters: with V2 the result was printed in the terminal and not saved, so a failed long sync left little to inspect (plan.txt 2075). Written as the reader's situation, without the customer name.
-3. "The history does not survive a reset or an upgrade yet" (statement 2).
-   - A reset removes the run history, the retained plans, the registered configurations and the artifacts. Source: `docs/docs/deploy/install/compose-deployment.mdx:1006` and `:1625-1627`.
-   - The documented upgrade is a reset. Source: `compose-deployment.mdx:1618-1627`. Upgrading without losing history is in progress (capabilities page; not known beyond that).
-   - Link: "Upgrade Infrahub Sync" (section Deploy, maintain).
-4. "How a sync can fail" (statement 3). Three short bullets; the detail stays on "Recover a failed sync".
-   - A change fails and Infrahub Sync knows it was not written: the sync cannot be resumed; create a new plan. Source: `running-a-sync.mdx:749-759`.
-   - Infrahub Sync cannot tell whether a change was written, or the worker stopped: the sync can be resumed. Source: `running-a-sync.mdx:751-754, 761-763`.
-   - In both cases the changes written before the failure stay written. Source: `running-a-sync.mdx:745-746`.
-   - Open question 1 applies to the first bullet.
-5. "What exists today and what is planned" (statement 4). A person can resume or cancel a stopped sync, in the web interface or with the commands. Replaying from a chosen point, reading the source again first, and passing a sync to an operator are planned (INFP-650). Source: plan.txt 2095-2098; `frontend/src/features/runs/RunActions.tsx:500-523, 674, 710`. Wording of "planned" follows the roadmap; no date is known.
-6. "When every sync fails" (statement 5). The cause can be the service. Link to "Check health" and "Read logs" in Run and observe (`docs/docs/deploy/observe/day-2-operations.mdx`).
-7. "What Infrahub Sync does without you". It records every sync and its plan. When automatic resume is on, it checks and resumes a sync whose worker disappeared, at most three times. Sources: `day-2-operations.mdx:192-234`, `:270-280`. The setting is off by default (`day-2-operations.mdx:213-214`) and is named on "Service settings", not here.
-8. "In this section". Two lines: "View sync history", "Recover a failed sync". Also adjacent links: "Manage schedules" (to check that scheduled syncs ran), "Create, review and apply a plan".
-
-## Corrections to the plan entry
-
-- The capabilities page and roadmap say recovery actions in the web interface are not built. The code has **Resume** ("Resume the apply" or "Resume the sync") and **Cancel** or **Withdraw plan** buttons. Sources: `frontend/src/features/runs/RunActions.tsx:500-523, 674, 710-724, 898`. The page states what exists in the code. Open question 2 asks the product owner to confirm.
-- Plan approval: not mentioned (PR #471, ADR 0071).
-- Line numbers: the current entry's sources moved; this outline cites the paths and lines at the branch.
+1. Opening: what the record answers and which recovery applies. Sources: plan.txt 2073-2075; `runs` commands (`cli.py`).
+2. Situation paragraph: long syncs fail partway; V2 kept a local `run.json`; an audit needs who, which version, how it ended. Sources: plan.txt 2075 (situation); V2 code above. Customer names and figures from the plan are left out (no-customer-pii).
+3. "The history of every sync": the fields recorded; the word "run". Sources: `history-and-recovery/history.mdx:12`; `frontend/src/features/runs/RunsTable.tsx`.
+4. "What deletes the history": no automatic deletion, no retention setting (grep of `infrahub_sync/service/settings.py` and `product_store`, no result); fresh installation deletes history (`upgrade.mdx:7-12, 279-290`); upgrade that keeps history is planned (TODO kept for the release).
+5. "How a sync can fail": `failed` (cannot resume, new plan), `ambiguous` (resume after a check, when a plan was saved), nothing rolled back. Sources: `service/flow.py:2403-2435, 2477`; `plan/errors.py:591-619`; `recover.mdx` "Find which case the sync is in".
+6. "What you can do today, and what is planned": verify, resume, cancel in the web interface and the commands; the three planned items. Sources: `RunPage.tsx:705-742`; `cli.py` (`runs resume`, `runs cancel`); plan.txt 2095-2098.
+7. "What Infrahub Sync does without you": saves position, ends a stopped sync as interrupted, automatic resume off by default, at most three. Sources: `service/apply_progress.py:4-5,44-46`; `service/liveness.py:48, 186-240`; `service/settings.py:22`.
+8. "When every sync fails": links to Check health and Read logs.
+9. "In this section": two links; adjacent links to Manage schedules (`#check-that-a-schedule-ran`) and Create, review and apply a plan (`#create-a-plan`).
 
 ## Gate summaries
 
 ### Step 0 (triage)
-- Kind of work: new feature docs, one new page. Route: Step 1, 2, 2.7, 3. One pull request for the section.
-- Missing: nothing that blocks drafting. The "why" is sourced (plan.txt 2075). The product owner's answers are in the Open questions.
-- Rules read since the last gate: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`. Skipped, not applicable: none. Not read yet and required for later phases: listed at those gates.
-- Repository detected: `opsmill/infrahub-sync`, Docusaurus docs in `docs/docs/`, sidebar `docs/sidebars.ts`. Branch `docs/outline-section-history-and-recovery`. Steps 5 to 11 do not run (outline only).
+- Kind of work: new feature docs, one page revised against the code. Route: Step 1, 2, 2.7, 3, then 4 and 6 to 10. One local branch.
+- Missing: nothing blocks drafting. The product owner's answers are in the questions file.
+- Rules read since the last gate: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`.
 
 ### Step 2 (audit)
-- The pages that exist are the skeleton of PR #476. The section directory `docs/docs/history-and-recovery/` does not exist at the branch and `docs/sidebars.ts` has no entry for it (search for "history" and "recover" returned no result).
-- Sources read in full for the three pages: `plan-and-apply/running-a-sync.mdx:555-660, 660-997`, `deploy/observe/day-2-operations.mdx:165-306`, `introduction/web-interface.mdx:34-66`, `automated-syncs/orchestration.mdx:431-450`, `deploy/install/compose-deployment.mdx:1618-1700`.
-- Closest existing pages for shape: the sibling overviews of the section skeletons. Not read in full for lack of token budget; stated as not done.
+- Read in full: the current page (50 lines), `history.mdx` (171), `recover.mdx` (read the sections it shares with this page: case table, automatic resume, what Infrahub Sync does without you, when every sync fails, what is planned), the sections of `upgrade.mdx` about reset and fresh installation, `manage-schedules.mdx` headings, `create-review-apply.mdx` headings, `web-interface.mdx` Runs section.
+- Weak sections found: the reset-and-upgrade paragraph (wrong, see above); the "no time limit" claim (unsourced); the V2 sentence (contradicted by V2 code); the first failure bullet (too narrow); the web interface TODO (resolvable); a ticket number in public text; the "Day-2 operations" link text for a page titled "Check health"; the schedules link pointing at a heading that is not about checking a run.
+- Inbound links: `docs/docs/readme.mdx:40` only. Anchors on this page that others link to: none.
 - Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`.
 
 ### Step 2.7 (comparable docs and code check)
-- Comparable products: the plan names dlt (one page) and Airbyte (five pages) for recovery (plan.txt 2182). They were not read again here; stated as not done.
-- Code checked: Runs page tabs and filters, Resume and Cancel actions, `runs list`, `runs logs`, `events` options, retention search, reset behavior.
-- Domain lifecycle of a run: plan, verify, apply, sync, resume, cancel, withdraw. The overview names resume and cancel; the other operations are on other pages.
+- Comparable docs: the plan names dlt (one page) and Airbyte (five pages) for recovery. They were not read again for this overview; stated as not done. The model page `immutable-history/overview.mdx` of the Infrahub repository is not in this checkout; not read.
+- Code checked: run phases and outcomes (`service/flow.py`, `product_store/store.py:3040`), rollback wording (`plan/errors.py`), automatic resume limit and default, position saving, web interface actions, V2 `run.json`, retention.
+- Domain lifecycle of a run: plan, verify, apply, sync, resume, cancel, withdraw. The overview names verify, resume and cancel; the other operations are on other pages.
 - Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`.
 
 ### Step 3 (outline)
-- Pattern: overview of a section (single page, no spokes of its own). Why-layer: sourced from the roadmap and capabilities page, no reasoned claims.
-- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`. Not read, and required for the Plan row: none for this page type.
+- Pattern: overview of a section (single page, no spokes of its own). Why-layer: the situation paragraph, sourced from the plan (situation) and the V2 code; the customer-specific figures are left out.
+- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`.
 
-## Open questions (only the product owner, user or a maintainer can answer)
+### Step 4 and after
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
+- Not read, with the reason: `03-patterns/decision-rules.md`, `hub-and-spokes.md`, `hub-and-spoke-scope.md`, `single-page-merge.md`, `tutorial-extraction.md`, `comparison-page.md`, `01-principles/tutorial-shape-test.md` (this page is not a new feature hub with spokes to decide, a tutorial or a comparison); `02-workflow/step-2.5-spec-review.md` (no recommendations document was given; the plan entry was checked at Step 2); `02-workflow/step-5-sidebar.md`, `step-7-redirects.md` (the sidebar and URLs do not change); `03-patterns/section-wide-migration.md` (one page).
+- Steps skipped by name: Step 5 and Step 7 (no sidebar or URL change). Step 11 push and PR (the coordinator merges). Step 10 body not written (no PR from this agent).
 
-1. Which phase does the reader see for a write that failed? `running-a-sync.mdx:749-759` says `apply-failed` means the operation is known not to have written. `compose-deployment.mdx:1687-1693` and `day-2-operations.mdx:182-184` say `apply-failed` can carry `may_have_partially_written`. Which wording is correct?
-2. The capabilities page and the roadmap say web interface recovery actions are not built, and the code has them. Is the web interface in scope of the 3.0 text?
-3. Is there a retention limit or setting for the history? No setting was found in the code; the capabilities page says none exists yet.
-4. Is a date or release known for upgrading without losing history? Not known from the sources.
-5. When the destination is not Infrahub (spec 036 and the roadmap discussion of 8 December 2026), what does the history show in place of the branch? Source: plan.txt 2177.
+## Open questions
+
+See `history-and-recovery-overview.questions.md`.
