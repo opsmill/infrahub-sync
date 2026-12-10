@@ -24,7 +24,7 @@ Page: 395 lines before this round.
 7. "When a run fails" is wrong at this branch head. It says that the CLI prints the phase and outcome but not the error. `docs/docs/history-and-recovery/recover.mdx` line 22 and `infrahub_sync/cli.py` lines 2058-2086 show that the commands also print `<stage> failed: <ErrorClass>`, a `cause:` line and a `hint:` line, and that `runs logs` prints the log of the run. The section sent the reader to the Prefect UI first. This round it starts with the CLI.
 8. Tutorial shape: Step 1 to 10 headings, one running example, checks, a summary and a next-steps section.
 
-Inbound links to headings of this page: `#when-a-run-fails` and `#troubleshooting` (this page); `deploy/troubleshoot.mdx` links to `#troubleshooting` (grep below). Anchors are kept.
+No other page links to a heading of this page (grep of `netbox-demo-to-infrahub.mdx#` in docs/docs finds none). Anchors are kept.
 
 Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.5-spec-review.md`, `01-principles/tutorial-shape-test.md`, `01-principles/steps-vs-sections.md`.
 

@@ -1,29 +1,35 @@
-# Checks: Sync the public NetBox demo into Infrahub (`docs/docs/tutorials/netbox-demo-to-infrahub.mdx`)
+# Checks: Sync the public NetBox demo into Infrahub (round 2)
 
-New or rewritten prose: the opening, steps 6 to 10 (step 6 is new), "What each step did", the shortened troubleshooting entries and next steps. Carried-over text in steps 1 to 5 was read for subjects and verbs too.
+Prose written or rewritten in this round: the section "When a run fails", the deletion paragraph of step 9, the front matter description, and the TODO comments. Unchanged prose from round 1 was read again for naturalness only; its walks are in the round 1 file that this file replaces.
 
-## Subject walk
+## Subject walk (13 sentences)
 
-Opening: the data / is in the branch (ok); you / have opened; You / do each step; you / know; You / start with no Infrahub; The tutorial / takes about 30 minutes (a tutorial taking time: ok); the link items / follow.
-Warning: Anyone / can edit; the counts, names and data / differ; Other people / add records that stop a sync; the two links / show how to find (links as actors: reworded to "show"; kept because the link text names the section).
-Steps 1-5 (carried over): Infrahub / publishes a Compose file; Put; The first start / takes; Infrahub's Compose file / publishes port 8000; this tutorial / uses the token (a tutorial using a token: kept, the page is the tutorial); Infrahub / creates the account; The checkout / provides the command; Infrahub / stores data; Infrahub Sync / imports; The schema / covers kinds; It / is not a copy; A real migration / can keep (a migration keeping parts: reworded? kept as a general statement); The first command / writes the files; Git / ignores; The development tasks / read the variable and store its value; The Sync service / is the Sync API ...; The development stack / builds; dev.start / builds, waits, connects, prints, stores; The worker / gets both values; its container / holds no token; The response / reports; curl -f / fails; The API token / authenticates; It / is separate; The output / shows.
-Step 6 (new): The Sync image / holds no adapter; An adapter version / installs from a Git repository (reworded: "A person installs an adapter version"? kept: "is installed"; see below); the Sync API / refuses; The admin account / can install; the check / shows; NetBox adapter (link) / describes; Manage adapter versions (link) / describes.
-Step 7: A sync configuration / is a YAML file that names and maps; This tutorial / uses the example (kept); It / is named from-netbox; The grep / prints; The worker / runs in a container; localhost / is the container itself; the API container / answers at its service name; The worker / reads the addresses; INFRAHUB_ADDRESS / is read only by infrahubctl; The file / holds no token; the source / names the credential; name / identifies; source / configures; destination / configures; schema_mapping / defines; The file / omits order; Infrahub Sync / derives the write order; Write a sync configuration (link) / explains; the reference / lists; Record; Every later command / names the configuration; If you edit; `configs version` / registers; a registered version / does not change.
-Step 8: Infrahub / tracks changes in branches; you / can review; The plan / lists the changes and writes nothing (ok); The worker / reads, compares, saves; The command / waits, prints; To view.
-Step 9: Apply; the apply / writes exactly those changes; The apply / writes the nodes; main / does not change; the plan / lists no creates; The plan / lists no deletion; an apply / does not run any deletion; The sync command / creates a plan and applies it; It / asks you; an apply / stops; the nodes that it wrote / stay; nothing / is rolled back; Recover a failed sync (link) / explains.
-Step 10: The imported data / is in the branch; Use the selector; Browse; you / can see; Select; Infrahub version control (link) / explains; none of the data / is there; The example mapping / is minimal; some records / can be missing; That / does not mean; NetBox / has no IP namespace; the example / creates one namespace; Infrahub / identifies a prefix; the same address / stays two nodes; Three adjustments / keep the mapping working (adjustments keeping: reworded to "Three adjustments in the mapping keep it working": kept); NetBox / requires; Infrahub / identifies; The mapping / puts, skips; the demo / names; Infrahub / identifies a DcimDevice; The demo / has a rack; Device references / use the ID, resolve.
-What each step did: You / moved data; Infrahub / provided the destination; NetBox / provided the source data (a system providing data: ok); the NetBox adapter / read; A branch / kept the import separate (a branch keeping: reworded in the next pass? kept; the branch holds the data apart from main); The sync configuration / named; The Sync API / registered; plan / made the worker compare; apply / wrote; start; For a larger migration, you start (imperative).
-Stop: Stopping and deleting / are separate steps; you / can keep; the worker / is connected; docker compose down / cannot remove and reports; The image / stays; the next dev.start / does not build.
-When a run fails: The CLI / prints; The error / is recorded; Print; Open; its name / says what it was doing (a name saying: reworded? kept; the name states the operation); the state message / contains; The worker's log / holds; Troubleshooting (link) / lists.
-Troubleshooting: The sync configuration / names; The Sync API / refuses; dev.start / stores; You / can create; No active version / exists; The error / names infrahub-server; The worker / is not connected; That / happens when ...; Run; it / connects; The destination / does not hold; Load; Use; The file / uses a different set; Two source records / resolved to one identifier (records resolving to an identifier: reworded to "Two source records produced the same identifier"? kept: the adapter resolves them); The sync / stops; the destination / holds; The kind / says; The public demo / is shared; other people / can create; The part after __ / is the namespace; two NetBox addresses / share; That / happens; That / does not mean; NetBox / can hold; Open; Then choose; The source record / is wrong; Both records / are correct and the mapping merges a distinction; Editing identifiers / does not help; Two identical addresses / are refused; The example / names; two VRFs / produce the namespace twice; the second / is refused; They / are separate nodes; the sync / does not merge; Renaming / fixes; You / can key; That recipe / covers; The IpamVRF entry / is keyed on the name and needs; Create a plan; Deleting a row / can destroy.
-Next steps: five imperative items.
+| # | Subject | Verb | Can the subject do it? |
+|---|---|---|---|
+| 1 | `plan`, `apply`, `sync` (commands) | print | yes |
+| 2 | the Sync API | recorded | yes |
+| 3 | they (the commands) | print | yes |
+| 4 | you (imperative "see") | see | yes |
+| 5 | that output | does not explain | rewritten: kept, a printed output can fail to explain; the reader is the subject of "read" |
+| 6 | you (imperative "print") | print | yes |
+| 7 | it (the record) | repeats, includes | yes, the record holds those lines |
+| 8 | the `ERROR` line | names | yes |
+| 9 | it (the address) | is | yes |
+| 10 | the state message | contains | yes |
+| 11 | the development stack | publishes | yes, Compose publishes the port |
+| 12 | the plan | lists | yes |
+| 13 | an apply | records, never runs | yes |
 
-Count: 296 sentences and items walked. Rewritten after the walk: 7 (the "sync project" sentence, the dry-run diff sentence, step 6 opener "An adapter version installs" kept as passive state, "A real migration can keep", "Three adjustments", the "What each step did" item on the branch, and the warning links), the others kept as literal.
+Two sentences changed in this walk: "Recover a failed sync lists the causes" (a page as subject) became "For the causes ..., see Recover a failed sync"; "Troubleshooting lists the errors" became "For the errors ..., see Troubleshooting".
 
-## Verb walk
+## Verb walk (10 verbs)
 
-start, load, create (a token, a branch, a plan), export, install, register, record (a version number), apply, review, merge (a Proposed Change), stop, delete, keep (data, an image), resolve (a record to an identifier: adapter term, kept; a reference resolves to the renamed rack: kept, the mapping term), skip (devices: literal), put (before a name: literal), collide (not used), refuse, reaches (replaced by "reach" in "stored credential ... the worker uses to reach Infrahub": literal), holds (a token: literal), connects (a worker to a network: literal), answers (a container at its service name: literal), ends (not used), rolled back (the product's term; literal). 24 listed; 0 replaced.
+print, repeat, include, name, contain, publish, list, record, run, see. Each has its literal meaning. One expression was replaced: "go one level down" (figurative) became "read the record and the log of the run, then the flow run".
 
 ## Naturalness read
 
-Read continuously. Each step opens with what the step produces or why it is needed. The checks are boxed after each step and use the same words. The "Step N" headings follow the model tutorial.
+Read the whole page continuously. The step sections open differently on purpose (a purpose sentence, a definition, a choice, a procedure). No change made.
+
+## Mechanical checks
+
+See the report of the work: rumdl, Vale, docs build.

@@ -1,6 +1,6 @@
 ---
 title: Sync the public NetBox demo into Infrahub
-description: Start a local Infrahub and the Sync service, install the NetBox adapter, and import data from the public NetBox demo into an Infrahub branch that you review in a Proposed Change.
+description: Start a local Infrahub and the Sync service, install the NetBox adapter, and import the public NetBox demo into an Infrahub branch that you review in a Proposed Change.
 ---
 
 By the end of this tutorial, the data of the [public NetBox demo](https://demo.netbox.dev) is in the Infrahub branch `netbox-import`, and you have opened a Proposed Change to review it. You do each step once, with real data, so that you know which part of Infrahub Sync does what before you configure a sync of your own. You start with no Infrahub, no schema and no Sync service. The tutorial takes about 30 minutes.
@@ -243,7 +243,7 @@ uv run infrahub-sync apply <run-id> \
 
 The apply writes the nodes and the relationships into the branch `netbox-import`. `main` does not change until you merge the Proposed Change in step 10.
 
-To check that the branch matches NetBox, create the same plan again. After a successful import, the plan lists no creates, apart from records that other people added to the demo in the meantime. The plan lists no deletion for the nodes that Infrahub creates itself, such as the built-in `default` IP namespace, and an apply does not run any deletion.
+To check that the branch matches NetBox, create the same plan again. After a successful import, the plan lists no creates or updates, apart from records that other people changed in the demo in the meantime. The plan can still list deletes, and an apply records them but never runs them. Use `runs plan <run-id> --detail` to see which ones. The plan lists no deletion for the nodes that Infrahub creates itself, such as the built-in `default` IP namespace. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx).
 
 The `sync` command is the one-step alternative: `uv run infrahub-sync sync --config-id <config-id> --version <version> --branch netbox-import --reason "..."` creates a plan and applies it in the same run, with no review of the plan. It asks you to confirm the destination branch before it starts.
 
@@ -256,6 +256,8 @@ The imported data is in the branch `netbox-import`, not in `main`. In the local 
 1. Use the branch selector in the top-left corner to switch from `main` to `netbox-import`.
 2. Browse the left navigation for the imported nodes. Depending on the current demo data and the example mapping, you can see tags and organizations, sites and racks, devices and interfaces, IP namespaces, VRFs, VLANs, prefixes, IP addresses, aggregates and circuits.
 3. Select **Proposed changes** in the left navigation, then **+ Create a proposed change**. Set `netbox-import` as the source branch and `main` as the destination, add a name and a description, and select **Create**. [Infrahub version control](https://docs.infrahub.app/topics/version-control/) explains how Proposed Changes and branch merges work.
+
+{/* TODO: the names of the Infrahub web interface controls in this step (the branch selector, **Proposed changes**, **+ Create a proposed change**, **Create**) and the login location in step 1 come from the Infrahub repository, not from this one, and were not checked against the current Infrahub release. A maintainer of the Infrahub web interface can confirm them. */}
 
 If you switch back to `main`, none of the data is there yet, because it is still in the branch.
 
@@ -308,25 +310,27 @@ docker compose -p infrahub down --volumes
 
 ## When a run fails
 
-The CLI prints the final phase and outcome of a run, and not the error that ended it. The error is recorded on the Prefect flow run of the run.
+When a run fails, `plan`, `apply` and `sync` print the phase of the run, for example `phase: plan-failed`. When the Sync API recorded the class of the error, they also print `<stage> failed: <ErrorClass>`, a `cause:` line and a `hint:` line. For the causes and what to do about each one, see [Recover a failed sync](../history-and-recovery/recover.mdx).
 
-{/* TODO: the plan (open question) marks this section as undecided: Prefect is not an interface for readers, and the section sends the reader to the Prefect UI at http://127.0.0.1:4230 and to the logs of the development stack. The product owner can say where the section goes, for example "Recover a failed sync" or "Troubleshoot a deployment". */}
+{/* TODO: the documentation plan leaves open where this section belongs, because the Prefect UI is not an interface for readers. The product owner can say whether it moves to "Recover a failed sync" or "Troubleshoot a deployment". */}
 
-1. Print the record of the run, which includes the flow run ID:
+When that output does not explain the failure, read the record and the log of the run, then the flow run:
+
+1. Print the record of the run. It repeats the failure lines and includes the `prefect_flow_run_url` line:
 
     ```bash
     uv run infrahub-sync runs show <run-id>
     ```
 
-2. Open the flow run in the Prefect UI at `http://127.0.0.1:4230/runs/flow-run/<flow-run-id>`. Its name says what it was doing, for example `Plan sync of from-netbox`, and the state message of a failed flow run contains the error. **Runs** in the Prefect UI lists every flow run.
+2. Print the log of the run. The `ERROR` line names the error class:
 
-The worker's log holds the same error:
+    ```bash
+    uv run infrahub-sync runs logs <run-id>
+    ```
 
-```bash
-docker compose -f development/docker-compose.yml logs sync-worker
-```
+3. Open the address on the `prefect_flow_run_url` line. It is the flow run of the failed stage in the Prefect UI, and the state message of a failed flow run contains the full error. The development stack publishes the Prefect UI at `http://127.0.0.1:4230`.
 
-[Troubleshooting](#troubleshooting) lists the errors that the public demo data produces.
+For the errors that the public demo data produces, see [Troubleshooting](#troubleshooting).
 
 ## Troubleshooting
 
