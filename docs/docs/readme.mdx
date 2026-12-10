@@ -1,8 +1,9 @@
 ---
 title: What is Infrahub Sync?
+description: Find out which systems Infrahub Sync reads, the situations it is for, how it lets you review changes before they are written, and which section to open next.
 ---
 
-Infrahub Sync loads infrastructure data into Infrahub from the systems where a team already keeps it: NetBox, Nautobot, IP Fabric, Slurp'it, Cisco ACI, Prometheus, Peering Manager, and systems that have a REST API. You describe in a sync configuration which records of the source system become which nodes in Infrahub, view every change a sync would make, and apply the changes.
+Infrahub Sync loads infrastructure data into Infrahub from the systems where a team already keeps it: NetBox, Nautobot, IP Fabric, Slurp'it, Cisco ACI, Prometheus, Peering Manager, Webex, Microsoft Entra ID, another Infrahub instance, and systems that have a REST API. You describe in a sync configuration which records of the source system become which nodes in Infrahub, view every change a sync would make, and apply the changes.
 
 [Choose an adapter](./integrations/overview.mdx) lists every adapter and says which systems each one reads.
 
@@ -13,16 +14,20 @@ Infrahub Sync loads infrastructure data into Infrahub from the systems where a t
 - **Build inventory from what is deployed on the network.** Read the state that IP Fabric or Slurp'it discovered into Infrahub. See [Build inventory from IP Fabric or Slurp'it](./guides/inventory-from-discovery.mdx).
 - **Load real data into a trial Infrahub.** Sync the public NetBox demo into a local Infrahub to evaluate Infrahub with realistic data. See [Try Infrahub Sync with the NetBox demo](./get-started/demo.mdx).
 
-## Review every change before it is written
+## Review the changes of a sync before they are written
 
-A sync reads the source system and Infrahub, and saves a plan: the nodes it would create or update, and the relationships it would change. Nothing is written to Infrahub until a person reviews the plan and applies it. The apply writes exactly the plan that was reviewed.
+A sync reads the source system and Infrahub, and saves a plan: the nodes it would create or update, and the relationships it would change. When you create a plan on its own, nothing is written to Infrahub until you apply it, so a team that has a change process can place its review between the plan and the apply. The apply writes exactly the plan that was saved, and refuses to apply a plan whose checksum differs from the checksum of the plan you reviewed.
+
+A one-step sync creates a plan and applies it in the same run, without a pause for review. It still saves the plan before the first write.
+
+{/* TODO: the product owner to confirm the sentence about a change process. It is reasoned from the roadmap and the messaging brief ("4. Alternatives"), which name teams under a change process; neither says it in these words. */}
 
 [Plan and apply a sync](./plan-and-apply/overview.mdx) describes how to view a plan and apply it. [How Infrahub Sync works](./introduction/how-it-works.mdx) describes each stage of a sync.
 
 ## What Infrahub Sync does not do in 3.0
 
 - **It does not delete nodes.** When a node in Infrahub has no record in the source system, the plan lists a deletion, and the apply does not run it.
-- **It writes to a destination other than Infrahub only for Peering Manager.** Peering Manager can be a destination when the installed version of its adapter declares that role. Every other adapter that OpsMill maintains is a source only. See [Choose an adapter](./integrations/overview.mdx).
+- **It writes to a destination other than Infrahub only for Peering Manager.** Peering Manager can be a destination when the installed version of its adapter declares that role. Every other adapter that OpsMill maintains reads from its system and does not write to it. See [Choose an adapter](./integrations/overview.mdx).
 
 {/* TODO: whether Infrahub Sync 3.0 will write to destinations other than Infrahub and Peering Manager is not known. The product owner can say which destinations are intended and when. */}
 
@@ -32,11 +37,13 @@ You can work with Infrahub Sync in the web interface, with the CLI, with the Pyt
 
 ## Where to go next
 
-- [Install Infrahub Sync](./get-started/install.mdx) is the first step of **Get started**: it installs the service on one server, and [Run your first sync](./get-started/first-sync.mdx) follows.
+- [Try Infrahub Sync with the NetBox demo](./get-started/demo.mdx) shows a first sync before you install anything, and [Install Infrahub Sync](./get-started/install.mdx) installs the service on one server. [Run your first sync](./get-started/first-sync.mdx) follows the installation.
 - [Choose an adapter](./integrations/overview.mdx) explains how to check that your system has an adapter and how to store the credentials it needs.
 - [Overview of the Mapping section](./mapping/overview.mdx) explains how to decide which source records become which nodes in Infrahub.
-- [Plan and apply a sync](./plan-and-apply/overview.mdx) explains how to view a plan and apply exactly what you reviewed.
+- [Plan and apply a sync](./plan-and-apply/overview.mdx) explains how to view a plan and apply exactly what you saved.
 - [Overview of Automated syncs](./automated-syncs/overview.mdx) explains how to start syncs on a schedule.
 - [Sync history and recovery](./history-and-recovery/overview.mdx) explains how to find out what a sync did and how to finish a sync that failed.
 - [Guides](./guides/overview.mdx) go through complete situations, such as a migration from NetBox.
+- [Choose Docker Compose or Kubernetes](./deploy/install/overview.mdx) starts the Deployment and management section, which covers installation, health, upgrades, accounts and security.
 - [Move from V2 to V3](./deploy/maintain/v2-to-v3.mdx) compares the two lines for a team that runs V2.
+- [Build an adapter](./automate/build-an-adapter.mdx), [Script syncs with the Python client](./automate/python-client.mdx) and [CLI reference](./reference/cli.mdx) are in the Development resources and Reference sections, for a reader who extends or scripts Infrahub Sync.
