@@ -1,0 +1,25 @@
+docs/docs/integrations/credentials.mdx
+  s_902467517a6b7a::t_626b7dd3caa6ab 3,30-31,34,41,47,75,97,100,133,137,174,207-209,270
+dev/specs/docs/integrations-credentials.checks.md
+  s_902467517a6b7a::t_947c555d6c327c 102-104
+dev/specs/docs/integrations-credentials.md
+  s_902467517a6b7a::t_a3a6cdd14e246e 46-60
+dev/specs/docs/integrations-credentials.questions.md
+  s_902467517a6b7a::t_a9c4dc1eb82fd2 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "17b6cadb5f46e8a125d8ef4986f5ab0d8cd754e0",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
