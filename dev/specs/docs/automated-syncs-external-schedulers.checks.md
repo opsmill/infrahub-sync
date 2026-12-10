@@ -1,24 +1,20 @@
-# Checks: Start syncs from cron, CI or an orchestrator (`docs/docs/automated-syncs/external-schedulers.mdx`)
+# Checks: Start syncs from cron, CI or an orchestrator
 
-Subject walk: 36 prose sentences and list items listed. Verb walk: 11 non-technical verbs listed. Rewritten: 0.
+Subject walk: 52 sentences and list items listed. Verb walk: 14 non-technical verbs listed. Rewritten: 0.
 
-## Subject and verb of each sentence
+## Subjects and verbs
 
-Opening: A schedule / is (the recommended way); (imperative) Start; the CLI / was; teams / wrapped, parsed; your tool / starts, checks.
-What the tool does: Infrahub Sync / records, keeps; The tool / decides; The overlap policy / does not apply; the tool / must not start; Infrahub Sync / does not repeat, sends no alert; The tool / must check.
-Access: (imperative) Give; The credentials / stay stored; the configuration package / names; No container / receives.
-CLI tab: The CLI / waits, polls; `--wait-timeout` and `--poll-interval` / change; The command / exits; the sync / continues; `--no-wait` / returns, prints.
-Python tab: `wait_for_run` / raises.
-API tab: the API / answers; (imperative) Read.
-After tabs: A cron entry / runs; A CI job or an orchestrator task / runs, fails the job.
-`--yes`: A cron entry or a pipeline / has no terminal; `sync` / asks, sends nothing, prints, exits; A `sync` / stops, writes nothing, exits; The outcome / is; a person / reviews.
-Retry: A CI job or an orchestrator / repeats; (imperative) Send; the service / returns; The CLI / generates, prints.
-Interval: Each sync / reads, writes; (imperative) Choose, make; no overlap policy / protects; A cadence / starts again, gives.
-
+Opening: A schedule / is; (imperative) Start; teams / wrapped, parsed; your tool / starts, checks.
+What the tool does: Infrahub Sync / records, keeps; Your tool / decides; the sync / writes; Only a schedule / can write; Infrahub Sync / does not repeat, sends; Your tool / must check; The overlap policy / does not apply; Infrahub Sync / writes; a `sync` / waits, writes nothing, fails; (imperative) Start.
+Access: (imperative) Give; The token / belongs; every account / can start; (imperative) Create, keep; The credentials / stay stored; the sync configuration / names; The tool / receives; (imperative) see.
+Tabs: Each tab / starts; The CLI / accepts; The Python client and the HTTP API / need; The CLI / waits, polls; the flags / change; The command / exits; the sync / continues; `--no-wait` / returns, prints; the CLI / prints; The line / names; `wait_for_run` / raises, returns; The service / answers; (imperative) Read; The sync / succeeded; the service / answers.
+Run: A cron entry / runs; Cron / starts; the entry / must set; Cron / captures; A CI job / runs, fails; The CI system / sends.
+`--yes`: A cron entry / has; `sync` / asks, sends nothing, prints, exits; A `sync` / stops, writes nothing, exits; The outcome / is; A person / reviews, applies.
+Retry: A CI job / repeats; (imperative) Send; the service / returns; The HTTP API / requires; The CLI / generates, prints; (imperative) Use; a repeated key / does not start.
+Interval: Each sync / reads, writes; (imperative) Choose, make; A cadence / starts again, gives; A sync / runs; (imperative) change.
 All subjects can perform their verbs.
 
 ## Verbs and expressions
 
-wrapped (the CLI in scripts), parsed, stays stored, names (a credential), polls, continues (on the service), fails (a job), repeats (a failed step), protects, starts again at midnight, gives (a shorter gap), "reviews the records".
-
-Replaced: none; the verbs were checked and kept. "Protects" is used for "prevents two syncs from overlapping"; the sentence names the mechanism.
+keeps (a plan), stay stored, names (a credential), polls, continues (on the service), repeats (a failed step), starts again at midnight, gives (a shorter gap), "gets its turn", "send the failure to a person", "waits ... for", "reviews", "stops after its plan", "keep the token in the secret store". Replaced: none; each was checked against its literal meaning.
+Rewrites made: "gets its turn" kept; "does not get its turn" is plain English for failing to take the write guard within the wait.

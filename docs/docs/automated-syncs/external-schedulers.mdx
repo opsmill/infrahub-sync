@@ -1,25 +1,32 @@
 ---
 title: Start syncs from cron, CI or an orchestrator
+description: Start a sync from a system your team already runs, wait for its result, repeat a request safely and make the system alert your team when the sync fails.
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-A schedule in Infrahub Sync is the recommended way to start syncs on a cadence; see [Schedule syncs](./schedule.mdx). Start syncs from another system only when the sync must start there, for example a CI pipeline that runs other steps before or after the sync.
+A schedule in Infrahub Sync is the recommended way to start syncs on a cadence; see [Schedule syncs](./schedule.mdx). Start syncs from another system only when the sync must start there, for example from a CI pipeline that runs other steps before or after the sync.
 
-In V2, the CLI was the only interface, so teams wrapped it in scripts and parsed its text output. In 3.0, your tool starts a sync through the Sync service and checks a result that does not need text parsing.
+In V2, the CLI was the only interface, so teams wrapped it in scripts and parsed its text output. In 3.0, your tool starts a sync through the Sync service and checks a result without parsing text.
 
-## What the tool does and what Infrahub Sync does
+## What your tool does and what Infrahub Sync does
 
-Infrahub Sync records a sync that another system starts in the same history as any other sync, as started by a person (`trigger_type: manual`), and keeps its plan. The tool decides when the sync starts. The overlap policy of a schedule does not apply, so the tool must not start a sync while the previous sync of the same sync configuration is running.
+Infrahub Sync records a sync that another system starts in the same history as any other sync, as started by a person (`trigger_type: manual`), and keeps its plan. Your tool decides when the sync starts, and the sync writes to the destination without a review of its plan. Only a schedule can write to its own Infrahub branch and open a Proposed Change; see [Schedule syncs](./schedule.mdx).
 
-Infrahub Sync does not repeat a failed sync and sends no alert. The tool must check the result and alert your team when a sync fails.
+Infrahub Sync does not repeat a failed sync and sends no alert. Your tool must check the result and alert your team when a sync fails.
+
+The overlap policy of a schedule does not apply. Infrahub Sync writes to one configuration from one run at a time: a `sync` that waits 30 seconds for another write of the same sync configuration and does not get its turn writes nothing and fails with the failure type `write_guard_contended`; see [When another write holds the configuration](../history-and-recovery/recover.mdx#when-another-write-holds-the-configuration). Start the next sync only after the previous one of the same sync configuration has ended.
 
 ## Give the tool access
 
-Give the tool the Sync API address in `INFRAHUB_SYNC_API_URL` and an API token in `INFRAHUB_SYNC_API_TOKEN`. The credentials of the source system and of Infrahub stay stored in Infrahub Sync, and the sync configuration names them. No container that runs the CLI receives them.
+Give the tool the address of the Sync service in `INFRAHUB_SYNC_API_URL` and an API token in `INFRAHUB_SYNC_API_TOKEN`. The token belongs to an account, and every account except `worker` can start a sync. [Create API tokens](../deploy/security/api-tokens.mdx) for the tool and keep it in the secret store of the tool.
+
+The credentials of the source system and of Infrahub stay stored in Infrahub Sync, and the sync configuration names them; see [Store source credentials](../integrations/credentials.mdx). The tool, and a container that runs the CLI, receives only the address and the token. To run the CLI from an orchestrator in a container, see [Container image](../deploy/install/container-image.mdx).
 
 ## Start a sync and wait for its result
+
+Each tab starts one sync of version 3 of a registered sync configuration and waits for the result. The CLI accepts the ID or the name of the sync configuration. The Python client and the HTTP API need the `config_id`.
 
 <Tabs groupId="interface" queryString>
   <TabItem value="cli" label="CLI" default>
@@ -28,7 +35,9 @@ Give the tool the Sync API address in `INFRAHUB_SYNC_API_URL` and an API token i
 infrahub-sync sync --yes --config-id from-netbox --version 3 --reason "scheduled sync"
 ```
 
-The CLI waits for the sync for at most 30 minutes by default, polling every 2 seconds. `--wait-timeout` and `--poll-interval` change these values, in seconds. The command exits with a nonzero status when the sync fails or is cancelled, or when the wait ends; when the wait ends, the sync continues on the service. `--no-wait` returns after the service accepts the request and prints the run ID and the retry key.
+The CLI waits for at most 30 minutes by default and polls every 2 seconds. `--wait-timeout` and `--poll-interval` change these values, in seconds. The command exits with the status 1 when the sync fails or is cancelled, when the wait ends, or when the plan leaves out records. When the wait ends, the sync continues on the service. `--no-wait` returns after the service accepts the request, and prints the run ID and the retry key.
+
+When a sync fails, the CLI prints `sync failed: <error class>` with the `cause:` and `hint:` lines on standard error. The line names the error class and the failure type, not the message of the adapter, which is in the log of the run: `infrahub-sync runs logs RUN_ID`.
 
   </TabItem>
   <TabItem value="python" label="Python client">
@@ -40,7 +49,7 @@ with SyncClient.from_environment() as client:
     accepted = client.create_run(
         CreateRunRequest(
             operation="sync",
-            config_id="from-netbox",
+            config_id=config_id,
             registry_version=3,
             confirm_writes=True,
             reason="scheduled sync",
@@ -48,168 +57,63 @@ with SyncClient.from_environment() as client:
         idempotency_key="from-netbox-sync-20261209T0200",
     )
     finished = client.wait_for_run(accepted, timeout=1800, poll_interval=2)
+
+if finished.run.outcome == "left-out-review-required":
+    raise SystemExit("The plan leaves out records. A person reviews them first.")
 ```
 
-`wait_for_run` raises `RunTerminalError` when the sync fails, is cancelled or ends with an unknown result, and `RunWaitTimeoutError` when the timeout ends. See the [Python client reference](../reference/python-api.mdx).
+`wait_for_run` raises `RunTerminalError` when the sync fails or is cancelled, and `RunWaitTimeoutError` when the timeout ends. It returns normally when a sync stops after a plan that leaves out records, so read `finished.run.outcome`. See [Script syncs with the Python client](../automate/python-client.mdx) and the [Python client reference](../reference/python-api.mdx).
 
   </TabItem>
   <TabItem value="api" label="HTTP API">
 
 ```bash
-curl --request POST http://127.0.0.1:8000/api/runs \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs" \
   --header "Idempotency-Key: from-netbox-sync-20261209T0200" \
   --header "Content-Type: application/json" \
   --data '{
     "operation": "sync",
-    "config_id": "from-netbox",
+    "config_id": "'"$CONFIG_ID"'",
     "registry_version": 3,
     "confirm_writes": true,
     "reason": "scheduled sync"
   }'
 ```
 
-Without `"confirm_writes": true` the API answers `409 confirmation-required`. Read the sync with `GET /runs/{run_id}` until it ends. See the [Sync HTTP API reference](../reference/sync-http-api.mdx).
+The service answers `202` with the `run_id`. Read `GET /api/runs/{run_id}` until the `terminal_state` of the latest entry of `orchestration` is set. The sync succeeded when `terminal_state` is `completed` and `terminal_outcome` is `succeeded`, and the `outcome` of the run is not `left-out-review-required`. Without `"confirm_writes": true`, the service answers `409 confirmation-required`. See [Call the Sync HTTP API](../automate/http-api.mdx), which also shows how to keep the token out of the command line, and the [HTTP API reference](../reference/sync-http-api.mdx).
 
   </TabItem>
 </Tabs>
 
-A cron entry runs the CLI command at the times of the entry. A CI job or an orchestrator task runs the same command as one step, and fails the job or the task when the exit status is nonzero.
+## Run the command from cron, CI or an orchestrator
 
-{/* TODO: which CI system and which orchestrator does the example use? No example for a named CI system or orchestrator was run; the maintainers can supply one that was run. */}
+A cron entry runs the CLI command at the times of the entry. Cron starts the command with a minimal environment, so the entry or a script that it runs must set `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN`. Cron captures the output and the exit status only in the logging that you configure, so send the failure to a person from a script that checks the exit status.
+
+A CI job or an orchestrator task runs the same command as one step and fails the job or the task when the exit status is not 0. The CI system or the orchestrator then sends the alert.
+
+{/* TODO: which CI system and which orchestrator does the example use? The question is open in the documentation questions; no example for a named system was run. The maintainers can supply one that was run. */}
 
 ## Why the CLI needs `--yes`
 
-A cron entry or a pipeline has no terminal. Without `--yes`, `sync` asks a person to confirm the destination and the branch, and when it has no terminal it sends nothing, prints `error: sync needs --yes when standard input is not interactive`, and exits with the code 2.
+A cron entry or a pipeline has no terminal. Without `--yes`, `sync` asks a person to confirm the destination and the branch. When it has no terminal, it sends nothing, prints `error: sync needs --yes when standard input is not interactive, ...` and exits with the code 2.
 
-A `sync` also stops after its plan, writes nothing, and exits with the status 1 when the plan leaves out records. The outcome is `left-out-review-required`, and a person reviews the records that were left out before anything is written.
+A `sync` that your tool starts also stops after its plan, writes nothing and exits with the status 1 when the plan leaves out records. The outcome of the run is `left-out-review-required`. A person reviews the records with `infrahub-sync runs plan RUN_ID --left-out`, then applies the plan with `infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --confirm-left-out`.
 
 ## Repeat a request safely
 
-A CI job or an orchestrator repeats a failed step. Send an idempotency key with the request: when the connection fails before you see the answer, send the same request with the same key, and the service returns the original answer instead of starting a second sync. The CLI generates a key when you give no `--idempotency-key`, and prints it. See [Run a sync](../plan-and-apply/create-review-apply.mdx#retry-keys).
+A CI job or an orchestrator repeats a failed step. Send an idempotency key with the request. When the connection fails before you see the answer, send the same request with the same key, and the service returns the original answer instead of starting a second sync. The HTTP API requires the key. The CLI generates a key when you give no `--idempotency-key` and prints it; see [Retry keys](../plan-and-apply/create-review-apply.mdx#retry-keys).
+
+Use a new key for each sync that you intend to start. Repeating a key returns the first answer, so a repeated key does not start a new sync after the first one failed.
 
 ## Choose how often to start syncs
 
-Each sync reads the source system and Infrahub in full, then writes only the differences. Choose the interval from how fast the source data changes and how old the data in Infrahub may be, and make each sync end before the next one starts, because no overlap policy protects a sync that another system starts. A cadence that does not divide a day, such as `0 */5 * * *`, starts again at midnight and gives one shorter gap each day.
+Each sync reads the source system and Infrahub in full, then writes the differences. Choose the interval from how fast the source data changes and how old the data in Infrahub may be, and make each sync end before the next one starts. A cadence that does not divide a day, such as `0 */5 * * *`, starts again at midnight and gives one shorter gap each day.
 
-## Choose a tool
-
-The V3 CLI submits a sync to a deployed Sync service and waits for its result. Any tool that can run a CLI command on a schedule and capture its output can start that command. A sync that such a tool starts records `trigger_type: manual`, and the tool, not Infrahub Sync, decides when it runs.
-
-### Cron
-
-A cron entry submits `infrahub-sync sync --yes --config-id <id> --version <version> --reason
-"scheduled sync"` at the times of the entry. A cron entry has no terminal, so `--yes` replaces the
-confirmation that `sync` asks for. Output and exit codes are captured by your normal
-cron logging.
-
-**When this works well:**
-
-- You already operate a cron host for scheduled jobs.
-- The sync is one project with one cadence and no dependencies on other jobs.
-- Someone reviews the logs regularly, and a failure can wait until that review.
-
-**Trade-offs:** No retry on failure, no record beyond the logs, no alerting. Wrap the cron entry in
-a script that handles retries and alerts when a missed sync matters.
-
-### CI jobs (GitHub Actions, GitLab CI, and others)
-
-Define the sync as a scheduled workflow in your CI system. CI provides run history, log retention,
-secret management, and notification on failure.
-
-**When this works well:**
-
-- You treat infrastructure data movement as part of your software delivery pipeline.
-- You want run history and failure notifications from tooling you already operate.
-- Sync configurations live in a git repository with other infrastructure code.
-
-**Trade-offs:** CI systems are designed for short jobs. For large or long syncs, check the job
-timeout limits.
-
-### Prefect
-
-Prefect runs underneath the Sync API and the worker that the Compose deployment runs, rather
-than being something you choose instead of Compose:
-
-- The direct deployment of the `prefect` extra, which accepted read-only plan requests
-  through Prefect's API without the rest of the Sync service, is retired in 3.0. It refuses
-  every request, a plan included, and its message names the registered run that replaces it.
-  A plan through Prefect is a registered run that the Sync API starts. See the
-  Prefect remote run reference.
-- Install the `service` extra to run the Sync-owned authenticated HTTP API, durable records
-  and artifacts, reviewed-plan apply, idempotency, cancellation, schedules, and worker execution —
-  the same surface the [Compose deployment](../deploy/install/overview.mdx) runs its `sync-api` and
-  `sync-worker` services from. See the
-  [Sync HTTP API reference](../reference/sync-http-api.mdx).
-
-**When this works well:**
-
-- You already use Prefect for other infrastructure or data workflows.
-- Another system needs to start a sync over an API rather than a shell.
-- You want one place to observe many sync configurations.
-
-**Trade-offs:** Prefect itself has to be operated. If you do not already run it, this adds
-services to operate.
-
-For retry policies, triggers, or several syncs composed into a larger workflow, configure Prefect
-around the Sync service or wrap the CLI in a flow you own. Create a schedule of the Sync
-service with `infrahub-sync schedules create`, not in the Prefect UI: the Sync API creates and
-changes the Prefect schedule of each Sync schedule, and the worker refuses a flow run of the
-service deployment that carries neither a Sync run nor a Sync schedule.
-
-For what a flow run of Infrahub Sync shows in Prefect, see [View sync history](../history-and-recovery/history.mdx#what-a-flow-run-of-infrahub-sync-shows-in-prefect).
-
-### Dagster, Airflow, and other workflow engines
-
-Any workflow engine that can run a CLI command works the same way as Prefect. Pick based on what you already use and what other workloads share the orchestration platform.
-
-### Event-driven execution
-
-Some sync use cases are better started by an event than by a schedule. For example: "when a device is created in Infrahub, sync its details from the inventory system." An event handler that you run, such as a service that receives an Infrahub webhook, can start the run with the CLI or the [Sync HTTP API](../reference/sync-http-api.mdx).
-
-Use an event to start a run when the data volume is small, the data must be current within minutes, or the source system itself sends events. Most data movement needs only a recurring cadence.
-
-## Plan for failures when another tool starts syncs
-
-Whatever starts the runs, plan for these operational concerns:
-
-- **Logging.** Adapter and lifecycle logs come from the Sync worker that runs the request
-  (`docker compose logs sync-worker` on a Compose deployment); the CLI itself reports
-  the run ID, the final state, and the exit code. `infrahub-sync runs logs <run_id>` prints one
-  run's lines and `infrahub-sync events --run-id <run_id>` prints what happened to it, both
-  through the Sync API. Forward the worker's logs to your logging system.
-- **Failure detection.** For a schedule, check the schedule as [Check a schedule](./manage-schedules.mdx#check-a-schedule-in-every-interface)
-  describes. When another tool starts the runs, the CLI returns a non-zero exit code on failure:
-  configure the tool to catch it and alert the right team.
-- **Failure recovery.** Inspect the run record and destination after a failed write, then
-  calculate a fresh plan. A failed operation can have written part of its change, unless the
-  run records that it wrote nothing; follow
-  [When the outcome of a write is uncertain](../history-and-recovery/recover.mdx#reconcile-a-write-with-an-unknown-outcome).
-- **Run isolation.** A schedule applies its overlap policy to every run of the configuration.
-  When another tool starts the runs, avoid overlapping runs of the same sync configuration: set the
-  cadence longer than the run time, or have the tool skip a run while the previous one is active.
-- **Sync configuration versioning.** Keep the sync configuration files in version control and
-  register each change as a new version. Then change the schedule to the new version.
-
-## Run the CLI in a container
-
-To run the CLI from an orchestrator in a container, use the Infrahub Sync image (or the
-Compose deployment's `cli` service) with `INFRAHUB_SYNC_API_URL` and
-`INFRAHUB_SYNC_API_TOKEN` set. A Credential Manager or an administrator stores the source and destination credentials
-in the Sync API with `infrahub-sync credentials create`, and the sync configuration names
-them; see [Manage stored credentials](../integrations/credentials.mdx),
-[Container image](../deploy/install/container-image.mdx) and [Compose deployment](../deploy/install/overview.mdx).
-No container receives a source or destination credential in its environment: the worker gets
-the values of a run from the Sync API, and `sync-api` reads the destination schema with the
-stored value when it validates a sync configuration. `cli` receives only the Sync API URL and token.
-
-The direct Prefect flow, described in
-Prefect remote run, was different: it ran a `config.yml` file outside a registered sync configuration, and its adapters read the address, the token, the username and the password from the environment of the serving process. It is retired in 3.0 and refuses every request. The Sync API and its worker read no such variable for a registered sync configuration; there, each block names a stored credential.
+A sync runs one version of a sync configuration. After you register a new version, change the version that the tool starts.
 
 ## Next steps
 
-- [Schedule syncs](./schedule.mdx) — start syncs from Infrahub Sync when no other system needs to start them.
-- [Overview of Automated syncs](./overview.mdx) — compare the ways to start syncs.
-- [Sync HTTP API reference](../reference/sync-http-api.mdx) and [Python client reference](../reference/python-api.mdx) — every route and method.
-
-{/* TODO: link "Recover a failed sync" and the pages "Script syncs with the Python client" and "Call the Sync HTTP API" once their paths are known. */}
+- [Schedule syncs](./schedule.mdx): start syncs from Infrahub Sync when no other system needs to start them.
+- [Script syncs with the Python client](../automate/python-client.mdx) and [Call the Sync HTTP API](../automate/http-api.mdx): create a plan, review it and apply it from your own code.
+- [Recover a failed sync](../history-and-recovery/recover.mdx): find the cause of a failed sync and write again after a failure.
+- [Overview of Automated syncs](./overview.mdx): compare the ways to start syncs.
