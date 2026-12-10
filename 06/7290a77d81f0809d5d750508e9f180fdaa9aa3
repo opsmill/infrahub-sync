@@ -1,0 +1,211 @@
+docs/docs/reference/cache-layout.mdx
+  s_902467517a6b7a::t_52b13214df5325 17
+docs/docs/integrations/peering-manager.mdx
+  s_902467517a6b7a::t_52b13214df5325 23
+docs/docs/automated-syncs/manage-schedules.mdx
+  s_902467517a6b7a::t_52b13214df5325 24-30,87-283,287
+docs/docs/deploy/security/accounts.mdx
+  s_902467517a6b7a::t_52b13214df5325 17,40,192,598
+docs/docs/mapping/prepare-the-schema.mdx
+  s_902467517a6b7a::t_52b13214df5325 38-115
+docs/docs/get-started/install.mdx
+  s_902467517a6b7a::t_52b13214df5325 5-7,42,45-513,545,547,550-600,604
+docs/docs/integrations/aci.mdx
+  s_902467517a6b7a::t_52b13214df5325 10,27,76,140,144
+docs/docs/plan-and-apply/create-review-apply.mdx
+  s_902467517a6b7a::t_52b13214df5325 12-32,40-41,46-52,59,62,64,66-132,136,140-143,146-152,159,162-170,172-174,177-181,184-209,211-215,217-255,258-261,264-347,351-357,367,370,372-373,375-381,383-393,399-412,414-422,424-427,431,437-441,445-704,709
+docs/docs/integrations/ipfabric.mdx
+  s_902467517a6b7a::t_52b13214df5325 20-21,34,50,69,78,150
+docs/docs/mapping/map-data.mdx
+  s_902467517a6b7a::t_52b13214df5325 108
+dev/guides/adding-an-adapter.md
+  s_902467517a6b7a::t_52b13214df5325 48,50-51,318,376,408,421,428,436,438,463-464
+dev/knowledge/adapter-anatomy.md
+  s_902467517a6b7a::t_52b13214df5325 226
+dev/knowledge/execution-surface.md
+  s_902467517a6b7a::t_52b13214df5325 148
+docs/docs/automated-syncs/external-schedulers.mdx
+  s_902467517a6b7a::t_52b13214df5325 20,24,89,95-207
+  s_902467517a6b7a::t_c1f5e7928c77c4 208
+docs/docs/development-stack.mdx
+  s_902467517a6b7a::t_52b13214df5325 140,146,168,276,308,312,330,336,456,570,587,590,597,601,610-612,657-658,680-693
+docs/docs/deploy/observe/logs.mdx
+  s_902467517a6b7a::t_52b13214df5325 5-6,22,134-299,303
+docs/docs/integrations/netbox.mdx
+  s_902467517a6b7a::t_52b13214df5325 39,97,203,232
+docs/docs/mapping/register-and-validate.mdx
+  s_902467517a6b7a::t_52b13214df5325 37,40,58,61,66,82,90,94-100,114,118-332,341
+docs/docs/reference/sync-http-api.mdx
+  s_902467517a6b7a::t_52b13214df5325 307,469,478,487,489,491,627,661-662,668-669,690,981,989,1000,1005,1073-1074,1511,1517-1518,1523,1525,1559-1560,1567-1568,1657,1659,1667,1760,2016,2096,2338,2378,2460,2670,2678,2693
+docs/docs/history-and-recovery/overview.mdx
+  s_902467517a6b7a::t_52b13214df5325 13,43,50
+docs/docs/plan-and-apply/proposed-change.mdx
+  s_902467517a6b7a::t_52b13214df5325 12,54-70,73
+docs/docs/guides/map-netbox-nautobot-data.mdx
+  s_902467517a6b7a::t_52b13214df5325 12-13,23,26,102,246-248,253-254,256
+dev/knowledge/apply-guard.md
+  s_902467517a6b7a::t_52b13214df5325 49
+docs/docs/deploy/install/overview.mdx
+  s_902467517a6b7a::t_52b13214df5325 17,31,35,39-138
+  s_902467517a6b7a::t_e76a2c6d48cdc0 139
+docs/docs/integrations/msgraph.mdx
+  s_902467517a6b7a::t_52b13214df5325 29,52,104,113,268,302,304
+docs/docs/deploy/maintain/v2-to-v3.mdx
+  s_902467517a6b7a::t_52b13214df5325 10,22-25,27,31,43-44,48,69,79,120,133,143,162,172,175,191,195-196,198,209,222,241,244,247,254,273,281,283,303,316,330,354,385,387-390,393-394,397-417
+docs/docs/automate/http-api.mdx
+  s_902467517a6b7a::t_52b13214df5325 133,150
+docs/docs/integrations/nautobot.mdx
+  s_902467517a6b7a::t_52b13214df5325 17,48,70,139,156
+docs/docs/deploy/install/configure.mdx
+  s_902467517a6b7a::t_52b13214df5325 14,67,191,221,245-939,941
+  s_902467517a6b7a::t_e76b9c4bd2531b 940
+  s_902467517a6b7a::t_676b3751ca5172 942-943
+docs/docs/reference/schema-mapping.mdx
+  s_902467517a6b7a::t_52b13214df5325 5,184,244,246,250,275,277,347,463,468
+dev/knowledge/sync-architecture.md
+  s_902467517a6b7a::t_52b13214df5325 305
+  s_902467517a6b7a::t_80a79daee24157 306
+docs/docs/introduction/how-it-works.mdx
+  s_902467517a6b7a::t_52b13214df5325 17,39,41,51,70
+docs/docs/deploy/maintain/upgrade.mdx
+  s_902467517a6b7a::t_52b13214df5325 39,50,114,119-169,212-496
+README.md
+  s_902467517a6b7a::t_52b13214df5325 183,220,258
+docs/docs/guides/netbox-nautobot-side-by-side.mdx
+  s_902467517a6b7a::t_52b13214df5325 16-17,21,34,39,42,50,73,79,95
+docs/docs/guides/inventory-from-discovery.mdx
+  s_902467517a6b7a::t_52b13214df5325 63,72,76,85,99
+docs/docs/automated-syncs/schedule.mdx
+  s_902467517a6b7a::t_52b13214df5325 72-78,127-273
+  s_902467517a6b7a::t_fae1a2d9e1cd25 274
+examples/custom_adapter/README.md
+  s_902467517a6b7a::t_52b13214df5325 33
+docs/docs/introduction/web-interface.mdx
+  s_902467517a6b7a::t_52b13214df5325 9,14-15,29,32,78,119-175
+tests/test_run_events_docs.py
+  s_902467517a6b7a::t_52b13214df5325 26-27,30-31,37-38
+docs/docs/plan-and-apply/sync-without-review.mdx
+  s_902467517a6b7a::t_52b13214df5325 17-23,55,68-69,75-76
+docs/docs/integrations/credentials.mdx
+  s_902467517a6b7a::t_52b13214df5325 8-9,12-13,16,31,34,64,75,102,130-131,133,152,154,156,168,254,271,364,371,383,385,392,394
+docs/docs/deploy/troubleshoot.mdx
+  s_902467517a6b7a::t_52b13214df5325 12,15,28,39,41,43,65,71,86,88,93
+docs/docs/reference/durable-product-records.mdx
+  s_902467517a6b7a::t_52b13214df5325 32-33,36,38,41,43,58,64-65,75,97,130,372,383
+docs/docs/integrations/infrahub.mdx
+  s_902467517a6b7a::t_52b13214df5325 40,194
+docs/docs/deploy/observe/health.mdx
+  s_902467517a6b7a::t_52b13214df5325 35,42-51,100-227,265
+docs/docs/automate/python-client.mdx
+  s_902467517a6b7a::t_52b13214df5325 133
+docs/docs/get-started/first-sync.mdx
+  s_902467517a6b7a::t_52b13214df5325 21,37,39,59,80-82,88,128,135,144,158,161,167-172,183,193-262,280-281
+docs/docs/deploy/install/adapters.mdx
+  s_902467517a6b7a::t_52b13214df5325 1-836
+docs/docs/integrations/webex.mdx
+  s_902467517a6b7a::t_52b13214df5325 24,66,103,181,198-199,208,210-211
+docs/docs/deploy/install/private-ca.mdx
+  s_902467517a6b7a::t_52b13214df5325 5-7,43,55,64-151
+docs/docs/mapping/update.mdx
+  s_902467517a6b7a::t_52b13214df5325 18,27,41,49,81-82
+docs/docs/reference/incremental-extraction.mdx
+  s_902467517a6b7a::t_52b13214df5325 10,22
+docs/docs/deploy/install/platforms-and-limits.mdx
+  s_902467517a6b7a::t_52b13214df5325 16,34-35,42,44,58,61-80
+docs/docs/reference/python-api.mdx
+  s_902467517a6b7a::t_52b13214df5325 60,71,79-81,87,123
+docs/docs/automate/ai-agent.mdx
+  s_902467517a6b7a::t_52b13214df5325 6,17,33,35,95,100,107-108,112-113,142,153,172,177,179,185
+docs/docs/reference/service-settings.mdx
+  s_902467517a6b7a::t_52b13214df5325 6,39,62,96,105,114,134
+docs/docusaurus.config.ts
+  s_902467517a6b7a::t_52b13214df5325 45,69,73,77,85,93,101,113,117,121,137,149,165,173,177,189,197,213,223-290
+docs/docs/integrations/genericrestapi.mdx
+  s_902467517a6b7a::t_52b13214df5325 28,52,90-91,228,248,265,286,288
+docs/docs/deploy/install/container-image.mdx
+  s_902467517a6b7a::t_52b13214df5325 54-109,126,168-169
+docs/docs/readme.mdx
+  s_902467517a6b7a::t_52b13214df5325 8,22-23,25-26,43,48,55,75,77,98,102,108,110,128,140,145,157-158,166-167
+docs/docs/deploy/security/api-tokens.mdx
+  s_902467517a6b7a::t_52b13214df5325 30,77
+docs/docs/mapping/overview.mdx
+  s_902467517a6b7a::t_52b13214df5325 45
+docs/docs/reference/glossary.mdx
+  s_902467517a6b7a::t_52b13214df5325 21-22,24-26,31-34,36-37,39-40,44-45,47-48,51
+docs/docs/integrations/prometheus.mdx
+  s_902467517a6b7a::t_52b13214df5325 50,115-116,263
+docs/docs/automated-syncs/overview.mdx
+  s_902467517a6b7a::t_52b13214df5325 56-64,69
+  s_902467517a6b7a::t_3865ffc885a47f 70
+dev/guides/testing-an-adapter.md
+  s_902467517a6b7a::t_52b13214df5325 7,24
+tests/cli/test_parity_and_closure.py
+  s_902467517a6b7a::t_52b13214df5325 505
+docs/docs/history-and-recovery/recover.mdx
+  s_902467517a6b7a::t_52b13214df5325 41-156,166-177,182-183,198,202-307,310-315,368-396,403-454,465,469-510
+  s_902467517a6b7a::t_b0957e960a4ad9 511
+docs/docs/history-and-recovery/history.mdx
+  s_902467517a6b7a::t_52b13214df5325 37,50-52,71,91-160,171
+docs/docs/integrations/slurpit.mdx
+  s_902467517a6b7a::t_52b13214df5325 35,46,70,151,163,174-175
+dev/knowledge/repository-tour.md
+  s_902467517a6b7a::t_52b13214df5325 319,466,525,569,656
+docker-compose.yml
+  s_902467517a6b7a::t_52b13214df5325 313
+infrahub_sync/testcontainers/docker-compose.yml
+  s_902467517a6b7a::t_52b13214df5325 313
+tests/compose/test_documentation.py
+  s_902467517a6b7a::t_52b13214df5325 25-47,84-92,94-95,118-119,121,124-125,127,240,255,264-270,357,373,392,404-405,472,480,497,499
+docs/docs/integrations/overview.mdx
+  s_902467517a6b7a::t_52b13214df5325 5,17,27,36,40,42,68,78,80,84,96,109,114-116
+docs/docs/guides/netbox-feature-equivalents.mdx
+  s_902467517a6b7a::t_52b13214df5325 52
+docs/docs/introduction/interfaces.mdx
+  s_902467517a6b7a::t_52b13214df5325 33
+dev/guides/index.md
+  s_902467517a6b7a::t_52b13214df5325 18
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_902467517a6b7a::t_52b13214df5325 11-12,21,39,43-44,48,52,54,56,65-66,127,129,133,136,200,218,268,276-277,279
+docs/docs/reference/config.mdx
+  s_902467517a6b7a::t_52b13214df5325 8-10,13,15,30,86,99,102,104,112,117-118,122
+docs/docs/guides/best-practices.mdx
+  s_902467517a6b7a::t_52b13214df5325 19,23,37,45,55-56
+docs/docs/automate/build-an-adapter.mdx
+  s_902467517a6b7a::t_52b13214df5325 1-411
+docs/docs/mapping/write-a-configuration.mdx
+  s_902467517a6b7a::t_52b13214df5325 2,5,10-12,14,16,55-80,99,107,117,120-149,155-164,182,245,247-248,250-292
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_902467517a6b7a::t_52b13214df5325 18,78,197,232,234,236,242,254-255,262,267,269,272,274,276,283,287,385,442,457,484-485,572,576-577
+docs/sidebars.ts
+  s_902467517a6b7a::t_52b13214df5325 118,156
+docs/docs/introduction/architecture.mdx
+  s_902467517a6b7a::t_52b13214df5325 22,26,30,34,44-47,50
+docs/docs/guides/rest-api-without-adapter.mdx
+  s_902467517a6b7a::t_52b13214df5325 118,123
+docs/docs/integrations/rest-api-examples.mdx
+  s_902467517a6b7a::t_52b13214df5325 9-17,31,53,63-64,71,73,76
+docs/docs/deploy/security/secrets.mdx
+  s_902467517a6b7a::t_52b13214df5325 50,79-116,133
+docs/docs/guides/keep-in-sync.mdx
+  s_902467517a6b7a::t_52b13214df5325 37,48,61,69-70
+docs/docs/plan-and-apply/overview.mdx
+  s_902467517a6b7a::t_52b13214df5325 41,48-50
+docs/docs/get-started/demo.mdx
+  s_902467517a6b7a::t_52b13214df5325 134,210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "067290a77d81f0809d5d750508e9f180fdaa9aa3",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
