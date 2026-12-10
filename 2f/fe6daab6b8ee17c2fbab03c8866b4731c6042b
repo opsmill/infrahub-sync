@@ -1,0 +1,19 @@
+docs/docs/get-started/first-sync.mdx
+  s_a20a473489c1e9::t_6fcb4ea8821b0a 22,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2ffe6daab6b8ee17c2fbab03c8866b4731c6042b",
+  "prompts": {},
+  "sessions": {
+    "s_a20a473489c1e9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a628060ccec40a4c7",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
