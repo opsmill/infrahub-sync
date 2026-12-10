@@ -1,0 +1,23 @@
+docs/docs/automated-syncs/overview.mdx
+  s_902467517a6b7a::t_c0c6507d3224c2 3,10,12,18,26,42-44,46,48-53,57,59-61,63,65,71,78-79
+dev/specs/docs/automated-syncs-overview.checks.md
+  s_902467517a6b7a::t_705c277b5f390d 1,3,5,7-12,14,18,20
+dev/specs/docs/automated-syncs-overview.md
+  s_902467517a6b7a::t_f696385fb4581e 89-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "db484dd547b74c0ddd5554befde9451700a0e382",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
