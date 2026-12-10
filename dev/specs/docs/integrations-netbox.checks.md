@@ -192,3 +192,24 @@ Each claim with its source. Adapter files are at `opsmill/infrahub-sync-adapters
 - Failure types `token_rejected`, `permission_missing`, TLS, timeout, unreachable: `infrahub_sync/service/failure_cause.py:199-200, 252-270`; `reference/sync-http-api.mdx:1938`.
 - `credentials set`: `credentials.mdx:50`.
 - `curl` check header: NetBox REST API docs, "Authenticating to the API".
+
+## Round 3 changes: subject and verb walks of the new or rewritten sentences
+
+Subjects and verbs (9 sentences and table cells):
+
+1. "An administrator records the OpsMill adapter repository ... once" — administrator / records. OK.
+2. "an Adapter Manager or an administrator then installs a version" — Adapter Manager / installs. OK.
+3. "both steps are on the 'Adapters' page" — steps / are (state). OK.
+4. "select **New credential**" — imperative, reader. OK.
+5. "shortened to six fields ... maps devices" — entry / maps (a mapping entry maps). OK.
+6. "The adapter declares incremental extraction" — adapter / declares. OK.
+7. "the Sync service does not use it yet" — service / uses. OK.
+8. "The sync fails with ... which names the kind" — sync / fails; failure type / names (a record names). OK.
+9. "The adapter keeps the first and refuses the second, and the plan lists one problem ... leaves both out" — adapter / keeps, refuses; plan / lists, leaves out. OK.
+10. Table cell: "The record holds the class of the error and not its text" — record / holds. OK.
+
+Count: 10 entries, 0 rewritten.
+
+Verbs and expressions listed: records, installs, declares, refuses, leaves out, names, holds, raises. 8 listed, 0 replaced ("raises" is the Python term for an exception).
+
+Facts checked in the final text: see "Round 3" in `integrations-netbox.md` for sources.
