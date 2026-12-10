@@ -76,3 +76,26 @@ Steps are numbered only where order is a dependency (steps-vs-sections): the res
 4. Is "a schedule that stopped after five failed syncs" correct? Source: plan.txt 2225; not checked in the code.
 5. Should the page state that web interface recovery works, given that the capabilities page and roadmap say it is not built? Source: plan.txt 2233.
 6. The replay, re-read and operator-handoff section (INFP-650) and the deferred 10,000-operation test: is there a date? Not known.
+
+## Revision round (this pass)
+
+### Decisions
+- Kind of work: reorganizing existing text on one page (the old page held three merged copies of the same material, 554 lines). Result: 369 lines, one place for each fact. The plan asks for 150 to 200 lines; the anchors that other pages and the reference link to (`#resume-the-sync`, `#find-which-case-the-sync-is-in`, `#find-why-the-sync-failed`, `#check-whether-automatic-resume-is-handling-the-sync`, `#turn-automatic-resume-on`, `#check-the-changes-with-an-unknown-result`, `#reconcile-a-write-with-an-unknown-outcome`, `#when-a-destination-other-than-infrahub-refuses-a-write`) and the reason-code table keep it longer.
+- Tabs: web interface, CLI, Python client, HTTP API (`groupId="interface"`) for finding the failure, verifying and resuming. Python and HTTP code checked against `client/client.py` (`get_results`, `verify_run`, `resume_run`, `wait_for_run`), `client/models.py` and the route table.
+- Comparable: dlt "Running in production". It leads with the options (retry, fail jobs, abort), warns that writes already made are not reverted and says to check what was written before acting. This page does the same.
+
+### Phase names (open question 1, settled from the code)
+- `service/flow.py:2477`: a worker that records its own failure writes `<stage>-interrupted` (outcome `ambiguous`) when `failed_operation_wrote is not False` or a write was dispatched, else `<stage>-failed` (outcome `failed`). Stages: plan, apply, sync, resume.
+- `product_store/store.py:3041, 3515`: Infrahub Sync ends a claimed write itself as phase `interrupted`, outcome `ambiguous` (worker stopped, Prefect crash, or a cancel of a claimed write).
+- Resumability does not follow the phase: `store.py:2968` (`reconciliation_required`, not cancelled, saved plan, nothing unfinished). A resume that fails before its first write is `resume-failed` and still resumable (`flow.py:2441`).
+- `apply-failed` with `may_have_partially_written: true` cannot occur now (`plan/models.py:823`, `flow.py:2432`).
+
+### Other corrections found in code
+- Web interface button is **Check the plan**, not Verify (`RunPage.tsx:641`); Resume appears only after a passed check and not during an automatic resume (`RunPage.tsx:498-508`). Resolves question 3.
+- Cancelling a claimed write ends `interrupted`/`ambiguous` and stays resumable (`store.py:3510-3547`).
+- Liveness threshold uses `PREFECT_WORKER_QUERY_SECONDS` (`liveness.py:167`, `serve.py:228`); the old page named the heartbeat setting.
+- Verify reports per-change state only for the Infrahub adapter (`flow.py:1509`, `adapters/infrahub.py:2214`); automatic resume then ends `check-failed` (`liveness.py:744-757`). Resolves question 2.
+- Five failed syncs stop a schedule (`product_store/models.py:1440`). Resolves question 4.
+
+### Rules read since the last gate
+`01-principles/voice-and-tone.md`, `actors-and-causality.md`, `right-altitude.md`, `explain-and-describe.md`, `steps-vs-sections.md`, `failure-modes.md`, `checking-prose.md`, `audit-rigor.md`, `spec-drift.md`, `02-workflow/step-3-outline.md`, `step-4-create-files.md`, `step-6-build-verify.md`, `step-8-cross-reference.md`, `step-9-pre-pr-audit.md`, `step-10-pr-description.md`, `step-11-lint-commit-push.md`. Not read: `step-2.5-spec-review.md`, `step-5-sidebar.md`, `step-7-redirects.md`, `03-patterns/*` (no new recommendations doc, no sidebar or URL change, not an overview page).
