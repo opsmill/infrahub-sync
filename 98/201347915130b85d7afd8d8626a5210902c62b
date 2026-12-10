@@ -1,0 +1,29 @@
+dev/specs/docs/deploy-install-container-image.checks.md
+  s_902467517a6b7a::t_7d2dc583636d59 3-5,9-22,24-116,120,124-127
+  s_902467517a6b7a::t_65a0d04bef9d25 23
+docs/docs/deploy/install/container-image.mdx
+  s_902467517a6b7a::t_906c0f832ff8a3 3,6-7,9
+  s_902467517a6b7a::t_5f5ddde4161fa2 30
+  s_902467517a6b7a::t_7482ba843c91fa 25,27-28
+  s_902467517a6b7a::t_65a0d04bef9d25 34-35
+  s_902467517a6b7a::t_8967045ab088f5 86
+  s_902467517a6b7a::t_516d642f09328c 77-80,82-85,87-89
+  s_902467517a6b7a::t_224434ce4fb357 81,112,147,151
+  s_902467517a6b7a::t_0af6300fefffec 8,31-32,69-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98201347915130b85d7afd8d8626a5210902c62b",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
