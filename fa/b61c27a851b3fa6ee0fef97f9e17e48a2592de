@@ -1,0 +1,53 @@
+tests/cli/test_convert_command.py
+  s_902467517a6b7a::t_bb42436691d667 624
+examples/genericrestapi_to_infrahub/config.yml
+  s_902467517a6b7a::t_b08782b7e7898d 38
+examples/genericrestapi_to_infrahub/sync-configuration.yml
+  s_902467517a6b7a::t_b08782b7e7898d 36
+docker-compose.yml
+  s_902467517a6b7a::t_1bf6a1d9a4fcb5 390-393
+examples/webex_to_infrahub/README.md
+  s_902467517a6b7a::t_b08782b7e7898d 14
+infrahub_sync/cli.py
+  s_902467517a6b7a::t_bb42436691d667 1366
+examples/infrahub_to_peering-manager/config.yml
+  s_902467517a6b7a::t_b08782b7e7898d 2-4
+examples/msgraphsync_to_infrahub/README.md
+  s_902467517a6b7a::t_b08782b7e7898d 16
+infrahub_sync/configuration/conversion.py
+  s_902467517a6b7a::t_a0dba010d62336 305-307
+  s_902467517a6b7a::t_bb42436691d667 318
+tests/configuration/test_conversion_examples.py
+  s_902467517a6b7a::t_bb42436691d667 63-64,66
+  s_902467517a6b7a::t_fbe51a6f977937 65
+tests/configuration/test_conversion.py
+  s_902467517a6b7a::t_bb42436691d667 959,1058
+  s_902467517a6b7a::t_93d8d14d17a4b8 1057
+  s_902467517a6b7a::t_62b4de11d8e5e2 1059
+docs/docs/reference/cli.mdx
+  s_8e52346c213465::t_e2728b1daee04f 457
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fab61c27a851b3fa6ee0fef97f9e17e48a2592de",
+  "prompts": {},
+  "sessions": {
+    "s_8e52346c213465": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aintegrate-476-2a7aa11f194c150c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
