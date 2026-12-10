@@ -951,10 +951,10 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     def take_over_schedule(
         self, schedule_id: str, request: ScheduleActionRequest, idempotency_key: str
     ) -> ScheduleResource:
-        """Make the calling administrator the owner of a schedule.
+        """Make the calling account the owner of a schedule.
 
-        A schedule stopped because its owner's account is disabled or deleted becomes active. The Sync API
-        refuses a caller who is not an administrator with ``403 forbidden``.
+        A schedule stopped because its owner's account is disabled or deleted becomes active. Every
+        account except ``worker`` can call it; the Sync API refuses ``worker`` with ``403 forbidden``.
         """
 
         return self._schedule_action("take_over_schedule", schedule_id, "take-over", request, idempotency_key)
