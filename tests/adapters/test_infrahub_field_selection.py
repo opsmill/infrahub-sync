@@ -801,3 +801,80 @@ def test_peer_of_a_generic_kind_missing_a_concrete_identifier_is_fetched_again(
 
     assert adapter.get("InfraLocatedDevice", "leaf1").get_attrs() == {"location": "paris"}
     fetch.assert_called_once_with(id="site-1", kind="InfraLocationSite", populate_store=True)
+
+
+@pytest.mark.parametrize(
+    ("references", "kinds_read", "expected"),
+    [
+        pytest.param({"infragenericsite": "InfraSite"}, {"InfraSite"}, True, id="reference-read"),
+        pytest.param({"infragenericsite": "InfraSite"}, set(), False, id="reference-not-read"),
+        pytest.param({"infragenericsite": "InfraDevice"}, {"InfraDevice"}, False, id="reference-not-implementing"),
+        pytest.param({}, {"InfraSite"}, False, id="no-reference"),
+    ],
+)
+def test_peers_in_store_accepts_the_reference_kind_of_a_generic_peer(
+    references: dict[str, str],
+    kinds_read: set[str],
+    expected: bool,  # noqa: FBT001
+) -> None:
+    """A mapping field's `reference` names the kind its peers are; reading that kind is enough."""
+    pairs = [(_relationship("InfraGenericSite"), SITE_GENERIC_SCHEMA)]
+    assert _peers_in_store(pairs, kinds_read, references) is expected
+
+
+CABINET_SCHEMA = NodeSchemaAPI.model_validate(
+    {
+        "name": "Cabinet",
+        "namespace": "Infra",
+        "attributes": [{"name": "name", "kind": "Text"}],
+        "relationships": [{"name": "sites", "peer": "InfraGenericSite", "cardinality": "many", "optional": True}],
+    }
+)
+
+
+class InfraCabinet(InfrahubModel):
+    """DiffSync model of a cabinet, keyed on its name, whose sites point to a generic peer kind."""
+
+    _modelname = "InfraCabinet"
+    _identifiers = ("name",)
+    _attributes = ("sites",)
+
+    name: str
+    sites: list[str] | None = None
+
+
+@pytest.mark.parametrize(
+    ("reference", "prefetch"),
+    [
+        pytest.param("InfraSite", None, id="reference-read-no-prefetch"),
+        pytest.param(None, True, id="no-reference-prefetch"),
+    ],
+)
+def test_model_loader_skips_prefetch_of_a_generic_peer_when_the_reference_kind_was_read(
+    reference: str | None,
+    prefetch: bool | None,  # noqa: FBT001
+) -> None:
+    """InfraBuilding also implements the generic and is never read: only the reference makes the store enough."""
+    client = MagicMock()
+    client.all.return_value = []
+    adapter = _adapter("destination", client)
+    adapter.schema["InfraCabinet"] = CABINET_SCHEMA
+    adapter.schema["InfraGenericSite"] = SITE_GENERIC_SCHEMA
+    adapter.config.schema_mapping.append(
+        SchemaMappingModel(
+            name="InfraCabinet",
+            mapping="dcim.cabinets",
+            identifiers=["name"],
+            fields=[
+                SchemaMappingField(name="name", mapping="name"),
+                SchemaMappingField(name="sites", mapping="sites", reference=reference),
+            ],
+        )
+    )
+
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraCabinet", InfraCabinet)
+
+    kwargs = client.all.call_args_list[-1].kwargs
+    assert kwargs["only"] == ["name", "sites"]
+    assert kwargs.get("prefetch_relationships") is prefetch

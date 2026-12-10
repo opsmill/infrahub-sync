@@ -109,6 +109,8 @@ The adapter reads all the nodes of a kind in pages of `pagination_size` nodes an
 
 A larger page size needs fewer requests but makes each response larger. More concurrent requests add load on the Infrahub server. To read the pages one after another, set `max_concurrent_execution: 1`.
 
+A relationship to many peers makes each node, and so each page, larger. In one test, a sync read about 11,000 groups with up to 26,000 members each from an Infrahub server limited to 8 GB of memory. With pages of 500 nodes and 5 pages at a time, the server used all its memory and the read failed. With pages of 50 nodes read one after another, the server used 4.5 GB and the read finished. For kinds like these, lower `pagination_size` and set `max_concurrent_execution: 1`.
+
 The page size also applies to the other reads that the adapter sends in pages, such as the read of the nodes changed since the last run, which reads its pages one after another.
 
 Each setting takes precedence over the Infrahub SDK environment variable of the same name (`INFRAHUB_PAGINATION_SIZE`, `INFRAHUB_MAX_CONCURRENT_EXECUTION`). This is the opposite of `url` and `token`, where the environment variable takes precedence over the setting. When neither the setting nor the environment variable is set, the page size is 500 and the concurrency is 5.

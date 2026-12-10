@@ -1,0 +1,1 @@
+When a relationship points to a generic kind and its schema mapping field sets `reference` to a kind that implements the generic, a read of every node no longer fetches all the attributes of each peer, provided the sync read that kind earlier. Before, the adapter fetched them unless every kind implementing the generic had been read.
