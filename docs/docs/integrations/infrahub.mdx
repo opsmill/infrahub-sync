@@ -1,10 +1,11 @@
 ---
 title: Infrahub adapter
+description: Write the Infrahub block of a sync configuration, choose the Infrahub account and permissions a sync writes with, set who owns the values it writes, and find why Infrahub refused a plan or an apply.
 ---
 
 The Infrahub adapter connects a sync to one Infrahub instance and one branch. As the destination, it writes the nodes that a reviewed plan lists; as the source, it reads the mapped kinds of another Infrahub instance or branch.
 
-Read this page when you write the destination block of a sync configuration, choose the Infrahub account and token that a sync writes with, decide who owns the values a sync writes, or find out why Infrahub refused a plan or an apply.
+To write to Infrahub, name this adapter in the destination block of the sync configuration. The sections below cover the Infrahub account and token that a sync writes with, who owns the values a sync writes, and the reasons Infrahub refuses a plan or an apply.
 
 A sync configuration can also write from Infrahub to Peering Manager, when the installed version of the Peering Manager adapter declares the role `destination`; see [Write to Peering Manager](./peering-manager.mdx#write-to-peering-manager).
 
@@ -17,11 +18,11 @@ The adapter can be the source or the destination of a sync configuration. Regist
 
 One sync configuration syncs in one direction, from its source to its destination.
 
-{/* TODO(Q4): confirm with the Sync maintainers what the `mapping` key of a `schema_mapping` entry does when Infrahub is the source, and whether the source and destination kinds must have the same name (infrahub_sync/adapters/infrahub.py lines 1339-1381 read the kind named in `name`). */}
+{/* TODO(Q4): confirm with the Sync maintainers what the `mapping` key of a `schema_mapping` entry does when Infrahub is the source, and whether the source and destination kinds must have the same name. `InfrahubAdapter.model_loader` in infrahub_sync/adapters/infrahub.py reads the kind named in `name` and does not read `mapping`. */}
 
 ## Requirements
 
-The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. A sync uses the adapter included in the installed Infrahub Sync release, and `infrahub-sync adapters list` shows no version of it. The Sync API refuses to install another adapter named `infrahub`, with `adapter-name-reserved`. The adapter uses the [Infrahub SDK](https://pypi.org/project/infrahub-sdk), a dependency of Infrahub Sync.
+The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. A sync uses the adapter included in the installed Infrahub Sync release. The Sync API refuses to install another adapter named `infrahub`, with `adapter-name-reserved`. The adapter uses the [Infrahub SDK](https://pypi.org/project/infrahub-sdk), a dependency of Infrahub Sync.
 
 {/* TODO(spec 031): the Infrahub adapter is expected to move to opsmill/infrahub-sync-adapters. When it does, this section describes installing a version from Git, as on the other adapter pages. */}
 
@@ -34,6 +35,8 @@ The sync also needs an Infrahub account with the [permissions listed below](#per
 The adapter needs one stored credential with one field, `token`: an API token of the Infrahub account the sync writes with. The `infrahub` block of the sync configuration, source or destination, names the credential with the `credential` key and never holds the token. The worker gets the token from the Sync API for each sync, and reads no token from its environment. To create the credential, change its value, or delete it, see [Manage stored credentials](./credentials.mdx).
 
 Create one Infrahub account for each sync, for example `netbox`, and give its token only to that sync. Infrahub Sync records the account behind the token as the source of every value the sync writes, unless the sync configuration names another source. With an administrator token, Infrahub Sync records the administrator as the source of every value. Two syncs that share a token write with the same account, so Infrahub cannot tell their changes apart.
+
+{/* TODO(Q13): whether to recommend one Infrahub account for each sync. The code records one import account for each plan and does not require a separate account (infrahub_sync/adapters/infrahub.py, `resolve_lineage`). Raised in the open questions of the documentation plan; the Sync maintainers decide. */}
 
 ## Example sync configuration
 
@@ -105,7 +108,7 @@ Each setting takes precedence over the worker's `INFRAHUB_PAGINATION_SIZE` or `I
 
 {/* TODO(Q6): whether a plan reads the source and the destination at the same time is not known (documentation plan, open question 19). The Sync maintainers can confirm; then say it here. */}
 
-`parallel_read_kinds` listed the kinds whose pages were read in parallel. The adapter now reads the pages of every kind in parallel when `max_concurrent_execution` is above 1, so the list has no effect. You can still register and sync a sync configuration that sets it; remove it when you next change the file. It is accepted only on the destination, with `invalid-parallel-read-kinds` on the source.
+`parallel_read_kinds` listed the kinds whose pages were read in parallel. The adapter now reads the pages of every kind in parallel when `max_concurrent_execution` is above 1, so the list has no effect. A sync configuration that sets it to a list of kinds named in `schema_mapping` still registers and syncs; remove it when you next change the file. Registration refuses it with `invalid-parallel-read-kinds` when the value is not such a list, or when the block is the source.
 
 ### Connection
 
@@ -167,7 +170,7 @@ There is no default owner. Name the team that is responsible for the data.
 
 {/* TODO(Q3): the previous page said the Infrahub web interface disables the edit field of a protected value for accounts other than its owner; the current Infrahub documentation says the edit form does not read the flag. Confirm with the Infrahub team which versions behave which way before stating either. */}
 
-The values that an earlier release wrote keep their owner and protection flag. The next time a sync writes such a value, it records the current source. A relationship edge that Infrahub allocates from a resource pool is the one exception to all of the above: the sync sends no source, owner or flag on it, so the pool stays its recorded source.
+The values that an earlier release wrote keep their owner and protection flag. The next time a sync writes such a value, it records the current source.
 
 ### Who last changed a value
 
@@ -193,16 +196,15 @@ When a peer kind is a generic, the account also needs `view` on each kind that u
 
 The account needs no permission to delete, because apply does not delete; to read its own account, the Infrahub version or the schema; or to set the source, the owner or the protection flag.
 
-When Infrahub refuses a request with HTTP 403, the run reports the permission Infrahub named, so you can add permissions one refusal at a time. A scheduled sync that writes to a review branch needs more permissions to open the Proposed Change; they are listed under [Branch review](../plan-and-apply/proposed-change.mdx).
+When Infrahub refuses a request with HTTP 403, the run reports the permission Infrahub named, so you can add permissions one refusal at a time. A scheduled sync that writes to a review branch needs more permissions to open the Proposed Change; they are listed under [What the Infrahub token needs](../plan-and-apply/proposed-change.mdx#what-the-infrahub-token-needs).
 
 {/* TODO(Q2): the previous page measured these permissions on one Infrahub version. Name the version here once it is settled. */}
-{/* TODO(Q11): relink "Branch review" to "Review changes in a Proposed Change" (plan-and-apply/proposed-change.mdx) when that page exists. */}
 
 ## What the adapter writes
 
 The adapter writes each planned create and update as one upsert. It never deletes: a plan lists the nodes whose source records are gone, and apply skips those deletes.
 
-Each node the sync writes needs a key that Infrahub can find it by: the kind's human-friendly ID, or one of its uniqueness constraints. List every field of one such key in `identifiers` and map it in `fields`. The key cannot contain a value that Infrahub allocates or computes. Before it reads the source, Infrahub Sync checks each mapped kind against the destination schema and refuses a kind that has no such key; [Destination key for Infrahub writes](../reference/schema-mapping.mdx#destination-key-for-infrahub-writes) has the rules and an example.
+Each node the sync writes needs a key that Infrahub can find it by: the kind's human-friendly ID, or one of its uniqueness constraints. List every field of one such key in `identifiers` and map it in `fields`. The key cannot contain a value that Infrahub allocates or computes. Before it reads the source, Infrahub Sync checks each mapped kind against the destination schema and refuses a kind that has no such key; [The destination key](../mapping/map-data.mdx#the-destination-key) has the rules, and [Destination key for Infrahub writes](../reference/schema-mapping.mdx#destination-key-for-infrahub-writes) has an example.
 
 ## Example mapping
 
@@ -229,17 +231,13 @@ schema_mapping:
         reference: InfraDevice
 ```
 
-`reference` names the mapped kind of the peer, so each referenced kind needs its own `schema_mapping` entry. The rules for fields, identifiers and relationships are in the [schema mapping reference](../reference/schema-mapping.mdx).
-
-{/* TODO(Q11): relink the schema mapping reference to "Map fields, identifiers and relationships" when that page exists. */}
+`reference` names the mapped kind of the peer, so each referenced kind needs its own `schema_mapping` entry. [Map fields, identifiers and relationships](../mapping/map-data.mdx) describes the rules for fields, identifiers and relationships, and the [schema mapping reference](../reference/schema-mapping.mdx) lists every key.
 
 ## Limits
 
 - A sync never deletes nodes in Infrahub.
 - A plan reads every node of each mapped kind, on the source and on the destination.
 - Infrahub Sync does not load or change the Infrahub schema. Load the schema that the mapping writes to before the first plan; see [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch).
-
-{/* TODO(Q11): relink to "Prepare the Infrahub schema" (mapping/prepare-the-schema.mdx) when that page exists. */}
 
 ## Troubleshooting
 
@@ -273,7 +271,7 @@ Create the node in Infrahub, or correct the `kind` and `name` and register a new
 
 ### No writable destination identity
 
-An error that contains `no complete writable destination convergence identity` names the key fields that cannot be used. See [Destination key for Infrahub writes](../reference/schema-mapping.mdx#destination-key-for-infrahub-writes).
+An error that contains `no complete writable destination convergence identity` names the key fields that cannot be used. See [The destination key](../mapping/map-data.mdx#the-destination-key).
 
 ### A peer cannot be found
 

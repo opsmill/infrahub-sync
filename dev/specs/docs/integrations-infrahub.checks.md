@@ -216,3 +216,24 @@ Result: 41 listed; 8 replaced.
   writes, Example mapping, Limits, Troubleshooting.
 - Can the reader decide something after reading? Which account and token to create, whether to set an owner and protection, which
   permissions to grant, and what each refusal means.
+
+## Revision round (2026-12-10)
+
+Changed or new prose, subject and verb listed. The second paragraph now reads "To write to Infrahub, name this adapter in the
+destination block… The sections below cover…"; the absence question above still holds (it names the topics a reader comes for).
+
+Subject walk, 9 sentences:
+
+1. "To write to Infrahub, name this adapter in the destination block…": reader (imperative) / name. Acts.
+2. "The sections below cover the Infrahub account and token…": sections / cover. A section cannot act; kept as a pointer that names three topics. It replaces "Read this page when…".
+3. "A sync uses the adapter included in the installed Infrahub Sync release.": sync / uses. Acts.
+4. "A sync configuration that sets it to a list of kinds named in `schema_mapping` still registers and syncs…": sync configuration / registers, syncs. Property; kept.
+5. "Registration refuses it with `invalid-parallel-read-kinds` when…": registration / refuses. Product behavior; kept.
+6. "The values that an earlier release wrote keep their owner and protection flag.": values / keep. A value holds a flag; kept.
+7. "The next time a sync writes such a value, it records the current source.": sync / records. Acts.
+8. "[The destination key] has the rules…": linked page / has. Pointer; kept.
+9. "[Map fields…] describes the rules… and the [reference] lists every key.": pages / describe, list. Pointers; kept.
+
+Verb walk, 12 verbs: name, cover, uses, included, registers, syncs, refuses, keep, records, has, describes, lists. All literal; none
+replaced. Removed in this round: the resource-pool sentence (`clear_lineage_on_pool_edges` docstring in `infrahub.py` says no V3
+write path allocates from a pool) and the `adapters list` clause (no source).
