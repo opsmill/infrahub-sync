@@ -19,7 +19,7 @@ If you keep both systems for the long term, read [Run Infrahub alongside NetBox 
 
 ## Phase 1: Prepare the Infrahub schema
 
-You load the data into an Infrahub schema that you design for the long term, not into a copy of the NetBox or Nautobot data model. Start from a schema that exists: the `infrahub/traditional-infrastructure-sot` collection for NetBox, or the example schema for Nautobot 2.x. [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx) lists them and describes how to load one into a branch. For NetBox, the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) describes the whole setup.
+You load the data into an Infrahub schema that you design for the long term, not into a copy of the NetBox or Nautobot data model. Start from a schema that exists: the `infrahub/traditional-infrastructure-sot` collection for NetBox, or the example schema for Nautobot 2.x. [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx) lists them and describes how to load one into a branch. For NetBox, the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) provisions an Infrahub, loads the matching schema, creates the credentials and registers the `from-netbox` sync configuration.
 
 ## Phase 2: Write the sync configuration
 
