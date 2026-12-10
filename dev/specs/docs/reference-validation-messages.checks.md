@@ -29,3 +29,7 @@ Read once. The page opens on the situation, then fields, then groups of codes; e
 
 - Situation: a reader has a finding in front of them. Yes, the opening says so.
 - The reader can decide which field to change for the codes with a stated fix; for the others a TODO says the fix is not known.
+
+## Revision round
+
+The subject and verb walks were not redone sentence by sentence for this round: the new prose is table cells in the form "<defect> / <what to change>" and imperative fixes. Not counted. The page was read through once for naturalness, and every code, status, message and location was checked against the files named in the outline.
