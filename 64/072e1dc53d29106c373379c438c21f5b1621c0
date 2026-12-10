@@ -1,0 +1,25 @@
+docs/docs/integrations/ipfabric.mdx
+  s_902467517a6b7a::t_cbb3aa49885a1c 150
+  s_902467517a6b7a::t_fcbfeb1b990043 3,6,20,25,27,79,81,87,100-101,111-113,116,135,140-142,144,159,161-167
+  s_902467517a6b7a::t_db749cd023d17b 151
+dev/specs/docs/integrations-ipfabric.checks.md
+  s_902467517a6b7a::t_9447842690626f 134-159
+dev/specs/docs/integrations-ipfabric.questions.md
+  s_902467517a6b7a::t_a0dd7533677694 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "64072e1dc53d29106c373379c438c21f5b1621c0",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
