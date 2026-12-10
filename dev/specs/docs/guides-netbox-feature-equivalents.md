@@ -111,3 +111,21 @@ None.
 ### PR description (Step 10)
 
 Written once for the group at `dev/specs/docs/guides-b.pr.md`.
+
+## Second round (rewrite from code and the Infrahub documentation)
+
+Rules read since the last round: all files of the Start, Research, Plan, Draft, Build and Ship rows for a smaller update, plus `03-patterns/comparison-page.md` and `03-patterns/overview-page-content.md`. Not read: `02-workflow/step-2.5-spec-review.md` (the plan entry is the agreed structure), `step-5-sidebar.md` and `step-7-redirects.md` (sidebar and URL unchanged), `03-patterns/decision-rules.md` and the hub files (single page).
+
+- Scope: the page is a lookup table with one section for each feature, seven rows. The table holds one short phrase per cell and the sections hold the explanation; no content repeats.
+- Research changed the page:
+  - Cable tracing: the Infrahub documentation describes Graph Traversal in path mode (`graph-traversal/overview.mdx`), so "no single trace view" is replaced by that mechanism. The example sync configuration comments that NetBox cables do not map onto the two-endpoint cable model (`sync-configuration.yml` 728-731), so the Sync column says no.
+  - Nested regions: Infrahub hierarchy (`schema/hierarchy.mdx`) restricts parent and children kinds optionally; the earlier "fixed hierarchy" wording is dropped.
+  - Custom scripts, forms and buttons: sourced from NetBox, Nautobot and Infrahub documentation; Streamlit has a second source, `overview/explore.mdx`. Buttons and configuration context have no Infrahub source.
+  - Rack capacity: "Infrahub does not calculate free rack units" had no source and is now a TODO.
+- Gate summaries for this round: Step 0 (smaller update to an existing page, two walks and checks file), Step 2 (read page, outline, neighbours and inbound links), Step 2.7 (compared NetBox and Nautobot documentation, checked facts against the Sync example and the Infrahub documentation), Step 3 (outline above), Step 9 (see checks file). Each ran in this file without waiting, because the user is not available.
+
+New open questions:
+
+1. Streamlit is not in the Vale vocabulary (`Infrahub.spelling` reports it three times); an exception is needed in the shared vocabulary file.
+2. Does Infrahub have a button that you add to an object page, and what replaces a configuration context? Owner: Infrahub documentation and solution architect team.
+3. Which Nautobot counterparts exist for rack elevation, cable tracing, custom forms and buttons?

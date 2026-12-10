@@ -1,66 +1,92 @@
 ---
 title: NetBox features and their Infrahub equivalents
+description: Check the NetBox features that your team relies on against what Infrahub offers, and find what to do when Infrahub has no direct equivalent.
 ---
 
-{/* TODO: the title names NetBox only, while the page also covers Nautobot. The product owner decides whether the title becomes "NetBox and Nautobot features and their Infrahub equivalents". */}
+{/* TODO: the title names NetBox only, and the page also covers Nautobot where a source describes it. The product owner decides whether the title becomes "NetBox and Nautobot features and their Infrahub equivalents". */}
 
-Infrahub does not reproduce every NetBox or Nautobot feature. Teams ask about the features below during an evaluation or before a migration. For each, the table shows what Infrahub offers and what to do when it offers no equivalent. Infrahub Sync carries data from NetBox or Nautobot into Infrahub only; it does not write back to either system.
+Some NetBox and Nautobot features have no direct equivalent in Infrahub. When you evaluate Infrahub or plan a migration, check each feature that your team uses in the table, then read its section for the option that Infrahub offers and for what a sync carries across. Infrahub Sync carries records from NetBox or Nautobot into Infrahub only: the NetBox and Nautobot adapters have the source role, and registration refuses a sync configuration that names either one as its destination.
 
-{/* TODO: the situation above is reasoned from the NetBox discovery brief ("Customers discover gaps on their own"). The product owner confirms or replaces it. */}
+{/* TODO: the situation above (teams find these gaps by themselves during an evaluation, and rack elevation and cable tracing come up most often) comes from the NetBox discovery brief, which no page of this documentation repeats. The product owner confirms or replaces it. */}
 
-## Features and their equivalents
+## Features and their closest equivalents
 
-| Feature in NetBox or Nautobot | What it does there | Infrahub equivalent | What to do instead | Infrahub Sync carries the data |
-| --- | --- | --- | --- | --- |
-| Custom fields | Add attributes to a model | Attributes in the Infrahub schema | Add the attribute to the schema, then map the field | Yes, when the mapping names the field |
-| Rack elevation | Draws the rack with its devices | No equivalent | Keep racks in NetBox or Nautobot, or model them in the schema | Rack records, yes; the view, no |
-| Cable tracing | Follows a cable through patch panels | No single trace view | Graph traversal, a custom artifact or GraphQL | Not known |
-| Nested regions | Nest regions to any depth | A fixed hierarchy in the schema | Define the levels in the schema | Yes, after you define the hierarchy |
-| Custom scripts | Not known | Not known | Not known | Not known |
-| Custom forms and buttons | Not known | Not known | Not known | Not known |
-| `Config context` | Not known | Not known | Not known | Not known |
+| Feature in NetBox | Closest mechanism in Infrahub | Does a sync carry the data? |
+| --- | --- | --- |
+| [Custom fields](#custom-fields) | Attributes in the schema | Yes, for each field that the mapping names |
+| [Rack elevation](#rack-elevation) | None found | Racks and device positions, yes; the drawing, no |
+| [Cable tracing](#cable-tracing) | Graph Traversal in path mode | No; the example sync configuration maps no cables |
+| [Nested regions](#nested-regions) | A hierarchy in the schema | Yes, after you define the hierarchy |
+| [Custom scripts](#custom-scripts) | Python SDK scripts, Generators, Transformations and checks | No; a script is code, not a record |
+| [Custom forms and buttons](#custom-forms-and-buttons) | A Streamlit app for forms; buttons not known | No |
+| [Configuration context](#configuration-context) | Not known | Not known |
 
-{/* TODO: the Infrahub column for custom scripts, custom forms and buttons, and `Config context` has no source. The solution architect team owns the schema library and the migration guide work and can fill these rows. The NetBox discovery brief calls it a "later concern". */}
+The sections describe NetBox. Nautobot has Jobs where NetBox has custom scripts, and has configuration contexts; for the other features, what Nautobot offers is not known.
 
-{/* TODO: no source says whether Infrahub Sync carries cable data across. The adapter owner can confirm. */}
+{/* TODO: no source describes the Nautobot counterpart of rack elevation, cable tracing, custom forms and buttons, or custom fields in the API response. The Nautobot adapter owner can supply them. */}
+
+## Custom fields
+
+NetBox custom fields add attributes to its models ([NetBox documentation](https://netboxlabs.com/docs/netbox/customization/custom-fields/)). In Infrahub, a node has attributes, and a schema extension adds attributes to an existing node without redefining it ([Nodes and attributes](https://docs.infrahub.app/schema/nodes-and-attributes), [Schema extensions](https://docs.infrahub.app/schema/extensions)).
+
+Add the attribute to the Infrahub schema, then add the custom field to the mapping as `custom_fields.<field name>`. A sync writes only the custom fields that the mapping names. [Map NetBox and Nautobot data](./map-netbox-nautobot-data.mdx#add-custom-fields) shows the entry.
 
 ## Rack elevation
 
-NetBox and Nautobot draw a rack elevation view. Infrahub has no rack elevation view, and it does not
-calculate rack capacity, such as free rack units, weight or power draw. You have two options:
+NetBox Labs documents rack elevation views for NetBox ([Visual Explorer](https://netboxlabs.com/docs/visual-explorer/)). The Infrahub documentation describes no rack elevation view, and a search of the web interface source of Infrahub finds none. You have these options:
 
-- Keep racks in NetBox or Nautobot and leave rack data out of the mapping. This is the most direct path.
-- Model racks in Infrahub with your own schema, and calculate capacity with a Generator or GraphQL
-  queries.
+- Keep racks in NetBox and leave them out of the mapping.
+- Model racks in the Infrahub schema and map them. The example sync configuration for NetBox maps `dcim.racks` and gives each device its `position` and `rack_face`, so a sync carries the data that a drawing needs, not the drawing.
+- Store rack elevation pictures as file objects linked to locations or devices ([File objects](https://docs.infrahub.app/schema/file-object)).
 
-The example sync configuration for NetBox maps `dcim.racks`, so Sync can carry rack records into
-Infrahub; it carries no drawing of them.
+A Generator reads data with a GraphQL query and creates nodes from the result ([Generators](https://docs.infrahub.app/generators/overview)). You can use one to store a value that you calculate from the devices of a rack, such as the rack units in use.
+
+{/* TODO: whether Infrahub calculates free rack units, weight or power draw by itself is not in any source; the earlier guide said it does not. The schema library owner can confirm. The Generator option for a calculated value is reasoned from the Generators page, not tested. */}
 
 ## Cable tracing
 
-NetBox and Nautobot trace a cable through patch panels and intermediate devices. Infrahub has no
-single-click trace. The connections are data, so you can query them with graph traversal. To show a
-trace, build a custom artifact, or query the data with GraphQL from an external tool.
+NetBox follows a cable from one endpoint through pass-through ports, such as the ports of a patch panel, until it reaches an unconnected or non-pass-through endpoint, and shows the whole path ([NetBox documentation](https://netboxlabs.com/docs/netbox/models/dcim/cable/)).
+
+Graph Traversal in path mode returns the paths between two nodes that you select, with the number of hops for each ([Graph Traversal](https://docs.infrahub.app/graph-traversal/overview)). If your schema models cables, patch panels and ports as nodes, the paths between two devices pass through them. This is reasoned from the Graph Traversal page, not tested against a cable model.
+
+A sync does not carry cables with the example sync configuration. NetBox cables have terminations on several sides, which do not map directly onto the two-endpoint cable model of the Infrahub schema library, and the example comments this as needing design work.
+
+{/* TODO: whether a sync can carry cables with a mapping you design is not in any source. The adapter owner can confirm it. */}
 
 ## Nested regions
 
-NetBox allows regions nested to any depth, such as continent, country and city. Infrahub needs a fixed
-hierarchy, which you define in the schema. The example sync configuration for NetBox leaves the region
-entries commented out for this reason: every organization nests regions differently, so the example
-provides one basic site node. To sync regions, define the levels in the schema, then enable and adjust
-those entries. See
-[`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml).
+NetBox nests regions recursively, for example country regions that contain state or city regions ([NetBox documentation](https://netboxlabs.com/docs/netbox/models/dcim/region/)). In Infrahub, you define a hierarchy in the schema by setting `hierarchical: true` on a generic. You can limit which node kinds are the parent or the children at each level, for example region, country and city ([Hierarchy](https://docs.infrahub.app/schema/hierarchy)).
+
+The example sync configuration for NetBox leaves its region entries commented out, because every organization nests regions differently. It maps `dcim.sites` only. To sync regions, define the hierarchy in the schema, then enable and adjust those entries. The commented entries read the NetBox field `parent` and the field `_depth` to give each level its own kind. See [`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml).
+
+Nautobot arranges locations with location types, and a location type marked as nestable lets locations of that type nest within each other ([Nautobot documentation](https://docs.nautobot.com/projects/core/en/stable/user-guide/core-data-model/dcim/locationtype/)).
+
+## Custom scripts
+
+A NetBox custom script is a Python class with variables, which NetBox shows as a form, and a `run()` method ([NetBox documentation](https://netboxlabs.com/docs/netbox/customization/custom-scripts/)). A Nautobot job is Python code that you can run with user input ([Nautobot documentation](https://docs.nautobot.com/projects/core/en/stable/user-guide/platform-functionality/jobs/)).
+
+Infrahub has no single feature that matches a script. A Python script that uses the Python SDK creates or changes nodes ([Create objects](https://docs.infrahub.app/objects/create-objects)). Generators create nodes, Transformations produce output, and checks validate data in a Proposed Change. All three run from a linked repository ([Generators](https://docs.infrahub.app/generators/overview), [Transformations](https://docs.infrahub.app/transformations/overview), [Checks](https://docs.infrahub.app/checks/overview)). Choose by what the script does, and rewrite it, because a sync reads records from API endpoints and has no step that copies code.
+
+## Custom forms and buttons
+
+NetBox shows the variables of a custom script as a form, and a custom link adds a button to the page of an object ([custom scripts](https://netboxlabs.com/docs/netbox/customization/custom-scripts/), [custom links](https://netboxlabs.com/docs/netbox/models/extras/customlink/)).
+
+The Infrahub demo for a service catalog gives users a Streamlit app in front of Generators ([Explore Infrahub](https://docs.infrahub.app/overview/explore)). A Streamlit app is separate from the Infrahub web interface.
+
+{/* TODO: no Infrahub source describes a button that you add to a page of the web interface. The Infrahub documentation owner can confirm whether it exists. */}
+
+## Configuration context
+
+A NetBox configuration context is JSON data that NetBox makes available to devices and virtual machines according to their relationships to other objects, such as a site or a cluster, and merges in order of weight ([NetBox documentation](https://netboxlabs.com/docs/netbox/models/extras/configcontext/)). Nautobot configuration contexts merge by weight in the same way, and a device or virtual machine can have a local context ([Nautobot documentation](https://docs.nautobot.com/projects/core/en/stable/user-guide/core-data-model/extras/configcontext/)).
+
+{/* TODO: the Infrahub equivalent of a configuration context, and whether the adapters can read configuration contexts, are not in any source. The solution architect team owns the migration guide work and can fill this row. The NetBox discovery brief calls configuration contexts a "later concern". */}
 
 ## Keep a feature in NetBox or Nautobot
 
-For a feature with no equivalent, the recommended path can be to keep that data in NetBox or Nautobot
-and run Infrahub next to it. [Use NetBox or Nautobot with Infrahub](./netbox-nautobot-side-by-side.mdx)
-describes how to decide which system owns which data.
+For a feature with no equivalent, you can keep that data in NetBox or Nautobot and run Infrahub next to it. [Use NetBox or Nautobot with Infrahub](./netbox-nautobot-side-by-side.mdx) describes how to decide which system owns which data.
 
 ## Related pages
 
-- [Map NetBox and Nautobot data](./map-netbox-nautobot-data.mdx): map custom fields and other models to
-  your Infrahub schema.
-- [Use NetBox or Nautobot with Infrahub](./netbox-nautobot-side-by-side.mdx): run both systems and
-  decide which one owns each type of data.
+- [Map NetBox and Nautobot data](./map-netbox-nautobot-data.mdx): map custom fields and other models to your Infrahub schema.
+- [Use NetBox or Nautobot with Infrahub](./netbox-nautobot-side-by-side.mdx): run both systems and decide which one owns each type of data.
 - [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx): move data one model at a time.
