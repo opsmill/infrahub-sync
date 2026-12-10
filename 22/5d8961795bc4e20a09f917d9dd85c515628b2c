@@ -1,0 +1,21 @@
+dev/specs/docs/introduction-how-it-works.md
+  s_a0554787366bb8::t_94af6ef09617c5 112
+docs/docs/introduction/how-it-works.mdx
+  s_a0554787366bb8::t_e2bf25cf51b36a 3,6,38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "225d8961795bc4e20a09f917d9dd85c515628b2c",
+  "prompts": {},
+  "sessions": {
+    "s_a0554787366bb8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a06175cf742a7fd81",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
