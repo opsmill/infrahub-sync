@@ -1,0 +1,31 @@
+dev/specs/docs/get-started-install.checks.md
+  s_902467517a6b7a::t_134fb70e5a3acc 1,3,5,7-32,34,36,38-61,63,65-87
+dev/specs/docs/get-started-install.questions.md
+  s_30a2af98a9cf57::t_81ead2d3db1829 1-7
+docs/docs/get-started/install.mdx
+  s_30a2af98a9cf57::t_e80734b3860d4b 3,9,26,71,108,110,116,118,128,174,180-195,296,311-314,322,346,350,353,365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "991a3050fe67bf2e50eed8a2b76bd9bc81b800c6",
+  "prompts": {},
+  "sessions": {
+    "s_30a2af98a9cf57": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aaeed3ff6b13c36e1",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
