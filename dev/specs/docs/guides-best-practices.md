@@ -148,3 +148,19 @@ for answers.
 Page drafted at `docs/docs/guides/best-practices.mdx`. Checks: build passed (one run for the group, no broken links); `rumdl check` found no issues; Vale reported 0 errors and 1 warning (sentence case of "NetBox and Nautobot" in the overview heading, kept because both are product names); the manual word check for simple, easy and just found no match. Subject and verb walks are in `dev/specs/docs/guides-best-practices.checks.md`. Facts were re-checked against `automated-syncs/orchestration.mdx`, `integrations/ipfabric.mdx`, `integrations/slurpit.mdx`, `integrations/infrahub.mdx` and `plan-and-apply/running-a-sync.mdx`. Open questions are TODO comments in the page; the group PR text is `dev/specs/docs/guides-a.pr.md`.
 
 Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (the sidebar and redirects are not changed in this round).
+
+## Round 2 (single-page revision against the code)
+
+Kind of work: revision of an existing page (new feature docs sources). Repository `opsmill/infrahub-sync`, branch `docs/page-guides-best-practices` from `origin/docs/v3-sidebar-sections`.
+Corrections ledger: none from the user.
+
+What the code changed:
+- Q2 answered: the payload is built from mapped fields (`plan/derive.py` 848-852) and the Infrahub adapter touches no unmapped field (`adapters/infrahub.py` `apply_planned_operation` docstring). Practice 1 states it. The same TODO remains on `guides/keep-in-sync.mdx` and `guides/netbox-nautobot-side-by-side.mdx`.
+- Q23 answered: a `reference` names a kind that the same configuration maps (`reference/schema-mapping.mdx` line 95); no setting links configurations. Practice 4.
+- Q24 partly: different mapped attributes do not collide; the same attribute is last-writer. Open: whether each plan lists the other configuration's nodes as deletes.
+- Size: plan checkpoint is a bundle of at most 64 MiB (`product_store/bundle.py:54`, `service/checkpoints.py:84-110`, `service/flow.py:1664`). Record count and the shown error remain unknown.
+- Recovery text corrected to outcomes `failed` and `ambiguous` (the old text said to create a fresh plan after any failed write).
+- Added: worker asks the Sync API for credential values; the schedule keeps its version; the adapter-refusal exception is described on the manage-schedules page.
+- Wrong link text fixed: "Schedule sync runs" was the title of no page.
+
+Rules read since the last gate: all files of the Start, Research, Plan, Draft, Build and Ship rows except `03-patterns/comparison-page.md`, `single-page-merge.md`, `hub-and-spokes.md`, `hub-and-spoke-scope.md`, `tutorial-shape-test.md` (not a comparison, hub or tutorial page), `02-workflow/step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change), `step-2.5-spec-review.md` (the plan is the approved structure).
