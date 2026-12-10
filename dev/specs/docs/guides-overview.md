@@ -133,8 +133,14 @@ page only if it exists at release. Open question 4 below.
 
 [plan]: https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93
 
-## Gate summary: pre-PR audit (Step 9) and PR description (Step 10)
+## Revision round (all guides exist)
 
-Page drafted at `docs/docs/guides/overview.mdx`. Checks: build passed (one run for the group, no broken links); `rumdl check` found no issues; Vale reported 0 errors and 1 warning (sentence case of "NetBox and Nautobot" in the overview heading, kept because both are product names); the manual word check for simple, easy and just found no match. Subject and verb walks are in `dev/specs/docs/guides-overview.checks.md`. Facts were re-checked against `automated-syncs/orchestration.mdx`, `integrations/ipfabric.mdx`, `integrations/slurpit.mdx`, `integrations/infrahub.mdx` and `plan-and-apply/running-a-sync.mdx`. Open questions are TODO comments in the page; the group PR text is `dev/specs/docs/guides-a.pr.md`.
+Scope: smaller update to an existing page. Route: audit, comparable docs (lightweight), outline, draft.
 
-Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (the sidebar and redirects are not changed in this round).
+Audit: the page held five TODOs. The guides "Map NetBox and Nautobot data", "NetBox features and their Infrahub equivalents" and "Sync from a system with a REST API and no adapter" now exist under `docs/docs/guides/`, and "Run your first sync" is `get-started/first-sync.mdx`. The sidebar (`docs/sidebars.ts` 93-107) links this page as the Guides category page and lists eight guides. The page said the NetBox guides cover three stages, but the third (a schedule) is `keep-in-sync.mdx`, listed under another heading; the revision links it from the stage sentence. Inbound link: `readme.mdx:41`.
+
+Changes: five plain-text names and TODOs became links; the "ready-made schema" line became a sentence under the NetBox list that says no guide exists and points to the existing pages (`mapping/prepare-the-schema.mdx` line 13, `integrations/nautobot.mdx` line 46); the closing sentence became a list of five section links, including Sync history and recovery; `description` added; "see" replaced by "read".
+
+Kept TODO: whether the ready-made schema guide ships with 3.0 (already open question, Notion questions page, "Overview of the Guides section"). Nautobot: the page now says "an example schema and an example sync configuration", because `integrations/nautobot.mdx` line 48 links an example schema (`models/examples/nautobot/nautobot-v2.yml` exists on `opsmill/infrahub` stable); the plan said "example sync configurations only".
+
+Rules read: all files of the Start, Research, Plan, Draft, Build and Ship rows for a smaller update plus `03-patterns/overview-page-content.md`; not read (not required for this page): `02-workflow/step-2.5-spec-review.md`, `step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change).
