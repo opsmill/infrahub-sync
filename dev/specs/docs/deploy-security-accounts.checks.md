@@ -52,3 +52,9 @@ Read once. No finding.
 ## Mechanical checks
 
 Run once for the group.
+
+## Round 2 additions (new or changed sentences)
+
+Subject walk, 14 sentences: (1) An account name -> has (yes). (2) Names -> are not case-sensitive (property). (3) `admin` and three others -> are reserved (yes). (4) Only an administrator -> creates (yes). (5) An administrator -> sees (yes). (6) You -> select (reader). (7) The route -> answers 201 (yes). (8) Each command -> accepts `--reason` (yes). (9) The web interface -> offers (yes). (10) The Accounts page -> lists (yes). (11) An administrator -> selects (yes). (12) The new password -> must differ (condition). (13) `accounts roles NAME` -> shows (yes). (14) A worker -> receives, reads (yes). Rewritten: 0.
+Verb walk, 6 listed: sees, offers, stays, are refused, keeps, is reserved; all literal. Replaced: 0.
+Naturalness read: once; no finding. File totals: 42 sentences, 11 verbs.
