@@ -1,21 +1,24 @@
 ---
 title: Map fields, identifiers and relationships
+description: Choose how a source record is matched to a node, map its fields and references, filter and transform values, and check the result in a plan.
 ---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
 
 The mapping of a sync configuration lists, for each Infrahub kind that the sync writes, the source model it reads from, the fields that identify a node, and how each field is filled. To write it, you need to know what the source system holds and what your Infrahub schema holds. Each team's schema is its own, so no ready-made mapping works for every team, and the source data does not always fit the schema. NetBox custom fields can hold a team's business logic, and NetBox allows regions nested to any depth, while Infrahub requires a fixed schema.
 
 This page covers the keys of one mapping entry. For every key in the file, see the [Schema mapping reference](../reference/schema-mapping.mdx). For worked NetBox and Nautobot mappings, see [Map NetBox and Nautobot data](../guides/map-netbox-nautobot-data.mdx).
 
-{/* TODO: the NetBox and Nautobot examples move to a page "Map NetBox and Nautobot data" that is planned. Re-point these links when it exists. */}
-
 ## Parts of a mapping entry
 
-Each entry in `schema_mapping` maps one source model to one Infrahub kind. An entry has four parts:
+Each entry in `schema_mapping` maps one source model to one Infrahub kind. An entry has these parts:
 
 - `name`: the Infrahub kind.
 - `mapping`: the model in the source system.
 - `identifiers`: the fields that identify a node of this kind.
 - `fields`: how each field is filled.
+- `filters` and `transforms`: optional, described below.
 
 ```yaml
 schema_mapping:
@@ -39,18 +42,29 @@ The identifiers decide which node a source record updates, so choose them before
 
 - Use one field when it is enough, typically `name`: `identifiers: ["name"]`.
 - Use several fields when the kind needs them. Infrahub identifies an IP address by the address and its IP namespace: `identifiers: ["address", "ip_namespace"]`. All listed fields must be present and unique together, and each one must also be mapped in `fields`.
-- Choose the identifiers that your destination uses, not the ones that the source happens to have. NetBox groups addresses by VRF and does not require them to be unique inside one, while Infrahub identifies an address by address and namespace. The reference explains how the NetBox example turns each VRF name into a namespace and which collisions result.
+- Choose the identifiers that your destination uses, not the ones that the source happens to have. NetBox groups addresses by VRF and does not require them to be unique inside one, while Infrahub identifies an address by address and namespace. The [Schema mapping reference](../reference/schema-mapping.mdx#identifiers) explains how the NetBox example turns each VRF name into a namespace.
+- If you leave `identifiers` out, the sync uses the attributes of the kind that the Infrahub schema marks as unique and that you map in `fields`. Name the identifiers explicitly: the choice is then visible in the file.
+
+An identifier value that changes in the source is a different identity. The plan creates a node for the new value, and it lists the node with the old value as a deletion, which applying the plan does not execute. See [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
+
+Two source records with the same identifier values are one identity. The plan lists them as a `duplicate_source_identity` problem and leaves both out.
 
 ### The destination key
 
-Infrahub Sync must be able to find each planned node again by a key. The key is one of these, taken from the Infrahub schema of the kind:
+For an Infrahub destination, Infrahub Sync must be able to find each planned node again by a key. The key is one of these, taken from the Infrahub schema of the kind:
 
 - the human-friendly ID (`human_friendly_id`);
 - one uniqueness constraint (`uniqueness_constraints`).
 
 For each mapped kind, choose one key, list each of its fields in `identifiers`, and map each one in `fields`. Every field of the key must be writable. A value that Infrahub allocates or computes, such as a server-allocated ID, cannot be part of the key.
 
-Infrahub Sync checks this against the destination schema before it reads the source. It refuses a kind with a partial key, with a key field that is not mapped, or with no key. The error contains `no complete writable destination convergence identity` and names the unusable fields. If a kind has no key that Infrahub Sync can write, remove the kind from the sync configuration until the schema provides one.
+Infrahub Sync checks this against the destination schema before it reads the source. Validation against a branch reports it as `destination-schema-mismatch`, and a plan or sync stops with an error. The error contains `no complete writable destination convergence identity` and names the unusable fields. This covers a kind with a partial key, with a key field that is not mapped, or with no key. If a kind has no key that Infrahub Sync can write, remove the kind from the sync configuration until the schema provides one.
+
+A mapped kind that the destination schema does not contain stops the plan or sync with `MissingMappedKindError`.
+
+When the destination is Peering Manager, the adapter builds the key from the `identifiers` of each entry, so the schema declares no key to choose.
+
+{/* TODO: the release in which each adapter can be a destination is not known; the product owner can supply it. The key and reference rules above are verified for an Infrahub destination and for the Peering Manager adapter only. */}
 
 ## Map fields
 
@@ -73,9 +87,25 @@ fields:
     reference: Device
 ```
 
-- Infrahub `Email`, `URL` and `Color` attributes take string values from the source. {/* TODO: line 42 of the schema mapping reference ("Map Infrahub Email, URL, and Color attributes to string values in the source") is unclear; a maintainer can confirm the rule. */}
-- `static` assigns any value you declare, including `false`, `0`, `""` and `[]`. A field that declares both `static` and `mapping` takes the static value. A `static` of `null` means no static value.
-- A reference needs both the field's `mapping` and the `reference` to the other kind. Infrahub Sync computes the write order from `reference` fields, so a referenced kind is normally written first. A reference outside the kind's `identifiers` is optional and can be dropped to break a cycle, so the order is not guaranteed in that case. Set `order` in the sync configuration to replace the computed order.
+- Infrahub `Email`, `URL` and `Color` attributes hold text, so the source value must be a string. A source value of another type is reported as a `wrong_value_type` problem, and the plan leaves the record out.
+- `static` assigns any value you declare, including `false`, `0`, `""` and `[]`. A field that declares both `static` and `mapping` takes the static value. A `static` of `null` means no static value. Validation against a branch reports a `static` value whose shape disagrees with the relationship, such as a single value for a relationship that holds several peers.
+- A reference needs both the field's `mapping` and the `reference` to the other kind. The value of `mapping` must equal the identifier of a record of the referenced kind, so the referenced kind needs its own entry in `schema_mapping`.
+- Infrahub Sync computes the write order from `reference` fields, so a referenced kind is normally written first. A reference outside the kind's `identifiers` is optional and can be dropped to break a cycle, so the order is not guaranteed in that case. Set `order` in the sync configuration to replace the computed order. See [Automatic write order](../reference/config.mdx#automatic-write-order).
+
+### Peers that the source does not return
+
+A reference can name a peer that the source does not return, for example because a filter removed it. When the relationship is required, the record is left out. When it is optional, the sync keeps the record and writes it without that peer.
+
+### Remove a relationship
+
+When the source holds no peer for an optional relationship, and the destination node holds one, the sync removes the peer. This applies to an update of a node that already exists, to a reference that is not an identifier, and to a relationship that the Infrahub schema marks optional. For a relationship to one peer, such as the rack of a device, `runs plan --detail` prints `<field>: becomes empty`, and applying the plan removes the peer. For a relationship that holds several peers, it prints `<field> -> no peers`.
+
+The sync does not remove the peer in these cases:
+
+- the relationship is required in the Infrahub schema: the plan lists a `required_relationship_empty_in_source` problem, leaves the record out and keeps the node as it is;
+- a configured filter removed the peer from the source read: the plan leaves the relationship as it is.
+
+{/* TODO: this was verified for an Infrahub destination (plan/derive.py and adapters/infrahub.py). What an adapter for another destination does with an empty relationship is not known; the adapter maintainers can supply it. */}
 
 ## Filter source records
 
@@ -91,7 +121,7 @@ Add `filters` to a mapping entry to leave out source records. A record is synced
       value: active
 ```
 
-The operations are `==`, `!=`, `>`, `<`, `>=`, `<=`, `in`, `not in`, `contains`, `not contains`, `is_empty`, `is_not_empty`, `regex` and `is_ip_within`. `is_empty` and `is_not_empty` take no `value`. The reference describes each one.
+The operations are `==`, `!=`, `>`, `<`, `>=`, `<=`, `in`, `not in`, `contains`, `not contains`, `is_empty`, `is_not_empty`, `regex` and `is_ip_within`. `is_empty` and `is_not_empty` take no `value`. The [Schema mapping reference](../reference/schema-mapping.mdx#filter-operations) describes each one.
 
 ## Change values with a Jinja template
 
@@ -103,21 +133,35 @@ transforms:
     expression: "{{ name | upper }}"
 ```
 
-Expressions run in a Jinja2 sandbox. An expression can read the fields of the source record, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. It cannot call arbitrary Python methods or functions, change a value in place (for example with `append` or `update`), or read private attributes whose names start with `_`. An expression that tries fails the transform with an error that names the field. Registration checks the syntax of each expression and refuses a sync configuration that has a syntax error.
+Expressions run in a Jinja2 sandbox. An expression can read the fields of the source record, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. It cannot call arbitrary Python methods or functions, change a value in place (for example with `append` or `update`), or read private attributes whose names start with `_`. An expression that tries fails the transform with an error that names the field. A record whose transform fails is left out of the plan, with a `transform_failed` problem. Registration checks the syntax of each expression and refuses a sync configuration that has a syntax error.
 
-An adapter can register more Jinja filters. See [Local adapters](../automate/build-an-adapter.mdx) for the pattern.
+An adapter can register more Jinja filters. See [Build an adapter](../automate/build-an-adapter.mdx) for the pattern.
 
 {/* TODO: transforming and enriching source records during mapping is in progress (INFP-654). What it adds to the Jinja templates above is not known; the product owner can supply it. */}
 
 ## Check the mapping by reading a plan
 
-The first place where you view the nodes that your mapping produces is a plan. Register a version, create a plan, and read it kind by kind:
+The first place where you view the nodes that your mapping produces is a plan. Register a version, as [Register and validate a sync configuration](./register-and-validate.mdx) describes. Validate it against the branch that the sync writes to: validation reports a mapped kind, field or relationship that the schema does not hold, a reference on an attribute, and a kind without a usable destination key. Then create a plan and read it kind by kind.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Start a run of the version and choose **Plan for review**. Open the run, and in the review of the plan filter the changes by kind or action. See [Use the web interface](../introduction/web-interface.mdx).
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```shell
-infrahub-sync configs validate CONFIG_ID VERSION
-infrahub-sync plan --config-id CONFIG_ID --version VERSION --reason "review mapping"
+infrahub-sync configs validate CONFIG_ID VERSION --branch BRANCH_NAME
+infrahub-sync plan --config-id CONFIG_ID --version VERSION --branch BRANCH_NAME --reason "review mapping"
 infrahub-sync runs plan RUN_ID --detail --kind DESTINATION_KIND
+infrahub-sync runs plan RUN_ID --problems
 ```
+
+  </TabItem>
+</Tabs>
+
+The Python client and the HTTP API return the same plan; see [Script syncs with the Python client](../automate/python-client.mdx) and [Call the Sync HTTP API](../automate/http-api.mdx).
 
 For each kind, check:
 
@@ -125,15 +169,20 @@ For each kind, check:
 - Do references resolve to the right nodes in the destination?
 - Do the filters exclude the right records?
 - Are there creates or updates that you did not expect?
+- Does the plan leave out records? Each left-out record has a problem, such as `duplicate_source_identity`, `wrong_value_type`, `transform_failed` or `peer_not_found_in_source`. [Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records) lists them.
 
-A plan records deletes, but applying a plan never executes one. Apply a plan only after it matches what you expect. To change the mapping, register a new version and create a new plan from it; see [Update a sync configuration](./update.mdx).
+A plan records deletions, but applying a plan never executes one. Apply a plan only after it matches what you expect. To change the mapping, register a new version and create a new plan from it; see [Update a sync configuration](./update.mdx).
 
 ## Limits
 
-- Fixed values of `false`, `0`, `""` and `[]` are kept by the NetBox, Nautobot and Prometheus adapters. The Cisco ACI, Generic REST API, IP Fabric and Slurp'it adapters, and the custom adapter example, currently drop them and write no field.
+- Fixed values of `false`, `0`, `""` and `[]` are kept by the NetBox, Nautobot, Prometheus, Microsoft Graph and Webex adapters. The Cisco ACI, Generic REST API, Peering Manager, IP Fabric and Slurp'it adapters currently drop them and write no value for the field. Peering Manager inherits this from the Generic REST API adapter.
 - A `reference` to a generic kind works for a relationship with one peer, or with several peers of one concrete kind. A relationship with peers of different concrete kinds fails planning with `SourcePeerUnresolvedError`. When the generic lists more than one concrete kind, a missing peer also fails planning, even if only one of the kinds is mapped. Mapping both the generic and its concrete kinds can produce duplicate matches, and planning refuses them.
-{/* TODO: what a sync does to an optional single relationship, such as a device's rack, when the source value is empty. platforms-and-limits.mdx line 49 says a sync cannot remove it; compose-deployment.mdx lines 1260-1261 say the plan records that the relationship becomes empty and applying removes the peer. A maintainer decides which is correct. */}
 
 {/* TODO: whether the adapters that drop fixed values are fixed before 3.0 is not known; a maintainer can supply it. */}
 
-{/* TODO: the destination key and the rules for references are written for Infrahub as the destination, as the current build is. The release and adapters for other destinations are not known; the product owner can supply them. */}
+## Next
+
+- [Map NetBox and Nautobot data](../guides/map-netbox-nautobot-data.mdx) gives worked mappings for those two systems.
+- The page of each source adapter, listed in [Choose an adapter](../integrations/overview.mdx), gives its model paths and field names.
+- [Register and validate a sync configuration](./register-and-validate.mdx) stores the file as a version.
+- [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) describes every option for reading a plan.
