@@ -74,9 +74,9 @@ Destination adapter: infrahub, address https://infrahub.example.invalid.
 Stored credential names: netbox-token (source), infrahub-token (destination).
 Write `credential: <name>` in each adapter block. Write no token value,
 no `credentials` block and no `$credential` reference.
-Destination kinds: TestingSite (identifier: name) and TestingDevice
-(identifier: name; relationship site to TestingSite, cardinality one).
-Map dcim.sites to TestingSite and dcim.devices to TestingDevice.
+Destination kinds: LocationSite (identifier: name) and DcimDevice
+(identifier: name; relationship location to LocationSite, cardinality one).
+Map dcim.sites to LocationSite and dcim.devices to DcimDevice.
 Do not read .env, contact any system, register the file or run a sync.
 Finish with the checks you ran and the assumptions I must review.
 ```
