@@ -1,0 +1,37 @@
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_31c9a31680a410::t_58be8a4609365b 22
+docs/docs/integrations/infrahub.mdx
+  s_cd21eb6da83455::t_5905343cd8bcde 240
+docs/docs/integrations/ipfabric.mdx
+  s_cd21eb6da83455::t_9187bc6b660287 69
+docs/docs/integrations/nautobot.mdx
+  s_cd21eb6da83455::t_291550375a2dd7 48
+docs/docs/integrations/peering-manager.mdx
+  s_cd21eb6da83455::t_590a5d095396f7 56
+docs/docs/integrations/slurpit.mdx
+  s_cd21eb6da83455::t_21cd291d1f5761 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2423e2d4102767be5341a064515ddc09234af456",
+  "prompts": {},
+  "sessions": {
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cd21eb6da83455": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a81f7ade0ac4ebd35",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
