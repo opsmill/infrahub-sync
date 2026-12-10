@@ -71,6 +71,7 @@ infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory 
 ```
 
 `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
 Run `infrahub-sync adapters list` to check that the version is active.
 
@@ -159,7 +160,7 @@ configuration:
           reference: BuiltinTag
 ```
 
-Replace both URLs with addresses that the worker container can reach. The worker reads the source and writes to Infrahub, and `localhost` inside the worker container is the worker itself. An address that works in your browser can therefore fail in the sync. Write no `token` in `settings`: validation refuses a block that holds one, with `inline-credential-value`.
+Replace both URLs with addresses that the worker container can reach. The worker reads the source and writes to Infrahub, and `localhost` inside the worker container is the worker itself. An address that works in your browser can therefore fail in the sync. Write no `token` in `settings`: Infrahub Sync refuses a block that names a credential and holds one when it reads the file, and validation reports a block that names no credential and holds one with `inline-credential-value`.
 
 You do not list the kinds in write order. Infrahub Sync computes the order from the `reference` fields, so `BuiltinTag` is written before `LocationSite`.
 

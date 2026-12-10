@@ -22,7 +22,8 @@ Before the first sync, you need:
 - **Network access from the sync worker** to the Nautobot URL. In the `url`, `localhost` refers to the worker's own container.
 - **A `status` on every Nautobot location and device, and a `role` on every device**, also when your mapping does not read these fields. A record missing either fails the run.
 
-To install the adapter from the CLI, an administrator records the OpsMill repository as an adapter source once; then an Adapter Manager or an administrator installs the version. `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token. In the web interface, an administrator records the same source with "Add the OpsMill repository" on the "Adapters" page.
+To install the adapter from the CLI, an administrator records the OpsMill repository as an adapter source once; then an Adapter Manager or an administrator installs the version. `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */} In the web interface, an administrator records the same source with "Add the OpsMill repository" on the "Adapters" page.
 
 {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
@@ -92,28 +93,26 @@ Each `schema_mapping` entry names an Infrahub kind and the Nautobot endpoint to 
 
 ```yaml
   schema_mapping:
-    - name: TestingSite
+    - name: LocationSite
       mapping: dcim.locations
       identifiers: [name]
       fields:
         - name: name
           mapping: name
-    - name: TestingDevice
+    - name: DcimDevice
       mapping: dcim.devices
       identifiers: [name]
       fields:
         - name: name
           mapping: name
-        - name: model
-          mapping: device_type.model
-        - name: serial
+        - name: serial_number
           mapping: serial
-        - name: site
+        - name: location
           mapping: location
-          reference: TestingSite
+          reference: LocationSite
 ```
 
-The `model` field maps `device_type.model`, a field of the nested device type record, so it needs `depth: 1`. The `site` field is a reference: the adapter reads the `id` of the location that Nautobot returns with the device, and links the device to the `TestingSite` node created from the location with that ID. When Nautobot does not return that location, the plan reports the problem `peer_not_found_in_source` if the relationship is mandatory. If it is optional, the adapter records a placeholder for the peer and adds an entry to the load report.
+The kinds are those of the `infrahub/traditional-infrastructure-sot` schema that [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx) loads. The `location` field is a reference: the adapter reads the `id` of the location that Nautobot returns with the device, and links the device to the `LocationSite` node created from the location with that ID. When Nautobot does not return that location, the plan reports the problem `peer_not_found_in_source` if the relationship is mandatory. If it is optional, the adapter records a placeholder for the peer and adds an entry to the load report.
 
 Three names of the Nautobot 2.x API to know when you write a mapping:
 

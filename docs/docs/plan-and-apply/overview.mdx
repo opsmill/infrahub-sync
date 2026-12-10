@@ -14,7 +14,7 @@ A team that loads data into Infrahub under a change process has to find problems
 A plan lists three kinds of entry:
 
 - Creates and updates. An apply writes these.
-- Deletions. When Infrahub holds a node that the source system no longer has a record for, and Infrahub Sync read the destination in full, the plan lists the deletion. An apply never runs a deletion. When Infrahub Sync did not read the destination in full, the plan lists no deletions.
+- Deletions. When Infrahub holds a node that the source system no longer has a record for, and Infrahub Sync read both the source and the destination in full, the plan lists the deletion. An apply never runs a deletion. When Infrahub Sync did not read both sides in full, the plan lists no deletions.
 - Left-out records. A source record that cannot be written as it is, for example a Dropdown value that is not one of the attribute's choices, is left out with its reason. A record that depends on a left-out record through a required relationship is left out too. An apply of a plan with left-out records needs your confirmation that you reviewed them.
 
 ## Apply writes the saved plan

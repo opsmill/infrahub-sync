@@ -35,6 +35,7 @@ infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory 
 ```
 
 `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
 The installed version includes the NetBox client library, `pynetbox`, so the sync workers need
 nothing else. `infrahub-sync adapters list` shows the active version. You can install version
@@ -69,8 +70,8 @@ itself.
 
 {/* TODO: whether v1 tokens keep working with NetBox 5.0 is not known; the adapter maintainer can confirm before the page mentions v1 tokens. */}
 
-Do not write `token` in `settings`. Validation refuses a configuration that holds a token value,
-with `inline-credential-value`. To change or delete the value later, see
+Do not write `token` in `settings`. When the block also names a credential, Infrahub Sync refuses the
+file when it reads it. When the block names no credential, validation reports `inline-credential-value`. To change or delete the value later, see
 [Store source credentials](./credentials.mdx).
 
 ## Example sync configuration

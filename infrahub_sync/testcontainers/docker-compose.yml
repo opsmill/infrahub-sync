@@ -388,8 +388,8 @@ services:
       no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
         sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
       # The worker installs each adapter version here, below `installed/`. Each install has its
-      # own `uv` cache, in the `cache/` directory of that install, which no other install reads
-      # (spec 031, FR-030a, T256). Each run compares the installed directory with its manifest
+      # own `uv` cache, in a scratch directory of that install on this volume, which no other
+      # install reads (spec 031, FR-030a, T256). Each run compares the installed directory with its manifest
       # before the import.
       INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
     read_only: true

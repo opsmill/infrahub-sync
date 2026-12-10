@@ -18,7 +18,7 @@ The adapter can be the source or the destination of a sync configuration. Regist
 
 One sync configuration syncs in one direction, from its source to its destination.
 
-As a source, the adapter does not read the `mapping` key of a `schema_mapping` entry, nor the `mapping` or `static` of a field: it reads the kind named in `name`, and each field by its name. The kind that a sync reads and the kind that it writes therefore have the same name.
+As a source, the adapter does not read the `mapping` key of a `schema_mapping` entry, nor the `mapping` or `static` of a field: it reads the kind named in `name`, and each field by its name. When Infrahub is both the source and the destination, the kind that a sync reads and the kind that it writes therefore have the same name.
 
 ## Requirements
 
@@ -150,7 +150,7 @@ The import account is the Infrahub account behind the token the sync uses. Infra
 
 A V2 file named a group as `source: data-sync`. When you convert a V2 file as [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) describes, that name becomes `{kind: CoreAccountGroup, name: data-sync}`.
 
-{/* TODO(Q2): the sentence that the four kinds are branch-agnostic, and the previous page's description of a lookup by an earlier name after a rename on an older branch, were measured on one Infrahub version. Name that version, and restore the rename case, once the tested version is settled. */}
+{/* TODO(Q2): the sentence that the four kinds are branch-agnostic, and the previous page's description of a lookup by an earlier name after a rename on an older branch, were measured on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.11.9: check both on that version, then name it and restore the rename case. */}
 
 ### Owner
 
@@ -198,7 +198,7 @@ The account needs no permission to delete, because apply does not delete; to rea
 
 When Infrahub refuses a request with HTTP 403, the run reports the permission Infrahub named, so you can add permissions one refusal at a time. A scheduled sync that writes to a review branch needs more permissions to open the Proposed Change; they are listed under [What the Infrahub token needs](../plan-and-apply/proposed-change.mdx#what-the-infrahub-token-needs).
 
-{/* TODO(Q2): the previous page measured these permissions on one Infrahub version. Name the version here once it is settled. */}
+{/* TODO(Q2): the previous page measured these permissions on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.11.9: check the permissions on that version, then name it here. */}
 
 ## What the adapter writes
 

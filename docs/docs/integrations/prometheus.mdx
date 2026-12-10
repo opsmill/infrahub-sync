@@ -133,7 +133,8 @@ worker reaches, and add the credential, before you register it.
 | `promql.resources` | none | API mode only. A mapping of resource names to PromQL queries. |
 
 The Sync API refuses to register a source block with any other setting (`undeclared-setting`), or
-with `username`, `password` or `token` written in `settings` (`inline-credential-value`).
+with `username`, `password` or `token` written in `settings`: with `inline-credential-value` when the
+block names no credential, and as an invalid file, before validation, when it names one.
 
 ## Map metric samples to Infrahub nodes
 
@@ -245,7 +246,7 @@ clause names.
 | A run fails with `adapter-not-installed` | The run cannot load the adapter | Follow [When a run cannot load its adapter](../deploy/install/adapters.mdx#when-a-run-cannot-load-its-adapter) |
 | Registration reports `adapter-role-mismatch` | The sync configuration names `prometheus` as its destination | Name `prometheus` as the source, as in [Direction](#direction) |
 | Registration reports `undeclared-setting` | `settings` holds a key that is not in [Settings](#settings), such as `headers` or `params` | Remove the key |
-| Registration reports `inline-credential-value` | `username`, `password` or `token` is in `settings` | Store the value as a credential |
+| Registration reports `inline-credential-value` | `username`, `password` or `token` is in `settings` of a block that names no credential | Store the value as a credential, and name it with `credential` |
 | Registration reports `endpoint-not-absolute` for `url`, or `endpoint-not-relative` for `endpoint` | `url` lacks its `http://` or `https://` scheme, or `endpoint` is more than a path | Write `url` with its scheme and `endpoint` as a path only |
 | Registration reports `setting-contains-credential-material` | `url` or `endpoint` holds a user name, a password, a query string or a fragment | Remove it |
 | Registration reports `credential-not-used` | The source block names a credential while `auth_method` is `none` | Remove `credential`, or set `auth_method` to `basic` or `bearer` |

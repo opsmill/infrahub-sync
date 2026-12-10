@@ -162,6 +162,7 @@ uv run infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --dir
 ```
 
 `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
 {/* TODO: the NetBox adapter page marks the tag `netbox/v1.0.1` as to be confirmed at release (docs/docs/integrations/netbox.mdx line 27). The maintainers of opsmill/infrahub-sync-adapters can confirm the first released tag, and whether the repository is public: for a private repository, the first command asks for an access token (add --public for a public repository). */}
 

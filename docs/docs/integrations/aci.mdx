@@ -159,7 +159,7 @@ The plan fails before it reads any record, and the worker log has `Connection er
 
 ### Interfaces are left out or have no device
 
-The plan lists `peer_not_found_in_source` for an interface whose device the APIC did not return, or whose transform produced a node ID instead of a switch name. In the example schema, `device` is required, so the plan leaves the interface out. When a reference is optional, the plan keeps the record without it. Check that:
+The plan lists `peer_not_found_in_source` for an interface whose device the APIC did not return, or whose transform produced a node ID instead of a switch name. In the [example schema](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/schema.yml), `device` is required, so the plan leaves the interface out. When a reference is optional, the plan keeps the record without it. Check that:
 
 - the `fabricNode` filter keeps the switch that holds the interface;
 - the worker log has `Built ACI device mapping with N entries`, with N greater than 0.

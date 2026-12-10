@@ -20,7 +20,6 @@ configuration:
     credential: nautobot-token
     settings:
       url: https://nautobot.example.invalid
-      depth: 1
   destination:
     name: infrahub
     credential: infrahub-token
@@ -83,7 +82,7 @@ Infrahub Sync writes a referenced kind before the kinds that reference it. In th
 
 ## Creates, updates, and deletes
 
-A plan lists three kinds of changes: a create for a source record that the destination has no node for, an update for a node in both systems whose values differ, and a deletion for a node in the destination that has no record in the source. Applying a plan writes the creates and the updates and never applies a deletion. The plan lists deletions only when the sync read the destination in full. [Deletes in a plan](../reference/cache-layout.mdx#deletes-in-a-plan) describes the listing.
+A plan lists three kinds of changes: a create for a source record that the destination has no node for, an update for a node in both systems whose values differ, and a deletion for a node in the destination that has no record in the source. Applying a plan writes the creates and the updates and never applies a deletion. The plan lists deletions only when the sync read both the source and the destination in full. [Deletes in a plan](../reference/cache-layout.mdx#deletes-in-a-plan) describes the listing.
 
 Add the optional `diffsync_flags` list under `configuration` to change what a plan contains. `SKIP_UNMATCHED_SRC` removes the creates, so a sync only updates nodes that already exist. `SKIP_UNMATCHED_DST` is always in effect, whether the list names it or not, so no flag makes an apply delete a node.
 

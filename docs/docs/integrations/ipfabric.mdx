@@ -33,6 +33,7 @@ infrahub-sync adapters install --source opsmill --ref ipfabricsync/v1.0.1 --dire
 ```
 
 `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
 For what an install checks, and how to check an install before you make it, see [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version).
 
@@ -46,7 +47,7 @@ infrahub-sync credentials create ipfabric-token
 
 {/* TODO: the IP Fabric permissions that the API token needs (role, read access to which tables). To be supplied by the adapter's owner. */}
 
-The sync configuration names the credential and never holds the token. A source block with the token in its `auth` setting is refused with `inline-credential-value`. To change or delete a credential, see [Store source credentials](./credentials.mdx).
+The sync configuration names the credential and never holds the token. A source block with the token in its `auth` setting is refused: with `inline-credential-value` when the block names no credential, and when the file is read, before validation, when it names one. To change or delete a credential, see [Store source credentials](./credentials.mdx).
 
 ## Example sync configuration
 
@@ -82,7 +83,8 @@ Any other setting is refused with `undeclared-setting`. The adapter stops a sync
 
 Setting `IPF_VERIFY` or `IPF_SNAPSHOT`, which the IP Fabric library reads, on a sync worker has no effect on a registered sync: the adapter always sets certificate checks from `verify_ssl` and always reads the `$last` snapshot.
 
-{/* TODO: whether the adapter trusts a private certificate authority (INFRAHUB_SYNC_CA_CERTIFICATES) is not known. To be confirmed by the adapter's owner with a test against a server whose certificate an internal certificate authority signed. */}
+The HTTP library of the IP Fabric SDK reads `REQUESTS_CA_BUNDLE`, which Infrahub Sync sets when you trust a certificate authority; see [Where Infrahub Sync uses the certificate](../deploy/install/private-ca.mdx#where-infrahub-sync-uses-the-certificate).
+{/* TODO: this comes from reading the library, not from a run against a server whose certificate an internal certificate authority signed. To be confirmed by the adapter's owner with such a test. */}
 
 ## Example mapping
 

@@ -60,6 +60,7 @@ exceptions:
   - OIDC
   - Open ID Connect
   - OpsMill
+  - Peering Manager
   - Prometheus
   - Pydantic
   - Python
