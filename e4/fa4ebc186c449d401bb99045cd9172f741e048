@@ -1,0 +1,29 @@
+dev/specs/docs/mapping-register-and-validate.checks.md
+  s_902467517a6b7a::t_5bc046b09880e6 1-3,7-253,257-261,263-274,276
+dev/specs/docs/mapping-register-and-validate.md
+  s_902467517a6b7a::t_705128570795bd 1,3,7,9-22,28-41,45-46,52-55,60-61,63,68-71,76-78,80,84-96,98-100
+dev/specs/docs/mapping-register-and-validate.questions.md
+  s_902467517a6b7a::t_129016a9ed5b2b 1-5
+docs/docs/mapping/register-and-validate.mdx
+  s_902467517a6b7a::t_05915687c769a1 231-233
+  s_902467517a6b7a::t_c48113363d962a 14
+  s_902467517a6b7a::t_ed1aed99bc5872 185
+  s_902467517a6b7a::t_9b442008030cbe 37
+  s_902467517a6b7a::t_2b62419fe81473 3,9,11-13,15-18,22,24,26,28,30,35,41-42,48,52-54,57,68,78,84,97,99,101,103,109,111-114,128,130,132,137-139,144-147,150,152,154,156,158,160-165,167,169,171,173-179,181,183,187-188,190,192,194,196,198-200,202,204-214,217-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e4fa4ebc186c449d401bb99045cd9172f741e048",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
