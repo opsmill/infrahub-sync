@@ -5,42 +5,24 @@ title: Install Infrahub Sync
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-Infrahub Sync V3 runs as a service. The service includes the Sync API, a worker,
-Prefect, PostgreSQL, and object storage. You use the `infrahub-sync`
-command-line client to send requests to the Sync API.
+Infrahub Sync runs as one service on one server: the Sync API, a worker, Prefect, PostgreSQL and object storage, all started from one container image. The server needs Docker, and needs no copy of the source code and no Python. After you install the service, you install the `infrahub-sync` CLI on any machine that can reach it, and sign in. No sync configuration and no credential is registered yet: [Run your first sync](./first-sync.mdx) registers the first.
 
-**Moving from V2?** [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) compares the two lines and states
-what to prepare first. A switch starts a fresh deployment; there is no in-place state
-migration. The [PyPI package](https://pypi.org/project/infrahub-sync/) holds both lines:
-versions 2.x are V2, and versions 3.0.0 and later are V3.
+To see a sync work before you install it for your own systems, follow [Try Infrahub Sync with the NetBox demo](./demo.mdx).
 
-## Two ways to run V3
+**Moving from V2?** [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) compares the two lines and states what to prepare first. When you switch, you start a fresh deployment: state is not migrated in place. The [PyPI package](https://pypi.org/project/infrahub-sync/) holds both lines: versions 2.x are V2, and versions 3.0.0 and later are V3.
 
-- **Run from source** — to try the latest changes. Build and start the service from a
-  checkout of `feature/v3-develop`, on any platform Docker supports, including Apple
-  Silicon.
-- **Run the container image** — to run a fixed release. Every release publishes a
-  signed image for Linux amd64 and arm64 to the OpsMill registry.
+## Choose how to run Infrahub Sync {#two-ways-to-run-v3}
 
-Both run the same Sync service.
+Both ways run the same Sync service:
 
-| | Run from source | Run the container image |
-| --- | --- | --- |
-| You need | Docker, Git, [uv](https://docs.astral.sh/uv/), and Python 3.11 to 3.13 | Docker with Docker Compose, and an existing NetBox or Nautobot and Infrahub that the Sync worker can reach |
-| Start here | [Run from source](../development-stack.mdx#run-from-source) | [Run the container image](#run-the-container-image) below |
+- **Run the container image** to run a fixed release. OpsMill publishes a signed image for Linux `amd64` and `arm64` to its registry for every release. This page installs it with Docker Compose or Kubernetes.
+- **Run from source** to try the latest changes, on any platform that Docker supports, including Apple Silicon. [Run from source](../development-stack.mdx#run-from-source) describes the steps.
 
-See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx)
-for the current product limits.
+[Supported platforms and limits](../deploy/install/platforms-and-limits.mdx) states the current product limits.
 
 ## Run the container image {#run-the-container-image}
 
-The image lives at `registry.opsmill.io/opsmill/infrahub-sync`, tagged with each
-release's version. You can pull it without signing in to the registry.
-
-- [Container image](../deploy/install/container-image.mdx) covers the tags, the supported platforms,
-  pulling, and checking the image's signature and bills of materials.
-- [Start the service](#start-the-service) runs the full service from that
-  image: the Sync API, the worker, Prefect, PostgreSQL, and object storage.
+The image is `registry.opsmill.io/opsmill/infrahub-sync`, tagged with the version of each release. You can pull it without signing in to the registry. [Container image](../deploy/install/container-image.mdx) covers the tags, the supported platforms, pulling, and checking the signature and the bills of materials of the image. [Start the service](#start-the-service) below starts the full service from the image.
 
 ## Start the service
 
@@ -49,35 +31,30 @@ release's version. You can pull it without signing in to the registry.
 
 ### Before you start
 
-Review [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx)
-before you start. Install Docker and Docker Compose on the deployment host, then
-check the Compose version:
+Install Docker and Docker Compose on the server, and check the Compose version:
 
 ```sh
 docker compose version --short
 ```
 
-Use Docker Compose 2.24 or later.
+Docker Compose 2.24 or later is required. Port 8001 on `127.0.0.1` must be free. Docker needs access to the registry to pull the images, and the server needs space for the images and the data of the deployment.
 
-Port 8001 on `127.0.0.1` must be available. Docker needs registry
-access to pull the service images, and enough space for the images and the
-persistent deployment data.
+The limits of this installation are one server, a Sync API that listens on the loopback address without TLS, no upgrade that keeps the history of syncs, and no backup procedure. See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx).
 
-Run the remaining commands on the Docker host. For a remote host, connect
-through SSH.
+Run the remaining commands on the Docker host. For a remote host, connect through SSH.
 
-### What the Compose file runs {#get-the-file}
+### Get the file {#get-the-file}
 
-Fetch `docker-compose.yml` from the release tag you want to run. Tags carry the
-bare version, for example `3.0.0`:
+Fetch `docker-compose.yml` from the release tag that you want to run. A tag is the bare version, for example `3.0.0`:
 
 ```bash
 mkdir infrahub-sync && cd infrahub-sync
 curl -fsSLO https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml
 ```
 
-The file pins the Sync image of the release it was taken from. Every other image
-carries its digest, so a re-pointed tag cannot change what the file runs.
+The file pins the Sync image of the release it was taken from. Every other image is pinned by its digest, so a tag that is moved to another image cannot change what the file runs. Run every `docker compose` command on this page from the directory that holds `docker-compose.yml` and `.env`.
+
+The file starts these services:
 
 | Service | What it does |
 | --- | --- |
@@ -86,40 +63,19 @@ carries its digest, so a re-pointed tag cannot change what the file runs.
 | `object-store-init`, `object-store` | S3-compatible object storage for plans and artifacts, on the Silo image, and a short-lived job that prepares its volume. |
 | `prefect-server` | The Prefect API, from the Sync image. It publishes no port and serves no UI. |
 | `sync-bootstrap` | A short-lived job that creates the product schema, the bucket, the work pool, and the Prefect deployment. |
-| `sync-api` | The Sync API. |
+| `sync-api` | The Sync API, which also serves the web interface. |
 | `sync-worker` | The Sync worker that runs plans and applies. |
 | `cli` | The Sync CLI, in profile `cli`. It runs only when you call it. |
 
-The API and the worker share no mount, no volume, and no scratch directory. Run
-state travels between them through PostgreSQL and the object store, which is
-why the worker needs no configuration mount and why replacing it loses nothing.
-PostgreSQL and the object store hold the data that a deployment keeps. The worker also keeps the
-adapter versions that it installed in the volume `sync-worker-adapters`, so that a restart finds
-them ready; removing that volume loses nothing that the worker cannot install again. See
-[Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
+The API and the worker share no mount, no volume and no scratch directory. Run state passes between them through PostgreSQL and the object store, so the worker needs no configuration mount, and replacing the worker loses nothing. PostgreSQL and the object store hold the data that a deployment keeps. The worker also keeps the adapter versions that it installed in the volume `sync-worker-adapters`, so that a restart finds them ready; removing that volume loses nothing that the worker cannot install again. See [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
 
 #### The object store image and its licence
 
-The object store runs
-`pgsty/silo:RELEASE.2026-10-18T00-00-00Z`, pinned by digest in the file. Silo
-is a maintained build of the MinIO server. It is licensed under the AGPLv3, and
-its source is at [github.com/pgsty/silo](https://github.com/pgsty/silo). The
-deployment does not publish the object store port and does not start its
-browser console. The Sync services use it over the deployment's own network,
-and its port is not published on the host. A team that already runs an
-S3-compatible store can use it instead and leave this one out; see
-[Use your own S3-compatible store](../deploy/install/configure.mdx#use-your-own-s3-compatible-store-with-compose).
-
-Run every `docker compose` command on this page from the directory that holds
-`docker-compose.yml` and `.env`. Compose finds both files there without `-f` or
-`--env-file`.
+The object store runs `pgsty/silo:RELEASE.2026-10-18T00-00-00Z`, pinned by digest in the file. Silo is a maintained build of the MinIO server. It is licensed under the AGPLv3, and its source is at [github.com/pgsty/silo](https://github.com/pgsty/silo). The deployment does not publish the object store port and does not start its browser console. The Sync services reach it over the network of the deployment. A team that already runs an S3-compatible store can use it instead and leave this one out; see [Use your own S3-compatible store](../deploy/install/configure.mdx#use-your-own-s3-compatible-store-with-compose).
 
 ### Set the three required values
 
-Compose provides defaults for credentials used only between its services. It still
-requires an `admin` password, an encryption key for stored credentials, and a
-`worker` token. Create those three values in `.env`. The optional `admin` API token
-also lets the bundled CLI authenticate:
+Compose provides defaults for the credentials that only its services use. It requires an `admin` password, an encryption key for stored credentials, and a `worker` token. Create those three values in `.env`. The optional `admin` API token lets the bundled CLI sign in:
 
 ```sh
 rand() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
@@ -137,12 +93,7 @@ mv -f "$env_file" .env
 docker compose config --quiet
 ```
 
-`config --quiet` prints nothing when all three required values are set. Otherwise
-it names the missing values. Keep `.env` out of version control and never
-`source` it. The defaults for internal service credentials suit a test deployment;
-set your own values for a deployment that holds real data, as
-[The `.env` file](../deploy/install/configure.mdx#configuration-prerequisites)
-describes. Every variable it can set, including the image version, is listed there.
+`config --quiet` prints nothing when all three required values are set, and names each missing value otherwise. Keep `.env` out of version control and never `source` it. Use the defaults for the internal credentials of the services only on a test deployment. For a deployment that holds real data, set your own values, as [The `.env` file](../deploy/install/configure.mdx#configuration-prerequisites) describes. That page lists every variable that `.env` can set, including the image version.
 
 ### Start the deployment
 
@@ -151,87 +102,29 @@ docker compose up -d --wait --wait-timeout 420
 curl -s http://127.0.0.1:8001/api/health
 ```
 
-`up -d --wait` pulls the images and returns once every service is healthy. In the
-`/api/health` response, `status` must be `healthy` and `workers.live_workers` at
-least `workers.minimum` (1 by default). Shortly after the start, `status` can read
-`unhealthy` until the worker has sent its first heartbeat; repeat the request after a few
-seconds. If it stays `unhealthy`, read `dependencies` and `workers` in the answer: an entry
-of `dependencies` with `status` `down` and its `error`, or `workers.live_workers` below
-`workers.minimum`, names the cause. [Compose operator
-troubleshooting](../deploy/troubleshoot.mdx) gives the action for each cause,
-and for a failed `up`.
+`up -d --wait` pulls the images, runs the bootstrap jobs, and returns once every service is healthy. `--wait` has no time limit of its own, so `--wait-timeout 420` makes the command fail after 420 seconds when a service does not become healthy.
 
-A `healthy` answer confirms the deployment is running; it does not check a source or
-destination.
+In the `/api/health` response, `status` must be `healthy` and `workers.live_workers` at least `workers.minimum` (1 by default). Shortly after the start, `status` can read `unhealthy` until the worker has sent its first heartbeat; repeat the request after a few seconds. If it stays `unhealthy`, read `dependencies` and `workers` in the answer: an entry of `dependencies` with `status` `down` and its `error`, or `workers.live_workers` below `workers.minimum`, names the cause. [Compose operator troubleshooting](../deploy/troubleshoot.mdx) gives the action for each cause, and for a failed `up`. A `healthy` answer confirms that the deployment is running. It does not check a source system or a destination. To check the workers in more detail, see [Status](../deploy/observe/health.mdx#the-status-procedure-of-a-compose-deployment).
 
-The same address serves the Sync web interface: open `http://127.0.0.1:8001` in a
-browser and sign in with the name and the password of an account, for example `admin`. The
-Sync API is under `/api` on that address.
-See [Open the web interface](../introduction/web-interface.mdx#open-the-web-interface).
+The same address serves the Sync web interface. Open `http://127.0.0.1:8001` in a browser and sign in with the name and password of an account, for example `admin`. The Sync API is under `/api` on that address. See [Open the web interface](../introduction/web-interface.mdx#open-the-web-interface).
 
 ### What happens at the first start {#after-the-first-start}
 
-Check the file and `.env` together, then start:
+At the first start, the bootstrap jobs create the two databases and their owner roles, the product schema, the artifact bucket, the Prefect work pool and the Prefect deployment. A second `up` creates none of them twice. The bootstrap registers nothing: the service starts with no sync configuration, no stored credential and no destination. To check a registered sync configuration, run `configs validate`. The first sync that uses a configuration shows whether its destination answers.
 
-```bash
-docker compose config --quiet
-docker compose up -d --wait --wait-timeout 420
-```
+`sync-api` and `sync-worker` start only after `sync-bootstrap` has completed. The last step of `sync-bootstrap` records the Sync version and the name of the work pool that it set up. When `sync-api` or `sync-worker` starts, it reads that record. It stops with a line that starts with `refusing to start:` when the record is missing or names another version or work pool.
 
-`config --quiet` prints nothing when the three required credentials are set,
-and names each missing one otherwise. `up -d --wait` pulls the images, runs the
-bootstrap jobs, and returns once every service is running and every health check
-passes. `--wait` has no time limit of its own, so `--wait-timeout 420` makes the
-command fail after 420 seconds when a service does not become healthy. Then
-confirm that a worker has registered, as described in [Status](../deploy/observe/health.mdx#the-status-procedure-of-a-compose-deployment).
-
-Measured first-start times, from the start of `up` until it returns:
-
-| Host | Images already pulled | No image and no volume |
-| --- | --- | --- |
-| arm64 laptop (Apple M5 Pro, Docker Engine 29.8.2) | 20.6 s | 28.8 s, with the Sync image already present |
-| amd64 GitHub `ubuntu-latest` runner | not measured yet | not measured yet |
-
-A first start that also pulls the Sync image, about 1 GB, takes longer by the
-time that pull takes on your network. Each time comes from one run.
-
-`up` is safe to repeat. Bootstrap converges the two databases, their owner roles,
-the product schema, the artifact bucket, the Prefect work pool, and the installed
-deployment, and a second run creates none of them twice. It registers nothing,
-so a repeat leaves every configuration you registered exactly as it was.
-
-`sync-api` and `sync-worker` start only after `sync-bootstrap` has completed. The last step of
-`sync-bootstrap` records the Sync version and the work pool name it set up. When `sync-api` or
-`sync-worker` starts, it reads that record, and it stops with a line that starts with
-`refusing to start:` when the record is missing or names another version or work pool. Because
-Compose runs `sync-bootstrap` first, the check passes on the first start.
-
-A running deployment says nothing about a configuration. It starts with an empty
-registry, no credentials set, and no reachable destination. Whether a registered
-sync configuration is valid is answered by `configs validate`, and whether its destination
-answers is answered by the first run against it.
-
-The deployment publishes one port, the Sync API, and binds it to loopback by
-default: `http://127.0.0.1:8001`. It serves no Prefect UI, and the Prefect API,
-PostgreSQL and the object store publish no port. The same port serves the Sync
-web interface at its root and the Sync API under `/api`; see
-[Open the web interface](../introduction/web-interface.mdx#open-the-web-interface). To view the Prefect UI during a
-support session, see [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui).
-
-External exposure and TLS termination are not part of this topology.
+The deployment publishes one port, the Sync API, and binds it to the loopback address by default: `http://127.0.0.1:8001`. The same port serves the Sync web interface at its root and the Sync API under `/api`. The deployment serves no Prefect UI, and the Prefect API, PostgreSQL and the object store publish no port. To view the Prefect UI during a support session, see [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui). External exposure and TLS termination are not part of this topology.
 
 ### Check who you are signed in as
 
-The bundled CLI presents the `admin` token from `.env`:
+The bundled CLI sends the `admin` token from `.env`:
 
 ```sh
 docker compose run --rm --no-deps -T cli whoami
 ```
 
-The output shows `actor: admin` and `administrator: true`. The `admin` password is
-the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` in `.env`. To add an account
-for each person and an API token for each script, see
-[Manage accounts](../deploy/security/accounts.mdx).
+The output shows `actor: admin` and `administrator: true`. The `admin` password is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` in `.env`. To add an account for each person and an API token for each script, see [Manage accounts](../deploy/security/accounts.mdx).
 
 ### Identify your installed version
 
@@ -239,23 +132,13 @@ for each person and an API token for each script, see
 curl --fail --silent --show-error http://127.0.0.1:8001/api/version
 ```
 
-The response shows `server_version`. If you changed the API port, use that port
-in the URL. Include this version when reporting feedback through your usual
-company channel.
+The response shows `server_version`. If you changed the API port, use that port in the URL.
 
-### Moving from an older version
+### Moving from an older version {#moving-from-an-older-version}
 
-An earlier alpha deployed through the `infrahub-sync-compose` wrapper. Start the new
-release in a new directory with a new `.env`, and empty state. If the old
-deployment uses the same ports, stop it first and keep its directory and volumes.
-Do not point the new deployment at the old data. Supply credentials in the new
-`.env`, without `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`, which this release no
-longer reads. Register your configuration again, and review a fresh plan before
-applying. The [wrapper equivalents](../deploy/maintain/v2-to-v3.mdx#wrapper-equivalents)
-map each old command to its `docker compose` form.
+Start the new release in a new directory, with a new `.env` and empty state. If the old deployment uses the same ports, stop it first, and keep its directory and volumes. Do not point the new deployment at the old data. Register your sync configurations again, and review a fresh plan before you apply it.
 
-This release has no in-place state migration or verified rollback procedure. It
-does not move or clean up objects an older version created in your destination.
+Infrahub Sync 3.0 has no in-place migration of state and no verified rollback procedure. It does not move or clean up the nodes that an older version created in your destination.
 
   </TabItem>
   <TabItem value="kubernetes" label="Kubernetes">
@@ -386,9 +269,7 @@ after the Job is complete.
 
 During a first install, the Sync API and the worker exit and restart until the bootstrap Job has
 written the bootstrap record, and while PostgreSQL starts. Their pods can show
-`CrashLoopBackOff` for a short time, and a restart count above 0 afterwards. On a test cluster,
-`helm install` returned after 52 seconds; the Sync API restarted 3 times and was ready 23 seconds
-after the Job completed, and the worker restarted 2 times. These numbers come from one install.
+`CrashLoopBackOff` for a short time, and a restart count above 0 afterwards.
 
 Check the release:
 
@@ -460,8 +341,7 @@ cluster.
 The `infrahub-sync` commands in
 [Prepare the destination schema](../mapping/prepare-the-schema.mdx#prepare-the-destination-schema-for-a-compose-deployment) and
 [Prepare a configuration](../plan-and-apply/create-review-apply.mdx#run-the-steps-from-a-compose-deployment) read the same two
-variables. Their `docker compose run` forms do not apply to this deployment. On a test cluster,
-OpsMill ran `whoami`, `configs register` and `configs list` through a port forward.
+variables. Their `docker compose run` forms do not apply to this deployment.
 
 #### Create accounts after the first sign-in
 
@@ -509,26 +389,20 @@ API token or a sign-in session of an account. Neither route was tested on a clus
 version.
 
   </TabItem>
+
 </Tabs>
 
 ## Install the CLI {#install-the-cli}
 
-You run the `infrahub-sync` CLI on any machine that can reach the Sync API, such as your
-workstation, a CI runner, or the Docker host. The CLI is published on
-[PyPI](https://pypi.org/project/infrahub-sync/) and needs Python 3.11 to 3.13.
+Run the `infrahub-sync` CLI on any machine that can reach the Sync API, such as your workstation, a CI runner or the Docker host. The CLI is published on [PyPI](https://pypi.org/project/infrahub-sync/) and needs Python 3.11 to 3.13.
 
-Install the version of the image that your deployment runs. The Sync API reports it as
-`server_version` at `/api/version`. Until version 3.0.0, PyPI holds only pre-releases of V3.
-pip and uv install a pre-release only when you name it, so a range such as
-`infrahub-sync>=3,<4` fails until then.
-
-To install the CLI with uv:
+Install the version of the image that your deployment runs. The Sync API reports it as `server_version` at `/api/version`. To install the CLI with uv:
 
 ```bash
 uv tool install "infrahub-sync==<version>"
 ```
 
-To install it with pip instead, use a virtual environment:
+To install it with pip, use a virtual environment:
 
 ```bash
 python3 -m venv .venv
@@ -536,69 +410,38 @@ python3 -m venv .venv
 pip install "infrahub-sync==<version>"
 ```
 
-Replace `<version>` with the version of your deployment. The CLI depends on the Infrahub SDK,
-not on `infrahubctl`.
+Replace `<version>` with the version of your deployment. The CLI depends on the Infrahub SDK, not on `infrahubctl`.
 
-You can also run the CLI through the Compose deployment's `cli` service, without installing
-it. From the directory that holds `.env`, run
-`docker compose run --rm --no-deps -T cli <command>`, for example
-`docker compose run --rm --no-deps -T cli configs list`. A command that reads a sync configuration
-file needs that file mounted into the container; see
-[Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
+You can also run the CLI through the `cli` service of the Compose deployment, without installing it. From the directory that holds `.env`, run `docker compose run --rm --no-deps -T cli <command>`, for example `docker compose run --rm --no-deps -T cli configs list`. A command that reads a sync configuration file needs that file mounted into the container; see [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
 
-Run `infrahub-sync configs --help` to confirm that you installed V3. V2 has no `configs`
-command. Then [connect the CLI to the Sync API](#connect-the-cli-to-the-sync-api).
+Run `infrahub-sync configs --help` to confirm that you installed V3. V2 has no `configs` command. Then [connect the CLI to the Sync API](#connect-the-cli-to-the-sync-api).
 
 ## Connect the CLI to the Sync API {#connect-the-cli-to-the-sync-api}
 
-The commands on this page are written as `infrahub-sync <command>`. To get the CLI, see
-[Install the CLI](#install-the-cli). From a repository checkout, run each command
-as `uv run infrahub-sync <command>`.
-
-The CLI reads the Sync API URL and the bearer token from two environment variables. Set
-them before the first command. For the local development stack, these are:
+The CLI reads the address of the Sync API and a bearer token from two environment variables. Set them before the first command. For a Compose deployment with the default port, the address is `http://127.0.0.1:8001`, and the token is the value of `INFRAHUB_SYNC_API_TOKEN` in its `.env`:
 
 ```bash
 export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
-export INFRAHUB_SYNC_API_TOKEN=infrahub-sync-dev-token
+export INFRAHUB_SYNC_API_TOKEN=<the value in .env>
 ```
 
-`infrahub-sync-dev-token` is the API token of the stack's `admin` account. The token has no
-command-line option, so it does not appear in shell history or in process arguments.
+The token has no command-line option, so it does not appear in the shell history or in the arguments of a process. `--api-url` overrides the address for one command.
 
-Instead of a token, a person can sign in with an account name and password. Leave
-`INFRAHUB_SYNC_API_TOKEN` unset and run `infrahub-sync login`; the CLI saves a session for the
-address in `INFRAHUB_SYNC_API_URL` and presents it to every later command. When
-`INFRAHUB_SYNC_API_TOKEN` is set and not empty, the CLI presents the variable and not the
-session, except for `login` and `logout`. See
-[Manage accounts](../deploy/security/accounts.mdx). `--api-url` overrides the URL for one command. For a
-[Compose deployment](../deploy/install/overview.mdx) with the default port, the URL is
-`http://127.0.0.1:8001`, and the token is the `INFRAHUB_SYNC_API_TOKEN` value in its `.env`.
+Instead of a token, a person can sign in with an account name and password. Leave `INFRAHUB_SYNC_API_TOKEN` unset and run `infrahub-sync login`. The CLI saves a session for the address in `INFRAHUB_SYNC_API_URL` and sends it with every later command. When `INFRAHUB_SYNC_API_TOKEN` is set and not empty, the CLI sends the variable and not the session, except for `login` and `logout`. See [Manage accounts](../deploy/security/accounts.mdx).
 
-The same commands also run from the `cli` service of a
-[Compose deployment](./first-sync.mdx#run-the-cli-from-the-compose-deployment), as
-`docker compose run --rm --no-deps -T cli <command>`. That service supplies the URL and the
-token. A command that reads a sync configuration file then needs the file mounted into the container;
-see [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
-
-Before its first authenticated request, the CLI checks that the service is compatible. It
-refuses an incompatible service before it sends the token.
-
-To check the token before you start, run:
+Before its first authenticated request, the CLI checks that the service is compatible. It refuses an incompatible service before it sends the token. To check the token before you start, run:
 
 ```bash
 infrahub-sync whoami
 ```
 
-It prints the `actor` that the token authenticates as, whether that actor is an
-`administrator`, and its `roles` and `permissions`. A token the service does not accept fails
-with an authentication error.
+It prints the `actor` that the token authenticates as, whether that actor is an `administrator`, and its `roles` and `permissions`. When the service does not accept the token, the command fails with an authentication error.
 
-In the commands below, replace `CONFIG_ID`, `RUN_ID`, and `CHECKSUM` with the values that
-the previous command printed, and `BRANCH` with the destination branch. Wherever a command
-takes `CONFIG_ID`, you can give the configuration's name instead. The CLI tries the value as
-an identifier first, then as a name. A name belongs to one configuration only.
+In the commands of the other pages, replace `CONFIG_ID`, `RUN_ID` and `CHECKSUM` with the values that the previous command printed, and `BRANCH` with the destination branch. Wherever a command takes `CONFIG_ID`, you can give the name of the configuration instead. The CLI tries the value as an identifier first, then as a name. A name belongs to one configuration only.
 
-## Next step
+## Next steps
 
-Continue with [Run your first sync](./first-sync.mdx), which goes from a registered sync configuration to a reviewed plan and an apply. To try Infrahub Sync with sample data first, see [Try Infrahub Sync with the NetBox demo](./demo.mdx). For the steps of a Compose deployment, see [Run the steps from a Compose deployment](../plan-and-apply/create-review-apply.mdx#run-the-steps-from-a-compose-deployment).
+- Go from a registered sync configuration to a reviewed plan and an apply: [Run your first sync](./first-sync.mdx).
+- See a sync with sample data before you connect your own systems: [Try Infrahub Sync with the NetBox demo](./demo.mdx).
+- Compare Docker Compose with Kubernetes: [Choose Docker Compose or Kubernetes](../deploy/install/overview.mdx).
+- Look up every setting of `.env`: [Configure Infrahub Sync](../deploy/install/configure.mdx).
