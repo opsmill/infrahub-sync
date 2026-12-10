@@ -1,0 +1,25 @@
+dev/specs/docs/introduction-what-is-infrahub-sync.md
+  s_902467517a6b7a::t_30729cfc7e47e9 1-55
+docs/docs/readme.mdx
+  s_902467517a6b7a::t_d2b4b972418ff0 2,5,7,9,12,14,16,18,20,22,24-25,27,29,31,33,38,40-42
+  s_902467517a6b7a::t_1cdcc55c27ea05 35-36
+  s_902467517a6b7a::t_0a58fbe8524aac 11,13,37,39
+dev/specs/docs/introduction-what-is-infrahub-sync.checks.md
+  s_902467517a6b7a::t_1cdcc55c27ea05 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f288a69f2d55ca70cd52c7575383acdee8f4d814",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
