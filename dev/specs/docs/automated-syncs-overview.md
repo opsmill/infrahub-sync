@@ -86,3 +86,12 @@ Steps 9 and 10 (draft round). Draft: `docs/docs/automated-syncs/overview.mdx`. C
 2. Are the planned pages "Start a sync from an Infrahub event" and "Sync only the records that changed" listed in the catalog as plain text, or left out until they exist? The plan places INFP-657 and INFP-658 in 3.x (plan 1861).
 3. What are the page titles and paths of "Review changes in a Proposed Change" and "Sync history and recovery"? Not known; the plan names titles only (plan 1850-1851).
 4. Does the overview mention that a schedule can also save a plan only? The plan entry omits it; `orch` 225-253 describes it.
+
+## Revision 2 (this round)
+
+Verified against the code at branch head: write targets, `operation` plan/sync, `destination-has-no-branches` refusal (`service/schedule_admission.py`, `product_store/models.py` 1250-1337); five-failure stop (`models.py` 1440); full read in managed `plan` and `sync` (`docs/docs/reference/incremental-extraction.mdx`); worker admits a start itself (`service/flow.py` 2630-2640); cadence through Prefect `CronSchedule` (`service/schedule_cadence.py`); no flow retries (grep of `infrahub_sync`); no notification code in `service/`.
+Resolved from code or existing pages: non-Infrahub destination (branch review refused, choose `default-branch`); plan-only schedules (stated in one sentence); paths of "Review changes in a Proposed Change" and "Sync history and recovery" (`plan-and-apply/proposed-change.mdx`, `history-and-recovery/overview.mdx`, `recover.mdx`).
+Removed: the repeated cadence paragraph and the "On demand" and "common default" claims (unsourced); the V2 claim "a sync ran only when someone started it" replaced by the V2 documentation's own words (cron, CI or Prefect ran the CLI).
+Kept TODOs: situation paragraph confirmation; the three intervals; planned pages INFP-657 and INFP-658.
+Rules read since the last gate: all files of the Required reads table, plus `03-patterns/hub-and-spokes.md`, `hub-and-spoke-scope.md`, `comparison-page.md`, `decision-rules.md`, `_checklist.md`. Not read: `tutorial-extraction.md`, `single-page-merge.md`, `tutorial-shape-test.md` (no tutorial, hub pattern fixed), `step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change).
+Comparable docs (Airbyte, Kubernetes CronJob) were not opened: not done.
