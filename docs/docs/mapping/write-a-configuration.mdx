@@ -1,14 +1,15 @@
 ---
 title: Write a sync configuration
+description: Write the sync configuration file for one sync, with its source, destination, stored credentials and write order, before you register it.
 ---
 
 A sync configuration is a YAML or JSON file that names the system a sync reads from, the destination it writes to, and the mapping between them. You write the file once for each sync and register it with Infrahub Sync, and every later sync reads the registered copy, not the file. A V2 `config.yml` file does not work in 3.0 as it is: convert it with `infrahub-sync configs convert`, as [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) describes, or start a new file.
 
-Before you start, [choose the adapter](../integrations/overview.mdx), [store the credentials](../integrations/credentials.mdx) that it needs, and [prepare the Infrahub schema](./prepare-the-schema.mdx) of the branch you write to. Registration loads no schema.
+Before you start, [choose the adapter](../integrations/overview.mdx), [store the credentials](../integrations/credentials.mdx) that it needs, and [prepare the Infrahub schema](./prepare-the-schema.mdx) of the branch you write to. Registration loads no schema, and a plan or sync stops when a kind that the file maps is missing from the destination schema (`MissingMappedKindError`).
 
 ## The complete sync configuration
 
-This sync configuration maps Nautobot locations and devices to the `TestingSite` and `TestingDevice` kinds. [Prepare the Infrahub schema](./prepare-the-schema.mdx) holds a schema that defines both kinds. The Nautobot adapter also needs a `status` on every location and device; see [Nautobot adapter](../integrations/nautobot.mdx).
+This sync configuration maps Nautobot locations and devices to the `TestingSite` and `TestingDevice` kinds. [Prepare the Infrahub schema](./prepare-the-schema.mdx) holds a schema that defines both kinds. The records that Nautobot must hold for the adapter to read them are listed under Requirements on the [Nautobot adapter](../integrations/nautobot.mdx) page.
 
 ```yaml
 format_version: 1
@@ -51,7 +52,9 @@ The repository holds a second example in [`examples/netbox_to_infrahub/sync-conf
 
 ## What the file holds
 
-The file has two top-level keys: `format_version`, which is optional and accepts only `1`, and `configuration`. A top-level `credentials` key is refused. The `configuration` key holds a `name`, a `source` block, a `destination` block and the `schema_mapping` list, and optionally `order` and `diffsync_flags`. It holds no token, no password and no generated code. [Sync instance configuration](../reference/config.mdx) lists every key.
+You write two top-level keys: `format_version`, which is optional and accepts only `1`, and `configuration`. A top-level `credentials` key is refused. The code also accepts `configuration_metadata` and `omissions`; no guide describes either, and the [Sync configuration reference](../reference/config.mdx#top-level-keys) says so.
+
+The `configuration` key holds a `name`, a `source` block, a `destination` block and the `schema_mapping` list, and optionally `order` and `diffsync_flags`. The file holds no token and no password. The reference lists every key of `configuration`, including `incremental`, which the Sync service accepts and does not use.
 
 ## Source and destination
 
@@ -60,7 +63,7 @@ The file has two top-level keys: `format_version`, which is optional and accepts
 - `name` selects the adapter. A destination is `infrahub`, or another adapter whose declaration contains the role `destination`, such as Peering Manager; see [Write to Peering Manager](../integrations/peering-manager.mdx#write-to-peering-manager). A source is any installed adapter that declares the role `source`. Registration refuses a block whose adapter lacks the role, with `adapter-role-mismatch`.
 - `url` is the address that the worker uses. On a Compose deployment the worker runs in a container, and `localhost` there is the worker container, so declare an address that the container can reach. Environment variables such as `NETBOX_URL` do not replace it. To change an address or any other setting, register the edited file as a new version with `configs version`.
 - `credential` names the stored credential that holds the token or the password.
-- `settings` holds the settings that the adapter accepts. The adapter page lists them.
+- `settings` holds the settings that the adapter accepts. The adapter page lists them. For an Infrahub destination, `settings.branch` is optional: when the file declares it, every run writes to that branch; see [Choose the destination branch](./register-and-validate.mdx#choose-the-destination-branch).
 
 ## Credentials
 
@@ -68,7 +71,7 @@ Each block that authenticates names a stored credential with `credential: <name>
 
 ## Write order
 
-Infrahub Sync writes a referenced kind before the kinds that reference it. In the example, `TestingSite` nodes are written before `TestingDevice` nodes, because `site` references `TestingSite`. Add an `order` list under `configuration` only to replace the computed order. Every kind in it needs a `schema_mapping` entry:
+Infrahub Sync writes a referenced kind before the kinds that reference it. In the example, `TestingSite` nodes are written before `TestingDevice` nodes, because `site` references `TestingSite`. Add an `order` list under `configuration` only to replace the computed order:
 
 ```yaml
   order:
@@ -76,11 +79,13 @@ Infrahub Sync writes a referenced kind before the kinds that reference it. In th
     - "TestingDevice"
 ```
 
+{/* TODO: The reference says that every kind in `order` needs a `schema_mapping` entry. No check in the Infrahub Sync code refuses a kind that has none, so what happens is not known. A maintainer of Infrahub Sync can supply it. */}
+
 [Automatic write order](../reference/config.mdx#automatic-write-order) describes how Infrahub Sync computes the order.
 
 ## Creates, updates, and deletes
 
-A plan lists three kinds of changes: a create for a source record that the destination has no node for, an update for a node in both systems whose values differ, and a deletion for a node in the destination that has no record in the source. Applying a plan writes the creates and the updates and never applies a deletion. The plan lists deletions only when the sync read the source and the destination in full. [Deletes in a plan](../reference/cache-layout#deletes-in-a-plan) describes the listing.
+A plan lists three kinds of changes: a create for a source record that the destination has no node for, an update for a node in both systems whose values differ, and a deletion for a node in the destination that has no record in the source. Applying a plan writes the creates and the updates and never applies a deletion. The plan lists deletions only when the sync read the destination in full. [Deletes in a plan](../reference/cache-layout.mdx#deletes-in-a-plan) describes the listing.
 
 Add the optional `diffsync_flags` list under `configuration` to change what a plan contains. `SKIP_UNMATCHED_SRC` removes the creates, so a sync only updates nodes that already exist. `SKIP_UNMATCHED_DST` is always in effect, whether the list names it or not, so no flag makes an apply delete a node.
 
@@ -93,12 +98,12 @@ Add the optional `diffsync_flags` list under `configuration` to change what a pl
 
 Two rules come from the destination schema, and a sync configuration that does not follow either one registers without an error.
 
-- **Identifiers must stay unique under the uniqueness constraint of the kind.** Two source records that give the same values for the constraint are one node to Infrahub. The plan lists them as a problem and leaves them out. For example, a `DcimDevice` in the `infrahub/traditional-infrastructure-sot` schema is unique by name, so two NetBox devices with the same name in different sites are left out. Filter one of them, or build a unique name with a transform.
+- **Identifiers must be unique for each node.** Infrahub Sync keys each planned node on the human-friendly ID or on one uniqueness constraint of its kind, as [Map fields, identifiers and relationships](./map-data.mdx#the-destination-key) describes. In the schema of [Prepare the Infrahub schema](./prepare-the-schema.mdx), `TestingDevice` is unique by `name`, so two Nautobot devices with the same name in different locations are one node to Infrahub. The plan lists them as a `duplicate_source_identity` problem and leaves both out. Filter one of them, or build a unique name with a transform. Records that would form the same human-friendly ID are listed as a `destination_identity_collision` problem.
 - **A Dropdown attribute takes one of the choices of the schema.** Validation against a branch reports a fixed `static` value outside the choices as `destination-dropdown-value-not-in-choices`. The plan reports a value from a source record as a `dropdown_value_not_in_choices` problem and leaves the record out. Translate source values to the choices with a transform.
 
 ## Check and register the file
 
-1. Validate the file with `infrahub-sync configs check`, which reports errors before you register it.
+1. Validate the file with `infrahub-sync configs check`, which reports errors before you register it. Add `--branch` to check the mapping against the schema of an Infrahub branch.
 2. Register it, as [Register and validate a sync configuration](./register-and-validate.mdx) describes.
 3. [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx).
 
