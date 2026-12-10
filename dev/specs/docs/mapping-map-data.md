@@ -86,3 +86,25 @@ The user approved the drafting round, so these gates are written here and the wo
 - Step 9 audit passes run: factual (claims re-checked against `infrahub_sync/cli.py`, `frontend/src/features/configurations/PackageReview.tsx` and the existing pages), placement (file path matches this outline), customer data (no customer or personal name in the page), voice failure modes and naturalness (read through; subject and verb walks in `dev/specs/docs/mapping-map-data.checks.md`), terminology, corrections ledger (no user corrections in this session: none to apply), overview page content (overview page only), thin input (the why-layer comes from Notion; open items are TODO comments).
 - Step 10: the pull request description for the group is `dev/specs/docs/mapping.pr.md`.
 - Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`. Not read: `step-5-sidebar.md`, `step-7-redirects.md` (the sidebar and redirects are done once at merge), `step-11-lint-commit-push.md`, `_checklist.md`.
+
+## Revision round (code re-check)
+
+Kind of work: smaller update with a full re-read (page exists; outline and checks from earlier rounds updated). Repository: `opsmill/infrahub-sync`, docs in `docs/docs/`, build `pnpm run build`.
+
+### Gate: existing content and research
+
+- Open question 1 resolved from code: a sync removes the peer of an optional relationship when the source value is empty. `infrahub_sync/plan/derive.py:618-682` (conditions), `plan/models.py:96-127` (empty `peers` under cardinality one), `adapters/infrahub.py:1911-1936,1972-1978` (write as null), `cli.py:1801` (`becomes empty` and `-> no peers`), `plan/problems.py:497-535` (required relationship: `required_relationship_empty_in_source`). `deploy/install/platforms-and-limits.mdx` line 49 is wrong; `plan-and-apply/create-review-apply.mdx` lines 595-602 is right.
+- Email, URL and Color TODO resolved: `runtime_schema/models.py:36-54` types them as `str`; a type failure is a `wrong_value_type` problem (`__init__.py:977-996`, `plan/problems.py:81`).
+- `identifiers` is optional in code (`generator/__init__.py:58-76`: falls back to unique mapped attributes); the reference table says Required.
+- Static values: adapters repo `origin/main` `adapters/*/adapter.py`: ACI, Generic REST API, IP Fabric and Slurp'it test `if field.static:`; NetBox, Nautobot, Prometheus, Microsoft Graph and Webex test `is not None`; Django REST API and Peering Manager inherit the Generic REST API method. The custom adapter example keeps falsy values (`examples/custom_adapter/custom_adapter_src/custom_adapter.py:158`), so the reference page is stale there.
+- Destination key: `plan/keying.py:200-249`, `configuration/schema_validation.py:253-289`, `runtime_schema/worker.py:445-465`; Peering Manager builds the key from the mapping `identifiers` (adapters repo `djangorestapi/openapi.py:315-331`).
+- Comparable docs: not opened in this round either (Airbyte, Meltano); the structure rests on the plan model page. Not known: what they add.
+- Rules read: all rows of the required-reads table that apply, except `02-workflow/step-2.5-spec-review.md` (the approved plan is the structure), `03-patterns/*` and `01-principles/tutorial-shape-test.md` (not an overview, comparison or tutorial page; pattern fixed by the plan), `02-workflow/step-5-sidebar.md` and `step-7-redirects.md` (no sidebar or URL change).
+
+### Gate: outline
+
+Scope: the page as the plan defines it, plus what the code check added: default identifiers, identity change, removing a relationship, peers the source does not return, the left-out problems in the plan review, the validation findings, Peering Manager key, interface tabs for reading a plan. Same sections as the table above; the Limits section no longer holds the relationship question.
+
+### Gate: pre-PR audit
+
+Passes: factual (every claim above re-opened in code), placement (file unchanged), customer data (none), voice failure modes and naturalness (read through; walks in `mapping-map-data.checks.md`), terminology ("sync configuration", `configuration_checksum` not used on this page), corrections ledger (no user corrections), thin input (the situation paragraph is sourced to the plan entry).
