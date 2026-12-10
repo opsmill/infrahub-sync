@@ -43,3 +43,18 @@ Plan entry: plan.txt line 1200 (the Notion connector is unavailable, so the plan
 ## Length
 
 Plan: 90 to 130 lines. The old page had 401.
+
+## Round 2 pass (Steps 0 to 3 gates written in place of the user)
+
+Work: reorganizing and checking an existing how-to page. Scope: fix what the code contradicts; keep the structure and the anchors `who-can-use-a-stored-value` and `create-a-credential`. Placement unchanged.
+Findings fixed, each against the code:
+- The HTTP examples put the token in the `jq` command line (`--arg`), which contradicted the sentence above them. Now `env.NETBOX_TOKEN`.
+- The `credentials delete` error example lacked the `run_id`, `mutation_id` and `message` lines. Output taken by running the CLI test fixture.
+- The settings the worker fills are `token`, `username`, `password`, `auth`, `api_key` and `client_secret` (`configuration/models.py:49`, adapter declarations); the page named three.
+- Description: up to 500 printable characters, refused when it holds a value (`product_store/models.py:1046`, `credential_models.py`, `credential_actions.py:856`).
+- List and view commands added to the permissions section (`cli_credentials.py:223,242`).
+- Configuration Manager note now says what registration checks (`credential_admission.py:105`) and drops the claim that the worker sends the value.
+- Web: non-managers see a request to ask a Credential Manager (`CredentialRefusal.tsx:60`).
+- Failure cause list adds unset worker variables (`failure_cause.py:781`).
+Table checked against `opsmill/infrahub-sync-adapters` origin/main declarations: unchanged. `djangorestapi` is declared there and documented nowhere: left out.
+Rules read since last gate: all files in the Start, Research, Plan, Draft, Build (step-6, step-8) and Ship rows, plus step-2.5 and `_checklist.md`. Not read: step-5-sidebar and step-7-redirects (no sidebar or URL change).
