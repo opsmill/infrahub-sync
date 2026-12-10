@@ -315,8 +315,6 @@ docker compose -p infrahub down --volumes
 
 When a run fails, `plan`, `apply` and `sync` print the phase of the run, for example `phase: plan-failed`. When the Sync API recorded the class of the error, they also print `<stage> failed: <ErrorClass>`, a `cause:` line and a `hint:` line. For the causes and what to do about each one, see [Recover a failed sync](../history-and-recovery/recover.mdx).
 
-{/* TODO: the documentation plan leaves open where this section belongs, because the Prefect UI is not an interface for readers. The product owner can say whether it moves to "Recover a failed sync" or "Troubleshoot a deployment". */}
-
 When that output does not explain the failure, read the record and the log of the run, then the flow run:
 
 1. Print the record of the run. It repeats the failure lines and includes the `prefect_flow_run_url` line:

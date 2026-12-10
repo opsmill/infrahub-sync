@@ -44,7 +44,7 @@ Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`, `04-inf
 - Pattern: scenario tutorial; the shape test passes (one scenario, running example, check after each step, closing summary).
 - Why-layer: the opening says what the reader has at the end and why each step is done once with real data. Sourced from plan.txt lines 898-900.
 - Pull request scope: one pull request, merged by the coordinator.
-- Left out and why: moving "When a run fails" and the troubleshooting section to the deploy pages (the plan leaves the destination undecided; another group owns those pages).
+- Left out and why: moving "When a run fails" and the troubleshooting section to the deploy pages (the plan leaves the destination undecided; another group owns those pages). Answered: both sections stay with the tutorial, user decision 10 December 2026.
 
 | Section | Today | After |
 |---|---|---|
@@ -64,4 +64,4 @@ Rules read: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.
 - TODO: Sync service from the container image or a checkout (open question 14).
 - TODO: the tag `netbox/v1.0.1`; no `netbox/*` tag exists in the local copy of `opsmill/infrahub-sync-adapters`.
 - TODO: Infrahub web interface labels in step 10 (Infrahub repository).
-- TODO: where "When a run fails" lives (plan leaves it undecided).
+- Answered: where "When a run fails" and "Troubleshooting" live. They stay with the tutorial, user decision 10 December 2026; the TODO comment is removed from the page.
