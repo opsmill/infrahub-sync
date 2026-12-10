@@ -1,152 +1,80 @@
 # Outline: Configure Infrahub Sync
 
-- Page: `docs/docs/deploy/install/configure.mdx` (new file, merged from existing pages). Plan entry: [plan.txt lines 2802-2859](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93).
-- Kind of work: reorganizing existing docs (a merge). The facts are in `compose-deployment.mdx` and `kubernetes.mdx` under `docs/docs/deploy/install/`.
-- Page type: how-to, with a tab for Docker Compose and a tab for Kubernetes. Proposed length: 150 to 220 lines. Each setting is named once and linked to "Service settings"; one short example per tab; no full `.env` file.
-- Branch: `docs/outline-section-deploy-a`. One pull request for the section (to confirm).
+- Page: `docs/docs/deploy/install/configure.mdx`. Plan entry: plan.txt lines 2802-2859 ([plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)).
+- Kind of work: reorganizing existing docs. Commit `d8f61537f` folded the Compose and Kubernetes pages into this page, which grew to 963 lines with the whole settings reference, upgrade notes and credential text. The plan sets 150 to 220 lines, one name per setting, and links to "Service settings", which now exists at `reference/service-settings.mdx`.
+- Page type: how-to, with tabs for Docker Compose and Kubernetes (`groupId="installation"`). Pattern: single-page merge.
+- Branch: `docs/page-deploy-install-configure`, local only.
 
 ## Decision
 
-- Scope options:
-  - Asked for: a new page with six topics from the plan (about 150 lines).
-  - Fuller: also move the text that today sits in the 1,700-line Compose page and the Kubernetes page out of them, so the two pages stop carrying settings. About 150 lines removed from `compose-deployment.mdx` lines 88-184, 283-324, 481-548 and from `kubernetes.mdx` lines 348-400, 493-572.
-- Recommendation: the asked-for scope for this page; the removals are Step 8 work in the same pull request, so that no setting is described in two places. Reason: the plan says each setting is named once (plan line 2853), and two copies would drift.
-- Open: whether the Kubernetes tab is written before the Helm chart is published (question 2).
+- Scope options: (a) keep the folded 963 lines and fix them; (b) the plan's scope, a short how-to with the reference left to "Service settings" (about 430 lines after the rewrite, because the tests and inbound links keep four sections that the plan does not list).
+- Chosen: (b). Reason: the folded page named each setting twice (required values, admin recovery, own object storage and PostgreSQL each appeared in a tab and again in the reference), and `service-settings.mdx` now holds the table of every variable.
+- Anchors kept because other pages link to them: `#configuration-prerequisites`, `#an-example-env`, `#recover-or-rotate-the-admin-account`, `#use-your-own-s3-compatible-store-with-compose`, `#every-setting-by-installation` (heading "Find a setting"), `#settings` (Kubernetes values table), `#credentials-in-a-sync-configuration` (short section that points to "Store source credentials").
+- Kept for the tests in `tests/compose/test_documentation.py`: a section whose heading starts with "The `.env` file" that holds the refusal text, the six internal credentials with their defaults in a table, the example and the generator script.
 
 ## What the research changed
 
-- Tabs are right here, because the task is the same on both installations and the reader picks a tool (`rules/03-patterns/comparison-page.md`, "Table, prose, or tabs"). The inputs and the result are the same; only the file differs.
-- The plan lists the work pool setting under two names (plan line 2855). Code settles it: `docker-compose.yml` reads `INFRAHUB_SYNC_WORK_POOL` from `.env` (lines 75 and 358) and gives the services `INFRAHUB_SYNC_SERVICE_WORK_POOL` (`infrahub_sync/service/deploy.py` line 20). The Kubernetes value is `settings.workPool` (`kubernetes.mdx` line 357). The page uses `INFRAHUB_SYNC_WORK_POOL` on the Compose tab and `settings.workPool` on the Kubernetes tab, and does not name the service variable.
-- Plan approval is removed (PR #471, ADR 0071; `dev/adr/0071-plan-approval-is-removed.md`; `changelog/+remove-plan-approval.removed.md`). The current `compose-deployment.mdx` no longer lists `INFRAHUB_SYNC_REQUIRE_APPROVAL` in its settings table (lines 149-182). The page names no approval setting. The Helm chart's `settings.requireApproval` is in the chart repository and is not checked here (question 3).
-- Since the plan was written, the Compose page gained settings for adapter installs (`compose-deployment.mdx` lines 173-175 and 588-723). The decision "pages do not mention adapter environment variables" applies: this page lists none of them (question 4).
+- Work pool: Compose reads `INFRAHUB_SYNC_WORK_POOL` (`docker-compose.yml` lines 75 and 358); the chart value is `settings.workPool` (chart `values.yaml` line 80). Both appear, in the Kubernetes values table.
+- Plan approval is removed: no approval setting on the page. The chart no longer has `settings.requireApproval` (chart commit `8950958`), which answers the earlier question 3.
+- Corrected statements: the sessions of `admin` end only when the password changed (`infrahub_sync/service/auth.py` lines 199-216); the database script, not PostgreSQL, sets a role's password only when it creates the role (`docker-compose.yml` lines 483-493; chart `templates/postgresql.yaml` lines 18-44, which now also runs on every bootstrap, so the earlier text "only when its volume is empty" was out of date).
+- The worker-token, encryption-key and "which service holds what" text, the upgrade notes for earlier builds, the NetBox and Nautobot notes and the Infrahub permissions for scheduled runs left this page, as the plan's "Deliberately elsewhere" list says. Permissions are on `plan-and-apply/proposed-change.mdx`; the key and token are on `deploy/security/secrets.mdx`.
 
 ## Section plan
 
-Paths relative to `docs/docs/`.
-
-### Opening (2 to 4 lines)
-
-- Some defaults fit only a trial. The internal passwords of PostgreSQL, Prefect and the object storage are written in a public file, and automatic resume is off. A team that keeps real data changes them before the first start. Source: `deploy/install/compose-deployment.mdx` lines 119-131, 177; plan line 2808.
-- Why before the first start: PostgreSQL sets a role's password only when it creates the role. Source: `compose-deployment.mdx` lines 128-131.
-
-### Where each installation reads its settings
-
-- Compose: `.env` beside `docker-compose.yml`. Kubernetes: the Secret named in `credentials.existingSecret` for credentials, and the values file for other settings. Source: `compose-deployment.mdx` lines 88-92; `kubernetes.mdx` lines 144-147 and 348-352.
-- "Service settings" lists every setting (plan line 2810). Link target: `reference/` page named "Service settings" in the plan (plan line 3852); path not known (question 5).
-
-### The three required values
-
-- The `admin` password (12 to 1,024 characters of valid UTF-8, `infrahub_sync/service/settings.py` lines 88-91), the encryption key (32 bytes after base64 decoding, `settings.py` lines 76 and 286-298; it cannot be changed later, `compose-deployment.mdx` line 104), and the token of the `worker` account. Docker Compose does not start without them (`compose-deployment.mdx` lines 90-97).
-- The tokens and passwords of source and destination systems are not settings. An administrator stores them in Infrahub Sync (`compose-deployment.mdx` lines 111-112). Link: "Store source credentials".
-
-### Replace the internal passwords
-
-- One short list of the variables: `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`, `INFRAHUB_SYNC_PRODUCT_PASSWORD`, `INFRAHUB_SYNC_PREFECT_PASSWORD`, `INFRAHUB_SYNC_PREFECT_AUTH_STRING`, `INFRAHUB_SYNC_S3_ACCESS_KEY`, `INFRAHUB_SYNC_S3_SECRET_KEY`. Source: `compose-deployment.mdx` lines 133-140. Question 6: the plan names three internal passwords (plan line 2820); the file has six values. The page follows the file.
-- A password in a connection string must be URL-safe, or the reader sets the whole connection string (`compose-deployment.mdx` lines 144-147).
-- Handle `.env` as a secret: readable by its owner only, never loaded into a shell with `source`. Source: `compose-deployment.mdx` lines 182-256 (the generator example) and `deploy/observe/day-2-operations.mdx` lines 170-171.
-
-### The `admin` account
-
-- The installation creates `admin` from the environment, and applies its password at each start (`compose-deployment.mdx` lines 114-117). To change the password or token, edit the value, then run `docker compose up -d --wait --no-deps sync-api`; `docker compose restart` does not apply it (`compose-deployment.mdx` line 1570; `day-2-operations.mdx` lines 151-157). Kubernetes: `kubernetes.mdx` lines 327-347.
-- Link: "Manage accounts".
-
-### Use the team's own PostgreSQL and object storage
-
-- PostgreSQL: set the whole connection string (Compose, `compose-deployment.mdx` lines 144-147), or on Kubernetes turn off the bundled PostgreSQL and create the roles and databases (`kubernetes.mdx` lines 493-536).
-- Object storage: point the settings at an S3-compatible store; on Compose set `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` (`compose-deployment.mdx` lines 481-499). The store must refuse a second write with `If-None-Match: *` (`compose-deployment.mdx` lines 530-548). Only Silo was tested, outside the deployment (`compose-deployment.mdx` lines 546-548). Kubernetes: `kubernetes.mdx` lines 538-572.
-- Moving to another store does not copy earlier plans and run files (`compose-deployment.mdx` lines 546-549).
-- Note on the plan text: the plan says the store "must accept conditional writes". The page says what the code checks: the first write succeeds and the second is refused (`compose-deployment.mdx` lines 530-538).
-
-### Automatic resume
-
-- Off by default. Compose: `INFRAHUB_SYNC_AUTOMATIC_RESUME` in `.env` (`compose-deployment.mdx` line 177; `docker-compose.yml` line 300). Kubernetes: no value exists yet; set it through `api.extraEnv` (`kubernetes.mdx` lines 368-377). Link: "Recover a failed sync" for what it does (plan line 2837).
-- Accepted values and the startup error for another value: left to "Service settings" (`compose-deployment.mdx` line 177).
-
-### Apply a change and check it
-
-- Compose: `docker compose up -d --wait` (`compose-deployment.mdx` lines 1569-1571). Kubernetes: `helm upgrade`; after a change to a Secret created by the reader, restart the pods that read it (`kubernetes.mdx` lines 364 and 387-395). Check the result on the Health page (plan line 2843).
+1. Opening: defaults that fit only a trial; why before the first start. Source: `docker-compose.yml` lines 31-43; plan line 2808.
+2. Where each installation reads its settings (tabs). Source: chart `values.yaml` lines 24-25.
+3. Set the three required values. Sources: `settings.py` lines 76-94, 245-249, 286-298.
+4. Replace the internal passwords. Source: `docker-compose.yml` lines 57-60, 93-122, 218.
+5. The `.env` file of a Docker Compose installation: refusal text (`docker-compose.yml` lines 289, 306, 310), internal credentials table, example, generator, `cli` token (`docker-compose.yml` lines 441-463), shell override.
+6. Recover or rotate the `admin` account (tabs). Sources: `serve.py` 199-258; `auth.py` 199-216; `account_actions.py` 618-630.
+7. Connect to your PostgreSQL server (tabs). Source: chart `values.yaml` 134-137; `_helpers.tpl` 410-463.
+8. Use your own S3-compatible store (tabs), then what Sync needs from the store. Sources: `bootstrap.py` 101-118, 153-263, 296-343, 463.
+9. Turn on automatic resume (tabs). Sources: `docker-compose.yml` line 300; `recover.mdx` lines 241-249.
+10. Find a setting: link to Service settings; Kubernetes values table. Source: chart `values.yaml` 71-87, 255-290.
+11. Credentials in a sync configuration: three sentences and a link.
+12. Apply a change and check it (tabs), link to Check health.
+13. Related pages.
 
 ## Not on this page
 
-- The script that writes `.env` and the first start: "Install Infrahub Sync".
-- Credentials of sources and destinations: "Store source credentials".
-- Infrahub permissions a token needs for scheduled syncs: "Review changes in a Proposed Change".
-- NetBox and Nautobot notes: the adapter pages. Upgrade notes for earlier builds: removed.
-- Adapter install settings and their network: not on this page (decision), see question 4.
-- Private certificate authority: its own page.
+- Adapter install settings and the network of an adapter install on Kubernetes: one sentence and a link to "Install and manage adapters"; the Kubernetes detail that was folded in (volume without `noexec`, `flock` limit, proxy and `netrc` settings, changes the chart needs) is listed in the report for the owner of that page.
+- Upgrade notes for earlier builds: removed (plan lines 2852).
+- Rotation of database and object store credentials: no tested procedure; a TODO stays.
 
 ## Corrections ledger
 
-- None yet in this session.
-
-## Source mapping
-
-| Section | Open these before drafting |
-| --- | --- |
-| Opening, required values, internal passwords | `compose-deployment.mdx` lines 88-184; `settings.py` lines 76-91 |
-| `admin` account | `compose-deployment.mdx` lines 283-324; `kubernetes.mdx` lines 320-347; `day-2-operations.mdx` lines 135-171 |
-| Own PostgreSQL and storage | `compose-deployment.mdx` lines 481-548; `kubernetes.mdx` lines 493-572 |
-| Automatic resume | `compose-deployment.mdx` line 177; `kubernetes.mdx` lines 368-380; `day-2-operations.mdx` lines 194-295 |
-| Apply and check | `compose-deployment.mdx` lines 1561-1571; `kubernetes.mdx` lines 348-397 |
+- None in this session.
 
 ## Gate summaries
 
 ### Gate 0: triage
-
-- Kind of work: reorganizing existing docs, a merge of two long pages. The plan is the outline, so the route is Step 2.5.
-- Gap: none that blocks. The situation is sourced to the shaping brief (plan line 2808).
-- Repository: `opsmill/infrahub-sync`, Docusaurus, default branch `main`.
-- Rules read since the skill started: shared with the other outlines of this group, listed in `dev/specs/docs/deploy-install-overview.md`, Gate 0.
+- Kind of work: reorganizing existing docs (a merge that over-merged). Route: Step 2.5 with the plan as the outline.
+- Gap: none that blocks.
+- Rules read since the skill started: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`.
 
 ### Gate 2: audit
-
-- Pages read in full for this outline: the settings and reset parts of `compose-deployment.mdx` (lines 1-185, 481-548, 588-647, 774-807, 1525-1724), `kubernetes.mdx` (lines 1-40, 117-146, 348-402, 630-770), `day-2-operations.mdx` (lines 47-175), `platforms-and-limits.mdx`, `sidebars.ts` lines 84-126. Lines 185-480 and 650-773 of the Compose page and the rest of the Kubernetes page were read only by heading: this is stated, not hidden.
-- Inconsistencies: the work pool setting has two names, resolved above; the plan line numbers (commit `7013bdf6`) differ from the current files, so every citation here uses the current line numbers.
-- Tutorial-shaped parts: none.
-- Rules read since the last gate: none new (shared reads).
+- Pages read in full: `configure.mdx` (963 lines before), `reference/service-settings.mdx` lines 1-147, `deploy/security/secrets.mdx`, headings of `overview.mdx`, `install.mdx`, `adapters.mdx`, `recover.mdx`, `credentials.mdx`, `private-ca.mdx`; chart `values.yaml` in full.
+- Findings: the folded page duplicated its own sections and `service-settings.mdx`; two statements were wrong or out of date (see above); the link text "Schedule sync runs" pointed at `proposed-change.mdx`.
+- Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`.
 
 ### Gate 2.5: spec review
-
-- Placement: Install & configure, how-to; matches the navigation map.
-- Merge candidates: the settings text in the Compose and Kubernetes pages and this page share a name root; the plan already treats them as one move.
-- Finding: the page needs an inbound link from the overview, the install pages and "Service settings"; Step 8.
-- Rules read: none new.
+- Placement matches the navigation map (Deployment & Management, Install & configure). The folded page broke the plan's "each setting named once" rule.
+- Rules read since the last gate: `02-workflow/step-2.5-spec-review.md`.
 
 ### Gate 2.7: comparable docs and gaps
-
-- Comparable page: Infrahub's `configure-infrahub.mdx` (plan line 2805). Not re-read; its shape (find the setting, set it in each installation, tabs) is in the plan entry.
-- Adjacent Infrahub mechanism a reader could confuse: stored credentials of the Sync API (for sources and destinations) against `.env` values (for the installation). The page states the split in one sentence (`compose-deployment.mdx` lines 111-112).
-- Domain lifecycle (configure): set, apply, check, rotate. Rotation of database and object store credentials has no tested procedure (`day-2-operations.mdx` line 149); the page says so in one sentence.
-- Not sourceable, so asked: questions 1 to 6.
-- Rules read: none new.
+- Comparable page: Infrahub `configure-infrahub.mdx` as named in the plan (not re-read; its shape is in the plan entry). Adjacent mechanism: stored credentials (Sync API) against `.env` values (installation); stated in one sentence.
+- Not sourceable: questions in `deploy-install-configure.questions.md`.
+- Rules read since the last gate: none new.
 
 ### Gate 3: outline
-
-- Pattern: single-page merge with tabs.
-- Rules read: none new.
-
-## Open questions
-
-1. Settings that affect writes to destinations other than Infrahub: which systems must the installation reach, and which credentials does it store? Not known ([plan line 2857](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)).
-2. The Kubernetes tab waits for the Helm chart ([plan line 2859](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)). Is the tab written now, from `kubernetes.mdx` lines 348-400, or left out until the chart is published?
-3. The Helm chart has `settings.requireApproval` (plan line 2856) and needs a change in the chart repository. Has the chart changed? Not checked; no source in this repository.
-4. Pull request [#463](https://github.com/opsmill/infrahub-sync/pull/463) added adapter installs from a Git repository or an archive. The Compose file now sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` and a volume on `sync-worker` ([`docker-compose.yml`](https://github.com/opsmill/infrahub-sync/blob/docs/v3-adapter-pages/docker-compose.yml) and `compose-deployment.mdx` lines 588-723), and the worker reads package indexes through `INFRAHUB_SYNC_RUNTIME_INDEX_URL` (line 173). Does a team ever set these before the first start? If so, the decision not to mention adapter variables leaves them undocumented on every page.
-5. What is the path of the "Service settings" page that this page links to ([plan line 3852](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93))? It is not in `docs/sidebars.ts` today.
-6. The plan lists three internal passwords (PostgreSQL, Prefect, object storage); [`compose-deployment.mdx` lines 133-140](https://github.com/opsmill/infrahub-sync/blob/docs/v3-adapter-pages/docs/docs/deploy/install/compose-deployment.mdx#L133-L140) lists six values, including the Prefect API credential and the two storage keys. Confirm that the page lists the six.
-
-## Gate summaries after drafting
+- Pattern: single-page merge with tabs; one pull request for the section (coordinator decides).
+- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/comparison-page.md`, `03-patterns/decision-rules.md`, `03-patterns/single-page-merge.md`, `01-principles/tutorial-shape-test.md`, `03-patterns/section-wide-migration.md`. Not read: `03-patterns/overview-page-content.md` (the page is not an overview), `03-patterns/hub-and-spokes.md`, `hub-and-spoke-scope.md`, `tutorial-extraction.md` (not the recommended pattern).
 
 ### Gate 9: pre-PR audit
-
-- Page: `docs/docs/deploy/install/configure.mdx`. Written at the path of this outline; the sidebar entry, removals and redirects are left for the merge.
-- Factual pass: each claim was checked again against the current Compose, Kubernetes and day-2 pages, and the password length and encryption key size against `infrahub_sync/service/settings.py` lines 76-91. The work pool setting is not on the page; the decision on its two names is in the outline.
-- Placement pass: path and section match this outline and the navigation map (Deployment & Management).
-- Customer-data pass: no customer or personal names; example host `s3.example.com` only. The plan line that cites a customer call is not carried onto the page.
-- Voice, terminology and naturalness passes: counts and path in `configure` checks file named in `deploy-a.pr.md`. Corrections ledger: no corrections made in this session.
-- Thin-input tell: the situation paragraphs are reasoned and marked with TODO comments.
-- Build passed, rumdl and Vale clean (3 pages).
-- Rules read: the Draft, Build and Ship rows of the required reads (listed in `deploy-a.pr.md`).
+- Factual pass: every claim re-checked against `docker-compose.yml`, `settings.py`, `bootstrap.py`, `serve.py`, `auth.py`, `account_actions.py` and the chart on `feat/infrahub-sync-chart` (`values.yaml`, `_helpers.tpl`, `postgresql.yaml`).
+- Placement, customer-data (only `s3.example.com`, `<placeholders>`), terminology ("sync configuration", "Store source credentials"), voice and naturalness passes: counts in `deploy-install-configure.checks.md`.
+- Build, rumdl, Vale and `tests/compose/test_documentation.py` (220 tests) pass.
+- Rules read: Draft row (`step-4-create-files.md`, `voice-and-tone.md`, `actors-and-causality.md`, `right-altitude.md`, `explain-and-describe.md`, `steps-vs-sections.md`, `failure-modes.md`, `checking-prose.md`), Build row (`step-6-build-verify.md`, `step-8-cross-reference.md`), Ship row (`audit-rigor.md`, `spec-drift.md`, `step-9-pre-pr-audit.md`, `step-10-pr-description.md`, `step-11-lint-commit-push.md`). Not read: `step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change).
 
 ### Gate 10: PR description
-
-- Written once for the group at `dev/specs/docs/deploy-a.pr.md`.
+- Written once for the group by the coordinator.
