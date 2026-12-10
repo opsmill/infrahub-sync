@@ -9,7 +9,7 @@ The main menu has one entry for each page below, in this order. The screenshots 
 
 ## Configurations
 
-Open **Configurations** to find a sync configuration and register a new one. The page groups sync configurations by the state of their latest sync, and you can search by name, source system, destination, branch or mapped kind. Open a configuration to see its versions, source system and destination, mapping and recent syncs.
+Open **Configurations** to find a sync configuration and register a new one. The page groups sync configurations by the state of their latest sync, under **Needs your attention**, **Running**, **No current plan** and **In sync**, and you can filter them by state. Search matches names, IDs, systems, hosts, branches and mapped kinds. Open a configuration to view one version at a time: its source system and destination, its mapping, which you can compare with an earlier version, and the latest syncs of that version.
 
 ![Configurations grouped by their latest run state](../media/web-interface/configurations.png)
 
@@ -19,18 +19,21 @@ To register a configuration or a new version, drop a sync configuration file ont
 
 ### Start a sync
 
-On a configuration's page, select **Start run**. In **Start a run**, choose the destination branch and one of two options:
+On a configuration's page, select **Start run**. **Start a run** names the version and asks for the following:
 
-- **Plan for review** saves a plan and writes nothing. You view the plan, then apply it.
-- **Sync without review** creates the plan and applies it in one step, so nothing is reviewed before Infrahub is changed. It does not delete nodes.
+- **Destination branch**: the branch in Infrahub to write to. Leave it empty to write to `main`. When the version of the configuration sets a branch, the dialog shows that branch and you cannot change it. When the destination has no branches, the dialog has no branch field.
+- **What the run does**, with one of two options:
+    - **Plan for review** saves a plan and writes nothing. You view the plan, then apply it.
+    - **Sync without review** creates the plan and applies it in one step, so nothing is reviewed before the destination is changed. It does not delete nodes. **Sync now** stays unavailable until you select the confirmation that this sync writes without a review.
+- **Reason**: optional text that the Sync service stores in its audit log.
 
-Select **Create plan** or **Sync now**. To start a sync of an earlier version of the configuration, select that version in the version list first, then select **Plan version** followed by its number. See [Plan and apply a sync](../plan-and-apply/overview.mdx).
+Select **Create plan** or **Sync now**. You can only plan an earlier version of the configuration: select that version in the version list, then select **Plan version** followed by its number. See [Plan and apply a sync](../plan-and-apply/overview.mdx).
 
 {/* screenshot: the "Start a run" dialog with its two options, so the reader can tell which option writes without review */}
 
 ## Runs
 
-Infrahub Sync records each sync as a run. Open **Runs** to list plans and syncs, including those that wait for review, those that failed and those that were applied. Filter by configuration or state, then open a run to see its timeline, files, the stored credentials it used and its results.
+Infrahub Sync records each sync as a run. Open **Runs** to list plans and syncs, including those that wait for review, those that failed and those that were applied. Filter them by configuration or by state (**Needs action**, **Running**, **Failed** or **Applied**), or search by configuration, version, run ID, branch, state or the account that started the run. Open a run to view its timeline, the files kept for the run, the stored credentials it used and its details.
 
 ![Runs with plans ready for review, applied runs and a failed run](../media/web-interface/runs.png)
 
@@ -38,11 +41,12 @@ Infrahub Sync records each sync as a run. Open **Runs** to list plans and syncs,
 
 On a run's page, you can:
 
-- **Review** a saved plan: view the creates and updates, filter them by action or kind, and search for a node. The plan also lists deletions, which are not applied.
-- **Check the plan** to run the checks that precede an apply, without writing anything.
-- **Apply** the reviewed plan. The apply writes exactly the plan that you reviewed, identified by its checksum.
-- **Resume the sync** or **Resume the apply** to finish a sync that was interrupted.
-- **Cancel run** to stop a running sync.
+- **Review** a saved plan that waits for review. On other runs, the same button reads **View changes**. You view the creates and updates, filter them by action or kind, and search for a kind, a node or a value. The plan also lists deletions, which are not applied.
+- **Check the plan** to verify the saved plan, its source data and its configuration version, and to check the destination, without writing anything. The check is optional, because **Apply** runs the same checks before its first write.
+- **Apply** the reviewed plan, with the number of changes in the button name. The dialog shows the checksum of the plan, which identifies exactly the plan that you reviewed, and asks you to type the destination branch to confirm. You can apply a plan once.
+- **Resume the sync** or **Resume the apply** to finish a sync that was interrupted. The page asks you to check the plan first, and the check must pass after the interruption.
+- **Cancel run** to stop a running sync. On a finished plan that is not applied, the button reads **Withdraw plan**, and nobody can apply that plan afterwards.
+- **Plan again**, or **Plan version** followed by its number when a newer version exists, to create a new plan.
 
 ![The saved plan filtered to creates](../media/web-interface/plan-review.png)
 
@@ -50,25 +54,25 @@ On a run's page, you can:
 
 ## Schedules
 
-Open **Schedules** to create, pause and delete schedules, and to see when each schedule starts its next sync. A schedule starts syncs of one version of a configuration at the times that its cron expression sets. See [Manage schedules](../automated-syncs/manage-schedules.mdx).
+Open **Schedules** to create, change, pause, resume, delete and take over schedules (becoming their owner), and to view when each schedule starts its next sync. The page groups schedules under **Needs action**, **Active** and **Paused**, and has a tab for deleted schedules. A schedule starts syncs of one version of a configuration at the times that a cron expression sets. In **Create a schedule**, the **Cadence** section writes the cron expression and shows the next start times in the time zone that you choose. You also choose whether each scheduled sync only plans, or plans and writes. A scheduled sync that applies its plan writes either to a new branch with a Proposed Change for review, or to the default branch without a review. See [Manage schedules](../automated-syncs/manage-schedules.mdx).
 
 {/* screenshot: the Schedules page with an active schedule and a paused schedule, so the reader can find the controls that pause and resume a schedule */}
 
 ## Adapters
 
-Open **Adapters** to view the installed adapter versions and the adapter sources they come from. An Adapter Manager or an administrator installs adapter versions from here. See [Manage adapter versions](../deploy/install/adapters.mdx) and [Choose an adapter](../integrations/overview.mdx).
+Open **Adapters** to view each installed adapter with its active version and the adapter source it was installed from. A list on the side filters the adapters by adapter source. An Adapter Manager or an administrator installs and updates adapter versions here, and an administrator adds adapter sources. Other accounts view the list. See [Manage adapter versions](../deploy/install/adapters.mdx) and [Choose an adapter](../integrations/overview.mdx).
 
 {/* screenshot: the Adapters page with the active version of one adapter, so the reader can find the install control */}
 
 ## Credentials {#manage-credentials}
 
-Open **Credentials** to view the names and fields of stored credentials, their revisions and the account that last changed each one. The page never shows a stored value. Every signed-in account views the list. A Credential Manager or an administrator creates and changes credentials. See [Manage stored credentials](../integrations/credentials.mdx).
+Open **Credentials** to view the name, description, fields, revision and last change of each stored credential, with the account that made it. You can search by name, description or account. The page never shows a stored value. Every signed-in account views the list. A Credential Manager or an administrator creates a credential, changes its value or description, and deletes it. See [Manage stored credentials](../integrations/credentials.mdx).
 
 ![Stored credentials without their values](../media/web-interface/credentials.png)
 
 ## Accounts {#manage-accounts}
 
-Open **Accounts** to view each account's level and state, create an account and open the actions for an account. Only an Account Manager or an administrator sees this page. See [Manage accounts](../deploy/security/accounts.mdx).
+Open **Accounts** to view whether each account is an administrator, which roles it holds and whether it is active or disabled, to create an account, and to open the actions for an account, such as changing its roles, setting its password, disabling it or deleting it. The page also lists role requests: an Account Manager sends a request for a role change that needs an administrator, and an administrator decides it. Only an Account Manager or an administrator sees this page. See [Manage accounts](../deploy/security/accounts.mdx).
 
 ![Account levels and states in the administrator's Accounts page](../media/web-interface/accounts.png)
 
@@ -76,8 +80,8 @@ Open **Accounts** to view each account's level and state, create an account and 
 
 Two pages are not in the main menu:
 
-- **Health** opens from the Sync service status in the header. It lists each component of the Sync service and each worker. See [Check health](../deploy/observe/health.mdx).
-- **My account** opens from the account menu in the header. On it, you change your password and create or delete your API tokens. If you sign in as `admin`, you can view the list of tokens there. The environment of the Sync service sets the password and the API token of `admin`.
+- **Health** opens from the Sync service status in the header: select the status, then **Open the Health page**. It lists each component of the Sync service and each worker. See [Check health](../deploy/observe/health.mdx).
+- **My account** opens from the account menu in the header. On it, you view your roles and permissions, change your password, and create or delete your API tokens. If you sign in as `admin`, you can view the list of API tokens but not change it. The environment of the Sync service sets the password and the API token of `admin`.
 
 {/* screenshot: the Health page, so the reader can find the status of the workers */}
 
@@ -87,21 +91,21 @@ Every signed-in account views configurations, runs, plans, schedules, adapters a
 
 - **Configuration Manager**: register sync configurations and their versions.
 - **Adapter Manager**: install adapter versions.
-- **Credential Manager**: create and change stored credentials.
-- **Account Manager**: create and manage accounts. Only this role and administrators see **Accounts** in the main menu.
+- **Credential Manager**: create, change and delete stored credentials.
+- **Account Manager**: create and manage accounts that are not administrators. Only this role and administrators see **Accounts** in the main menu.
 
 An administrator has every role. See [Built-in roles](../deploy/security/accounts.mdx#built-in-roles).
 
 ## Open the web interface
 
-The Sync service serves the web interface at the root of its address, on the same port as the Sync API. With Docker Compose, the address is by default `http://127.0.0.1:8001`. The web interface needs no other port, service or setting. [Install Infrahub Sync](../get-started/install.mdx) starts the service.
+The Sync service serves the web interface at the root of its address, on the same port as the Sync API. With Docker Compose, the address is by default `http://127.0.0.1:8001`. The web interface needs no other port, service or setting. To start the service, follow [Install Infrahub Sync](../get-started/install.mdx).
 
 Each person signs in with the name and password of their account. An administrator creates the account; see [Manage accounts](../deploy/security/accounts.mdx).
 
 1. Open the address in a browser. **Sign in to Infrahub Sync** asks for an account name and a password.
 2. Enter them and select **Sign in**.
 
-When the Sync API refuses a sign-in, the page shows one message, the same for a wrong name, a wrong password, a disabled account and a name refused after repeated failures: "The account name or the password is not accepted."
+When the Sync API refuses a sign-in, the page shows one message, the same for a wrong name, a wrong password, a disabled account and a name refused after repeated failures: "The account name or the password is not accepted." Two other messages say that the Sync service is checking too many sign-ins, so you try again in a moment, and that it did not answer, so you check that it is running.
 
 After you sign in, every request that the web interface sends includes a session token, so you act with the permissions of your account, as with the CLI. The browser keeps the session token when you close a tab or window, and the web interface never keeps the password. The header of every page shows the signed-in account. Its menu opens **My account** and offers **Sign out**, which ends the session in the Sync service and signs out every tab and window at the same address in this browser profile.
 
