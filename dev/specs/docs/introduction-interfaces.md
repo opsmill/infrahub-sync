@@ -127,3 +127,16 @@ Each section has the same three parts: when to use it, what it can do, where its
 
 - Placement: Introduction, per the plan and the navigation map. Pattern: comparison page. Why-layer: from the plan, with the repository confirming the operator tasks; the V2 contrast is not repeated. Tutorial verdict: not applicable.
 - Rules read: none new.
+
+## Revision round (page-introduction-interfaces)
+- Resolved from the code: question 3 (web-interface.mdx now has Schedules and Adapters sections), question 2 (the client has no method for `POST /schedules/next-starts`; every other route has one, checked by route path), question 5 (the table keeps tasks per interface; rows added for run logs and events, with an HTTP API sentence instead of a column).
+- Left open: question 1 (when-to-use sentences need the product owner).
+- Rules read: none new in this round.
+
+### Gate summaries, revision round (rules read in full this round)
+- Triage: smaller update to a comparison page (existing page, plan entry exists). Route: 2, 2.5 (plan as recommendations doc), 2.7, 3. One pull request, the coordinator's.
+- Audit: the page was read in full. Findings fixed: two false sentences (`demo prepare` and `configs convert` both call the Sync API; "Every action of the other three" overclaimed because the conversion is CLI-only), one figurative verb, one "who or what decides" sentence, headings not in sentence case, missing links to now-existing pages (`automate/python-client.mdx`, `automate/http-api.mdx`, `automated-syncs/external-schedulers.mdx`). Inbound links to this page: architecture.mdx:55, web-interface.mdx:5, how-it-works.mdx:75, readme.mdx:31; none uses an anchor.
+- Comparable docs: Kubernetes Object Management and NetBox Populating Data were not re-read this round (not available to this agent); the page keeps the comparison-page structure of the earlier round. The comparison step is not done again.
+- Gap list: sourceable items resolved in the page; not sourceable: question 1 (when-to-use sentences). Per the guardrail the sentences stay, marked with a TODO.
+- Outline: unchanged structure (three groups, same three parts per interface, tasks table, next steps).
+- Rules read since the last gate: all files in the Start, Research, Plan, Draft, Build and Ship rows of SKILL.md "Required reads" for a smaller update, plus `02-workflow/step-2.5-spec-review.md` and `03-patterns/comparison-page.md`. Not read: `02-workflow/step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change), `03-patterns/decision-rules.md` and the single-page-merge, hub, tutorial files (not a new-feature or reorganization page), `01-principles/tutorial-shape-test.md` (no tutorial in scope), `_checklist.md` and `_sections.md` (indexes).
