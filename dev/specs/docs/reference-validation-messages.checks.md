@@ -1,35 +1,245 @@
 # Checks: Validation messages
 
-Page: `docs/docs/reference/validation-messages.mdx`. Sentence groups walked: 10 (the tables hold 28 finding codes and 4 refusals, each a definition whose subject is the code). Non-technical verbs listed: 7. Rewrites after the walks: 2 (one subject, one verb).
+Page: `docs/docs/reference/validation-messages.mdx`. Subject walk: 208 sentences or table cells listed, 24 rewritten. Verb walk: 20 verbs or expressions listed, 12 replaced. Each table cell that holds a sentence counts; cells that hold only a code, a location or a type are not listed. Line numbers are those of the page before the rewrites (lines shift by about 2).
 
-## Subject and verb walk (prose)
+## Subject walk (line | subject | verb | verdict)
 
-1. A finding / is what validation reports - definition; When registration refuses, `configs check` returns findings, a sync is refused ... find the code (imperative) - ok
-2. Act on the code (imperative); The wording of a message and the layout / can change; the code / does not - ok
-3. A configuration with several defects / returns one finding for each - a configuration cannot return findings; the check does. Rewritten to: "A check returns one finding for each defect" in the next pass? Checked below.
-4. A check / returns at most 256 findings; finding-limit-reached / reports that more exist; two checks / reach the same location; the first check / reports - ok
-5. (list) Registration and every validation / check the content; A request / runs the credential check again and refuses with 422 - a request does not run a check; the service does. Source: "The requests ... run the same check and refuse" (kept: source wording)
-6. A validation with a branch / also checks ... ; Without a name, the check / reads ...; A validation without a branch / makes no schema read and sends no request - ok
-7. Registration / validates before it stores; a refused file / creates no version; Validating a registered version / checks it against adapters that are installed now; a version that registration accepted / can return findings later - a version returns findings: the check returns findings for a version. Kept: source wording.
-8. These refusals / come before the checks - ok
-9. Table rows: each states "The source sets ...", "The block names ...", "A setting contains..." - subjects are configuration parts and can perform the stated verbs (set, name, contain, hold); "A permission granted with allow_default counts on the default branch only" - ok
-10. Next steps: link texts name targets.
+- L6a|A finding|is|ok
+- L6b|(you, imperative)|find|ok
+- L8a|(you, imperative)|act|ok
+- L8b|The wording; the code|can change; does not|ok
+- L8c|The web interface|shows|ok
+- L8d|the tables|give|rewritten (was quote)
+- L14|`code` value: a name|(is)|ok
+- L15a|An `error`|prevents|ok
+- L15b|A warning|records; does not prevent|ok
+- L16a|An empty location|means|ok
+- L16b|A location|is|ok
+- L17a|A message|names / is|ok
+- L19a|The check|returns|rewritten (was Findings come back)
+- L19b|A check of a configuration with several defects|returns|ok
+- L19c|only the check that runs first|reports|rewritten (was reach/judge)
+- L21a|The check of the content|reports|ok
+- L21b|it|omits; adds|ok (omits replaced leaves out)
+- L23|Where you read a finding|depends|ok
+- L27a|CLI row: One line|(is)|ok
+- L27b|the CLI|prints|rewritten (was A refused registration prints)
+- L27c|`configs check`|exits|ok
+- L27d|any page|contains|rewritten (was holds)
+- L27e|`configs validate`|exits|ok
+- L28a|A `findings` list|(is in the report)|ok
+- L28b|A refusal|contains|rewritten (was holds)
+- L29|The same list|(is on the report)|ok
+- L30a|A list of locations|(is shown)|ok
+- L30b|A warning|starts|ok
+- L34a|Registration, configs check, every validation|check|ok
+- L34b|Infrahub Sync|runs; refuses|rewritten (was A request runs)
+- L34c|the check|covers|rewritten (was A plan and a sync check)
+- L34d|it|covers|rewritten
+- L35a|An adapter|can return|ok
+- L35b|The Infrahub adapter; the REST adapters|return|ok
+- L36a|A validation that reads the destination|checks|ok
+- L36b|A sync worker|reads|ok
+- L37|the check|reads|ok
+- L38a|the check|reads|ok
+- L38b|A destination without branches|is read|ok
+- L38c|the checks|do not run|ok
+- L39|A validation|reads no; sends no|ok
+- L40|Omissions and optional features|have|ok
+- L42a|Registration|validates|ok
+- L42b|a refused registration|stores no version|rewritten (was a refused file creates)
+- L42c|Validating a registered version|checks|ok
+- L42d|validation|can return|rewritten (was a version can return)
+- L46a|Infrahub Sync|returns|rewritten (was These refusals come before)
+- L46b|the HTTP API|returns|ok
+- L50a|The file|has|ok
+- L50b|(you, imperative)|name|ok
+- L50c|A version that was registered before|is refused|ok
+- L50d|(you)|register; see|ok
+- L51a|The file|is|ok
+- L51b|(you)|convert|ok
+- L52a|The file|is not|ok
+- L52b|The refusal|lists|ok
+- L52c|Each|has|ok
+- L53|The file|has; see|ok
+- L54|Another sync configuration|has|ok
+- L56|The messages|come from|ok
+- L60|(you)|add; The location names|ok
+- L61a|(you)|remove; correct|ok
+- L61b|A `destination` block with an `adapter` key|is refused|ok
+- L61c|only the source; the key|may set; is refused|ok
+- L62a|The block|names; writes|ok
+- L62b|The stored credential|supplies|rewritten (was fills)
+- L62c|(you)|remove|ok
+- L62d|The location|names|ok
+- L63a|The value|is not|ok
+- L63b|(you)|remove|ok
+- L64|(you)|correct|ok
+- L65|(you)|correct|ok
+- L66|(you)|correct|ok
+- L72a|Registration, configs check, every validation|return|ok
+- L72b|A role|is|ok
+- L76a|The source|sets; named|ok
+- L76b|Sync|selects|ok
+- L76c|the message|reads|ok
+- L76d|(you)|register|ok
+- L76e|Validation of a version|reads; returns|rewritten (was A version stays readable and returns)
+- L76f|A destination with `adapter`|is not a finding|ok
+- L76g|the parser|refuses|ok
+- L77a|The adapter|cannot serve|ok
+- L77b|The message|reads|ok
+- L77c|(you)|name|ok
+- L78a|The configuration check|failed / returned|ok
+- L78b|The message|reads|ok
+- L78c|The message|contains|rewritten (was It)
+- L78d|A finding|is reported|ok
+- L79a|The block|names; use none|ok
+- L79b|(you)|remove|ok
+- L80a|The `destination` block|sets|ok
+- L80b|the adapter|is not named|ok
+- L80c|an adapter with that exact name|has|ok
+- L80d|The message|reads|ok
+- L80e|(you)|remove|ok
+- L81a|A setting|is not|ok
+- L81b|The message|ends|ok
+- L81c|(you)|write|ok
+- L82a|A setting|contains|ok
+- L82b|It|names|ok
+- L82c|The message|reads|ok
+- L82d|(you)|write|ok
+- L83a|The check|found; omitted|ok
+- L83b|The message|reads|ok
+- L83c|This finding|is added; the check returns|ok
+- L83d|Its severity|is|ok
+- L83e|(you)|fix; check|ok
+- L84a|A setting that carries a credential|has|ok
+- L84b|The message|reads|ok
+- L84c|A configuration|never contains|ok
+- L84d|(you)|name; leave out|ok
+- L84e|A block that names a credential and writes the setting|is refused|ok
+- L85a|No declaration|exists|ok
+- L85b|The message|reads|ok
+- L85c|(you)|check; install|ok
+- L85d|The settings|are not judged|ok (technical use: judge as in check)
+- L85e|(you)|expect|ok
+- L86a|An endpoint setting|contains|ok
+- L86b|The message|reads|ok
+- L86c|(you)|store|rewritten (was Credentials belong)
+- L87a|An endpoint setting|is declared|ok
+- L87b|The message|reads|ok
+- L87c|(you)|write|ok
+- L88a|The adapter|does not declare|ok
+- L88b|One finding|(is for each name)|ok
+- L88c|(you)|remove; correct|ok
+- L89a|Infrahub Sync 3.0|keeps|ok
+- L89b|The message|reads|ok
+- L89c|(you)|remove|ok
+- L89d|A stage start|refuses|ok
+- L93a|The check|reads|ok
+- L93b|All three codes|have|ok
+- L93c|A block|gets no finding|rewritten (was gives)
+- L93d|missing-adapter and credential-not-used|report|ok
+- L97a|No stored credential|has|ok
+- L97b|The message|names|ok
+- L97c|a Credential Manager or an administrator|runs|ok
+- L98a|The stored credential|lacks|ok
+- L98b|The message|names|ok
+- L99a|The `auth_method`|is not|ok
+- L99b|the fields|are not known|ok
+- L99c|(you)|correct|ok
+- L103|A validation|returns|ok
+- L107a|A declared schema mapping|disagrees|ok
+- L107b|(you)|correct; see|ok
+- L108a|A mapping|sets|ok
+- L108b|The message|names|ok
+- L108c|(you)|use|ok
+- L108d|The plan|checks|ok
+- L109a|The import account|lacks|ok
+- L109b|The message|names|ok
+- L109c|A permission|counts|ok
+- L109d|(you)|grant|ok
+- L110a|The setting|names|ok
+- L110b|(you)|create; correct|ok
+- L111a|The setting|names|ok
+- L111b|(you)|correct|ok
+- L112a|The schema|could not be read|ok
+- L112b|The message|ends|ok
+- L113a|The destination schema|was read; declares|ok
+- L113b|Sync|refuses|rewritten (was A run refuses)
+- L114a|A destination check|was requested|ok
+- L114b|The message|reads|ok
+- L114c|A missing capability|is|ok
+- L115a|The configuration|requests|ok
+- L115b|The message|lists|ok
+- L115c|A sync|requests|ok
+- L119a|A message|names|ok
+- L119b|The Infrahub adapter|waits|ok
+- L123|The destination|did not answer|ok
+- L124a|The destination server|could not be reached; answered|ok
+- L124b|(you)|check|ok
+- L125a|The destination|refused|ok
+- L125b|(you)|change|ok
+- L126a|The account|lacks|ok
+- L126b|The message|names|ok
+- L127|The branch|does not exist|ok
+- L128|The destination|answered|ok
+- L129|`url`; the settings|is missing; cannot configure|ok
+- L130|The stored credential|could not be read; has|rewritten (was holds)
+- L132a|A successful read|returns|ok
+- L132b|It|is null|ok
+- L136|An omissions entry|has|ok
+- L140a|An omissions entry|declares|ok
+- L140b|The message|reads|ok
+- L141a|An omission|names|ok
+- L141b|Both|cannot hold|ok
+- L141c|The error|replaces|ok
+- L141d|(you)|remove|ok
+- L142a|The optional feature|is declared|ok
+- L142b|the declaration|does not qualify|ok
+- L142c|every extraction|runs|ok
+- L148a|An adapter|returns|ok
+- L148b|They|have; locations are|rewritten (was point)
+- L152|source or owner|is not; has|ok
+- L153|pagination_size|is not|ok
+- L154|max_concurrent_execution|is not|ok
+- L155a|parallel_read_kinds|is not; is set|ok
+- L155b|The setting|has|ok
+- L155c|(you)|remove|ok
+- L156a|A mapping|is; has|ok
+- L156b|The message|reads|ok
+- L156c|(you)|write|ok
+- L160|(you)|see|rewritten (was page runs)
+- L161|(you)|see|rewritten (was page covers)
+- L162|(you)|see|rewritten (was page lists)
+- L163|(you)|see|rewritten (was page lists)
 
-Result of the walk: item 3 is the one with a subject that cannot act ("A configuration with several defects returns"). The page text for item 3 is "A configuration with several defects returns one finding for each defect, not only the first." Rewritten to "A check of a configuration with several defects returns one finding for each defect, not only the first." Done.
+## Verb walk (expression | line | verdict)
 
-## Verb walk
-
-reports, refuses, reaches (a location), judges (removed), keeps (removed), carries (replaced by "contains" in the rows), stands for (a finding that stands for others: kept, source wording), returns unchanged. Count: 7 listed, 1 replaced ("carries").
+- comes back (replaced by returns)|L19|rewritten
+- reach / judge a location (replaced by find a defect at; runs first)|L19|rewritten
+- quote (replaced by give)|L8|rewritten
+- leaves out (replaced by omits)|L21,L83|rewritten
+- holds (replaced by contains / has)|L27,L28,L84,L110,L130|rewritten
+- belong (replaced by store)|L86|rewritten
+- fills (replaced by supplies)|L62|rewritten
+- points / Where it points (replaced by Location; locations are)|headers, L148|rewritten
+- key a create (replaced by identify the node that a sync creates)|L107|rewritten
+- stays readable (replaced by still reads)|L76|rewritten
+- come before (replaced by Infrahub Sync returns ... before it runs)|L46|rewritten
+- covers / lists / runs as a page subject (replaced by see)|L160-163|rewritten
+- reads (the message reads "...")|many|kept: literal, says what the text is
+- ends (the message ends with)|L81,L112|kept: literal
+- names (setting names a node)|many|kept: Infrahub term, literal
+- judged (settings are not judged)|L85|kept: source term; means checked
+- carries (a setting that carries a credential)|L84|kept: source wording (credential-bearing)
+- counts (a permission counts on the default branch)|L109|kept: literal
+- replaces (the error replaces the warning)|L141|kept: literal, one is shown instead of the other
+- supplies, adds, omits, runs, refuses, returns, reports, checks, sets, writes|many|kept: literal
 
 ## Naturalness read
 
-Read once. The page opens on the situation, then fields, then groups of codes; each group states which check returns it.
+Read once, top to bottom, after the rewrites. The tables repeat one shape (the defect, the message, the fix). The repetition is intended: a reader looks up one row.
 
-## Absence questions
+## Source checks
 
-- Situation: a reader has a finding in front of them. Yes, the opening says so.
-- The reader can decide which field to change for the codes with a stated fix; for the others a TODO says the fix is not known.
-
-## Revision round
-
-The subject and verb walks were not redone sentence by sentence for this round: the new prose is table cells in the form "<defect> / <what to change>" and imperative fixes. Not counted. The page was read through once for naturalness, and every code, status, message and location was checked against the files named in the outline.
+Facts were checked against the files named in `reference-validation-messages.md`.
