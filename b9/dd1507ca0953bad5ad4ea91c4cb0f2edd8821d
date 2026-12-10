@@ -1,0 +1,29 @@
+changelog/+rename-package-to-sync-configuration.changed.md
+  s_902467517a6b7a::t_2833490d307f76 1-7
+docs/docs/reference/cli.mdx
+  s_0d23ea8744f689::t_d748dede59e8f0 49,245,259,265,270,272-273,278,283,298,304,392,401,406,417,437,442,462,466,491,1026-1027,1517,1541,1567,1588,1612,1689,1714,1788
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b9dd1507ca0953bad5ad4ea91c4cb0f2edd8821d",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
