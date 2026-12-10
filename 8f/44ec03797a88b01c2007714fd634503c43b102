@@ -1,0 +1,43 @@
+dev/specs/docs/mapping-overview.checks.md
+  s_902467517a6b7a::t_406a7f8089c047 1,3,6-7,12-44,48-63,65-66
+docs/docs/mapping/overview.mdx
+  s_902467517a6b7a::t_77d41c4eed87fc 12
+  s_902467517a6b7a::t_ebce7a6863fc93 3,6,10,19,24,26-28,36,48
+  s_fd5740919daf67::t_dc67ab243b2a82 32
+dev/specs/docs/mapping-overview.md
+  s_06123497d35b2b::t_be69e39a8ab50d 88-123
+dev/specs/docs/mapping-overview.questions.md
+  s_06123497d35b2b::t_136de9e18795e0 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8f44ec03797a88b01c2007714fd634503c43b102",
+  "prompts": {},
+  "sessions": {
+    "s_06123497d35b2b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a1921c5bb784cb132",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_fd5740919daf67": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ae425e3d8a4c61b73",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
