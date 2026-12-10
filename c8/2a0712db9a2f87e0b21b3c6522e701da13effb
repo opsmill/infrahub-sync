@@ -1,0 +1,39 @@
+dev/specs/docs/reference-config.checks.md
+  s_902467517a6b7a::t_6c4398974bb5ab 1-26
+dev/specs/docs/reference-python-api.checks.md
+  s_902467517a6b7a::t_07558bdce81766 1-9
+dev/specs/docs/reference.questions.md
+  s_902467517a6b7a::t_56769d8fced4b5 1-11
+dev/specs/docs/reference-sync-http-api.checks.md
+  s_902467517a6b7a::t_35ac4e62521c44 1-25
+dev/specs/docs/reference-config.md
+  s_902467517a6b7a::t_6c4398974bb5ab 1-8
+dev/specs/docs/reference-schema-mapping.md
+  s_902467517a6b7a::t_c32ee1ce521e70 1-8
+dev/specs/docs/reference-sync-http-api.md
+  s_902467517a6b7a::t_35ac4e62521c44 1-15
+dev/specs/docs/automate-ai-agent.md
+  s_902467517a6b7a::t_ea667e8dfa0613 1-25
+dev/specs/docs/reference-schema-mapping.checks.md
+  s_902467517a6b7a::t_c32ee1ce521e70 1-29
+dev/specs/docs/reference-python-api.md
+  s_902467517a6b7a::t_07558bdce81766 1-8
+dev/specs/docs/automate-ai-agent.checks.md
+  s_902467517a6b7a::t_7328619b7c829f 1-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c82a0712db9a2f87e0b21b3c6522e701da13effb",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
