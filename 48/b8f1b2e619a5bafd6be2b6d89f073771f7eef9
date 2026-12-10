@@ -1,0 +1,31 @@
+dev/specs/docs/reference-durable-product-records.checks.md
+  s_902467517a6b7a::t_bc50ba52b37455 1-67
+dev/specs/docs/reference-durable-product-records.questions.md
+  s_902467517a6b7a::t_a76cc51019c429 1-5
+docs/docs/reference/durable-product-records.mdx
+  s_5ef8f329cd19b8::t_cc50b6e578ce40 3,7-117,141-142,204-205,224,308-309,351-352,380-381,384,406-407,539-540,555,557,559,563-564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "48b8f1b2e619a5bafd6be2b6d89f073771f7eef9",
+  "prompts": {},
+  "sessions": {
+    "s_5ef8f329cd19b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a6fac577ad8098758",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
