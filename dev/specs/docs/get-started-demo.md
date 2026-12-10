@@ -37,5 +37,5 @@ Page: `docs/docs/get-started/demo.mdx`. Plan entry: plan.txt line 756. Kind of w
 
 ## Open items
 
-- The plan wants one Docker Compose command that downloads the container image (plan.txt line 769; Benoit, 2 December 2026). The code at this branch head has no such command; the demo still needs a copy of the source. The page keeps `dev.demo` and carries a TODO.
+- The plan wants one Docker Compose command that downloads the container image (plan.txt line 769; answer of 2 December 2026). The code at this branch head has no such command; the demo still needs a copy of the source. The page keeps `dev.demo` and carries a TODO.
 - `opsmill/infrahub-sync-adapters` is private at this commit (`tasks/dev.py` lines 1387-1388); the page carries a TODO.

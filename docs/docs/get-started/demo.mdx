@@ -10,7 +10,7 @@ In this demo, you watch Infrahub Sync plan and apply realistic data. One command
 
 To learn what each setup step does, follow [Sync the public NetBox demo into Infrahub](../tutorials/netbox-demo-to-infrahub.mdx), which has you run the steps one at a time. To sync your own systems, go to [Install Infrahub Sync](./install.mdx) and [Run your first sync](./first-sync.mdx).
 
-{/* TODO: the plan (Benoit, 2 December 2026, open question 14) wants the demo to start from the container image with one Docker Compose command, so that the reader needs no copy of the source code. No such command exists at this commit: `uv run invoke dev.demo` builds the Sync image from a checkout. The product owner can say what command replaces it and which Compose file starts the local Infrahub and the local NetBox with the demo dataset. */}
+{/* TODO: the documentation plan (open question 14, answered on 2 December 2026) wants the demo to start from the container image with one Docker Compose command, so that the reader needs no copy of the source code. No such command exists at this commit: `uv run invoke dev.demo` builds the Sync image from a checkout. The product owner can say what command replaces it and which Compose file starts the local Infrahub and the local NetBox with the demo dataset. */}
 
 ## Before you start
 
@@ -34,7 +34,7 @@ You need:
 
     {/* TODO(release): replace the branch with the tag of the release that this page documents. */}
 
-    The default branch of the repository, `main`, is V2. Run every remaining command from the `infrahub-sync` directory.
+   The default branch of the repository, `main`, is V2. Run every remaining command from the `infrahub-sync` directory.
 
 2. Start and prepare the demo:
 
@@ -44,14 +44,14 @@ You need:
 
     {/* TODO: `dev.demo` installs the NetBox adapter from `opsmill/infrahub-sync-adapters`, which is private at this commit; until it is public, the task needs `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` (tasks/dev.py lines 1387-1388). The maintainers of the adapters repository can say whether it is public when this page is released. */}
 
-    The task:
+   The task:
 
     - builds the Sync service image from your checkout;
     - starts the Sync service, a local Infrahub and a local NetBox, and loads the NetBox `demo` dataset into a NetBox that does not exist yet;
     - installs the NetBox adapter from `opsmill/infrahub-sync-adapters`, because the Sync image holds no adapter;
     - loads the destination schema into Infrahub, creates the Infrahub branch `netbox-demo-1` for the import, and registers the NetBox sync configuration.
 
-    The task does not create a plan and does not apply one. The first start takes several minutes, because Docker downloads the images and the task downloads the dataset.
+   The task does not create a plan and does not apply one. The first start takes several minutes, because Docker downloads the images and the task downloads the dataset.
 
 3. Read the end of the output. It names the configuration ID and its version, the address of the web interface, how to sign in, and the commands for a first plan:
 
@@ -65,7 +65,7 @@ You need:
          uv run infrahub-sync plan --config-id <config-id> --version <version> --branch netbox-demo-1 --reason "demo"
     ```
 
-    Your output shows real values in place of `<config-id>` and `<version>`; use them in the commands below. If you set the `admin` API token yourself with `ADMIN_ACCOUNT_TOKEN`, the task does not print it: export it as `INFRAHUB_SYNC_API_TOKEN` before you run the task.
+   Your output shows real values in place of `<config-id>` and `<version>`; use them in the commands below. If you set the `admin` API token yourself with `ADMIN_ACCOUNT_TOKEN`, the task does not print it: export it as `INFRAHUB_SYNC_API_TOKEN` before you run the task.
 
 ## Create a plan
 
@@ -74,9 +74,13 @@ Infrahub holds the imported data on the branch `netbox-demo-1`, so `main` does n
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
+In the Infrahub Sync web interface:
+
 1. Open `http://127.0.0.1:8001`. On **Sign in to Infrahub Sync**, enter the account name `admin` and the password from `ADMIN_ACCOUNT_PASSWORD`, then select **Sign in**.
 2. Open the `from-netbox` configuration and select **Start run**.
 3. In **Destination branch**, enter `netbox-demo-1`. Select **Plan for review**, then select **Create plan**.
+
+The web interface opens the page of the new run. The plan appears there when the worker has saved it.
 
   </TabItem>
   <TabItem value="cli" label="CLI">
@@ -100,24 +104,28 @@ Into an empty branch, most of the changes in the first plan are creates. The pla
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
+On the page of the run:
+
 1. When the plan is finished, review the changes that it lists.
-2. Select **Apply** followed by the number of changes, then confirm in the dialog. The apply writes only the changes of the plan that you reviewed.
+2. Select **Apply** followed by the number of changes, then confirm in the dialog.
+
+The apply writes only the changes of the plan that you reviewed.
 
   </TabItem>
   <TabItem value="cli" label="CLI">
 
-1. List the operations of the plan. Add `--detail` to list every operation:
+List the operations of the plan. Add `--detail` to list every operation:
 
-    ```bash
-    uv run infrahub-sync runs plan <run-id>
-    ```
+```bash
+uv run infrahub-sync runs plan <run-id>
+```
 
-2. Apply the plan by its checksum:
+Apply the plan by its checksum:
 
-    ```bash
-    uv run infrahub-sync apply <run-id> --expected-checksum <checksum> \
-      --branch netbox-demo-1 --reason "demo"
-    ```
+```bash
+uv run infrahub-sync apply <run-id> --expected-checksum <checksum> \
+  --branch netbox-demo-1 --reason "demo"
+```
 
   </TabItem>
 </Tabs>
