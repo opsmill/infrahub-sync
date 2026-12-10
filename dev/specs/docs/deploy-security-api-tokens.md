@@ -54,3 +54,23 @@ Step 3 (outline). Scope: new page, sections 1 to 8. Placement: Deployment, secur
 1. Will tokens get a scope of their own? Not known. With the roles of #466 the Sync API reads an account's roles at each request, so a revoked role is refused at the next request of its tokens. Source: plan line 3337.
 2. After #463 reaches the V3 branch, do the role names used in sections 2 and 6 stay the same? Source: plan line 3098.
 3. Should accounts.mdx keep its "Give a script an API token" section as a short pointer, or lose it? Source: accounts.mdx:359-420.
+
+
+## Revision round (this pass)
+
+Decision: smaller update and rework of an existing page, checked against the code. Four interface tabs (web interface, CLI, Python client, HTTP API, `groupId="interface"`) replace the two of the earlier round, because create, list and delete exist in all four (`client/client.py` 1425-1457, 1621-1630; `service/account_routes.py` 226-274). Length grows past the plan's 50 to 90 lines because of the two extra tabs.
+
+What the code changed:
+- `admin` and `worker` cannot create tokens: the Sync API answers `environment-managed-account` (`account_actions.py` 1207-1208; `sync-http-api.mdx` 308-315).
+- An Account Manager manages the tokens of another account only if that account is not an administrator, `admin`, `worker` or the Account Manager itself, and its roles are a subset of the Account Manager's (`account_actions.py` 867-874).
+- Tokens end by deletion, expiry (`auth.py` 159), disabling (not restored by enabling, `cli_accounts.py` 517), account deletion, handoff, and a password set by an Account Manager (`store.py` 6345-6355); an own password change or an administrator's password set keeps them.
+- A name has 1 to 64 printable characters and is unique in the account; a name with a secret or `ifs_pat_` / `ifs_ses_` is refused (`account_actions.py` 96, 1204-1233).
+- `POST /me/tokens` takes no Idempotency-Key header (`account_routes.py` 262-267).
+- `whoami` prints actor, administrator, roles and permissions (`cli.py` 2531-2547).
+- Web labels: **My account**, **API tokens**, **Create a token**, **Name**, **Expiry date**, **Expiry time**, **Create token**, **Copy**, **Dismiss**, **Delete**, **Delete token**; **Accounts**, Actions, **View API tokens** (`frontend/src/routes/account.tsx`, `accounts.tsx`, `features/accounts/shared.tsx`).
+
+Sections: opening (definition, situation, no scope); Choose the account; Create a token (4 tabs); Use the token; View and delete your tokens (4 tabs); Delete the token of another account (4 tabs); When a token stops working; Related pages.
+
+TODOs: resolved the role-name TODO (roles are in `account_roles.py` at this head) and the "confirm the paragraph" TODO (the earlier mechanism is `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`, `sync-http-api.mdx` 177). Kept one: whether tokens get a scope (already on the open-questions page).
+
+Rules read since the last gate: all rule files of the Start, Research, Plan (except `03-patterns/overview-page-content.md`, `comparison-page.md`: the page is a how-to, not an overview or comparison), Draft, Build (`step-5-sidebar.md`, `step-7-redirects.md` not needed: no sidebar or URL change) and Ship rows. `02-workflow/step-2.5-spec-review.md` not read: no recommendations doc.
