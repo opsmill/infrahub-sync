@@ -1,5 +1,6 @@
 ---
 title: Cisco ACI adapter
+description: Find which records the Cisco ACI adapter reads from an APIC, what it needs, and how to configure it, map APIC objects to Infrahub nodes and fix a sync that does not produce them.
 ---
 
 The Cisco ACI adapter reads objects from an APIC through its REST API. Each mapping entry names one APIC request path, such as `class/fabricNode.json`, and each object the APIC returns for that path becomes one record that you map to an Infrahub node kind. Any path that the APIC answers with an `imdata` list can be mapped, so the adapter is not limited to the classes of the example.
@@ -13,8 +14,8 @@ The [example sync configuration](https://github.com/opsmill/infrahub-sync/blob/f
 | --- | --- |
 | `fvTenant` (tenants, except `infra` and `mgmt`) | `OrganizationCustomer` |
 | `fabricTopology` (the fabric) | `LocationMetro`, `LocationBuilding` |
-| `fabricNode` (spine and leaf switches, when active) | `DcimPhysicalDevice` |
-| `l1PhysIf` (physical interfaces) | `DcimPhysicalInterface` |
+| `fabricNode` (fabric nodes whose `fabricSt` is `active`) | `DcimPhysicalDevice` |
+| `l1PhysIf` (physical interfaces whose ID contains `eth`) | `DcimPhysicalInterface` |
 
 The example does not map VRFs, bridge domains and their subnet addresses, management addresses or device models. To sync them, add a mapping entry with the APIC class that holds them.
 
@@ -29,12 +30,13 @@ The declaration of adapter version 1.0.1 lists the source role only. Registratio
   {/* TODO: the APIC role or security domain that the account needs, to be supplied by the adapter owner. */}
 - **Network access** from each sync worker to the APIC address. The worker opens the connection, not the CLI.
 - **A trusted APIC certificate.** If a private certificate authority signed it, [trust that authority on the sync workers](../deploy/install/private-ca.mdx). On a Compose deployment, the certificates in `INFRAHUB_SYNC_CA_CERTIFICATES` apply to the ACI adapter.
+- **A matching Infrahub Sync version.** The declaration of version 1.0.1 accepts Infrahub Sync from 3.0.0a1 up to, but not including, 4. An install on another version is refused with `adapter-sync-version-unsupported`.
 
 The adapter needs no library other than those that Infrahub Sync provides.
 
 To install version 1.0.1, an administrator records the repository as an adapter source once, and an Adapter Manager or an administrator installs the version:
 
-{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters, and that the repository is public. It is private today, so `--public` works only after it is published. */}
 
 ```bash
 infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters --public
@@ -141,13 +143,13 @@ A mapping entry with no `fields` reads nothing from the APIC. For filters, trans
 
 ## Troubleshooting
 
-Problems with a record are listed in the plan: `infrahub-sync runs plan RUN_ID --problems`. When the plan itself fails, see [Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). The messages quoted below are written to the worker log.
+Problems with a record are listed in the plan: `infrahub-sync runs plan RUN_ID --problems`. When the plan itself fails, see [Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). The messages quoted below are written to the worker log. On Docker Compose, print it with `docker compose logs --no-color --tail 200 sync-worker`; see [Read logs](../deploy/observe/logs.mdx#read-the-logs-of-a-service).
 
-{/* TODO: where a reader views the worker log of a 3.0 run, and whether DEBUG logging can be turned on, to be supplied by the Sync maintainer. */}
+{/* TODO: whether `infrahub-sync runs logs RUN_ID` also shows the adapter's messages, and whether DEBUG logging can be turned on, to be supplied by the Sync maintainer. */}
 
 ### The login is refused
 
-The worker log has `HTTP error when calling <address>aaaLogin.json`, then the warning `Failed to build device mapping from fabricNode data`, and the plan fails at its first read with `Error fetching data from REST API`. Check the username and the password of the stored credential, and set a new password with `infrahub-sync credentials set apic-account`.
+The worker log has `HTTP error when calling <address>aaaLogin.json`, then the warning `Failed to build device mapping from fabricNode data`, and the plan fails at its first read with `Error fetching data from REST API`. Check the username and the password of the stored credential, and set a new password with `infrahub-sync credentials set apic-account --username <APIC username>`. The command replaces every field of the credential, so it needs the username again.
 
 A login answer from the APIC must contain `refreshTimeoutSeconds`. Without it, the login fails. The adapter logs in again each time that number of seconds has passed since the last login.
 

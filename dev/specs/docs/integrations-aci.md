@@ -487,3 +487,11 @@ Written to `dev/specs/docs/integrations-aci.pr.md`. The repository has no PR tem
 of the skill's template are used. Not opened.
 
 Rules read since the last gate: none
+
+## Revision pass (2026-12-10)
+
+Rules read: all rows of the Required reads table except `02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md` (the page path and sidebar did not change), `03-patterns/decision-rules.md`, `single-page-merge.md`, `hub-and-spokes.md`, `hub-and-spoke-scope.md`, `tutorial-extraction.md`, `tutorial-shape-test.md`, `comparison-page.md` (single adapter page, no tutorial, not a comparison page; the first two were read in the earlier round).
+
+Re-verified against `adapters/aci` on `origin/main` (commit `24dc154`, version 1.0.1, no tags) and this branch: settings, retries, login, device mapping, reference resolution, `duplicate_source_identity`, finding codes, CLI options, link anchors.
+
+Changes: description added; table rows for `fabricNode` and `l1PhysIf` state the filters of the example instead of "spine and leaf switches" and "physical interfaces"; `credentials set` needs `--username` again; new requirement on `sync_versions`; worker log read command from the Read logs page; release TODO now notes the repository is private. No new open questions.
