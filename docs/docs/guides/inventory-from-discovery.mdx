@@ -1,39 +1,40 @@
 ---
 title: Build inventory from IP Fabric or Slurp'it
+description: Install the IP Fabric or Slurp'it adapter, map the devices and interfaces that the tool discovered, apply the first plan, and schedule a sync after each discovery.
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
 {/* CLAUDE RECOMMENDED: the situation in this paragraph is reasoned from the plan and the messaging brief. No source describes a team's situation. Confirm with the product owner. */}
-A team that needs an inventory of the equipment on its network often enters it by hand or keeps it in a spreadsheet, and the spreadsheet is out of date as soon as the network changes. If IP Fabric or Slurp'it already discovers that equipment, you can sync from the tool, so that Infrahub holds the devices and interfaces the tool found. This guide describes each step, from installing the adapter to a scheduled sync.
+A team that needs an inventory of the equipment on its network often enters it manually or keeps it in a spreadsheet, and the spreadsheet is out of date as soon as the network changes. If IP Fabric or Slurp'it already discovers that equipment, you can sync from the tool, so that Infrahub holds the devices and interfaces the tool found. This guide describes each step, from installing the adapter to a scheduled sync.
 
-At the end, Infrahub holds nodes for the devices and interfaces that the tool discovered, and a schedule syncs them after each discovery. Data moves one way, from the tool into Infrahub: both adapters are sources only, and registering a sync configuration that names either one as its destination is refused.
+At the end, Infrahub holds nodes for the devices and interfaces that the tool discovered, and a schedule syncs them after each discovery. Data goes one way, from the tool into Infrahub: both adapters are sources only, and registration refuses a sync configuration that names either one as its destination.
 
 ## Before you start
 
 You need:
 
-- an installed version of the adapter for your tool. An Adapter Manager or an administrator installs it from the `opsmill/infrahub-sync-adapters` repository;
-- sync workers that can reach the tool's address;
-- the example schema for the tool, loaded into Infrahub;
-- a Credential Manager or an administrator, who stores the tool's credential.
+- an Infrahub that the sync can write to, and a stored credential for it, `infrahub-token` in the examples. See the [Infrahub adapter](../integrations/infrahub.mdx);
+- sync workers that can reach the address of your tool;
+- the example schema for the tool, loaded into Infrahub as [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch) describes;
+- an administrator, who records the adapter repository once as an adapter source, and an Adapter Manager or an administrator, who installs the adapter;
+- a Credential Manager or an administrator, who stores the credential of the tool, and a Configuration Manager or an administrator, who registers the sync configuration.
 
-The adapter pages list the requirements for each tool, including the package index that the IP Fabric adapter needs: [IP Fabric adapter](../integrations/ipfabric.mdx#requirements) and [Slurp'it adapter](../integrations/slurpit.mdx#requirements).
+The adapter pages list the requirements for each tool: [IP Fabric adapter](../integrations/ipfabric.mdx#requirements) and [Slurp'it adapter](../integrations/slurpit.mdx#requirements).
 
 ## Install the adapter and store the credential
 
-Install the adapter for your tool, then store its credential. Both adapters read their credential from a stored credential with one field, `token`: the IP Fabric API token, or the Slurp'it API key. The sync configuration names the credential and never holds the value.
+Both adapters read their credential from a stored credential with one field, `token`: the IP Fabric API token, or the Slurp'it API key. The sync configuration names the credential and never holds the value. The commands below are the CLI commands. The Adapters and Credentials pages of the web interface do the same; see [Install and manage adapters](../deploy/install/adapters.mdx#the-adapters-page-of-the-web-interface) and [Store source credentials](../integrations/credentials.mdx).
 
 <Tabs groupId="discovery-tool" queryString>
   <TabItem value="ipfabric" label="IP Fabric" default>
 
-IP Fabric needs a server of major version 8. The adapter reads the latest snapshot.
+IP Fabric needs a server of major version 8. Before you install, add the package index of `urllib3-future` to the Sync API and to each sync worker, as the [requirements of the IP Fabric adapter](../integrations/ipfabric.mdx#requirements) describe. Without it, the install is refused with `adapter-library-no-wheel`.
 
 {/* TODO(release): confirm the tag name */}
 
 ```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
 infrahub-sync adapters install --source opsmill --ref ipfabricsync/v1.0.1 --directory adapters/ipfabricsync
 infrahub-sync credentials create ipfabric-token
 ```
@@ -50,7 +51,6 @@ Slurp'it needs the plannings that your mapping reads. Each sync worker installs 
 {/* TODO(release): confirm the tag name */}
 
 ```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
 infrahub-sync adapters install --source opsmill --ref slurpitsync/v1.0.1 --directory adapters/slurpitsync
 infrahub-sync credentials create slurpit-api-key
 ```
@@ -60,7 +60,7 @@ The source block of the sync configuration sets `url`, the address of the Slurp'
   </TabItem>
 </Tabs>
 
-If you already recorded the repository as an adapter source, skip the first command. [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes what an install checks.
+`--source opsmill` names an adapter source that an administrator recorded from `opsmill/infrahub-sync-adapters`; [Record an adapter source](../deploy/install/adapters.mdx#record-an-adapter-source) describes the command. [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version) describes what an install checks.
 
 ## Map the discovered devices and interfaces
 
@@ -69,24 +69,26 @@ Start from the example sync configuration for your tool, and load the example sc
 - IP Fabric reads tables, such as `tables/inventory/devices` for the devices and `tables/inventory/interfaces` for the interfaces.
 - Slurp'it reads through names such as `device.get_devices` for the devices, and `planning_results.<slug>` for the result of a planning, such as `interfaces`.
 
-The adapter pages list every table or name in the example mapping, so this guide does not repeat them: [IP Fabric example mapping](../integrations/ipfabric.mdx#example-mapping) and [Slurp'it example mapping](../integrations/slurpit.mdx#example-mapping). [Write a sync configuration](../mapping/write-a-configuration.mdx) describes how to register the sync configuration.
+The adapter pages list every table or name in the example mapping, so this guide does not repeat them: [IP Fabric example mapping](../integrations/ipfabric.mdx#example-mapping) and [Slurp'it example mapping](../integrations/slurpit.mdx#example-mapping). Each page also links the example sync configuration. [Write a sync configuration](../mapping/write-a-configuration.mdx) describes the mapping, and [Register and validate a sync configuration](../mapping/register-and-validate.mdx) describes how to register it.
 
 ## Create, review and apply the first plan
 
-Create a plan on a branch, review it, then apply it. [Run a sync](../plan-and-apply/create-review-apply.mdx) describes each step. Check that the nodes for your devices and interfaces appear in the plan before you apply it.
+Create a plan on a branch, review it, then apply it to the same branch. [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) describes each step. In the plan, check that the nodes for your devices and interfaces appear. Then read the problems and the left-out records, because a record that the sync cannot write is left out of the plan: [Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records). Two examples are rows of one IP Fabric table with the same identifier, which are reported as `duplicate_source_identity`, and Slurp'it records whose peer node was not loaded, which the adapter leaves out.
+
+When a sync fails, `plan`, `apply` and `sync` print the failed stage, the error class, a `cause:` line and a `hint:` line. The message of the adapter is in the worker log, which `infrahub-sync runs logs RUN_ID` prints. The Troubleshooting sections of the [IP Fabric adapter](../integrations/ipfabric.mdx#troubleshooting) and the [Slurp'it adapter](../integrations/slurpit.mdx#troubleshooting) list the messages.
 
 ## Schedule the sync after each discovery
 
-Create a schedule with a start time after your tool's discovery finishes, so each sync reads the result of the latest discovery. The adapters read different data in each sync:
+Create a schedule with a cron expression that falls after your tool's discovery finishes, so each sync reads the result of the latest discovery. The adapters read different data in each sync:
 
 - IP Fabric always reads the latest snapshot.
 - Slurp'it reads all of its data again in each sync. It does not read only the records that changed.
 
-A scheduled sync writes to a review branch and opens a Proposed Change by default, so someone on your team reviews the changes before they reach the default branch. [Schedule sync runs](../automated-syncs/overview.mdx) describes the schedule settings.
+A scheduled sync writes to a review branch and opens a Proposed Change by default, so someone on your team reviews the changes before they reach the default branch. By default, a start is skipped while the previous sync of the configuration is still running, so choose a cadence longer than the time a sync takes. [Schedule syncs](../automated-syncs/schedule.mdx) describes the schedule settings.
 
-{/* TODO: which fields the sync owns when a discovery tool and a person both edit the same Infrahub node is not known. A maintainer can answer (plan open question 21). */}
+## What a sync changes and what it leaves
 
-## What a sync does not do
+A sync writes only the fields that the mapping names. If a person edits a mapped field of a node in Infrahub, the next sync replaces the value whenever the tool's value differs, and a field that no mapping names keeps the person's value. Before you apply a plan, `infrahub-sync runs plan RUN_ID --detail` shows the account that last changed each value that the plan replaces; see [Who last changed a value](../integrations/infrahub.mdx#who-last-changed-a-value).
 
 When a device is removed from the tool, its node stays in Infrahub. The plan lists a delete for it, and applying a plan does not run deletes.
 
@@ -96,4 +98,5 @@ When a device is removed from the tool, its node stays in Infrahub. The plan lis
 
 - [IP Fabric adapter](../integrations/ipfabric.mdx) and [Slurp'it adapter](../integrations/slurpit.mdx): the settings, the credential fields, the limits and the messages of each adapter.
 - [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx): decide which system owns which data, and review each scheduled change.
-- [Schedule sync runs](../automated-syncs/overview.mdx): the schedule settings.
+- [Schedule syncs](../automated-syncs/schedule.mdx): the schedule settings.
+- [Trust a private certificate authority](../deploy/install/private-ca.mdx): how to give Infrahub Sync the certificate of your own authority. Whether it applies to these two adapters is not confirmed.
