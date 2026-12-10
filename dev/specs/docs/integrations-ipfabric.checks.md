@@ -131,3 +131,29 @@ each states a different behavior of the same actor and a reader scans them as a 
   open with a definition or a rule.
 - What the reader can decide after reading: whether their IP Fabric version and their deployment
   can run the adapter, which credential to create, and which tables the example covers.
+
+## Round 3 (full pass against `origin/main` of the adapter repository, 2026-12-10)
+
+Changed or new sentences: 17. Subject and verb of each, with whether the subject can perform the verb:
+
+1. "A reader" description front matter: imperative "Find, install, store, write" (reader). OK.
+2. "The adapter ... reads the tables ... from the snapshot that the IP Fabric library names `$last`" - adapter reads. OK.
+3. "An administrator records the repository ... as an adapter source, and an Adapter Manager or an administrator installs" - people act. OK.
+4. "An administrator records ... then an Adapter Manager or an administrator installs the version" - OK.
+5. "The tag ... follows the tag pattern" (TODO comment) - tag follows pattern. OK.
+6. "The adapter always sets certificate checks ... and always reads the `$last` snapshot" - OK.
+7. "The adapter stops a sync whose source block has no `base_url`" - adapter raises ValueError. OK.
+8. "The device entry ... also uses `identifiers`" - an entry uses a key. OK, literal.
+9. "open the table ... select ... copy" - reader. OK.
+10. "IP Fabric describes this" - vendor documentation; "IP Fabric" as publisher. OK.
+11. "The entries ... also use `filters` and `transforms`" - OK; "some fields use `static` values" OK.
+12. "the plan contains no change" - plan contains. OK.
+13. "No setting selects another snapshot" - OK.
+14. "The adapter reads every row ... again on each sync, and does not read only the rows that changed" - OK.
+15. "The IP Fabric library's default is 5 seconds" - OK.
+16. "The adapter uses it as the identifier ..., and a table without it cannot be read" - table cannot be read: the adapter raises a KeyError; kept as a result statement. OK.
+17. "Infrahub Sync does not execute deletes" - OK.
+
+Verbs listed (non-technical): records, stops, names (`$last`), describes, copy, leaves out, reads. Replaced: 1 ("Infrahub Sync stops a sync" became "The adapter stops a sync", because the adapter raises the error). Count: 7 listed, 1 replaced.
+
+Naturalness read once; the Limits list and Related pages list follow the sibling Slurp'it page.
