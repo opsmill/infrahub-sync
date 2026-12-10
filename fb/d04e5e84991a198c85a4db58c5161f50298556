@@ -1,0 +1,31 @@
+dev/specs/docs/introduction-architecture.checks.md
+  s_0d23ea8744f689::t_1887499df7a65d 1,3,5-104,106,108,110-123,125
+docs/docs/introduction/architecture.mdx
+  s_1596bd2436d145::t_a6715dafd50bb1 6,23,27,31,35,39,43,47
+dev/specs/docs/introduction-architecture.md
+  s_0d23ea8744f689::t_3060049e9ad190 131-137,139-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbd04e5e84991a198c85a4db58c5161f50298556",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_1596bd2436d145": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ab21d4eb263474d8f",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
