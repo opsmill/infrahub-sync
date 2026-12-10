@@ -1,0 +1,34 @@
+dev/specs/docs/guides-migrate-from-netbox-nautobot.md
+  s_902467517a6b7a::t_2880212bf2ad4c 1-44
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_902467517a6b7a::t_9563099a624207 5,7,9,11-16,18,20,22,24,26,28,30,32-39,41,45,47,49,51,53,55,57-61,63,65,67,69,71,73,75-76,78,80-83
+dev/specs/docs/integrations.questions.md
+  s_902467517a6b7a::t_aaca8a2b63cee4 1-6,8-15
+  s_0d23ea8744f689::t_7da790e832a376 7
+dev/specs/docs/guides-migrate-from-netbox-nautobot.checks.md
+  s_902467517a6b7a::t_56b365c9790a63 1-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "84e6c074cc1db33b121f9fc7dbb4cfadbd934ce0",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
