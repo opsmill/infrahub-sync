@@ -1,5 +1,6 @@
 ---
 title: HTTP API reference
+description: Look up what each Sync HTTP API route accepts, returns and refuses, and the rules for authentication, idempotency, write safety and errors that every route shares.
 sidebar_position: 7
 ---
 
@@ -86,14 +87,16 @@ becomes `true` only when a write execution ends without proving what reached the
 destination. Only a resume that ends `succeeded` sets it back to `false`; see
 [Resume an interrupted run](#resume-an-interrupted-run).
 
-| What happened | Durable outcome | Your next step |
+The word `interrupted` in the second column is the execution verdict (`terminal_state` and `outcome`). The run's phase is `<stage>-interrupted` when the worker records its own failure, and `interrupted` when Sync ends the write itself, as when the worker stops, Prefect reports a crash or you cancel a write that a worker already holds. Whether a run can be resumed follows `reconciliation_required`, not the phase.
+
+| What happened | Stored verdict and phase | Your next step |
 | --- | --- | --- |
-| Another writer held the guard for the whole deadline | `failed`; no destination was contacted and nothing was written | Create a new plan: the other writer may have changed the destination |
+| Another writer held the guard for the whole deadline of 30 seconds | `failed`, failure type `write_guard_contended`; no destination was contacted and nothing was written | Create a new plan: the other writer may have changed the destination |
 | A destination-sensitive check failed under the guard | The existing specific refusal; nothing was written | Fix the cause and create a new plan |
-| The adapter failed after the first operation was dispatched | `interrupted` / `ambiguous`, `reconciliation_required: true`, with the partial `ApplyRecord` in the retained results | Verify the run, then resume it or create a new plan |
-| You cancelled a run whose worker already held the write | `interrupted` / `ambiguous`, `reconciliation_required: true`; the cancel request answers `409 cancellation-ambiguous` | Verify the run, then resume it or create a new plan |
+| The adapter failed after the first operation was dispatched | Verdict `interrupted` / `ambiguous`, phase `apply-interrupted` or `sync-interrupted`, `reconciliation_required: true`, with the partial `ApplyRecord` in the retained results | Verify the run, then resume it or create a new plan |
+| You cancelled a run whose worker already held the write | Verdict `interrupted` / `ambiguous`, phase `interrupted`, `reconciliation_required: true`; the cancel request answers `409 cancellation-ambiguous` | Verify the run, then resume it or create a new plan |
 | You cancelled a finished plan before applying it | `cancelled` / `cancelled`; nothing was written, and `apply` now answers `409 run-cancelled` | Create a new plan run if you still want the change |
-| The worker or its guard session was lost | `interrupted` / `ambiguous`, `reconciliation_required: true` | Verify the run, then resume it or create a new plan |
+| The worker or its guard session was lost | Verdict `interrupted` / `ambiguous`, phase `interrupted`, `reconciliation_required: true` | Verify the run, then resume it or create a new plan |
 | The run completed normally | The existing succeeded result | Nothing; this run accepts no further write |
 
 Cancellation is not a clean-stop guarantee for a write. A worker that has already begun
@@ -142,11 +145,11 @@ refused. Other errors have no `details` field.
 | --- | --- |
 | `401` | Missing or invalid authentication. |
 | `403` | The account lacks the permission of the request (`forbidden`), or does not own the mutation. The message names the roles that allow the request. |
-| `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
+| `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact (`artifact-not-found`) does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
 | `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a sync configuration whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
-| `410` | The retained plan or artifact has expired, or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
-| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. A `POST /runs` that names a `branch` for a destination other than Infrahub (`destination-has-no-branches`). A registration, a new version or a check whose sync configuration sets `destination.settings.branch` for a destination other than Infrahub reports the finding `destination-branch-unsupported`. |
-| `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved, or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
+| `410` | The retained plan or artifact has expired (`artifact-expired`), or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
+| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), a missing or empty `Idempotency-Key` header (`idempotency-key-required`), or a secret-bearing flow parameter. A `POST /runs` that names a `branch` for a destination other than Infrahub (`destination-has-no-branches`). A registration, a new version or a check whose sync configuration sets `destination.settings.branch` for a destination other than Infrahub reports the finding `destination-branch-unsupported`. |
+| `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved (`artifact-unavailable`, `plan-unavailable`), or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
 
 Error messages name "the orchestrator", not Prefect, and never hold its address.
 
@@ -221,7 +224,7 @@ or submits work.
 When a worker picks up a queued apply, resume or `sync` stage, the Sync API checks that the
 account that sent it is still active. When the account was disabled or deleted, the stage ends
 `abandoned` before any write. A run whose first apply or whose `sync` stage ends this way is in
-phase `abandoned`; a run whose resume ends this way stays `interrupted` and resumable. A stage
+phase `abandoned`; a run whose resume ends this way keeps its interrupted write and stays resumable. A stage
 that a worker already started finishes after the account is disabled.
 
 Every accepted mutation and authorization refusal records secret-safe actor, reason, and outcome
@@ -1008,13 +1011,13 @@ unstable API identifier, and the installed Infrahub SDK version:
 {"server_version":"<installed version>","api_versions":["v3-unstable"],"stability":"unstable","sdk_version":"<installed infrahub-sdk version>"}
 ```
 
-`sdk_version` is the version of the `infrahub-sdk` sync configuration installed in the `sync-api`
-container. It is `null` when the service cannot read that sync configuration's metadata, or when
-the metadata does not hold a valid version. A Sync API
-older than this field does not return it.
+`sdk_version` is the version of the `infrahub-sdk` Python package installed in the `sync-api`
+container. It is `null` when the service cannot read the metadata of that package, or when
+the metadata does not hold a valid version.
 
-It is a discovery resource only. This server does not yet reject clients based on a
-claimed compatibility range.
+It is a discovery resource only. The server does not reject a client because of the version that
+the client claims. The CLI and the Python client read this route and refuse a Sync API whose
+`api_versions` does not contain `v3-unstable`.
 
 ### `GET /health`
 
@@ -1459,7 +1462,7 @@ returned unchanged.
 | `GET /configs/{config_id}` | Return one registered configuration's summary, with its `name` and `latest_version`. |
 | `GET /configs/{config_id}/versions` | List a configuration's version summaries, newest first, one page at a time. |
 | `GET /configs/{config_id}/versions/{registry_version}` | Return one registered version, with its sync configuration content. |
-| `POST /configs/{config_id}/versions/{registry_version}/validate` | Re-check a registered version against the adapter declarations installed now. Every call checks that each stored credential a block names exists and holds the fields the block needs. It does not check whether a source accepts a credential's value. With `branch=<name>` (Infrahub) or `destination=true` (any destination), the call needs Configuration Manager or an administrator, runs the checks that read no destination, and answers `202` with a destination check job: a sync worker checks the mapping, the import account's permissions and the named `source` and `owner` against the destination, with the destination's stored credential. `branch` for a destination without branches is `422 destination-has-no-branches`. **Breaking change** (spec 036): this answer was `200` with the destination findings; an older CLI that sends `branch` receives no destination findings. |
+| `POST /configs/{config_id}/versions/{registry_version}/validate` | Re-check a registered version against the adapter declarations installed now. Every call checks that each stored credential a block names exists and holds the fields the block needs. It does not check whether a source accepts a credential's value. With `branch=<name>` (Infrahub) or `destination=true` (any destination), the call needs Configuration Manager or an administrator, runs the checks that read no destination, and answers `202` with a destination check job: a sync worker checks the mapping, the import account's permissions and the named `source` and `owner` against the destination, with the destination's stored credential. `branch` for a destination without branches is `422 destination-has-no-branches`. |
 | `GET /configs/checks/{check_id}` | The state of a destination check job: `queued` (with `worker_seen`, false when no sync worker reported readiness in the last 180 seconds), `running` (with `claimed_at`), `done` with the answer of the route that queued it in `configuration_check` or `version_check`, or `failed` with `failure` (`replaced`, `adapter_unavailable`, `credential_unavailable`, `check_expired`, `orchestration_unavailable` or `internal_error`) and a `message`. `offset` and `limit` page the findings of a `done` job. Only the account that started the check, or an administrator, reads it; any other account gets `404 check-not-found`. Once its flow run is submitted, a new check of the same account, of the same kind, for the same configuration version (or sync configuration) ends the earlier queued or running check with the failure `replaced`, whose worker then receives no credential; a check that could not be submitted replaces nothing. A destination adapter that cannot be loaded fails the job with `adapter_unavailable`, unless the checks that read no destination find an error, such as `adapter-role-mismatch`: the job is then `done` with those findings. A job that ended, that no worker claimed, or whose worker claim ended, more than seven days ago is removed. |
 | `POST /configs/validate` | Check a sync configuration that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a request refused because the account holds neither is recorded in the audit history with the operation `check-sync-configuration`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `configuration`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_configuration`. Takes `branch` and `destination` as the route above does, and answers `202` with a destination check job when either is given. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `configuration_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A sync configuration that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
 | `GET /runs` | List runs, newest first, one page at a time. Filter by `config_id`, `registry_version`, `trigger_type` and `schedule_id`. |
@@ -1524,6 +1527,26 @@ value up as a name. A name belongs to one configuration only.
 | `infrahub-sync events` | `GET /events` |
 | `infrahub-sync runs cancel RUN_ID` | `POST /runs/{run_id}/cancel` |
 | `infrahub-sync whoami` | `GET /me` |
+| `infrahub-sync login` | `POST /auth/sign-in` |
+| `infrahub-sync logout` | `POST /auth/sign-out` |
+| `infrahub-sync password` | `PUT /me/password` |
+| `infrahub-sync tokens list` | `GET /me/tokens` |
+| `infrahub-sync tokens create` | `POST /me/tokens` |
+| `infrahub-sync tokens delete TOKEN_ID` | `DELETE /me/tokens/{token_id}` |
+| `infrahub-sync accounts list` | `GET /accounts` |
+| `infrahub-sync accounts create NAME` | `POST /accounts` |
+| `infrahub-sync accounts roles NAME` | `GET /accounts/{name}` |
+| `infrahub-sync accounts grant-role NAME ROLE`, `accounts revoke-role NAME ROLE` | `POST /accounts/{name}/role-changes` |
+| `infrahub-sync accounts role-requests` | `GET /role-requests` |
+| `infrahub-sync accounts decide-role-request REQUEST_ID` | `POST /role-requests/{request_id}/decision` |
+| `infrahub-sync accounts handoff NAME` | `POST /accounts/{name}/handoff` |
+| `infrahub-sync accounts set-password NAME` | `PUT /accounts/{name}/password` |
+| `infrahub-sync accounts unlock NAME` | `POST /accounts/{name}/unlock` |
+| `infrahub-sync accounts disable NAME`, `accounts enable NAME` | `PATCH /accounts/{name}` with `disabled` |
+| `infrahub-sync accounts set-level NAME` | `PATCH /accounts/{name}` with `administrator` |
+| `infrahub-sync accounts delete NAME` | `DELETE /accounts/{name}` |
+| `infrahub-sync accounts tokens NAME` | `GET /accounts/{name}/tokens` |
+| `infrahub-sync accounts delete-token NAME TOKEN_ID` | `DELETE /accounts/{name}/tokens/{token_id}` |
 | `infrahub-sync credentials list` | `GET /credentials` |
 | `infrahub-sync credentials show NAME` | `GET /credentials/{name}` |
 | `infrahub-sync credentials create NAME` | `POST /credentials` |
@@ -1534,6 +1557,7 @@ value up as a name. A name belongs to one configuration only.
 | `infrahub-sync adapters show NAME` | `GET /adapters/{name}` |
 | `infrahub-sync adapters show NAME VERSION` | `GET /adapters/{name}/versions/{version}` |
 | `infrahub-sync adapters history NAME` | `GET /adapters/{name}/history` |
+| `infrahub-sync adapters remove NAME VERSION` | `DELETE /adapters/{name}/versions/{version}` |
 | `infrahub-sync adapters install --source NAME --ref REFERENCE --directory PATH` | `POST /adapters/install/adapter-source` |
 | `infrahub-sync adapters sources list` | `GET /adapter-sources` |
 | `infrahub-sync adapters sources show NAME` | `GET /adapter-sources/{name}` |
@@ -1607,8 +1631,7 @@ in the same envelope:
   registered before they were recorded. Read
   `GET /configs/{config_id}/versions/{registry_version}` for the sync configuration content.
 
-Both configuration lists previously returned a bare array and accepted `offset`. They now
-return the envelope above. `offset` is removed: the service ignores it, so a client that
+`GET /configs` and `GET /configs/{config_id}/versions` take no `offset`: the service ignores it, so a client that
 pages with `offset` reads the first page again.
 
 `GET /me` returns the actor that the token authenticates as, with its roles and permissions:
@@ -1650,7 +1673,7 @@ and the worker of the orchestrator wrote, such as the flow run's final state.
 
 | Query parameter | Rule |
 | --- | --- |
-| `stage` | Only the lines of this stage: `plan`, `verify`, `apply` or `sync`. |
+| `stage` | Only the lines of this stage: `plan`, `verify`, `apply`, `sync` or `resume`. |
 | `limit` | Lines per page, from 1 to 1000. Defaults to 200. |
 | `offset` | The number of lines to skip. Defaults to 0. |
 
@@ -1984,6 +2007,9 @@ Prefect execution link.
 
 Read the plan with `GET /runs/{run_id}/plan` after the worker publishes it.
 
+The worker stores a saved plan as a checkpoint of at most 64 MiB (`MAX_BUNDLE_BYTES`). A plan whose checkpoint is larger is refused at the plan stage, before any write.
+{/* TODO: how many records or operations reach 64 MiB is not known; the engineering owner of the plan checkpoint can supply it. */}
+
 The plan response includes its checksum, checksum verification state, summary, verification
 notes, per-object operations, and `schema_fingerprint`. For a registered plan,
 `schema_fingerprint` is the 64-character SHA-256 digest of the destination-schema
@@ -2005,7 +2031,7 @@ The plan `summary` also holds the counts of the plan's problem check:
 Three routes list the entries, in the order of the saved plan.
 
 `GET /runs/{run_id}/plan/problems`, `/plan/left-out` and `/plan/kept` take `offset` and `limit`
-(1 to 500) and the filter `kind`; `/plan/problems` also takes `problem_type`. Each returns the
+(1 to 500) and the filter `kind`; `/plan/problems` also takes `problem_type`. Each also takes `expected_checksum`; when it differs from the checksum of the saved plan, the route returns `409 plan-changed`. Each returns the
 `run_id`, the `plan_checksum`, the `entries`, `offset`, `limit`, `total` and `next_offset`,
 which is `null` on the last page. A problem entry holds the `problem_type`, the source `record`
 (`kind`, `identity`, `source_id`), the `field`, the source `value`, the Dropdown choices in

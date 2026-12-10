@@ -23,3 +23,9 @@ The walks cover the prose written or changed for this commit (the introduction, 
 ## Verb walk (7 verbs)
 
 lists (changed), serves (literal), adds (literal), sends (literal), follow (literal order), defines (literal), come first (changed).
+
+## Round 2 walks (prose written or changed in this round)
+
+Subject walk (12 sentences): "The word `interrupted` ... is the execution verdict" (word, is: fine); "The run's phase is `<stage>-interrupted` when ..." (phase, is: fine); "Whether a run can be resumed follows `reconciliation_required`" (a state, follows: fine, literal); "The worker stores a saved plan as a checkpoint" (worker, stores: fine); "A plan whose checkpoint is larger is refused" (plan, is refused: the service refuses it; passive, actor is the plan stage in the same sentence, kept); "The server does not reject a client" (server, reject: fine); "The CLI and the Python client read this route and refuse" (fine); "Each also takes `expected_checksum`" (route, takes: fine); "`GET /configs` and ... take no `offset`" (routes, take: fine); "the service ignores it" (service, ignores: fine); "a run whose resume ends this way keeps its interrupted write" (run, keeps: fine); table row "Another writer held the guard for the whole deadline of 30 seconds" (writer, held: fine). 0 rewritten.
+
+Verb walk (9 verbs): follows (literal: depends on), stores, refused, reject, read, refuse, takes, ignores, keeps (literal: retains). 0 replaced.
