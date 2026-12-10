@@ -111,8 +111,8 @@ configuration (registered version)
 
 1. RESOLVED from code (round 3): the page now says both reads run at the same time (`potenda/__init__.py:967-996`; nothing in `infrahub_sync` sets `concurrent_load` to False). Was: may the page state that the source and Infrahub are read at the same time? The code does it by default (`potenda/__init__.py:787-826`), and a constructor option turns it off. (Plan open question 19.)
 2. V2 contrast: are the statements that V2 can apply changes that differ from the reviewed ones, and that V2 needs generated Python files after a schema change, correct to publish? The sources are Notion pages that this outline did not open (plan line 555).
-3. Direction: `readme.mdx:5-9` says Infrahub Sync synchronizes "between Infrahub and other systems", while the destination classes are fixed to the Infrahub adapter (`runtime_schema/worker.py:209-211`) and every adapter row except Infrahub reads "X to Infrahub" (`readme.mdx:107-116`). Does the page say that Infrahub is the only destination in 3.0, or leave destinations unstated? (Plan lines 545 and open question 25.)
-4. Schema change: for a mapped attribute or relationship that the destination schema no longer holds, which stage refuses, and does anything get written before it? The code read for this outline confirms only the missing-kind case (`runtime_schema/worker.py:195-200`).
+3. RESOLVED from code and sibling pages (round 3): `runtime_schema/worker.py` `_destination_classes` accepts Infrahub or an installed adapter version; `integrations/overview.mdx` and `integrations/peering-manager.mdx` state the `destination` role and that Peering Manager has no branches. The page now says so. Was: Direction: `readme.mdx:5-9` says Infrahub Sync synchronizes "between Infrahub and other systems", while the destination classes are fixed to the Infrahub adapter (`runtime_schema/worker.py:209-211`) and every adapter row except Infrahub reads "X to Infrahub" (`readme.mdx:107-116`). Does the page say that Infrahub is the only destination in 3.0, or leave destinations unstated? (Plan lines 545 and open question 25.)
+4. PARTLY RESOLVED (round 3): apply compares a fingerprint of the schema semantics the mapping consumes and refuses before reading the source or writing (`service/flow.py:508-527`, `plan/errors.py:474`). Plan-time behavior for a mapped attribute or relationship stays open. Was: Schema change: for a mapped attribute or relationship that the destination schema no longer holds, which stage refuses, and does anything get written before it? The code read for this outline confirms only the missing-kind case (`runtime_schema/worker.py:195-200`).
 
 ## Gate summaries
 
@@ -144,3 +144,9 @@ These stand in for the confirmations the process asks the user for. The user was
 
 - Placement: Introduction, per the navigation map. Pattern: single page. Why-layer: stated in the plan, partly sourced (code for the flow) and partly from Notion pages not opened (the V2 contrast). Tutorial verdict: not applicable.
 - Rules read: none new.
+
+## Round 3 gate summary
+- Work: revision of an existing page; every statement re-checked against the code at branch head (see the checks file, section Round 3).
+- Comparable products (Airbyte, Meltano, Fivetran): not read; no network research budget in this run. The structure rests on the plan's model page.
+- Notion pages (capabilities, roadmap, question page 431228b8...): not opened in this round.
+- Rules read since the last gate: all files of the Start, Research, Plan, Draft, Build and Ship rows of the smaller-update column, plus `03-patterns/overview-page-content.md`; `02-workflow/step-2.5-spec-review.md` and `_checklist.md` not re-read (outline was the plan entry, already checked in round 1).
