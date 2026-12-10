@@ -81,3 +81,16 @@ Steps 9 and 10 (draft round). Draft: `docs/docs/automated-syncs/schedule.mdx`. C
 3. Which page covers the cases where a start has no Prefect flow run and does not run? Source: plan 1927; `orch` 202-223.
 4. Which write targets does a schedule offer when the destination is a system other than Infrahub, for example one with no branches? Source: plan 1928.
 5. Whether validation VAL-13 ran is not known (plan 1927, roadmap INFP-656 "Status"). Does the page state a tested limit? Neither the plan nor the code says one.
+
+## Revision round (this pass)
+
+Rules read since the last gate: all files of the skill's Start, Research, Plan, Draft, Build and Ship rows (gate-discipline, step-0, step-0.5, step-1, step-2, step-2.7, domain-lifecycles, no-customer-pii, corrections-ledger, step-3, docs-navigation-map, product-terminology, step-4, voice-and-tone, actors-and-causality, right-altitude, explain-and-describe, steps-vs-sections, failure-modes, checking-prose, step-6, step-8, audit-rigor, spec-drift, step-9, step-10, step-11). Not read: overview-page-content (page is a how-to, not an introducing page), step-5 and step-7 (no sidebar or URL change), step-2.5 (no recommendations doc), section-wide-migration, pattern files.
+
+Findings and changes, each checked in code at the branch head:
+- The file held the new draft (lines 1-126) followed by about 155 lines of the older combined page that repeated it. The tail was removed; its facts that belong to "Manage schedules" (stop reasons, owner, resume) are there already.
+- "The Sync API is not involved in a start" was wrong in general: the worker asks the Sync API for credential values (`service/credential_client.py`) and, for branch review with a stored-credential destination, for the earlier Proposed Change states (`service/flow.py:1085-1088`). Corrected.
+- API and Python examples used `config_id: from-netbox`; a `config_id` is an identifier such as `20261005T1200-1234abcd` (`mapping/register-and-validate.mdx`). Corrected; Python client tab added.
+- Refusals added: `configuration-version-not-found`, `schedule-version-not-valid-for-adapter`, `schedule-plan-write-settings` (`service/schedules.py:614-618,1484,1528-1551`).
+- Destination wait generalized from Infrahub to the destination (`service/flow.py:923-967`).
+- TODO on the review workflow replaced by a link to "Review changes in a Proposed Change"; TODO on "Plan only" resolved (code and web form offer it); TODO on other destinations resolved (`destination-has-no-branches`; default-branch writes directly).
+- Left in the TODO: starts with no Prefect flow run (not verifiable from the code read).
