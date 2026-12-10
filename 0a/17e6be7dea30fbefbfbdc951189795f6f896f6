@@ -1,0 +1,23 @@
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_902467517a6b7a::t_83c14e510fbee2 3,19-29,36-38,42,44-45,50-55,57,61,63,67,75-85,89,95,99
+dev/specs/docs/guides-migrate-from-netbox-nautobot.md
+  s_902467517a6b7a::t_46d83298261399 45-68
+dev/specs/docs/guides-migrate-from-netbox-nautobot.questions.md
+  s_902467517a6b7a::t_98f6ce08f3483d 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a17e6be7dea30fbefbfbdc951189795f6f896f6",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
