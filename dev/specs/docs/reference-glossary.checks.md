@@ -1,22 +1,20 @@
 # Checks: Glossary
 
-Page: `docs/docs/reference/glossary.mdx`. Prose sentence groups walked: 5 (opening) plus the table: 27 entries, 2 sentences each on average. Non-technical verbs listed: 6. Rewrites after the walks: 0.
+Page: `docs/docs/reference/glossary.mdx`. Sentences walked: 78 (opening 5, 38 entries about 2 each). Non-technical verbs listed: 9. Rewrites after the walks: 1.
 
 ## Subject and verb walk
 
-Opening: Find a term (imperative); Each entry / gives the term, a meaning, other names and a link - ok (an entry is a record of fields); Terms of Infrahub / are described in the Infrahub documentation - ok; A record / is one entry - definition.
-
-Entries (subject, verb): account / is the identity; adapter / is the code; API token / is a secret that an account creates and a script sends; apply / is the stage that writes; checksum / is the digest; destination / is the system that a sync writes to; human-friendly ID / is the identifier; idempotency key / is a value that you send; kept, left out / are records; plan / is the list; Infrahub Sync / calculates and saves the plan; an apply / writes exactly the saved plan; Prefect / is the software; resume / is to apply the rest; Infrahub Sync / resumes by itself; run / is one attempt; a run / creates one plan and applies it at most once; schedule / is a setting that starts a sync; stage / is one step; stored credential / is a name and secret values; a sync configuration / names the credential and never contains a value; Sync API, Sync service / definitions; sync / is the work; the `sync` command / creates a plan and applies it; sync configuration / is the file; you / write the file; validate / is to check; verify / is to run the checks; version / is one revision; web interface / is the application; worker / is the process that runs syncs; each worker / reports; the Health page / shows; withdraw a plan / is to cancel a run. All subjects can perform the verbs.
+Subjects are the term, the product, a person or a named command: an account is the identity; an administrator is an account; the environment settings define; workers use; API fields and CLI output name; the web interface shows; an adapter is the code; an adapter source has / an administrator records / an Adapter Manager installs; an apply writes (the apply is a stage that writes: ok); a person reviews; to cancel is to stop; the checksum identifies; the Sync API writes/refuses; a deletion is a node; the plan lists/does not apply; the product shows; a finding is an error; the CLI prints; the Health page shows; a worker reports; a record is kept; the plan writes; a left-out record is not written; a `filters` rule removes; `runs logs` prints; the mapping says; the sync calculates; Infrahub Sync verifies and resumes; the schedule form offers; the CLI options are; a role lets; a run holds; a schedule starts; a stage runs; a sync reads/creates; to verify is to run. Rewritten: 1 (the resume sentence, which said "in some cases", now names the two conditions).
 
 ## Verb walk
 
-writes (a stage writes data), reads, resumes (a schedule: literal), restarts (a schedule), withdraw (a plan; the product's word), reports (a worker). Count: 6 listed, 0 replaced.
+writes, reads, runs (a worker runs syncs: literal), sends (heartbeats), opens (a Proposed Change: product term), names, holds, stores, starts, creates. Count: 9 non-technical verbs, 0 replaced; "continuing after the last saved position" kept (vocabulary).
 
 ## Naturalness read
 
-Read once; the entries are definitions of one or two sentences, as the plan asks.
+Read once through. Entries open with the term as subject or "To <verb>" for actions, as definitions do; a few repeat "The product shows" for names on purpose, so a reader can scan for them.
 
 ## Absence questions
 
-- Situation: a reader who meets a product name that the documentation does not use. The opening states this.
-- Decisions the reader can make: which term the documentation means for a name in the web interface, the CLI or the API. Missing terms and decisions are TODO comments.
+- Situation: a reader who meets a name that the documentation does not use. The opening says so and entries list the product names.
+- After reading, the reader can match a product name to a term and open the page that explains it.
