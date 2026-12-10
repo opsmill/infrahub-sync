@@ -1,0 +1,27 @@
+docs/docs/deploy/security/api-tokens.mdx
+  s_902467517a6b7a::t_0d3e1c73ef3462 3,9,14,18-24,27,36,38,43-47,49-67,69-83,88,92,95,100,107,112-135,137,142-143,146-154,157-158,161-187,190-193,195,200-202
+  s_902467517a6b7a::t_b838fdb2447f2a 11-13,26,31,189
+  s_902467517a6b7a::t_b6dbbe14a63d8a 32,188
+dev/specs/docs/deploy-security-api-tokens.checks.md
+  s_902467517a6b7a::t_1cd8f528551fc6 61-72
+dev/specs/docs/deploy-security-api-tokens.md
+  s_902467517a6b7a::t_1cb1dae0fddd37 57-76
+dev/specs/docs/deploy-security-api-tokens.questions.md
+  s_902467517a6b7a::t_5b8f030c050a40 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "416ca8ec801eaf976070bc611f1f639ec261b966",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
