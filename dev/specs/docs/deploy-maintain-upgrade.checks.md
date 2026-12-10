@@ -1,27 +1,24 @@
 # Checks: Upgrade Infrahub Sync (`deploy/maintain/upgrade.mdx`)
 
-Prose sentences listed: 56 (code, TODO comments and the frontmatter excluded). Subject walk: 56 listed, 7 rewritten. Verb walk: 28 non-technical verbs listed, 3 replaced. Method: I listed each sentence's subject and verb from the final text, then rewrote where the subject could not perform the verb.
+Built from the final text of this round (294 lines). Code, TODO comments and the front matter are excluded.
 
-## Subject walk
+Prose sentences listed: 116. Subject walk: 116 listed, 7 rewritten after the walk. Verb walk: 52 non-technical verbs and expressions listed, 9 replaced.
 
-- 1-5: "Infrahub Sync" / "has"; "a release" / "needs"; "creating one" / "deletes" (draft "a fresh installation, which deletes": rewritten); "nothing" / "asks, can undo"; "the notes" / "say"; "no upgrade" / "is verified". ok.
-- 6-8: "a team" / "needs"; "the only documented way" / "is"; "removing the volumes" / "deletes" (draft "which deletes that history": rewritten); reader / "read" (draft "This page describes": rewritten).
-- 9-10: "an upgrade" / "is planned"; "a move from V2" / "starts" (draft "Move from V2 to V3, which starts": a page as actor; rewritten).
-- 11: "the order" / "matters"; "replacing the worker" / "ends". ok.
-- 12-18: reader imperatives; 15 "a live worker" / "does not show" (draft "says nothing": rewritten, figurative); 18 "a write" / "ended". ok.
-- 19-22: reader imperatives; 20 "a file" / "can require" (draft "can expect": a file does not expect; rewritten); 21 "a variable" / "overrides"; 22 imperative.
-- 23-27: "a chart version and a release" / "are"; "appVersion" / "is"; reader imperatives; "every Sync pod" / "runs". ok.
-- 28-30: reader / "upgrade"; "an earlier CLI" / "cannot read"; "the command" / "stores, fails"; 30 imperative (draft "Install the CLI describes how": rewritten with "See").
-- 31-32: "Compose" / "recreates"; "that job" / "runs, applies". ok.
-- 33-40: reader / "pass"; "the volume claims" / "are kept"; "the new pods" / "use"; "the upgrade" / "creates"; "the new Job" / "runs"; "the new Sync API pod" / "refuses"; "the previous pod" / "keeps answering"; "an upgrade" / "changes"; reader / "send". ok.
-- 41-43: reader imperatives; "config_id ..." / "must match". ok.
-- 44-51: reader / "use"; "the data" / "is deleted" (passive; the command in the next sentence is the actor); "durable state" / "is stored" (draft "lives in": figurative, replaced); "this command" / "removes, leaves"; "the second command" / "is"; "the project name" / "prefixes, defaults"; "moving or renaming the directory" / "starts"; reader / "set". ok.
-- 52-56: reader imperatives; "whether the volumes ... are deleted" / "depends"; "a new install" / "reuses"; reader / "register"; "Infrahub Sync" / "has no". ok.
+## Subject walk (grouped by section; every sentence was listed with its subject and verb)
 
-## Verb walk (non-technical verbs)
+- Warning and opening (1-10): "Infrahub Sync" / "does not migrate"; "you" / "replace"; "replacing it" / "deletes"; "nothing" / "asks, can undo"; "the notes" / "say"; "no upgrade" / "is verified"; "a team" / "needs"; "the only documented way" / "is"; "a fresh installation" / "deletes"; reader / "read"; "an upgrade" / "is planned"; "a move from V2" / "starts". ok.
+- What an upgrade keeps (11-25): "an installation" / "keeps"; "they" / "are"; "an upgrade" / "keeps"; "a fresh installation" / "deletes"; "the same PostgreSQL server" / "holds"; "whether" clause / "depends"; "the product database" / "has no migration"; "a column" / "reaches" (rewritten: "only a database that is created afterwards has it"); "the start-up job" / "logs, exits"; "the message" / "names"; "the refusal" / "changes nothing" (rewritten: "the start-up job writes nothing ... when it refuses it"); "the steps of the start-up job" / "have already run, so the new release has created" (rewritten: "the job has created"); "every 3.0 alpha release created" (rewritten: "the databases of every 3.0 alpha release have"); "a start" / "refuses"; reader / "register". ok after the three rewrites.
+- Alternative and plan approval (26-34): reader / "start, keep, stop"; "plan approval" / "is removed"; "the `approve` command ... " / "are gone"; reader / "review, apply, create"; "a scheduled run" / "opens"; "the write reaches the default branch" (rewritten: "the default branch changes only when someone merges it"); reader / "upgrade". ok.
+- Before you upgrade (35-45): "replacing the worker" / "ends"; reader imperatives; "the health response" / "counts, does not list, does not show"; "`.env`" / "holds"; "stored credentials" / "cannot be read" (passive; the key is the cause); "Infrahub Sync" / "has no". ok.
+- Choose and pin (46-58): reader / "set, fetch"; "the file" / "sets"; "a variable" / "overrides"; "a chart version and a Sync release" / "are"; "appVersion" / "is"; reader imperatives; "a CLI" / "reports"; "the Sync API" / "may already have stored". ok.
+- Run the upgrade (59-74): "Compose" / "recreates"; "`--wait`" / "has"; "that job" / "runs, applies, writes"; "a start that reads" (rewritten: "a Sync API or worker that reads ... stops"); "the volume claims" / "are kept"; "the worker" / "uses"; "its previous pod" / "stops"; "the upgrade" / "creates"; "the name" / "ends"; "Helm" / "deletes"; "the new Job" / "runs, applies"; "the completed Job" / "stays"; "the new Sync API pod" / "refuses"; "Kubernetes" / "restarts"; "the previous pod" / "keeps answering"; "the bootstrap record" / "covers" (rewritten: "holds only"); reader / "send". ok after rewrites.
+- Fresh installation (75-102): reader imperatives; "durable state" / "is stored"; "a volume" / "holds"; "a worker" / "installs"; "every other writable path" / "is"; "this command" / "removes, leaves"; "the second command" / "is, creates"; "the project name" / "prefixes, defaults"; "moving or renaming the directory" / "starts"; "helm uninstall" / "deletes"; "Kubernetes" / "creates"; "Helm" / "does not manage"; "a new install" / "uses"; "PostgreSQL" / "does not run"; "the role passwords" / "must be"; "deleting the claims" / "deletes"; "the new installation" / "holds"; "the environment" / "defines"; "each step" / "needs"; "registration" / "refuses". ok.
+- After the upgrade and Stop, restart (103-116): reader imperatives; "`config_id` ... " / "must match"; "a live worker" / "checks"; "`docker compose stop`" / "stops, keeps"; "`docker compose ps`" / "shows"; "`up`" / "starts"; "a restart" / "keeps, does not start, does not read". ok.
 
-has, needs, creating, deletes, asks, say, verified, matters, ends, starts, read, check, wait, postpone, resolve, override, expect (replaced by "require"), says (replaced by "does not show"), lives (replaced by "is stored"), recreates, refuses, keeps, answering, reuses, removes, leaves, prefixes, depends.
+## Verb walk (non-technical verbs and expressions)
+
+keeps, migrate, replace, deletes, asks, undo, say, verified, needs, read, starts, holds, depends, reaches (replaced), changes nothing (replaced), created (replaced), share, refuses, requires, register, leave, stop, review, apply, merges, opens, ends, wait, postpone, account for (replaced "account for every run" with "know the state of every run"), counts, list, save, resolve, describes, sets, overrides, fetch, deploys, recreates, covers (replaced), stays, answering, prefixes, defaults, moving, begin again, leaves behind (replaced "leaves the old volumes behind" with "does not delete the old volumes"), "the write reaches" (replaced), "a start ... stops" (replaced), "have already run" (kept; the job steps are listed in code order), "cold start" (technical term of the install pages).
 
 ## Naturalness read
 
-Read through once. The page opens with a warning, then the situation, then ordered steps. Tabs follow the Compose-then-Kubernetes order of the other pages in the section.
+Read the page through once from the top. Section openers differ by job: a warning, a situation, a definition of what is kept, a procedure, a choice between installations. The danger notice and the section "What an upgrade keeps" state the same two facts at two sizes on purpose: the notice before any step, the section with the mechanism.
