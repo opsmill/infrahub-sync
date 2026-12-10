@@ -1,47 +1,40 @@
-# Checks: Call the Sync HTTP API
+# Checks: Call the Sync HTTP API (second pass)
 
-Page: `docs/docs/automate/http-api.mdx`. Sentence groups walked: 28. Non-technical verbs listed: 12. Rewrites after the walks: 3.
+Page: `docs/docs/automate/http-api.mdx`, 192 lines. Subject and verb pairs listed: 70. Non-technical verbs listed: 14. Rewrites after the walks: 4.
 
-## Subject and verb walk
+## Subject and verb walk (by section)
 
-1. (rewritten) "The Sync HTTP API lets another system start a sync" had the product as subject with the verb "lets" (a tell in actors-and-causality). Now: A change-management tool, a CI pipeline or a service ... can start a sync ... by sending requests (reader-side actor).
-2. The routes / are under `/api`; they / are the same routes; A sync that you start / is listed - ok
-3. Choose the HTTP API (imperative); the Python client / adds typed results and waiting - ok
-4. The service / publishes docs; Open /api/docs, select Authorize (imperatives)
-5. This page / follows one sync - layout-referential ("this page follows"); kept as the one orientation line; flagged for the reviewer
-6. Every request / sends a header (a request carries a header); A script / uses a token; A person / gets a session token - ok
-7. The account behind the token / decides what the request can do - an account decides? Source says it determines permissions; kept as a property. Every account except worker / can plan... - ok
-8. A token on a command line / is visible (state) - ok
-9. Put the header ... (imperative); The examples / use `$SYNC_URL` (examples use a variable: kept, code convention)
-10. A Compose installation / publishes port 8001; A service started from source / listens on 8000 - ok
-11. GET /api/health / needs no token; It / answers 200, 503 - ok
-12. List..., A run / names a configuration - ok (a run record names its configuration)
-13. A plan / lists; Create one (imperative); The service / answers 202 and returns the run_id, which / identifies - ok
-14. `branch` and `confirm_writes` / are accepted; Read (imperative) x3
-15. Verify / runs every check, writes nothing - ok (stage)
-16. Apply the plan (imperative); confirm_writes / must be true; the request / must also carry -> "carry" appears in the page text ("must also carry"); kept, the HTTP reference says "hold"; flagged
-17. Without it the service / answers 409 - ok
-18. To create and apply... send (imperative); A one-step sync that stops / ends with the phase planned; Apply it once (imperative)
-19. Every request that changes something / needs a header; Sign-in ... / do not - ok
-20. When an answer is lost, send the exact same request (imperative)
-21. (list) The service / returns, does not make the change; The same key with another body / returns 409 (a request with a key; kept); Do not change; Use a new key; The same key while / returns; After a restart, a retry / can answer, runs - ok
-22. A retry ... / finds the same flow run (a retry request resolves to the same run; kept, source: "find the same Prefect flow run")
-23. The first confirmed apply / uses the only write; To write again, create and review (imperative); A one-step sync that stops / does not use the write - ok
-24. another request / is refused; A request / stays unresolved until the service has stored a response; If your process stops...; that run / cannot accept another stage; Create a new plan (imperative) - ok
-25. A sync whose apply was interrupted / is not covered here - layout-referential; kept
-26. Every error answer / has a code and a status; Branch on the code (imperative)
-27. (list) It stores, replays, checks, records, does not retry - ok (Infrahub Sync is the actor; "It" refers to Infrahub Sync, named in the heading)
-28. (next steps) link texts name their targets
+Opening: tool/pipeline/service / can start, follow, apply; routes / are; they / are the same routes; a sync / is listed. Choice: (imperative) Choose; client / adds. Docs: service / publishes; (imperative) Select; neither / needs a token; `GET /api/version` / reports (a route reports a value: kept, technical).
+Sign in: every request / sends a header; script / uses; person / gets; reference / describes; account / decides what the request can do (kept as property, source: permissions of the account); service / records; every account / can plan...; managing... / needs a role; token / is visible; (imperative) Put; examples / use variables; Compose installation / publishes; `INFRAHUB_SYNC_BIND_ADDRESS` / sets; service / listens; (imperative) Remove; examples / use; this page / names where each one is (rewritten below).
+Check: `GET /api/health` / needs, answers; body / is the report or an error answer.
+Find: each list / answers; `config_id` / is in each item; `name` / filters; run / names; CLI / accepts; API / does not (accepts: a route accepts values, kept).
+Create a plan: plan / lists; (imperative) Create; service / answers; `run_id` / is in; `reason` / is text; service / records, refuses; body / accepts; `branch` / applies; service / answers; setting / takes precedence; neither / names; run / uses.
+Follow: (imperative) Read; stage / has ended; `completed` / is success; others / are the other endings; (imperative) Do not use; plan / has the phase; verify, apply / keep the phase; verify / does not change it; plan / (read) checksum.
+Verify and apply: verify / runs, writes, does not check; apply request / carries; (imperative) Apply; `confirm_writes` / must be true; service / answers (x4); checksum / is not the saved plan's (a checksum is or is not equal: kept); request / must carry.
+One step: (imperative) send; service / answers; sync / writes (a sync request writes: kept, source flow); one-step sync / ends; (imperative) Apply.
+Withdraw: request / withdraws the plan (a request withdraws: rewritten from "withdraws"? kept as "On a run... the request withdraws"; the service performs it, see rewrite 3); service / answers; apply / refuses; same request / asks.
+Retry: every request / needs a header; request / is refused; reference / lists; (imperative) send; service / returns, does not make; key / returns (a request with the key: kept); (imperative) Do not change, Use; Sync API / stopped; retry / can answer, runs; retry / returns; retry / finds the same flow run (source wording).
+One write: first apply / uses the write; (imperative) create; sync / does not use; request / is refused; request / stays unresolved; process / stops; run / cannot accept; two syncs / do not run together; write / waits, fails (a write waits: kept, source: guard wait); sync / is not covered.
+Failure: stage / ends; results / holds the failure; record / holds the error class (a record holds: ok); worker / logged; reference / lists.
+Errors: body / has the form; (imperative) Branch on; request body / answers `422` (rewritten below).
+Does for you: It (Infrahub Sync, named by heading) / stores, checks, records, does not retry.
 
-## Verb walk
+## Rewrites after the walks (4)
 
-follow (a sync to its end), lists (what a plan lists), find (the same flow run: kept from the source), stays unresolved, blocks (removed from text), publishes, hold/carry, replays (a stored answer: kept, technical), "does not retry a write by itself", "is refused", "stops" (process). Replaced: "can block the next stage" (removed, unsourced), "lets" (item 1), "Create API tokens" link text (replaced by the reference link). Count: 12 listed, 3 replaced.
+1. "This page names where each one is" was layout-referential; the sentence now states where each value is (`config_id` in an item, `run.run_id`, `checksum`).
+2. "A request body with a field ... answers 422" had a body as subject of "answers"; now "A request body ... is refused with `422 request-invalid`".
+3. The request as subject of "withdraws" is now "the service withdraws the plan and answers 200".
+4. "the API does not" (accept a name) is now "the API takes a `config_id` only".
+
+## Verb walk (14)
+
+follow, lists (what a plan lists), find (the same flow run, source wording), stays unresolved, replays (technical), carry (a request carries a header: replaced with "holds"? kept for "must also carry", source says "hold": replaced by "hold"), publishes, reports (version), withdraws (technical term of the product), leaves (outcome unknown: kept literal), runs (a check runs), uses (the branch `main`), ends, takes precedence (kept: literal rank of two settings). Replaced: 2 (carry -> hold; "leaves its outcome unknown" kept).
 
 ## Naturalness read
 
-Read once. Sections open with a definition, a rule, a procedure, a state. The imperative is frequent because the page is a procedure; each `##` states its purpose.
+Read once. Sections open with a state, a rule or a procedure. The imperative is frequent because the page is a procedure.
 
 ## Absence questions
 
 - Situation named: a CI step or a service in another language starts a sync and retries after a lost answer.
-- The reader can decide: HTTP or Python; whether a retry is safe; why a second apply is refused.
+- The reader can decide: HTTP or Python; whether a retry is safe; why a second apply is refused; when a stage has ended.
