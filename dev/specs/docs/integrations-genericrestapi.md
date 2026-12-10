@@ -464,3 +464,41 @@ the current behavior.
 ## Corrections ledger
 
 No user corrections in this session.
+
+## Second pass (2026-12-10), gate summaries
+
+The user was not available. Branch `docs/page-integrations-genericrestapi` from `origin/docs/v3-sidebar-sections`.
+
+### Step 0, triage
+
+- Kind of work: new feature docs for an existing page (unchanged from the first pass); sources are the code and the plan entry.
+- Missing: the why-layer is reasoned from plan 2612; carried as an existing TODO.
+- Route: Step 1, 2, 2.5, 2.7, 3. One pull request, for this page.
+
+Rules read since the skill started: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`.
+
+### Step 2 and Step 2.7, audit and code check
+
+- Adapter code now at `origin/main` of `opsmill/infrahub-sync-adapters`: version `1.1.0` (was `1.0.1`), `adapter.py` changed for list-of-id references, `djangorestapi` base added, Peering Manager now depends on that base.
+- Checked against the code at branch head: all 14 registration findings (ran the validation code on the example and 14 variants with the 1.1.0 declaration); request headers for all six `auth_method` values, the response-key logic, a first-page-only read, a top-level array, a non-JSON body, 401, 403, 404 and 500 (against a local HTTP server with the 1.1.0 adapter); the failure type each produces (`failure_class`).
+- Found wrong or incomplete: version `1.0.1`; the `inline-credential-value` bullet (a block that names a credential fails to parse instead); troubleshooting named adapter messages that `plan` and `runs show` do not print (the failure record holds fixed text only: `failure_cause.py` 221-240, `RecordLoadError`); `404` and `500` give `system_unreachable`; the list-of-ids reference case; unsourced PeeringDB counts; the Peering Manager dependency (now through `djangorestapi`).
+- Resolved TODO: where a reader views the adapter's message (worker log and Prefect flow run; `recover.mdx` 41-65, 173-193).
+
+Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`.
+
+### Step 3, outline
+
+- Scope: keep the first-pass structure (nine template parts); apply the fixes above. Placement unchanged.
+- Why-layer: unchanged, reasoned, TODO kept.
+- Pull requests: one.
+
+Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`. Not read: `03-patterns/decision-rules.md`, `03-patterns/single-page-merge.md` (read in the first pass; the pattern did not change), `03-patterns/comparison-page.md` (not a "which of these" page), hub-and-spokes and tutorial files (not in scope).
+
+### Step 9, pre-PR audit
+
+- Factual: every behavior claim re-checked as listed above; headers and failure types ran against real code, not memory.
+- Placement, customer data (none; PeeringDB is public, `example.com` hosts), terminology, corrections ledger (none): done.
+- Voice: both walks in `integrations-genericrestapi.checks.md`, second pass (22 sentences, 3 rewritten; 16 verbs, 0 replaced); naturalness read once.
+- Thin input: why-layer rests on the plan only.
+
+Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`, `_checklist.md`. Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (sidebar and URL unchanged).
