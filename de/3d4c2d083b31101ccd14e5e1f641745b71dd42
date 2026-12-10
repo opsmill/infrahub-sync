@@ -1,0 +1,59 @@
+tests/runtime_schema/test_installed_resolution.py
+  s_902467517a6b7a::t_84c630ee65699e 38-41
+tests/runtime_schema/test_registered_resolution.py
+  s_902467517a6b7a::t_84c630ee65699e 38-40
+tests/service/test_bootstrap_adapters.py
+  s_902467517a6b7a::t_84c630ee65699e 88,90-91,95-96
+tests/service/test_interrupted_adapter_install.py
+  s_902467517a6b7a::t_84c630ee65699e 8
+development/Dockerfile
+  s_5890675aa67103::t_878a875c8fa9f8 67
+development/README.md
+  s_5890675aa67103::t_1dd08ec679aeeb 106-108
+development/docker-compose.yml
+  s_5890675aa67103::t_542856b1bb8c1f 373
+docker-compose.yml
+  s_5890675aa67103::t_e35f9b870cba86 239
+infrahub_sync/service/adapter_checks.py
+  s_5890675aa67103::t_1743c1be5f8d12 7
+infrahub_sync/testcontainers/docker-compose.yml
+  s_5890675aa67103::t_cc3aeccc191a12 239
+infrahub_sync/testcontainers/helpers.py
+  s_5890675aa67103::t_1f1377238892df 108
+infrahub_sync/client/models.py
+  s_902467517a6b7a::t_fc51c9135e1042 664
+infrahub_sync/execution.py
+  s_902467517a6b7a::t_0c4fd106f564ca 1407
+infrahub_sync/orchestration/serve.py
+  s_902467517a6b7a::t_7bcb9207132120 45
+infrahub_sync/plan/__init__.py
+  s_902467517a6b7a::t_1dc22d9054dda9 7
+tests/service/test_adapter_install_adapter_source.py
+  s_902467517a6b7a::t_4e5104c73eb8b0 11
+tests/service/test_http_api.py
+  s_902467517a6b7a::t_680ab33e400eff 1848
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "de3d4c2d083b31101ccd14e5e1f641745b71dd42",
+  "prompts": {},
+  "sessions": {
+    "s_5890675aa67103": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a4ea3eedda1fd70c3",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
