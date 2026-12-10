@@ -1,56 +1,56 @@
-# Checks: Plan and apply a sync (overview.mdx)
+# Checks: Plan and apply a sync (overview.mdx), revision of 2026-12-10
 
-Uncommitted-style working file, committed here only because the brief asks for it. Method: every prose sentence of the new page, in order, subject then verb; code blocks and commands excluded. Walks done by reading, not by grep.
+Method: every prose sentence of the page body (code and table cells included as prose), subject then verb, written out by reading.
 
-## Subject walk (33 sentences)
+## Subject walk (38 sentences, 2 rewritten)
 
-Format: subject -> verb. A subject that cannot perform its verb is marked **FIXED** with the rewrite.
+1. A plan -> is (the list)
+2. Infrahub Sync -> calculates / saves
+3. You -> review / write
+4. A team -> has to find / show
+5. the list of changes (v2) -> appeared; was calculated
+6. the changes written -> could differ
+7. the plan -> is saved; an apply -> writes
+8. A plan -> lists
+9. An apply -> writes these
+10. Infrahub -> holds; the plan -> lists
+11. An apply -> never runs
+12. Infrahub Sync -> did not read; the plan -> lists no deletions
+13. A source record -> is left out (passive; the plan leaves it out, named in the next sentence)
+14. A record that depends -> is left out
+15. An apply of a plan with left-out records -> needs (confirmation)
+16. A plan -> has a checksum
+17. you -> apply, name
+18. the apply -> refuses
+19. An apply -> does not read / calculate
+20. The changes -> reach
+21. Infrahub Sync -> saves
+22. you -> can read
+23. (imperative) see
+24-29. table rows: You / Nobody / Your team (reviewers); "Everything the plan lists" (what is written); "The default branch does not change" (state)
+30. Create, review and apply a plan (imperative, reader)
+31. Sync in one step (imperative)
+32. you -> have reviewed, trust
+33. A sync in one step -> asks you
+34. Infrahub Sync -> has (no approval step)
+35. a second person -> must review; the schedule -> sends; the team -> reviews, merges
+36. Only scheduled syncs -> can do this
+37. A sync in one step -> leaves out / stops / writes nothing
+38. A scheduled sync -> can be set; cannot be verified (passive property, no actor needed)
+Plus: A plan, a reviewed apply and a sync in one step -> work; Only a destination -> has branches; a sync in one step -> asks; the Sync API -> refuses.
 
-1. Infrahub Sync -> calculates (a plan)
-2. The plan -> is calculated / is saved (passive; Infrahub Sync is the actor of the previous sentence)
-3. You -> review, choose
-4. A team -> has to find / has to show
-5. In version 2, the list -> appeared (terminal)
-6. the changes applied -> could differ
-7. the plan -> is saved; the apply -> writes
-8. A plan -> is identified
-9. Applying a plan -> writes (gerund subject, OK: names an action)
-10. `apply` -> does not read / does not calculate
-11. It -> refuses
-12. The changes you review -> reach Infrahub
-13. A plan -> lists
-14. Deletes -> (list item, A plan lists)
-15. an apply -> never runs
-16. A source record -> is left out (passive, actor is the plan; the next sentence names it)
-17. Records that depend -> are left out
-18. `sync` -> creates / applies
-19. You -> create / review / apply (table)
-20. A schedule -> writes / opens
-21. The team -> reviews
-22. Create, review and apply a plan (imperative, reader)
-23. Sync in one step (imperative)
-24. you -> have reviewed, trust
-25. Infrahub Sync -> has (no approval step)
-26. you/the reader -> use a schedule
-27. the schedule -> sends
-28. the team -> reviews and merges
-29. a sync in one step -> leaves out / stops / writes nothing
-30. A scheduled sync -> cannot be verified (passive property)
-31. Infrahub Sync -> saves
-32. you -> can read
-33. (imperative) see Review the plan
+Rewritten: "A plan has a checksum. When you apply..." (old "A plan is identified by a checksum" hid the actor); "creates and updates ... An apply writes these" (old "Left-out records ... that are not applied" listed creates as not applied).
 
-## Verb walk (8 non-technical verbs or expressions)
+## Verb walk (9 non-technical verbs, 0 replaced)
 
-- calculates (literal)
-- is identified by a checksum (literal)
-- refuses (the service rejects; literal)
-- reach (changes reach Infrahub: figurative-light, kept; means 'are written to')
-- left out (product term, defined on the page)
+- calculates (literal); saves (literal); refuses (the Sync API rejects the request; literal)
+- reach ("the changes reach the destination": means are written to; kept, literal enough)
+- left out (defined term on the page)
 - stops after the plan (literal)
-- starts a sync at fixed times (literal)
-- Where to go next (heading)
+- sends the changes to Infrahub (literal: creates a branch and a Proposed Change)
+- holds ("Infrahub holds a node": the node exists in Infrahub; matches product usage)
+- depends on (literal, required relationship)
 
 ## Naturalness read and absence questions
 
-Read continuously. The two TODO-marked paragraphs state sourced-from-plan reasoning; the situation paragraph names the change-process situation and the version 2 difference. The opening says what a plan is and what the reader does, not 'use'. The table lets a reader rule out a way: the one-step way has no pre-write reviewer, the Proposed Change way is scheduled-only. No rewrite needed for the actor rule. One sentence changed after the walk: 'A scheduled sync with branch review cannot be verified or applied in Infrahub Sync' (the draft said 'and cannot be... ' with 'sends' as a second actor).
+Read continuously. The opening says what a plan is, not "use". The situation section names the change-process situation and the version 2 difference, from the plan entry. The table lets a reader rule out a way: the one-step way has no reviewer, the Proposed Change way is scheduled-only and Infrahub-only. The reader can decide which page to open after reading it. Sections open differently (definition, situation, list, rule, table). No rewrite needed.
