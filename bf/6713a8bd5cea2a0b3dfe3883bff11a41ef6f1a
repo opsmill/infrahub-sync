@@ -1,0 +1,26 @@
+docs/docs/guides/best-practices.mdx
+  s_902467517a6b7a::t_03649f844c1ce9 3,8,12,14,16,18-25,31-33,35,37-43,49-51,55,61-68,74,78-79,82-83,85,87-91,93,97-100
+  s_902467517a6b7a::t_ca3db74910fb57 86
+  s_902467517a6b7a::t_98e2fec9c17555 6,17,29,53,84
+  s_902467517a6b7a::t_50fa1a74f702ab 30,52
+dev/specs/docs/guides-best-practices.checks.md
+  s_902467517a6b7a::t_6cd58daf739df0 1,3,5-7,9,11,13-26,28
+dev/specs/docs/guides-best-practices.md
+  s_902467517a6b7a::t_0d01d1322523d0 151-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bf6713a8bd5cea2a0b3dfe3883bff11a41ef6f1a",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
