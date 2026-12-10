@@ -1,0 +1,28 @@
+dev/specs/docs/mapping-map-data.checks.md
+  s_902467517a6b7a::t_b9429b923c9e33 100-111
+dev/specs/docs/mapping-map-data.md
+  s_902467517a6b7a::t_b9429b923c9e33 89-110
+dev/specs/docs/mapping-map-data.questions.md
+  s_902467517a6b7a::t_b9429b923c9e33 1-8
+docs/docs/mapping/map-data.mdx
+  s_902467517a6b7a::t_b3303f86d9453e 164
+  s_902467517a6b7a::t_d3e0b2a1eb854b 3,6-8,15,21,45-50,54,61-67,90-96,99-108,124,136,138,144-152,155-156,158,161-163,165,172,174,178,183-188
+  s_902467517a6b7a::t_e8a9b8b02e2348 97
+  s_902467517a6b7a::t_a743dabd808dbd 98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f05cc5e684e7a6a9bfc99081eb46212b00d9eb47",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
