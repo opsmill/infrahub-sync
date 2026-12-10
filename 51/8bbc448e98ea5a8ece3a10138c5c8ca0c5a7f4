@@ -1,0 +1,24 @@
+docs/docs/reference/incremental-extraction.mdx
+  s_902467517a6b7a::t_913625b4c785cf 35
+  s_902467517a6b7a::t_f2d5b65265e5a4 3,6-34,36-55
+dev/specs/docs/reference-incremental-extraction.checks.md
+  s_902467517a6b7a::t_b5787fb53c1531 1-101
+dev/specs/docs/reference-incremental-extraction.questions.md
+  s_902467517a6b7a::t_633c85450c0029 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "518bbc448e98ea5a8ece3a10138c5c8ca0c5a7f4",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
