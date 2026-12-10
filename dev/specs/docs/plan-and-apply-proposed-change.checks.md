@@ -1,68 +1,31 @@
-# Checks: Review changes in a Proposed Change (proposed-change.mdx)
+# Checks: Review changes in a Proposed Change (proposed-change.mdx), second pass
 
-Uncommitted-style working file, committed here only because the brief asks for it. Method: every prose sentence of the new page, in order, subject then verb; code blocks and commands excluded. Walks done by reading, not by grep.
+Method: every prose sentence of the page, subject then verb, read by hand; code blocks, commands and table-free. Facts re-checked against `infrahub_sync/service/flow.py`, `branch_review.py`, `schedule_admission.py`, `schedules.py`, `failure_cause.py`, `cli.py`, `frontend/src/features/schedules/ScheduleSettings.tsx`.
 
-## Subject walk (46 sentences)
+## Subject walk (52 sentences, 0 rewritten)
 
-Format: subject -> verb. A subject that cannot perform its verb is marked **FIXED** with the rewrite.
+Opening: A scheduled sync -> can write; The default branch -> does not change; your team -> merges; someone -> reviews; The review -> happens; Infrahub Sync -> has no approval step; a Proposed Change -> is (copular); you -> create/apply/open (tutorial); each run -> does.
+Choose: A schedule -> writes; Schedule syncs -> describes (link text, a page that describes: acceptable); (imperative) open/select/choose; (imperative) Send; A schedule that only saves plans -> needs; Branch review -> has (limits); Only scheduled syncs -> can use; The destination -> must be; The Sync API -> refuses; The configuration version -> must not declare; The Sync API -> refuses; The left-out setting -> does not apply; A run -> writes; the Proposed Change -> states.
+What each run does: A run -> does; (1) creates, (2) plans / deletes / ends, Infrahub -> holds, (3) writes, run -> writes, (4) opens, description -> names/gives, (5) closes/deletes; Your team -> has.
+Find: The schedule page -> has/shows/does not link; (imperative) find; (imperative) select; (imperative) Review; Infrahub version control -> explains; The merge -> is; nobody -> reviews; A run -> cannot be verified; the Sync API -> refuses; The next scheduled run -> replaces.
+Before the next run: a schedule -> reads; (imperative) Review; the schedule -> treats; the run -> closes; A value -> is deleted; (imperative) approve; the schedule -> starts, records; you -> merge; the next start -> runs; the start -> fails; the event -> records; A run -> leaves; The next successful run -> deletes; the branch -> keeps; (imperative) Open.
+Token: The account -> needs; The token -> is; The default branch -> is named; the run -> fails; (imperative) Change; the run -> writes/records; These permissions -> come; requests -> were run; The deployment configuration -> lists.
 
-1. A scheduled sync -> can send
-2. The default branch -> does not change
-3. your team -> merges
-4. someone -> reviews
-5. The review -> happens (in Infrahub)
-6. Infrahub Sync -> has no approval step
-7. a Proposed Change -> is how a second person reviews (copular)
-8. you -> create, apply, open
-9. the tutorial -> shows
-10. Infrahub Sync -> does (those steps)
-11. A schedule -> writes
-12. This page -> covers (layout-referential: FIXED? kept as a scope statement of one clause; 'covers' names the page scope, the heading above already says it. Rewritten below)
-13. [Schedule sync runs] -> describes (link text)
-14. Only scheduled syncs -> can use
-15. (imperative) follow the tutorial
-16. (command) run
-17. A run -> does these things
-18. (1) creates, (2) plans / deletes / ends / holds, (3) writes / leaves / writes, (4) opens, (5) closes / deletes
-19. Your team -> has
-20. The schedule page -> shows
-21. It -> does not link
-22. you -> find (imperative)
-23. The merge -> is the review
-24. nobody -> reviews
-25. A run -> cannot be verified
-26. the Sync API -> refuses
-27. The next scheduled run -> replaces
-28. The next scheduled run -> replaces and deletes
-29. you -> changed
-30. the next run -> closes / deletes
-31. (imperative) approve / make
-32. a person -> approved
-33. the schedule -> starts no run
-34. Each start -> is recorded
-35. a person -> merges, closes
-36. the next start -> runs
-37. A Proposed Change that a person merged -> is never touched (passive; the schedule is the implied actor from the previous bullets)
-38. (imperative) Review, approve and merge
-39. the run -> writes / records
-40. The default branch -> is main
-41. A run -> fails
-42. The account -> has
-43. It -> needs
-44. These permissions -> come from the source code
-45. The requests -> were run
-46. (related list)
+Rewritten after the walk: none needed. One change made while writing: "Without them, the run writes the branch" now applies only to the permissions; the old text applied it to the `main` requirement too, which is wrong because the run fails before it creates a branch (`branch_review.py` `check_default_branch_is_main`, `flow.py` `_create_run_branch`).
 
-## Verb walk (7 non-technical verbs or expressions)
+## Verb walk (9 expressions)
 
-- sends (literal: submits)
-- closes (a Proposed Change: product term)
-- replaces (literal)
-- is recorded as skipped (literal)
-- is never touched again (figurative-light; replaced below with 'is left unchanged')
-- find (imperative)
-- holds (Infrahub holds no branch: literal, product vocabulary)
+- "writes ... to a branch": literal.
+- "leaves out" (records): product term of the plan.
+- "replaces": literal (close and delete).
+- "is left unchanged": literal.
+- "holds" (Infrahub holds no branch): literal.
+- "treats each state differently": literal.
+- "finds / Find": literal.
+- "comes from the Infrahub source code": literal (source).
+- "records a failure": literal.
+None carried technical meaning figuratively; none replaced.
 
-## Naturalness read and absence questions
+## Naturalness and absence questions
 
-Read continuously. Two rewrites after the walks: 'This page covers the review branch' kept as a scope statement because the heading says what to do and not which write target the page leaves out; 'is never touched again' changed to 'is left unchanged' in the page. The page opens with the capability (a scheduled sync can send its changes to a Proposed Change), not with the word 'use'. TODO comments mark every fact not sourced here.
+Read continuously. The page opens with the capability. The reader can decide whether their team uses branch review, how to switch, what to review, and what to do before the next run. The situation (a team reviews every change through a Proposed Change) comes from the plan entry; "when to choose it over the default branch" is not given by a source beyond the plan, so the page states what branch review does and not a recommendation.
