@@ -33,7 +33,7 @@ For each record that the source returns for `dcim.sites`, Infrahub Sync creates 
 | [`filters`](#filters) | list of filters | No | The source records that the sync reads. |
 | [`transforms`](#transforms-and-custom-jinja-filters) | list of transforms | No | Values that Infrahub Sync calculates from a source record. |
 
-### name and mapping
+### `name` and `mapping`
 
 `name` is the name of the Infrahub kind. `mapping` is the path that the source adapter uses to read the records. Its form depends on the adapter: the NetBox and Nautobot adapters use the plural endpoint name, such as `dcim.devices`. The page of each adapter lists the paths that it reads.
 

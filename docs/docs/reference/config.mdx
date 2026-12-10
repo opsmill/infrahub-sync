@@ -31,6 +31,8 @@ configuration:
           mapping: slug
 ```
 
+Write the sync configuration as YAML or JSON and register it with `infrahub-sync configs register`. A sync selects the registered sync configuration by its configuration ID and registry version. The service worker resolves the registered configuration and loads installed or pre-rendered adapter classes. It reads the registered content, not the file.
+
 `examples/netbox_to_infrahub/sync-configuration.yml` in the repository is a complete sync configuration.
 
 ## All fields
@@ -56,9 +58,9 @@ configuration:
 
 A `credentials` key, or a `$credential` reference, is refused with the reason `credential-format-removed`. The code accepts two more top-level keys, `configuration_metadata` and `omissions`, that no guide describes.
 
-{/* TODO: Which of configuration_metadata (infrahub_sync/configuration/models.py line 659) and omissions (line 663) should readers use? A maintainer of Infrahub Sync can decide. validation-messages.mdx lists the findings of omissions: intentional-omission and omission-contradicts-mapping. */}
+{/* TODO: Which of `configuration_metadata` (infrahub_sync/configuration/models.py line 659) and `omissions` (line 663) should readers use? A maintainer of Infrahub Sync can decide. validation-messages.mdx lists the findings of omissions: intentional-omission and omission-contradicts-mapping. */}
 
-## configuration
+## `configuration`
 
 | Field | Type | Required | Default | What it contains |
 | --- | --- | --- | --- | --- |
@@ -90,15 +92,15 @@ A sync that runs a registered sync configuration uses the settings that the file
 
 The findings for a wrong adapter block are `missing-adapter`, `adapter-role-mismatch`, `undeclared-setting`, `inline-credential-value`, `credential-not-used` and the stored credential codes. See [Validation messages](./validation-messages.mdx).
 
-### order
+### `order`
 
 `order` lists the kinds in the order that a sync writes them. Leave it out: Infrahub Sync computes the order from the `reference` entries of the mapping, and writes a kind after the kinds that it references. [Automatic write order](#automatic-write-order) lists the cases where the computed order differs from this rule. When you declare `order`, it replaces the computed order, and every kind in it needs a `schema_mapping` entry.
 
-### schema_mapping
+### `schema_mapping`
 
 `schema_mapping` is a list of mapping entries, one for each Infrahub kind that the sync writes. The [Schema mapping reference](./schema-mapping.mdx) lists the fields of an entry.
 
-### diffsync_flags
+### `diffsync_flags`
 
 `diffsync_flags` is a list of flag names. Each name must be a flag that the DiffSync library defines, or the file is refused.
 
@@ -111,7 +113,7 @@ No flag makes an apply execute a delete. See [Creates, updates, and deletes](../
 
 {/* TODO: Confirm what the other flags that DiffSync defines do in 3.0, and whether readers should use them. A maintainer of Infrahub Sync can supply this. */}
 
-### incremental
+### `incremental`
 
 `incremental` accepts `full_resync_every` (integer, default `10`). The Sync service does not use it: every `plan` and `sync` stage reads the source in full. A sync configuration that declares `incremental` is still accepted, and validation reports `optional-feature-unqualified` as a warning when the source adapter does not qualify the feature.
 

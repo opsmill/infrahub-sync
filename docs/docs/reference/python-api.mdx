@@ -83,7 +83,7 @@ The server does not reject a client by its version: the HTTP API reference says 
 | `apply_run(run_id, request, idempotency_key)`, `apply(...)` | Applies the reviewed plan. `request` holds the expected checksum of the plan. | `POST /runs/{run_id}/apply` | `apply` |
 | `resume_run(run_id, request, idempotency_key)`, `resume(...)` | Applies the rest of the plan of an interrupted run. | `POST /runs/{run_id}/resume` | `runs resume` |
 | `cancel_run(run_id, request, idempotency_key)` | Cancels a run, or withdraws a finished plan that is not applied. | `POST /runs/{run_id}/cancel` | `runs cancel` |
-| `wait_for_run(accepted_resource, timeout, poll_interval, on_observation)` | Follows the execution that an accepted request started. See [How wait_for_run ends](#how-wait_for_run-ends). | `GET /runs/{run_id}` | None |
+| `wait_for_run(accepted_resource, timeout, poll_interval, on_observation)` | Follows the execution that an accepted request started. See [How `wait_for_run` ends](#how-wait_for_run-ends). | `GET /runs/{run_id}` | None |
 
 `apply_run` sends the checksum of the `PlanResource` that you reviewed, and it does not read or rebuild the plan locally. `get_artifact` compares the `Digest` header of the response with the bytes it received before it returns an `ArtifactContent`.
 
@@ -161,7 +161,7 @@ A value is one of three sets of fields: `token`; `username` and `password`; `use
 
 Import the types from `infrahub_sync.client`. A request type is a model that you build and pass to a method, for example `CreateRunRequest`, `ConfigMutationRequest`, `ConfigurationCheckRequest`, `ApplyRunRequest`, `CancelRunRequest`, `CreateScheduleRequest` and `ChangeScheduleRequest`. A result type has the fields of the answer of the route, for example `RunResource`, `PlanResource`, `HealthResource` and `CredentialResource`. The HTTP API reference lists the fields of each route.
 
-## How wait_for_run ends
+## How `wait_for_run` ends
 
 `wait_for_run` follows the last execution in the answer that accepted your request, by its `flow_run_id`. The client does not treat a plan or a verify that finished earlier as the result of a later apply. `timeout` and `poll_interval` are seconds and must be positive. The client keeps waiting while the state is unknown and not final, until the deadline.
 
@@ -186,7 +186,7 @@ Catch `SyncClientError` for every failure that the client raises.
 | `NotSyncAPIError` | The address answers as something other than a Sync API, such as a web page or a proxy page. Its `operation`, `url` without query string, and `status` name the request. |
 | `APIError` | The API refused the request. It has `status` and `code`, and, where they apply, `run_id`, `mutation_id`, `left_out`, `configurations`, `schedules`, `details` and `required_permissions`. |
 | `ConfigsAPIError` | The API refused a request about a sync configuration. It is an `APIError` with the fields `family` and `reason`. |
-| `RunWaitTimeoutError`, `RunTerminalError` | See [How wait_for_run ends](#how-wait_for_run-ends). |
+| `RunWaitTimeoutError`, `RunTerminalError` | See [How `wait_for_run` ends](#how-wait_for_run-ends). |
 | `DestinationCheckPendingError`, `DestinationCheckFailedError` | A destination check job did not end before the wait ended, or ended without a result. |
 
 An exception holds fixed text of the client. It keeps no response body, no header, no bearer token and no HTTPX exception chain.
