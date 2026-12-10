@@ -240,10 +240,18 @@ def resolve_peer_node(
     if not isinstance(peer_schema, GenericSchemaAPI):
         peer_node = store.get(key=key, kind=rel_schema.peer, raise_when_missing=False)
     else:
-        for used_by in peer_schema.used_by:
-            peer_node = store.get(key=key, kind=used_by, raise_when_missing=False)
-            if peer_node and peer_node.get_kind() == used_by:
-                break
+        # One lookup without a kind finds the peer under its own kind. Each lookup that
+        # misses builds and catches SDK exceptions, so trying every kind that implements the
+        # generic, as the loop below does, costs much more per peer for a generic such as
+        # CoreNode. The loop runs only when this lookup finds no implementing kind.
+        peer_node = store.get(key=key, raise_when_missing=False)
+        if peer_node is not None and peer_node.get_kind() not in peer_schema.used_by:
+            peer_node = None
+        if peer_node is None:
+            for used_by in peer_schema.used_by:
+                peer_node = store.get(key=key, kind=used_by, raise_when_missing=False)
+                if peer_node and peer_node.get_kind() == used_by:
+                    break
 
     # Check if the node from store has incomplete attributes and needs re-fetching
     if peer_node and fallback and client and schemas is not None:
@@ -1412,7 +1420,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         nodes: Sequence[InfrahubNodeSync],
         relationships: Sequence[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]],
     ) -> None:
-        """Fetch peers absent from the SDK store in one filtered read per kind."""
+        """Read the peers absent from the SDK store, by kind, one page of ids per request.
+
+        Each request sets `limit` to the number of ids it names, so the SDK sends no second
+        request for the page, and it never uses the SDK parallel mode, which ignores `limit`
+        (opsmill/infrahub-sdk-python#1583). A peer whose kind has no DiffSync model is not
+        read: the conversion skips it.
+        """
         peer_ids: dict[str, set[str]] = {}
         for node in nodes:
             for rel, _ in relationships:
@@ -1421,16 +1435,24 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 for edge in edges:
                     if edge.id:
                         peer_ids.setdefault(edge.typename or rel.peer, set()).add(edge.id)
+        page_size = self.client.pagination_size
         for kind, ids in peer_ids.items():
+            peer_model = getattr(self, kind, None)
+            if peer_model is None:
+                continue
             missing = sorted(
                 key for key in ids if self.client.store.get(key=key, kind=kind, raise_when_missing=False) is None
             )
-            if missing:
-                peer_model = getattr(self, kind, None)
-                identifiers = list(peer_model._identifiers) if peer_model else []
-                selection = _field_selection(self.schema.get(kind), identifiers)
+            selection = _field_selection(self.schema.get(kind), list(peer_model._identifiers))
+            for start in range(0, len(missing), page_size):
+                chunk = missing[start : start + page_size]
                 self.client.filters(
-                    kind=kind, ids=missing, populate_store=True, prefetch_relationships="only" in selection, **selection
+                    kind=kind,
+                    ids=chunk,
+                    limit=len(chunk),
+                    populate_store=True,
+                    prefetch_relationships="only" in selection,
+                    **selection,
                 )
 
     def record_to_data(
@@ -1635,6 +1657,18 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             return
         self.client.store.set(key=unique_id, node=sdk_peer)
 
+    def _skip_unmapped_peer(self, reference: RelatedNodeSync) -> bool:
+        """Return whether a peer reference names a kind that has no DiffSync model, after a warning.
+
+        Such a peer cannot be converted, so it is skipped without being read. A reference
+        without a kind is resolved as before.
+        """
+        kind = getattr(reference, "typename", None)
+        if kind and getattr(self, kind, None) is None:
+            logger.warning("Unable to map '%s' with kind '%s' - Ignored", reference.id, kind)
+            return True
+        return False
+
     def infrahub_node_to_diffsync(
         self,
         node: InfrahubNodeSync,
@@ -1681,7 +1715,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         for rel_schema, peer_schema in relationships:
             if rel_schema.cardinality == "one":
                 rel: RelatedNodeSync = getattr(node, rel_schema.name)
-                if not rel.id:
+                if not rel.id or self._skip_unmapped_peer(rel):
                     continue
                 peer_node = resolve_peer_node(
                     key=rel.id,
@@ -1706,6 +1740,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 if not rel_manager.initialized:
                     rel_manager.fetch()
                 for peer in rel_manager.peers:
+                    if self._skip_unmapped_peer(peer):
+                        continue
                     peer_node = resolve_peer_node(
                         key=peer.id,
                         rel_schema=rel_schema,
