@@ -85,3 +85,39 @@ The user approved the drafting round, so these gates are written here and the wo
 - Step 9 audit passes run: factual (claims re-checked against `infrahub_sync/cli.py`, `frontend/src/features/configurations/PackageReview.tsx` and the existing pages), placement (file path matches this outline), customer data (no customer or personal name in the page), voice failure modes and naturalness (read through; subject and verb walks in `dev/specs/docs/mapping-overview.checks.md`), terminology, corrections ledger (no user corrections in this session: none to apply), overview page content (overview page only), thin input (the why-layer comes from Notion; open items are TODO comments).
 - Step 10: the pull request description for the group is `dev/specs/docs/mapping.pr.md`.
 - Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`. Not read: `step-5-sidebar.md`, `step-7-redirects.md` (the sidebar and redirects are done once at merge), `step-11-lint-commit-push.md`, `_checklist.md`.
+
+## Round 2 (full pass against the skill; the user is not available, so each gate is written here)
+
+Kind of work: a smaller update to an existing page that the earlier round drafted. Route: Step 1, 2, 2.5 (the approved plan is the agreed structure), 2.7, 3. One pull request for the Mapping pages (the coordinator merges).
+
+### Gate 2 and 2.5: existing content and plan check
+
+- Page read in full (46 lines before, 52 now). Not tutorial-shaped. Inbound link: `docs/docs/readme.mdx:37` (anchor-free); the sidebar `docs/sidebars.ts:55` uses the page as the category link. No heading anchor of the page is linked from anywhere, so none is renamed.
+- Weak parts found: (1) a TODO claimed the destination is Infrahub "in the current build"; the code admits adapters that declare the role `destination` (`infrahub_sync/runtime_schema/worker.py` lines 373-382, `docs/docs/integrations/overview.mdx:52`), and Peering Manager can be a destination (#479). (2) A TODO left the "no code generation" claim open; the code settles it. (3) The adjacent choice "Map NetBox and Nautobot data" from the plan was not linked. (4) No `description`. (5) The versions paragraph said "a sync names the version"; `plan` and `sync` take `--version` (`cli.py:2293`).
+- Plan check (2.5): placement matches the navigation map (Sync content lives in this repository); the overview is the category link in the sidebar (`sidebars.ts:55`), so the hub has a clickable link; the list of pages matches the sidebar items (`sidebars.ts:56-61`).
+- Rules read since the last gate: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`, `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`, `02-workflow/step-2.5-spec-review.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`
+
+### Gate 2.7: facts checked against the code
+
+- Schema is read once per run, and no generated Python is on the path: `infrahub_sync/runtime_schema/worker.py` docstring, lines 1-6; models are built in memory, `runtime_schema/models.py` lines 1-12. No `generate` command exists in `infrahub_sync/cli.py` (commands at lines 201-204, 855-3672). V2 had a generation step: `docs/docs/deploy/maintain/v2-to-v3.mdx` lines 20 and 67.
+- A mapped kind that the destination schema lacks stops the plan before any source is read: `worker.py` lines 235-240 (`MissingMappedKindError`), agrees with `docs/docs/introduction/how-it-works.mdx:56`. Other mismatches are findings of validation against a branch: `docs/docs/mapping/register-and-validate.mdx` lines 17-22.
+- A schema change after the plan: apply refuses with `PlanSchemaChangedError` before any write (`infrahub_sync/service/flow.py` lines 507-527). The page leaves this to the update page, and does not repeat the earlier plan claim that a mismatch always stops the sync before it writes (the per-field check at apply leaves earlier writes applied: `docs/docs/plan-and-apply/create-review-apply.mdx:408-412`).
+- YAML or JSON: `register-and-validate.mdx:168`. Versions never change: `register-and-validate.mdx:138`; schedules name a version: `docs/docs/automated-syncs/schedule.mdx:8,16`. Web interface page name **Configurations**: `frontend/src/features/configurations/ConfigurationsPage.tsx:533`.
+- Comparable products (Airbyte, Meltano) were not opened: the page is a section overview whose model is `schema/overview.mdx`, and the plan fixes its content. Not known: what those products add to an overview of a mapping.
+- Lifecycle of a sync configuration (domain-lifecycles): register, add a version, list, show, versions, validate, check, convert (`cli.py` 855-1305); no edit or delete. The page covers registration, versions, validation and update.
+- Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`
+
+### Gate 3: outline (changes from round 1)
+
+- Scope: the change asked for (resolve both TODOs from the code, link the adjacent guide, add the description) plus the version sentence. Nothing else is weak enough to justify a fuller rework.
+- Placement: unchanged. Pattern: one overview page, no hub and spokes inside it.
+- Why-layer: the situation paragraph is sourced from the plan (Notion capabilities page, discovery brief); the sentence on version 2 is sourced from `v2-to-v3.mdx` lines 20 and 67.
+- Left as TODO: the release in which an adapter other than Infrahub can be the destination (existing TODO, narrowed). Transforming and enriching records (INFP-654, in progress) and limiting a sync to owned data (INFP-660, moved to 3.x) stay off the page until built.
+- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`
+- Not read, with the reason: `03-patterns/decision-rules.md`, `hub-and-spokes.md`, `hub-and-spoke-scope.md`, `single-page-merge.md`, `tutorial-extraction.md`, `01-principles/tutorial-shape-test.md` (the Plan row lists them only for new feature docs and reorganizations; this is a smaller update and the plan fixes the pattern).
+
+### Gate 9 and 10
+
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read: `02-workflow/step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change on this page), `_checklist.md`.
+- Step 9 passes run: factual (every claim re-checked against the files cited above), placement, customer data (none), voice failure modes and naturalness (read through), terminology (vocabulary file), corrections ledger (no corrections this session), overview page content (all five parts present: capability lead, situation, concepts, paths, onward links), thin input (the situation comes from the plan's Notion sources; one release fact is a TODO).
+- The pull request description for the group stays in `dev/specs/docs/mapping.pr.md`.
