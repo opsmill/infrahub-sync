@@ -1,7 +1,7 @@
 # 21. A run's failure record holds a structured cause built from allowlisted fields
 
 **Status**: Accepted
-**Date**: 2026-11-12, amended 2026-11-23 (see [Amendment, 2026-11-23](#amendment-2026-11-23-a-write-that-could-not-take-the-write-lock))
+**Date**: 2026-11-12, amended 2026-11-23 (see [Amendment, 2026-11-23](#amendment-2026-11-23-a-write-that-could-not-take-the-write-lock)) and 2026-12-09 (see [Amendment, 2026-12-09](#amendment-2026-12-09-the-answer-of-a-destination-other-than-infrahub-and-a-failed-validation))
 **Source**: `dev/specs/archive/007-plan-problem-reporting/spec.md` (FR-014 to FR-020, FR-029, FR-030),
 `dev/specs/archive/007-plan-problem-reporting/research.md` (R12, R13, R14),
 `dev/specs/archive/007-plan-problem-reporting/data-model.md` ("Stage failure record additions")
@@ -134,3 +134,51 @@ Consequences of the amendment:
 - A write that takes the lock does no extra work. The lookup runs only after a lock timeout: one
   query on the waiting session, limited to 2 seconds and accepted only when it returns exactly
   one row, and one read of the run records.
+
+### Amendment, 2026-12-09: the answer of a destination other than Infrahub and a failed validation
+
+The live run of spec 036 against the Peering Manager demo (T031 in
+`dev/specs/036-write-non-infrahub-destinations/quickstart-results.md`) showed two failures that the
+record could not explain:
+
+- Peering Manager refused a create with `400 {"local_autonomous_system":["This field is required."]}`.
+  The record held `destination_rejected_write` and the status code, but not the field that
+  Peering Manager named, and the worker log did not hold it either.
+- The destination read stopped at a record that failed the validation of the adapter's model. The
+  record held `internal_error` with no cause; only the worker log held Pydantic's message.
+
+**Decision of the product owner, 2026-12-09:** accept quoting another system's text, in the
+narrow form below. The record, the CLI, `runs show` and the run page of the web interface may show
+two texts of another system:
+
+- **`destination_response`.** The start of the body of the answer of a destination other than
+  Infrahub to a failed write that it answered with a status other than 401 or 403, read from the
+  typed response of the HTTP error (`requests`, `httpx`, or the `req` of a vendor `RequestError`),
+  at most 1,000 characters. It is redacted with the run's secrets and the values registered for
+  the run, in every form JSON writes them, then stripped of control characters and capped. The
+  record never holds the address, the request or a header. The worker logs the same excerpt.
+- **The validation message of a read, for a short allow-list of Pydantic types.** When a side read
+  stops at a Pydantic validation error, `SideLoadError.invalid_record` keeps the title of the
+  model, the location and the code of the first error, and the number of errors, read without the
+  input value. The failure type stays `internal_error`; `node_kind` and `field` take the title
+  and the location, and a template fills the cause with them. The cause quotes Pydantic's message
+  only when the code is one of `QUOTABLE_VALIDATION_TYPES` (`infrahub_sync/potenda/__init__.py`):
+  `missing`, `extra_forbidden`, `string_type`, `int_type`, `int_parsing`, `float_type`,
+  `float_parsing`, `bool_type`, `bool_parsing`, `list_type`, `dict_type`, `literal_error`, `enum`.
+  Pydantic writes those messages from the model, never from the input value.
+
+What is never quoted:
+
+- the body of a 401 or 403 answer, which can repeat the token;
+- any text in the record of an Infrahub destination beyond what it held before (Infrahub's own
+  message stays `infrahub_message`), and the body of an answer to a read;
+- the message of a validation error whose code is not in the allow-list, such as `value_error`,
+  `assertion_error` or a custom type, because a validator can write the input value into it. Only
+  the kind, the field and the code are kept.
+
+Residual risk: `destination_response` is protected by redaction only. A credential that the run
+does not know (not released to it, or shorter than `MIN_SECRET_LENGTH` and so not registered), or an
+address that the destination writes into its answer, reaches the record, the CLI, the web interface
+and the worker log.
+
+The failure types and their classification do not change.

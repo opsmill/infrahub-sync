@@ -13,6 +13,7 @@ from .domain import (
 from .errors import (
     DestinationBranchNotFoundError,
     DestinationSchemaUnavailableError,
+    ExternalDestinationSchemaUnavailableError,
     MissingMappedKindError,
     RuntimeModelScopeError,
     RuntimeSchemaError,
@@ -28,6 +29,7 @@ from .projection import (
 )
 from .worker import (
     STAGE_RUNTIME_MODEL_SCOPE,
+    RegisteredDestinationClasses,
     RegisteredSourceClasses,
     RuntimeModelPlan,
     RuntimeModelScope,
@@ -44,10 +46,12 @@ __all__ = [
     "DestinationBranchNotFoundError",
     "DestinationSchemaSnapshot",
     "DestinationSchemaUnavailableError",
+    "ExternalDestinationSchemaUnavailableError",
     "MissingMappedKindError",
     "NormalizedAttribute",
     "NormalizedKind",
     "NormalizedRelationship",
+    "RegisteredDestinationClasses",
     "RegisteredSourceClasses",
     "RuntimeModelPlan",
     "RuntimeModelScope",

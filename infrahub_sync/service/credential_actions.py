@@ -49,8 +49,14 @@ second worker route. A scheduled start with branch review reads these states bef
 exists, so the worker can receive no value for it. The Sync API decrypts the destination token,
 reads Infrahub and answers with the states only. The address and the proposed-change identifiers
 come from the stored version and the stored branch rows, never from the request. It writes a log
-line and no event, as the destination schema read does (``destination_credential_values``): no
-value leaves the Sync API, and ``run_credential_uses`` needs a run.
+line and no event: no value leaves the Sync API, and ``run_credential_uses`` needs a run.
+
+Release to a destination check job: ``CredentialActions.release_check`` answers the worker route of a
+destination check job (spec 036, T032; constitution 4.1.0, Principle VI). It releases only the stored
+credential that the destination of the checked sync configuration names, to the worker execution that holds the
+active claim of the job, with its proof, and only while the account that started the check may still
+manage configurations. It writes one ``credential.released`` event, with no run, in the transaction
+of the claim check. The Sync API itself no longer reads a destination schema.
 """
 
 from __future__ import annotations
@@ -69,7 +75,6 @@ from infrahub_sync.client.models import DEFAULT_LIMIT
 from infrahub_sync.configuration import SyncConfigurationParseError, parse_stored_sync_configuration
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
-    DestinationSchemaReadError,
     UnknownCredentialMethodError,
     credential_field_map,
 )
@@ -104,6 +109,7 @@ from .credential_models import (
     ProposedChangeStates,
     ReleaseCredentialsRequest,
     ReleasedBlock,
+    ReleasedCheckCredentials,
     ReleasedCredentials,
 )
 from .events import (
@@ -112,6 +118,7 @@ from .events import (
     CREDENTIAL_REFUSED,
     CREDENTIAL_UPDATED,
     CREDENTIAL_VALUE_CHANGED,
+    check_credential_released_event,
     credential_event,
     credentials_released_event,
 )
@@ -131,6 +138,7 @@ if TYPE_CHECKING:
         PrefectExecutionLink,
         ProductRun,
     )
+    from infrahub_sync.product_store.destination_checks import DestinationCheckJob
     from infrahub_sync.product_store.models import CredentialBlock, CredentialStage
 
     from .auth import Principal
@@ -146,6 +154,8 @@ SET_VALUE_OPERATION: Final = "credential-set-value"
 DESCRIBE_OPERATION: Final = "credential-describe"
 DELETE_OPERATION: Final = "credential-delete"
 RELEASE_OPERATION: Final = "credential-release"
+# The release of the destination credential to a destination check job (spec 036, T032).
+CHECK_RELEASE_OPERATION: Final = "credential-release-destination-check"
 
 # The blocks each stage builds (research R5). A saved-plan apply, a resume and a verify build the
 # destination only, as `flow.py` resolves them; a plan and a sync, scheduled or not, build both.
@@ -169,6 +179,7 @@ _IDEMPOTENCY_CONFLICT_MESSAGE = "Idempotency-Key was already used by this actor 
 _IN_PROGRESS_MESSAGE = "the matching request is still being processed"
 _NOT_FOUND_MESSAGE = "no stored credential has the name {name!r}"
 _RUN_NOT_FOUND_MESSAGE = "no run has this identifier"
+_CHECK_NOT_FOUND_MESSAGE = "no destination check has this identifier"
 _NOT_IN_PROGRESS_MESSAGE = (
     "no execution of this run with this flow run identifier is claimed by a worker and still in progress"
 )
@@ -525,6 +536,102 @@ class CredentialActions:
         )
         return ReleasedCredentials(run_id=run_id, blocks=blocks)
 
+    def release_check(
+        self, principal: Principal, check_id: str, request: ReleaseCredentialsRequest, *, proof: SecretStr | None
+    ) -> ReleasedCheckCredentials:
+        """Return the destination credential of a destination check job to the worker execution that claimed it.
+
+        Constitution 4.1.0, Principle VI: the value goes only to a sync worker that holds an active
+        claim of a check job that an account holding manage-configurations started, bound to the
+        proof of that claim, and only the credential that the destination of the checked sync configuration
+        names (``credential_name`` of the job, read when the check was queued). The caller is the
+        ``worker`` account: the route checks it. Every check passes before a value is decrypted, and
+        the release event commits with the claim check in one transaction.
+
+        Raises:
+            ServiceAPIError: ``404 check-not-found``; ``403 claim-proof-refused`` when the claim is
+                not held, has expired, or its starter can no longer manage configurations; ``422
+                credential-not-found``, ``422 credential-field-missing`` or ``422
+                credential-method-unknown``; ``500 credential-undecryptable``; ``500
+                configuration-version-unavailable``; ``503 credential-key-not-configured``. No
+                refusal holds a value.
+        """
+        projection = self._access.projection
+        job = projection.read_destination_check(check_id)
+        if job is None:
+            raise ServiceAPIError(404, "check-not-found", _CHECK_NOT_FOUND_MESSAGE)
+        worker_id = job.claiming_worker_id or ""
+
+        def authorized(now: datetime, event: AuditEvent | None = None) -> DestinationCheckJob:
+            held = projection.authorize_destination_check_release(
+                check_id,
+                worker_id=worker_id,
+                flow_run_id=request.flow_run_id,
+                proof=proof,
+                now=now,
+                event=event,
+                secrets=self._process_secrets,
+            )
+            if held is None:
+                raise ServiceAPIError(
+                    403, CLAIM_PROOF_REFUSED, "This credential release requires the active claim proof."
+                )
+            return held
+
+        job = authorized(self._access.now())
+        if job.credential_name is None:
+            return ReleasedCheckCredentials(check_id=check_id, blocks={})
+        entry = self._checked_block("destination", job.credential_name, self._checked_configuration(job))
+        if entry is None:
+            return ReleasedCheckCredentials(check_id=check_id, blocks={})
+        credential = entry.credential
+        fields = self._decrypted(self._require_cipher(), entry, check_id=check_id)
+        # One clock reading: the claim check and the release event name the same time.
+        now = self._access.now()
+        authorized(
+            now,
+            check_credential_released_event(
+                actor=principal.actor,
+                starter=job.actor,
+                operation=CHECK_RELEASE_OPERATION,
+                config_id=job.config_id,
+                registry_version=job.registry_version,
+                name=credential.name,
+                revision=credential.current_revision,
+                created_at=now,
+            ),
+        )
+        logger.info(
+            "credential.released_to_destination_check",
+            check_id=check_id,
+            flow_run_id=request.flow_run_id,
+            name=credential.name,
+            revision=credential.current_revision,
+        )
+        return ReleasedCheckCredentials(
+            check_id=check_id,
+            blocks={
+                "destination": ReleasedBlock(name=credential.name, revision=credential.current_revision, fields=fields)
+            },
+        )
+
+    def _checked_configuration(self, job: DestinationCheckJob) -> SyncConfiguration:
+        """Return the sync configuration that a destination check job checks: its own sync configuration, or the stored version.
+
+        Raises:
+            ServiceAPIError: ``500 configuration-version-unavailable``.
+        """
+        content = job.sync_configuration
+        if content is None and job.config_id is not None and job.registry_version is not None:
+            version = self._access.projection.lookup_configuration_version(job.config_id, job.registry_version).value
+            content = None if version is None else version.declared_content
+        if content is None:
+            raise ServiceAPIError(500, "configuration-version-unavailable", _VERSION_UNAVAILABLE_MESSAGE)
+        try:
+            return parse_stored_sync_configuration(dict(content)).sync_configuration
+        except SyncConfigurationParseError as error:
+            raise stored_version_refusal(error, _VERSION_UNAVAILABLE_MESSAGE) from None
+
     def proposed_change_states(self, schedule_id: str) -> ProposedChangeStates:
         """Return the state in Infrahub of each earlier proposed change of a schedule, by its run.
 
@@ -659,7 +766,11 @@ class CredentialActions:
         """
         adapter = getattr(sync_configuration.configuration, block)
         declarations = declarations_of_configuration(
-            self._access.projection, sync_configuration.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+            self._access.projection,
+            sync_configuration.configuration.source.name,
+            destination_name=sync_configuration.configuration.destination.name,
+            run_id=run_id,
+            fallback=_DECLARATIONS,
         )
         try:
             needed = credential_field_map(adapter.name, adapter.settings or {}, declarations=declarations).fields
@@ -874,60 +985,6 @@ class CredentialActions:
         assert completed.response_status is not None
         assert completed.response_body is not None
         return completed.response_status, completed.response_body
-
-
-_UNREADABLE_FOR_SCHEMA_READ: Final = "the stored credential of the destination cannot be read"
-
-
-def destination_credential_values(
-    service: RunService, cipher: CredentialCipher | None
-) -> Callable[[str], dict[str, str]]:
-    """Return the function that reads the fields of a stored credential for the destination schema read.
-
-    The Sync API reads the destination schema when it validates a registered version with a
-    branch. A destination that names a stored credential needs its token for that read (spec
-    027, FR-004). The function decrypts the current revision in the process of the Sync API.
-    ``CredentialCipher.decrypt`` adds each value to the redaction registry of the request
-    before it returns it, so the function must run inside a request. The values go to the read
-    and into no answer.
-
-    The function raises ``DestinationSchemaReadError`` with the reason ``credentials`` when no
-    key is configured, the credential does not exist, or its value cannot be decrypted with
-    the current key. Validation reports that as a finding, not as a server error.
-    """
-
-    def decrypted(name: str) -> dict[str, str] | str:
-        """Return the fields of the current revision, or the cause that it cannot be read."""
-        if cipher is None:
-            return "key-not-configured"
-        projection = service.accounts.projection
-        credential = projection.lookup_stored_credential(name)
-        stored = (
-            None
-            if credential is None
-            else projection.lookup_stored_credential_revision(credential.credential_id, credential.current_revision)
-        )
-        if credential is None or stored is None:
-            return "credential-not-found"
-        try:
-            return cipher.decrypt(
-                credential.credential_id,
-                stored.revision,
-                key_id=stored.key_id,
-                nonce=stored.nonce,
-                ciphertext=stored.ciphertext,
-            )
-        except CredentialDecryptionError as error:
-            return error.reason
-
-    def read(name: str) -> dict[str, str]:
-        values = decrypted(name)
-        if isinstance(values, str):
-            logger.warning("credential.unreadable_for_schema_read", name=name, cause=values)
-            raise DestinationSchemaReadError(_UNREADABLE_FOR_SCHEMA_READ, reason="credentials")
-        return values
-
-    return read
 
 
 def _execution_in_progress(run: ProductRun, flow_run_id: str) -> PrefectExecutionLink:

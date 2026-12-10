@@ -27,7 +27,13 @@ if TYPE_CHECKING:
     Sql = Callable[[str], str]
 
 SOURCE_ROLE = "source"
-"""The one role that a row of ``run_adapter_uses`` holds in this specification."""
+"""The role of the row of the adapter version that a run loaded for its source."""
+DESTINATION_ROLE = "destination"
+"""The role of the row of the destination adapter version that a plan loaded (spec 031, T278, T281).
+
+Decided by the product owner on 2026-12-08. A run whose destination is
+the Infrahub adapter of the Sync package loads nothing for it, so it has no such row.
+"""
 
 
 def _utc_iso(value: datetime) -> str:
@@ -85,18 +91,20 @@ def record_run_adapter_use(  # pylint: disable=too-many-arguments
     now: datetime,
     git_commit: str | None = None,
     lock_sha256: str | None = None,
+    role: str = SOURCE_ROLE,
 ) -> RunAdapterUse:
-    """Record the adapter version that a run loaded for its source, and return the row of the run.
+    """Record the adapter version that a run loaded for ``role``, and return the row of the run for that role.
 
     ``git_commit`` and ``lock_sha256`` are the commit SHA and the SHA-256 of the lock of the
-    version (FR-023). A run has one row, which is never changed. When the run has a row already,
-    nothing is written and that row is returned: the caller compares it with what it loaded.
+    version (FR-023). A run has one row for each role, which is never changed. When the run has a
+    row for the role already, nothing is written and that row is returned: the caller compares it
+    with what it loaded.
     """
     cursor.execute(
         sql(_INSERT_RUN_ADAPTER_USE),
-        (run_id, SOURCE_ROLE, adapter_name, adapter_version, sha256, _utc_iso(now), git_commit, lock_sha256),
+        (run_id, role, adapter_name, adapter_version, sha256, _utc_iso(now), git_commit, lock_sha256),
     )
-    recorded = read_run_adapter_use(cursor, sql, run_id)
+    recorded = read_run_adapter_use(cursor, sql, run_id, role)
     if recorded is None:
         # The insert found a row or wrote one, and no statement of the store deletes a row.
         msg = "the row of what a run loaded disappeared while it was recorded"
@@ -105,7 +113,7 @@ def record_run_adapter_use(  # pylint: disable=too-many-arguments
 
 
 def read_run_adapter_use(cursor: _Cursor, sql: Sql, run_id: str, role: str = SOURCE_ROLE) -> RunAdapterUse | None:
-    """Return the adapter version that a run loaded, or ``None`` for a run that loaded none."""
+    """Return the adapter version that a run loaded for ``role``, or ``None`` for a run that loaded none."""
     cursor.execute(sql(_SELECT_RUN_ADAPTER_USE), (run_id, role))
     row = cursor.fetchone()
     if row is None:

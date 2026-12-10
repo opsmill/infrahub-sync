@@ -27,6 +27,7 @@ PERSONAL_ROUTES = {
 }
 
 INTERNAL_ROUTES = {
+    "POST /worker/destination-checks/{check_id}/credentials",
     "POST /worker/runs/{run_id}/credentials",
     "POST /worker/schedules/{schedule_id}/proposed-change-states",
 }
@@ -44,6 +45,8 @@ INDEPENDENTLY_AUTHORIZED = {
     "GET /accounts/{name}/tokens",
     "GET /adapter-sources",
     "GET /adapter-sources/{name}",
+    # Spec 036, FR-022: only the account that started the check, or an administrator, reads it.
+    "GET /configs/checks/{check_id}",
     "PATCH /accounts/{name}",
     "PATCH /credentials/{name}",
     "POST /accounts",

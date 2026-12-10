@@ -230,6 +230,11 @@ def test_record_failure_returns_none_and_warns_when_the_claim_is_lost(
         def read_adapter_version(adapter_name: str, adapter_version: str) -> object:
             return projection.read_adapter_version(adapter_name, adapter_version)
 
+        # The failure record names the destination of the run's configuration (spec 036, T023).
+        @staticmethod
+        def lookup_configuration_version(config_id: str, registry_version: int) -> object:
+            return projection.lookup_configuration_version(config_id, registry_version)
+
     with caplog.at_level(logging.WARNING, logger="test-service"):
         recorded = _record(
             cast("ProductProjection", _LostClaim()),

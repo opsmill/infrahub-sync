@@ -3,13 +3,15 @@
 - Spec 012 FR-001: a destination schema read failure records a cause and a next action the
   reader acts on.
 - Spec 007 T046: each failure type records its `failure_type` and the fields of FR-014.
+- Spec 036 T020: a failed write answered with an HTTP status records the failure type of FR-019.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import ssl
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import httpx
 import pytest
@@ -20,6 +22,7 @@ from infrahub_sync import RecordLoadError
 from infrahub_sync.adapter_files.loading import AdapterLoadCause, AdapterLoadError, AdapterLoadStepError
 from infrahub_sync.client.models import (
     FAILURE_TYPES,
+    MAX_DESTINATION_RESPONSE_TEXT,
     MAX_FAILURE_CAUSE_TEXT,
     MAX_FAILURE_NAME_TEXT,
     StageFailureResource,
@@ -28,19 +31,30 @@ from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
 from infrahub_sync.plan.errors import OperationApplyFailedError
 from infrahub_sync.plan.models import ApplyRecord
-from infrahub_sync.potenda import SideLoadError
+from infrahub_sync.potenda import InvalidRecord, SideLoadError
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError
 from infrahub_sync.runtime_schema.errors import DestinationBranchNotFoundError
 from infrahub_sync.service.failure_cause import (
     ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS,
     FAILURE_RECORD_KEYS,
+    MAX_DESTINATION_RESPONSE_READ_BYTES,
     RESUMABLE_WRITE_NEXT_ACTION,
     adapter_load_details,
     failure_record,
     operator_cause,
     resumable_next_action,
 )
-from tests.service.failure_cases import APPLIED_OPERATION, CASES, FAILED_OPERATION, NEUTRAL_TEXT, SOURCE, FailureCase
+from tests.helpers.external_destination import http_error, httpx_error
+from tests.service.failure_cases import (
+    APPLIED_OPERATION,
+    CASES,
+    FAILED_OPERATION,
+    HTTP_WRITE_OPERATION,
+    NEUTRAL_TEXT,
+    SOURCE,
+    FailureCase,
+    failed_http_write,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -778,3 +792,506 @@ def test_a_store_error_of_the_loading_step_is_an_ordinary_failure_with_its_class
     assert _MARKER not in json.dumps(evidence, default=str)
     assert _MARKER not in str(failed)
     assert _MARKER not in caplog.text
+
+
+# Spec 036 T020 (FR-019, SC-004, contracts/failure-types.md): a write that a destination outside
+# Sync answered with an HTTP status. The test destination `peeringmanager` raises the error during
+# apply, through `requests` or `httpx`, directly or wrapped in the adapter's own exception.
+
+_HTTP_ERROR_STATUSES = range(400, 600)
+_HTTP_WRITE_FORMS = [
+    pytest.param("requests", False, id="requests"),
+    pytest.param("requests", True, id="requests-wrapped"),
+    pytest.param("httpx", False, id="httpx"),
+    pytest.param("httpx", True, id="httpx-wrapped"),
+]
+_PEERINGMANAGER = {"role": "destination", "adapter": "peeringmanager"}
+
+
+def _expected_write_failure_type(status: int) -> str:
+    """The failure type that contracts/failure-types.md gives a failed write answered with `status`."""
+    if status == 401:
+        return "token_rejected"
+    if status == 403:
+        return "permission_missing"
+    if status == 404:
+        return "destination_peer_missing"
+    if status == 429 or status >= 500:
+        return "destination_unavailable"
+    return "destination_rejected_write"
+
+
+@pytest.mark.parametrize(("client", "wrapped"), _HTTP_WRITE_FORMS)
+@pytest.mark.parametrize("status", _HTTP_ERROR_STATUSES)
+def test_every_http_status_of_a_failed_write_has_its_failure_type(
+    status: int,
+    client: Literal["requests", "httpx"],
+    wrapped: bool,  # noqa: FBT001
+) -> None:
+    exc = failed_http_write(status, client=client, wrapped=wrapped)
+
+    recorded = failure_record("apply", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded["failure_type"] == _expected_write_failure_type(status)
+    assert recorded["failure_type"] != "internal_error"
+    assert recorded["system"] == _PEERINGMANAGER
+    if status not in {401, 403}:
+        assert f"HTTP {status}" in recorded["cause"]
+        assert recorded["node_kind"] == HTTP_WRITE_OPERATION.kind
+
+
+@pytest.mark.parametrize(("client", "wrapped"), _HTTP_WRITE_FORMS)
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504, 599])
+def test_a_write_that_the_destination_did_not_process_names_a_resume(
+    status: int,
+    client: Literal["requests", "httpx"],
+    wrapped: bool,  # noqa: FBT001
+) -> None:
+    exc = failed_http_write(status, client=client, wrapped=wrapped)
+
+    recorded = failure_record(
+        "apply", exc, destination_adapter="peeringmanager", resumable=True, declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert recorded["failure_type"] == "destination_unavailable"
+    assert recorded["next_action"].startswith("Check that peeringmanager is running and accepts requests")
+    assert recorded["next_action"].endswith(_VERIFY_AND_RESUME_ENDING)
+    assert resumable_next_action(exc, (), declarations=PACKAGED_DECLARATIONS) == {
+        "next_action": RESUMABLE_WRITE_NEXT_ACTION
+    }
+
+
+@pytest.mark.parametrize("status", [400, 404, 409, 422])
+def test_a_rejected_write_or_a_missing_node_names_a_new_plan_and_no_resume(status: int) -> None:
+    """A resume would send the same payload, or refer to the same missing node, again."""
+    exc = failed_http_write(status)
+
+    recorded = failure_record(
+        "apply", exc, destination_adapter="peeringmanager", resumable=True, declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert "runs resume" not in (recorded.get("next_action") or "")
+    assert resumable_next_action(exc, (), declarations=PACKAGED_DECLARATIONS) == {}
+
+
+@pytest.mark.parametrize(
+    ("status", "names_a_resume"),
+    [
+        pytest.param(503, True, id="503-resumes"),
+        pytest.param(429, True, id="429-resumes"),
+        pytest.param(422, False, id="422-plans-again"),
+        pytest.param(404, False, id="404-plans-again"),
+    ],
+)
+def test_the_recorded_next_action_of_a_failed_http_write_on_a_run_that_keeps_its_plan(
+    failure_evidence: Callable[..., dict[str, Any]],
+    status: int,
+    names_a_resume: bool,  # noqa: FBT001
+) -> None:
+    """The record the worker writes: the next action of the wrapper, or the resume that replaces it."""
+    exc = failed_http_write(status)
+
+    evidence = failure_evidence("apply", exc, outcome="ambiguous", record=None, secrets=(), resumable=True)
+
+    assert evidence["failure_type"] == _expected_write_failure_type(status)
+    assert ("runs resume" in evidence["next_action"]) is names_a_resume
+    if not names_a_resume:
+        assert "`plan`" in evidence["next_action"]
+
+
+@pytest.mark.parametrize("role", ["source", "destination"])
+@pytest.mark.parametrize("client", ["requests", "httpx"])
+@pytest.mark.parametrize("status", _HTTP_ERROR_STATUSES)
+def test_a_read_failure_with_an_http_status_keeps_its_failure_type(
+    status: int, client: Literal["requests", "httpx"], role: Literal["source", "destination"]
+) -> None:
+    """Only a failed write maps the new statuses: a side read keeps the class it records today."""
+    inner = http_error(status) if client == "requests" else httpx_error(status)
+    exc = _from(SideLoadError("read failed", role=role, adapter="peeringmanager"), inner)
+
+    recorded = failure_record("plan", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    expected = {401: "token_rejected", 403: "permission_missing"}.get(status, "internal_error")
+    assert recorded["failure_type"] == expected
+
+
+def test_destination_unavailable_is_a_failure_type_of_the_http_api() -> None:
+    assert "destination_unavailable" in FAILURE_TYPES
+
+
+@pytest.mark.parametrize("client", ["requests", "httpx"])
+@pytest.mark.parametrize(
+    ("status", "failure_type", "cause"),
+    [
+        pytest.param(401, "token_rejected", "The destination (peeringmanager) rejected the token", id="401"),
+        pytest.param(
+            403,
+            "permission_missing",
+            "The destination (peeringmanager) refused the request: the account lacks a permission",
+            id="403",
+        ),
+    ],
+)
+def test_a_refused_token_of_another_destination_names_that_destination_and_not_infrahub(
+    failure_evidence: Callable[..., dict[str, Any]],
+    client: Literal["requests", "httpx"],
+    status: int,
+    failure_type: str,
+    cause: str,
+) -> None:
+    """FR-020: an `httpx` 401 or 403 of `peeringmanager` is not described as Infrahub's refusal."""
+    exc = failed_http_write(status, client=client)
+
+    evidence = failure_evidence(
+        "apply", exc, outcome="ambiguous", record=None, secrets=(), destination_adapter="peeringmanager"
+    )
+
+    assert evidence["failure_type"] == failure_type
+    assert evidence.get("infrahub_error") is None
+    assert evidence["cause"] == cause
+
+
+# Spec 036 T031, first live run: a destination read that failed with a validation error of the
+# adapter's model was recorded as `internal_error` with no cause; the message was only in the
+# worker log. The record now names the kind, the field and the validation message, never the value.
+
+_INVALID_STATUS = InvalidRecord(
+    kind="InfraBGPPeerGroup",
+    field="status",
+    error_type="string_type",
+    message="Input should be a valid string",
+    count=1,
+)
+
+
+def _invalid_read(invalid: InvalidRecord | None, role: Literal["source", "destination"] = "destination") -> Exception:
+    error = SideLoadError(
+        "An error occurred while loading: input_value={'value': 'enabled'}",
+        role=role,
+        adapter="peeringmanager",
+        invalid_record=invalid,
+    )
+    error.__cause__ = ValueError("1 validation error for InfraBGPPeerGroup")
+    return error
+
+
+def test_a_read_that_failed_validation_names_the_kind_the_field_and_the_message() -> None:
+    recorded = failure_record(
+        "plan", _invalid_read(_INVALID_STATUS), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert recorded["failure_type"] == "internal_error"
+    assert recorded["system"] == {"role": "destination", "adapter": "peeringmanager"}
+    assert (recorded["node_kind"], recorded["field"]) == ("InfraBGPPeerGroup", "status")
+    assert recorded["cause"] == (
+        "The destination (peeringmanager) could not be read: a record of kind InfraBGPPeerGroup failed the "
+        "validation of field status: Input should be a valid string (string_type)"
+    )
+    assert "plan again" in recorded["next_action"]
+    assert "enabled" not in json.dumps(recorded)
+    assert StageFailureResource.model_validate(recorded).field == "status"
+
+
+@pytest.mark.parametrize("error_type", ["value_error", "assertion_error", "custom_rule"])
+def test_a_validation_message_that_can_repeat_the_value_is_never_quoted(error_type: str) -> None:
+    """Product owner, 2026-12-09: outside the allow-list only the kind, the field and the type are kept.
+
+    No secret list is given: the message is left out, not redacted.
+    """
+    secret = "pm-secret-canary-0042"  # noqa: S105 - a canary, not a credential
+    invalid = InvalidRecord(
+        kind="InfraIXP", field="slug", error_type=error_type, message=f"Value error, {secret} is taken", count=3
+    )
+
+    recorded = failure_record(
+        "plan",
+        _invalid_read(invalid, role="source"),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert recorded["cause"] == (
+        "The source (peeringmanager) could not be read: a record of kind InfraIXP failed the validation of field "
+        f"slug ({error_type}); 2 more validation errors"
+    )
+    assert (recorded["node_kind"], recorded["field"]) == ("InfraIXP", "slug")
+    assert secret not in json.dumps(recorded)
+
+
+def test_a_secret_in_its_json_form_in_a_quoted_validation_message_is_redacted() -> None:
+    """The quoted message is redacted with the JSON string forms of the run's secrets, as `destination_response` is."""
+    secret = 'pm"secret\\canary-0042'  # noqa: S105 - a canary, not a credential
+    escaped = json.dumps(secret)[1:-1]
+    assert escaped != secret
+    invalid = InvalidRecord(
+        kind="InfraIXP",
+        field="slug",
+        error_type="string_type",
+        message=f"Input should be a valid string {escaped}",
+        count=1,
+    )
+
+    recorded = failure_record(
+        "plan",
+        _invalid_read(invalid, role="source"),
+        secrets=(secret,),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert escaped not in recorded["cause"]
+    assert recorded["cause"].endswith("Input should be a valid string *** (string_type)")
+
+
+def test_a_read_failure_without_an_invalid_record_keeps_its_record() -> None:
+    recorded = failure_record(
+        "plan", _invalid_read(None), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert recorded["failure_type"] == "internal_error"
+    assert (recorded["node_kind"], recorded["field"]) == (None, None)
+    assert "cause" not in recorded
+
+
+def test_a_typed_failure_of_a_read_keeps_its_own_cause_over_the_invalid_record() -> None:
+    """The validation summary fills only a record that names no other failure type."""
+    error = SideLoadError("read failed", role="source", adapter="netbox", invalid_record=_INVALID_STATUS)
+    error.__cause__ = requests.ConnectionError("refused")
+
+    recorded = failure_record("plan", error, declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded["failure_type"] == "system_unreachable"
+    assert recorded["cause"] == "The source (netbox) could not be reached"
+    assert (recorded["node_kind"], recorded["field"]) == (None, None)
+
+
+# Spec 036 T031, second live run: Peering Manager answered a create with
+# `400 {"local_autonomous_system":["This field is required."]}`; the run recorded
+# `destination_rejected_write`, but the answer was in neither the run record nor the worker log.
+# The record now holds a capped, redacted excerpt of the body of the answer, never the address,
+# the request or its headers.
+
+_PM_TOKEN = "pm-token-canary-7f3a91"  # noqa: S105 - a canary, not a credential
+_PM_URL = f"https://pm.invalid/api/peering/internet-exchanges/?key={_PM_TOKEN}"
+_REQUIRED = '{"local_autonomous_system":["This field is required."]}'
+
+
+def _refused_write(
+    body: bytes, *, client: Literal["requests", "httpx"] = "requests", status: int = 400
+) -> BaseException:
+    """The engine's wrapper of a write that the destination answered with `status` and `body`."""
+    inner: Exception
+    if client == "requests":
+        response = requests.Response()
+        response.status_code = status
+        response.url = _PM_URL
+        response._content = body
+        response.request = requests.Request(
+            "POST", _PM_URL, headers={"Authorization": f"Token {_PM_TOKEN}"}, json={"name": "ixp"}
+        ).prepare()
+        inner = requests.HTTPError(f"{status} Client Error for url: {_PM_URL}", response=response)
+    else:
+        request = httpx.Request("POST", _PM_URL, headers={"Authorization": f"Token {_PM_TOKEN}"}, json={"name": "ixp"})
+        inner = httpx.HTTPStatusError(
+            f"{status} for url {_PM_URL}",
+            request=request,
+            response=httpx.Response(status, request=request, content=body),
+        )
+    record = ApplyRecord(
+        applied_operations=(APPLIED_OPERATION,),
+        failed_operation=HTTP_WRITE_OPERATION.operation_id,
+        failed_operation_detail={
+            "action": HTTP_WRITE_OPERATION.action,
+            "kind": HTTP_WRITE_OPERATION.kind,
+            "identity": HTTP_WRITE_OPERATION.identity,
+        },
+    )
+    return _from(OperationApplyFailedError("Applying the operation failed.", apply_record=record), inner)
+
+
+@pytest.mark.parametrize("client", ["requests", "httpx"])
+def test_a_refused_write_records_the_body_of_the_answer(client: Literal["requests", "httpx"]) -> None:
+    exc = _refused_write(_REQUIRED.encode(), client=client)
+
+    recorded = failure_record(
+        "apply", exc, secrets=(_PM_TOKEN,), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert recorded["failure_type"] == "destination_rejected_write"
+    assert recorded["destination_response"] == _REQUIRED
+    assert StageFailureResource.model_validate(recorded).destination_response == _REQUIRED
+    rendered = json.dumps(recorded)
+    for forbidden in (_PM_TOKEN, "pm.invalid", "Authorization", "ixp"):
+        assert forbidden not in rendered
+
+
+def test_the_body_of_a_refused_write_is_redacted_in_every_form_json_writes_a_secret() -> None:
+    secret = 'Wq7Zm"ss\\wo,rd'  # noqa: S105 - a canary, not a credential
+    body = json.dumps({"detail": f"token {secret} refused", "raw": secret}).encode()
+
+    recorded = failure_record(
+        "apply",
+        _refused_write(body),
+        secrets=(secret,),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert "Wq7Zm" not in recorded["destination_response"]
+    assert "refused" in recorded["destination_response"]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "secret"),
+    [
+        pytest.param("token ", "Wq7Zm" + "k" * (20 * MAX_DESTINATION_RESPONSE_TEXT), id="long-secret"),
+        # Blank text is joined to one space after redaction, so a secret far into the body reaches the excerpt.
+        pytest.param(" " * (16 * MAX_DESTINATION_RESPONSE_TEXT - 11) + "token ", "Wq7Zm-secret", id="after-blank-text"),
+    ],
+)
+def test_a_secret_far_into_the_body_of_a_refused_write_is_redacted(prefix: str, secret: str) -> None:
+    body = f"{prefix}{secret} refused".encode()
+
+    recorded = failure_record(
+        "apply",
+        _refused_write(body),
+        secrets=(secret,),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert "Wq7Zm" not in recorded["destination_response"]
+    assert recorded["destination_response"] == "token *** refused"
+
+
+def test_a_secret_that_the_read_limit_splits_leaves_none_of_its_characters() -> None:
+    """Only the start of a large body is redacted; a secret cut at that limit is dropped, not quoted in part."""
+    secret = "Wq7Zm-" + "k" * 40
+    # The secret starts 10 bytes before the read limit, so the limit splits it.
+    body = ("x" * (MAX_DESTINATION_RESPONSE_READ_BYTES - 10) + secret + " refused").encode()
+
+    recorded = failure_record(
+        "apply",
+        _refused_write(body),
+        secrets=(secret,),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    excerpt = recorded["destination_response"]
+    assert "Wq7Zm" not in excerpt
+    assert set(excerpt.rstrip("…")) == {"x"}
+
+
+def test_a_body_far_larger_than_the_read_limit_is_recorded_from_its_start() -> None:
+    body = b"refused " + b"y" * (8 * MAX_DESTINATION_RESPONSE_READ_BYTES)
+
+    recorded = failure_record(
+        "apply", _refused_write(body), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
+    )
+
+    excerpt = recorded["destination_response"]
+    assert excerpt.startswith("refused y")
+    assert len(excerpt) <= MAX_DESTINATION_RESPONSE_TEXT
+
+
+def test_the_body_of_a_refused_write_is_capped_and_stripped_of_control_characters() -> None:
+    body = ("x" * 5000 + "\x1b[31m").encode()
+
+    recorded = failure_record(
+        "apply", _refused_write(body), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
+    )
+
+    excerpt = recorded["destination_response"]
+    assert len(excerpt) <= MAX_DESTINATION_RESPONSE_TEXT
+    assert excerpt.endswith("…")
+    assert "\x1b" not in excerpt
+
+
+@pytest.mark.parametrize("body", [b"", b"   \n"], ids=["empty", "blank"])
+def test_an_empty_answer_records_no_body(body: bytes) -> None:
+    recorded = failure_record(
+        "apply", _refused_write(body), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert recorded["failure_type"] == "destination_rejected_write"
+    assert recorded.get("destination_response") is None
+
+
+def test_an_answer_whose_body_cannot_be_read_keeps_the_failure_type() -> None:
+    """A streamed `httpx` answer that was never read has no body to quote; the record must not fail."""
+    request = httpx.Request("POST", _PM_URL)
+    response = httpx.Response(422, request=request, stream=httpx.ByteStream(_REQUIRED.encode()))
+    inner = httpx.HTTPStatusError("422", request=request, response=response)
+    exc = _from(OperationApplyFailedError("Applying the operation failed.", apply_record=ApplyRecord()), inner)
+
+    recorded = failure_record("apply", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded["failure_type"] == "destination_rejected_write"
+    assert recorded.get("destination_response") is None
+
+
+def test_a_failed_write_to_infrahub_records_no_body() -> None:
+    """The record of an Infrahub destination keeps its values: Infrahub's own message is `infrahub_message`."""
+    recorded = failure_record("apply", _refused_write(_REQUIRED.encode()), declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded.get("destination_response") is None
+
+
+def test_a_read_failure_with_an_http_answer_records_no_body() -> None:
+    """Only a failed write quotes the answer: a side read keeps the record it has today."""
+    response = requests.Response()
+    response.status_code = 400
+    response._content = _REQUIRED.encode()
+    exc = _from(
+        SideLoadError("read failed", role="destination", adapter="peeringmanager"),
+        requests.HTTPError("400", response=response),
+    )
+
+    recorded = failure_record("plan", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded.get("destination_response") is None
+
+
+def test_the_worker_logs_the_body_of_a_refused_write(
+    failure_evidence: Callable[..., dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    exc = _refused_write(json.dumps({"detail": f"bad token {_PM_TOKEN}", "slug": ["required"]}).encode())
+
+    with caplog.at_level(logging.WARNING):
+        evidence = failure_evidence(
+            "apply", exc, outcome="failed", record=None, secrets=(_PM_TOKEN,), destination_adapter="peeringmanager"
+        )
+
+    assert evidence["destination_response"] is not None
+    assert '"slug": ["required"]' in caplog.text
+    assert "peeringmanager" in caplog.text
+    assert _PM_TOKEN not in caplog.text
+    assert "pm.invalid" not in caplog.text
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_token_or_permission_records_no_body(status: int) -> None:
+    """Only a status that decides a failed-write type quotes the answer: a 401 body may repeat the token."""
+    exc = _refused_write(json.dumps({"detail": f"Invalid token {_PM_TOKEN}"}).encode(), status=status)
+
+    recorded = failure_record("apply", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded["failure_type"] in {"token_rejected", "permission_missing"}
+    assert recorded.get("destination_response") is None
+
+
+@pytest.mark.parametrize(
+    ("status", "failure_type"),
+    [(404, "destination_peer_missing"), (409, "destination_rejected_write"), (503, "destination_unavailable")],
+)
+def test_each_failed_write_type_decided_by_a_status_records_the_body(status: int, failure_type: str) -> None:
+    recorded = failure_record(
+        "apply",
+        _refused_write(_REQUIRED.encode(), status=status),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert recorded["failure_type"] == failure_type
+    assert recorded["destination_response"] == _REQUIRED

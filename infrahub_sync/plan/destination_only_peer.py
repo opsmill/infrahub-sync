@@ -56,13 +56,27 @@ class DestinationOnlyPeers:
     warned: set[bytes] = dataclass_field(default_factory=set)
 
 
-def destination_only_peers(destination_adapter: Any) -> DestinationOnlyPeers | None:
+def destination_only_peers(destination_adapter: Any, config: SyncConfig | None = None) -> DestinationOnlyPeers | None:
     """Read the destination's schema once per derivation, or `None` where it exposes none.
+
+    For a run whose destination is outside Sync (the run parameter `registered_destination`),
+    the human-friendly ID of a kind comes from the destination schema snapshot of the run, which
+    `config` carries (spec 036, FR-016). Otherwise it comes from the adapter's `schema`.
 
     `schema` is defined on the Infrahub adapter and on no other while derivation runs for
     every destination, so its absence is ordinary rather than an error (AD052): it leaves
     the rule unavailable, and every missing peer is refused exactly as before.
     """
+    snapshot = getattr(getattr(config, "_runtime_models", None), "registered_destination_snapshot", None)
+    if snapshot is not None:
+        kinds = snapshot.kinds
+
+        def snapshot_hfid(kind: str) -> tuple[str, ...] | None:
+            node = kinds.get(kind)
+            return tuple(node.human_friendly_id) if node is not None and node.human_friendly_id else None
+
+        return DestinationOnlyPeers(hfid=snapshot_hfid)
+
     schema = getattr(destination_adapter, "schema", None)
     if not schema:
         return None

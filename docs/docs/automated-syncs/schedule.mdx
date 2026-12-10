@@ -120,6 +120,7 @@ The Sync API refuses the request, and stores nothing, in these cases.
 | `schedule-exists-for-configuration` | The configuration already has a schedule that is not deleted. The message names it. | Change the existing schedule. |
 | `credential-not-found` | The version names a stored credential that does not exist. The message lists the missing names and the command that creates each. | Create the credentials, then create the schedule. A change that pins another version is refused the same way. |
 | `schedule-branch-declared` | The version declares its own destination branch, and the write target is `branch-review`. | Choose `default-branch`, or register a version that declares no branch. |
+| `destination-has-no-branches` | The destination of the version is not Infrahub, and the write target is `branch-review`. Only an Infrahub destination has branches. | Choose `default-branch`. |
 | `schedule-left-out-not-applicable` | The left-out setting is on for `branch-review`. | Turn the setting off, or choose `default-branch`. |
 
 When the Sync API stores a change but cannot confirm that Prefect stores it, it answers `503 orchestration-unavailable`. Prefect may then still store the schedule as it was before the change, also after a deletion, and starts syncs with what it stores. The Sync API matches Prefect again at the next change to any schedule and at each restart of the Sync API. Until then `schedules show` prints `warning: this schedule is not yet handed to the task manager`. The task manager is Prefect.

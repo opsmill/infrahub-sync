@@ -19,6 +19,7 @@ pytest.importorskip("fastapi")
 
 from prefect.states import State
 
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import (
     AuditEvent,
     AutomaticResume,
@@ -32,6 +33,8 @@ from infrahub_sync.product_store.claim_proof import ReleaseClaim, current_claim_
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.events import ACCOUNT_DELETED, account_event
 from infrahub_sync.service.schedule_admission import MISSED_STARTS_RECORDED_ONE_BY_ONE
+from tests.declaration_sources import InMemoryDeclarationSource, project_declaration
+from tests.helpers.installed_destination import PEERINGMANAGER, parsed_destination_declaration
 from tests.service.schedule_fixtures import (
     OWNER_TOKEN,
     WORKER_ID,
@@ -673,3 +676,118 @@ def test_default_branch_start_when_old_setting_is_set(monkeypatch: pytest.Monkey
     assert result["run_id"] == run.run_id
     assert _events(api, "infrahub_sync.schedule.start_skipped") == []
     assert api.stored(schedule_id).state == "active"
+
+
+# --- Destinations without branches (spec 036, T010, FR-012, FR-013) -----------------------------
+
+
+def _to_peering_manager(api: ScheduleApi) -> str:
+    """Register a configuration whose destination is `peeringmanager`, which has no branches, and return its id."""
+    data = sync_configuration("to-peering-manager").declared_content()
+    data["configuration"]["destination"]["name"] = PEERINGMANAGER
+    data["configuration"]["destination"]["settings"] = {"url": "https://peering-manager.example"}
+    declarations = InMemoryDeclarationSource([project_declaration("netbox"), parsed_destination_declaration()])
+    return api.projection.create_configuration(
+        SyncConfiguration.model_validate(data), declarations=declarations
+    ).config_id
+
+
+def test_a_branch_review_schedule_of_a_destination_without_branches_is_refused(api: ScheduleApi) -> None:
+    config_id = _to_peering_manager(api)
+
+    response = api.client.post(
+        "/schedules", json=api.body(config_id=config_id, write_target="branch-review"), headers=headers()
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "destination-has-no-branches"
+    listed = api.client.get("/schedules", headers={"Authorization": f"Bearer {OWNER_TOKEN}"})
+    assert listed.json()["items"] == []
+
+
+def test_a_schedule_of_a_destination_without_branches_needs_the_explicit_default_branch(api: ScheduleApi) -> None:
+    """Spec 036, T033: without `--write-to-default-branch`, the CLI sends no write target, which means branch review.
+
+    The product owner decided on 2026-12-08 that such a schedule writes directly to the destination, so its
+    creation needs the explicit choice of the default branch; creating it is the human approval.
+    """
+    config_id = _to_peering_manager(api)
+
+    refused = api.client.post("/schedules", json=api.body(config_id=config_id), headers=headers())
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["code"] == "destination-has-no-branches"
+    listed = api.client.get("/schedules", headers={"Authorization": f"Bearer {OWNER_TOKEN}"})
+    assert listed.json()["items"] == []
+    created = api.create(config_id=config_id, write_target="default-branch")
+    assert created["write_target"] == "default-branch"
+
+
+def test_a_change_to_branch_review_of_a_destination_without_branches_is_refused(api: ScheduleApi) -> None:
+    config_id = _to_peering_manager(api)
+    schedule_id = api.create(config_id=config_id, write_target="default-branch")["schedule_id"]
+
+    response = api.post(schedule_id, "change", write_target="branch-review", reason="review each run")
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "destination-has-no-branches"
+    assert api.stored(schedule_id).write_target == "default-branch"
+
+
+def test_a_run_request_that_names_a_branch_for_a_destination_without_branches_is_refused(api: ScheduleApi) -> None:
+    config_id = _to_peering_manager(api)
+
+    response = api.client.post(
+        "/runs",
+        json={"operation": "plan", "config_id": config_id, "registry_version": 1, "branch": "review"},
+        headers=headers(OWNER_TOKEN),
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "destination-has-no-branches"
+    assert _runs_of(api, config_id) == []
+
+
+def test_a_run_of_a_destination_without_branches_stores_no_branch(api: ScheduleApi) -> None:
+    config_id = _to_peering_manager(api)
+
+    response = api.client.post(
+        "/runs",
+        json={"operation": "plan", "config_id": config_id, "registry_version": 1},
+        headers=headers(OWNER_TOKEN),
+    )
+
+    assert response.status_code == 202, response.text
+    run = api.projection.lookup_run(response.json()["run"]["run_id"]).value
+    assert run is not None
+    assert run.destination_branch is None
+
+
+def test_a_scheduled_start_of_a_destination_without_branches_stores_no_branch(
+    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi
+) -> None:
+    schedule_id = _schedule(api, config_id=_to_peering_manager(api))
+
+    _start(monkeypatch, api, schedule_id, T0)
+
+    (run,) = _runs(api, schedule_id)
+    assert run.destination_branch is None
+
+
+def test_a_branch_review_start_of_a_destination_without_branches_records_a_failed_start(
+    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi
+) -> None:
+    """A schedule stored before the refusal at creation creates no run: its start fails with the code."""
+    schedule_id = _schedule(api, write_target="branch-review", config_id=_to_peering_manager(api))
+
+    state = _start(monkeypatch, api, schedule_id, T0)
+
+    assert _completed(state)
+    assert _runs(api, schedule_id) == []
+    (failed,) = _events(api, "infrahub_sync.schedule.start_failed")
+    assert failed.details is not None
+    assert failed.details.cause == "destination-has-no-branches"
+
+
+def _runs_of(api: ScheduleApi, config_id: str) -> list[ProductRun]:
+    return list(api.projection.list_runs(RunFilters(config_id=config_id), limit=200).items)

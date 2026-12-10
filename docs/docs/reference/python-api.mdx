@@ -83,7 +83,7 @@ synchronizes nothing. For a complete sync configuration, see
 The client also exposes `create_config_version`, `list_configs`, `get_config`,
 `list_config_versions`, and `get_config_version`. Configuration list methods return the complete
 server response and do not expose pagination arguments. Validation exposes the server's finding
-page fields and preserves finding order. `check_package` takes a `PackageCheckRequest` with
+page fields and preserves finding order. `check_configuration` takes a `ConfigurationCheckRequest` with
 `configuration` or `document` and validates a sync configuration that is not registered; it needs the token of an
 account with the Configuration Manager role or of an administrator.
 

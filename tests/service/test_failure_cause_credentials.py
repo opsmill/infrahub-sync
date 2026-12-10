@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
+import requests
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -37,6 +38,9 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from infrahub_sync.client import ResultsResource, RunResource
+from infrahub_sync.execution import redaction_scope, register_secret_values
+from infrahub_sync.plan.errors import OperationApplyFailedError
+from infrahub_sync.plan.models import ApplyRecord
 from infrahub_sync.product_store import (
     ExecutionMergeWriteback,
     PrefectExecutionLink,
@@ -257,3 +261,81 @@ def test_no_credential_reaches_the_api_the_cli_or_the_run_artifact(
     assert stored is not None
     artifact = run_markdown(stored, case.stage, stored.outcome or "failed", recorded.next_action)
     _assert_absent(artifact, "the run summary artifact")
+
+
+# Spec 036 T031: the answer of a destination other than Infrahub to a refused write is quoted in the
+# record (`destination_response`). It is the one record text whose protection depends on
+# replacement, so this test follows it the way the worker records it: inside the run's redaction
+# scope, with the destination token known only as the worker's credential client registers a
+# released value, and no secret list given to `_record_failure` beyond that scope's list.
+
+_RELEASED_TOKEN = "released-destination-token-0007"  # noqa: S105 - a canary, not a credential
+_PEERING_MANAGER_URL = "https://pm.invalid/api/peering/internet-exchanges/"
+
+
+def _refused_create() -> Exception:
+    response = requests.Response()
+    response.status_code = 400
+    response.url = _PEERING_MANAGER_URL
+    response._content = json.dumps(
+        {"local_autonomous_system": ["This field is required."], "echo": f"Token {_RELEASED_TOKEN}"}
+    ).encode()
+    response.request = requests.Request(
+        "POST", _PEERING_MANAGER_URL, headers={"Authorization": f"Token {_RELEASED_TOKEN}"}, json={"name": "ixp"}
+    ).prepare()
+    error = OperationApplyFailedError(
+        "Applying the operation failed.",
+        apply_record=ApplyRecord(
+            failed_operation="op_518aada155d790ad",
+            failed_operation_detail={"action": "create", "kind": "InfraIXP", "identity": {"name": "ixp"}},
+        ),
+    )
+    error.__cause__ = requests.HTTPError(f"400 Client Error for url: {_PEERING_MANAGER_URL}", response=response)
+    return error
+
+
+def test_the_answer_to_a_refused_write_reaches_the_api_and_the_cli_without_the_released_token(
+    tmp_path: Path,
+    client: MagicMock,  # noqa: F811 - the imported fixture.
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    projection, api, flow_run_id = _service(tmp_path)
+    monkeypatch.setattr(service_flow, "_failure_destination", lambda *_args: "peeringmanager")
+
+    with redaction_scope() as secrets, caplog.at_level(logging.DEBUG):
+        # As `credential_client` does with the values the Sync API releases to the run.
+        register_secret_values([_RELEASED_TOKEN])
+        recorded = service_flow._record_failure(
+            RUN_ID,
+            "apply",
+            _refused_create(),
+            logging.getLogger("test-service"),
+            secrets,
+            projection,
+            flow_run_id,
+            WORKER_ID,
+            dispatch_started=False,
+            record=None,
+        )
+    assert recorded is not None
+
+    results_response = api.get(f"/runs/{RUN_ID}/results", headers=HEADERS)
+    run_response = api.get(f"/runs/{RUN_ID}", headers=HEADERS)
+    stored_failure = ResultsResource.model_validate(results_response.json()).stage_failure("apply")
+    assert stored_failure is not None
+    assert stored_failure.failure_type == "destination_rejected_write"
+    assert stored_failure.destination_response is not None
+    assert '"local_autonomous_system": ["This field is required."]' in stored_failure.destination_response
+    client.get_run.return_value = RunResource.model_validate(run_response.json())
+    shown = _invoke(client, "runs", "show", RUN_ID)
+    assert "destination response: " in shown.output
+    assert "This field is required." in caplog.text
+    for surface, text in (
+        ("GET /runs/{run_id}/results", results_response.text),
+        ("GET /runs/{run_id}", run_response.text),
+        ("runs show", shown.output),
+        ("the worker log", caplog.text),
+    ):
+        for forbidden in (_RELEASED_TOKEN, "pm.invalid", "Authorization"):
+            assert forbidden not in text, f"{forbidden!r} reached {surface}"

@@ -26,12 +26,16 @@ pytest.importorskip("cryptography")
 from structlog.testing import capture_logs
 
 from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, ReleaseClaim
+from infrahub_sync.product_store.destination_checks import DestinationCheckJob
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_crypto import CredentialCipher
 from infrahub_sync.service.orchestration import Submission
 from tests.configuration.validation_configurations import configuration_data
+from tests.helpers.installed_destination import PEERINGMANAGER, destination_declaration, install_peeringmanager
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
+from tests.product_store.sample_adapters import install_samples, sample_configuration_data
 from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
 
@@ -85,13 +89,21 @@ class Released:
         create_stored_credential(self.api.store, SOURCE_CREDENTIAL, {"token": SOURCE_TOKEN})
         create_stored_credential(self.api.store, DESTINATION_CREDENTIAL, {"token": DESTINATION_TOKEN})
 
-    def run(self, *, stage: str = "plan", claimed: bool = True) -> tuple[str, str]:
-        """Create a plan run, and return its identifier and the identifier of its execution."""
+    def run(
+        self, *, stage: str = "plan", claimed: bool = True, sync_configuration: dict[str, Any] | None = None
+    ) -> tuple[str, str]:
+        """Create a plan run, and return its identifier and the identifier of its execution.
+
+        The first call registers ``sync_configuration``, by default the sync configuration of :func:`_configuration`.
+        """
         if self._version is None:
             registered = self.api.client.post(
                 "/configs",
                 headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-release"},
-                json={"configuration": _configuration(), "reason": "register"},
+                json={
+                    "configuration": _configuration() if sync_configuration is None else sync_configuration,
+                    "reason": "register",
+                },
             )
             assert registered.status_code == 201, registered.json()["error"]["code"]
             self._version = registered.json()["version"]
@@ -196,6 +208,83 @@ def test_another_execution_proof_cannot_release_run_credentials(released: Releas
 
     _refused(response, 403, "claim-proof-refused")
     assert released.released_events() == []
+
+
+def _claimed_check(released: Released, flow_run_id: str) -> str:
+    """Queue a destination check of the registered sync configuration and claim it for ``flow_run_id`` (spec 036, T032)."""
+    store = released.api.store
+    admin = store.lookup_account_by_name("admin")
+    assert admin is not None
+    check_id = "chk-" + uuid4().hex
+    store.create_destination_check(
+        DestinationCheckJob(
+            check_id=check_id,
+            actor=admin.account_id,
+            kind="configuration",
+            config_id=None,
+            registry_version=None,
+            sync_configuration=_configuration(),
+            configuration_checksum="a" * 64,
+            destination_name="infrahub",
+            credential_name=DESTINATION_CREDENTIAL,
+            branch="main",
+            page_offset=0,
+            page_limit=256,
+            state="queued",
+            created_at=account_api.T0,
+        ),
+        now=account_api.T0,
+    )
+    assert store.claim_destination_check(
+        check_id,
+        worker_id=str(uuid4()),
+        flow_run_id=flow_run_id,
+        proof=released.api.proof(f"check-{check_id}"),
+        claimed_at=account_api.T0,
+    )
+    return check_id
+
+
+def test_the_proof_of_a_run_releases_nothing_to_a_destination_check(released: Released) -> None:
+    """Spec 036, T032: the claim proof of a run execution is not the proof of a check job, and back."""
+    released.store_credentials()
+    run_id, flow_run_id = released.run()
+    check_id = _claimed_check(released, flow_run_id)
+    api = released.api
+
+    to_the_check = api.client.post(
+        f"/worker/destination-checks/{check_id}/credentials",
+        headers=api.worker_headers(WORKER_TOKEN, flow_run_id),
+        json={"flow_run_id": flow_run_id},
+    )
+    to_the_run = released.release(run_id, flow_run_id, headers=api.worker_headers(WORKER_TOKEN, f"check-{check_id}"))
+
+    _refused(to_the_check, 403, "claim-proof-refused")
+    _refused(to_the_run, 403, "claim-proof-refused")
+    assert released.released_events() == []
+
+
+def test_a_destination_check_receives_only_the_destination_block(released: Released) -> None:
+    """Spec 036, T032, constitution 4.1.0 Principle VI: the credential that the destination names, nothing else."""
+    released.store_credentials()
+    _run_id, flow_run_id = released.run()
+    check_id = _claimed_check(released, flow_run_id)
+    api = released.api
+
+    response = api.client.post(
+        f"/worker/destination-checks/{check_id}/credentials",
+        headers=api.worker_headers(WORKER_TOKEN, f"check-{check_id}"),
+        json={"flow_run_id": flow_run_id},
+    )
+
+    assert response.status_code == 200, response.json()["error"]["code"]
+    blocks = response.json()["blocks"]
+    assert sorted(blocks) == ["destination"]
+    assert _digest(blocks["destination"]["fields"]["token"]) == _digest(DESTINATION_TOKEN)
+    source_released = SOURCE_TOKEN in response.text
+    assert not source_released
+    events = released.released_events()
+    assert [(event.run_id, event.operation) for event in events] == [(None, "credential-release-destination-check")]
 
 
 def test_the_proof_of_a_run_releases_nothing_on_the_removed_build_route(released: Released) -> None:
@@ -473,6 +562,83 @@ def test_a_credential_name_that_equals_a_released_value_stays_intact(released: R
     ]
     (line,) = [line for line in logs if line["event"] == "credential.released"]
     assert [entry["name"] for entry in line["credentials"]] == [DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL]
+
+
+@pytest.mark.registered_declarations_only
+def test_the_credential_of_an_installed_destination_is_released_with_the_fields_of_its_declaration(
+    released: Released,
+) -> None:
+    """Spec 036, T009: the fields come from the active version of `peeringmanager`, the destination adapter.
+
+    With `auth_method: basic`, its declaration needs `username` and `password`. Only the installed
+    version declares the adapter: the Sync package holds no declaration of `peeringmanager`.
+    """
+    store = released.api.store
+    install_samples(store, "1.1.0")
+    install_peeringmanager(store)
+    create_stored_credential(store, DESTINATION_CREDENTIAL, {"username": "sync", "password": DESTINATION_TOKEN})
+    data = sample_configuration_data("to-peering-manager")
+    data["configuration"]["destination"] = {
+        "name": PEERINGMANAGER,
+        "credential": DESTINATION_CREDENTIAL,
+        "settings": {"url": "https://peering-manager.example", "auth_method": "basic"},
+    }
+    run_id, flow_run_id = released.run(sync_configuration=data)
+
+    response = released.release(run_id, flow_run_id)
+
+    assert response.status_code == 200, response.json()["error"]["code"]
+    blocks = response.json()["blocks"]
+    assert sorted(blocks) == ["destination"]
+    assert sorted(blocks["destination"]["fields"]) == ["password", "username"]
+    assert _digest(blocks["destination"]["fields"]["password"]) == _digest(DESTINATION_TOKEN)
+
+
+@pytest.mark.registered_declarations_only
+def test_a_run_whose_installed_destination_names_a_stored_credential_gets_the_fields_of_the_version_it_loaded(
+    released: Released,
+) -> None:
+    """Spec 036 with spec 031 T281: the fields come from the destination version that the run recorded.
+
+    The stage loads the destination adapter version before it asks for its credentials, and records
+    it with the role `destination`. A newer install after that, whose declaration needs other fields
+    for the same method, does not change what the run is released.
+    """
+    store = released.api.store
+    install_samples(store, "1.1.0")
+    loaded = install_peeringmanager(store).version
+    assert loaded is not None
+    create_stored_credential(store, DESTINATION_CREDENTIAL, {"username": "sync", "password": DESTINATION_TOKEN})
+    data = sample_configuration_data("to-peering-manager")
+    data["configuration"]["destination"] = {
+        "name": PEERINGMANAGER,
+        "credential": DESTINATION_CREDENTIAL,
+        "settings": {"url": "https://peering-manager.example", "auth_method": "basic"},
+    }
+    run_id, flow_run_id = released.run(sync_configuration=data)
+    store.record_run_adapter_use(
+        run_id,
+        adapter_name=PEERINGMANAGER,
+        adapter_version=loaded.adapter_version,
+        sha256_hex=loaded.sha256,
+        role=DESTINATION_ROLE,
+    )
+    newer = destination_declaration()
+    newer["version"] = "3.0.0"
+    newer["credential_fields"]["by_setting"]["values"]["basic"] = {"token": "token"}
+    install_peeringmanager(store, newer)
+
+    response = released.release(run_id, flow_run_id)
+
+    assert response.status_code == 200, response.json()["error"]["code"]
+    blocks = response.json()["blocks"]
+    assert sorted(blocks) == ["destination"]
+    assert sorted(blocks["destination"]["fields"]) == ["password", "username"]
+    # The admission of the next stage of the run checks the same fields as the release.
+    run = store.lookup_run(run_id).value
+    assert run is not None
+    for stage in ("verify", "apply", "resume"):
+        released.api.service._require_supported_run_configuration(run, stage)
 
 
 def test_a_missing_credential_is_refused_and_names_the_block(released: Released) -> None:

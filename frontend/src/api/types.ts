@@ -21,6 +21,10 @@ export type CredentialPage = Schemas["CredentialPage"];
 /** One stored credential that a stage of a run read, with the revision it read. */
 export type CredentialUsed = Schemas["CredentialUsedResource"];
 export type ConfigurationCheck = Schemas["ConfigurationCheckResource"];
+/** The answer `202` of a check that asked for the destination checks: a destination check job (spec 036). */
+export type DestinationCheckQueued = Schemas["DestinationCheckQueuedResource"];
+/** `GET /configs/checks/{check_id}`: the state of a destination check job, and its result when it is done. */
+export type DestinationCheck = Schemas["DestinationCheckResource"];
 export type ValidationFinding = Schemas["ValidationFindingResource"];
 /**
  * The body of `POST /configs` and `POST /configs/{config_id}/versions`. The generated type marks

@@ -6,14 +6,14 @@ The Infrahub adapter connects a sync to one Infrahub instance and one branch. As
 
 Read this page when you write the destination block of a sync configuration, choose the Infrahub account and token that a sync writes with, decide who owns the values a sync writes, or find out why Infrahub refused a plan or an apply.
 
-{/* TODO(Q1): Peering Manager is planned as a second destination (spec 036). When it ships, add one sentence that a sync configuration can also write to Peering Manager, and link its page. */}
+A sync configuration can also write from Infrahub to Peering Manager, when the installed version of the Peering Manager adapter declares the role `destination`; see [Write to Peering Manager](./peering-manager.mdx#write-to-peering-manager).
 
 ## Direction
 
 The adapter can be the source or the destination of a sync configuration. Registration refuses any other role.
 
 - **Destination.** The adapter reads the Infrahub schema of the branch the sync writes to, so validation can report each mapped kind, attribute or relationship that the branch does not hold. It then writes the plan's creates and updates.
-- **Source.** The destination is another Infrahub instance, or another branch of the same instance. As a source, the adapter reads the kind named in each `schema_mapping` entry and writes no lineage.
+- **Source.** The destination is another Infrahub instance, another branch of the same instance, or an installed adapter that declares the role `destination`, such as Peering Manager. As a source, the adapter reads the kind named in each `schema_mapping` entry and writes no lineage.
 
 One sync configuration syncs in one direction, from its source to its destination.
 
@@ -94,6 +94,8 @@ Validation refuses a setting that is not in this table, with `undeclared-setting
 ### Branch
 
 A `branch` in the sync configuration takes precedence over the `--branch` option of `plan`, `sync` and `apply`. The option applies only when the sync configuration names no branch, and `main` applies when neither is set. `INFRAHUB_DEFAULT_BRANCH` does not change this choice. The branch must exist in Infrahub before the first plan.
+
+Only the destination named `infrahub` has branches. The destination branch, the write target `branch-review`, the branch that a run creates for review and the proposed change of that branch apply to an Infrahub destination only. For a sync configuration whose destination is another adapter, the Sync API refuses a run request that names a branch, and a schedule with the write target `branch-review`, with `422 destination-has-no-branches`. Registration and `configs validate` report `destination.settings.branch` with the error finding `destination-branch-unsupported`. The run passes no branch to the destination and stores no destination branch.
 
 ### Page size and parallel reads
 

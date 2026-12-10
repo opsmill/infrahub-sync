@@ -10,13 +10,14 @@
 import logging
 import os
 import re
+import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import gettempdir
-from typing import Any, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from uuid import UUID
 
 import httpx
@@ -32,10 +33,13 @@ from prefect.runtime import flow_run as current_flow_run
 from prefect.states import AwaitingRetry, Completed, Failed, State
 from pydantic_core import to_json
 
-from infrahub_sync.adapter_files.declaration import AdapterDeclaration, AdapterDeclarationError
+from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES, AdapterDeclaration, AdapterDeclarationError
 from infrahub_sync.adapter_files.loading import (
     AdapterLoadError,
     AdapterLoadSettings,
+    AdapterLoadStepError,
+    LoadedAdapter,
+    load_destination_adapter,
     load_registered_adapter,
     release_loaded_adapters,
 )
@@ -48,6 +52,7 @@ from infrahub_sync.configuration import (
 )
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
+    DeclarationSource,
     DestinationSchemaReadError,
     ListedDeclarationSource,
     destination_token,
@@ -59,7 +64,11 @@ from infrahub_sync.configuration.credential_admission import (
 )
 from infrahub_sync.configuration.credentials import CredentialConfigurationError
 from infrahub_sync.configuration.removed_credential_format import CREDENTIAL_FORMAT_REMOVED_REASON
-from infrahub_sync.configuration.runtime import effective_destination_branch, resolve_runtime_instance
+from infrahub_sync.configuration.runtime import (
+    destination_branch,
+    effective_destination_branch,
+    resolve_runtime_instance,
+)
 from infrahub_sync.configuration.storage import (
     UNSUPPORTED_STORE_MESSAGE,
     UNSUPPORTED_STORE_REASON,
@@ -113,19 +122,23 @@ from infrahub_sync.product_store import (
     ExecutionWriteback,
     ProductProjection,
     ProductRun,
+    ProductStoreProviderError,
     ScheduleBranch,
     ScheduleRecord,
     run_apply_progress,
 )
 from infrahub_sync.product_store.adapter_versions import (
     RegistryDeclarationSource,
+    active_adapter_version,
     declaration_of,
     declarations_of_configuration,
 )
 from infrahub_sync.product_store.claim_proof import current_claim_proof, worker_claim_scope
 from infrahub_sync.product_store.models import BranchReviewKeptCause
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.runtime_schema import (
     STAGE_RUNTIME_MODEL_SCOPE,
+    RegisteredDestinationClasses,
     RegisteredSourceClasses,
     RuntimeModelPlan,
     RuntimeModelScope,
@@ -157,6 +170,7 @@ from .credential_client import (
     read_schedule_proposed_change_states,
     release_run_credentials,
 )
+from .destination_check_job import DestinationCheckFailedError, run_destination_check
 from .events import (
     SCHEDULE_PROPOSED_CHANGE_FAILED,
     SCHEDULE_PROPOSED_CHANGE_KEPT,
@@ -167,6 +181,7 @@ from .events import (
     stage_result_type,
 )
 from .failure_cause import (
+    APPLY_DESTINATION_ADAPTER,
     FAILURE_RECORD_KEYS,
     adapter_load_details,
     apply_progress,
@@ -190,6 +205,9 @@ from .settings import (
 )
 from .storage import service_guard_secrets, service_guard_session, service_product_projection
 from .worker_install import adapter_load_settings, with_stored_source_install
+
+if TYPE_CHECKING:
+    from infrahub_sync.product_store.destination_checks import CheckFailure
 
 logger = structlog.get_logger(__name__)
 _REGISTERED_VERSION_UNAVAILABLE = "registered configuration version is unavailable"
@@ -255,9 +273,14 @@ _WRITE_STAGES = ("apply", "sync", "resume")
 # an interrupted `sync` is the same stage: the `sync` saved its plan and checksum before its
 # apply part, so the resume never plans again or reads the source (FR-017, research R9).
 _SAVED_PLAN_WRITE_STAGES = ("apply", "resume")
+# The stages that use the plan of an earlier stage of the run, so they load the destination adapter
+# version that the plan recorded, not the active one (spec 031, T281).
+_RECORDED_DESTINATION_STAGES = ("apply", "resume", "verify")
 # Every stage the service worker runs. A `resume` applies the rest of an interrupted run's
 # saved plan (spec 016).
 ServiceStage = Literal["plan", "verify", "apply", "sync", "resume"]
+# The stage of a destination check job, which is not a run (spec 036, FR-022).
+DestinationCheckStage = Literal["destination-check"]
 
 
 class RegisteredPlanVerificationError(PlanVerificationError, ValueError):
@@ -909,17 +932,21 @@ def _destination_not_ready(
     wait. The start waits only while it can still run one recheck later, within its late-start
     duration; after that the start runs, and its run records the destination failure. A schedule
     that is not active, and any other failure, wait for nothing: the admission decides.
+
+    A destination adapter outside Sync is read through the active version of the installed adapter,
+    which the check loads with no run recorded (spec 036, FR-018; spec 031, T281). See
+    `_installed_destination_not_ready`.
     """
-    if schedule.state != "active":
-        return None
     last_wait = start + timedelta(seconds=schedule.start_late_by_at_most_seconds - DESTINATION_RECHECK_SECONDS)
-    if now > last_wait:
+    if schedule.state != "active" or now > last_wait:
         return None
     stored = projection.lookup_configuration_version(schedule.config_id, schedule.registry_version).value
     if stored is None:
         return None
     try:
         sync_configuration = parse_stored_sync_configuration(stored.declared_content).sync_configuration
+        if sync_configuration.configuration.destination.name not in SYNC_ADAPTER_NAMES:
+            return _installed_destination_not_ready(projection, sync_configuration)
         branch = effective_destination_branch(sync_configuration.configuration.destination.settings, None)
         if sync_configuration.configuration.destination.credential is None:
             runtime_schema_worker.read_destination_schema_snapshot(
@@ -937,6 +964,53 @@ def _destination_not_ready(
         return exc.reason if exc.reason in _NOT_READY_REASONS else None
     except (SyncConfigurationParseError, RuntimeSchemaError):
         return None
+    return None
+
+
+def _installed_destination_not_ready(
+    projection: ProductProjection, sync_configuration: SyncConfiguration
+) -> str | None:
+    """Return why an installed destination adapter does not answer yet, or `None` (spec 036, FR-018).
+
+    The check loads the active version of the destination adapter with no run, so nothing is
+    recorded and no configuration version is validated (spec 031, T281), and reads the schema
+    through the class method `read_destination_schema` of its adapter class, with the branch of
+    `destination_branch` (`None` for a destination without branches) and no token: no run exists
+    yet, so the Sync API releases no value. With no claimed execution, the check installs nothing
+    (T241): a worker that does not hold the directory of the version yet, below
+    `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` or else below the temporary directory, does not read the
+    destination, and the start waits for nothing. A destination that cannot be loaded or read for
+    any other reason waits for nothing either: its run records the failure. What the check loaded
+    leaves the process before it returns.
+    """
+    destination = sync_configuration.configuration.destination
+    with _loaded_adapters_released():
+        try:
+            loaded = load_destination_adapter(
+                projection,
+                run_id=None,
+                sync_configuration=sync_configuration,
+                scratch=Path(gettempdir()),
+                settings=_adapter_load_settings(),
+            )
+            if loaded is None:
+                return None
+            read = runtime_schema_worker.registered_destination_schema_read(
+                destination,
+                RegisteredDestinationClasses(
+                    adapter_class=loaded.adapter_class,
+                    model_base=loaded.model_base,
+                    declaration=loaded.declaration,
+                ),
+            )
+            with destination_token(None):
+                read(sync_configuration, destination_branch(destination.settings, destination.name, None))
+        except DestinationSchemaReadError as exc:
+            return exc.reason if exc.reason in _NOT_READY_REASONS else None
+        except (AdapterLoadError, AdapterLoadStepError, ValueError, RuntimeSchemaError):
+            # `AdapterSettingsError` is a `ValueError`; `UnsupportedDestinationProfileError` is a
+            # `RuntimeSchemaError`. The run meets the same failure and records it.
+            return None
     return None
 
 
@@ -1071,20 +1145,46 @@ def _settings_for_run(run_id: str, credentials: _RunCredentials | None) -> Adapt
     return with_stored_source_install(settings)
 
 
-def _declarations_of_run(projection: ProductProjection, source_name: str, run_id: str) -> RegistryDeclarationSource:
+def _declarations_of_run(
+    projection: ProductProjection, source_name: str, destination_name: str, run_id: str
+) -> RegistryDeclarationSource:
     """Return the declarations that a stage of a run reads its settings with, or refuse an unreadable one.
+
+    A destination adapter that is not part of Sync gets the declaration of the version that the run
+    recorded for its destination (spec 031, T281), or else of its active version (spec 036,
+    FR-010), so the stage reads its settings and credential fields from it.
 
     Raises:
         AdapterLoadError: ``adapter-declaration-unreadable`` (FR-030e), as the loading step refuses
             it: the stored declaration of the adapter version cannot be read. The error names the
             adapter version that the run recorded, or else the active version, and holds no field
-            and no value of the document.
+            and no value of the document. When the declaration of the source adapter can be read,
+            the error names the destination version that the run recorded, or else its active version.
     """
     try:
-        return declarations_of_configuration(projection, source_name, run_id=run_id, fallback=_DECLARATIONS)
+        return declarations_of_configuration(
+            projection, source_name, destination_name=destination_name, run_id=run_id, fallback=_DECLARATIONS
+        )
     except (ValueError, TypeError):
         # `AdapterDeclarationError` is a `ValueError`; a stored document that is not a mapping
         # gives a `TypeError` or a `ValueError`.
+        with suppress(ValueError, TypeError):
+            declarations_of_configuration(projection, source_name, run_id=run_id, fallback=_DECLARATIONS)
+            # The declaration of the source adapter can be read: the destination's cannot.
+            recorded = projection.read_run_adapter_use(run_id, role=DESTINATION_ROLE)
+            unreadable = (
+                recorded
+                if recorded is not None and recorded.adapter_name == destination_name
+                else projection.read_active_version(destination_name)
+            )
+            refused = AdapterLoadError(
+                "adapter-declaration-unreadable",
+                adapter_name=destination_name,
+                adapter_version=None if unreadable is None else unreadable.adapter_version,
+            )
+            # The failure record of the run names the destination as the system that failed.
+            refused.role = DESTINATION_ROLE
+            raise refused from None
         used = projection.read_run_adapter_use(run_id)
         if used is not None and used.adapter_name == source_name:
             version: str | None = used.adapter_version
@@ -1096,6 +1196,81 @@ def _declarations_of_run(projection: ProductProjection, source_name: str, run_id
             adapter_name=source_name,
             adapter_version=version,
         ) from None
+
+
+def _loaded_destination(  # pylint: disable=too-many-arguments
+    projection: ProductProjection,
+    run_id: str,
+    version: tuple[str, int],
+    sync_configuration: SyncConfiguration,
+    *,
+    stage: str,
+    scratch: Path,
+    credentials: _RunCredentials | None,
+) -> LoadedAdapter | None:
+    """Load the installed destination adapter version of a stage, or nothing for the destination `infrahub`.
+
+    A `plan` and a `sync` load the active version and record it; an `apply`, a `resume` and a
+    `verify` load the version that the plan recorded (spec 031, T281). A `plan` and a `sync` also
+    validate the configuration version `version` (configuration ID and registry version) with the
+    destination version once (T278). The loading settings are read only for a destination outside
+    Sync, so an Infrahub run reads none, as before.
+
+    Raises:
+        AdapterLoadError: the stage cannot load the destination adapter version of its run.
+    """
+    if sync_configuration.configuration.destination.name in SYNC_ADAPTER_NAMES:
+        return None
+    return load_destination_adapter(
+        projection,
+        run_id=run_id,
+        sync_configuration=sync_configuration,
+        scratch=scratch,
+        settings=_settings_for_run(run_id, credentials),
+        recorded=stage in _RECORDED_DESTINATION_STAGES,
+        config_id=version[0],
+        registry_version=version[1],
+        declarations=_DECLARATIONS,
+    )
+
+
+def _run_adapters(  # pylint: disable=too-many-arguments
+    projection: ProductProjection,
+    run_id: str,
+    version: tuple[str, int],
+    sync_configuration: SyncConfiguration,
+    *,
+    stage: str,
+    scratch: Path,
+    credentials: _RunCredentials | None,
+) -> tuple[LoadedAdapter | None, LoadedAdapter | None]:
+    """Load the source adapter version of a stage that reads the source, then its destination adapter version.
+
+    ``version`` is the configuration ID and registry version of the run. See
+    `_worker_execution_context` for when each one is loaded.
+
+    Raises:
+        AdapterLoadError: the stage cannot load an adapter version of its run.
+    """
+    loaded = None
+    if STAGE_RUNTIME_MODEL_SCOPE.get(stage) == "both":
+        config_id, registry_version = version
+        loaded = load_registered_adapter(
+            projection,
+            run_id=run_id,
+            config_id=config_id,
+            registry_version=registry_version,
+            sync_configuration=sync_configuration,
+            scratch=scratch,
+            settings=_settings_for_run(run_id, credentials),
+            # The store adds the active version of an installed destination adapter when it
+            # validates the configuration version (spec 036, FR-010).
+            declarations=_DECLARATIONS,
+        )
+    destination = _loaded_destination(
+        projection, run_id, version, sync_configuration, stage=stage, scratch=scratch, credentials=credentials
+    )
+    return loaded, destination
 
 
 def _worker_execution_context(
@@ -1138,6 +1313,12 @@ def _worker_execution_context(
     active version is refused with `adapter-not-installed`, because the Sync package holds no
     source adapter.
 
+    Every stage loads the destination adapter version of its run, at the same point: the active
+    version for a `plan` and a `sync`, which record it, and the version that the plan recorded for
+    an `apply`, a `resume` and a `verify` (spec 031, T281). A destination that names the Infrahub
+    adapter loads nothing. The first context of a stage loads it, with the scratch root of the
+    stage; a later context of the same stage gets the first result.
+
     Raises:
         AdapterLoadError: the run cannot load the adapter version of its configuration.
     """
@@ -1176,25 +1357,29 @@ def _worker_execution_context(
         raise UnsupportedSyncStoreError
     # Before the request for the stored credentials: a run whose adapter cannot be verified
     # receives no credential value (spec 031, FR-027).
-    loaded = None
-    if STAGE_RUNTIME_MODEL_SCOPE.get(stage) == "both":
-        loaded = load_registered_adapter(
-            projection,
-            run_id=run_id,
-            config_id=config_id,
-            registry_version=registry_version,
-            sync_configuration=sync_configuration,
-            scratch=scratch if scratch is not None else Path(gettempdir()),
-            settings=_settings_for_run(run_id, credentials),
-            declarations=_DECLARATIONS,
-        )
+    loaded, destination = _run_adapters(
+        projection,
+        run_id,
+        (config_id, registry_version),
+        sync_configuration,
+        stage=stage,
+        scratch=scratch if scratch is not None else Path(gettempdir()),
+        credentials=credentials,
+    )
     # The declaration of the adapter version that the run recorded (spec 031, research R12).
     # Before a run records one: the declaration of the active version of the adapter. The
-    # Infrahub adapter and the destination: the declaration of the Sync package. Read before
-    # the request for the stored credentials, as the loading step is: an apply, a resume and a
-    # verify load no adapter file, so this is where they meet a stored declaration that
-    # cannot be read (FR-030e).
-    declarations = _declarations_of_run(projection, sync_configuration.configuration.source.name, run_id)
+    # Infrahub adapter: the declaration of the Sync package. A destination adapter that is not
+    # part of Sync: the declaration of the version that the stage loaded and recorded above with
+    # the role `destination` (T281), which is the plan's for an apply, a resume and a verify, also
+    # after a newer install (spec 036, FR-010). Read before the request for the stored
+    # credentials, as the loading step is: an apply, a resume and a verify load no source adapter
+    # file, so this is where they meet a stored declaration that cannot be read (FR-030e).
+    declarations: DeclarationSource = _declarations_of_run(
+        projection,
+        sync_configuration.configuration.source.name,
+        sync_configuration.configuration.destination.name,
+        run_id,
+    )
     released: dict[str, Mapping[str, Mapping[str, str]]] = {}
     if named_credentials(sync_configuration, STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)):
         if credentials is None:
@@ -1221,6 +1406,15 @@ def _worker_execution_context(
                 None
                 if loaded is None
                 else RegisteredSourceClasses(adapter_class=loaded.adapter_class, model_base=loaded.model_base)
+            ),
+            registered_destination=(
+                None
+                if destination is None
+                else RegisteredDestinationClasses(
+                    adapter_class=destination.adapter_class,
+                    model_base=destination.model_base,
+                    declaration=destination.declaration,
+                )
             ),
         )
     return projection, instance, sync_configuration.configuration.name
@@ -1831,46 +2025,119 @@ def _left_out_stop(
     return result, writeback
 
 
+# The errors of a read of the product store: the provider error of the Postgres store, and a driver
+# error of the local store.
+_STORE_READ_ERRORS: tuple[type[Exception], ...] = (ProductStoreProviderError, sqlite3.Error)
+
+
 class _DeclarationsWithLoadedAdapter:
-    """The declarations of the Sync package, and the declaration of the adapter version that a run loaded.
+    """The declarations of the Sync package, and the declarations of the adapter versions that a run used.
 
     The failure of a run is classified with the declarations of the adapters that the run used
     (`failure_class`): the request error modules of a registered adapter, such as `pynetbox.` for
-    NetBox, are in its adapter file only, not in the Sync package (spec 031).
+    NetBox, are in its adapter file only, not in the Sync package (spec 031). They are the adapter
+    version that the run loaded for its source, and the active version of an installed destination
+    adapter (spec 036).
     """
 
-    def __init__(self, loaded: AdapterDeclaration) -> None:
-        self._loaded = loaded
+    def __init__(self, *loaded: AdapterDeclaration) -> None:
+        self._loaded = {declaration.name: declaration for declaration in loaded}
 
     def get(self, name: str) -> AdapterDeclaration | None:
-        """Return the declaration of the loaded adapter for its name, and the packaged one otherwise."""
-        return self._loaded if name == self._loaded.name else _DECLARATIONS.get(name)
+        """Return the declaration of a loaded adapter for its name, and the packaged one otherwise."""
+        return self._loaded.get(name) or _DECLARATIONS.get(name)
 
     def names(self) -> tuple[str, ...]:
-        """Return the names of the packaged declarations and of the loaded adapter, sorted."""
-        return tuple(sorted({*_DECLARATIONS.names(), self._loaded.name}))
+        """Return the names of the packaged declarations and of the loaded adapters, sorted."""
+        return tuple(sorted({*_DECLARATIONS.names(), *self._loaded}))
 
 
-def _failure_declarations(projection: ProductProjection, run_id: str) -> ListedDeclarationSource:
+def _failure_declarations(
+    projection: ProductProjection, run_id: str, destination: str | None = None
+) -> ListedDeclarationSource:
     """Return the declarations that classify the failure of a run.
 
     They are the declarations of the Sync package, with the declaration of the adapter version that
-    the run recorded (`run_adapter_uses`) when it loaded one. A run that loaded none, or a stored
-    declaration that cannot be read, gives the declarations of the Sync package alone. A read of
-    the product store that fails gives them too: the failure record is best effort, and this read
-    must not cost the run its record.
+    the run recorded (`run_adapter_uses`) when it loaded one, and, for a destination adapter
+    `destination` that is not part of Sync (spec 036), the declaration of the version that the run
+    recorded for its destination, or else of its active version (spec 031, T281). A run
+    that loaded none and has no such destination, or a stored declaration that cannot be read,
+    gives the declarations of the Sync package alone for that adapter. A read of the product store
+    that fails gives them too: the failure record is best effort, and this read must not cost the
+    run its record.
     """
+    loaded: list[AdapterDeclaration] = []
     try:
         used = projection.read_run_adapter_use(run_id)
         version = None if used is None else projection.read_adapter_version(used.adapter_name, used.adapter_version)
-        if version is None:
-            return _DECLARATIONS
-        return _DeclarationsWithLoadedAdapter(declaration_of(version))
+        if version is not None:
+            loaded.append(declaration_of(version))
     except AdapterDeclarationError:
-        return _DECLARATIONS
+        pass
     except Exception as unexpected:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         logger.warning("the adapter version of the failed run could not be read (%s)", type(unexpected).__name__)
-        return _DECLARATIONS
+    if (
+        destination is not None
+        and destination not in SYNC_ADAPTER_NAMES
+        and destination not in {declaration.name for declaration in loaded}
+    ):
+        declaration = _destination_declaration(projection, run_id, destination)
+        if declaration is not None:
+            loaded.append(declaration)
+    return _DeclarationsWithLoadedAdapter(*loaded) if loaded else _DECLARATIONS
+
+
+def _destination_declaration(projection: ProductProjection, run_id: str, destination: str) -> AdapterDeclaration | None:
+    """Return the declaration of the destination adapter version of a failed run, else `None`.
+
+    The version is the one that the run recorded with the role `destination`, which an apply, a
+    resume and a verify load also after a newer install (spec 031, T281), or else the active version
+    of the installed destination adapter. A best-effort read for `_failure_declarations`: no
+    version, a stored document that is not a declaration, and a read of the product store that
+    fails give `None`.
+    """
+    try:
+        used = projection.read_run_adapter_use(run_id, role=DESTINATION_ROLE)
+        version = (
+            projection.read_adapter_version(used.adapter_name, used.adapter_version)
+            if used is not None and used.adapter_name == destination
+            else active_adapter_version(projection, destination)
+        )
+        return None if version is None else declaration_of(version)
+    except (ValueError, TypeError):
+        # `AdapterDeclarationError` is a `ValueError`; a stored document that is not a mapping
+        # gives a `TypeError` or a `ValueError`.
+        return None
+    except (RuntimeError, sqlite3.Error) as unexpected:
+        # `ProductStoreProviderError` is a `RuntimeError`, as is an active version that has no row.
+        logger.warning(
+            "the destination adapter version of the failed run could not be read (%s)", type(unexpected).__name__
+        )
+        return None
+
+
+def _failure_destination(projection: ProductProjection, run: ProductRun) -> str | None:
+    """Return the destination adapter name of the configuration version of a failed run, else `None`.
+
+    The failure record names this destination (spec 036, FR-020). A run without a configuration
+    version, a version that is not found or not a sync configuration, and a read of the product store that
+    fails give `None`, and the record keeps its default: the read is best effort, like
+    `_failure_declarations`, and must not cost the run its record.
+    """
+    if run.config_id is None or run.registry_version is None:
+        return None
+    try:
+        stored = projection.lookup_configuration_version(run.config_id, run.registry_version).value
+        if stored is None:
+            return None
+        return parse_stored_sync_configuration(
+            stored.declared_content
+        ).sync_configuration.configuration.destination.name
+    # `SyncConfigurationParseError` covers `RemovedCredentialFormatError`, a version stored in the
+    # removed credential format.
+    except (LookupError, SyncConfigurationParseError, *_STORE_READ_ERRORS) as unexpected:
+        logger.warning("the destination of the failed run could not be read (%s)", type(unexpected).__name__)
+        return None
 
 
 def _failure_evidence(  # pylint: disable=too-many-arguments
@@ -1884,6 +2151,7 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     active_run_id: str | None = None,
     active_run_ended: bool = False,
     declarations: ListedDeclarationSource | None = None,
+    destination_adapter: str | None = None,
 ) -> dict[str, Any]:
     """Describe one failure, with whatever is known about what it wrote.
 
@@ -1905,6 +2173,9 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     that held the lock and is confirmed in the run records. `failure_record` records it for
     that failure only. `active_run_ended` is true when that run's write had ended before this
     write started waiting; it selects the cause and next action and is not recorded.
+
+    `destination_adapter` is the destination adapter name of the run's configuration
+    (`_failure_destination`); `None` keeps the default of `failure_record`.
     """
     evidence: dict[str, Any] = {
         "stage": stage,
@@ -1921,7 +2192,10 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
         # kind, attribute and own message of a rejected write, the kind, record and field a
         # typed Sync error names, the apply progress) and fixed template text filled with them.
         # It never holds the text of any other error: an adapter's, an HTTP library's or a
-        # parser's text can carry an address, a header or a credential.
+        # parser's text can carry an address, a header or a credential. Spec 036 (T031) quotes two
+        # texts of another system, redacted and capped: the start of the body of a destination's
+        # answer to a failed write (`destination_response`), and the allow-listed Pydantic message of the first
+        # error of a read whose record failed an adapter's model, in `cause`.
         "cause_type": None if exc.__cause__ is None else type(exc.__cause__).__name__,
     }
     if isinstance(exc, UnsupportedSyncStoreError):
@@ -1929,7 +2203,7 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     # A run that could not load its registered adapter (spec 031): the cause code, the adapter
     # name and version, and the code and location of each finding. Never a message of a finding.
     evidence.update(adapter_load_details(exc))
-    evidence.update(operator_cause(exc, secrets))
+    evidence.update(operator_cause(exc, secrets, destination_adapter=destination_adapter or APPLY_DESTINATION_ADAPTER))
     if resumable:
         evidence.update(
             resumable_next_action(exc, secrets, declarations=_DECLARATIONS if declarations is None else declarations)
@@ -1944,8 +2218,19 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
             declarations=declarations,
+            destination_adapter=destination_adapter,
         )
     )
+    answer = evidence.get("destination_response")
+    if answer:
+        # The destination's own reason for refusing the write, which the HTTP error's text does not
+        # hold (spec 036, T031). Already redacted, stripped of control characters and capped.
+        logger.warning(
+            "the destination %s answered the failed write of the %s stage with: %s",
+            destination_adapter or APPLY_DESTINATION_ADAPTER,
+            stage,
+            answer,
+        )
     if stage in ("verify", *_SAVED_PLAN_WRITE_STAGES):
         # The pre-write check a verify or an apply failed on, by name, so an operator reads
         # which check refuses the apply, and both stages name the same one (SC-004). Both
@@ -1977,12 +2262,14 @@ def _structured_cause(  # pylint: disable=too-many-arguments
     active_run_id: str | None = None,
     active_run_ended: bool = False,
     declarations: ListedDeclarationSource | None = None,
+    destination_adapter: str | None = None,
 ) -> dict[str, Any]:
     """The `failure_record` fields, keeping the cause and next action `operator_cause` recorded.
 
     `failure_record` reads typed values only, but an unexpected shape must not cost the run its
     whole failure record (`_record_failure` stores nothing when building it raises), so any
-    error here records `internal_error`.
+    error here records `internal_error`. `destination_adapter`, when given, is the destination
+    that the record names (spec 036, FR-020).
     """
     try:
         fields = failure_record(
@@ -1993,6 +2280,7 @@ def _structured_cause(  # pylint: disable=too-many-arguments
             resumable=resumable,
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
+            destination_adapter=APPLY_DESTINATION_ADAPTER if destination_adapter is None else destination_adapter,
         )
     except Exception as unexpected:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         logger.warning("failure record fields could not be built (%s)", type(unexpected).__name__)
@@ -2150,6 +2438,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         # write: the next step is `verify`, then `runs resume` (spec 016), not a new plan.
         resumable = stored.phase != "cancelled" and (ambiguous or stored.reconciliation_required)
         active_run_id, active_run_ended = _active_write_run(projection, stored, exc)
+        destination = _failure_destination(projection, stored)
         evidence = _failure_evidence(
             stage,
             exc,
@@ -2159,7 +2448,8 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             resumable=resumable,
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
-            declarations=_failure_declarations(projection, run_id),
+            declarations=_failure_declarations(projection, run_id, destination),
+            destination_adapter=destination,
         )
         # The execution that wrote the record: results are merged, so a later execution of the
         # same purpose that never records a failure leaves this record in place (spec 016,
@@ -2222,7 +2512,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
     # The worker's ERROR line and its returned `Failed` state repeat only a cause that
     # `operator_cause` recorded (spec 012); a cause from a `failure_record` template stays in
     # the record, and the failure keeps the sanitized raise.
-    cause = operator_cause(exc, secrets).get("cause")
+    cause = operator_cause(exc, secrets, destination_adapter=destination or APPLY_DESTINATION_ADAPTER).get("cause")
     return RecordedFailure(
         outcome=terminal_outcome,
         next_action=next_action if isinstance(next_action, str) and next_action else None,
@@ -2325,7 +2615,7 @@ def _service_run_name() -> str:
 @flow(name=SERVICE_FLOW_NAME, flow_run_name=_service_run_name)
 def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-locals
     run_id: str | None = None,
-    stage: ServiceStage = "sync",
+    stage: ServiceStage | DestinationCheckStage = "sync",
     config_id: str | None = None,
     registry_version: int | None = None,
     configuration_checksum: str | None = None,
@@ -2335,6 +2625,7 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     configuration_name: str | None = None,
     confirm_left_out: bool = False,
     schedule_id: str | None = None,
+    check_id: str | None = None,
 ) -> dict[str, Any] | State[Any]:
     """Execute one API-reserved stage or one scheduled start, and publish its durable product data.
 
@@ -2348,6 +2639,9 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     the start runs, executes the `sync` stage of the run that the admission created
     (spec 021, research R2). A start that creates no run ends the flow run as completed.
 
+    A flow run of a destination check job carries `check_id` and the stage `destination-check`
+    instead, and no run (spec 036, FR-022): see `_destination_check`.
+
     A refused execution claim, and a failure whose recorded evidence has a cause, end the flow
     run with a returned `Failed` state, so no traceback passes through Prefect's engine; any
     other failure raises its sanitized copy (plan.md, "Failure exit for known error classes").
@@ -2359,6 +2653,8 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     """
     del configuration_name
     with redaction_scope() as secrets:
+        if check_id is not None or stage == "destination-check":
+            return _destination_check(check_id, stage, run_id=run_id, schedule_id=schedule_id, secrets=secrets)
         return _service_sync_run(
             run_id,
             stage,
@@ -2372,6 +2668,77 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
             schedule_id=schedule_id,
             secrets=secrets,
         )
+
+
+@worker_claim_scope()
+def _destination_check(
+    check_id: str | None,
+    stage: str,
+    *,
+    run_id: str | None,
+    schedule_id: str | None,
+    secrets: list[str],
+) -> dict[str, Any] | State[Any]:
+    """Run one destination check job: claim it with the proof of this flow run, check, record the outcome.
+
+    The job is not a run (spec 036, FR-022, research R8). The worker claims the row of the job with
+    a fresh proof, whose verifier only the store keeps; the Sync API releases the destination
+    credential of the job to that claim only (constitution 4.1.0, Principle VI). The check itself is
+    `destination_check_job.run_destination_check`. A check that cannot give a result is failed with
+    a failure type; the flow run then ends with a returned `Failed` state and no traceback.
+    """
+    run_logger, prefect_context = _run_logger()
+    lines = SyncFlowLines(run_logger, secrets)
+    if check_id is None or stage != "destination-check" or run_id is not None or schedule_id is not None:
+        return _refused_flow_run(
+            lines, "a destination check flow run carries check_id, the stage destination-check, and no run"
+        )
+    worker_id = _canonical_uuid(os.environ.get("PREFECT__WORKER_ID"))
+    flow_run_id = _prefect_flow_run_id()
+    if worker_id is None:
+        raise RuntimeError(_WORKER_EXECUTION_ID_INVALID)
+    _require_current_worker_identity(flow_run_id, worker_id)
+    proof = current_claim_proof()
+    assert proof is not None
+    projection = _runtime()
+    if not projection.claim_destination_check(check_id, worker_id=worker_id, flow_run_id=flow_run_id, proof=proof):
+        return _refused_flow_run(lines, f"destination check {check_id} is not queued; nothing was checked")
+    job = projection.read_destination_check(check_id)
+    assert job is not None
+    # As a stage of a run does after its claim: the secrets of the worker's own environment join the
+    # registry, so the findings and the lines of the check are redacted with them too.
+    merge_secret_values(secrets, collect_secret_values())
+    result: dict[str, Any] | None = None
+    failure: CheckFailure | None = None
+    try:
+        with (
+            stage_scratch("destination-check") as scratch,
+            _remote_log_bridge(run_logger, prefect_context=prefect_context, secrets=secrets),
+        ):
+            result = run_destination_check(
+                projection,
+                job,
+                flow_run_id=flow_run_id,
+                scratch=scratch.root,
+                settings=with_stored_source_install(_adapter_load_settings()),
+                secrets=secrets,
+            )
+    except DestinationCheckFailedError as failed:
+        failure = failed.failure
+    except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        # Only the class: the text of an error can hold text of the destination.
+        lines.log(logging.ERROR, "destination check %s failed (%s)", check_id, type(exc).__name__)
+        failure = "internal_error"
+    recorded = projection.finish_destination_check(
+        check_id, worker_id=worker_id, flow_run_id=flow_run_id, proof=proof, result=result, failure=failure
+    )
+    if failure is not None or not recorded:
+        outcome = failure or "claim-lost"
+        return _refused_flow_run(lines, f"destination check {check_id} ended without a result ({outcome})")
+    # Only a sync configuration check holds how the destination read ended; a version check holds no such outcome.
+    read = None if result is None else result.get("destination_read")
+    lines.info(f"destination check {check_id} done" + ("" if read is None else f": destination read {read}"))
+    return {"check_id": check_id, "state": "done"}
 
 
 @worker_claim_scope()

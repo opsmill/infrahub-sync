@@ -175,6 +175,9 @@ export function StartRunDialog({
     ? describeSystem(version.data.declared_content.configuration.destination)
     : undefined;
   const declared = destination?.branch;
+  // A destination without branches (not Infrahub, spec 036 FR-012) has no branch to write to: the
+  // form shows no branch field and sends no branch (product owner, 2026-12-09).
+  const branchless = destination !== undefined && !destination.branches;
   const typed = branch.trim() || "main";
   const effective = declared ?? typed;
   const isPending = create.isPending;
@@ -195,6 +198,15 @@ export function StartRunDialog({
       declaredRef.current?.focus();
     }
   }, [declared]);
+  // When the destination turns out to have no branches, the field the person was in goes away; the
+  // focus moves to the chosen operation.
+  const operations = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (branchless && branchFocused.current) {
+      branchFocused.current = false;
+      operations.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
+    }
+  }, [branchless]);
 
   const submit = () =>
     create.mutate(
@@ -204,7 +216,7 @@ export function StartRunDialog({
           operation,
           config_id: target.configId,
           registry_version: n,
-          branch: declared ? null : branch.trim() || null,
+          branch: declared || branchless ? null : branch.trim() || null,
           confirm_writes: operation === "sync" && confirmed,
           reason: reason.trim() || null,
         },
@@ -295,7 +307,7 @@ export function StartRunDialog({
       }
       onSubmit={submit}
     >
-      {declared ? (
+      {branchless ? null : declared ? (
         <div className="flex flex-col gap-1.5">
           <p className="font-medium text-foreground text-sm">Destination branch</p>
           <p
@@ -335,7 +347,7 @@ export function StartRunDialog({
           />
         </Field>
       )}
-      <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+      <fieldset ref={operations} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
         <legend className="mb-2 font-medium text-foreground text-sm">What the run does</legend>
         {OPTIONS.map((option) => {
           if (option.value === "plan" ? !canPlan : !canSync) return null;
@@ -412,6 +424,8 @@ export function StartRunDialog({
                         <span className="min-w-0 text-pretty">
                           {version.isPending ? (
                             "I confirm this run writes to the destination branch without a review."
+                          ) : branchless ? (
+                            `I confirm this run writes to ${destination.label} without a review.`
                           ) : (
                             <>
                               I confirm this run writes to{" "}

@@ -308,7 +308,7 @@ class Product:
         monkeypatch.setattr(service_flow, "_claim_current_execution", claim)
         return service_sync_run(**self.submissions[flow_run_id], return_state=True)
 
-    def read_every_route(self, run_id: str, version: dict[str, Any]) -> list[str]:
+    def read_every_route(self, run_id: str, version: dict[str, Any], check_id: str) -> list[str]:
         """Send a ``GET`` to every route of the Sync API that reads, and return the routes left out.
 
         The routes come from the OpenAPI document of the application, so a route added later is
@@ -321,6 +321,7 @@ class Product:
             "config_id": [version["config_id"]],
             "registry_version": [version["registry_version"]],
             "artifact_id": sorted(_values_of(artifacts, "artifact_id")),
+            "check_id": [check_id],
         }
         # One adapter version, recorded in the store: this product registers no adapter file.
         self.store.register_adapter_version(
@@ -576,6 +577,11 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
                 key="marker-register",
                 body={"configuration": _configuration(), "reason": "register"},
             )["version"]
+            # A destination check, queued for a sync worker (spec 036, FR-022): its answer and its
+            # state are searched too.
+            check_id = product.request(
+                "POST", f"/configs/{version['config_id']}/versions/{version['registry_version']}/validate?branch=main"
+            )["check_id"]
 
             # A plan, which reads both systems.
             run_id = product.request(
@@ -640,7 +646,7 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
             assert any(header is not None for header in git_server.authorizations)
 
             # Everything a person reads afterwards: every route that reads, and the CLI.
-            left_out = product.read_every_route(run_id, version)
+            left_out = product.read_every_route(run_id, version, check_id)
             for arguments in (
                 ("credentials", "list"),
                 ("credentials", "list", "--json"),

@@ -48,3 +48,21 @@ describe("failureDetail activeRunId", () => {
     expect(f?.activeRunId).toBeUndefined();
   });
 });
+
+describe("failureDetail destinationResponse", () => {
+  it("keeps the answer of the destination that the failure record quotes", () => {
+    const answer = '{"local_autonomous_system":["This field is required."]}';
+    expect(failureDetail(contendedRun({ destination_response: answer }))?.destinationResponse).toBe(
+      answer
+    );
+  });
+
+  it.each([
+    ["absent", {}],
+    ["null", { destination_response: null }],
+    ["an empty string", { destination_response: "" }],
+    ["a number", { destination_response: 400 }],
+  ])("leaves it unset when the record holds %s", (_, failure) => {
+    expect(failureDetail(contendedRun(failure))?.destinationResponse).toBeUndefined();
+  });
+});

@@ -32,6 +32,17 @@ the tree of the directory. ``git ls-tree`` lists the tree, and the reader takes 
 files and the regular files of the package that ``entry`` names, with no byte code, no symbolic link and
 no submodule. The other files of the directory (tests, a changelog) are not read.
 
+**The directories that the lock names** (ADR 0073). When the lock of the project takes a library from a
+``directory`` source that the project reaches, the reader reads that directory from the tree of the
+same commit: its ``pyproject.toml``, its ``infrahub-sync-adapter.json``, a ``setup.py`` when it holds
+one (so that the check refuses it), and the regular files of the package that ``entry`` of that
+declaration names. The files are keyed by the path of the directory from the adapter directory, as
+the lock writes it, for example ``../genericrestapi/pyproject.toml``. Its own ``uv.lock``, its tests
+and every directory that the project does not reach are not read (FR-010). A path that leaves the
+repository, or that is not a directory of the commit (a file, a symbolic link or a submodule), is
+refused with ``adapter-source-local-path``, which names the library. The files of the directories
+count in the limits of a source.
+
 The causes: ``adapter-git-unavailable`` when the repository cannot be read or refuses the token,
 ``adapter-git-reference-not-found`` when the tag or commit does not exist, and
 ``adapter-source-directory-not-found`` when the directory is not a directory of the commit. A source
@@ -55,19 +66,26 @@ from urllib.parse import urlsplit
 import structlog
 
 from infrahub_sync.adapter_files.build_network import PROXY_VARIABLES, proxy_secret_values
+from infrahub_sync.adapter_files.declaration import DECLARATION_FILE_NAME
 from infrahub_sync.adapter_files.git_references import COMMIT_PATTERN, directory_refusal, reference_refusal
+from infrahub_sync.adapter_files.lock import LockError
 from infrahub_sync.adapter_files.process_group import ProgramNotStartedError, run_in_process_group
 from infrahub_sync.adapter_files.source_archive import (
+    MEMBER_BUILD_SCRIPT,
+    MEMBER_ROOT_FILE_NAMES,
     ROOT_FILE_NAMES,
     SourceArchiveError,
     is_package_file,
+    lock_members,
+    member_package,
     project_package,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from infrahub_sync.adapter_files.archive import ArchiveLimits
+    from infrahub_sync.adapter_files.lock import DirectoryMember
     from infrahub_sync.adapter_files.process_group import Deadline, Finished
 
 __all__ = [
@@ -89,6 +107,7 @@ REFERENCE_NOT_FOUND: Final = "adapter-git-reference-not-found"
 DIRECTORY_NOT_FOUND: Final = "adapter-source-directory-not-found"
 _FAILED: Final = "adapter-build-failed"
 _INVALID: Final = "adapter-source-invalid"
+_LOCAL_PATH: Final = "adapter-source-local-path"
 # The user name of the header. GitHub reads the token as the password of any user; so do GitLab and Gitea.
 _TOKEN_USER: Final = "x-access-token"
 _COMMIT: Final = re.compile(COMMIT_PATTERN)
@@ -376,8 +395,12 @@ def _require_limits(selected: Sequence[_Entry], limits: ArchiveLimits) -> None:
         raise SourceArchiveError(_INVALID, msg, details={"field": "tree"})
 
 
-def _selected(git: _Git, entries: Sequence[_Entry], work: Path, limits: ArchiveLimits) -> dict[str, bytes]:
+def _selected(
+    git: _Git, entries: Sequence[_Entry], work: Path, limits: ArchiveLimits
+) -> tuple[dict[str, bytes], list[_Entry]]:
     """Return the root files and the files of the package that ``entry`` names, as ``project_files`` does.
+
+    The entries of the files are returned too: the files of the members count in the same limits.
 
     Raises:
         SourceArchiveError: a root file is missing, the declaration cannot be read, a selected path is
@@ -389,16 +412,87 @@ def _selected(git: _Git, entries: Sequence[_Entry], work: Path, limits: ArchiveL
     _require_limits(root, limits)
     files = _contents(git, root, work)
     package = project_package(files)
-    members = [entry for entry in regular if is_package_file(entry.path, package)]
-    for entry in members:
+    members = _package_entries(regular, package)
+    _require_limits([*root, *members], limits)
+    files.update(_contents(git, members, work))
+    return dict(sorted(files.items())), [*root, *members]
+
+
+def _package_entries(regular: Sequence[_Entry], package: str) -> list[_Entry]:
+    """Return the entries of the files of ``package``, whose names must be UTF-8.
+
+    Raises:
+        SourceArchiveError: a file of the package has a name that is not UTF-8.
+    """
+    selected = [entry for entry in regular if is_package_file(entry.path, package)]
+    for entry in selected:
         try:
             entry.path.encode("utf-8")
         except UnicodeEncodeError:
             msg = f"a file of the package {package!r} has a name that is not UTF-8"
             raise SourceArchiveError(_INVALID, msg, details={"field": package}) from None
-    _require_limits([*root, *members], limits)
-    files.update(_contents(git, members, work))
-    return dict(sorted(files.items()))
+    return selected
+
+
+def _member_refusal(member: DirectoryMember, condition: str) -> SourceArchiveError:
+    name = member.package.name
+    msg = f"the directory {member.path!r} of the library {name!r} {condition}"
+    return SourceArchiveError(_LOCAL_PATH, msg, details={"library": name})
+
+
+def _member_tree(git: _Git, commit: str, directory: str | None, member: DirectoryMember) -> str:
+    """Return the tree of a member at the commit, from its path in the lock and the adapter directory.
+
+    Raises:
+        SourceArchiveError: ``adapter-source-local-path``, when the path leaves the repository or is not
+            a directory of the commit.
+    """
+    try:
+        path = member.repository_path(directory)
+    except LockError as error:
+        raise SourceArchiveError(_LOCAL_PATH, str(error), details={"library": member.package.name}) from None
+    try:
+        return _tree(git, commit, path or None)
+    except GitReadError:
+        condition = f"is not a directory of the commit {commit}: Sync reads it from the commit of the adapter"
+        raise _member_refusal(member, condition) from None
+
+
+def _member_files(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    git: _Git,
+    commit: str,
+    directory: str | None,
+    root_files: Mapping[str, bytes],
+    selected: list[_Entry],
+    work: Path,
+    limits: ArchiveLimits,
+    provided: Collection[str],
+) -> dict[str, bytes]:
+    """Return the files of each member that the lock names, keyed by the path of the member (ADR 0073).
+
+    ``selected`` holds the entries of the files read so far; the entries of each member join it,
+    and the limits apply to all of them before the content of a member is read.
+
+    Raises:
+        SourceArchiveError: a member is not a directory of the commit, or the files pass the limits.
+    """
+    files: dict[str, bytes] = {}
+    for member in lock_members(root_files, provided):
+        tree = _member_tree(git, commit, directory, member)
+        regular = [entry for entry in _entries(git, tree, work) if entry.regular]
+        names = (*MEMBER_ROOT_FILE_NAMES, MEMBER_BUILD_SCRIPT)
+        root = [entry for entry in regular if entry.path in names]
+        selected.extend(root)
+        _require_limits(selected, limits)
+        read = _contents(git, root, work)
+        package = member_package(read.get(DECLARATION_FILE_NAME, b""))
+        if package is not None:
+            package_entries = _package_entries(regular, package)
+            selected.extend(package_entries)
+            _require_limits(selected, limits)
+            read.update(_contents(git, package_entries, work))
+        files.update((f"{member.path}/{path}", content) for path, content in read.items())
+    return files
 
 
 def read_repository(  # pylint: disable=too-many-arguments
@@ -413,6 +507,7 @@ def read_repository(  # pylint: disable=too-many-arguments
     ca_bundle: Path | None = None,
     program: str | None = None,
     proxy: Mapping[str, str] | None = None,
+    provided: Collection[str] = (),
 ) -> GitTree:
     """Read the project of an adapter source at ``reference``, below ``directory``, into memory.
 
@@ -421,7 +516,8 @@ def read_repository(  # pylint: disable=too-many-arguments
     a bare repository and no token. ``limits`` are the limits of a source archive: the count and the
     size of the files that the source holds. ``program`` is the ``git`` program, by default the one
     on the ``PATH`` of the worker. ``proxy`` holds the proxy variables of the worker, which each
-    ``git`` process takes (FR-073a).
+    ``git`` process takes (FR-073a). ``provided`` holds the names of the libraries that Sync provides,
+    which the walk of the lock leaves out when it looks for the directories that the project reaches.
 
     Raises:
         GitReadError: ``adapter-git-unavailable``, ``adapter-git-reference-not-found``,
@@ -463,6 +559,8 @@ def read_repository(  # pylint: disable=too-many-arguments
         raise GitReadError(REFERENCE_NOT_FOUND, _NOT_FOUND_MESSAGE.format(reference=reference))
     commit = _fetch(git, address, reference, tag=tagged)
     tree = _tree(git, commit, directory)
-    files = _selected(git, _entries(git, tree, work), work, limits)
+    files, selected = _selected(git, _entries(git, tree, work), work, limits)
+    files.update(_member_files(git, commit, directory, files, selected, work, limits, provided))
+    files = dict(sorted(files.items()))
     logger.info("adapter source read", commit=commit, tag=tagged, files=len(files))
     return GitTree(files=files, commit=commit, tag=reference if tagged else None)

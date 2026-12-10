@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import pytest
 import yaml
 
+from infrahub_sync.adapter_files.declaration import parse_declaration
 from infrahub_sync.configuration import conversion
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
@@ -27,13 +29,28 @@ from infrahub_sync.configuration.conversion import (
     credential_name,
     visible_v2_variables,
 )
+from infrahub_sync.configuration.conversion_declarations import ConversionDeclarations
 from infrahub_sync.configuration.models import (
     CREDENTIAL_NAME_PATTERN,
     ValidationFinding,
     parse_sync_configuration,
 )
 from infrahub_sync.configuration.validation import collect_findings
-from tests.declaration_sources import capabilities_with_projects
+from infrahub_sync.product_store import configs as configs_service
+from infrahub_sync.product_store.store import local_product_projection
+from tests.declaration_sources import (
+    InMemoryDeclarationSource,
+    capabilities_with_projects,
+    project_declaration,
+    use_adapter_code,
+)
+from tests.helpers.installed_destination import (
+    PEERINGMANAGER,
+    install_peeringmanager,
+    parsed_destination_declaration,
+    source_only_declaration,
+)
+from tests.helpers.stored_credentials import create_stored_credential_names
 
 # The NetBox declaration left the Sync package (spec 031, T063); `tests/conftest.py` gives it to
 # `PACKAGED_DECLARATIONS` for each test, so the conversion here still knows the NetBox adapter.
@@ -1082,7 +1099,8 @@ _REFUSAL_CASES: list[tuple[dict[str, Any], str, str | None, str]] = [
         _with_destination("peeringmanager", {"url": "https://peering.example.com"}),
         "destination.name",
         "peeringmanager",
-        "V3 does not write to peeringmanager yet; this release writes only to Infrahub",
+        # `tests/conftest.py` gives the declaration of the Peering Manager project, which states the role source only.
+        "the peeringmanager adapter does not declare the role destination",
     ),
     (
         _config({"url": "https://netbox.example.com", "site_filter": "paris"}),
@@ -1144,6 +1162,76 @@ def test_every_refusal_in_one_file_is_reported_in_location_order() -> None:
         ("destination.name", "peeringmanager"),
     ]
     assert first.refusals == second.refusals
+
+
+# --- a destination adapter other than Infrahub (spec 036, FR-021, SC-005) ---------------------
+
+
+def _to_peeringmanager() -> dict[str, Any]:
+    return _with_destination(PEERINGMANAGER, {"url": "https://peering.example.com", "auth_method": "none"})
+
+
+def _read_no_schema(*_: object) -> None:
+    msg = "the conversion reads no destination schema"
+    raise AssertionError(msg)
+
+
+def test_a_destination_that_declares_the_role_converts_and_registers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The converter keeps a Peering Manager destination; registration finds no error (SC-005)."""
+    use_adapter_code(monkeypatch, PEERINGMANAGER, destination_schema_accessor=_read_no_schema)
+    declarations = ConversionDeclarations(project_declaration("netbox"), destination=parsed_destination_declaration())
+    projection = local_product_projection(tmp_path.resolve())
+    install_peeringmanager(projection)
+    create_stored_credential_names(projection, "netbox-token")
+
+    result = convert_v2_configuration(_to_peeringmanager(), {}, declarations=declarations)
+
+    assert result.refusals == ()
+    assert result.sync_configuration is not None
+    assert result.sync_configuration["configuration"]["destination"] == {
+        "name": PEERINGMANAGER,
+        "settings": {"url": "https://peering.example.com", "auth_method": "none"},
+    }
+    assert [finding for finding in result.findings if finding.severity == "error"] == []
+    registered = configs_service.register(sync_configuration=result.sync_configuration, projection=projection)
+    assert registered.version.registry_version == 1
+
+
+def test_a_destination_whose_declaration_states_only_the_role_source_is_refused_for_the_role() -> None:
+    source_only = parse_declaration(json.dumps(source_only_declaration()).encode())
+    declarations = ConversionDeclarations(project_declaration("netbox"), destination=source_only)
+
+    result = convert_v2_configuration(_to_peeringmanager(), {}, declarations=declarations)
+
+    assert result.sync_configuration is None
+    assert [(item.location, item.value, item.reason) for item in result.refusals] == [
+        ("destination.name", PEERINGMANAGER, "the peeringmanager adapter does not declare the role destination")
+    ]
+
+
+def test_a_source_whose_declaration_states_only_the_role_destination_is_refused_for_the_role() -> None:
+    destination_only = project_declaration("netbox").model_copy(update={"roles": ("destination",)})
+    declarations = ConversionDeclarations(destination_only, destination=parsed_destination_declaration())
+
+    result = convert_v2_configuration(_to_peeringmanager(), {}, declarations=declarations)
+
+    assert result.sync_configuration is None
+    assert [(item.location, item.value, item.reason) for item in result.refusals] == [
+        ("source.name", "netbox", "the netbox adapter does not declare the role source")
+    ]
+
+
+def test_a_destination_with_no_declaration_is_not_a_registered_adapter() -> None:
+    """A Peering Manager destination with no active version is refused as the source would be."""
+    declarations = ConversionDeclarations(project_declaration("netbox"), fallback=InMemoryDeclarationSource())
+
+    result = convert_v2_configuration(_to_peeringmanager(), {}, declarations=declarations)
+
+    assert [(item.location, item.reason) for item in result.refusals] == [
+        ("destination.name", "peeringmanager is not a registered adapter; the known adapters are netbox")
+    ]
 
 
 def test_unregistered_names_on_both_sides_are_both_reported() -> None:

@@ -384,7 +384,9 @@ $ infrahub-sync configs validate [OPTIONS] {CONFIG} {version}
 
 * `--offset <int>`: Finding offset.  [default: 0]
 * `--limit <int>`: Maximum findings to return.  [default: 256]
-* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch, read with the destination&#x27;s stored credential. Exits 1 when a finding on the returned page is an error; read every page with --offset to check them all.
+* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch. A sync worker reads the destination with its stored credential. Exits 1 when a finding on the returned page is an error; read every page with --offset to check them all.
+* `--destination`: Also check the mapping against the destination schema, for any destination. A sync worker reads the destination; required for a destination without branches.
+* `--wait-seconds <float range>`: How long to wait for the sync worker that reads the destination. When the wait ends first, the command prints the check identifier and exits 2.  [default: 120.0; x&gt;=1]
 * `--help`: Show this message and exit.
 
 ### `infrahub-sync configs check`
@@ -409,7 +411,9 @@ $ infrahub-sync configs check [OPTIONS] {configuration}
 
 * `--offset <int>`: Finding offset.  [default: 0]
 * `--limit <int>`: Maximum findings to return.  [default: 256]
-* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch, read with the destination&#x27;s stored credential. `destination_read` says whether the service read the branch&#x27;s schema.
+* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch. A sync worker reads the destination with its stored credential; `destination_read` says whether the branch&#x27;s schema was read.
+* `--destination`: Also check the mapping against the destination schema, for any destination. A sync worker reads the destination; required for a destination without branches.
+* `--wait-seconds <float range>`: How long to wait for the sync worker that reads the destination. When the wait ends first, the command prints the check identifier and exits 2.  [default: 120.0; x&gt;=1]
 * `--help`: Show this message and exit.
 
 ### `infrahub-sync configs convert`
@@ -417,21 +421,23 @@ $ infrahub-sync configs check [OPTIONS] {configuration}
 Convert a v1 or v2 config.yml into a V3 sync configuration.
 
 
-The command reads the declaration of the source adapter, which states the
-settings the adapter accepts and its credentials: the declaration of the
-active version of the adapter in the Sync API, read with the address and
-the token of every other command. The Infrahub adapter is part of Sync: a
-configuration whose source is Infrahub needs no Sync API. A source adapter
-that has no active version in the Sync API is refused. An Adapter Manager
-can install it with `infrahub-sync adapters install`.
+The command reads the declarations of the source adapter and of the
+destination adapter, which state the settings each adapter accepts and its
+credentials: the declaration of the active version of each adapter in the
+Sync API, read with the address and the token of every other command. The
+Infrahub adapter is part of Sync: a configuration whose source and
+destination are Infrahub needs no Sync API. An adapter that has no active
+version in the Sync API is refused. An Adapter Manager can install it with
+`infrahub-sync adapters install`.
 
 
 The command never prints or reads a credential value. With --live-schema
-it also reads the Infrahub schema without a token and maps each IP
-namespace that a uniqueness constraint needs and config.yml does not map
-to the &#x27;default&#x27; namespace, where v2 wrote it. It prints a report, asks
-before it writes, and writes nothing without a terminal unless --yes is
-given.
+and an Infrahub destination, it also reads the Infrahub schema without a
+token and maps each IP namespace that a uniqueness constraint needs and
+config.yml does not map to the &#x27;default&#x27; namespace, where v2 wrote it. The
+schema of another destination is not read: the first plan checks it. It
+prints a report, asks before it writes, and writes nothing without a
+terminal unless --yes is given.
 
 
 The sync configuration names one stored credential in each block that uses
@@ -449,7 +455,7 @@ or 127.0.0.1, and when an address came from a generic variable name.
 Exit status 1, nothing written, when the configuration has any of:
 - a source or destination name that is not a registered adapter
 - a custom adapter (INFP-654, planned for 3.0)
-- a destination other than Infrahub
+- a destination adapter whose declaration does not state the role destination
 - a setting the registered adapter does not accept
 - an `auth_method` value v2 did not accept
 - a placeholder v2 did not read
@@ -465,8 +471,8 @@ Exit status 1 also when:
 - there is no terminal and --yes is not given
 - the sync configuration cannot be written
 - the Sync API cannot be reached or refuses the request
-- no registered version of the source adapter supports the version of the
-  Sync API
+- the active version of the source or destination adapter does not
+  support the version of the Sync API
 
 
 Exit status 2 when:
@@ -492,8 +498,8 @@ $ infrahub-sync configs convert [OPTIONS] {path}
 * `--force`: Replace an existing output file.
 * `--yes`: Write without asking.
 * `--source-url <str>`: The source address. Overrides the file and the v2 variables.
-* `--destination-url <str>`: The Infrahub address. Overrides the file and the v2 variables.
-* `--live-schema`: Read the Infrahub schema, without a token, and map an unmapped IP namespace to &#x27;default&#x27;.
+* `--destination-url <str>`: The destination address. Overrides the file and the v2 variables.
+* `--live-schema`: Read the Infrahub schema, without a token, and map an unmapped IP namespace to &#x27;default&#x27;. Only for an Infrahub destination.
 * `--help`: Show this message and exit.
 
 ## `infrahub-sync runs`

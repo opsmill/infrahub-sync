@@ -486,12 +486,72 @@ class RecordedAccountRecord(BaseModel):
     display_label: str | None = None
 
 
+class DestinationHeldRecord(BaseModel):
+    """The value the destination held for one changed field when the plan was made (product owner, 2026-12-09).
+
+    Exactly one of the two forms:
+
+    - `{"value": ...}`: the canonical value of an attribute, through `canonical_value` as the
+      payload value of the same field, or for a relationship the list of the peers the
+      destination held, in the identity form of `RelationshipReference.peers`. A value of `None`
+      (an attribute) or `[]` (a relationship) means the destination held none.
+    - `{"hidden": true}`: an attribute of a secret kind (`SECRET_ATTRIBUTE_KINDS`), whose held
+      value is never recorded; review shows it as hidden.
+
+    The wrapper keeps both apart from a record that holds no value at all, `destination_held`
+    absent.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: Any = None
+    hidden: Literal[True] | None = None
+
+    @field_validator("value")
+    @classmethod
+    def _canonical(cls, value: Any) -> Any:
+        """Keep only a value the canonical encoding covers, as a payload value."""
+        canonical_json_bytes(value)
+        return value
+
+    @model_validator(mode="after")
+    def _one_form(self) -> DestinationHeldRecord:
+        """Refuse a record that holds both forms, or neither."""
+        has_value = "value" in self.model_fields_set
+        if self.hidden is True and has_value:
+            msg = "destination_held holds a value and the hidden marker"
+            raise ValueError(msg)
+        if self.hidden is not True and not has_value:
+            msg = "destination_held holds neither a value nor the hidden marker"
+            raise ValueError(msg)
+        return self
+
+    @model_serializer(mode="wrap")
+    def _one_form_only(self, handler: Any) -> dict[str, Any]:
+        """Serialize the one form the record holds: `{"value": ...}` or `{"hidden": true}`."""
+        data: dict[str, Any] = handler(self)
+        return {"hidden": True} if self.hidden is True else {"value": data.get("value")}
+
+
+# The attribute kinds whose held value a plan never records: an Infrahub password (product owner,
+# 2026-12-09). A destination outside Sync is covered when its schema snapshot gives one of them.
+SECRET_ATTRIBUTE_KINDS: frozenset[str] = frozenset({"Password", "HashedPassword"})
+
+
 class LastChangeRecord(BaseModel):
     """Who last changed one field an update proposes to change, and when (FR-007).
 
     One line of `plan/last_changes.jsonl`. `updated_by` or `updated_at` is `None` when
     Infrahub holds no value for it, or when the plan did not read metadata; review shows
     such a value as "not recorded". The record is display data: apply does not read it.
+
+    `destination_held` is the value the destination held when the plan was made, for every
+    destination (product owner, 2026-12-09). It is absent from a record of a plan made before
+    the field existed, and from a record whose value could not be recorded (a peer the
+    destination store does not hold, a value outside the canonical encoding); the key is then
+    left out of the record's bytes, so such a record keeps the shape of an older one. A release
+    that does not know the field reads a record that has it as a bad record: review shows one
+    note and no last-change details, and apply, which never reads the file, is unchanged.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -501,6 +561,15 @@ class LastChangeRecord(BaseModel):
     field_type: LastChangeFieldType
     updated_by: RecordedAccountRecord | None
     updated_at: str | None
+    destination_held: DestinationHeldRecord | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_held_value(self, handler: Any) -> dict[str, Any]:
+        """Serialize an absent held value as **absent**, never as `null`: the byte shape of an older record."""
+        data: dict[str, Any] = handler(self)
+        if self.destination_held is None:
+            data.pop("destination_held", None)
+        return data
 
 
 class PlanLastChangesRecord(BaseModel):

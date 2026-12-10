@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -30,7 +31,7 @@ from pydantic import ValidationError
 
 from infrahub_sync import cli_accounts, cli_adapters, cli_credentials, cli_session
 from infrahub_sync.account_roles import permission_requirement
-from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
+from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME, AdapterDeclarationError
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
@@ -45,6 +46,8 @@ from infrahub_sync.client import (
     ConfigurationCheckResource,
     CreateRunRequest,
     CreateScheduleRequest,
+    DestinationCheckFailedError,
+    DestinationCheckPendingError,
     NotSyncAPIError,
     PlanResource,
     ProtocolError,
@@ -65,6 +68,7 @@ from infrahub_sync.client import (
     ValidationReportResource,
     VerifyRunRequest,
 )
+from infrahub_sync.client.client import DESTINATION_CHECK_WAIT_SECONDS
 from infrahub_sync.client.errors import CONFIGURATION_NAME_IN_USE, configuration_name_in_use_message
 from infrahub_sync.client.models import (
     LOG_STAGES,
@@ -82,7 +86,9 @@ from infrahub_sync.client.models import (
 from infrahub_sync.configuration.conversion import (
     ConversionInputError,
     ConversionResult,
+    NoteEntry,
     convert_v2_configuration,
+    v2_destination_name,
     v2_source_name,
     visible_v2_variables,
 )
@@ -98,7 +104,7 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
-from infrahub_sync.configuration.runtime import effective_destination_branch
+from infrahub_sync.configuration.runtime import destination_branch
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from infrahub_sync.demo import prepare as demo_prepare
 from infrahub_sync.demo.errors import DemoError
@@ -353,7 +359,7 @@ _NOT_SYNC_API_HINT = (
 )
 
 
-def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object], ...]]:
+def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object], ...]]:  # pylint: disable=too-many-branches  # one branch per error class
     """Render bounded error fields and the fixed store-refusal and address guidance."""
     if isinstance(error, ClientInputError):
         fields: tuple[tuple[str, object], ...] = (("argument", error.argument),)
@@ -390,6 +396,24 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
                 ("code", error.code),
                 ("run_id", error.run_id),
                 ("mutation_id", error.mutation_id),
+            ),
+        )
+    elif isinstance(error, DestinationCheckPendingError):
+        result = (
+            "destination-check-pending",
+            (
+                ("check_id", error.check_id),
+                ("state", error.state),
+                ("worker_seen", error.worker_seen),
+            ),
+        )
+    elif isinstance(error, DestinationCheckFailedError):
+        result = (
+            "destination-check-failed",
+            (
+                ("check_id", error.check_id),
+                ("failure", error.failure),
+                ("detail", error.detail),
             ),
         )
     elif isinstance(error, RunWaitTimeoutError):
@@ -535,7 +559,8 @@ def _echo_client_error(error: SyncClientError) -> int:
     label, fields = _error_fields(error)
     typer.echo(f"error: {label}", err=True)
     _echo_fields(fields, err=True)
-    return 2 if isinstance(error, ClientInputError) else 1
+    # A destination check that did not end before the wait exits 2: the check identifier reads it later.
+    return 2 if isinstance(error, (ClientInputError, DestinationCheckPendingError)) else 1
 
 
 def _request(model: type[Any], **values: object) -> Any:
@@ -964,18 +989,43 @@ def configs_validate(
         "--branch",
         help=(
             "Also check the mapping and the import account's permissions against this Infrahub "
-            "branch, read with the destination's stored credential. Exits 1 when a finding on the returned page is "
-            "an error; read every page with --offset to check them all."
+            "branch. A sync worker reads the destination with its stored credential. Exits 1 when a finding on "
+            "the returned page is an error; read every page with --offset to check them all."
+        ),
+    ),
+    destination: bool = typer.Option(
+        False,  # noqa: FBT003
+        "--destination",
+        help=(
+            "Also check the mapping against the destination schema, for any destination. A sync worker reads "
+            "the destination; required for a destination without branches."
+        ),
+    ),
+    wait_seconds: float = typer.Option(
+        DESTINATION_CHECK_WAIT_SECONDS,
+        "--wait-seconds",
+        min=1,
+        help=(
+            "How long to wait for the sync worker that reads the destination. When the wait ends first, the "
+            "command prints the check identifier and exits 2."
         ),
     ),
 ) -> None:
     """Validate a registered configuration version."""
     with _client_errors():
         config_id = _config_id(ctx, config)
-        if branch is None:
+        if branch is None and not destination:
             _echo_validation(_client(ctx).validate_config(config_id, version, offset=offset, limit=limit))
             return
-        report = _client(ctx).validate_config(config_id, version, offset=offset, limit=limit, branch=branch)
+        report = _client(ctx).validate_config(
+            config_id,
+            version,
+            offset=offset,
+            limit=limit,
+            branch=branch,
+            destination=destination,
+            wait_seconds=wait_seconds,
+        )
         _echo_validation(report)
     # contracts/cli.md (spec 007): with a branch, an error finding on the page exits 1.
     if any(finding.severity == "error" for finding in report.findings):
@@ -1098,28 +1148,51 @@ def _with_live_schema(
     return filled, filled.sync_configuration
 
 
-def _v2_source(path: Path, data: object) -> str:
-    """Return the source adapter name of a v1 or v2 configuration; other input exits 2."""
+def _live_schema_result(
+    path: Path, result: ConversionResult, declarations: ConversionDeclarations, destination_name: str
+) -> tuple[ConversionResult, Mapping[str, Any]]:
+    """Apply --live-schema: fill IP namespaces for an Infrahub destination, or note that it does nothing.
+
+    The schema of a destination other than Infrahub is checked at the first plan (spec 036, FR-021).
+    """
+    if destination_name == INFRAHUB_ADAPTER_NAME:
+        return _with_live_schema(path, result, declarations)
+    note = NoteEntry(
+        f"--live-schema reads only the schema of an Infrahub destination; "
+        f"the {destination_name} schema is checked at the first plan"
+    )
+    noted = dataclasses.replace(result, notes=(*result.notes, note))
+    return noted, cast("Mapping[str, Any]", noted.sync_configuration)
+
+
+def _v2_adapters(path: Path, data: object) -> tuple[str, str]:
+    """Return the source and destination adapter names of a v1 or v2 configuration; other input exits 2."""
     try:
-        return v2_source_name(data)
+        return v2_source_name(data), v2_destination_name(data)
     except ConversionInputError as error:
         _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
 
 
-def _conversion_declarations(ctx: typer.Context, source_name: str) -> ConversionDeclarations:
-    """Return the declarations that the conversion reads (spec 031, research R18).
+def _conversion_declarations(ctx: typer.Context, source_name: str, destination_name: str) -> ConversionDeclarations:
+    """Return the declarations that the conversion reads (spec 031, research R18; spec 036, FR-021).
 
-    The declaration of the source adapter comes from the Sync API, except for the adapters that are
-    part of Sync: their declarations always come from the Sync package (FR-022b). The option
-    ``--adapter-file`` is removed with the adapter file (T220, T222).
+    The declarations of the source adapter and of the destination adapter come from the Sync API,
+    except for the adapters that are part of Sync: their declarations always come from the Sync
+    package (FR-022b). A configuration with no other adapter needs no Sync API.
     """
-    if not needs_declaration(source_name):
+    read = [name for name in dict.fromkeys((source_name, destination_name)) if needs_declaration(name)]
+    if not read:
         return ConversionDeclarations()
-    hint = f"configs convert reads the declaration of the {source_name} adapter from the Sync API"
+    adapters = (
+        f"declaration of the {read[0]} adapter"
+        if len(read) == 1
+        else (f"declarations of the {read[0]} and {read[1]} adapters")
+    )
+    hint = f"configs convert reads the {adapters} from the Sync API"
     with _client_errors(hint=lambda _: hint):
         client = _client(ctx)
         try:
-            return declarations_from_api(client, source_name)
+            return declarations_from_api(client, source_name, destination=destination_name)
         except AdapterDeclarationError:
             raise ProtocolError(_GET_ADAPTER_VERSION) from None
         except NoSupportedAdapterVersionError as error:
@@ -1138,8 +1211,25 @@ def configs_check(
         "--branch",
         help=(
             "Also check the mapping and the import account's permissions against this Infrahub "
-            "branch, read with the destination's stored credential. `destination_read` says whether the service read "
-            "the branch's schema."
+            "branch. A sync worker reads the destination with its stored credential; `destination_read` says "
+            "whether the branch's schema was read."
+        ),
+    ),
+    destination: bool = typer.Option(
+        False,  # noqa: FBT003
+        "--destination",
+        help=(
+            "Also check the mapping against the destination schema, for any destination. A sync worker reads "
+            "the destination; required for a destination without branches."
+        ),
+    ),
+    wait_seconds: float = typer.Option(
+        DESTINATION_CHECK_WAIT_SECONDS,
+        "--wait-seconds",
+        min=1,
+        help=(
+            "How long to wait for the sync worker that reads the destination. When the wait ends first, the "
+            "command prints the check identifier and exits 2."
         ),
     ),
 ) -> None:
@@ -1155,7 +1245,15 @@ def configs_check(
             _request(ConfigurationCheckRequest, configuration=_configuration(configuration)),
         )
         client = _client(ctx)
-        report = client.check_configuration(request, offset=offset, limit=limit, branch=branch)
+        check_id: str | None = None
+        if branch is None and not destination:
+            report = client.check_configuration(request, offset=offset, limit=limit)
+        else:
+            # Spec 036, FR-022: one destination check job; its later pages are read from the job.
+            check_id = client.start_configuration_check(
+                request, offset=offset, limit=limit, branch=branch, destination=destination
+            ).check_id
+            report = _finished_configuration_check(client, check_id, wait_seconds)
         _echo_configuration_check(report)
         # contracts/sync-api.md (spec 025, decision D-10): an error finding exits 1, on whichever
         # page it is, so `configs check pkg && configs register pkg` never registers one.
@@ -1165,11 +1263,38 @@ def configs_check(
             if page.next_offset <= page_offset:
                 raise ProtocolError(_CHECK_CONFIGURATION)
             page_offset = page.next_offset
-            page = client.check_configuration(request, offset=page_offset, limit=limit, branch=branch)
+            page = (
+                client.check_configuration(request, offset=page_offset, limit=limit)
+                if check_id is None
+                else _configuration_check_page(client, check_id, page_offset, limit)
+            )
     if _has_error_finding(page):
         if page is not report:
             typer.echo(f"error findings start on a later page: run again with --offset {page.offset}", err=True)
         raise typer.Exit(code=1)
+
+
+def _finished_configuration_check(client: SyncClient, check_id: str, wait_seconds: float) -> ConfigurationCheckResource:
+    """Wait for the destination check job of a sync configuration and return the first page of its result.
+
+    Raises:
+        DestinationCheckPendingError: the job did not end before the wait ended.
+        DestinationCheckFailedError: the job ended without a result.
+    """
+    latest = client.wait_for_destination_check(check_id, wait_seconds=wait_seconds)
+    if latest.state == "failed":
+        raise DestinationCheckFailedError(check_id, failure=latest.failure or "internal_error", detail=latest.message)
+    if latest.state != "done" or latest.configuration_check is None:
+        raise DestinationCheckPendingError(check_id, state=latest.state, worker_seen=latest.worker_seen)
+    return latest.configuration_check
+
+
+def _configuration_check_page(client: SyncClient, check_id: str, offset: int, limit: int) -> ConfigurationCheckResource:
+    """Return one page of the findings of a finished destination check job."""
+    page = client.read_destination_check(check_id, offset=offset, limit=limit).configuration_check
+    if page is None:
+        raise ProtocolError(_CHECK_CONFIGURATION)
+    return page
 
 
 def _has_error_finding(report: ConfigurationCheckResource) -> bool:
@@ -1191,32 +1316,37 @@ def configs_convert(  # pylint: disable=too-many-arguments
         None, "--source-url", help="The source address. Overrides the file and the v2 variables."
     ),
     destination_url: str | None = typer.Option(
-        None, "--destination-url", help="The Infrahub address. Overrides the file and the v2 variables."
+        None, "--destination-url", help="The destination address. Overrides the file and the v2 variables."
     ),
     live_schema: bool = typer.Option(
         False,  # noqa: FBT003
         "--live-schema",
-        help="Read the Infrahub schema, without a token, and map an unmapped IP namespace to 'default'.",
+        help=(
+            "Read the Infrahub schema, without a token, and map an unmapped IP namespace to 'default'. "
+            "Only for an Infrahub destination."
+        ),
     ),
 ) -> None:
     """Convert a v1 or v2 config.yml into a V3 sync configuration.
 
     \b
-    The command reads the declaration of the source adapter, which states the
-    settings the adapter accepts and its credentials: the declaration of the
-    active version of the adapter in the Sync API, read with the address and
-    the token of every other command. The Infrahub adapter is part of Sync: a
-    configuration whose source is Infrahub needs no Sync API. A source adapter
-    that has no active version in the Sync API is refused. An Adapter Manager
-    can install it with `infrahub-sync adapters install`.
+    The command reads the declarations of the source adapter and of the
+    destination adapter, which state the settings each adapter accepts and its
+    credentials: the declaration of the active version of each adapter in the
+    Sync API, read with the address and the token of every other command. The
+    Infrahub adapter is part of Sync: a configuration whose source and
+    destination are Infrahub needs no Sync API. An adapter that has no active
+    version in the Sync API is refused. An Adapter Manager can install it with
+    `infrahub-sync adapters install`.
 
     \b
     The command never prints or reads a credential value. With --live-schema
-    it also reads the Infrahub schema without a token and maps each IP
-    namespace that a uniqueness constraint needs and config.yml does not map
-    to the 'default' namespace, where v2 wrote it. It prints a report, asks
-    before it writes, and writes nothing without a terminal unless --yes is
-    given.
+    and an Infrahub destination, it also reads the Infrahub schema without a
+    token and maps each IP namespace that a uniqueness constraint needs and
+    config.yml does not map to the 'default' namespace, where v2 wrote it. The
+    schema of another destination is not read: the first plan checks it. It
+    prints a report, asks before it writes, and writes nothing without a
+    terminal unless --yes is given.
 
     \b
     The sync configuration names one stored credential in each block that uses
@@ -1234,7 +1364,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     Exit status 1, nothing written, when the configuration has any of:
     - a source or destination name that is not a registered adapter
     - a custom adapter (INFP-654, planned for 3.0)
-    - a destination other than Infrahub
+    - a destination adapter whose declaration does not state the role destination
     - a setting the registered adapter does not accept
     - an `auth_method` value v2 did not accept
     - a placeholder v2 did not read
@@ -1250,8 +1380,8 @@ def configs_convert(  # pylint: disable=too-many-arguments
     - there is no terminal and --yes is not given
     - the sync configuration cannot be written
     - the Sync API cannot be reached or refuses the request
-    - no registered version of the source adapter supports the version of the
-      Sync API
+    - the active version of the source or destination adapter does not
+      support the version of the Sync API
 
     \b
     Exit status 2 when:
@@ -1262,7 +1392,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     - the Sync API address or token is missing or invalid
     """
     data = _read_v2_configuration(path)
-    source_name = _v2_source(path, data)
+    source_name, destination_name = _v2_adapters(path, data)
     target = output if output is not None else path.parent / "sync-configuration.yml"
     if not target.parent.is_dir():
         _convert_fail(f"error: the directory of {target} does not exist", 2)
@@ -1272,7 +1402,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
         _convert_fail(f"error: --output {target} is the input file {path}; choose another path", 1)
     if target.exists() and not force:
         _convert_fail(f"{target} exists; pass --force to replace it", 1)
-    declarations = _conversion_declarations(ctx, source_name)
+    declarations = _conversion_declarations(ctx, source_name, destination_name)
     try:
         result = convert_v2_configuration(
             cast("Mapping[str, Any]", data),
@@ -1288,7 +1418,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
         raise typer.Exit(1)
     sync_configuration = result.sync_configuration
     if live_schema:
-        result, sync_configuration = _with_live_schema(path, result, declarations)
+        result, sync_configuration = _live_schema_result(path, result, declarations, destination_name)
     _echo_lines([*report_lines(path.name, cast("dict[str, Any]", data)["name"], result), ""])
     if not yes:
         if not _stdin_is_terminal():
@@ -1900,6 +2030,10 @@ def _failure_lines(failure: Mapping[str, Any], record: StageFailureResource | No
         yield f"active run: {record.active_run_id}"
     if record.infrahub_message:
         yield f"Infrahub message: {record.infrahub_message}"
+    if record.destination_response:
+        # The start of the body of the answer of a destination other than Infrahub to a failed
+        # write, redacted and capped by the worker (spec 036, T031).
+        yield f"destination response: {record.destination_response}"
     if record.record is not None:
         reference = record.record
         identity = _identity_text(reference.identity or {})
@@ -2134,7 +2268,8 @@ def _sync_confirmation(client: SyncClient, config_id: str, version: int, branch:
     """Name the destination and the branch that a sync of this version writes to, as the web interface does.
 
     The branch resolves as the worker resolves it: the branch the version declares, then --branch,
-    then ``main``.
+    then ``main``. A destination without branches has none, and the prompt names no branch (spec 036,
+    FR-012).
     """
     declared = client.get_config_version(config_id, version).declared_content
     configuration = declared.get("configuration")
@@ -2142,14 +2277,13 @@ def _sync_confirmation(client: SyncClient, config_id: str, version: int, branch:
     destination = destination if isinstance(destination, dict) else {}
     settings = destination.get("settings")
     settings = settings if isinstance(settings, dict) else {}
-    target = effective_destination_branch(settings, branch)
-    name = destination.get("name") or "the destination"
+    adapter_name = destination.get("name")
+    name = adapter_name or "the destination"
+    target = destination_branch(settings, adapter_name if isinstance(adapter_name, str) else "", branch)
     address = settings.get("url") or settings.get("base_url")
     where = f"{name} at {address}" if isinstance(address, str) and address else str(name)
-    return (
-        f"Write to branch {_display(target)} of {_display(where)}? "
-        "The sync plans and writes in one run, with no review of the plan."
-    )
+    written = _display(where) if target is None else f"branch {_display(target)} of {_display(where)}"
+    return f"Write to {written}? The sync plans and writes in one run, with no review of the plan."
 
 
 @app.command("plan")

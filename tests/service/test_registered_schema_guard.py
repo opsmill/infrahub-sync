@@ -615,6 +615,8 @@ def test_no_worker_parameter_offers_a_schema_override() -> None:
         "configuration_name",
         "confirm_left_out",
         "schedule_id",
+        # The destination check job (spec 036, FR-022) is not a run and reaches no guard.
+        "check_id",
     )
     # The stages of a run, which the guard decides, take no build job and no other new parameter;
     # the parameter of a build job is removed with the build worker (spec 031, T247).

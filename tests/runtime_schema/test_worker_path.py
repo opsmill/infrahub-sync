@@ -369,18 +369,18 @@ def _recording_resolution(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, st
     always raises reports the destination call as though it were the source.
     """
     calls: list[tuple[str, str]] = []
-    destination_classes = worker_module._registered_destination_classes
+    destination_classes = worker_module._destination_classes
     source_classes = worker_module._source_classes_of_sync
 
-    def _destination(adapter: SyncAdapter) -> tuple[type, type]:
+    def _destination(adapter: SyncAdapter, registered: Any) -> tuple[type, type]:  # noqa: ANN401
         calls.append(("destination", adapter.name))
-        return destination_classes(adapter)
+        return destination_classes(adapter, registered)
 
     def _source(adapter: SyncAdapter) -> tuple[type, type]:
         calls.append(("source", adapter.name))
         return source_classes(adapter)
 
-    monkeypatch.setattr(worker_module, "_registered_destination_classes", _destination)
+    monkeypatch.setattr(worker_module, "_destination_classes", _destination)
     monkeypatch.setattr(worker_module, "_source_classes_of_sync", _source)
     return calls
 
@@ -726,3 +726,60 @@ def test_a_source_outside_the_sync_configuration_has_no_class_of_the_sync_config
 
     with pytest.raises(UnsupportedSourceAdapterError):
         worker_module._source_classes_of_sync(SyncAdapter(name=name, settings={}))
+
+
+# --- The destination classes: the Infrahub adapter of Sync, or the loaded classes (spec 031, T281) ---
+
+
+def _loaded_destination(name: str) -> worker_module.RegisteredDestinationClasses:
+    """Classes and a declaration that stand for a destination adapter version that a run loaded."""
+
+    class _Adapter:
+        pass
+
+    class _Model:
+        pass
+
+    declaration = cast("Any", SimpleNamespace(name=name))
+    return worker_module.RegisteredDestinationClasses(
+        adapter_class=_Adapter, model_base=_Model, declaration=declaration
+    )
+
+
+def test_the_destination_infrahub_takes_its_classes_from_the_sync_package() -> None:
+    from infrahub_sync import SyncAdapter
+
+    adapter_class, model_base = worker_module._destination_classes(SyncAdapter(name="infrahub", settings={}), None)
+
+    assert (adapter_class.__module__, adapter_class.__name__, model_base.__name__) == (
+        "infrahub_sync.adapters.infrahub",
+        "InfrahubAdapter",
+        "InfrahubModel",
+    )
+
+
+def test_an_installed_destination_takes_the_classes_that_the_run_loaded() -> None:
+    from infrahub_sync import SyncAdapter
+
+    loaded = _loaded_destination("target")
+
+    classes = worker_module._destination_classes(SyncAdapter(name="target", settings={}), loaded)
+
+    assert classes == (loaded.adapter_class, loaded.model_base)
+
+
+@pytest.mark.parametrize(
+    ("name", "loaded"),
+    [
+        pytest.param("target", None, id="an-installed-destination-that-the-run-did-not-load"),
+        pytest.param("target", "other", id="classes-of-another-adapter"),
+        pytest.param("infrahub", "infrahub", id="loaded-classes-for-infrahub"),
+    ],
+)
+def test_a_destination_without_the_classes_of_its_own_adapter_is_refused(name: str, loaded: str | None) -> None:
+    from infrahub_sync import SyncAdapter
+
+    registered = None if loaded is None else _loaded_destination(loaded)
+
+    with pytest.raises(UnsupportedDestinationProfileError):
+        worker_module._destination_classes(SyncAdapter(name=name, settings={}), registered)

@@ -31,6 +31,7 @@ from infrahub_sync.adapter_files.git_source import (
 )
 from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.source_archive import SourceArchiveError, project_files, source_archive_limits
+from tests.adapter_files.chain_projects import CHAIN_DIRECTORY, CHAIN_LOCK, chain_repository, chain_source
 from tests.adapter_files.connect_proxy import ConnectProxy
 from tests.adapter_files.git_server import GIT, GitServer, TestRepository
 from tests.adapter_files.package_index import TestAuthority
@@ -459,6 +460,104 @@ def test_a_project_with_no_lock_is_refused_as_a_source_archive_is(
         _read(server, bundle, tmp_path / "work", "v1.0.0")
 
     assert raised.value.code == "adapter-source-lock-missing"
+
+
+# --- The directories that the lock names (ADR 0073) -------------------------------------------------
+
+
+def test_the_directories_that_the_lock_names_are_read_from_the_same_commit_and_no_other(
+    repository: TestRepository, server: GitServer, bundle: Path, tmp_path: Path
+) -> None:
+    """FR-008, FR-010: `peering` gets `django` and `generic`, below their paths; `unused` and the member locks stay out."""
+    commit = repository.commit(chain_repository())
+    repository.tag("peering/v1.2.0")
+    later = chain_repository()
+    later["adapters/generic/infrahub_sync_generic/adapter.py"] += b"# a later commit\n"
+    repository.commit(later)
+
+    tree = _read(server, bundle, tmp_path / "work", "peering/v1.2.0", directory=CHAIN_DIRECTORY)
+
+    assert tree.commit == commit
+    assert dict(tree.files) == chain_source()
+
+
+def test_a_lock_with_no_directory_source_reads_the_adapter_directory_only(
+    repository: TestRepository, server: GitServer, bundle: Path, tmp_path: Path
+) -> None:
+    """FR-011: the files of the marker project, as before, also when other adapters are in the commit."""
+    repository.commit({**_project(), **chain_repository()})
+    repository.tag("v1.0.0")
+
+    tree = _read(server, bundle, tmp_path / "work", "v1.0.0")
+
+    assert dict(tree.files) == _expected()
+
+
+def _with_lock(files: dict[str, bytes], old: str, new: str) -> dict[str, bytes]:
+    return {**files, f"{CHAIN_DIRECTORY}/uv.lock": CHAIN_LOCK.replace(old, new).encode()}
+
+
+@pytest.mark.parametrize(
+    ("path", "condition"),
+    [
+        pytest.param("../../../generic", "outside the fetched repository", id="outside-the-repository"),
+        pytest.param("../missing", "is not a directory of the commit", id="missing"),
+        pytest.param("../generic/pyproject.toml", "is not a directory of the commit", id="a-file"),
+    ],
+)
+def test_a_directory_that_the_commit_does_not_hold_is_refused_with_the_name_of_its_library(  # noqa: PLR0913, PLR0917
+    repository: TestRepository, server: GitServer, bundle: Path, tmp_path: Path, path: str, condition: str
+) -> None:
+    repository.commit(_with_lock(chain_repository(), 'directory = "../generic"', f'directory = "{path}"'))
+    repository.tag("v1.0.0")
+
+    with pytest.raises(SourceArchiveError) as raised:
+        _read(server, bundle, tmp_path / "work", "v1.0.0", directory=CHAIN_DIRECTORY)
+
+    assert (raised.value.code, raised.value.details) == (
+        "adapter-source-local-path",
+        {"library": "infrahub-sync-generic"},
+    )
+    assert condition in str(raised.value)
+
+
+def test_a_directory_that_is_a_symbolic_link_is_not_followed(
+    repository: TestRepository, server: GitServer, bundle: Path, tmp_path: Path
+) -> None:
+    files = {path: content for path, content in chain_repository().items() if not path.startswith("adapters/generic/")}
+    repository.commit(files, links={"adapters/generic": "unused"})
+    repository.tag("v1.0.0")
+
+    with pytest.raises(SourceArchiveError) as raised:
+        _read(server, bundle, tmp_path / "work", "v1.0.0", directory=CHAIN_DIRECTORY)
+
+    assert raised.value.details == {"library": "infrahub-sync-generic"}
+    assert "is not a directory of the commit" in str(raised.value)
+
+
+def test_a_member_with_a_setup_script_is_read_with_it_so_that_the_check_refuses_it(
+    repository: TestRepository, server: GitServer, bundle: Path, tmp_path: Path
+) -> None:
+    repository.commit({**chain_repository(), "adapters/generic/setup.py": b"raise SystemExit\n"})
+    repository.tag("v1.0.0")
+
+    tree = _read(server, bundle, tmp_path / "work", "v1.0.0", directory=CHAIN_DIRECTORY)
+
+    assert tree.files["../generic/setup.py"] == b"raise SystemExit\n"
+
+
+def test_the_files_of_the_members_count_in_the_limits_of_a_source(
+    repository: TestRepository, server: GitServer, bundle: Path, tmp_path: Path
+) -> None:
+    repository.commit(chain_repository())
+    repository.tag("v1.0.0")
+    own = sum(len(content) for path, content in chain_source().items() if not path.startswith("../"))
+    limits = ArchiveLimits(max_file_bytes=_LIMITS.max_file_bytes, max_unpacked_bytes=own + 10, max_members=1000)
+
+    with pytest.raises(SourceArchiveError) as raised:
+        _read(server, bundle, tmp_path / "work", "v1.0.0", directory=CHAIN_DIRECTORY, limits=limits)
+
+    assert raised.value.code == "adapter-source-invalid"
 
 
 @pytest.mark.parametrize(

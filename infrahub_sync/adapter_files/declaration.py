@@ -3,9 +3,13 @@
 Two models read the same document (``dev/specs/031-registered-adapters/contracts/adapter-file.md``):
 
 - :class:`AdapterFileDeclaration` is the ``infrahub-sync-adapter.json`` of an adapter file. It states
-  the role ``source`` only, and it must state the version, the Sync versions, the tags and the entry.
+  the roles ``["source"]``, ``["destination"]`` or ``["source", "destination"]``, and it must state
+  the version, the Sync versions, the tags and the entry. An adapter with the role ``destination``
+  states ``destination_schema_read: true`` and the write operations it supports
+  (``dev/specs/036-write-non-infrahub-destinations/contracts/declaration.md``).
 - :class:`PackagedDeclaration` is a declaration stored in the Sync package. It has no tags, its
-  version is the one of Sync, and the declaration of the Infrahub adapter may state both roles.
+  version is the one of Sync, and the declaration of the Infrahub adapter may state both roles. Its
+  schema read comes from the code of Sync (``ADAPTER_CODE``), not from ``destination_schema_read``.
 
 This module reads a declaration without importing or running any code of an adapter (FR-008). It
 imports the configuration modules inside its functions, not at module level, because
@@ -22,7 +26,7 @@ from urllib.parse import urlsplit
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, ConfigDict, ValidationError, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -276,6 +280,9 @@ class AdapterDeclaration(_Document):
     incremental_extraction: bool
     rules: tuple[str, ...]
     request_error_modules: tuple[str, ...]
+    # Validated when absent too, so that a rule of a subclass that reads the roles always runs.
+    destination_write_operations: tuple[WriteOperation, ...] = Field(default=(), validate_default=True)
+    destination_schema_read: bool = Field(default=False, validate_default=True)
 
     @field_validator("name")
     @classmethod
@@ -355,8 +362,29 @@ def _require_version_specifier(value: str) -> str:
     return value
 
 
+def _require_writes_with_destination_role(
+    value: tuple[WriteOperation, ...], info: ValidationInfo
+) -> tuple[WriteOperation, ...]:
+    """Refuse a write operation listed twice, and write operations without the role ``destination``."""
+    _require_distinct(value)
+    roles = info.data.get("roles")
+    if value and roles is not None and "destination" not in roles:
+        msg = "can be stated only with the role destination"
+        raise ValueError(msg)
+    return value
+
+
+_ADAPTER_FILE_ROLES: Final[frozenset[tuple[AdapterRole, ...]]] = frozenset(
+    {("source",), ("destination",), ("source", "destination")}
+)
+
+
 class AdapterFileDeclaration(AdapterDeclaration):
     """The ``infrahub-sync-adapter.json`` of an adapter file, format version 1.
+
+    An adapter file states the role ``source``, the role ``destination`` or both (spec 036, FR-001).
+    An adapter with the role ``destination`` must state ``destination_schema_read: true``; the
+    schema read and the write operations can be stated only with that role (FR-002).
 
     Whether ``python_tag`` and ``platform`` equal what the carried libraries state, and whether the
     modules of ``entry`` are in the file, are checks on the archive and are not made here.
@@ -370,9 +398,30 @@ class AdapterFileDeclaration(AdapterDeclaration):
 
     @field_validator("roles")
     @classmethod
-    def _require_source_only(cls, value: tuple[AdapterRole, ...]) -> tuple[AdapterRole, ...]:
-        if value != ("source",):
-            msg = 'must be exactly ["source"] for an adapter file'
+    def _require_accepted_roles(cls, value: tuple[AdapterRole, ...]) -> tuple[AdapterRole, ...]:
+        if value not in _ADAPTER_FILE_ROLES:
+            msg = 'must be exactly ["source"], ["destination"] or ["source", "destination"] for an adapter file'
+            raise ValueError(msg)
+        return value
+
+    @field_validator("destination_write_operations")
+    @classmethod
+    def _require_writes_of_a_destination(
+        cls, value: tuple[WriteOperation, ...], info: ValidationInfo
+    ) -> tuple[WriteOperation, ...]:
+        return _require_writes_with_destination_role(value, info)
+
+    @field_validator("destination_schema_read")
+    @classmethod
+    def _require_schema_read_of_a_destination(cls, value: bool, info: ValidationInfo) -> bool:
+        roles = info.data.get("roles")
+        if roles is None:
+            return value
+        if "destination" in roles and not value:
+            msg = "must be true for an adapter with the role destination"
+            raise ValueError(msg)
+        if value and "destination" not in roles:
+            msg = "can be true only with the role destination"
             raise ValueError(msg)
         return value
 
@@ -405,7 +454,6 @@ class PackagedDeclaration(AdapterDeclaration):
     """
 
     entry: Entry | None = None
-    destination_write_operations: tuple[WriteOperation, ...] = ()
 
     @field_validator("roles")
     @classmethod
@@ -422,10 +470,14 @@ class PackagedDeclaration(AdapterDeclaration):
     def _require_destination_role(
         cls, value: tuple[WriteOperation, ...], info: ValidationInfo
     ) -> tuple[WriteOperation, ...]:
-        _require_distinct(value)
-        roles = info.data.get("roles")
-        if value and roles is not None and "destination" not in roles:
-            msg = "can be stated only with the role destination"
+        return _require_writes_with_destination_role(value, info)
+
+    @field_validator("destination_schema_read")
+    @classmethod
+    def _refuse_stated_schema_read(cls, value: bool) -> bool:
+        # The schema read of an adapter that is part of Sync is the code of Sync (`ADAPTER_CODE`).
+        if value:
+            msg = "is stated only by an adapter file; Sync gives the schema read of its own adapters"
             raise ValueError(msg)
         return value
 
@@ -546,7 +598,9 @@ def declared_capabilities(
     """Return the configuration facts of ``declaration`` in the form that validation reads.
 
     The accessors are code, which a declaration cannot carry. The caller gives them for the
-    Infrahub adapter. The rules that the declaration names are not part of the facts: validation
+    Infrahub adapter. A declaration that states ``destination_schema_read`` gives schema validation
+    without an accessor: only a process that has loaded the adapter reads the schema (spec 036,
+    FR-006). The rules that the declaration names are not part of the facts: validation
     applies them with :func:`apply_rules`.
 
     Raises:
@@ -555,14 +609,13 @@ def declared_capabilities(
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.configuration.capabilities import AdapterConfigurationCapabilities
 
-    write_operations = declaration.destination_write_operations if isinstance(declaration, PackagedDeclaration) else ()
     return AdapterConfigurationCapabilities(
         adapter_name=declaration.name,
         roles=frozenset(declaration.roles),
         allowed_settings=frozenset(declaration.allowed_settings),
         credential_setting_paths=declaration.credential_setting_paths,
-        supported_destination_write_operations=frozenset(write_operations),
-        destination_schema_validation=destination_schema_accessor is not None,
+        supported_destination_write_operations=frozenset(declaration.destination_write_operations),
+        destination_schema_validation=declaration.destination_schema_read or destination_schema_accessor is not None,
         destination_schema_accessor=destination_schema_accessor,
         destination_access_accessor=destination_access_accessor,
         incremental_extraction=declaration.incremental_extraction,

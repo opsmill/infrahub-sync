@@ -13,6 +13,10 @@
   receipt, because a receipt stores the answer. The route that released the token of an adapter
   source to a build job is removed with the build worker: that token never leaves the Sync API
   (spec 031, FR-069, T247);
+- ``POST /worker/destination-checks/{check_id}/credentials``, for the ``worker`` account only (spec 036,
+  T032; constitution 4.1.0, Principle VI). It answers the execution that holds the claim of a
+  destination check job, with the claim proof, and releases only the credential that the destination
+  of the checked sync configuration names. Like the release to a run, it takes no ``Idempotency-Key``;
 - ``POST /worker/schedules/{schedule_id}/proposed-change-states``, for the ``worker`` account only.
   The Sync API reads the states of the schedule's earlier proposed changes from Infrahub itself,
   with the stored credential of the destination, and answers with the states only. The request
@@ -53,6 +57,7 @@ from .credential_actions import (
     DescribeCredentialRequest,
     ProposedChangeStates,
     ReleaseCredentialsRequest,
+    ReleasedCheckCredentials,
     ReleasedCredentials,
 )
 from .models import ErrorEnvelope
@@ -80,6 +85,7 @@ _RELEASE_CONTRACT = {
     ]
 }
 _RunId = Annotated[str, Path(min_length=1, max_length=200)]
+_CheckId = Annotated[str, Path(min_length=1, max_length=200)]
 _ScheduleId = Annotated[str, Path(min_length=1, max_length=200)]
 _CHANGE_ERRORS: dict[int | str, dict[str, Any]] = {
     status: {"model": ErrorEnvelope} for status in (401, 403, 404, 409, 422, 503)
@@ -186,6 +192,27 @@ def credential_router(
         check could quote a value.
         """
         released = actions.release(principal, run_id, body, proof=proof)
+        return JSONResponse(status_code=200, content=released.model_dump(mode="json"))
+
+    @router.post(
+        "/worker/destination-checks/{check_id}/credentials",
+        response_model=ReleasedCheckCredentials,
+        responses=_RELEASE_ERRORS,
+        openapi_extra=_RELEASE_CONTRACT,
+    )
+    def release_check_credentials(
+        principal: Annotated[Principal, Depends(authenticate_worker)],
+        check_id: _CheckId,
+        body: ReleaseCredentialsRequest,
+        proof: _ClaimProof = None,
+    ) -> JSONResponse:
+        """Return the destination credential of one destination check job to the execution that claimed it.
+
+        Spec 036, T032, constitution 4.1.0 Principle VI: the answer holds at most the credential
+        that the destination of the checked sync configuration names. It is built here and not checked
+        against the model again, as for the release to a run.
+        """
+        released = actions.release_check(principal, check_id, body, proof=proof)
         return JSONResponse(status_code=200, content=released.model_dump(mode="json"))
 
     @router.post(

@@ -21,7 +21,8 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
-from infrahub_sync.configuration import SyncConfiguration
+from infrahub_sync.configuration import PACKAGED_DECLARATIONS, SyncConfiguration
+from tests.helpers.installed_destination import PEERINGMANAGER, install_peeringmanager
 from tests.product_store.sample_adapters import ADMIN, install_samples, sample_configuration_data
 from tests.service.schedule_fixtures import OWNER_TOKEN, ScheduleApi, headers, schedule_api
 
@@ -252,3 +253,75 @@ def test_a_change_that_names_no_configuration_version_validates_nothing(api: Sch
     assert response.status_code == 200, response.text
     assert api.stored(schedule["schedule_id"]).cron == "0 3 * * *"
     assert _validated_with(api, config_id, 1) == ["1.0.0"]
+
+
+# --- A destination adapter that is installed (spec 036, FR-010) ---------------------------------
+
+
+def _sync_configuration_to_installed_destination(name: str) -> SyncConfiguration:
+    data = sample_configuration_data(name)
+    data["configuration"]["destination"] = {
+        "name": PEERINGMANAGER,
+        "settings": {"url": "https://peering-manager.example", "auth_method": "none"},
+    }
+    return SyncConfiguration.model_validate(data)
+
+
+def _configuration_to_installed_destination(api: ScheduleApi) -> str:
+    """Register two versions whose destination is the installed `peeringmanager` while 1.0.0 is active, then install 1.1.0.
+
+    The install validates the latest version only, so the first version has no validation with 1.1.0.
+    """
+    install_samples(api.projection, "1.0.0")
+    install_peeringmanager(api.projection)
+    config_id = api.projection.create_configuration(
+        _sync_configuration_to_installed_destination("sample-to-peering"), registered_by=ADMIN
+    ).config_id
+    api.projection.add_configuration_version(
+        config_id, _sync_configuration_to_installed_destination("sample-to-peering-second"), registered_by=ADMIN
+    )
+    install_samples(api.projection, "1.1.0")
+    return config_id
+
+
+def test_the_install_validates_a_version_whose_destination_is_an_installed_adapter(api: ScheduleApi) -> None:
+    config_id = _configuration_to_installed_destination(api)
+
+    assert _validated_with(api, config_id, 2) == ["1.0.0", "1.1.0"]
+    assert _validated_with(api, config_id, 1) == ["1.0.0"]
+
+
+def test_create_accepts_a_version_whose_destination_is_an_installed_adapter(api: ScheduleApi) -> None:
+    config_id = _configuration_to_installed_destination(api)
+
+    response = api.client.post(
+        "/schedules",
+        json=api.body(config_id=config_id, registry_version=1, write_target="default-branch"),
+        headers=headers(),
+    )
+
+    assert response.status_code == 201, response.text
+    assert _validated_with(api, config_id, 1) == ["1.0.0", "1.1.0"]
+    assert _refusals(api) == []
+
+
+def test_change_accepts_a_version_whose_destination_is_an_installed_adapter(api: ScheduleApi) -> None:
+    config_id = _configuration_to_installed_destination(api)
+    schedule = api.create(config_id=config_id, registry_version=2, write_target="default-branch")
+
+    response = api.post(schedule["schedule_id"], "change", registry_version=1)
+
+    assert response.status_code == 200, response.text
+    assert api.stored(schedule["schedule_id"]).registry_version == 1
+    assert _validated_with(api, config_id, 1) == ["1.0.0", "1.1.0"]
+
+
+def test_the_worker_validation_reads_the_active_version_of_an_installed_destination(api: ScheduleApi) -> None:
+    """The loading step of a run validates with the declarations of the Sync package, as the worker passes them."""
+    config_id = _configuration_to_installed_destination(api)
+
+    validation = api.projection.validate_version_for_adapter(config_id, 1, declarations=PACKAGED_DECLARATIONS)
+
+    assert validation is not None
+    assert validation.findings == ()
+    assert _validated_with(api, config_id, 1) == ["1.0.0", "1.1.0"]

@@ -760,6 +760,8 @@ FROZEN_CODES = frozenset(
         "adapter-role-mismatch",
         "adapter-validator-finding",
         "credential-not-used",
+        # Spec 036, FR-013: `destination.settings.branch` for a destination without branches.
+        "destination-branch-unsupported",
         "endpoint-not-absolute",
         "endpoint-not-relative",
         "finding-limit-reached",
@@ -925,6 +927,18 @@ def _reachable_codes(monkeypatch: pytest.MonkeyPatch) -> set[str]:
         finding.code
         for finding in collect_findings(
             sync_configuration(_unused_credential_configuration_data()), declarations=PACKAGED_DECLARATIONS
+        )
+    )
+    # A branch setting on a destination that is not Infrahub (spec 036, FR-013).
+    branch_on_another_destination = credential_configuration_data()
+    branch_on_another_destination["configuration"]["destination"] = {
+        "name": "peeringmanager",
+        "settings": {"url": "https://peering-manager.example", "branch": "import"},
+    }
+    reached.update(
+        finding.code
+        for finding in collect_findings(
+            sync_configuration(branch_on_another_destination), declarations=PACKAGED_DECLARATIONS
         )
     )
     monkeypatch.setattr(capabilities, "ADAPTER_CODE", _capabilities_with(_raising_validator))

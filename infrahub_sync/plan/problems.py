@@ -780,7 +780,7 @@ def find_problems(
     Nothing here writes to a store or changes an operation.
     """
     if peers is None and destination is not None:
-        peers = destination_only_peers(destination)
+        peers = destination_only_peers(destination, config)
     load_report = list(getattr(getattr(source, "load_report", None), "entries", None) or ())
     destination_schema = getattr(destination, "schema", None)
     view = _build_view(source=source, load_report=load_report, config=config, peers=peers)

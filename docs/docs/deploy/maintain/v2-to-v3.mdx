@@ -69,17 +69,18 @@ does at the destination.
 sync configuration next to it. You run it on your own machine. It does not read the adapter and model files
 that V2 generated, and it never reads or prints a credential value.
 
-### Where the command reads the source adapter's declaration
+### Where the command reads the declarations of the adapters
 
 The declaration of an adapter states the settings the adapter accepts and the credential it
 needs. In V3 the source adapter is an installed adapter, so the command reads its declaration
-from the Sync API. The command uses the address and the token of every other command
+from the Sync API. When the destination is not `infrahub`, such as `peeringmanager`, the command
+reads the declaration of the destination adapter from the Sync API in the same way. The command uses the address and the token of every other command
 (`INFRAHUB_SYNC_API_URL` or `--api-url`, and `INFRAHUB_SYNC_API_TOKEN` or a saved session). It
 reads the declaration of the active version of the adapter. That is the version that registration
 validates the sync configuration with when you register it as a new configuration.
 
-A configuration whose source is `infrahub` needs no Sync API: the Infrahub adapter is part of
-Infrahub Sync. An adapter that the Sync API has not registered, and that Infrahub Sync still
+A configuration whose source and destination are both `infrahub` needs no Sync API: the Infrahub
+adapter is part of Infrahub Sync. An adapter that the Sync API has not registered, and that Infrahub Sync still
 includes, is read from Infrahub Sync, as registration does.
 
 The command stops before it converts anything when the Sync API address is not set, when the Sync
@@ -119,6 +120,10 @@ The command does not make all three changes in two cases:
 The report lists each change, and each of these cases, under `Notes`. When Infrahub refuses an anonymous schema read, the
 report says so and the command changes nothing. Without `--live-schema`, edit the sync configuration by
 hand in the same way.
+
+`--live-schema` reads a schema only when the destination is `infrahub`. For any other destination,
+such as `peeringmanager`, the command reads no destination schema, and the first plan checks the
+mapping against the destination schema.
 
 ### Convert the file and read the report
 
@@ -311,7 +316,7 @@ and names the setting.
 | v2 key | What the command does |
 | --- | --- |
 | `name` | Copies it. |
-| `source.name`, `destination.name` | Copies the name of an adapter whose declaration the command reads. Refuses any other name. The destination must be `infrahub`. |
+| `source.name`, `destination.name` | Copies the name of an adapter whose declaration the command reads. Refuses any other name. Refuses a source whose declaration does not state the role `source`, and a destination whose declaration does not state the role `destination`. |
 | `source.adapter`, `destination.adapter` | Drops it with a note when it names the module of the V2 adapter of the same name. Refuses any other value. |
 | Credential settings, such as `token` or `password` | Leaves every credential setting out of the sync configuration. Writes `credential: <name>` in each block whose V2 authentication method used a credential, and lists the credential to create with the fields it needs. |
 | `auth_method` | Copies a value that V2 accepted. Refuses any other value. |
@@ -339,8 +344,10 @@ this release the command refuses:
   ones the Sync API has registered and the ones Infrahub Sync includes.
 - A custom adapter: an `adapter:` value that is a file path, a dotted path or an entry point.
   Custom adapters are planned for 3.0 (INFP-654).
-- A destination other than Infrahub, including Peering Manager. This release writes only to
-  Infrahub.
+- A destination adapter whose declaration does not state the role `destination`. For a
+  destination other than Infrahub, such as Peering Manager, the command reads the declaration of
+  the active version of the adapter from the Sync API and refuses the destination when it states
+  the role `source` only.
 - A setting that the adapter's declaration does not accept.
 - An `auth_method` value that V2 did not accept.
 - A `${NAME}` placeholder in a setting that V2 did not read from the environment. V2 used the
@@ -353,12 +360,22 @@ this release the command refuses:
   the command.
 - A sync configuration that would fail a registration check.
 
-For the V2 example that writes to Peering Manager, the refusal is:
+For the V2 example that writes to Peering Manager, when the active version of the
+`peeringmanager` adapter declares the role `source` only, the refusal is:
 
 ```text
 error: config.yml cannot be converted (1 reason)
-  destination.name        peeringmanager                      V3 does not write to peeringmanager yet; this release writes only to Infrahub
+  destination.name        peeringmanager                      the peeringmanager adapter does not declare the role destination
 ```
+
+A source adapter whose active version does not declare the role `source` is refused the same way,
+at `source.name`.
+
+When the active version declares the role `destination`, the command converts the file, and
+the Sync API registers the sync configuration. A run that writes to Peering Manager needs an adapter version
+that declares the role `destination`; the Sync worker loads the installed destination adapter
+version that the run uses. Peering Manager has no branches, so there is no branch review and no
+proposed change review for it. See [Write to Peering Manager](../../integrations/peering-manager.mdx#write-to-peering-manager).
 
 ### Check of the first V3 plan against data that V2 wrote
 

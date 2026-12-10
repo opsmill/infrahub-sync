@@ -24,6 +24,7 @@ from infrahub_sync.plan.errors import (
 )
 from infrahub_sync.plan.reader import read_plan_artifact_bytes
 from infrahub_sync.potenda import PlanCheck, Potenda
+from tests.helpers.external_destination import PeeringmanagerAdapter
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
 from tests.plan.ownership_fixtures import granted_ownership
 
@@ -168,6 +169,34 @@ def test_the_lineage_and_planned_field_checks_are_reported_only_where_they_run(t
         "planned_fields",
         "lineage",
     )
+
+
+def test_the_planned_field_check_runs_for_infrahub_and_not_for_a_destination_outside_sync(tmp_path: Path) -> None:
+    """FR-017 of spec 036: the payload field check before dispatch stays limited to Infrahub.
+
+    The destination outside Sync is given a `validate_planned_payload_fields` that fails the case,
+    so the check is shown to be skipped by its type, not by a missing method.
+    """
+    directory = _run_dir(tmp_path)
+    write_artifact(directory, [operation_record()], run_id=RUN_ID, source_snapshot=[])
+
+    infrahub = _infrahub_destination(missing_field=False)
+    infrahub_validated: list[object] = []
+    vars(infrahub)["validate_planned_payload_fields"] = infrahub_validated.append
+    assert "planned_fields" in _check(directory, infrahub).checks
+    assert len(infrahub_validated) == 1
+
+    def refuse(operations: object) -> None:
+        del operations
+        pytest.fail("the planned field check ran for a destination outside Sync")
+
+    external = PeeringmanagerAdapter()
+    vars(external)["validate_planned_payload_fields"] = refuse
+    assert _check(directory, external).checks == FILE_AND_SURFACE_CHECKS
+
+    _potenda(directory, external).apply_plan(ownership=granted_ownership(), config_version=CONFIG_VERSION)
+    assert external.write_attempts == 1
+    assert len(external.store.nodes) == 1
 
 
 def _tear(directory: Path) -> None:

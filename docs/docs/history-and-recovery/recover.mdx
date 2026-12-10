@@ -90,7 +90,46 @@ recorded by an earlier release has none of them and prints as before.
 
 When the destination branch does not exist, the `cause:` line names the branch, and the
 `hint:` line says to create it or to start the run with `--branch <existing branch>`. A
-failure to read the destination schema also prints a `cause:` and a `hint:` line.
+failure to read the destination schema also prints a `cause:` and a `hint:` line. For a
+destination other than Infrahub, the `cause:` line names the destination adapter and the reason
+the read failed, and no branch.
+
+### When a destination other than Infrahub refuses a write
+
+When the destination is not Infrahub and it answers a write with an HTTP error status, the
+failure type says what to do next:
+
+- 400, 409, 422 and the other 4xx statuses not listed here: `destination_rejected_write`. The
+  destination refused the data of the write. Fix the cause, then plan again.
+- 401 and 403: `token_rejected` and `permission_missing`, as for Infrahub.
+- 404: `destination_peer_missing`. The node, or a peer that the operation refers to, does not
+  exist at the destination. Plan again.
+- 429 and 500 to 599: `destination_unavailable`. The destination did not process the write. Check
+  that it is running and accepts requests. When the run keeps its saved plan, the `hint:` line
+  names `infrahub-sync verify` and `infrahub-sync runs resume`, so the rest of the plan is
+  written without a new plan.
+
+The `cause:` line names the destination adapter and the status code, for example:
+
+```text
+apply failed: OperationApplyFailedError
+failure type: destination_unavailable (destination peeringmanager)
+cause: The destination (peeringmanager) did not process a write to InfraAutonomousSystem (HTTP 503)
+```
+
+The failure record and the failure message never hold the text of an exception of the adapter,
+because it can hold a token or the data that was sent. For a write that the destination answered
+with an HTTP status other than 401 or 403, the record holds `destination_response` when that answer
+has a body that Sync can read: the start of the body, at most 1,000 characters, with the credential
+values of the run replaced by `***` and control characters removed. The command prints it on the
+line `destination response:`. An answer with an empty or unreadable body adds no
+`destination_response`, and the command prints no `destination response:` line. The record never
+holds the address, the request or a header.
+
+A write to such a destination that times out, or whose connection fails, is a failed operation
+too, with the operations written before it. A request that the adapter could not send, for example
+because the destination address is not valid, stops the apply as a defect: the command prints the
+traceback, and the run still records the operations written before it.
 
 ### When another write holds the configuration
 

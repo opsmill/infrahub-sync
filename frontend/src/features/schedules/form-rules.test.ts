@@ -138,6 +138,7 @@ describe("formProblems", () => {
     timezone: "Europe/Paris",
     operation: "sync" as "plan" | "sync",
     writeTarget: "branch-review" as string | null,
+    destinationPending: false,
     allowedOperations: undefined as readonly ("plan" | "sync")[] | undefined,
     lateProblem: undefined,
   };
@@ -177,6 +178,12 @@ describe("formProblems", () => {
       "Choose where each run writes.",
     ],
     [
+      "plan and write while the destination of the version is being read",
+      { destinationPending: true },
+      "target",
+      "Loading the destination of this version.",
+    ],
+    [
       "plan and write for an account that manages plan schedules only",
       { allowedOperations: ["plan"] },
       "mode",
@@ -190,6 +197,12 @@ describe("formProblems", () => {
     ],
   ])("%s", (_name, edit, field, text) => {
     expect(formProblems({ ...ready, ...(edit as Partial<FormCheck>) })).toEqual([{ field, text }]);
+  });
+
+  it("does not wait for the destination of a plan-only schedule", () => {
+    expect(
+      formProblems({ ...ready, operation: "plan", writeTarget: null, destinationPending: true })
+    ).toEqual([]);
   });
 
   it("needs no write target for plan only", () => {

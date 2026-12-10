@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from infrahub_sync import SyncAdapter, SyncInstance
+from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME
 
 from .capabilities import UnknownCredentialMethodError, credential_field_map
 from .credentials import _REGISTERED_CONTEXT, CredentialConfigurationError
@@ -30,6 +31,27 @@ def effective_destination_branch(settings: Mapping[str, Any] | None, run_branch:
     if isinstance(declared, str) and declared:
         return declared
     return run_branch or "main"
+
+
+def destination_has_branches(name: str) -> bool:
+    """Return whether the destination adapter ``name`` has branches (spec 036, FR-012).
+
+    Only the destination adapter named exactly ``infrahub`` has branches. Any other name,
+    ``my-infrahub`` or ``Infrahub`` included, has none.
+    """
+    return name == INFRAHUB_ADAPTER_NAME
+
+
+def destination_branch(settings: Mapping[str, Any] | None, name: str, run_branch: str | None) -> str | None:
+    """Return the branch a run of the destination adapter ``name`` works against, or ``None``.
+
+    For the Infrahub destination, the branch of :func:`effective_destination_branch`. A
+    destination without branches has none, whatever the settings and the run request say: the
+    run computes and stores no branch (spec 036, FR-012).
+    """
+    if not destination_has_branches(name):
+        return None
+    return effective_destination_branch(settings, run_branch)
 
 
 def _fill_released_values(

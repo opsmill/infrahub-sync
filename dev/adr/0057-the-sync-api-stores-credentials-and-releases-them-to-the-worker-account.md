@@ -1,7 +1,7 @@
 # 57. The Sync API stores credentials and releases them to the worker account
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
-**Date**: 2026-11-21, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) and by [ADR 0072](0072-destination-adapters-read-their-schema-through-a-class-method.md), for the release to a destination check job
+**Date**: 2026-11-21, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed) and [the release to a destination check job](#amendment-2026-12-08-the-release-to-a-destination-check-job))
 **Source**: `dev/specs/027-stored-credentials/research.md` (R1 to R7, R11, R12),
 `dev/specs/027-stored-credentials/spec.md` (FR-004, FR-005, FR-007, FR-017, FR-021),
 `dev/specs/027-stored-credentials/data-model.md`,
@@ -245,3 +245,7 @@ This is an exception to the rule that start-up changes no existing table.
 ## Amendment, 2026-12-08: plan approval is removed
 
 [ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. `approve` no longer exists, and runs keep no approval record, so a configuration version has no approvals to keep. The body above is unchanged; where it describes plan approval, this amendment takes precedence.
+
+## Amendment, 2026-12-08: the release to a destination check job
+
+[ADR 0072](0072-destination-adapters-read-their-schema-through-a-class-method.md) adds a third worker route, `POST /worker/destination-checks/{check_id}/credentials`, after the product owner amended constitution principle VI to version 4.1.0. It releases the stored credential that the destination of a checked package names to the sync worker execution that holds the active claim of a destination check job, with the proof of that claim, while the account that started the check holds `manage-configurations` (an administrator or a Configuration Manager; constitution 4.1.0 wording decided by the product owner on 2026-12-08). A check that a newer check of the same account and configuration version replaced receives nothing. The Sync API no longer decrypts a destination token to read a destination schema itself. The body above is unchanged; where it says that only a run in progress receives a value, this amendment takes precedence.

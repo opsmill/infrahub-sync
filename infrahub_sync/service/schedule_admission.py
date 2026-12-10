@@ -23,7 +23,7 @@ from infrahub_sync.configuration import (
     parse_stored_sync_configuration,
 )
 from infrahub_sync.configuration.removed_credential_format import CREDENTIAL_FORMAT_REMOVED_REASON
-from infrahub_sync.configuration.runtime import effective_destination_branch
+from infrahub_sync.configuration.runtime import destination_branch, destination_has_branches
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_REASON
 from infrahub_sync.product_store import (
     ConfigurationNotFoundError,
@@ -76,6 +76,7 @@ _DOT_RUN = re.compile(r"\.{2,}")
 _VERSION_NOT_FOUND = "configuration-version-not-found"
 _VERSION_INVALID = "configuration-version-invalid"
 _BRANCH_DECLARED = "schedule-branch-declared"
+_DESTINATION_HAS_NO_BRANCHES = "destination-has-no-branches"
 # The states of an earlier proposed change in which a person merged, closed or deleted it, and
 # the outcome of the event that records it as kept. ``merging`` counts as merged and ``canceled``
 # as closed (research R15); ``missing`` is a proposed change that Infrahub no longer holds.
@@ -306,7 +307,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
     if isinstance(version, str):
         event = _start_event(schedule, SCHEDULE_START_FAILED, "failed", start, now, cause=version)
         return not_run("failed", event)
-    configuration_checksum, sync_name, settings = version
+    configuration_checksum, sync_name, settings, destination_name = version
     in_progress = projection.run_in_progress(schedule.config_id, now, receipt_age_limit)
     if schedule.waiting_start_at is not None and not waiting:
         event = _start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-start-waiting", start, now, run_id=in_progress)
@@ -361,7 +362,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         destination_branch=(
             branch_review_branch(schedule.name, schedule.schedule_id, start)
             if branch_review
-            else effective_destination_branch(settings, None)
+            else destination_branch(settings, destination_name, None)
         ),
         trigger_type="scheduled",
         schedule_id=schedule.schedule_id,
@@ -448,8 +449,13 @@ def _in_cadence(schedule: ScheduleRecord, start: datetime) -> bool:
 
 def _runnable_version(
     projection: ProductProjection, schedule: ScheduleRecord
-) -> tuple[str, str, Mapping[str, Any] | None] | str:
-    """Return the checksum, the name and the destination settings of the schedule's version, or a refusal code."""
+) -> tuple[str, str, Mapping[str, Any] | None, str] | str:
+    """Return the checksum, the name, the destination settings and the destination adapter of the schedule's version.
+
+    Or a refusal code: ``destination-has-no-branches`` for a schedule with branch review whose
+    destination has no branches (spec 036, FR-013), which the Sync API refuses when the schedule
+    is created or changed.
+    """
     stored = projection.lookup_configuration_version(schedule.config_id, schedule.registry_version).value
     if stored is None:
         return _VERSION_NOT_FOUND
@@ -462,12 +468,27 @@ def _runnable_version(
         return _VERSION_INVALID
     if sync_configuration.configuration.store is not None:
         return UNSUPPORTED_STORE_REASON
-    settings = sync_configuration.configuration.destination.settings
+    destination = sync_configuration.configuration.destination
+    refused = (
+        _branch_review_refusal(destination.name, destination.settings)
+        if schedule.write_target == "branch-review"
+        else None
+    )
+    if refused is not None:
+        return refused
+    return stored.configuration_checksum, sync_configuration.configuration.name, destination.settings, destination.name
+
+
+def _branch_review_refusal(destination_name: str, settings: Mapping[str, Any] | None) -> str | None:
+    """Return why a run with branch review cannot write to this destination, or ``None``."""
+    if not destination_has_branches(destination_name):
+        # Only an Infrahub destination has branches (spec 036, FR-013).
+        return _DESTINATION_HAS_NO_BRANCHES
     declared = (settings or {}).get("branch")
-    if schedule.write_target == "branch-review" and isinstance(declared, str) and declared:
+    if isinstance(declared, str) and declared:
         # A run with branch review would write to the declared branch with no review (R11).
         return _BRANCH_DECLARED
-    return stored.configuration_checksum, sync_configuration.configuration.name, settings
+    return None
 
 
 def missed_starts(

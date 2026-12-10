@@ -33,11 +33,12 @@ from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.source_archive import project_files
 from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.execution import redaction_scope
-from infrahub_sync.product_store.adapter_sources_stored import unpack_source
+from infrahub_sync.product_store.adapter_sources_stored import pack_source, unpack_source
 from infrahub_sync.service import adapter_actions, adapter_source_install
 from infrahub_sync.service.orchestration import Submission
 from infrahub_sync.service.settings import ADAPTER_SOURCE_MAX_BYTES_ENV, RUNTIME_INDEX_URL_ENV
 from tests.adapter_files.archives import adapter_members, declaration_bytes, zip_bytes
+from tests.adapter_files.chain_projects import CHAIN_DIRECTORY, CHAIN_LOCK, chain_repository, chain_source
 from tests.adapter_files.git_server import GIT, GitServer, TestRepository
 from tests.adapter_files.package_index import PackageIndexServer, TestAuthority, marker_library_wheel, unused_address
 from tests.product_store.sample_adapters import install_adapter_file, sample_configuration_data
@@ -943,3 +944,154 @@ def test_a_stop_during_the_install_releases_its_retry_key(
     retried = site.install(key="stopped")
 
     assert retried.status_code == 201, retried.text
+
+
+# --- An adapter that depends on other adapters of the same repository (ADR 0073) --------------------
+
+
+def _load_on_a_worker(site: Site, tmp_path: Path, adapter: str, run_key: str) -> Any:  # noqa: ANN401 - the loaded adapter
+    """Plan a run of a configuration whose source is ``adapter``, and load the adapter as a worker does."""
+    from infrahub_sync.adapter_files.loading import AdapterLoadSettings, load_registered_adapter
+    from infrahub_sync.product_store.claim_proof import worker_claim_scope
+    from infrahub_sync.service import worker_install
+    from infrahub_sync.service.settings import runtime_network
+
+    data = sample_configuration_data(f"{adapter}-prod")
+    data["configuration"]["source"]["name"] = adapter
+    sync_configuration = SyncConfiguration.model_validate(data)
+    version = site.api.store.create_configuration(sync_configuration, registered_by=site.api.identifier("admin"))
+    created = site.api.client.post(
+        "/runs",
+        headers=admin_headers(run_key),
+        json={
+            "operation": "plan",
+            "config_id": version.config_id,
+            "registry_version": version.registry_version,
+            "reason": "load the adapter on a worker",
+        },
+    )
+    assert created.status_code in {200, 201, 202}, created.text
+    run_id = created.json()["run"]["run_id"]
+    run = site.api.store.lookup_run(run_id).value
+    assert run is not None
+    settings = AdapterLoadSettings(unpack_directory=tmp_path / "worker" / "imports")
+    install = worker_install.stored_source_installer(settings, network=runtime_network())
+    with redaction_scope(), worker_claim_scope() as proof:
+        assert site.api.store.claim_execution(
+            run_id,
+            run.prefect_executions[-1].flow_run_id,
+            worker_id="6d1f6f7e-0000-4000-8000-000000000002",
+            proof=proof,
+        )
+        return load_registered_adapter(
+            site.api.store,
+            run_id=run_id,
+            config_id=version.config_id,
+            registry_version=version.registry_version,
+            sync_configuration=sync_configuration,
+            scratch=tmp_path,
+            settings=AdapterLoadSettings(unpack_directory=settings.unpack_directory, install=install),
+        )
+
+
+def test_an_adapter_that_subclasses_two_adapters_of_its_repository_installs_and_loads_through_the_chain(
+    site: Site, repository: TestRepository, git_server: GitServer, tmp_path: Path
+) -> None:
+    """FR-008, FR-010 of the adapters repository: the shape of `peeringmanager`, `djangorestapi` and `genericrestapi`."""
+    from infrahub_sync.adapter_files.loading import release_loaded_adapters
+
+    commit = repository.commit(chain_repository())
+    repository.tag("peering/v1.2.0")
+    site.create_source("acme", git_server.address(), TOKEN)
+
+    response = site.install(reference="peering/v1.2.0", directory=CHAIN_DIRECTORY)
+
+    assert response.status_code == 201, response.text
+    version = site.api.store.read_adapter_version("peering", "1.2.0")
+    stored = site.api.store.read_stored_source("peering", "1.2.0")
+    assert version is not None
+    assert stored is not None
+    assert version.git_commit == commit
+    # The stored source holds the members below their paths, and no other adapter of the commit (FR-010).
+    assert unpack_source(stored.content) == chain_source()
+    # The checksum of the version covers the files of the members.
+    assert stored.sha256 == version.sha256 == pack_source(chain_source()).sha256
+    libraries = {entry["name"] for entry in json.loads(version.libraries)["libraries"]}
+    assert libraries == {"infrahub-sync-peering", "infrahub-sync-django", "infrahub-sync-generic", "marker-lib"}
+    try:
+        loaded = _load_on_a_worker(site, tmp_path, "peering", "plan-peering")
+        assert loaded is not None
+        assert loaded.adapter_class.chain == ("peering", "django", "generic")
+        assert [base.__module__ for base in loaded.adapter_class.__mro__[1:3]] == [
+            "infrahub_sync_django.adapter",
+            "infrahub_sync_generic.adapter",
+        ]
+        installed = sorted(path.name for path in loaded.directory.iterdir())
+        assert "infrahub_sync_generic" in installed
+        assert "infrahub_sync_unused" not in installed
+        assert "marker_lib" in installed
+    finally:
+        release_loaded_adapters()
+
+
+def test_a_change_to_a_member_is_another_checksum_for_the_same_version(
+    site: Site, repository: TestRepository, git_server: GitServer
+) -> None:
+    """A member is part of the stored source: a change to it needs a new version of the adapter (FR-016)."""
+    repository.commit(chain_repository())
+    repository.tag("peering/v1.2.0")
+    changed = chain_repository()
+    changed["adapters/generic/infrahub_sync_generic/adapter.py"] += b"# a fix of the base adapter\n"
+    repository.commit(changed)
+    repository.tag("peering/v1.2.0-fix")
+    site.create_source("acme", git_server.address(), TOKEN)
+    assert site.install(key="first", reference="peering/v1.2.0", directory=CHAIN_DIRECTORY).status_code == 201
+
+    refused = site.install(key="fix", reference="peering/v1.2.0-fix", directory=CHAIN_DIRECTORY)
+
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "adapter-version-exists")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "condition"),
+    [
+        pytest.param(
+            'directory = "../generic"', 'directory = "../../../generic"', "outside the fetched repository", id="outside"
+        ),
+        pytest.param(
+            'source = { directory = "../django" }', 'source = { editable = "../django" }', "'editable'", id="editable"
+        ),
+    ],
+)
+def test_a_directory_outside_the_repository_or_an_editable_source_is_refused_and_nothing_is_stored(  # noqa: PLR0913, PLR0917 - local service fixtures
+    site: Site, repository: TestRepository, git_server: GitServer, old: str, new: str, condition: str
+) -> None:
+    files = chain_repository()
+    files[f"{CHAIN_DIRECTORY}/uv.lock"] = CHAIN_LOCK.replace(old, new).encode()
+    repository.commit(files)
+    repository.tag("v1.0.0")
+    site.create_source("acme", git_server.address(), TOKEN)
+
+    response = site.install(directory=CHAIN_DIRECTORY)
+
+    assert (response.status_code, response.json()["error"]["code"]) == (422, "adapter-source-local-path")
+    assert condition in response.json()["error"]["message"]
+    assert site.index.seen == []
+    site.nothing_was_stored("peering")
+    assert site.api.store.read_adapter_version("peering", "1.2.0") is None
+    assert site.api.store.read_stored_source("peering", "1.2.0") is None
+
+
+def test_an_adapter_with_no_directory_source_stores_the_same_source_as_before(
+    site: Site, repository: TestRepository, git_server: GitServer
+) -> None:
+    """FR-011: other adapters in the commit change nothing in the stored source or the checksum of `marker`."""
+    repository.commit({**marker_project(), **chain_repository()})
+    repository.tag("v1.0.0")
+    site.create_source("acme", git_server.address(), TOKEN)
+
+    assert site.install().status_code == 201
+
+    version = site.api.store.read_adapter_version("marker", "1.0.0")
+    assert version is not None
+    assert version.sha256 == pack_source(project_files(_MARKER_PROJECT)).sha256

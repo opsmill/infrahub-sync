@@ -48,7 +48,7 @@ not.
 
 The `code` is the stable part of a finding. The message wording and the printed layout may
 change; the code will not. Four enumerations are emitted: the declared-content core's
-thirteen error codes below, the three stored credential codes, the nine destination-schema codes
+fourteen error codes below, the three stored credential codes, the nine destination-schema codes
 (emitted only when `validate` is given an explicit destination-schema opt-in), and the
 three warning-channel codes. When two checks of the declared-content core reach the same
 pointer, the first to judge it is the one that reports.
@@ -59,6 +59,7 @@ pointer, the first to judge it is the one that reports.
 | `adapter-role-mismatch` | The adapter named for this role cannot serve it — most often a source-only adapter declared as the destination. | `/configuration/source` or `/configuration/destination` |
 | `adapter-validator-finding` | The adapter's own configuration check failed, or handed back something unusable. Nothing the adapter said is carried into the message, so read the adapter's own findings for detail. | `/configuration/<role>` |
 | `credential-not-used` | The block names a stored credential with `credential`, but its adapter and `auth_method` use none, for example `auth_method: none`. Remove `credential`. | `/configuration/<role>/credential` |
+| `destination-branch-unsupported` | The sync configuration sets `destination.settings.branch`, but the destination is not Infrahub. Only the destination adapter named `infrahub` has branches. Remove `destination.settings.branch`. | `/configuration/destination/settings/branch` |
 | `endpoint-not-absolute` | A `url` or `base_url` setting is not an absolute `http` or `https` URL. | the setting |
 | `endpoint-not-relative` | An `api_endpoint` or `endpoint` setting carries a scheme or a host. It names a path beneath the absolute URL, not a second address. | the setting |
 | `finding-limit-reached` | The sync configuration carries more than 256 defects and the rest were not reported. It is reported first, not last, and it is counted as a finding: when it fires the reported set holds 257 items, not 256. Its severity is the highest one among the findings it stands for: `error` when any suppressed finding is an error, `warning` when they are all warnings — so a cut can neither hide an error nor invent one. | the whole sync configuration |
@@ -92,9 +93,11 @@ apply or a resume run the same check and refuse with HTTP 422 and the same code.
 #### Destination schema validation codes
 
 These nine codes are emitted **only on the explicit opt-in**: `validate` given a
-destination-schema options object, which `configs validate --branch <name>` and the `branch`
-parameter of `POST /configs/{config_id}/versions/{registry_version}/validate` send. The named
-branch is the one read; without a name, the sync configuration's declared destination branch is read.
+destination-schema options object, which only a destination check job passes, in a sync worker
+(spec 036, FR-022). `configs validate --branch <name>` or `--destination`, and the `branch` or
+`destination=true` parameter of `POST /configs/{config_id}/versions/{registry_version}/validate`,
+queue that job. The named branch is the one read; without a name, the sync configuration's declared destination
+branch is read, and a destination without branches is read with no branch.
 The default `validate` path judges declared content only, performs no schema read and no
 network I/O, and never emits them. All nine carry an `error` severity.
 
@@ -385,6 +388,30 @@ secret, and the stored checksum covers that block.
 
 [Manage stored credentials](../integrations/credentials.mdx#versions-registered-with-the-earlier-format)
 gives the steps to register such a configuration again.
+
+## Destination check job records
+
+A destination check that a person starts from the configuration page, or with `configs validate`
+or `configs check` and `--branch` or `--destination`, is one row of `destination_check_jobs`
+(spec 036, FR-022). The row holds:
+
+- the account that started the check, and the sync configuration of a check of an unregistered sync configuration or the
+  configuration and the version of a check of a registered version;
+- the name of the stored credential that the destination names, the only credential that the Sync
+  API releases to the job, and never its value;
+- the branch and the page of findings that the request asked for;
+- the state (`queued`, `running`, `done` or `failed`), the worker and the flow run that claimed the
+  job, the digest of the proof of the claim (never the proof) and the end of the claim;
+- the result (the findings, the destination schema fingerprint and how the destination read
+  ended), or the failure type.
+
+The sync configuration of a check of an unregistered sync configuration is cleared when the job ends. A row that ended,
+that no worker claimed, or whose worker claim ended, more than seven days ago is removed with its
+sync configuration when a new row is written. A worker whose claim ended records no end. Once the flow run of
+a new check is submitted, the new check of the same account, of the same kind, for the same
+configuration version, or the same sync configuration, ends the earlier queued or running check with the
+failure `replaced`. The store creates the table on an
+existing database; it adds no column to another table.
 
 ## Artifact publication and lookup
 

@@ -10,7 +10,7 @@ from diffsync.store.local import LocalStore
 
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.cache.paths import run_dir as stored_run_dir
-from infrahub_sync.configuration.runtime import effective_destination_branch
+from infrahub_sync.configuration.runtime import destination_branch
 from infrahub_sync.configuration.storage import UnsupportedSyncStoreError
 from infrahub_sync.generator import render_template
 from infrahub_sync.generic_peers import generic_peers_for_destination as _generic_peers_for_order
@@ -188,8 +188,9 @@ def get_potenda_from_instance(  # pylint: disable=too-many-positional-arguments 
         "adapter": sync_instance.destination,
         "internal_storage_engine": destination_store,
     }
-    if "infrahub" in sync_instance.destination.name.lower():
-        dest_kwargs["branch"] = effective_destination_branch(sync_instance.destination.settings, branch)
+    dest_branch = destination_branch(sync_instance.destination.settings, sync_instance.destination.name, branch)
+    if dest_branch is not None:
+        dest_kwargs["branch"] = dest_branch
 
     try:
         dst = destination(**dest_kwargs)
@@ -331,8 +332,9 @@ class PlanApplier:
             "adapter": sync_instance.destination,
             "internal_storage_engine": _in_memory_store(sync_instance),
         }
-        if "infrahub" in sync_instance.destination.name.lower():
-            dest_kwargs["branch"] = effective_destination_branch(sync_instance.destination.settings, branch)
+        dest_branch = destination_branch(sync_instance.destination.settings, sync_instance.destination.name, branch)
+        if dest_branch is not None:
+            dest_kwargs["branch"] = dest_branch
         try:
             destination = destination_class(**dest_kwargs)
         except (ValueError, TypeError) as exc:

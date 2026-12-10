@@ -10,7 +10,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   identifiers, and recursive peer references.
 - [0002 — The destination planned-write surface is a Protocol](0002-planned-write-destination-protocol.md)
   — the typed boundary a saved-plan apply writes through, and the member-presence-only limit of
-  the runtime check.
+  the runtime check. Follow-up of 2026-12-08: the peer resolver Protocol that names no adapter.
 - [0003 — The replace-set flush is a targeted relationship write](0003-replace-set-flush-is-a-targeted-relationship-write.md)
   — **superseded by 0012** — why no whole-node re-render can flush a reconciled peer set, and the
   live test that pins the destination's replace semantics.
@@ -43,7 +43,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why the private-render gate was retired, how an update is keyed by an id recorded at plan
   time and a create by proving its own payload, and what plan format 3 carries. Closes AD067.
 - [0014 — V3 writes through saved-plan apply](0014-v3-writes-through-saved-plan-apply.md)
-  — why the direct DiffSync write path is removed from v3.
+  — why the direct DiffSync write path is removed from v3. Follow-up of 2026-12-08: writes to destinations
+  other than Infrahub, see 0072.
 - [0015 — Images publish to Harbor through one reusable workflow](0015-images-publish-to-harbor-through-one-reusable-workflow.md)
   — why the artifact handoff became a Harbor build-and-push workflow, how a tag waits for every
   platform's smoke test, and when `latest` moves.
@@ -59,7 +60,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   withholds the deletes of a kind it cannot match, and asks for a confirmation at apply.
 - [0021 — A run's failure record holds a structured cause built from allowlisted fields](0021-a-failure-record-holds-a-structured-cause.md)
   — why a failed run records a failure type, the system involved and
-  Infrahub's own message of a rejected write, and never the text of any other error.
+  Infrahub's own message of a rejected write. Its amendment of 2026-12-09 adds two texts of another system,
+  redacted and capped: `destination_response`, the start of the answer of a destination other than Infrahub to a
+  refused write, and Pydantic's message of a failed read for an allow-list of error types. No other error text
+  is recorded.
 - [0022 — Saved plan format 4 holds the plan report](0022-saved-plan-format-4.md)
   — the report file and the manifest's `report` record, how the plan checksum
   binds the left-out count the apply checks, and why formats 2 and 3 can no longer be applied.
@@ -180,7 +184,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   after 3 automatic resumes or after one that saved no progress, and how fixed idempotency keys
   submit each step once. Amends 0027.
 - [0057 — The Sync API stores credentials and releases them to the worker account](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md)
-  — **amended by 0071** — why a package names a stored credential in each block, how values are encrypted with a key
+  — **amended by 0071 and 0072** — why a package names a stored credential in each block, how values are encrypted with a key
   that only the Sync API holds, what the two routes of the `worker` account return, which stored
   versions are refused, and the limits of the execution check and of the receipt check.
   Supersedes 0039; partly supersedes 0026 and 0040.
@@ -222,7 +226,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   upgrade needs no migration, and why a queued write, a resume and a schedule start check that the account is
   still active. Amends 0049, 0054, 0062 and 0063.
 - [0067 — Adapters are installed from Git and stored in the product store, with no build worker and no adapter file](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md)
-  — the amendment of constitution principle VI, with record 0069 to version 3.0.0: why the Sync API fetches a
+  — **amended by 0073** — the amendment of constitution principle VI, with record 0069 to version 3.0.0: why the Sync API fetches a
   source once and stores it in PostgreSQL, why the token of an adapter source never leaves the Sync API, why
   sync workers read the package index settings, and why a deployment needs network access. Supersedes 0058 and
   0065; partly supersedes 0061, 0063 and 0064.
@@ -231,9 +235,12 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   list of a release pins each maintained adapter by commit, which adapters a start replaces, and the order of a
   Sync release. Partly supersedes 0061 and 0062.
 - [0069 — The Infrahub adapter and the Generic REST adapter leave the Sync package](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
-  — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
+  — **amended by 0073** — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
   Infrahub adapter from Git, why verify, apply and resume use the version that the plan recorded, and why
-  `genericrestapi` becomes a workspace member. Partly supersedes 0061, 0062 and 0064.
+  `genericrestapi` becomes a project of the adapters repository that other adapters depend on. Partly supersedes
+  0061, 0062 and 0064. Its amendment of 2026-12-09 records that 0073 replaces its text that names a uv workspace
+  member: an install accepts a `directory` source inside the same repository with no build step of its own, and
+  refuses an `editable` or `virtual` source, which is what a uv workspace member gets.
 - [0070 — Sync workers pre-heat on a PostgreSQL notification, and check their installed directories against a local manifest](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md)
   — why workers install every active version before a run needs it, why a notification replaces a poll, where
   installed directories live, and what the manifest check finds and does not find. Partly supersedes 0061.
@@ -242,6 +249,17 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   human approval means for `apply`, `runs resume`, `sync`, schedules and automatic resume, and why a database
   that an earlier build created is created again. Supersedes 0037; amends 0052 and 0056, and the
   approval parts of 0027, 0029, 0033, 0036, 0038, 0046, 0050, 0057 and 0066.
+- [0072 — Destination adapters read their schema through a class method](0072-destination-adapters-read-their-schema-through-a-class-method.md)
+  — why a destination adapter outside Sync reads its schema with the class method `read_destination_schema`, why
+  its declaration states the yes/no field `destination_schema_read`, why that field sets schema validation in the
+  Sync API without a schema-read function, why the peer resolver is a Protocol that names no adapter, and why the
+  destination check of the configuration page is a worker job for every destination. It amends constitution
+  principle VI to version 4.1.0: the Sync API releases the destination credential to the claim of a destination
+  check job.
+- [0073 — An adapter lock may take another directory of the same repository as a `directory` source](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
+  — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
+  why every other local source stays refused, how the stored source and its checksum hold each directory, and
+  how a worker installs it. Partly amends 0067 and 0069.
 
 ## Related
 

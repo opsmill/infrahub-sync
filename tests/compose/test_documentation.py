@@ -370,7 +370,10 @@ def test_no_documented_shell_line_calls_the_removed_wrapper() -> None:
 
 def test_the_page_still_names_the_cli_service() -> None:
     """The plain CLI is the default, and the page still shows how to run it in a container."""
-    assert any(line.startswith(f"{CLI_SERVICE_PREFIX} cli ") for line in shell_lines(section(page(), "Run the CLI from the Compose deployment")))
+    assert any(
+        line.startswith(f"{CLI_SERVICE_PREFIX} cli ")
+        for line in shell_lines(section(page(), "Run the CLI from the Compose deployment"))
+    )
 
 
 @pytest.mark.parametrize("variable", sorted(required_compose_variables()))
@@ -469,7 +472,11 @@ DOCS_ROOT = REPO_ROOT / "docs" / "docs"
 @pytest.mark.parametrize("category", ERROR_CATEGORIES)
 def test_the_status_section_documents_every_error_category(category: str) -> None:
     """An operator names the failed component's reason from the Compose page alone."""
-    rows = [line for line in section(page(), "The status procedure of a Compose deployment").splitlines() if line.startswith("| ")]
+    rows = [
+        line
+        for line in section(page(), "The status procedure of a Compose deployment").splitlines()
+        if line.startswith("| ")
+    ]
 
     assert any(row.startswith(f"| `{category}` |") for row in rows), category
 
@@ -477,7 +484,11 @@ def test_the_status_section_documents_every_error_category(category: str) -> Non
 @pytest.mark.parametrize("state", ["live", "stale"])
 def test_the_status_section_documents_every_worker_state(state: str) -> None:
     """`/api/health` lists each worker as `live` or `stale`."""
-    rows = [line for line in section(page(), "The status procedure of a Compose deployment").splitlines() if line.startswith("| ")]
+    rows = [
+        line
+        for line in section(page(), "The status procedure of a Compose deployment").splitlines()
+        if line.startswith("| ")
+    ]
 
     assert any(row.startswith(f"| `{state}` |") for row in rows), state
 

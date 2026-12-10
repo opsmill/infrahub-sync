@@ -39,7 +39,8 @@ ConfigurationValidator = Callable[[SyncConfiguration, AdapterRole], Sequence[Val
 # (name -> {"peer", "cardinality", "optional", "kind", "read_only"}). Raises DestinationSchemaReadError
 # and nothing else for a read that fails; performs I/O only when called, never at import.
 # A destination that names a stored credential reads with the token of `destination_token`.
-DestinationSchemaAccessor = Callable[[SyncConfiguration, str], Mapping[str, Any]]
+# The branch is `None` for a destination without branches (spec 036, FR-003).
+DestinationSchemaAccessor = Callable[[SyncConfiguration, str | None], Mapping[str, Any]]
 _SCHEMA_READ_REASON = re.compile(r"^[a-z]{1,32}$")
 _ADAPTER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
 _ADAPTER_ROLES: frozenset[AdapterRole] = frozenset({"source", "destination"})
@@ -127,13 +128,11 @@ class AdapterConfigurationCapabilities:
         if "destination" not in roles and write_operations:
             msg = f"source-only adapter {self.adapter_name!r} cannot declare destination writes"
             raise ValueError(msg)
-        if self.destination_schema_validation != (self.destination_schema_accessor is not None):
-            # The declaration and the accessor are one fact: declaring schema validation
-            # without a working accessor — or the reverse — is a registration-time error.
-            msg = (
-                f"adapter {self.adapter_name!r} must declare destination schema validation "
-                "together with its schema accessor"
-            )
+        if self.destination_schema_accessor is not None and not self.destination_schema_validation:
+            # An accessor implies validation. Validation without an accessor is a destination
+            # whose declaration states the schema read, in a process that has not loaded the
+            # adapter (spec 036, FR-006): only a process that loads it holds the accessor.
+            msg = f"adapter {self.adapter_name!r} has a schema accessor but does not declare destination schema validation"
             raise ValueError(msg)
         if len(credential_setting_paths) != len(set(credential_setting_paths)):
             msg = f"adapter {self.adapter_name!r} contains duplicate credential paths"
@@ -301,7 +300,7 @@ def _resolved_client_settings(sync_configuration: SyncConfiguration, branch: str
     return url, pin_infrahub_sdk_authority(sdk_config)
 
 
-def _read_infrahub_destination_schema(sync_configuration: SyncConfiguration, branch: str) -> Mapping[str, Any]:
+def _read_infrahub_destination_schema(sync_configuration: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
     """Read one destination schema snapshot from a live Infrahub server.
 
     The bundled accessor behind ``infrahub``'s schema-validation declaration. Only the
@@ -316,7 +315,13 @@ def _read_infrahub_destination_schema(sync_configuration: SyncConfiguration, bra
     the schema checks handle. The SDK-call arms carry exception type names, never
     third-party content; a normalization failure carries one fixed message
     (:func:`_normalized_schema_snapshot`).
+
+    Infrahub has branches, so a read without a branch (``None``, the branch of a destination
+    without branches) is refused with the reason ``nobranch`` before any request.
     """
+    if branch is None:
+        msg = "the Infrahub destination schema is read on a branch, and no branch was given"
+        raise DestinationSchemaReadError(msg, reason="nobranch")
     schema = _infrahub_call(sync_configuration, branch, "schema read", lambda client: client.schema.all(branch=branch))
     return _normalized_schema_snapshot(schema)
 

@@ -36,6 +36,9 @@ TerminalOutcome = Literal["succeeded", "failed", "cancelled", "abandoned", "ambi
 MAX_FAILURE_CAUSE_TEXT = 1000
 # The longest Infrahub error code, node kind and attribute name a stage failure record holds.
 MAX_FAILURE_NAME_TEXT = 128
+# The longest excerpt of the body of a destination's answer to a failed write that a stage
+# failure record holds (`destination_response`, spec 036 T031).
+MAX_DESTINATION_RESPONSE_TEXT = 1000
 
 # The fixed next actions the service records and the CLI prints as `hint:`. Defined here because
 # the CLI and the service both import this module, and the CLI uses them for a record an older
@@ -1403,11 +1406,34 @@ class PlanLastChangeAccountResource(_ResourceModel):
     display_label: str | None = None
 
 
+class PlanDestinationHeldResource(_ResourceModel):
+    """The value the destination held for one changed field when the plan was made.
+
+    `value` is the attribute value, or for a relationship the list of peer identities, in the
+    form of the operation's planned value. `None` or `[]` means the destination held none.
+    `hidden` is `True` instead of a value for an attribute of a secret kind, such as an Infrahub
+    password: its value is never recorded.
+    """
+
+    value: Any = None
+    hidden: bool | None = None
+
+    # No return annotation on purpose, as on `ErrorDetail`.
+    @model_serializer(mode="wrap")
+    def _one_form_only(self, handler: SerializerFunctionWrapHandler):
+        """Serialize `{"hidden": true}` for a hidden value, else `{"value": ...}`, as the plan records it."""
+        data = handler(self)
+        return {"hidden": True} if self.hidden is True else {"value": data.get("value")}
+
+
 class PlanLastChangeResource(_ResourceModel):
     """Who last changed one field an update proposes to change, and when.
 
     `updated_by` or `updated_at` is `None` when Infrahub holds no value for it, or when the
     plan did not read metadata; review shows such a value as "not recorded".
+
+    `destination_held` is the value the destination held when the plan was made (product owner,
+    2026-12-09). `None` for a plan made before Sync recorded it, or a value it could not record.
     """
 
     operation_id: str = Field(min_length=1)
@@ -1415,6 +1441,16 @@ class PlanLastChangeResource(_ResourceModel):
     field_type: Literal["attribute", "relationship"]
     updated_by: PlanLastChangeAccountResource | None = None
     updated_at: str | None = None
+    destination_held: PlanDestinationHeldResource | None = None
+
+    # No return annotation on purpose, as on `ErrorDetail`.
+    @model_serializer(mode="wrap")
+    def _omit_absent_held_value(self, handler: SerializerFunctionWrapHandler):
+        """Leave `destination_held` out when no value is recorded, as the plan's own record does."""
+        data = handler(self)
+        if self.destination_held is None:
+            data.pop("destination_held", None)
+        return data
 
 
 class PlanResource(_ResourceModel):
@@ -1440,6 +1476,7 @@ class PlanResource(_ResourceModel):
 
 FailureType = Literal[
     "destination_rejected_write",
+    "destination_unavailable",
     "system_unreachable",
     "system_timeout",
     "token_rejected",
@@ -1480,6 +1517,11 @@ configuration (spec 031): `reason` of the record holds the cause code.
 
 `write_guard_contended` is a write that did not start because another writer held the
 configuration's write guard for the whole wait (ADR 0010).
+
+`destination_unavailable` is a write that the destination did not process: it answered HTTP 429
+or a status from 500 to 599 (spec 036, FR-019). A failed write answered with another status maps
+to an existing type: 404 to `destination_peer_missing`, and any other 4xx except 401 and 403 to
+`destination_rejected_write`.
 """
 
 FAILURE_TYPES: tuple[FailureType, ...] = get_args(FailureType)
@@ -1531,7 +1573,11 @@ class StageFailureResource(_ResourceModel):
     not name them (ADR 0021). The reader keeps them optional, because a record written by an
     older Sync API has none of them (FR-014), and `failure_type` is a string rather than
     `FailureType`: a later server may add a name. No field holds the text of an exception,
-    apart from Infrahub's own message of a rejected write.
+    apart from Infrahub's own message of a rejected write, the excerpt of the body of the answer
+    to a failed write to a destination other than Infrahub (`destination_response`), and the
+    allow-listed validation message that `cause` quotes for a read whose record failed an adapter's model
+    (spec 036, T031). Those texts come from the other system or from Pydantic, and they are
+    redacted and capped.
     """
 
     stage: str | None = None
@@ -1550,6 +1596,10 @@ class StageFailureResource(_ResourceModel):
     node_kind: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
     attribute: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
     infrahub_message: str | None = Field(default=None, max_length=MAX_FAILURE_CAUSE_TEXT)
+    # The excerpt of the body of the answer of a destination other than Infrahub to a failed
+    # write answered with a status other than 401 or 403: redacted, without control characters, capped (spec 036 T031). Never the address,
+    # the request or a header. The worker leaves the key out of the record of every other failure.
+    destination_response: str | None = Field(default=None, max_length=MAX_DESTINATION_RESPONSE_TEXT)
     record: FailureRecordReferenceResource | None = None
     field: str | None = None
     operations_total: int | None = Field(default=None, ge=0)
@@ -2196,6 +2246,57 @@ class ConfigurationCheckResource(_ResourceModel):
     limit: int
     total_findings: int
     next_offset: int | None
+
+
+DestinationCheckState = Literal["queued", "running", "done", "failed"]
+DestinationCheckFailure = Literal[
+    "replaced",
+    "adapter_unavailable",
+    "credential_unavailable",
+    "check_expired",
+    "orchestration_unavailable",
+    "internal_error",
+]
+
+
+class DestinationCheckQueuedResource(_ResourceModel):
+    """The answer ``202`` of a validation that asked for destination checks (spec 036, FR-022).
+
+    The Sync API ran the checks that read no destination, whose findings this page holds, and queued a
+    destination check job for a sync worker. ``GET /configs/checks/{check_id}`` returns its state.
+    """
+
+    check_id: str = Field(pattern=r"^chk-[0-9a-f]{32}$")
+    state: Literal["queued"]
+    configuration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    findings: tuple[ValidationFindingResource, ...]
+    offset: int
+    limit: int
+    total_findings: int
+    next_offset: int | None
+
+
+class DestinationCheckResource(_ResourceModel):
+    """The state of one destination check job, and its result when it is done (spec 036, FR-022).
+
+    ``worker_seen`` is ``false`` while the check is queued and no sync worker reported that it runs.
+    ``claimed_at`` is set from the time a worker took the check. A ``done`` check holds the answer that
+    the route that queued it gave before checks became jobs: ``configuration_check`` for
+    ``POST /configs/validate`` and ``version_check`` for
+    ``POST /configs/{config_id}/versions/{registry_version}/validate``. A ``failed`` check holds
+    ``failure`` and a ``message`` with no text of the destination.
+    """
+
+    check_id: str = Field(pattern=r"^chk-[0-9a-f]{32}$")
+    state: DestinationCheckState
+    created_at: datetime
+    worker_seen: bool | None = None
+    claimed_at: datetime | None = None
+    ended_at: datetime | None = None
+    failure: DestinationCheckFailure | None = None
+    message: str | None = None
+    configuration_check: ConfigurationCheckResource | None = None
+    version_check: ValidationReportResource | None = None
 
 
 class ErrorDetail(_ResourceModel):

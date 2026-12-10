@@ -24,6 +24,8 @@ from .errors import (
     ClientTimeoutError,
     CompatibilityError,
     ConfigsAPIError,
+    DestinationCheckFailedError,
+    DestinationCheckPendingError,
     NotSyncAPIError,
     ProtocolError,
     RefusedCredential,
@@ -74,6 +76,8 @@ from .models import (
     CredentialPage,
     CredentialResource,
     DeletedAccountResource,
+    DestinationCheckQueuedResource,
+    DestinationCheckResource,
     ErrorEnvelope,
     EventPage,
     EventResource,
@@ -118,6 +122,13 @@ _ROLE_REQUEST_ID = re.compile(r"req-[0-9a-f]{32}")
 _ROLE_REQUEST_LIMIT = 100
 _REQUEST_ID_ARG = "request_id"
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_CHECK_ID = re.compile(r"chk-[0-9a-f]{32}")
+# How long `configs validate` and `configs check` wait for a destination check job (spec 036, FR-022).
+DESTINATION_CHECK_WAIT_SECONDS = 120.0
+_VALIDATE_CONFIG = "validate_config"
+_CHECK_ID_ARG = "check_id"
+_DESTINATION_ARG = "destination"
+_CHECK_CONFIGURATION_OPERATION = "check_configuration"
 _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
 # 413 is the answer of the adapter registration to a file above the limit of the deployment.
 _ERROR_STATUSES = frozenset({401, 403, 404, 409, 410, 413, 422, 503})
@@ -152,6 +163,7 @@ _GET_ARTIFACT = "get_artifact"
 _CLOSE = "close"
 _WAIT_FOR_RUN = "wait_for_run"
 _POLL_INTERVAL_ARG = "poll_interval"
+_WAIT_SECONDS_ARG = "wait_seconds"
 _STAGE_ARG = "stage"
 _LIST_SCHEDULES = "list_schedules"
 _SCHEDULE_ID_ARG = "schedule_id"
@@ -542,48 +554,216 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             config_route=True,
         )
 
-    def validate_config(
-        self, config_id: str, registry_version: int, *, offset: int = 0, limit: int = 256, branch: str | None = None
+    def validate_config(  # pylint: disable=too-many-arguments
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        offset: int = 0,
+        limit: int = 256,
+        branch: str | None = None,
+        destination: bool = False,
+        wait_seconds: float = DESTINATION_CHECK_WAIT_SECONDS,
     ) -> ValidationReportResource:
         """Validate a configuration version and return one findings page.
 
-        With ``branch``, the service also checks the mapping and the import account's permissions
-        against that Infrahub branch (spec 007 FR-034), read with the destination's stored
-        credential (spec 027).
-        """
+        With ``branch`` (an Infrahub branch) or ``destination``, the destination checks run in a
+        destination check job of a sync worker (spec 036, FR-022): the method queues the job, waits up
+        to ``wait_seconds`` for it, and returns its result, the same page that the synchronous check
+        returned. The calling account needs permission to manage configurations.
 
+        Raises:
+            DestinationCheckPendingError: the job did not end before the wait ended.
+            DestinationCheckFailedError: the job ended without a result.
+        """
+        if branch is None and not self._destination_flag(destination):
+            config_id = self._identifier(config_id, "config_id")
+            version = self._positive_integer(registry_version, "registry_version")
+            return self._request_model(
+                "validate_config",
+                "POST",
+                f"/configs/{config_id}/versions/{version}/validate",
+                model=ValidationReportResource,
+                success={200},
+                params=self._validation_params(offset, limit, None),
+                config_route=True,
+            )
+        # Refused before the check starts, so a wait that cannot be used queues no job.
+        self._positive_duration(wait_seconds, _WAIT_SECONDS_ARG)
+        queued = self.start_config_check(
+            config_id, registry_version, offset=offset, limit=limit, branch=branch, destination=destination
+        )
+        result = self._finished_check(queued.check_id, wait_seconds).version_check
+        if result is None:
+            raise ProtocolError(_VALIDATE_CONFIG)
+        return result
+
+    def check_configuration(  # pylint: disable=too-many-arguments
+        self,
+        request: ConfigurationCheckRequest,
+        *,
+        offset: int = 0,
+        limit: int = 256,
+        branch: str | None = None,
+        destination: bool = False,
+        wait_seconds: float = DESTINATION_CHECK_WAIT_SECONDS,
+    ) -> ConfigurationCheckResource:
+        """Validate a sync configuration without registering it and return one findings page.
+
+        The service stores nothing but the job of a destination check. With ``branch`` or
+        ``destination``, the method queues a destination check job and waits for its result, as
+        :meth:`validate_config` does; ``destination_read`` in the result says whether the read
+        succeeded. The calling account needs permission to manage configurations.
+
+        Raises:
+            DestinationCheckPendingError: the job did not end before the wait ended.
+            DestinationCheckFailedError: the job ended without a result.
+        """
+        if branch is None and not self._destination_flag(destination):
+            return self._request_model(
+                "check_configuration",
+                "POST",
+                "/configs/validate",
+                model=ConfigurationCheckResource,
+                success={200},
+                body=request,
+                params=self._validation_params(offset, limit, None),
+                config_route=True,
+            )
+        self._positive_duration(wait_seconds, _WAIT_SECONDS_ARG)
+        queued = self.start_configuration_check(
+            request, offset=offset, limit=limit, branch=branch, destination=destination
+        )
+        result = self._finished_check(queued.check_id, wait_seconds).configuration_check
+        if result is None:
+            raise ProtocolError(_CHECK_CONFIGURATION_OPERATION)
+        return result
+
+    def start_config_check(  # pylint: disable=too-many-arguments
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        offset: int = 0,
+        limit: int = 256,
+        branch: str | None = None,
+        destination: bool = False,
+    ) -> DestinationCheckQueuedResource:
+        """Queue the destination check job of a configuration version, and return the job (spec 036, FR-022).
+
+        The answer holds the findings of the checks that read no destination.
+        """
         config_id = self._identifier(config_id, "config_id")
         version = self._positive_integer(registry_version, "registry_version")
         return self._request_model(
             "validate_config",
             "POST",
             f"/configs/{config_id}/versions/{version}/validate",
-            model=ValidationReportResource,
-            success={200},
-            params=self._validation_params(offset, limit, branch),
+            model=DestinationCheckQueuedResource,
+            success={202},
+            params=self._check_params(offset, limit, branch, destination),
             config_route=True,
         )
 
-    def check_configuration(
-        self, request: ConfigurationCheckRequest, *, offset: int = 0, limit: int = 256, branch: str | None = None
-    ) -> ConfigurationCheckResource:
-        """Validate a sync configuration without registering it and return one findings page.
-
-        The service stores nothing. With ``branch``, it also reads the destination schema of that
-        Infrahub branch; ``destination_read`` in the result says whether the read succeeded.
-        The calling account needs permission to manage configurations.
-        """
-
+    def start_configuration_check(
+        self,
+        request: ConfigurationCheckRequest,
+        *,
+        offset: int = 0,
+        limit: int = 256,
+        branch: str | None = None,
+        destination: bool = False,
+    ) -> DestinationCheckQueuedResource:
+        """Queue the destination check job of a sync configuration that is not registered, and return the job."""
         return self._request_model(
             "check_configuration",
             "POST",
             "/configs/validate",
-            model=ConfigurationCheckResource,
-            success={200},
+            model=DestinationCheckQueuedResource,
+            success={202},
             body=request,
-            params=self._validation_params(offset, limit, branch),
+            params=self._check_params(offset, limit, branch, destination),
             config_route=True,
         )
+
+    def read_destination_check(
+        self, check_id: str, *, offset: int | None = None, limit: int | None = None
+    ) -> DestinationCheckResource:
+        """Return the state of a destination check job, and its result when it is done (spec 036, FR-022).
+
+        ``offset`` and ``limit`` page the findings of the result; without them, the result is paged as
+        the request that queued the check asked.
+        """
+        if not isinstance(check_id, str) or not _CHECK_ID.fullmatch(check_id):
+            raise ClientInputError(_CHECK_ID_ARG)
+        params: dict[str, str | int] = {}
+        if offset is not None:
+            self._offset(offset)
+            params["offset"] = offset
+        if limit is not None:
+            if type(limit) is not int or not 1 <= limit <= 256:  # pylint: disable=unidiomatic-typecheck
+                raise ClientInputError(_LIMIT_ARG)
+            params["limit"] = limit
+        return self._request_model(
+            "read_destination_check",
+            "GET",
+            f"/configs/checks/{check_id}",
+            model=DestinationCheckResource,
+            success={200},
+            params=params or None,
+        )
+
+    def wait_for_destination_check(
+        self, check_id: str, *, wait_seconds: float = DESTINATION_CHECK_WAIT_SECONDS, poll_interval: float = 1.0
+    ) -> DestinationCheckResource:
+        """Read a destination check job until it is ``done`` or ``failed``, or until ``wait_seconds`` pass.
+
+        Returns the last state read: ``queued`` or ``running`` when the wait ended first.
+        """
+        self._positive_duration(wait_seconds, _TIMEOUT_ARG)
+        self._positive_duration(poll_interval, _POLL_INTERVAL_ARG)
+        deadline = monotonic() + wait_seconds
+        latest = self.read_destination_check(check_id)
+        while latest.state in {"queued", "running"}:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                return latest
+            sleep(min(poll_interval, remaining))
+            latest = self.read_destination_check(check_id)
+        return latest
+
+    def _finished_check(self, check_id: str, wait_seconds: float) -> DestinationCheckResource:
+        """Wait for a destination check job and return it when it is done.
+
+        Raises:
+            DestinationCheckPendingError: the job did not end before the wait ended.
+            DestinationCheckFailedError: the job ended without a result.
+        """
+        latest = self.wait_for_destination_check(check_id, wait_seconds=wait_seconds)
+        if latest.state == "failed":
+            raise DestinationCheckFailedError(
+                check_id, failure=latest.failure or "internal_error", detail=latest.message
+            )
+        if latest.state != "done":
+            raise DestinationCheckPendingError(check_id, state=latest.state, worker_seen=latest.worker_seen)
+        return latest
+
+    @staticmethod
+    def _destination_flag(destination: object) -> bool:
+        """Return ``destination``, refusing a value that is not a boolean (a string such as "false" is truthy)."""
+        if not isinstance(destination, bool):
+            raise ClientInputError(_DESTINATION_ARG)
+        return destination
+
+    @classmethod
+    def _check_params(cls, offset: int, limit: int, branch: str | None, destination: bool) -> dict[str, str | int]:
+        """Return the query parameters of a validation that asks for destination checks."""
+        if branch is None and not cls._destination_flag(destination):
+            raise ClientInputError(_DESTINATION_ARG)
+        params = cls._validation_params(offset, limit, branch)
+        if destination:
+            params["destination"] = "true"
+        return params
 
     def create_run(self, request: CreateRunRequest, idempotency_key: str) -> RunResource:
         """Create a plan or synchronization run idempotently."""

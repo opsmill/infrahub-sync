@@ -10,11 +10,32 @@ For each mapping entry, the adapter sends one `GET` request to `<url>/<api_endpo
 
 ## Direction
 
-Version 1.1.0 of the adapter can be the source of a sync configuration. Registration refuses a sync configuration whose destination is `peeringmanager`, with the finding `adapter-role-mismatch`.
+Version 1.1.0 of the adapter can be the source of a sync configuration. Peering Manager can also be the destination when the active version of the adapter declares the role `destination`; see [Write to Peering Manager](#write-to-peering-manager). When the active version declares the role `source` only, registration refuses a sync configuration whose destination is `peeringmanager`, with the finding `adapter-role-mismatch`.
 
-{/* TODO(spec 036): add the destination role when writing to Peering Manager is merged */}
+The repository example [`examples/infrahub_to_peering-manager/`](https://github.com/opsmill/infrahub-sync/tree/main/examples/infrahub_to_peering-manager) is a V2 configuration whose destination is Peering Manager. `infrahub-sync configs convert` converts it when the active version of the adapter declares the role `destination`, and refuses it otherwise, as [Configurations that the command refuses](../deploy/maintain/v2-to-v3.mdx#configurations-that-the-command-refuses) shows. Convert it before you register it.
 
-The repository example [`examples/infrahub_to_peering-manager/`](https://github.com/opsmill/infrahub-sync/tree/main/examples/infrahub_to_peering-manager) is a V2 configuration whose destination is Peering Manager. `infrahub-sync configs convert` refuses it, as [Configurations that the command refuses](../deploy/maintain/v2-to-v3.mdx#configurations-that-the-command-refuses) shows.
+### Write to Peering Manager
+
+Registration reads the declaration of the active version of the `peeringmanager` adapter. When the declaration states the role `destination`, `destination_write_operations` and `destination_schema_read: true`, the Sync API registers a sync configuration whose destination is `peeringmanager` and checks it.
+
+{/* TODO(release): name the first released version of the adapter that declares the role `destination`. The spec 036 test runs used version 1.2.0 from a branch of opsmill/infrahub-sync-adapters that was not released. */}
+
+To find out whether the active version declares the role, print its declaration and read `roles`:
+
+```bash
+infrahub-sync adapters show peeringmanager VERSION --declaration
+```
+
+A sync that writes to Peering Manager works as a sync that writes to Infrahub:
+
+- `configs check --destination` and `configs validate --destination` queue a destination check job. A sync worker loads the active version of the adapter and reads the Peering Manager schema; the Sync API reads none. `--branch` is refused with `destination-has-no-branches`.
+- The writes follow the saved plan: `plan`, `apply`, `verify` and `runs resume`. An apply, a verify and a resume use the adapter version that the plan used, also after a newer version is installed.
+- When Peering Manager answers a write with an HTTP error status, the run records a failed operation and a failure type from the status code, as [When a destination other than Infrahub refuses a write](../history-and-recovery/recover.mdx#when-a-destination-other-than-infrahub-refuses-a-write) describes.
+
+Peering Manager has no branches, so these rules apply:
+
+- The sync configuration must not declare `destination.settings.branch`. Registration refuses it with `destination-branch-unsupported`.
+- A run request that names a branch, and a schedule with the write target `branch-review`, are refused with `destination-has-no-branches`. There is no branch review and no proposed change outside Infrahub. A schedule with the write target `default-branch` is accepted.
 
 ## Before you start
 
@@ -30,7 +51,7 @@ You need four things before the first sync:
   ```
 
   Without an active version, registration refuses the sync configuration with `missing-adapter`, and a sync of a registered configuration fails with `adapter-not-installed`.
-- **A Peering Manager API token.** The adapter sends only `GET` requests, so a token with **Write enabled** cleared is enough. Peering Manager users create tokens on the API tokens page of their profile.
+- **A Peering Manager API token.** As a source, the adapter sends only `GET` requests, so a token with **Write enabled** cleared is enough. To write to Peering Manager, the token needs **Write enabled**. Peering Manager users create tokens on the API tokens page of their profile.
 - **Network access from the sync workers to Peering Manager** over HTTP or HTTPS. If a private certificate authority signed the Peering Manager certificate, trust it as [A custom CA on a Compose deployment](../deploy/install/private-ca.mdx#a-custom-ca-on-a-compose-deployment) describes.
 - **An Infrahub schema with the kinds your mapping writes to.** The example mapping on this page is written for the base demo schema and the Peering Manager extension in the `opsmill/infrahub` repository: [`models/base/`](https://github.com/opsmill/infrahub/tree/stable/models/base) and [`models/examples/extension_peering_manager.yml`](https://github.com/opsmill/infrahub/blob/stable/models/examples/extension_peering_manager.yml). [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub) shows how to load them.
 
@@ -172,7 +193,8 @@ Check that the mapping path matches a list endpoint at `/api/` on Peering Manage
 
 | Finding | Cause |
 | --- | --- |
-| `adapter-role-mismatch` | The destination is `peeringmanager`. |
+| `adapter-role-mismatch` | The destination is `peeringmanager`, and the active version of the adapter does not declare the role `destination`. |
+| `destination-branch-unsupported` | The destination is `peeringmanager`, and the sync configuration sets `destination.settings.branch`. |
 | `undeclared-setting` | A setting that the adapter does not accept, such as `params`. |
 | `inline-credential-value` | A value in `token`, `username` or `password`. |
 | `unsafe-rest-request-endpoint` | A mapping that is a full address or has a query string. |

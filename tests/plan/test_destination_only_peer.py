@@ -30,16 +30,25 @@ from diffsync import Adapter, DiffSyncModel
 from infrahub_sync import SchemaMappingField, SchemaMappingModel
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.plan.derive import operations_from_diff, warn_missing_convergence_key
+from infrahub_sync.plan.destination_only_peer import destination_only_peers
 from infrahub_sync.plan.errors import (
     PeerNotFoundError,
     SourcePeerUnresolvedError,
     UnserializablePayloadValueError,
 )
+from infrahub_sync.runtime_schema import RuntimeModelPlan, RuntimeSideModels, build_runtime_model_plan
 from tests.adapters.test_infrahub_planned_write import (
     PeerResolver,
     RecordingClient,
     make_adapter,
     server_operation,
+)
+from tests.helpers.external_destination import PeeringmanagerAdapter
+from tests.helpers.registered_destination import (
+    peeringmanager_configuration,
+    peeringmanager_declarations,
+    peeringmanager_instance,
+    registered_destination,
 )
 from tests.sync_instances import get_instance
 from tests.test_generated_examples import REPO_ROOT, _load_snapshot
@@ -57,6 +66,7 @@ from tests.test_potenda_plan_artifact import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
     from infrahub_sync import SyncInstance
     from infrahub_sync.plan.models import PlannedOperation
@@ -745,3 +755,96 @@ def test_a_conflicting_duplicate_identifier_declaration_refuses_in_either_order(
 
     with pytest.raises(SourcePeerUnresolvedError):
         derive(elements=[prefix_element(BUILT_IN_NAMESPACE)], config=config, destination_schema=NAMESPACE_SCHEMA)
+
+
+# =======================================================================================
+# A destination outside Sync: the human-friendly ID comes from the run's snapshot (FR-016)
+# =======================================================================================
+
+# The test destination `peeringmanager` of spec 036, whose schema snapshot names a BGP community
+# by `name__value`. A community that the source store does not hold is a destination-only peer.
+COMMUNITY = "blackhole"
+PEERINGMANAGER_KINDS: tuple[str, ...] = ("InfraBGPCommunity", "InfraAutonomousSystem")
+
+
+def _peeringmanager_config(tmp_path: Path, *, registered: bool) -> SyncInstance:
+    """The configuration of a run to the test destination, with or without its runtime model plan."""
+    sync_configuration = peeringmanager_configuration()
+    instance = peeringmanager_instance(sync_configuration, tmp_path)
+    if registered:
+        instance._runtime_models = build_runtime_model_plan(
+            sync_configuration=sync_configuration,
+            instance=instance,
+            run_branch=None,
+            scope="destination",
+            declarations=peeringmanager_declarations(),
+            registered_destination=registered_destination(),
+        )
+    return instance
+
+
+def _system_element() -> _FakeElement:
+    """A create of one autonomous system that refers to the community `blackhole`."""
+    return _FakeElement(
+        kind="InfraAutonomousSystem",
+        name="64500",
+        keys={"asn": 64500},
+        source_attrs={"name": "Example", "communities": [COMMUNITY]},
+    )
+
+
+def _derive_to_peeringmanager(config: SyncInstance) -> list[PlannedOperation]:
+    return operations_from_diff(
+        _FakeDiff({"InfraAutonomousSystem": [_system_element()]}),
+        config=config,
+        tier_of=resolver(top_level=PEERINGMANAGER_KINDS),
+        source_adapter=_FakeAdapter("source"),
+        destination_adapter=PeeringmanagerAdapter(),
+    )
+
+
+def test_a_destination_outside_sync_reads_the_human_friendly_id_from_the_snapshot(tmp_path: Path) -> None:
+    """The test destination has no `schema` attribute; the run's snapshot names the key."""
+    assert not hasattr(PeeringmanagerAdapter(), "schema")
+
+    (operation,) = _derive_to_peeringmanager(_peeringmanager_config(tmp_path, registered=True))
+
+    reference = references_by_field(operation)["communities"]
+    assert reference.peer_kind == "InfraBGPCommunity"
+    assert reference.peers == [{"name": COMMUNITY}]
+
+
+def test_the_problem_pass_reads_the_same_snapshot(tmp_path: Path) -> None:
+    config = _peeringmanager_config(tmp_path, registered=True)
+
+    peers = destination_only_peers(PeeringmanagerAdapter(), config)
+
+    assert peers is not None
+    assert peers.hfid("InfraBGPCommunity") == ("name__value",)
+    assert peers.hfid("InfraUnknown") is None
+
+
+def test_without_a_registered_destination_the_adapter_schema_is_read(tmp_path: Path) -> None:
+    """A run without the snapshot keeps reading `schema`, which the test destination lacks."""
+    config = _peeringmanager_config(tmp_path, registered=False)
+
+    assert destination_only_peers(PeeringmanagerAdapter(), config) is None
+    with pytest.raises(SourcePeerUnresolvedError):
+        _derive_to_peeringmanager(config)
+
+
+def test_an_infrahub_run_reads_the_adapter_schema_and_not_its_runtime_models() -> None:
+    """An Infrahub run carries runtime models without a registered snapshot: `schema` decides."""
+    config = namespace_config()
+    config._runtime_models = RuntimeModelPlan(
+        branch="main",
+        schema_fingerprint="0" * 64,
+        destination=RuntimeSideModels(adapter_class=_FakeAdapter, models={}),
+        source=None,
+    )
+
+    peers = destination_only_peers(_FakeAdapter("destination", schema=NAMESPACE_SCHEMA), config)
+
+    assert peers is not None
+    assert peers.hfid("IpamNamespace") == ("name__value",)
+    assert destination_only_peers(_FakeAdapter("destination"), config) is None

@@ -22,7 +22,7 @@ from infrahub_sync.plan.checksum import compute_plan_checksum
 from infrahub_sync.plan.derive import operations_from_diff
 from infrahub_sync.plan.errors import PlanArtifactTornError
 from infrahub_sync.plan.last_changes import LastChange, LastChangeCollector, selected_last_changes
-from infrahub_sync.plan.models import LastChangeRecord, PlanManifest, RecordedAccountRecord
+from infrahub_sync.plan.models import DestinationHeldRecord, LastChangeRecord, PlanManifest, RecordedAccountRecord
 from infrahub_sync.plan.reader import parse_plan_artifact, read_plan_artifact_bytes
 from infrahub_sync.plan.review import read_saved_plan, resolve_run_directory
 from infrahub_sync.plan.verify import verify_plan
@@ -197,6 +197,178 @@ def test_a_field_with_no_recorded_change_keeps_null_values() -> None:
     assert (records[0].updated_by, records[0].updated_at) == (None, None)
 
 
+# --- The value the destination held when the plan was made (item 7, product owner 2026-12-09) ----
+
+
+def test_a_changed_attribute_records_the_value_the_destination_held() -> None:
+    _, records = _derive(_FakeDiff({"BuiltinTag": [_tag_update()]}), _keyed_destination(), {})
+
+    (record,) = records
+    assert record.destination_held == DestinationHeldRecord(value="stale")
+
+
+def test_a_changed_relationship_records_the_peers_the_destination_held_in_the_plan_identity_form() -> None:
+    """The peers are identities of the destination store, as the plan records its planned peers."""
+    operations, records = _update_operations()
+
+    device = next(operation for operation in operations if operation.kind == "DcimDevice")
+    held = {record.field: record.destination_held for record in records if record.operation_id == device.operation_id}
+    assert held["model"] == DestinationHeldRecord(value="c9200")
+    assert held["tags"] == DestinationHeldRecord(value=[{"name": "alpha"}])
+    planned_tags = next(reference for reference in device.relationships or () if reference.field == "tags")
+    assert planned_tags.peers == [{"name": "alpha"}, {"name": "zeta"}]
+
+
+def test_a_relationship_the_destination_held_no_peer_for_records_an_empty_list() -> None:
+    destination = _keyed_destination(device_attrs={"model": "c9300", "tags": None})
+    diff = diff_between(source=qualified_source(), destination=destination, kinds=["DcimDevice"])
+
+    _, records = _derive(diff, destination, {})
+
+    (tags,) = [record for record in records if record.field == "tags"]
+    assert tags.destination_held == DestinationHeldRecord(value=[])
+
+
+def test_a_peer_the_destination_store_does_not_hold_leaves_the_value_not_recorded() -> None:
+    """Display data never fails a plan: a peer that cannot be resolved records no value."""
+    destination = _keyed_destination(device_attrs={"model": "c9300", "tags": ["gone"]})
+    diff = diff_between(source=qualified_source(), destination=destination, kinds=["DcimDevice"])
+
+    operations, records = _derive(diff, destination, {})
+
+    assert [operation.kind for operation in operations] == ["DcimDevice"]
+    (tags,) = [record for record in records if record.field == "tags"]
+    assert tags.destination_held is None
+
+
+def _secret_element() -> _FakeElement:
+    return _FakeElement(
+        kind="BuiltinTag",
+        name="prod",
+        keys={"name": "prod"},
+        source_attrs={"description": "new-secret-value", "slug": "prod"},
+        dest_attrs={"description": "$2b$12$destination-hash", "slug": "prod"},
+    )
+
+
+def _with_schema(destination: _FakeAdapter, attribute_kind: str) -> _FakeAdapter:
+    """The destination, with a schema that gives `BuiltinTag.description` the kind `attribute_kind`."""
+    destination.schema = {
+        "BuiltinTag": SimpleNamespace(
+            human_friendly_id=["name__value"],
+            attributes=[
+                SimpleNamespace(name="description", kind=attribute_kind),
+                SimpleNamespace(name="slug", kind="Text"),
+            ],
+            relationships=[],
+        )
+    }
+    return destination
+
+
+@pytest.mark.parametrize("attribute_kind", ["Password", "HashedPassword"])
+def test_the_held_value_of_a_secret_kind_attribute_is_hidden_never_recorded_in_clear(attribute_kind: str) -> None:
+    """Product owner, 2026-12-09: a secret kind records `{"hidden": true}`, never its value.
+
+    The payload still carries the source value, because apply writes it (out of scope).
+    """
+    operations, records = _derive(
+        _FakeDiff({"BuiltinTag": [_secret_element()]}), _with_schema(_keyed_destination(), attribute_kind), {}
+    )
+
+    (operation,) = operations
+    (record,) = records
+    assert operation.payload is not None
+    assert operation.payload["description"] == "new-secret-value"
+    assert record.destination_held == DestinationHeldRecord(hidden=True)
+    assert record.model_dump(mode="json")["destination_held"] == {"hidden": True}
+    assert "destination-hash" not in json.dumps(record.model_dump(mode="json"))
+
+
+def test_the_held_value_of_a_secret_kind_in_the_registered_snapshot_is_hidden() -> None:
+    """A destination outside Sync: the kind comes from its schema snapshot."""
+    config = build_config()
+    config._runtime_models = SimpleNamespace(  # ty: ignore[invalid-assignment]
+        generic_peers={},
+        registered_destination_snapshot=SimpleNamespace(
+            kinds={
+                "BuiltinTag": SimpleNamespace(
+                    attributes=(
+                        SimpleNamespace(name="description", kind="HashedPassword"),
+                        SimpleNamespace(name="slug", kind="Text"),
+                    )
+                )
+            }
+        ),
+    )
+    collector = LastChangeCollector({})
+
+    operations_from_diff(
+        _FakeDiff({"BuiltinTag": [_secret_element()]}),
+        config=config,
+        tier_of=resolver(),
+        source_adapter=qualified_source(),
+        destination_adapter=_keyed_destination(),
+        last_changes=collector,
+    )
+
+    assert [record.destination_held for record in collector.records] == [DestinationHeldRecord(hidden=True)]
+
+
+def test_a_text_attribute_keeps_its_held_value() -> None:
+    _, records = _derive(_FakeDiff({"BuiltinTag": [_secret_element()]}), _with_schema(_keyed_destination(), "Text"), {})
+
+    assert records[0].destination_held == DestinationHeldRecord(value="$2b$12$destination-hash")
+
+
+@pytest.mark.parametrize(
+    "document",
+    [{"hidden": True, "value": "x"}, {"hidden": False}, {}],
+    ids=["both", "hidden-false", "neither"],
+)
+def test_a_held_record_holds_either_a_value_or_the_hidden_marker(document: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match=r"hidden|destination_held"):
+        DestinationHeldRecord.model_validate(document)
+
+
+def test_a_held_value_outside_the_canonical_value_table_is_not_recorded() -> None:
+    element = _FakeElement(
+        kind="BuiltinTag",
+        name="prod",
+        keys={"name": "prod"},
+        source_attrs={"description": "production", "slug": "prod"},
+        dest_attrs={"description": object(), "slug": "prod"},
+    )
+
+    _, records = _derive(_FakeDiff({"BuiltinTag": [element]}), _keyed_destination(), {})
+
+    assert records[0].destination_held is None
+
+
+def test_a_record_without_a_held_value_keeps_the_shape_of_an_older_plan(tmp_path: Path) -> None:
+    """An older record has no `destination_held` key; one that recorded no value writes none either."""
+    operations, records = _update_operations()
+    older = LastChangeRecord.model_validate(
+        {key: value for key, value in records[0].model_dump(mode="json").items() if key != "destination_held"}
+    )
+
+    assert older.destination_held is None
+    assert "destination_held" not in older.model_dump(mode="json")
+    _write(tmp_path, last_changes=[older, *records[1:]], operations=operations)
+    loaded = read_saved_plan(sync_name=SYNC_NAME, run_id=RUN_ID, base_directory=tmp_path)
+    assert loaded.last_changes is not None
+    assert {record.field: record.destination_held for record in loaded.last_changes}[older.field] is None
+
+
+def test_a_held_value_is_written_and_read_back(tmp_path: Path) -> None:
+    operations, records = _update_operations()
+
+    _write(tmp_path, last_changes=records, operations=operations)
+
+    loaded = read_saved_plan(sync_name=SYNC_NAME, run_id=RUN_ID, base_directory=tmp_path)
+    assert loaded.last_changes == sorted(records, key=lambda record: (record.operation_id, record.field))
+
+
 def test_derivation_without_a_collector_is_unchanged() -> None:
     """A destination that keeps no last changes derives the same operations as before."""
     destination = _keyed_destination()
@@ -264,6 +436,14 @@ def test_a_destination_that_keeps_last_changes_is_read_with_its_metadata_flag() 
 
 def test_a_destination_that_keeps_no_last_changes_writes_no_file() -> None:
     assert destination_last_changes(SimpleNamespace()) is None
+
+
+def test_a_destination_outside_sync_lists_the_changed_fields_with_no_last_change() -> None:
+    """Spec 036 T031: review needs the changed fields of an update even when no author was read."""
+    found = destination_last_changes(SimpleNamespace(), outside_sync=True)
+
+    assert found is not None
+    assert (dict(found.changes), found.metadata_read) == ({}, False)
 
 
 # --- The written file and the manifest field -----------------------------------------------------

@@ -586,3 +586,31 @@ def test_a_configuration_that_names_an_installed_source_class_is_refused(tmp_pat
 
     assert_registration_refuses_the_override(sync_configuration)
     assert_run_start_refuses_the_override(sync_configuration, tmp_path)
+
+
+# --- The Infrahub plan stays the same when a destination adapter can be installed (spec 031, T280) ---
+
+# Captured at d0345363c, before the loading of an installed destination adapter (T281). The version
+# of the destination adapter is recorded in `run_adapter_uses`, outside the plan, so neither value
+# may change (spec 036, FR-015).
+#
+# The plan checksum changed once on purpose, on 2026-12-09 (product owner decision, item 7 of the
+# live run of spec 036): every plan records in `plan/last_changes.jsonl` the value the destination
+# held for each changed field. The one record of this plan, field `description`, gained
+# `"destination_held": {"value": "stale"}`, so the file's digest, and through the manifest the
+# checksum, changed from 62c621d9ba4f21ff997d11291145af419d340c4505f77e72fef08013e1ba7794. The
+# operations and the schema fingerprint are unchanged.
+PINNED_INFRAHUB_PLAN_CHECKSUM = "71e7847460a89a3337a037cf08c1c013539aab267f0268fc7a9820b4573066b1"
+PINNED_INFRAHUB_SCHEMA_FINGERPRINT = "09b5a795ed013befbe1e17405989160b76bc2c6222683f862441c74df087ac09"
+
+
+def test_the_checksum_and_the_schema_fingerprint_of_an_infrahub_plan_do_not_change(tmp_path: Path) -> None:
+    instance = _registered_instance(tmp_path)
+
+    saved = execute_run(
+        instance, operation="plan", run_id="pinned-infrahub-plan", print_diff=False, _return_saved_plan=True
+    )
+
+    assert isinstance(saved, SavedPlan)
+    assert saved.manifest.schema_fingerprint == PINNED_INFRAHUB_SCHEMA_FINGERPRINT
+    assert saved.manifest.plan_checksum == PINNED_INFRAHUB_PLAN_CHECKSUM

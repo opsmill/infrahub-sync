@@ -23,14 +23,27 @@ The rules, in the order in which they are applied:
    table, ``[build-system]`` and ``[tool.uv]`` among them, is not read.
 5. ``uv.lock`` can be read and agrees with ``pyproject.toml`` (``adapter-source-lock-unreadable``), and
    takes no library that the file may carry from a local path, a Git repository or an address
-   (``adapter-source-local-path``, FR-075). ``infrahub-sync`` and the provided libraries are not
-   carried, so their source is not read.
+   (``adapter-source-local-path``, FR-075), except a ``directory`` source whose path leaves the
+   adapter directory. ``infrahub-sync`` and the provided libraries are not carried, so their source
+   is not read.
+6. Each ``directory`` source that the project reaches is a member (ADR 0073). The source holds its
+   ``pyproject.toml``, its ``infrahub-sync-adapter.json`` and the regular files of the one top-level
+   package that ``entry`` of that declaration names, below the path of the member from the adapter
+   directory, for example ``../genericrestapi/pyproject.toml``; nothing else below that path, and no
+   file below a path that is not a member (``adapter-source-invalid``). A member has no build step of
+   its own: no ``setup.py``, and ``name``, ``version`` and ``dependencies`` as static values of
+   ``[project]`` (``adapter-source-local-path``, which names the library). Its name, version and
+   requirements agree with the lock of the project (``adapter-source-lock-unreadable``), and its
+   package follows the member rules of the package of the adapter (rule 3) and is not the package of
+   the adapter or of another member. Its own ``uv.lock`` is not read: the lock of the project records
+   every member, with its path from the adapter directory.
 
 Nothing here imports or runs code of the project: the files are read as data.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import json
 import os
@@ -38,6 +51,8 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
+
+from packaging.utils import canonicalize_name
 
 from infrahub_sync.adapter_files.archive import (
     DEFAULT_ARCHIVE_LIMITS,
@@ -53,22 +68,28 @@ from infrahub_sync.adapter_files.libraries import (
     STARTUP_MODULES,
     adapter_packages,
 )
-from infrahub_sync.adapter_files.lock import LOCK_FILE_NAME, LockError, read_lock
+from infrahub_sync.adapter_files.lock import LOCK_FILE_NAME, LockError, ProjectLock, read_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
 
     from infrahub_sync.adapter_files.declaration import AdapterFileDeclaration
-    from infrahub_sync.adapter_files.lock import ProjectLock
+    from infrahub_sync.adapter_files.lock import DirectoryMember
 
 __all__ = [
+    "MEMBER_BUILD_SCRIPT",
+    "MEMBER_ROOT_FILE_NAMES",
     "PROJECT_FILE_NAME",
     "ROOT_FILE_NAMES",
     "SOURCE_ARCHIVE_MAX_BYTES",
     "AdapterSource",
+    "MemberProject",
     "SourceArchiveError",
     "check_source",
+    "is_member_path",
     "is_package_file",
+    "lock_members",
+    "member_package",
     "project_files",
     "project_package",
     "source_archive_limits",
@@ -101,6 +122,13 @@ _INSTALLER_ARGUMENTS_KEY: Final = "installer-arguments"
 _STATIC_FIELDS: Final = ("name", "version", "dependencies")
 _LOCK_REMEDY: Final = "run `uv lock` in the project directory"
 _SHOWN_NAMES: Final = 5
+_LOCAL_PATH: Final = "adapter-source-local-path"
+_LOCK_UNREADABLE: Final = "adapter-source-lock-unreadable"
+MEMBER_ROOT_FILE_NAMES: Final = (PROJECT_FILE_NAME, DECLARATION_FILE_NAME)
+"""The files of the root of a member that a source holds, beside the files of its package (ADR 0073)."""
+MEMBER_BUILD_SCRIPT: Final = "setup.py"
+"""A file at the root of a member that only a build would run: the reader takes it so that the check refuses it."""
+_MEMBER_PREFIX: Final = "../"
 
 
 class SourceArchiveError(ValueError):
@@ -120,14 +148,33 @@ class SourceArchiveError(ValueError):
 
 
 @dataclass(frozen=True)
+class MemberProject:
+    """Another directory of the repository that the lock takes as a ``directory`` source (ADR 0073).
+
+    ``path`` is the path of the directory from the adapter directory, normalized, as the stored
+    source keys its files. ``files`` maps the path of each file of its package, below the directory,
+    to its bytes: the install writes them as it writes the package of the adapter.
+    """
+
+    path: str
+    project_name: str
+    project_version: str
+    dependencies: tuple[str, ...]
+    package: str
+    files: Mapping[str, bytes] = dataclasses.field(repr=False)
+
+
+@dataclass(frozen=True)
 class AdapterSource:  # pylint: disable=too-many-instance-attributes
     """A source that passed the rules: its files, its declaration, its project and its lock.
 
-    ``files`` maps the path of each file, relative to the root of the project, to its bytes.
+    ``files`` maps the path of each file, relative to the root of the project, to its bytes; the
+    files of a member are below the path of the member, which starts with ``../``.
     ``declaration_document`` is the source of the declaration with ``python_tag`` and ``platform``
     set to the values of a file with no compiled library when the source leaves them out; the build
     writes the values that the carried libraries give. ``package`` is the top-level package that
-    ``entry`` names.
+    ``entry`` names. ``members`` holds each directory that the project reaches through the lock,
+    sorted by the name of its library, and is empty for a lock with no ``directory`` source.
     """
 
     files: Mapping[str, bytes]
@@ -138,6 +185,13 @@ class AdapterSource:  # pylint: disable=too-many-instance-attributes
     project_version: str
     dependencies: tuple[str, ...]
     lock: ProjectLock
+    members: tuple[MemberProject, ...] = ()
+
+    @property
+    def installed_paths(self) -> tuple[str, ...]:
+        """Return the paths of the files in the layout of the install: the files of the project, then of each member."""
+        own = [path for path in self.files if not is_member_path(path)]
+        return tuple(sorted({*own, *(path for member in self.members for path in member.files)}))
 
 
 def source_archive_limits(max_bytes: int = SOURCE_ARCHIVE_MAX_BYTES) -> ArchiveLimits:
@@ -225,7 +279,11 @@ def _is_byte_code(path: str) -> bool:
 
 
 def _require_members(files: Mapping[str, bytes], declaration: AdapterFileDeclaration, package: str) -> None:
-    """Apply the member rules: the root files and the package of the adapter only, no startup file, no byte code."""
+    """Apply the member rules: the root files and the package of the adapter only, no startup file, no byte code.
+
+    The files of a member, below a path that starts with ``../``, are checked with the lock (rule 6).
+    """
+    files = {path: content for path, content in files.items() if not is_member_path(path)}
     other = [path for path in files if path not in _ROOT_FILES and not path.startswith(f"{package}/")]
     if other:
         msg = (
@@ -233,6 +291,16 @@ def _require_members(files: Mapping[str, bytes], declaration: AdapterFileDeclara
             f"that entry names: {_shown(other)}"
         )
         raise _invalid(msg, min(other))
+    _require_package_rules(files)
+    for module in sorted({declaration.entry.adapter.partition(":")[0], declaration.entry.model.partition(":")[0]}):
+        path = module.replace(".", "/")
+        if f"{path}.py" not in files and f"{path}/__init__.py" not in files:
+            msg = f"the module {module!r} that entry of the declaration names is not in the source"
+            raise _invalid(msg, f"{DECLARATION_FILE_NAME}:entry")
+
+
+def _require_package_rules(files: Mapping[str, bytes]) -> None:
+    """Refuse a startup file, byte code and compiled code among ``files``."""
     startup = [path for path in files if _is_startup_file(path)]
     if startup:
         msg = f"the source holds a file that Python would run or import by itself: {_shown(startup)}"
@@ -248,11 +316,6 @@ def _require_members(files: Mapping[str, bytes], declaration: AdapterFileDeclara
             f"supported in Sync 3.0: {_shown(compiled)}"
         )
         raise SourceArchiveError(_COMPILED_CODE, msg, details={"field": min(compiled)})
-    for module in sorted({declaration.entry.adapter.partition(":")[0], declaration.entry.model.partition(":")[0]}):
-        path = module.replace(".", "/")
-        if f"{path}.py" not in files and f"{path}/__init__.py" not in files:
-            msg = f"the module {module!r} that entry of the declaration names is not in the source"
-            raise _invalid(msg, f"{DECLARATION_FILE_NAME}:entry")
 
 
 def project_package(root_files: Mapping[str, bytes]) -> str:
@@ -269,6 +332,44 @@ def project_package(root_files: Mapping[str, bytes]) -> str:
     _require_root_files(root_files)
     _, declaration = _source_declaration(root_files[DECLARATION_FILE_NAME])
     return _package_of(declaration)
+
+
+def is_member_path(path: str) -> bool:
+    """Return whether ``path``, relative to the project, is below the directory of a member (ADR 0073)."""
+    return path.startswith(_MEMBER_PREFIX)
+
+
+def member_package(declaration: bytes) -> str | None:
+    """Return the one top-level package that ``entry`` of the declaration of a member names, or ``None``.
+
+    Only ``entry`` is read: the member is installed as files, and its declaration is no declaration of
+    an installed adapter version.
+    """
+    loaded: Any = None
+    with suppress(ValueError):
+        loaded = json.loads(declaration)
+    entry = loaded.get("entry") if isinstance(loaded, dict) else None
+    if not isinstance(entry, dict):
+        return None
+    texts = [entry.get("adapter"), entry.get("model")]
+    if not all(isinstance(text, str) and ":" in text for text in texts):
+        return None
+    packages = {str(text).partition(":")[0].partition(".")[0] for text in texts}
+    package = next(iter(packages))
+    return package if len(packages) == 1 and package.isidentifier() else None
+
+
+def lock_members(root_files: Mapping[str, bytes], provided: Collection[str]) -> tuple[DirectoryMember, ...]:
+    """Return the members that the lock of the root files names, for the reader of a repository (ADR 0073).
+
+    The result is empty when ``pyproject.toml`` or the lock cannot be read, or when a path breaks a
+    rule of the lock: :func:`check_source` refuses the source then, with the code of the rule.
+    """
+    try:
+        name, _, _ = _project_table(root_files[PROJECT_FILE_NAME])
+        return read_lock(root_files[LOCK_FILE_NAME], name).members(provided)
+    except (KeyError, LockError, SourceArchiveError):
+        return ()
 
 
 def is_package_file(path: str, package: str) -> bool:
@@ -349,6 +450,127 @@ def _checked_lock(
     return lock
 
 
+def _member_refusal(member: DirectoryMember, condition: str) -> SourceArchiveError:
+    name = member.package.name
+    msg = f"the directory {member.path!r} of the library {name!r} {condition}"
+    return SourceArchiveError(_LOCAL_PATH, msg, details={"library": name})
+
+
+def _member_project(files: Mapping[str, bytes], member: DirectoryMember) -> tuple[str, str, tuple[str, ...]]:
+    """Return the static name, version and requirements of the ``pyproject.toml`` of a member.
+
+    Raises:
+        SourceArchiveError: ``adapter-source-local-path`` when the member has a build step of its own,
+            or the code of the rule of ``pyproject.toml`` that it breaks.
+    """
+    try:
+        return _project_table(files[f"{member.path}/{PROJECT_FILE_NAME}"])
+    except SourceArchiveError as error:
+        field_name = str(error.details.get("field", ""))
+        if field_name.startswith("project.") and "dynamic" in str(error):
+            condition = (
+                f"has a build step of its own: its {PROJECT_FILE_NAME} lists {field_name.removeprefix('project.')} in "
+                "[project] dynamic, which only a build backend computes; state it as a static value"
+            )
+            raise _member_refusal(member, condition) from None
+        msg = f"the directory {member.path!r} of the library {member.package.name!r}: {error}"
+        raise SourceArchiveError(error.code, msg, details=error.details) from None
+
+
+def _checked_member(files: Mapping[str, bytes], member: DirectoryMember, lock: ProjectLock) -> MemberProject:
+    """Apply rule 6 to one member and return it.
+
+    Raises:
+        SourceArchiveError: the first condition of rule 6 that the member fails.
+    """
+    root = member.path
+    if f"{root}/{MEMBER_BUILD_SCRIPT}" in files:
+        condition = (
+            f"has a build step of its own: it holds {MEMBER_BUILD_SCRIPT}, which only a build runs; Sync installs "
+            "the directory as files and runs no build"
+        )
+        raise _member_refusal(member, condition)
+    for name in MEMBER_ROOT_FILE_NAMES:
+        if f"{root}/{name}" not in files:
+            condition = (
+                f"holds no {name}: Sync installs another directory of the repository as the files of the package "
+                f"that entry of its {DECLARATION_FILE_NAME} names"
+            )
+            raise _member_refusal(member, condition)
+    package = member_package(files[f"{root}/{DECLARATION_FILE_NAME}"])
+    if package is None:
+        condition = f"holds a {DECLARATION_FILE_NAME} whose entry names no one top-level package"
+        raise _member_refusal(member, condition)
+    name, version, dependencies = _member_project(files, member)
+    library = member.package.name
+    if canonicalize_name(name) != library:
+        msg = (
+            f"the {LOCK_FILE_NAME} of the project records the directory {root!r} as the library {library!r}, and "
+            f"its {PROJECT_FILE_NAME} names {name!r}; {_LOCK_REMEDY}"
+        )
+        raise SourceArchiveError(_LOCK_UNREADABLE, msg)
+    try:
+        ProjectLock(project=member.package, packages=lock.packages).check_agreement(
+            version=version, dependencies=dependencies
+        )
+    except LockError as error:
+        msg = f"the library {library!r} of the directory {root!r}: {error}"
+        raise SourceArchiveError(error.code, msg) from None
+    package_files = {
+        path.removeprefix(f"{root}/"): content
+        for path, content in files.items()
+        if path.startswith(f"{root}/{package}/")
+    }
+    _require_package_rules({f"{root}/{path}": content for path, content in package_files.items()})
+    return MemberProject(
+        path=root,
+        project_name=name,
+        project_version=version,
+        dependencies=dependencies,
+        package=package,
+        files=dict(sorted(package_files.items())),
+    )
+
+
+def _checked_members(
+    files: Mapping[str, bytes], lock: ProjectLock, provided: Collection[str], package: str
+) -> tuple[MemberProject, ...]:
+    """Apply rule 6: each member that the project reaches, and no other file below ``../``.
+
+    Raises:
+        SourceArchiveError: the first condition of rule 6 that the source fails.
+    """
+    try:
+        listed = lock.members(provided)
+    except LockError as error:
+        details = {"library": error.library} if error.library is not None else None
+        raise SourceArchiveError(error.code, str(error), details=details) from None
+    members: list[MemberProject] = []
+    owners = {package: "the adapter"}
+    expected: set[str] = set()
+    for member in listed:
+        checked = _checked_member(files, member, lock)
+        if checked.package in owners:
+            msg = (
+                f"the directory {member.path!r} of the library {member.package.name!r} holds the package "
+                f"{checked.package!r}, which {owners[checked.package]} holds too"
+            )
+            raise _invalid(msg, f"{member.path}/{DECLARATION_FILE_NAME}")
+        owners[checked.package] = f"the directory {member.path!r}"
+        expected.update(f"{member.path}/{name}" for name in MEMBER_ROOT_FILE_NAMES)
+        expected.update(f"{member.path}/{path}" for path in checked.files)
+        members.append(checked)
+    other = [path for path in files if is_member_path(path) and path not in expected]
+    if other:
+        msg = (
+            "the source holds a file outside the adapter directory that is not the pyproject.toml, the declaration "
+            f"or a file of the package of a directory that the {LOCK_FILE_NAME} of the project names as a "
+            f"dependency, or the lock does not name its directory: {_shown(other)}"
+        )
+        raise _invalid(msg, min(other))
+    return tuple(members)
+
+
 def check_source(
     files: Mapping[str, bytes],
     *,
@@ -374,6 +596,7 @@ def check_source(
     _require_members(files, declaration, package)
     name, version, dependencies = _project_table(files[PROJECT_FILE_NAME])
     lock = _checked_lock(files[LOCK_FILE_NAME], name, version, dependencies, provided)
+    members = _checked_members(files, lock, provided, package)
     return AdapterSource(
         files=dict(files),
         declaration_document=document,
@@ -383,6 +606,7 @@ def check_source(
         project_version=version,
         dependencies=dependencies,
         lock=lock,
+        members=members,
     )
 
 

@@ -177,6 +177,7 @@ if TYPE_CHECKING:
     from infrahub_sdk.store import NodeStoreSync
 
     from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
+    from infrahub_sync.plan.peer_resolver import PeerResolver as PeerResolverProtocol
 
     # The attributes and the relationships (with each peer's schema) the configuration maps for
     # one node kind, as `InfrahubAdapter._mapped_fields` returns them.
@@ -1944,7 +1945,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             if attribute.name in payload and payload[attribute.name] is None:
                 getattr(node, attribute.name).value = None
 
-    def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolver) -> str:
+    def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolverProtocol) -> str:
         """Execute one planned operation convergently. Returns the destination node id.
 
         The saved-plan write surface (FR-013). Stored order, payload and identity are taken

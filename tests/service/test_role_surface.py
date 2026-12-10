@@ -69,6 +69,7 @@ HTTP_OPERATIONS = {
         "GET /accounts/{name}",
         "GET /accounts/{name}/tokens",
         "GET /configs",
+        "GET /configs/checks/{check_id}",
         "GET /configs/{config_id}",
         "GET /configs/{config_id}/versions",
         "GET /configs/{config_id}/versions/{registry_version}",
@@ -116,6 +117,7 @@ HTTP_OPERATIONS = {
         "PUT /credentials/{name}/value",
     },
     "internal": {
+        "POST /worker/destination-checks/{check_id}/credentials",
         "POST /worker/runs/{run_id}/credentials",
         "POST /worker/schedules/{schedule_id}/proposed-change-states",
     },
@@ -143,9 +145,10 @@ def test_internal_execution_entry_points() -> None:
     # No build worker exists (spec 031, T237): one deployment runs every stage.
     assert SERVICE_DEFINITION.deployment_name == "run"
     assert SERVICE_DEFINITION.entrypoint == "infrahub_sync.service.flow.service_sync_run"
-    # The flow dispatches an API run or a scheduled start (including a retry).
+    # The flow dispatches an API run, a scheduled start (including a retry), or a destination check job
+    # (spec 036, FR-022, which reads the destination schema and writes nothing).
     entry_ids = {name for name in inspect.signature(service_sync_run.fn).parameters if name.endswith("_id")}
-    assert entry_ids == {"run_id", "config_id", "schedule_id"}
+    assert entry_ids == {"run_id", "config_id", "schedule_id", "check_id"}
     assert set(get_args(ServiceStage)) == {"plan", "verify", "sync", "apply", "resume"}
     assert {name for name in vars(AutomaticResumeSubmitter) if not name.startswith("_")} == {
         "submit_check",

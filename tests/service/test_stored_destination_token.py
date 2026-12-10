@@ -3,8 +3,9 @@
 A destination block that names a stored credential declares no token. Two processes read the
 destination schema:
 
-- The Sync API, when it validates a registered version with a branch. It decrypts the token
-  inside the request, gives it to the read, and returns it nowhere.
+- A worker that runs a destination check job (spec 036, FR-022, T032). The Sync API releases the
+  token to the claim of the job only, the worker gives it to the read, and the result holds it nowhere.
+  The Sync API itself reads no destination schema.
 - A worker, which gives the read the token that the Sync API released to its run.
 
 Every value is a marker text. A check compares digests or a boolean, so a failed check prints no
@@ -16,10 +17,11 @@ from __future__ import annotations
 import hashlib
 import logging
 import sqlite3
-from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from pydantic import SecretStr
 
 from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
@@ -38,13 +40,16 @@ from infrahub_sync.configuration.capabilities import (
     destination_token,
 )
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
-from infrahub_sync.execution import REDACTED
+from infrahub_sync.execution import REDACTED, redaction_scope, register_secret_values
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER
 from infrahub_sync.runtime_schema import build_runtime_model_plan
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.service.app import create_app
-from infrahub_sync.service.auth import StoreAccountResolver
+from infrahub_sync.service.auth import StoreAccountResolver, apply_worker_account
 from infrahub_sync.service.config_routes import ConfigurationRoutes
+from infrahub_sync.service.credential_client import CredentialUnavailableError, ReleasedBlock
 from infrahub_sync.service.credential_crypto import CredentialCipher
+from infrahub_sync.service.destination_check_job import DestinationCheckFailedError, run_destination_check
 from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
@@ -52,10 +57,10 @@ from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_acc
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from httpx import Response
-
     from infrahub_sync.configuration import SyncConfiguration
 
+WORKER_TOKEN = "worker-token-of-the-schema-read-environment"  # noqa: S105 - a test value, not a secret.
+FLOW_RUN = "flow-run-of-the-check"
 SOURCE_TOKEN = "schema-read-marker-source-token-2f6a"  # noqa: S105 - a test value, not a secret.
 DESTINATION_TOKEN = "schema-read-marker-destination-token-d09c"  # noqa: S105 - a test value, not a secret.
 SOURCE_CREDENTIAL = "netbox-lab"
@@ -137,26 +142,94 @@ class Validation:
         assert registered.status_code == 201, registered.json()["error"]["code"]
         self.version: dict[str, Any] = registered.json()["version"]
 
-    def validate(self, branch: str | None = "main", token: str = ADMIN_TOKEN) -> Response:
+    def validate(self, branch: str | None = "main", token: str = ADMIN_TOKEN) -> Answer:
+        """Validate the version; with a branch, run its destination check job as a sync worker does.
+
+        The answer is the answer of the validation without a branch, or the result of the finished
+        job: the body of ``version_check``, or the failed job. The worker part mirrors the stage
+        `destination-check`: the claim, the release through the worker route with the claim proof,
+        the checks, the end of the job.
+        """
         path = f"/configs/{self.version['config_id']}/versions/{self.version['registry_version']}/validate"
-        return self.api.client.post(path, headers=bearer(token), params={} if branch is None else {"branch": branch})
+        response = self.api.client.post(
+            path, headers=bearer(token), params={} if branch is None else {"branch": branch}
+        )
+        if branch is None or response.status_code != 202:
+            return Answer(response.status_code, response.text, response.json())
+        check_id = response.json()["check_id"]
+        proof = SecretStr(f"proof-of-{check_id}")
+        assert self.api.store.claim_destination_check(check_id, worker_id="worker-1", flow_run_id=FLOW_RUN, proof=proof)
+        job = self.api.store.read_destination_check(check_id)
+        assert job is not None
+
+        def release(released: str, flow_run_id: str) -> dict[str, ReleasedBlock]:
+            answer = self.api.client.post(
+                f"/worker/destination-checks/{released}/credentials",
+                headers={**bearer(WORKER_TOKEN), CLAIM_HEADER: proof.get_secret_value()},
+                json={"flow_run_id": flow_run_id},
+            )
+            if answer.status_code != 200:
+                code = answer.json()["error"]["code"]
+                raise CredentialUnavailableError(cast("Any", "release-refused"), code=code)
+            blocks = answer.json()["blocks"]
+            register_secret_values(value for block in blocks.values() for value in block["fields"].values())
+            return {
+                key: ReleasedBlock(name=b["name"], revision=b["revision"], fields=b["fields"])
+                for key, b in blocks.items()
+            }
+
+        result: dict[str, Any] | None = None
+        failure: Any = None
+        with redaction_scope() as secrets:
+            try:
+                result = run_destination_check(
+                    self.api.store,
+                    job,
+                    flow_run_id=FLOW_RUN,
+                    scratch=self.tmp_path,
+                    settings=cast("Any", None),
+                    secrets=secrets,
+                    release=release,
+                )
+            except DestinationCheckFailedError as failed:
+                failure = failed.failure
+            except Exception:  # noqa: BLE001 - the stage fails the job with `internal_error`
+                failure = "internal_error"
+        assert self.api.store.finish_destination_check(
+            check_id, worker_id="worker-1", flow_run_id=FLOW_RUN, proof=proof, result=result, failure=failure
+        )
+        done = self.api.client.get(f"/configs/checks/{check_id}", headers=bearer(token))
+        assert done.status_code == 200, done.text
+        body = done.json()
+        return Answer(done.status_code, done.text, body["version_check"] or body)
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The status, the text and the body of what the person who validates receives."""
+
+    status_code: int
+    text: str
+    body: dict[str, Any]
+
+    def json(self) -> dict[str, Any]:
+        return self.body
 
 
 @pytest.fixture
 def validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Validation:
-    return Validation(
-        build_account_api(
-            tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
-        ),
-        tmp_path,
+    api = build_account_api(
+        tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
     )
+    apply_worker_account(api.store, WORKER_TOKEN)
+    return Validation(api, tmp_path)
 
 
-def _codes(response: Response) -> list[str]:
+def _codes(response: Answer) -> list[str]:
     return [finding["code"] for finding in response.json()["findings"]]
 
 
-# --- the Sync API ---------------------------------------------------------------------------
+# --- the destination check job (spec 036, FR-022) ---------------------------------------------
 
 
 def test_validation_reads_the_destination_with_the_decrypted_token_and_returns_it_nowhere(
@@ -256,12 +329,11 @@ def test_validation_without_an_encryption_key_is_a_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: Reads
 ) -> None:
     # The version is registered by an API that holds the key; the API that validates holds none.
-    with_key = Validation(
-        build_account_api(
-            tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
-        ),
-        tmp_path,
+    api = build_account_api(
+        tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
     )
+    apply_worker_account(api.store, WORKER_TOKEN)
+    with_key = Validation(api, tmp_path)
     without_key = _without_a_key(with_key)
 
     response = without_key.validate()

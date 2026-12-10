@@ -15,6 +15,7 @@ import {
   configsNamedQuery,
   configVersionQuery,
   credentialFindings,
+  destinationCheckQuery,
   hasPermission,
   meQuery,
   newestVersionQuery,
@@ -43,17 +44,20 @@ import {
 import {
   blockCredentials,
   blockingNamesake,
+  checkedAgainst,
   checkedCredential,
   declaredContent,
   defaultBranch,
   isAbort,
   isNoAnswer,
   isPublishingRefusal,
+  isQueuedCheck,
   MESSAGES,
   moreFindingsText,
   type NameInUse,
   NEW_CONFIGURATION_TITLE,
   nameInUseOf,
+  pendingCheckText,
   REASON_MAX_LENGTH,
   REVIEW_FINDINGS_LIMIT,
   readFailureHint,
@@ -132,6 +136,17 @@ export function ConfigurationReview({
   // One key for the whole review: every attempt sends the same request with it (FR-017).
   const [key] = useIdempotencyKey();
   const check = useCheckConfiguration();
+  // With a branch, the check answers with a destination check job that a sync worker runs; the
+  // review reads the job until it ends (spec 036, FR-022).
+  const queued = check.data && isQueuedCheck(check.data) ? check.data : undefined;
+  const job = useQuery({
+    ...destinationCheckQuery(queued?.check_id ?? ""),
+    enabled: queued !== undefined,
+  });
+  const jobData = queued ? job.data : undefined;
+  const result: ConfigurationCheck | undefined = queued
+    ? (jobData?.configuration_check ?? undefined)
+    : (check.data as ConfigurationCheck | undefined);
   const createVersion = useCreateConfigVersion();
   const registerConfig = useRegisterConfig();
   const create = isNew ? registerConfig : createVersion;
@@ -152,6 +167,8 @@ export function ConfigurationReview({
   const [preparing, setPreparing] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const controller = useRef<AbortController>(undefined);
+  /** The destination adapter of the sync configuration; only `infrahub` has branches (spec 036, FR-012). */
+  const destinationName = useRef<string>(undefined);
 
   const runCheck = (b: string | null) => {
     controller.current?.abort();
@@ -161,16 +178,25 @@ export function ConfigurationReview({
     check.mutate(
       {
         params: {
-          query: { limit: String(REVIEW_FINDINGS_LIMIT), ...(b === null ? {} : { branch: b }) },
+          query: {
+            limit: String(REVIEW_FINDINGS_LIMIT),
+            ...(b === null
+              ? {}
+              : destinationName.current === undefined || destinationName.current === "infrahub"
+                ? { branch: b }
+                : { destination: "true" }),
+          },
         },
         body: { document },
         signal: c.signal,
       },
       {
         onSuccess: (data) => {
+          if (isQueuedCheck(data)) return;
           setLastCheck(data);
           // The first check gives the sync configuration's own branch; the second validates against it.
           if (b === null) {
+            destinationName.current = declaredContent(data).configuration.destination?.name;
             const declared = defaultBranch(declaredContent(data));
             setBranch(declared);
             runCheck(declared);
@@ -194,6 +220,11 @@ export function ConfigurationReview({
   useEffect(() => {
     if (compared === undefined && config.data) setCompared(config.data.latest_version ?? null);
   }, [compared, config.data]);
+
+  const finished = jobData?.state === "done" ? jobData.configuration_check : undefined;
+  useEffect(() => {
+    if (finished) setLastCheck(finished);
+  }, [finished]);
 
   const effectiveBranch = branch.trim() || "main";
   useEffect(() => {
@@ -238,16 +269,19 @@ export function ConfigurationReview({
 
   const checkError = check.isError && !isAbort(check.error) ? check.error : undefined;
   const refusal = checkError ? refusalMessage(checkError) : undefined;
-  const checkFailed = checkError !== undefined && refusal === undefined;
-  const kind = check.data ? resultKind(check.data) : undefined;
+  const jobFailed = queued !== undefined && (jobData?.state === "failed" || job.isError);
+  const checkFailed = (checkError !== undefined && refusal === undefined) || jobFailed;
+  const kind = result ? resultKind(result) : undefined;
   const validating =
     !checkError &&
+    !jobFailed &&
     (check.isPending ||
       check.isIdle ||
+      (queued !== undefined && result === undefined) ||
       kind === "unchecked" ||
       (checkedBranch !== null && effectiveBranch !== checkedBranch));
   useRecheckOnCredentialChange({
-    findings: check.data?.findings,
+    findings: result?.findings,
     content,
     paused: validating || sent !== undefined,
     onRecheck: () => runCheckRef.current(checkedBranch ?? effectiveBranch),
@@ -368,6 +402,8 @@ export function ConfigurationReview({
 
   const name = config.data?.name ?? configId;
   const configuration = content?.configuration;
+  /** Only the destination adapter named `infrahub` has branches (spec 036, FR-012). */
+  const hasBranches = (configuration?.destination?.name ?? "infrahub") === "infrahub";
   const rename = isNew ? undefined : renameText(config.data?.name, configuration?.name);
   const title = isNew
     ? NEW_CONFIGURATION_TITLE
@@ -386,7 +422,7 @@ export function ConfigurationReview({
   const unreachableWarning =
     kind === "unreachable" && !validating ? (
       <Notice tone="warning" role="note" title={MESSAGES.unreachable}>
-        {check.data?.findings
+        {result?.findings
           .filter((f) => f.severity === "error")
           .map((f) => (
             <p key={`${f.location}:${f.message}`}>{f.message}</p>
@@ -503,8 +539,10 @@ export function ConfigurationReview({
                   : !comparisonReady
                     ? "Register is available once the newest version is read."
                     : refusal
-                      ? "Change the validation branch to validate again."
-                      : ((check.data && readFailureHint(check.data.destination_read)) ??
+                      ? hasBranches
+                        ? "Change the validation branch to validate again."
+                        : "Fix the sync configuration, then drop it again."
+                      : ((result && readFailureHint(result.destination_read)) ??
                         "Fix the findings, then drop the sync configuration again.")
       }
       dismissLabel={unchanged ? "Close" : "Cancel"}
@@ -578,33 +616,37 @@ export function ConfigurationReview({
             )}
           </section>
 
-          <Field
-            id="review-branch"
-            label="Validation branch"
-            hint="The destination schema on this branch is checked. Leave empty to use main."
-          >
-            <input
+          {hasBranches && (
+            <Field
               id="review-branch"
-              className={cn(INPUT, "font-mono")}
-              value={branch}
-              // Register reads the branch's check and the reason when it is pressed, so neither
-              // changes while the configuration is read again.
-              readOnly={sent !== undefined || checkedBranch === null || preparing}
-              onChange={(e) => setBranch(e.target.value)}
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-describedby="review-branch-hint"
-            />
-          </Field>
+              label="Validation branch"
+              hint="The destination schema on this branch is checked. Leave empty to use main."
+            >
+              <input
+                id="review-branch"
+                className={cn(INPUT, "font-mono")}
+                value={branch}
+                // Register reads the branch's check and the reason when it is pressed, so neither
+                // changes while the configuration is read again.
+                readOnly={sent !== undefined || checkedBranch === null || preparing}
+                onChange={(e) => setBranch(e.target.value)}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby="review-branch-hint"
+              />
+            </Field>
+          )}
 
           <ValidationResult
-            check={check.data}
+            check={result}
             content={content}
             kind={kind}
-            branch={effectiveBranch}
+            branch={hasBranches ? effectiveBranch : undefined}
             validating={validating}
+            pendingText={queued && result === undefined ? pendingCheckText(jobData) : undefined}
+            failedText={jobData?.state === "failed" ? (jobData.message ?? undefined) : undefined}
             failed={checkFailed}
             refusal={refusal}
             locked={sent !== undefined}
@@ -685,7 +727,16 @@ export function ConfigurationRegistration({
   );
 }
 
-function CheckFailed({ onRetry, locked = false }: { onRetry: () => void; locked?: boolean }) {
+function CheckFailed({
+  onRetry,
+  locked = false,
+  detail,
+}: {
+  onRetry: () => void;
+  locked?: boolean;
+  /** Why a destination check job failed, as the Sync API says it. */
+  detail?: string;
+}) {
   return (
     <Notice
       tone="danger"
@@ -698,7 +749,9 @@ function CheckFailed({ onRetry, locked = false }: { onRetry: () => void; locked?
           </Button>
         )
       }
-    />
+    >
+      {detail && <p>{detail}</p>}
+    </Notice>
   );
 }
 
@@ -709,7 +762,9 @@ export function ValidationResult({
   kind,
   branch,
   validating,
+  pendingText,
   failed,
+  failedText,
   refusal,
   locked,
   onRetry,
@@ -718,14 +773,19 @@ export function ValidationResult({
   /** The sync configuration of the check, which gives the name of the stored credential of a finding. */
   content?: DeclaredContent;
   kind?: ReturnType<typeof resultKind>;
-  branch: string;
+  /** The Infrahub branch of the check; `undefined` for a destination without branches (spec 036, FR-012). */
+  branch?: string;
   validating: boolean;
+  /** What a destination check job that has not ended shows instead of the validating text (spec 036). */
+  pendingText?: string;
   failed: boolean;
+  /** The message of a destination check job that failed, which holds no text of the destination. */
+  failedText?: string;
   refusal?: string;
   locked: boolean;
   onRetry: () => void;
 }) {
-  if (failed) return <CheckFailed onRetry={onRetry} locked={locked} />;
+  if (failed) return <CheckFailed onRetry={onRetry} locked={locked} detail={failedText} />;
   if (refusal) {
     return (
       <Notice tone="danger" role="alert">
@@ -737,7 +797,9 @@ export function ValidationResult({
   }
   if (validating || !check) {
     return (
-      <output className="block text-foreground-muted text-sm">{validatingText(branch)}</output>
+      <output className="block text-foreground-muted text-sm">
+        {pendingText ?? validatingText(branch)}
+      </output>
     );
   }
   const warnings = warningFindings(check);
@@ -755,7 +817,7 @@ export function ValidationResult({
           <Notice
             tone="warning"
             role="status"
-            title={`${plural(warnings.length, "warning", "warnings")} against branch ${branch}`}
+            title={`${plural(warnings.length, "warning", "warnings")} against ${checkedAgainst(branch)}`}
           >
             <FindingList findings={warnings} />
           </Notice>
@@ -772,7 +834,7 @@ export function ValidationResult({
     <Notice
       tone="danger"
       role="status"
-      title={`${plural(check.total_findings, "finding", "findings")} against branch ${branch}`}
+      title={`${plural(check.total_findings, "finding", "findings")} against ${checkedAgainst(branch)}`}
       action={
         aboutCredentials && !locked ? (
           <Button size="xs" variant="ghost" className="-my-1" onPress={onRetry}>

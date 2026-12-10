@@ -9,14 +9,18 @@ from datetime import UTC
 from operator import methodcaller
 from typing import TYPE_CHECKING, Any, cast
 
+import httpx
+import pydantic
+import requests
 import structlog
 
-# The one costly module-level import: apply's exception boundary must name the SDK's errors.
+# The costly module-level imports: apply's exception boundary must name the SDK's errors, and the
+# errors of `requests` and `httpx` above (`EXTERNAL_DESTINATION_HTTP_FAILURES`).
 from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.exceptions import GraphQLError, ServerNotResponsiveError
 
 from infrahub_sync import DiffSyncMixin, resolve_effective_diffsync_flags
-from infrahub_sync.infrahub_errors import classify_infrahub_error
+from infrahub_sync.infrahub_errors import cause_chain, classify_infrahub_error
 from infrahub_sync.load_report import source_record_id
 
 # These plan imports are cheap; imports that reach pyarrow stay deferred below.
@@ -86,27 +90,148 @@ OPERATIONAL_APPLY_FAILURES: tuple[type[Exception], ...] = (
     InfrahubSDKError,
 )
 
+# The HTTP client errors that a destination outside Sync raises for a failed write (spec 036,
+# FR-018a): the destination refused the write (`requests.HTTPError`, `httpx.HTTPStatusError`), the
+# connection failed (`requests.ConnectionError`, `httpx.NetworkError`), or the destination did not
+# answer in time (`requests.Timeout`, `httpx.TimeoutException`). They are operational for such a
+# destination only, added to `OPERATIONAL_APPLY_FAILURES` by `_operational_apply_failures`; for the
+# Infrahub destination they stay defects, as above. An error of a request that Sync could not send
+# (an invalid address, a missing scheme, an invalid header, a body that is not JSON) is a defect of
+# the adapter or of the configuration, and escapes for every destination. The text of an HTTP client
+# error can hold the address, the request or the response body, so `_operational_failure_summary`
+# renders only its type name and status code.
+EXTERNAL_DESTINATION_HTTP_FAILURES: tuple[type[Exception], ...] = (
+    requests.HTTPError,
+    requests.ConnectionError,
+    requests.Timeout,
+    httpx.HTTPStatusError,
+    httpx.NetworkError,
+    httpx.TimeoutException,
+)
+
+# The destination adapter name of Infrahub, whose refusals `classify_infrahub_error` describes.
+_INFRAHUB_DESTINATION = "infrahub"
+
+
+def _writes_to_infrahub(destination: str | None) -> bool:
+    """Whether the configured destination adapter is Infrahub; no configured name counts as Infrahub."""
+    return destination is None or destination == _INFRAHUB_DESTINATION
+
+
+def _operational_apply_failures(destination: str | None) -> tuple[type[Exception], ...]:
+    """The exceptions of a write that the apply loop records as a failed operation for `destination`."""
+    if _writes_to_infrahub(destination):
+        return OPERATIONAL_APPLY_FAILURES
+    return (*OPERATIONAL_APPLY_FAILURES, *EXTERNAL_DESTINATION_HTTP_FAILURES)
+
+
+def _configured_destination(config: SyncInstance | None) -> str | None:
+    """The destination adapter name that the sync configuration declares, else `None`."""
+    name = getattr(getattr(config, "destination", None), "name", None)
+    return name if isinstance(name, str) and name else None
+
+
+@dataclass(frozen=True, slots=True)
+class InvalidRecord:
+    """The first error of a read whose record failed the validation of an adapter's model (spec 036, T031).
+
+    - `kind`: the title of the model, the kind of the record for an adapter's node model.
+    - `field`: the location of the first error, its parts joined with dots.
+    - `error_type`: Pydantic's code of the first error, such as `string_type`.
+    - `message`: Pydantic's message of the first error, kept only when its type is one of
+      `QUOTABLE_VALIDATION_TYPES`, whose messages Pydantic writes from the model and never from
+      the input value. `None` for any other type, such as `value_error` or `assertion_error`,
+      whose message a validator can write from the value (product owner, 2026-12-09).
+    - `count`: the number of errors of the validation.
+
+    No field holds the input value: the summary is read with `include_input=False`.
+    """
+
+    kind: str | None
+    field: str | None
+    error_type: str | None
+    message: str | None
+    count: int
+
+
+# The Pydantic built-in error types whose message holds no input value: the failure record may quote
+# their message (product owner decision of 2026-12-09, ADR 0021 amendment). The message of every
+# other type, such as `value_error`, `assertion_error` or a custom type, is never kept.
+QUOTABLE_VALIDATION_TYPES: frozenset[str] = frozenset(
+    {
+        "missing",
+        "extra_forbidden",
+        "string_type",
+        "int_type",
+        "int_parsing",
+        "float_type",
+        "float_parsing",
+        "bool_type",
+        "bool_parsing",
+        "list_type",
+        "dict_type",
+        "literal_error",
+        "enum",
+    }
+)
+
+
+def validation_summary(exc: BaseException) -> InvalidRecord | None:
+    """The summary of the first Pydantic validation error in the cause chain of `exc`, else `None`.
+
+    Reads the typed attributes of the error only (`title`, `error_count()`, `errors()` without the
+    input, the context or the address of its documentation), never its text, which holds the input
+    value. Any value of an unexpected shape gives `None`.
+    """
+    error = next((link for link in cause_chain(exc) if isinstance(link, pydantic.ValidationError)), None)
+    if error is None:
+        return None
+    try:
+        details = error.errors(include_url=False, include_context=False, include_input=False)
+        count = error.error_count()
+        title = error.title
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # A summary must not fail the read's error.
+        return None
+    first = details[0] if details else {}
+    location = first.get("loc")
+    field = ".".join(str(part) for part in location) if isinstance(location, tuple) and location else None
+    message, error_type = first.get("msg"), first.get("type")
+    if error_type not in QUOTABLE_VALIDATION_TYPES:
+        message = None
+    return InvalidRecord(
+        kind=title if isinstance(title, str) and title else None,
+        field=field,
+        error_type=error_type if isinstance(error_type, str) and error_type else None,
+        message=message if isinstance(message, str) and message else None,
+        count=count if isinstance(count, int) else len(details),
+    )
+
 
 class SideLoadError(ValueError):
     """Reading one side of the sync failed (spec 007 research R12).
 
     `role` is `source` or `destination`, and `adapter` the adapter name the sync configuration
     declares, else the adapter's type. The error that stopped the read is kept as `__cause__`.
+    `invalid_record` is the summary of a Pydantic validation error in that cause chain, when the
+    read failed because a record did not match an adapter's model (spec 036, T031), else `None`.
     A subclass of `ValueError`, so every handler that matches `ValueError` still matches it.
     """
 
-    def __init__(self, message: str, *, role: Side, adapter: str) -> None:
+    def __init__(self, message: str, *, role: Side, adapter: str, invalid_record: InvalidRecord | None = None) -> None:
         super().__init__(message)
         self.role: Side = role
         self.adapter = adapter
+        self.invalid_record = invalid_record
 
     def __reduce__(self) -> tuple[Any, ...]:
         # Keep the named attributes when the error is pickled, as it is across a process boundary.
-        return (_rebuild_side_load_error, (str(self), self.role, self.adapter))
+        return (_rebuild_side_load_error, (str(self), self.role, self.adapter, self.invalid_record))
 
 
-def _rebuild_side_load_error(message: str, role: Side, adapter: str) -> SideLoadError:
-    return SideLoadError(message, role=role, adapter=adapter)
+def _rebuild_side_load_error(
+    message: str, role: Side, adapter: str, invalid: InvalidRecord | None = None
+) -> SideLoadError:
+    return SideLoadError(message, role=role, adapter=adapter, invalid_record=invalid)
 
 
 def _admits_records(adapter: Adapter) -> bool:
@@ -338,15 +463,44 @@ def _report_progress(progress: ApplyProgressObserver | None, report: Callable[[A
         return False
 
 
-def _operational_failure_summary(exc: Exception) -> str:
+def _http_status_in_chain(exc: BaseException) -> int | None:
+    """The first HTTP status code that a `requests` or `httpx` error of the cause chain carries, else `None`.
+
+    An adapter may raise its own exception from the error of its HTTP client, so every link is
+    read, through `__cause__` and `__context__`. Only the typed `response.status_code` is read.
+    """
+    for link in cause_chain(exc):
+        if isinstance(link, (requests.HTTPError, httpx.HTTPStatusError)):
+            status = getattr(link.response, "status_code", None)
+            if isinstance(status, int) and not isinstance(status, bool):
+                return status
+    return None
+
+
+def _defined_in_sync(exc: BaseException) -> bool:
+    """Whether the class of `exc` is defined in a module of the `infrahub_sync` package."""
+    module = type(exc).__module__
+    return module == "infrahub_sync" or module.startswith("infrahub_sync.")
+
+
+def _operational_failure_summary(exc: Exception, *, destination: str | None = None) -> str:
     """Return stable operator context without rendering untrusted SDK/server text.
 
     SDK exceptions can embed a complete GraphQL request or response body in
     ``str(exc)``.  The exception remains chained for an explicitly requested
     developer traceback, while normal CLI output receives only its category, or for a refused
     token or a missing permission the classification, which quotes only the permission (FR-008).
+
+    `destination` is the destination adapter name that the configuration declares; `None` is
+    Infrahub (`_writes_to_infrahub`). For a destination other than Infrahub, a failed write whose
+    cause chain holds an HTTP status code renders the destination adapter, the status code and the
+    type name of `exc` (spec 036, FR-020), and any other exception renders its type name only: its
+    text can hold the response body, a request header or a token. The Infrahub classification
+    applies to an Infrahub SDK error, and to a plain `httpx` error only when the destination is
+    Infrahub: an `httpx` 401 of another destination is not Infrahub's refusal.
     """
-    if (classification := classify_infrahub_error(exc)) is not None:
+    infrahub = _writes_to_infrahub(destination) or isinstance(exc, InfrahubSDKError)
+    if infrahub and (classification := classify_infrahub_error(exc)) is not None:
         return classification.describe()  # Every `AuthenticationError` is classified here.
     if isinstance(exc, ServerNotResponsiveError):
         return "a destination timeout (ServerNotResponsiveError)"
@@ -354,10 +508,30 @@ def _operational_failure_summary(exc: Exception) -> str:
         return _uniqueness_refusal_summary(exc) or "a destination GraphQL rejection (GraphQLError)"
     if isinstance(exc, InfrahubSDKError):
         return f"a destination SDK failure ({type(exc).__name__})"
+    if _writes_to_infrahub(destination):
+        return _infrahub_failure_summary(exc)
+    return _foreign_failure_summary(exc, destination=destination)
+
+
+def _infrahub_failure_summary(exc: Exception) -> str:
+    """The summary of a failure of the Infrahub destination that is not an Infrahub SDK error."""
+    if not _defined_in_sync(exc):
+        return f"a destination failure ({type(exc).__name__})"
     # PlanArtifactError and SkippedDeleteOperation are in-tree, purpose-built
     # operator errors. Their detail identifies the affected peer or plan field
     # and is not SDK/server response text.
     return str(exc)
+
+
+def _foreign_failure_summary(exc: Exception, *, destination: str | None) -> str:
+    """The summary of a failed write to a destination other than Infrahub (`_operational_failure_summary`).
+
+    The text of the exception is never rendered, even for an exception class that Sync defines: a
+    destination adapter outside Sync raises it, and can fill it with what the destination answered.
+    """
+    if (status := _http_status_in_chain(exc)) is not None:
+        return f"{destination or 'the destination'} answered HTTP {status} ({type(exc).__name__})"
+    return f"a destination failure ({type(exc).__name__})"
 
 
 def _nodes_by_kind(adapter: Adapter) -> dict[str, int]:
@@ -733,7 +907,10 @@ class Potenda:
             self._end_read(side_name, SideReadReport(succeeded=False, error_class=type(exc).__name__))
             msg = f"An error occurred while loading {adapter}: {exc!s}"
             raise SideLoadError(
-                msg, role=side_name, adapter=_side_adapter_name(self.config, side_name, adapter)
+                msg,
+                role=side_name,
+                adapter=_side_adapter_name(self.config, side_name, adapter),
+                invalid_record=validation_summary(exc),
             ) from exc
         finally:
             if not completed:
@@ -954,10 +1131,14 @@ class Potenda:
         from infrahub_sync.plan.models import SourceSnapshotRecord
         from infrahub_sync.plan.problems import run_problem_pass
         from infrahub_sync.plan.writer import write_plan_artifact as write_artifact
-        from infrahub_sync.runtime_schema.worker import planned_dropdown_choices
+        from infrahub_sync.runtime_schema.worker import planned_dropdown_choices, registered_destination_snapshot
 
         resolve_tier = partial(tier_of, tiers=self.tiers, top_level=self.top_level)
-        last_changes = destination_last_changes(self.destination)  # FR-007; `None` writes no last-change file
+        # FR-007; `None` writes no last-change file. A destination outside Sync gets a file that lists
+        # the changed fields of each update with no author and no time (spec 036, T031).
+        last_changes = destination_last_changes(
+            self.destination, outside_sync=registered_destination_snapshot(self.config) is not None
+        )
         operations = []
         for diff in diffs:
             operations.extend(
@@ -1015,6 +1196,20 @@ class Potenda:
             logger.debug("Plan artifact: skipped after the problem pass, this run has no run_dir/run_id")
             return None
 
+        destination_binding = getattr(self.destination, "destination_binding", None)
+        if destination_binding is None and registered_destination_snapshot(self.config) is not None:
+            # A destination outside Sync must name the destination the plan is applied to, which
+            # the plan checksum covers (spec 036, FR-004). Refused before anything is saved.
+            name = self.config.destination.name
+            msg = (
+                f"The destination adapter {name!r} gives no destination_binding, so the plan cannot record "
+                "which destination it is applied to. No plan was saved."
+            )
+            raise PlanVerificationError(
+                msg,
+                next_action=f"Use a version of the adapter {name!r} that sets destination_binding, then run `plan` again.",
+            )
+
         self._notify_plan_step("saving", ended=False)
         manifest = write_artifact(
             run_dir=self.run_dir,
@@ -1025,7 +1220,7 @@ class Potenda:
             operations=operations,
             # The resolved destination identity, when the adapter captured one; `None`
             # writes the manifest shape older plans carry.
-            destination_binding=getattr(self.destination, "destination_binding", None),
+            destination_binding=destination_binding,
             configuration_binding=self.configuration_binding,
             schema_fingerprint=self.schema_fingerprint,
             lineage=destination_lineage_record(self.destination),
@@ -1150,7 +1345,8 @@ class Potenda:
             ApplyProgressLostError: `progress.should_stop()` returned true before a dispatch,
                 carrying the partial record; the operation it stopped at was not written.
             OperationApplyFailedError: an operation failed inside the operational boundary
-                (`OPERATIONAL_APPLY_FAILURES`), carrying the partial record.
+                (`OPERATIONAL_APPLY_FAILURES`, and `EXTERNAL_DESTINATION_HTTP_FAILURES` for a
+                destination other than Infrahub), carrying the partial record.
             ApplyRecordInvariantError: a completed apply's record does not account for every
                 operation in the plan (AD062). Carries the record it is complaining about.
             BaseException: anything outside that boundary — an interrupt, or a defect such as
@@ -1185,6 +1381,8 @@ class Potenda:
         # The gate evaluated the write-surface check, so passing it proves the surface is
         # present — the cast narrows for the type checker; it is not a second gate.
         destination = cast("PlannedWriteDestination", self.destination)
+        # The configured destination adapter decides which write errors are a failed operation.
+        destination_name = _configured_destination(self.config)
 
         # The person's confirmation of the records the plan leaves out. Checked after
         # `check_plan`, not inside it: `verify` takes no confirmation, so it does not run this
@@ -1290,7 +1488,7 @@ class Potenda:
                     # Never `committed`: the call raised, so this operation is not known to be
                     # written, and a saved position must not claim it (FR-002).
                     _report_progress(progress, methodcaller("stopped", index))
-                    if not isinstance(exc, OPERATIONAL_APPLY_FAILURES):
+                    if not isinstance(exc, _operational_apply_failures(destination_name)):
                         # An interrupt or a defect: it propagates as itself, with its own
                         # traceback, carrying the record so what was written stays readable from
                         # the run (AD062). See `OPERATIONAL_APPLY_FAILURES` for the boundary.
@@ -1299,9 +1497,10 @@ class Potenda:
                         exc.apply_record = partial  # ty: ignore[unresolved-attribute]
                         raise
                     reach, next_action = _failure_reach_and_remedy(exc, record=partial)
+                    summary = _operational_failure_summary(exc, destination=destination_name)
                     msg = (
                         f"Applying operation {operation.operation_id!r} of run {run_id!r} to the destination "
-                        f"failed with {_operational_failure_summary(exc)}. The {len(applied)} operation(s) "
+                        f"failed with {summary}. The {len(applied)} operation(s) "
                         f"applied before it stay written, and {reach}."
                     )
                     raise OperationApplyFailedError(msg, apply_record=partial, next_action=next_action) from exc

@@ -69,7 +69,11 @@ def _by_version(stored: dict[tuple[str, str], frozenset[str]]) -> dict[tuple[str
 
 
 def check_installed_requirements(
-    distributions: Iterable[CarriedDistribution], libraries: str, *, project: str | None = None
+    distributions: Iterable[CarriedDistribution],
+    libraries: str,
+    *,
+    project: str | None = None,
+    members: Iterable[str] = (),
 ) -> None:
     """Compare the ``METADATA`` of the installed wheels with the stored requirements of the version (FR-102).
 
@@ -80,17 +84,19 @@ def check_installed_requirements(
     requirement that the installed wheel does not state is accepted: it is the requirement of the
     wheel of another processor type. ``project`` is the name of the project of the adapter: Sync
     writes its ``*.dist-info`` from ``pyproject.toml``, so it is no installed wheel and is not compared.
+    ``members`` holds the names of the libraries that the lock takes from a ``directory`` source
+    (ADR 0073): Sync writes their ``*.dist-info`` too, and they are not compared either.
 
     Raises:
         InstalledRequirementsMismatchError: a library, a version or a requirement is not stored.
     """
-    skipped = None if project is None else canonicalize_name(project)
+    skipped = {canonicalize_name(name) for name in (*([] if project is None else [project]), *members)}
     try:
         stored = _by_version(stored_requirements(libraries))
     except ValueError:
         raise InstalledRequirementsMismatchError(None) from None
     for distribution in distributions:
-        if not distribution.name or not distribution.version or canonicalize_name(distribution.name) == skipped:
+        if not distribution.name or not distribution.version or canonicalize_name(distribution.name) in skipped:
             continue
         try:
             installed_version = Version(distribution.version)
@@ -211,7 +217,12 @@ def prepare_directory(  # pylint: disable=too-many-arguments,too-many-locals
         if item.is_dir() and item.name.endswith(DIST_INFO_SUFFIX)
     )
     if libraries is not None:
-        check_installed_requirements(distributions, libraries, project=source.project_name)
+        check_installed_requirements(
+            distributions,
+            libraries,
+            project=source.project_name,
+            members=[member.project_name for member in source.members],
+        )
     view = ArchiveView(tuple(sorted(names)), None, distributions, sum(map(len, members.values())))
     python_tag, platform = derived_tags(view, target) or (PURE_PYTHON_TAG, PURE_PLATFORM)
     declaration = json.dumps(

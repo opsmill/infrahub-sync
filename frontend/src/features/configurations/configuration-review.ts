@@ -1,5 +1,10 @@
 import { isEnvelope, isTimeout, SyncApiUnavailable } from "#/api/errors";
-import type { ConfigurationCheck, DeclaredContent } from "#/api/types";
+import type {
+  ConfigurationCheck,
+  DeclaredContent,
+  DestinationCheck,
+  DestinationCheckQueued,
+} from "#/api/types";
 import { plural } from "#/domain/run-state";
 
 /** The largest findings page the Sync API serves; the review step asks for all of it. */
@@ -294,9 +299,27 @@ export function blockingNamesake(options: {
   return otherNamesake(options.namesakes, options.ownConfigId);
 }
 
-export const validatingText = (branch: string) => `Validating against branch ${branch}…`;
+/** What a check is judged against: an Infrahub branch, or the destination when it has no branches (spec 036, FR-012). */
+export const checkedAgainst = (branch?: string) =>
+  branch === undefined ? "the destination" : `branch ${branch}`;
 
-export const validText = (branch: string) => `Valid against branch ${branch}`;
+export const validatingText = (branch?: string) => `Validating against ${checkedAgainst(branch)}…`;
+
+/** Whether a check answered with a destination check job rather than with its findings (spec 036). */
+export const isQueuedCheck = (
+  data: ConfigurationCheck | DestinationCheckQueued
+): data is DestinationCheckQueued =>
+  "check_id" in data && (data as DestinationCheckQueued).state === "queued";
+
+/** What the review step shows while a destination check job has not ended (spec 036, US6). */
+export function pendingCheckText(job: DestinationCheck | undefined): string {
+  if (job?.state === "running") return "Reading the destination schema…";
+  if (job?.worker_seen === false)
+    return "Waiting for a sync worker. No sync worker has taken the check yet.";
+  return "Waiting for a sync worker…";
+}
+
+export const validText = (branch?: string) => `Valid against ${checkedAgainst(branch)}`;
 
 export const unchangedText = (version: number) =>
   `This sync configuration is the same as version ${version}. No new version was registered.`;

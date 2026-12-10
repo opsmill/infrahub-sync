@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import infrahub_sync.client as client_package
-from infrahub_sync.client import SyncClient, SyncClientError
+from infrahub_sync.client import SyncClient, SyncClientError, models
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,6 +79,11 @@ def test_schedule_models_are_public() -> None:
     } <= set(client_package.__all__)
 
 
+def test_the_destination_held_value_of_a_plan_is_public() -> None:
+    assert "PlanDestinationHeldResource" in client_package.__all__
+    assert client_package.PlanDestinationHeldResource is models.PlanDestinationHeldResource
+
+
 def test_client_package_imports_without_prefect() -> None:
     """A fresh interpreter imports the client and its schedule models, and `prefect` is not loaded."""
     probe = (
@@ -115,6 +120,8 @@ def test_client_originated_exception_taxonomy_is_closed() -> None:
         "ClientTimeoutError",
         "CompatibilityError",
         "ConfigsAPIError",
+        "DestinationCheckFailedError",
+        "DestinationCheckPendingError",
         "NotSyncAPIError",
         "ProtocolError",
         "RunTerminalError",

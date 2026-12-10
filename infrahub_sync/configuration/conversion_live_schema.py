@@ -78,7 +78,9 @@ def read_live_destination_schema(
     accessor = get_adapter_capabilities(
         parsed.configuration.destination.name, declarations=declarations
     ).destination_schema_accessor
-    if accessor is None:  # pragma: no cover - the conversion refuses any destination but infrahub
+    # `configs convert` calls this only for an Infrahub destination (spec 036, FR-021); Sync holds the
+    # schema read of no other destination, so a direct call for one is refused here.
+    if accessor is None:
         msg = "the destination declares no schema read"
         raise DestinationSchemaReadError(msg, reason="unconfigured")
     branch = effective_destination_branch(parsed.configuration.destination.settings, None)

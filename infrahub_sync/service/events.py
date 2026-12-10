@@ -247,6 +247,41 @@ def credentials_released_event(  # pylint: disable=too-many-arguments
     )
 
 
+def check_credential_released_event(  # pylint: disable=too-many-arguments
+    *,
+    actor: str,
+    starter: str,
+    operation: str,
+    config_id: str | None,
+    registry_version: int | None,
+    name: str,
+    revision: int,
+    created_at: datetime,
+) -> AuditEvent:
+    """Build the event of a release of the destination credential to a destination check job (spec 036, T032).
+
+    ``actor`` is the worker account that received the value and ``starter`` the account that started
+    the check. The event names both accounts and the credential, with its revision, and the
+    configuration version of a check of a registered version. It has no run and holds no value.
+    """
+    related = {RelatedResource(kind="account", id=actor), RelatedResource(kind="account", id=starter)}
+    related.add(RelatedResource(kind="credential", id=name))
+    return AuditEvent(
+        event_id=f"a-{uuid4().hex}",
+        run_id=None,
+        actor=actor,
+        operation=operation,
+        reason=None,
+        outcome="accepted",
+        created_at=created_at,
+        event_type=CREDENTIAL_RELEASED,
+        config_id=config_id,
+        registry_version=registry_version,
+        related=tuple(related),
+        details=EventDetails(revision=revision),
+    )
+
+
 # The events of the registered adapters (spec 031, contracts/http-api.md). Each names the adapter
 # version as ``<name>@<version>``, with its checksum. None holds a
 # setting value or a byte of the adapter file.

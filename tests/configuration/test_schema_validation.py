@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import json
 import re
 from collections.abc import ItemsView, Iterator, Mapping
 from dataclasses import replace
@@ -23,6 +24,8 @@ import pytest
 from infrahub_sdk import exceptions as sdk_exceptions
 
 import infrahub_sync
+from infrahub_sync.adapter_files.declaration import parse_declaration
+from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
 from infrahub_sync.configuration import capabilities as capabilities_module
 from infrahub_sync.configuration import schema_validation
 from infrahub_sync.configuration.capabilities import (
@@ -53,6 +56,7 @@ from tests.declaration_sources import changed_declaration, packaged_with
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from infrahub_sync.adapter_files.declaration import AdapterFileDeclaration
     from infrahub_sync.configuration import SyncConfiguration
 
 
@@ -105,29 +109,31 @@ class _SpiedAccessor:
 
     def __init__(self, snapshot: Mapping[str, Any] | None = None) -> None:
         self.snapshot = _SNAPSHOT if snapshot is None else snapshot
-        self.calls: list[str] = []
+        self.calls: list[str | None] = []
 
-    def __call__(self, sync_configuration_: SyncConfiguration, branch: str) -> Mapping[str, Any]:
-        del sync_configuration_
+    def __call__(self, package_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+        del package_
         self.calls.append(branch)
         return self.snapshot
 
 
-def _raising_accessor(reason: str) -> Callable[[SyncConfiguration, str], Mapping[str, Any]]:
-    def read(sync_configuration_: SyncConfiguration, branch: str) -> Mapping[str, Any]:
-        del sync_configuration_
+def _raising_accessor(reason: str) -> Callable[[SyncConfiguration, str | None], Mapping[str, Any]]:
+    def read(package_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+        del package_
         msg = f"schema read failed for branch {branch!r}"
         raise DestinationSchemaReadError(msg, reason=reason)
 
     return read
 
 
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+
 # The code that Sync selects by adapter name, as it ships.
 _SHIPPED_CODE = dict(capabilities_module.ADAPTER_CODE)
 
 
 def _table_with_accessor(
-    accessor: Callable[[SyncConfiguration, str], Mapping[str, Any]],
+    accessor: Callable[[SyncConfiguration, str | None], Mapping[str, Any]],
 ) -> dict[str, AdapterCode]:
     """Return the shipped adapter code, with ``accessor`` as the schema read of infrahub and no access read."""
     table = dict(_SHIPPED_CODE)
@@ -211,13 +217,43 @@ def test_schema_validation_refuses_a_kind_with_no_selected_or_declared_key(monke
 # --- The accessor seam (registration-time invariant) ---------------------------------
 
 
-def test_declaring_schema_validation_without_an_accessor_is_a_registration_time_error() -> None:
-    with pytest.raises(ValueError, match="schema"):
-        AdapterConfigurationCapabilities(
-            adapter_name="declared-without-accessor",
-            roles=frozenset({"destination"}),
-            destination_schema_validation=True,
-        )
+# Schema validation without an accessor is accepted since spec 036 (FR-006): see
+# `tests/configuration/test_destination_capabilities.py`.
+
+
+def _installed_destination() -> AdapterFileDeclaration:
+    """The declaration of the test destination `peeringmanager`, which declares the schema read."""
+    document = json.loads((_FIXTURES / "declarations" / "peeringmanager-destination.json").read_bytes())
+    document.setdefault("python_tag", PURE_PYTHON_TAG)
+    document.setdefault("platform", PURE_PLATFORM)
+    return parse_declaration(json.dumps(document).encode())
+
+
+def test_a_destination_that_declares_the_read_without_an_accessor_here_is_not_read() -> None:
+    # Spec 036, T007 (FR-022 fallback): no process of the Sync API holds the schema read of a
+    # destination outside Sync, so the check says why it did not read, and adds no error.
+    declarations = packaged_with(_installed_destination())
+    data = credential_configuration_data()
+    data["configuration"]["destination"]["name"] = "peeringmanager"
+
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=declarations)
+
+    assert result.schema_read is False
+    assert result.read_failure_reason is None
+    assert result.not_read_reason == "worker"
+    assert result.schema_fingerprint is None
+    assert [finding for finding in result.findings if finding.severity == "error"] == []
+
+
+def test_a_destination_with_its_accessor_is_read_and_has_no_not_read_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
+
+    result = collect_destination_schema_findings(
+        sync_configuration(configuration_data()), declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert result.schema_read is True
+    assert result.not_read_reason is None
 
 
 def test_an_accessor_without_the_declaration_is_a_registration_time_error() -> None:

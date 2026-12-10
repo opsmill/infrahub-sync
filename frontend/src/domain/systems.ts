@@ -24,6 +24,11 @@ export interface System {
   branch?: string;
   /** The name of the stored credential the block names with `credential`; never a value. */
   credential?: string;
+  /**
+   * Whether the system has branches to write to. Only the adapter named `infrahub` has them
+   * (spec 036, FR-012), the rule `ConfigurationReview` applies too.
+   */
+  branches: boolean;
 }
 
 function setting(adapter: DeclaredAdapter, key: string): string | undefined {
@@ -55,7 +60,22 @@ export function describeSystem(adapter: DeclaredAdapter): System {
     address,
     branch: setting(adapter, "branch"),
     credential: adapter.credential?.trim() || undefined,
+    branches: adapter.name === "infrahub",
   };
+}
+
+/**
+ * The branch a run writes to, as the Apply dialog resolves it: the branch the run records, else
+ * the branch its saved plan records, else the declared branch of an Infrahub destination, else
+ * `main`. A destination without branches (not Infrahub) has none, and none is known until the
+ * destination is read. `planned` is known only once the plan was downloaded.
+ */
+export function writeBranchOf(
+  recorded: string | null | undefined,
+  destination: System | undefined,
+  planned?: string | null
+): string | null {
+  return recorded ?? planned ?? (destination?.branches ? (destination.branch ?? "main") : null);
 }
 
 /** The destination kinds a mapping writes, once each, in declaration order. */

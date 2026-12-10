@@ -36,6 +36,9 @@ from infrahub_sync.client import (
     ConfigurationVersionResource,
     ConfigurationVersionSummaryResource,
     CreateRunRequest,
+    DestinationCheckFailedError,
+    DestinationCheckPendingError,
+    DestinationCheckResource,
     EventPage,
     EventPrimaryResource,
     EventResource,
@@ -79,6 +82,8 @@ if TYPE_CHECKING:
 
 NOW = datetime(2026, 8, 30, 12, tzinfo=UTC)
 CHECKSUM = "a" * 64
+CHECK_ID = "chk-" + "c" * 32
+CHECK_CREATED_AT = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
 RUNNER = CliRunner()
 
 
@@ -403,7 +408,41 @@ def test_configs_validate_passes_the_named_branch_to_the_service(client: MagicMo
     # The exit code on an error finding is not pinned here: contracts/cli.md says 1, and the
     # test above pins 0 for today's report, which holds an error finding.
     assert "No such option" not in validated.output
-    client.validate_config.assert_called_once_with("edge-sync", 1, offset=0, limit=256, branch="review")
+    client.validate_config.assert_called_once_with(
+        "edge-sync", 1, offset=0, limit=256, branch="review", destination=False, wait_seconds=120.0
+    )
+
+
+def test_configs_validate_destination_asks_for_the_check_of_any_destination(client: MagicMock) -> None:
+    """Spec 036, FR-022: `--destination` asks for the destination checks without a branch, with the wait."""
+    _invoke(client, "configs", "validate", "edge-sync", "1", "--destination", "--wait-seconds", "30")
+
+    client.validate_config.assert_called_once_with(
+        "edge-sync", 1, offset=0, limit=256, branch=None, destination=True, wait_seconds=30.0
+    )
+
+
+def test_configs_validate_prints_the_check_and_exits_2_when_the_wait_ends_first(client: MagicMock) -> None:
+    """Spec 036, contracts/destination-check-job.md: the check identifier is printed, and the exit code is 2."""
+    client.validate_config.side_effect = DestinationCheckPendingError(CHECK_ID, state="queued", worker_seen=False)
+
+    result = _invoke(client, "configs", "validate", "edge-sync", "1", "--branch", "main")
+
+    assert result.exit_code == 2, result.output
+    assert "destination-check-pending" in result.output
+    assert f"check_id: {CHECK_ID}" in result.output
+    assert "worker_seen: false" in result.output
+
+
+def test_configs_validate_exits_1_when_the_check_failed(client: MagicMock) -> None:
+    client.validate_config.side_effect = DestinationCheckFailedError(
+        CHECK_ID, failure="adapter_unavailable", detail="the sync worker could not load the destination adapter"
+    )
+
+    result = _invoke(client, "configs", "validate", "edge-sync", "1", "--destination")
+
+    assert result.exit_code == 1, result.output
+    assert "failure: adapter_unavailable" in result.output
 
 
 @pytest.mark.parametrize(
@@ -461,21 +500,46 @@ def _configuration_check(
     )
 
 
-def test_configs_check_sends_the_file_as_configuration_and_prints_the_report(client: MagicMock, tmp_path: Path) -> None:
-    """contracts/sync-api.md (CLI, FR-006): the report of `configs validate`, plus `destination_read`."""
-    sync_configuration = tmp_path / "sync-configuration.yaml"
+def _checked(client: MagicMock, *pages: ConfigurationCheckResource) -> None:
+    """Answer a sync configuration check with ``pages``: at once without a branch, through a finished job with one.
+
+    The job answers its first page when the wait ends, and each later page when it is read again.
+    """
+    client.check_configuration.side_effect = list(pages)
+    client.start_configuration_check.return_value = MagicMock(check_id=CHECK_ID)
+    done = [
+        DestinationCheckResource(check_id=CHECK_ID, state="done", created_at=CHECK_CREATED_AT, configuration_check=page)
+        for page in pages
+    ]
+    client.wait_for_destination_check.return_value = done[0]
+    client.read_destination_check.side_effect = done[1:]
+
+
+def test_configs_check_sends_the_file_as_package_and_prints_the_report(client: MagicMock, tmp_path: Path) -> None:
+    """contracts/sync-api.md (CLI, FR-006): the report of `configs validate`, plus `destination_read`.
+
+    Spec 036, FR-022: with `--branch`, the command queues a destination check job and prints its result.
+    """
+    sync_configuration = tmp_path / "sync_configuration.yaml"
     sync_configuration.write_text("format_version: 1\nconfiguration:\n  name: edge-sync\n", encoding="utf-8")
-    client.check_configuration.return_value = _configuration_check(("warning", "error"), destination_read="read")
+    _checked(client, _configuration_check(("warning", "error"), destination_read="read"))
 
     result = _invoke(
         client, "configs", "check", str(sync_configuration), "--branch", "review", "--offset", "2", "--limit", "3"
     )
 
-    (request,) = client.check_configuration.call_args.args
+    (request,) = client.start_configuration_check.call_args.args
     assert request == ConfigurationCheckRequest(
         configuration={"format_version": 1, "configuration": {"name": "edge-sync"}}
     )
-    assert client.check_configuration.call_args.kwargs == {"offset": 2, "limit": 3, "branch": "review"}
+    assert client.start_configuration_check.call_args.kwargs == {
+        "offset": 2,
+        "limit": 3,
+        "branch": "review",
+        "destination": False,
+    }
+    client.wait_for_destination_check.assert_called_once_with(CHECK_ID, wait_seconds=120.0)
+    client.check_configuration.assert_not_called()
     for line in (
         f"configuration_checksum: {CHECKSUM}",
         f"destination_schema_fingerprint: {'f' * 64}",
@@ -509,15 +573,19 @@ def test_configs_check_exits_1_when_the_page_has_an_error_finding(
     exit_code: int,
 ) -> None:
     """contracts/sync-api.md (CLI): the command exits 1 when the returned page has an error finding."""
-    sync_configuration = tmp_path / "package.json"
+    sync_configuration = tmp_path / "sync_configuration.json"
     sync_configuration.write_text('{"format_version": 1}', encoding="utf-8")
-    client.check_configuration.return_value = _configuration_check(severities)
+    _checked(client, _configuration_check(severities))
 
     result = _invoke(client, "configs", "check", str(sync_configuration), *arguments)
 
     assert result.exit_code == exit_code, result.output
     assert "destination_read: not_requested" in result.output
-    assert client.check_configuration.call_args.kwargs["branch"] == (arguments[1] if arguments else None)
+    if arguments:
+        assert client.start_configuration_check.call_args.kwargs["branch"] == arguments[1]
+        client.check_configuration.assert_not_called()
+    else:
+        client.start_configuration_check.assert_not_called()
 
 
 def _check_page(
@@ -555,16 +623,20 @@ def test_configs_check_exits_1_when_a_later_page_has_an_error_finding(
     client: MagicMock, tmp_path: Path, pages: list[ConfigurationCheckResource], exit_code: int, calls: int
 ) -> None:
     """contracts/sync-api.md (CLI, D-10): an error finding on any page exits 1; only the requested page prints."""
-    sync_configuration = tmp_path / "package.json"
+    sync_configuration = tmp_path / "sync_configuration.json"
     sync_configuration.write_text('{"format_version": 1}', encoding="utf-8")
-    client.check_configuration.side_effect = pages
+    _checked(client, *pages)
 
     result = _invoke(client, "configs", "check", str(sync_configuration), "--limit", "1", "--branch", "review")
 
     assert result.exit_code == exit_code, result.output
-    assert [call.kwargs["offset"] for call in client.check_configuration.call_args_list] == list(range(calls))
-    assert {call.kwargs["limit"] for call in client.check_configuration.call_args_list} == {1}
-    assert {call.kwargs["branch"] for call in client.check_configuration.call_args_list} == {"review"}
+    # One job: its later pages are read from it, never queued again (spec 036, FR-022).
+    client.start_configuration_check.assert_called_once()
+    assert client.start_configuration_check.call_args.kwargs["branch"] == "review"
+    later = client.read_destination_check.call_args_list
+    assert [call.kwargs["offset"] for call in later] == list(range(1, calls))
+    assert {call.kwargs["limit"] for call in later} <= {1}
+    assert {call.args[0] for call in later} <= {CHECK_ID}
     assert result.output.count("code=finding-0") == 1
     assert ("run again with --offset" in result.output) is (exit_code == 1)
 
@@ -3618,6 +3690,31 @@ def test_sync_prompt_names_the_branch_the_version_declares(client: MagicMock, mo
     )
 
     assert "Write to branch declared of infrahub" in result.output
+    client.sync.assert_not_called()
+
+
+def test_sync_prompt_names_no_branch_for_a_destination_without_branches(
+    client: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 036, FR-012: only the destination adapter named `infrahub` has branches."""
+    monkeypatch.setattr("infrahub_sync.cli._stdin_is_interactive", lambda: True)
+    client.get_config_version.return_value = _version().model_copy(
+        update={
+            "declared_content": {
+                "name": "edge-sync",
+                "configuration": {
+                    "destination": {"name": "peeringmanager", "settings": {"url": "https://pm.example", "branch": "x"}}
+                },
+            }
+        }
+    )
+
+    result = RUNNER.invoke(
+        app, ["sync", "--config-id", "edge-sync", "--version", "1"], obj={"client": client}, input="n\n"
+    )
+
+    assert "Write to peeringmanager at https://pm.example?" in result.output
+    assert "branch" not in result.output.split("?")[0]
     client.sync.assert_not_called()
 
 

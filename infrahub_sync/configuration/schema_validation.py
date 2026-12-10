@@ -58,6 +58,7 @@ from infrahub_sync.runtime_schema import (
 from .capabilities import (
     DeclarationSource,
     DestinationAccessAccessor,
+    DestinationSchemaAccessor,
     DestinationSchemaReadError,
     UnknownCredentialMethodError,
     credential_field_map,
@@ -65,7 +66,7 @@ from .capabilities import (
     find_adapter_capabilities,
 )
 from .models import ValidationFinding, sort_findings
-from .runtime import effective_destination_branch
+from .runtime import destination_branch, destination_has_branches
 from .validation import _finding_message
 
 if TYPE_CHECKING:
@@ -80,6 +81,8 @@ _CODE_DESTINATION_SCHEMA_READ_FAILED = "destination-schema-read-failed"
 _CODE_DESTINATION_SCHEMA_UNSUPPORTED_SEMANTICS = "destination-schema-unsupported-semantics"
 _CODE_DESTINATION_SCHEMA_VALIDATION_UNSUPPORTED = "destination-schema-validation-unsupported"
 _CODE_UNSUPPORTED_DESTINATION_WRITE = "unsupported-destination-write"
+# Spec 036, FR-022: the destination schema is read by a worker that loads the adapter.
+_NOT_READ_WORKER = "worker"
 # Spec 007 FR-034: a literal Dropdown value outside the attribute's choices.
 _CODE_DESTINATION_DROPDOWN_VALUE_NOT_IN_CHOICES = "destination-dropdown-value-not-in-choices"
 # Spec 007 FR-036: what the import account may do on the branch, and the source or owner it names.
@@ -101,17 +104,22 @@ class DestinationSchemaOptions:
     declared destination branch.
 
     ``credential_values`` reads the fields of a stored credential by its name, for a
-    destination block that names one (spec 027, FR-004). The Sync API passes a function that
-    decrypts the current revision inside the request and adds each value to the request's
-    redaction registry. It raises :class:`DestinationSchemaReadError` with the reason
-    ``credentials`` when the credential cannot be read. Without it, the read of such a
-    destination becomes one ``destination-schema-read-failed`` finding and sends no request.
+    destination block that names one (spec 027, FR-004). The destination check job passes a
+    function that returns the fields the Sync API released to its claim (spec 036, T032). It
+    raises :class:`DestinationSchemaReadError` with the reason ``credentials`` when the credential
+    cannot be read. Without it, the read of such a destination becomes one
+    ``destination-schema-read-failed`` finding and sends no request.
+
+    ``schema_read`` is the schema read of a destination adapter outside Sync that the caller loaded:
+    the class method ``read_destination_schema`` of its adapter class (spec 036, FR-008, FR-022).
+    It is used only for a destination that declares the read and has no read in Sync.
     """
 
     branch: str | None = None
     credential_values: Callable[[str], Mapping[str, str]] | None = dataclass_field(
         default=None, repr=False, compare=False
     )
+    schema_read: DestinationSchemaAccessor | None = dataclass_field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,22 +145,29 @@ class DestinationSchemaValidation:
     read failed, or when the access read failed. In the last case the schema was read, so
     ``schema_fingerprint`` can be set, and ``read_failure_reason`` holds the access read's
     reason.
+
+    ``not_read_reason`` says why no read ran when the destination declares the schema read:
+    ``worker`` when this process holds no schema read for it (spec 036, FR-022). A destination
+    outside Sync is read only by a process that has loaded its adapter, so the check adds no
+    finding for it. ``None`` otherwise.
     """
 
     findings: tuple[ValidationFinding, ...]
     schema_fingerprint: str | None
     read_failure_reason: str | None = None
     schema_read: bool = False
+    not_read_reason: str | None = None
 
 
-def resolve_declared_destination_branch(sync_configuration: SyncConfiguration) -> str:
+def resolve_declared_destination_branch(sync_configuration: SyncConfiguration) -> str | None:
     """Resolve the destination branch validation reads, through the shared rule.
 
     Validation judges declared content and has no run request, so it passes no run
-    branch: the result is the declared branch or ``"main"``. Execution calls the same
-    resolver with the run's branch.
+    branch: the result is the declared branch or ``"main"``, and ``None`` for a destination
+    without branches (spec 036, FR-012). Execution calls the same resolver with the run's branch.
     """
-    return effective_destination_branch(sync_configuration.configuration.destination.settings, None)
+    destination = sync_configuration.configuration.destination
+    return destination_branch(destination.settings, destination.name, None)
 
 
 def _finding(*, code: str, location: str, message: str) -> ValidationFinding:
@@ -307,16 +322,17 @@ def _dropdown_findings(
 
 
 def _access_findings(
-    sync_configuration: SyncConfiguration, accessor: DestinationAccessAccessor | None, branch: str
+    sync_configuration: SyncConfiguration, accessor: DestinationAccessAccessor | None, branch: str | None
 ) -> tuple[list[ValidationFinding], str | None]:
     """Report the permissions the import account lacks on `branch` and the lineage names it cannot use.
 
     Spec 007 FR-036: one finding per mapped kind the account cannot view, create or update,
     and one per named `source` or `owner` that the account cannot look up, that matches no
     node, or that matches more than one node. The second value is the read failure reason
-    when the access read raised, else ``None``.
+    when the access read raised, else ``None``. The access of an account is read on a branch,
+    so a destination without branches (``branch`` is ``None``) reads none.
     """
-    if accessor is None:
+    if accessor is None or branch is None:
         return [], None
     try:
         access = accessor(sync_configuration, branch)
@@ -400,6 +416,11 @@ def _stored_destination_token(
     return token
 
 
+def _branch_phrase(branch: str | None) -> str:
+    """Return the words that name the branch of a finding, or nothing for a destination without branches."""
+    return "" if branch is None else f" for branch {branch!r}"
+
+
 def collect_destination_schema_findings(
     sync_configuration: SyncConfiguration,
     options: DestinationSchemaOptions | None = None,
@@ -438,11 +459,17 @@ def collect_destination_schema_findings(
         )
     fingerprint: str | None = None
     read_failure_reason: str | None = None
+    not_read_reason: str | None = None
     schema_read = False
-    # The registration-time invariant on the seam makes the accessor and the declaration
-    # one fact, so presence of the accessor is the declaration.
+    # An accessor implies the declaration. A destination that declares the read without an
+    # accessor in Sync is read through the adapter that the destination check job loaded
+    # (`options.schema_read`, spec 036, FR-022); a process that loaded none does not read it.
     accessor = capabilities.destination_schema_accessor
-    if accessor is None:
+    if accessor is None and capabilities.destination_schema_validation and options is not None:
+        accessor = options.schema_read
+    if accessor is None and capabilities.destination_schema_validation:
+        not_read_reason = _NOT_READ_WORKER
+    elif accessor is None:
         findings.append(
             _finding(
                 code=_CODE_DESTINATION_SCHEMA_VALIDATION_UNSUPPORTED,
@@ -453,7 +480,7 @@ def collect_destination_schema_findings(
     else:
         branch = (
             options.branch
-            if options is not None and options.branch
+            if options is not None and options.branch and destination_has_branches(destination.name)
             else resolve_declared_destination_branch(sync_configuration)
         )
         try:
@@ -466,7 +493,7 @@ def collect_destination_schema_findings(
                 _finding(
                     code=_CODE_DESTINATION_SCHEMA_READ_FAILED,
                     location=_DESTINATION_LOCATION,
-                    message=f"destination schema for branch {branch!r} could not be read: {exc.describe()}",
+                    message=f"destination schema{_branch_phrase(branch)} could not be read: {exc.describe()}",
                 )
             )
         else:
@@ -486,7 +513,7 @@ def collect_destination_schema_findings(
                         code=_CODE_DESTINATION_SCHEMA_UNSUPPORTED_SEMANTICS,
                         location=_DESTINATION_LOCATION,
                         message=(
-                            f"destination schema for branch {branch!r} declares semantics outside the "
+                            f"destination schema{_branch_phrase(branch)} declares semantics outside the "
                             "supported schema domain"
                         ),
                     )
@@ -502,4 +529,5 @@ def collect_destination_schema_findings(
         schema_fingerprint=fingerprint,
         read_failure_reason=read_failure_reason,
         schema_read=schema_read and read_failure_reason is None,
+        not_read_reason=not_read_reason,
     )

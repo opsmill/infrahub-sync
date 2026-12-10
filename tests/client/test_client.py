@@ -26,6 +26,8 @@ from infrahub_sync.client import (
     ConfigurationPage,
     ConfigurationVersionPage,
     CreateRunRequest,
+    DestinationCheckFailedError,
+    DestinationCheckPendingError,
     EventPage,
     EventResource,
     NotSyncAPIError,
@@ -1448,21 +1450,177 @@ def test_check_configuration_posts_exactly_one_field_without_an_idempotency_key(
 ) -> None:
     """contracts/sync-api.md: `POST /api/configs/validate` takes one of `configuration` and `document`."""
     requests: list[httpx.Request] = []
-    client = _list_client({None: _configuration_check(destination_read="read")}, requests)
+    client = _list_client({None: _configuration_check()}, requests)
 
-    report = client.check_configuration(
-        ConfigurationCheckRequest.model_validate(request_fields), offset=2, limit=3, branch="review"
-    )
+    report = client.check_configuration(ConfigurationCheckRequest.model_validate(request_fields), offset=2, limit=3)
 
     (request,) = requests
     assert (request.method, request.url.path) == ("POST", "/api/configs/validate")
-    assert dict(request.url.params) == {"offset": "2", "limit": "3", "branch": "review"}
+    assert dict(request.url.params) == {"offset": "2", "limit": "3"}
     assert json.loads(request.content) == body
     assert "Idempotency-Key" not in request.headers
     assert request.headers["Authorization"] == f"Bearer {TOKEN}"
     assert isinstance(report, ConfigurationCheckResource)
-    assert report.destination_read == "read"
     assert [finding.code for finding in report.findings] == ["finding"]
+
+
+_CHECK_ID = "chk-" + "d" * 32
+
+
+def _check_client(states: list[dict[str, object]], requests: list[httpx.Request]) -> SyncClient:
+    """Answer a validation with a queued destination check job, then each read of the job with ``states``."""
+    answers = iter(states)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        requests.append(request)
+        if request.method == "POST":
+            queued = {
+                key: value
+                for key, value in _configuration_check().items()
+                if key in {"configuration_checksum", "findings"}
+            }
+            body = {**queued, "check_id": _CHECK_ID, "state": "queued", "offset": 0, "limit": 256}
+            return httpx.Response(202, json={**body, "total_findings": 1, "next_offset": None})
+        return httpx.Response(200, json=next(answers))
+
+    return SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+
+
+def _check_state(state: str, **extra: object) -> dict[str, object]:
+    return {"check_id": _CHECK_ID, "state": state, "created_at": "2026-12-08T10:00:00Z", **extra}
+
+
+def test_check_configuration_with_a_branch_queues_a_job_and_returns_its_result() -> None:
+    """Spec 036, FR-022: the client queues the job, reads it until it is done, and returns the result."""
+    requests: list[httpx.Request] = []
+    client = _check_client(
+        [
+            _check_state("queued", worker_seen=True),
+            _check_state("done", configuration_check=_configuration_check(destination_read="read")),
+        ],
+        requests,
+    )
+
+    report = client.check_configuration(
+        ConfigurationCheckRequest(configuration={"format_version": 1}),
+        offset=2,
+        limit=3,
+        branch="review",
+        wait_seconds=5,
+    )
+
+    assert report.destination_read == "read"
+    assert [(request.method, request.url.path) for request in requests] == [
+        ("POST", "/api/configs/validate"),
+        ("GET", f"/api/configs/checks/{_CHECK_ID}"),
+        ("GET", f"/api/configs/checks/{_CHECK_ID}"),
+    ]
+    assert dict(requests[0].url.params) == {"offset": "2", "limit": "3", "branch": "review"}
+
+
+def test_validate_config_with_destination_sends_destination_true() -> None:
+    requests: list[httpx.Request] = []
+    version_check = {
+        "config_id": "cfg",
+        "registry_version": 1,
+        "configuration_checksum": "b" * 64,
+        "findings": [],
+        "offset": 0,
+        "limit": 256,
+        "total_findings": 0,
+        "next_offset": None,
+    }
+    client = _check_client([_check_state("done", version_check=version_check)], requests)
+
+    report = client.validate_config("cfg", 1, destination=True)
+
+    assert report.total_findings == 0
+    assert dict(requests[0].url.params) == {"offset": "0", "limit": "256", "destination": "true"}
+
+
+def test_a_check_that_does_not_end_in_time_raises_with_its_identifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("queued", worker_seen=False)] * 10, requests)
+    monkeypatch.setattr("infrahub_sync.client.client.sleep", lambda _seconds: None)
+    times = iter([0.0, 0.0, 10.0, 10.0, 10.0])
+    monkeypatch.setattr("infrahub_sync.client.client.monotonic", lambda: next(times))
+
+    with pytest.raises(DestinationCheckPendingError) as pending:
+        client.check_configuration(
+            ConfigurationCheckRequest(configuration={"format_version": 1}), branch="main", wait_seconds=5
+        )
+
+    assert (pending.value.check_id, pending.value.state, pending.value.worker_seen) == (_CHECK_ID, "queued", False)
+
+
+def test_a_failed_check_raises_with_its_failure_type() -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client(
+        [_check_state("failed", failure="credential_unavailable", message="the sync worker could not get it")],
+        requests,
+    )
+
+    with pytest.raises(DestinationCheckFailedError) as failed:
+        client.validate_config("cfg", 1, branch="main")
+
+    assert failed.value.failure == "credential_unavailable"
+
+
+@pytest.mark.parametrize("wait_seconds", [0, -1.0, float("nan"), True])
+@pytest.mark.parametrize("method", ["validate_config", "check_configuration"])
+def test_a_wait_that_is_not_a_positive_duration_is_refused_before_a_check_starts(
+    method: str, wait_seconds: float
+) -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("done", configuration_check=_configuration_check())], requests)
+
+    def check() -> object:
+        if method == "validate_config":
+            return client.validate_config("cfg", 1, branch="main", wait_seconds=wait_seconds)
+        return client.check_configuration(
+            ConfigurationCheckRequest(configuration={"format_version": 1}), branch="main", wait_seconds=wait_seconds
+        )
+
+    with pytest.raises(ClientInputError) as refused:
+        check()
+
+    assert refused.value.argument == "wait_seconds"
+    assert requests == []
+
+
+@pytest.mark.parametrize("destination", ["false", 1, None])
+@pytest.mark.parametrize(
+    "method", ["validate_config", "check_configuration", "start_config_check", "start_configuration_check"]
+)
+def test_a_destination_flag_that_is_not_a_boolean_is_refused_before_a_request(method: str, destination: object) -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("done", configuration_check=_configuration_check())], requests)
+    request = ConfigurationCheckRequest(configuration={"format_version": 1})
+    calls = {
+        "validate_config": lambda: client.validate_config("cfg", 1, destination=destination),  # ty: ignore[invalid-argument-type]
+        "check_configuration": lambda: client.check_configuration(request, destination=destination),  # ty: ignore[invalid-argument-type]
+        "start_config_check": lambda: client.start_config_check("cfg", 1, destination=destination),  # ty: ignore[invalid-argument-type]
+        "start_configuration_check": lambda: client.start_configuration_check(request, destination=destination),  # ty: ignore[invalid-argument-type]
+    }
+
+    with pytest.raises(ClientInputError) as refused:
+        calls[method]()
+
+    assert refused.value.argument == "destination"
+    assert requests == []
+
+
+def test_read_destination_check_pages_the_result() -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("done", configuration_check=_configuration_check())], requests)
+
+    client.read_destination_check(_CHECK_ID, offset=4, limit=2)
+
+    assert dict(requests[0].url.params) == {"offset": "4", "limit": "2"}
+    with pytest.raises(ClientInputError):
+        client.read_destination_check("not-a-check")
 
 
 def test_check_configuration_without_a_branch_sends_no_branch() -> None:
@@ -1517,3 +1675,43 @@ def test_check_configuration_v2_refusal_is_a_configs_api_error() -> None:
 
     assert raised.value.status == 422
     assert raised.value.reason == "v2_configuration"
+
+
+def test_a_package_the_parser_refused_is_a_configs_api_error_with_its_findings() -> None:
+    """Spec 036 T031: the reason and each place reach the CLI, which prints `reason:` and `finding:`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "configs-request",
+                    "message": "the configuration service refused the request",
+                    "status": 400,
+                    "family": "request",
+                    "reason": "invalid_configuration",
+                    "details": {
+                        "findings": [
+                            {
+                                "code": "invalid-configuration",
+                                "severity": "error",
+                                "location": "/format_version",
+                                "message": "invalid value",
+                            }
+                        ]
+                    },
+                }
+            },
+        )
+
+    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+
+    with pytest.raises(ConfigsAPIError) as raised:
+        client.check_configuration(ConfigurationCheckRequest(document="format_version: 7\n"))
+
+    assert (raised.value.status, raised.value.reason) == (400, "invalid_configuration")
+    assert [(finding.code, finding.location) for finding in raised.value.findings] == [
+        ("invalid-configuration", "/format_version")
+    ]

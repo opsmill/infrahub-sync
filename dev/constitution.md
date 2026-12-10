@@ -139,9 +139,14 @@ Security is enforced at the boundary, and secrets never leak.
   of the Sync API — never committed, printed, or logged.
 - The Sync API MAY store the credentials of sources and destinations in its database. Each value
   MUST be encrypted with a key that only the Sync API holds. The Sync API MUST release a value
-  only through the worker route that releases the values of a run in progress, and only to the
-  `worker` account. A value MUST NOT appear in any other response, CLI output, web page, log or
-  record.
+  only through the worker route that releases the values of a run in progress, or to a sync worker
+  that holds an active claim of a destination check job that an account holding manage-configurations
+  started; the release
+  is bound to the proof of that claim and is limited to the credential that the destination of the
+  checked package names. A value is released only to the `worker` account. A value MUST NOT appear
+  in any other response, CLI output, web page, log or record (amended to 4.1.0 on 2026-12-08 by the
+  product owner; see
+  [ADR 0072](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md)).
 - Exception for API tokens: Sync MAY display the value of an API token once, to the account
   that created it, in the answer to its creation, and nowhere else.
 - Exception for the Compose file: the root `docker-compose.yml` MAY give a fixed default to a
