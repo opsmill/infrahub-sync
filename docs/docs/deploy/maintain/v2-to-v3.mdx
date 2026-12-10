@@ -85,6 +85,7 @@ the top navigation.
      an environment variable, with the value that the command wrote and where it came from. V2 let a
      variable such as `NETBOX_ADDRESS` take precedence over the file. Run the command in the shell where V2
      ran, or pass `--source-url` and `--destination-url`. Then check that the worker can reach each address.
+     The Sync API and its worker read none of these variables for a registered sync configuration.
    - `Dropped` lists each key that the command left out, and why. `Notes` lists the rest, for example a group
      name of the destination that becomes `{kind: CoreAccountGroup, name: <name>}`.
      `Warnings from the sync configuration checks` appears when the converted file has a warning finding.

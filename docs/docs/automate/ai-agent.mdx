@@ -3,9 +3,6 @@ title: Use Infrahub Sync with an AI agent
 description: Install the Infrahub Sync agent skills, have an AI assistant draft a sync configuration, and check the draft before you register it.
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
-
 An AI assistant can draft a sync configuration from a description of your source system and your Infrahub schema. You review the draft, check it, and run every command yourself.
 
 Writing a mapping needs knowledge of both sides: what the source system holds, and your own Infrahub schema, which differs for every team. No ready-made mapping applies to every schema, so the assistant asks you about both and drafts from your answers. To write the same file without an assistant, see [Write a sync configuration](../mapping/write-a-configuration.mdx).
@@ -95,44 +92,13 @@ To have the assistant explain deployment output, give the `infrahub-sync-deploym
 2. Read the assistant's report. It names the sources it used and the assumptions it made, for example that names are unique and that a nested field is present on every record. Ask for corrections in the draft file.
 3. Check the file. The check stores nothing and needs a Configuration Manager or an administrator. Without a branch it checks the declared content and that each stored credential exists. With a branch, or with `--destination` for a destination without branches, a sync worker also reads the destination schema, and the check compares the mapping with it.
 
-<Tabs groupId="interface" queryString>
-  <TabItem value="web" label="Web interface" default>
+   ```sh
+   infrahub-sync configs check sync-configuration.yml --branch BRANCH_NAME
+   ```
 
-Open the Configurations page and drop the file on **Register a configuration**, or select **choose a file**. Read the review step and set **Validation branch** to the branch the sync writes to. Select **Register** only when you have reviewed the draft and the result has no error finding.
+   The command prints one `finding:` line for each finding, and exits with code 1 when any page of findings has an error finding.
 
-  </TabItem>
-  <TabItem value="cli" label="CLI">
-
-```sh
-infrahub-sync configs check sync-configuration.yml --branch BRANCH_NAME
-```
-
-The command prints one `finding:` line for each finding, and exits with code 1 when any page of findings has an error finding.
-
-  </TabItem>
-  <TabItem value="python" label="Python client">
-
-```python
-from pathlib import Path
-
-from infrahub_sync.client import ConfigurationCheckRequest, SyncClient
-
-document = Path("sync-configuration.yml").read_text(encoding="utf-8")
-with SyncClient.from_environment(timeout=30) as client:
-    report = client.check_configuration(ConfigurationCheckRequest(document=document), branch="BRANCH_NAME")
-for finding in report.findings:
-    print(finding.code, finding.severity, finding.location, finding.message)
-```
-
-  </TabItem>
-  <TabItem value="http" label="HTTP API">
-
-Send `POST /api/configs/validate?branch=BRANCH_NAME` with a JSON body that holds the text of the file in `document`. Without `branch` or `destination`, the answer is `200` with one page of findings. With either, the answer is `202` with a destination check job; read it with `GET /api/configs/checks/{check_id}`. [Call the Sync HTTP API](./http-api.mdx) describes the address and the token.
-
-  </TabItem>
-</Tabs>
-
-[Register and validate a sync configuration](../mapping/register-and-validate.mdx#check-a-file-before-registering-it) shows what each check covers.
+[Register and validate a sync configuration](../mapping/register-and-validate.mdx#check-register-and-validate) shows what each check covers, the same check in the web interface, and where the Python client and the HTTP API are described.
 
 ## Next steps
 

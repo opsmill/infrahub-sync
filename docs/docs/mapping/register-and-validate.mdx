@@ -209,18 +209,7 @@ When the connection fails, you cannot tell whether the Sync API stored the versi
 
 ## Convert a config.yml file {#convert-a-configyml-file}
 
-Several examples in the repository are `config.yml` files, not sync configurations, and registration refuses them as they are. `infrahub-sync configs convert config.yml` converts a V1 or V2 `config.yml` into a sync configuration. It prints each change it makes and asks before it writes `sync-configuration.yml`. See [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) for the report, the keys it drops, and the configurations it refuses.
-
-To convert a file manually instead:
-
-1. Add `format_version: 1`, and indent the whole file under a `configuration:` key.
-2. Remove each credential setting, such as `token`, from `settings`, and name a stored credential in the block with `credential: <name>`.
-3. Name a stored credential in the Infrahub destination block too. Most `config.yml` examples omit its token.
-4. Replace example URLs with addresses that the sync worker can reach.
-5. Remove settings that the adapter does not accept in a registered sync configuration. The adapter pages list the accepted settings.
-6. Write a destination `source` or `owner` group name as `{kind: CoreAccountGroup, name: <name>}`. A registered sync configuration refuses a bare name.
-
-Only the retired Prefect remote run used a `config.yml` file directly. In that use, the adapters read environment variables of the serving process, such as `NETBOX_URL` and `NETBOX_TOKEN`, before the declared settings, and no stored credential was used. The Sync API and its worker read no such variable for a registered sync configuration.
+Several examples in the repository are V1 or V2 `config.yml` files, not sync configurations, and registration refuses them as they are. Convert each one with `infrahub-sync configs convert config.yml`, as [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) describes.
 
 ## Check the result
 
