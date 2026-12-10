@@ -1,6 +1,6 @@
 # Checks: Manage accounts
 
-Page: docs/docs/deploy/security/accounts.mdx. Old length 604 lines, new length about 255 lines. TODO count: 1.
+Page: docs/docs/deploy/security/accounts.mdx. Old length 604 lines, new length 275 lines. TODO count: 1.
 
 ## Subject walk (subject -> verb)
 

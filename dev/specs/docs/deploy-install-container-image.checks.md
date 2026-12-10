@@ -1,6 +1,6 @@
 # Checks: Container image
 
-Page: docs/docs/deploy/install/container-image.mdx. Old length 235 lines, new length about 165 lines. TODO count: 2.
+Page: docs/docs/deploy/install/container-image.mdx. Old length 235 lines, new length 190 lines. TODO count: 2.
 
 ## Subject walk (subject -> verb)
 

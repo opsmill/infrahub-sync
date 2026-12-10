@@ -1,6 +1,6 @@
 # Checks: Trust a private certificate authority
 
-Page: docs/docs/deploy/install/private-ca.mdx. Old length 151 lines, new length about 125 lines. TODO count: 4.
+Page: docs/docs/deploy/install/private-ca.mdx. Old length 151 lines, new length 139 lines. TODO count: 4.
 
 ## Subject walk (subject -> verb)
 
