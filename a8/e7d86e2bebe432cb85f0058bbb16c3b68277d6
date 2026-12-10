@@ -1,0 +1,48 @@
+docs/docs/reference/schema-mapping.mdx
+  s_902467517a6b7a::t_8fcf45469ea812 5,7,9,11,15-16,20,25,27-34,36,38,40,42,44-49,51,53,56-57,62,71-72,75,82,89,91,93,95,103,105,107,109-111,115,117,123,129,133,135,138,140,142,153,157-163,167,180,182-197,199,203-208,212,222,224,226,228,230-233
+  s_902467517a6b7a::t_c8a6ae6a96bfeb 178
+docs/docs/guides/migrate-from-netbox-nautobot.mdx
+  s_31c9a31680a410::t_aaf000f00f2daf 108
+docs/docs/guides/netbox-nautobot-side-by-side.mdx
+  s_31c9a31680a410::t_5da102c2a655ad 34
+docs/docs/integrations/netbox.mdx
+  s_31c9a31680a410::t_b1184d43f0c3c2 161,189,233
+docs/docs/integrations/overview.mdx
+  s_31c9a31680a410::t_949faa137aede4 117
+docs/docs/integrations/prometheus.mdx
+  s_31c9a31680a410::t_6cd3c3b6f49eb3 168
+docs/docs/mapping/map-data.mdx
+  s_31c9a31680a410::t_8bd2baaab6415e 7
+docs/docs/mapping/register-and-validate.mdx
+  s_31c9a31680a410::t_9dc75bbf9303ee 109
+docs/docs/mapping/write-a-configuration.mdx
+  s_31c9a31680a410::t_351efe7545281c 55,64,249
+docs/docs/readme.mdx
+  s_31c9a31680a410::t_cf14e77af17628 166
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_31c9a31680a410::t_84791d50e5fcd5 405,563
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a8e7d86e2bebe432cb85f0058bbb16c3b68277d6",
+  "prompts": {},
+  "sessions": {
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
