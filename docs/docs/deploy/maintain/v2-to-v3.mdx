@@ -1,53 +1,59 @@
 ---
 title: Move from V2 to V3
+description: Convert each V2 sync project to a 3.0 sync configuration with `infrahub-sync configs convert`, and find where each V2 task is documented in 3.0.
 ---
 
-If your team runs V2 sync projects, each with a `config.yml` that you run from the command line or a
-scheduler, move them to 3.0 with this page. The mappings in a V2 project took time to write, so
-`infrahub-sync configs convert` converts each project into a 3.0 sync configuration and reports what it
-changed.
+A V2 sync project is a directory with a `config.yml` file that you run from the command line or a scheduler.
+The mappings in it took time to write, so `infrahub-sync configs convert` converts each project into a 3.0
+sync configuration and prints a report of what it changed.
 
 There is no in-place migration. You install 3.0 as a new installation, convert and register each sync
-configuration, and read a new plan before anything is written. Nothing that V2 stored carries over. The
-V2 documentation stays published as its own version, in the version menu of the top navigation.
+configuration, and read a new plan before anything is written. 3.0 does not use what V2 kept on the
+workstation: the local cache of plans and the generated adapter code. The data that V2 wrote to Infrahub stays
+in Infrahub. The V2 documentation stays published as its own version, which you select in the version menu of
+the top navigation.
 
-## What changes
+## How 3.0 differs from V2
 
 | Area | V2 | 3.0 |
 | --- | --- | --- |
-| Installation | One command on a workstation read the source, computed the difference and wrote to the destination. | A service runs the Sync API, workers, Prefect, PostgreSQL and the object storage. The CLI sends requests to the Sync API. See [Install Infrahub Sync](../../get-started/install.mdx). |
-| Configuration and credentials | A project directory held `config.yml`. Token settings named environment variables. | One file, `sync-configuration.yml`. Each adapter block names a stored credential, and an administrator stores the value in Infrahub Sync. See [Register and validate a sync configuration](../../mapping/register-and-validate.mdx). |
-| Code generation | A step generated adapter and model code before a run. | There is no generation step. |
-| Registration | There was no registry. Each command read the files on disk. | Registering a file stores it as a version that cannot change. |
-| Plan and apply | `diff` wrote a plan to a local cache, and `apply` replayed it. | `plan` saves a plan in the service, you review it, and `apply` writes the reviewed plan by its checksum. A plan lists deletions, and applying it never deletes anything. See [Create, review and apply a plan](../../plan-and-apply/create-review-apply.mdx). |
-| Adapters | The loader accepted built-in names, file paths and entry points. | A registered configuration uses an adapter version that an Adapter Manager or an administrator installed. |
+| Installation | One command on a workstation read the source, computed the changes and wrote to the destination. | 3.0 is a deployment of several services: the Sync API, workers, Prefect, PostgreSQL and object storage. The CLI sends requests to the Sync API. See [Install Infrahub Sync](../../get-started/install.mdx). |
+| Interfaces | The command line. | The web interface, the CLI, the Python client and the HTTP API, which all use the Sync API. |
+| Configuration and credentials | A project directory held `config.yml`. V2 read addresses and tokens from environment variables such as `NETBOX_ADDRESS` and `NETBOX_TOKEN`, or from the file. | One file, `sync-configuration.yml`. Each adapter block names a stored credential, and a Credential Manager or an administrator stores the value in Infrahub Sync. See [Store source credentials](../../integrations/credentials.mdx). |
+| Code generation | The `generate` command created adapter and model code before a run. | There is no generation step. |
+| Registration | There was no registry. Each command read the files on disk. | Registering a file stores it as a version that cannot change. See [Register and validate a sync configuration](../../mapping/register-and-validate.mdx). |
+| Plan and apply | `diff` computed the changes and saved a plan in a local cache, `apply` applied that cached plan, and `sync` did both in one command. | `plan` saves a plan in the Sync service, you review it, and `apply` writes the reviewed plan by its checksum. `sync` plans and writes in one step, after a confirmation. A plan lists deletions, and applying it does not apply them. `diff` remains as a deprecated alias of `plan`. See [Create, review and apply a plan](../../plan-and-apply/create-review-apply.mdx). |
+| Adapters | The loader accepted built-in names, dotted paths, file paths and entry points. | A configuration names an adapter, and each sync uses the active version of it that an Adapter Manager or an administrator installed. |
 
-## Check what can move
+## Check each project before you convert it
 
-Check each V2 project before you start:
-
-- A `store` block, such as Redis, is refused. Delete it. A sync keeps its data in memory during a run.
-- An `adapter:` value that is a file path, a dotted path or an entry point is refused. To use an adapter
-  of your own, write it as an adapter project and install it. See
-  [Build an adapter](../../automate/build-an-adapter.mdx).
-- Every other adapter must be installed before you convert, because the command reads its declaration
-  from the Sync API. See [Manage adapter versions](../install/adapters.mdx).
+- A `store` block, such as Redis, has no equivalent. The command leaves it out and lists it under `Dropped`
+  in its report, because a sync keeps its data in memory during a run.
+- The `adapter:` key of a block must be absent, or name the module of the V2 adapter that has the same name,
+  for example `infrahub_sync.adapters.netbox` for `netbox`. The command refuses any other value, and it
+  leaves `adapters_path` out. To use an adapter of your own, write it as an adapter project and install it,
+  then delete `adapter:` from the block. See [Build an adapter](../../automate/build-an-adapter.mdx).
+- Every adapter except Infrahub needs an active version in the Sync API before you convert, because the
+  command reads the declaration of that version. Infrahub is part of Infrahub Sync and needs no
+  installation. See [Install and manage adapters](../install/adapters.mdx).
 
 ## Move a V2 configuration to V3 {#move-a-v2-configuration-to-v3}
 
-1. Install 3.0 as a new installation. Do not copy files, secrets or data from the V2 environment.
+1. Install 3.0 as a new installation.
 2. Set `INFRAHUB_SYNC_API_URL`, and sign in with `infrahub-sync login` or set `INFRAHUB_SYNC_API_TOKEN`.
-   Any account can read the adapter declarations that the command needs.
-3. Convert the `config.yml` that you used with V2:
+   Converting needs no role: any account can read the adapter declarations.
+3. If an adapter that the project uses has no active version, an Adapter Manager or an administrator installs
+   one.
+4. Convert the `config.yml` that you used with V2:
 
    ```bash
    infrahub-sync configs convert config.yml
    ```
 
    The command writes `sync-configuration.yml` next to `config.yml`. Add `--output <path>` to write the file
-   elsewhere, and `--force` to replace an existing file. The command never reads or prints the value of a
-   credential.
-4. Read the report. This report is for the V2 NetBox example:
+   elsewhere, and `--force` to replace an existing file. The command never prints the value of a credential,
+   and never copies one into the sync configuration.
+5. Read the report. This report is for a V2 NetBox project that has a Redis `store` block:
 
    ```text
    Converting config.yml (v1 or v2 configuration "from-netbox")
@@ -62,109 +68,154 @@ Check each V2 project before you start:
      source.settings.url          https://demo.netbox.dev   from config.yml
      destination.settings.url     http://localhost:8000     from config.yml
      warning: destination.settings.url is a loopback address; the Sync worker runs in a container and may not reach it
+     no v2 variable (NETBOX_ADDRESS, NETBOX_URL, INFRAHUB_ADDRESS, INFRAHUB_URL) is set here; values come from config.yml or the flags
+
+   Dropped:
+     store                        V3 keeps sync data in memory during a run
 
    Notes:
      V3 has no generation step; the generated adapter and model files are not needed
    ```
 
-   - `Credentials` names the stored credential that each block uses, the fields it needs, the command
-     that creates it, and where V2 took each value from. A literal value in `config.yml` gets a warning
-     and is not copied.
-   - `Settings taken from the environment or the file` lists each address and setting that V2 read from
+   - `Credentials` names the stored credential that each block uses, the fields it needs, the command that
+     creates it, and where V2 took each value from. The command names a credential `<adapter>-token`, or
+     `<adapter>-account` for a username and a password. A literal value in `config.yml` gets a warning and is
+     not copied.
+   - `Settings taken from the environment or the file` lists each address and setting that V2 could read from
      an environment variable, with the value that the command wrote and where it came from. V2 let a
-     variable such as `NETBOX_ADDRESS` take precedence over the file. Run the command in the shell
-     where V2 ran, or pass `--source-url` and `--destination-url`. Then check that the worker can reach
-     each address.
-   - `Dropped` lists each key that the command left out, and why. `Notes` and
-     `Warnings from the sync configuration checks` hold the rest.
+     variable such as `NETBOX_ADDRESS` take precedence over the file. Run the command in the shell where V2
+     ran, or pass `--source-url` and `--destination-url`. Then check that the worker can reach each address.
+   - `Dropped` lists each key that the command left out, and why. `Notes` lists the rest, for example a group
+     name of the destination that becomes `{kind: CoreAccountGroup, name: <name>}`.
+     `Warnings from the sync configuration checks` appears when the converted file has a warning finding.
 
-5. Answer `y` to `Write sync-configuration.yml?`. Any other answer writes nothing. Add `--yes` to write
+6. Answer `y` to `Write sync-configuration.yml?`. Any other answer writes nothing. Add `--yes` to write
    without the question. Without a terminal and without `--yes`, the command writes nothing and exits with
-   status 1.
+   status 1. After it writes the file, it prints the numbered next steps.
 
-6. An administrator creates each stored credential that the report names. Each command asks for the
-   value and does not show it:
+7. A Credential Manager or an administrator creates each stored credential that the report names. Each
+   command asks for the value and does not show it:
 
    ```bash
    infrahub-sync credentials create netbox-token
    infrahub-sync credentials create infrahub-token
    ```
 
-   See [Manage stored credentials](../../integrations/credentials.mdx).
+   See [Store source credentials](../../integrations/credentials.mdx).
 
-7. Register the sync configuration:
+8. A Configuration Manager or an administrator registers the sync configuration:
 
    ```bash
    infrahub-sync configs register sync-configuration.yml
    ```
 
-   When a credential does not exist, registration stops with the reason `credential-not-found` and
-   names the missing credential and the command that creates it. Create it, and register again.
+   When a credential does not exist, registration stops with the reason `credential-not-found` and names the
+   missing credential and the command that creates it. Create it, and register again. You can also register
+   the file in the web interface, as [Register and validate a sync configuration](../../mapping/register-and-validate.mdx#web-interface-checks-and-refusals)
+   describes.
 
-8. Create a plan, review it, and apply it. See
+9. Create a plan, review it, and apply it. See
    [Create, review and apply a plan](../../plan-and-apply/create-review-apply.mdx).
 
 ### Prefixes and IP addresses
 
-V2 wrote every prefix and IP address into the `default` IP namespace of Infrahub, because it did not map
-the namespace. The first plan of such a configuration fails with `UnwritableConvergenceIdentityError`.
-Add `--live-schema` to the command. It reads the schema of the destination Infrahub without a token, and
-for each mapped kind that needs the IP namespace, it maps the namespace and sets the identifiers. The
-`Notes` section of the report lists each change and each case that the command could not change. The
-option applies only when the destination is `infrahub`.
+V2 wrote every prefix and IP address into the `default` IP namespace of Infrahub, because it did not map the
+namespace. A 3.0 plan stops with `UnwritableConvergenceIdentityError` for a mapped kind whose uniqueness
+constraint in the destination schema names a field that the mapping does not name. A prefix or an IP address
+fails this way when the mapping does not name its IP namespace. The worker log holds the message that names
+the kind.
+
+Add `--live-schema` to the command. It reads the schema of the destination Infrahub without a token. For each
+mapped kind whose uniqueness constraint names an IP namespace that the mapping does not name, it maps the
+`default` namespace and sets `identifiers` to the fields of the constraint. The `Notes` section of the report
+lists each change and each kind that the command could not change. When the destination does not allow a
+read without a token, the command adds a note and changes nothing. The option reads a schema only when the
+destination is `infrahub`; for another destination, the command adds a note and the first plan checks the
+schema.
+
+To find this problem before the first plan, run `infrahub-sync configs check sync-configuration.yml --branch main`
+after you create the credentials. It reports the finding `destination-schema-mismatch` for the kind. See
+[Register and validate a sync configuration](../../mapping/register-and-validate.mdx#check-a-file-before-registering-it).
 
 ## Configurations that the command refuses {#configurations-that-the-command-refuses}
 
 When the command refuses a configuration, it writes nothing, prints every reason, and exits with status 1.
 It never prints the value of a credential setting. It refuses:
 
-- an adapter that Infrahub Sync does not know, or a custom adapter (see
-  [Check what can move](#check-what-can-move));
+- an adapter name that is not a registered adapter, and an `adapter:` value that names a module other than the
+  V2 module of the same adapter (see [Check each project before you convert it](#check-each-project-before-you-convert-it));
 - a source adapter whose declaration does not state the role `source`, and a destination adapter whose
   declaration does not state the role `destination`;
 - a setting that the adapter does not accept, and an `auth_method` value that V2 did not accept;
-- an address that is missing, or that holds a user name or a password;
-- a `${NAME}` placeholder that the command cannot resolve;
-- a file that is already a 3.0 sync configuration.
+- an address that has no value in `config.yml`, in a V2 variable or in a flag, and an address that holds a user
+  name or a password;
+- a setting that holds a `${NAME}` placeholder when V2 did not read that setting from the environment, because
+  V2 used the placeholder text as the value;
+- a setting whose value is a mapping or a list where one value is needed;
+- a converted file that fails a check that needs no connection, with the finding code in the reason.
 
-A V2 project that writes to Peering Manager converts when the active version of the `peeringmanager`
-adapter declares the role `destination`. See
+The command exits with status 2, and writes nothing, when the input file cannot be read, is not YAML, is not a
+V1 or V2 configuration, or is already a 3.0 sync configuration.
+
+A V2 project that writes to Peering Manager converts when the active version of the `peeringmanager` adapter
+declares the role `destination`. In the repository `opsmill/infrahub-sync-adapters`, version 1.1.0 declares
+the role `source` only, and version 1.2.0 and later declare `destination` too. With a version that declares
+`source` only, the command refuses the destination. See
 [Peering Manager adapter](../../integrations/peering-manager.mdx#write-to-peering-manager).
-{/* TODO: it is not known whether V2 projects that write to Peering Manager convert once Infrahub Sync writes to more destinations. The maintainers of Infrahub Sync can supply it. */}
 
 ## Read the first plan against the data that V2 wrote
 
-The first plan reads Infrahub as it is, so it can propose updates to nodes that V2 created. An update
-replaces each relationship that it names, and does not merge into it. A plan lists deletions of nodes that
-the source no longer has, and applying it never deletes them. Read the first plan of each configuration
-before you apply it.
+The first plan reads Infrahub as it is, so it can propose updates to nodes that V2 created. An update writes
+only the fields that the mapping names, and it replaces each relationship set that it names instead of merging
+into it. A plan lists the deletion of a node that the source no longer has, and applying the plan does not
+apply it. If a plan changes more than you expect, `infrahub-sync runs plan RUN_ID --detail` shows the value
+that Infrahub holds and who last changed it. Read the first plan of each configuration before you apply it.
 
-## Run syncs from a scheduler
+## Replace the cron entries that ran V2
 
-`infrahub-sync sync` asks you to confirm the destination and the branch before it writes. In a script or
-a cron entry, add `--yes`. Without a terminal and without `--yes`, the command refuses and writes
-nothing. To review a plan before it writes, use `plan` and `apply`.
-{/* TODO: the web interface warns about the move from V2, and this page does not say so yet. It is also not decided whether users convert their projects themselves, or whether Infrahub Sync converts them. The product owner can supply both. */}
+A V2 cron entry ran `infrahub-sync sync` against a project directory. In 3.0, a schedule in Infrahub Sync is the
+recommended way to start syncs on a cadence; see [Schedule syncs](../../automated-syncs/schedule.mdx). To keep
+starting syncs from cron, set `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN` for the entry and run:
+
+```bash
+infrahub-sync sync --config-id CONFIG_ID --version VERSION --yes
+```
+
+`sync` needs `--config-id` (or `--config`) and `--version`. Register a changed file as a new version and update
+the entry to name it. Without `--yes`, `sync` asks you to confirm the destination and the branch, and without an
+interactive terminal it prints an error, writes nothing and exits with status 2. When the plan leaves out
+records, `sync` writes nothing and exits with status 1. See
+[Start syncs from cron, CI or an orchestrator](../../automated-syncs/external-schedulers.mdx).
+
+The web interface refuses a V2 `config.yml` that you drop on it, with a message that names
+`infrahub-sync configs convert` and says that converting in the web interface is planned for a later release.
+
+{/* TODO: it is not decided whether people convert their projects themselves or whether Infrahub Sync converts them, and which release first ships this page (3.0 or 3.1). The product owner can supply both. */}
 
 ## Where each V2 task is documented now
 
-| What you want to do | Page |
-| --- | --- |
-| Install, and reach the Sync API | [Install Infrahub Sync](../../get-started/install.mdx) |
-| Check what was tested, and the limits | [Supported platforms and limits](../install/platforms-and-limits.mdx) |
-| Write a configuration | [Write a sync configuration](../../mapping/write-a-configuration.mdx) |
-| Register, validate and version a configuration | [Register and validate a sync configuration](../../mapping/register-and-validate.mdx) |
-| Create, review and apply a plan | [Create, review and apply a plan](../../plan-and-apply/create-review-apply.mdx) |
-| Look up a command | [CLI reference](../../reference/cli.mdx) |
-| Choose an adapter for a source | [Choose an adapter](../../integrations/overview.mdx) |
-| Write an adapter of your own | [Build an adapter](../../automate/build-an-adapter.mdx) |
-| Check that the installation is running | [Check health](../observe/health.mdx) |
-| Move data from NetBox or Nautobot to Infrahub | [Migrate from NetBox or Nautobot](../../guides/migrate-from-netbox-nautobot.mdx) |
+| V2 task | In 3.0 | Page |
+| --- | --- | --- |
+| Install and run the command | Install the deployment, and reach the Sync API | [Install Infrahub Sync](../../get-started/install.mdx) |
+| Check what was tested, and the limits | | [Supported platforms and limits](../install/platforms-and-limits.mdx) |
+| Write `config.yml` | Write a sync configuration | [Write a sync configuration](../../mapping/write-a-configuration.mdx) |
+| `list` | `configs list`; register, validate and version a configuration | [Register and validate a sync configuration](../../mapping/register-and-validate.mdx) |
+| `generate` | No equivalent: there is no generation step | |
+| `diff` | `plan`, then `runs plan` to review it | [Create, review and apply a plan](../../plan-and-apply/create-review-apply.mdx) |
+| `apply` | `apply RUN_ID --expected-checksum CHECKSUM` | [Create, review and apply a plan](../../plan-and-apply/create-review-apply.mdx) |
+| `sync` | `sync`, or a schedule | [Start syncs from cron, CI or an orchestrator](../../automated-syncs/external-schedulers.mdx) |
+| Tokens in environment variables | Stored credentials | [Store source credentials](../../integrations/credentials.mdx) |
+| Look up a command | | [CLI reference](../../reference/cli.mdx) |
+| Choose an adapter for a source | | [Choose an adapter](../../integrations/overview.mdx) |
+| Write an adapter of your own | Build an adapter project and install it | [Build an adapter](../../automate/build-an-adapter.mdx) |
+| Check that the installation is running | | [Check health](../observe/health.mdx) |
+| Move data from NetBox or Nautobot to Infrahub | | [Migrate from NetBox or Nautobot](../../guides/migrate-from-netbox-nautobot.mdx) |
 
 ## Wrapper equivalents
 
-An earlier alpha shipped the `infrahub-sync-compose` wrapper script. It no longer exists, and each of its
-commands has a `docker compose` equivalent.
+This section is for readers of an earlier 3.0 alpha, not for V2 users. That alpha shipped the
+`infrahub-sync-compose` wrapper script. It no longer exists, and each of its commands has a `docker compose`
+equivalent.
 
 | Wrapper command | `docker compose` equivalent |
 | --- | --- |
@@ -179,5 +230,5 @@ commands has a `docker compose` equivalent.
 | `cli` | `docker compose run --rm --no-deps -T cli ARGS`. For a sync configuration file, add a read-only mount, as in [Registering a sync configuration](../../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration). |
 
 The image binding file, the `.instance` file, `operator.env` and the `secrets/` directory have no
-replacement. The administrator password that `secrets/` held is now `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`
-in `.env`.
+replacement. The PostgreSQL administrator password that `secrets/` held is now
+`INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` in `.env`.
