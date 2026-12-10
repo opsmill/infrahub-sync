@@ -1,80 +1,91 @@
 # Checks: Create, review and apply a plan (create-review-apply.mdx)
 
-Uncommitted-style working file, committed here only because the brief asks for it. Method: every prose sentence of the new page, in order, subject then verb; code blocks and commands excluded. Walks done by reading, not by grep.
+Method: every new or rewritten prose sentence of the 2026-12-10 revision, in page order, subject then verb. Code blocks, commands and the Compose sections that were not rewritten are excluded. Done by reading, not by grep. Sentences carried over unchanged from the earlier draft were read for the same two questions but are not listed.
 
-## Subject walk (57 sentences)
+## Subject walk (64 sentences)
 
-Format: subject -> verb. A subject that cannot perform its verb is marked **FIXED** with the rewrite.
+A subject that cannot perform its verb is marked **FIXED**.
 
 1. You -> create, review, verify, apply
-2. Nothing -> is written (passive; Infrahub is the implied actor, stated in the same paragraph by the apply)
-3. The checksum -> names (a checksum can name a plan: identifies)
+2. Nothing -> is written (passive; the apply is named as the only writer in the next sentence)
+3. The checksum -> names (identifies a plan; literal)
 4. the apply -> writes
-5. One person -> can do
-6. one account -> can create / another -> can review and apply
-7. Infrahub Sync -> has no approval step
-8. a schedule with branch review -> sends
-9. A team -> finds / shows
-10. The apply -> writes
-11. the team -> can show
-12. the list of changes -> appeared
-13. (list) A registered version
-14. The CLI connected (noun phrase)
-15. A version that declares a branch -> writes (a version declares; the sync writes: version is metonymy for sync; kept, source RAS 972)
-16. you -> give the branch
-17. You -> give the same branch / type
-18. `plan` -> waits / prints
-19. The CLI -> waits
-20. `--wait-timeout` -> changes (an option changes a value: OK)
-21. Start a run (imperative)
-22. which -> writes nothing
-23. The summary -> counts
-24. Each change -> starts with one line
-25. The lines -> show
-26. The plan -> can list deletes
-27. An apply -> never runs
-28. The detailed output -> marks
-29. The options -> are in the CLI reference
-30. A plan -> checks
-31. A record -> is left out
-32. A record that lacks -> is still synced
-33. `plan` -> prints
-34. List (imperative)
-35. Fix (imperative)
-36. The next plan -> lists
-37. Verifying -> is optional / runs / writes nothing
-38. It -> needs to reach
-39. `verify` -> records no decision
-40. the decision -> is the apply
-41. Give (imperative)
-42. `runs show` -> reports
-43. Select (imperative)
-44. the apply -> stops (until you confirm)
-45. Add (imperative)
-46. the CLI -> prints
-47. The service -> refuses
-48. the apply -> checks / refuses / names
-49. A plan saved by a release -> can be reviewed but not applied
-50. the changes -> stay written
-51. the run -> continues
-52. `--wait-timeout` -> sets
-53. cancel (imperative)
-54. The run's phase -> becomes
-55. nothing -> is written
-56. the apply -> refuses
-57. create (imperative)
+5. One person / one account -> can do / can create
+6. Infrahub Sync -> has no approval step
+7. Every signed-in account -> can create, verify, apply, resume, cancel
+8. One account -> can create / another -> can review
+9. A refused request -> answers `403` (the status belongs to the response to the request; kept)
+10. the message -> names the roles
+11. Built-in roles -> describes
+12. A team -> finds, shows
+13. The apply -> writes
+14. the team -> can show
+15. the list of changes -> appeared (version 2)
+16. (list item) A registered and validated version
+17. [Register ...] -> describes both steps
+18. [Connect ...] -> describes it
+19. The Python client and the HTTP API -> need an API token
+20. A version that declares a branch -> writes (metonymy for the sync; kept, same as the earlier draft)
+21. the branch of the plan -> is the one you give
+22. You -> give the same branch
+23. the apply -> refuses a plan
+24. you -> type the branch name
+25. A destination other than Infrahub -> has no branches
+26. The Sync API -> refuses a plan request
+27. the web interface -> shows no branch field
+28. Start (imperative), choose, enter, select
+29. [Use the web interface] -> shows each page
+30. `plan` -> asks / waits / prints
+31. The worker -> reads, saves
+32. It -> writes nothing
+33. The CLI -> waits
+34. `--wait-timeout` -> changes
+35. `plan.checksum` -> is the checksum (definition)
+36. [Script syncs ...] -> shows the whole sequence
+37. Send (imperative)
+38. The Sync API -> answers `202`
+39. Read (imperative)
+40. [Call the Sync HTTP API] -> has the complete requests
+41. `plan --no-wait` -> can return
+42. `runs show` -> prints
+43. The [CLI reference] -> describes
+44. `runs logs` -> prints
+45. The lines -> are subject to change
+46. The page (web interface) -> shows the checksum
+47. It -> lists the records
+48. `client.get_plan(run_id)` -> returns
+49. `GET /api/runs/RUN_ID/plan` -> returns (a route returns a response; literal in API usage)
+50. `runs plan` -> prints
+51. A peer -> is printed (passive; the CLI is the implied actor, stated in the previous sentence)
+52. `<field> -> no peers` -> means
+53. A value in an identity -> is printed
+54. On the run, select (imperative)
+55. The dialog -> states
+56. The Sync API -> checks the account
+57. the worker -> does not start the write
+58. the stage -> ends `abandoned`
+59. The apply -> refuses a plan
+60. The failed `destination_binding` check -> names the recorded branch
+61. The dialog (withdraw) -> states
+62. The run's phase -> becomes `cancelled`
+63. A plan -> is withdrawn only while the run is in phase `planned`
+64. Cancelling a run -> is refused
 
-## Verb walk (8 non-technical verbs or expressions)
+No sentence was rewritten after the walk. Sentence 9 and 49 were considered and kept: a request is refused, and a route returns a response, which is how the API reference states both.
 
-- names (a plan: identifies; literal)
-- withdraw (a plan: literal term in the CLI docs)
-- stays written (literal)
-- stops (literal)
-- continues on the service (RAS 1022)
-- reach (Infrahub)
-- finds problems (a team finds: literal)
-- shows a change board (literal)
+## Verb walk (10 non-technical verbs or expressions)
+
+- "names" (a checksum names a plan): means identifies; the CLI help says "binding its reviewed checksum"; kept.
+- "withdraw" (a plan): the product's own word (button "Withdraw plan"); kept.
+- "stay written": literal, the changes remain recorded in the destination; kept.
+- "reach" (changes reach Infrahub): literal, the changes are written; kept.
+- "finds problems": literal; kept.
+- "shows a change board": literal; kept.
+- "picks up" (a worker picks up the write): the earlier draft's word and the code comment's word; the worker starts the stage it was sent. Kept; no clearer term in the code.
+- "ends `abandoned`": the recorded terminal state; literal.
+- "answers `202`": literal HTTP status.
+- "follow" (the stages of a plan): the reader watches `runs show`; literal enough; kept.
 
 ## Naturalness read and absence questions
 
-Read continuously. Absence questions: the page names the change-process situation (TODO-marked, sourced from the plan entry only); every ## opener says what the section is for; a reader can now decide whether to verify and what to do with left-out records. The tab openers: the CLI tabs open with a command or the waiting behavior; the web tabs open with the dialog choice. The numbered 'apply stops in these cases' is a bullet list because the cases are independent. 'Nothing is written' passive is kept because the same sentence names the apply as the only writer. No rewrite from the walk.
+Read continuously. The four interface tabs repeat one pattern (a task statement, then the tab) on purpose: the sections share a shape because the tasks are the same in each interface. The Python and HTTP API tabs are short and link to the pages that carry the full request. Absence questions: the page names the change-process situation (TODO-marked, sourced from the plan entry only); every `##` opener says what the section is for; a reader can decide whether to verify, what to do with left-out records and which branch to give.
