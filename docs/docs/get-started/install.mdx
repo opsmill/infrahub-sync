@@ -337,9 +337,17 @@ pip install "infrahub-sync==<version>"
 
 Replace `<version>` with the version of your deployment. The CLI depends on the Infrahub SDK, not on `infrahubctl`.
 
-You can also run the CLI through the `cli` service of the Compose deployment, without installing it. From the directory that holds `.env`, run `docker compose run --rm --no-deps -T cli <command>`, for example `docker compose run --rm --no-deps -T cli configs list`. A command that reads a sync configuration file needs that file mounted into the container; see [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
-
 Run `infrahub-sync configs --help` to confirm that you installed V3. V2 has no `configs` command. Then [connect the CLI to the Sync API](#connect-the-cli-to-the-sync-api).
+
+### Run the CLI from the Compose deployment
+
+You can also run the CLI through the `cli` service of the Compose deployment, without installing it. From the directory that holds `.env`, run `docker compose run --rm --no-deps -T cli <command>`, for example:
+
+```bash
+docker compose run --rm --no-deps -T cli configs list
+```
+
+A command that reads a sync configuration file needs that file mounted into the container; see [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
 
 ## Connect the CLI to the Sync API {#connect-the-cli-to-the-sync-api}
 

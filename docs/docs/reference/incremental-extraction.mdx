@@ -9,7 +9,7 @@ Each `plan` and `sync` stage in Infrahub Sync 3.0 reads every record of the sour
 
 Each `plan` and `sync` stage starts in an empty directory that only that stage can use, and removes the directory when the stage ends. The stage has no copy of an earlier run's read to compare against, so it reads in full. The `verify` and `apply` stages use the saved plan and do not run an extraction.
 
-To confirm this for a run, view it with `infrahub-sync runs show`, which prints the read `mode` `full` for each side that was read. See [Follow the read of each side](../plan-and-apply/create-review-apply.mdx#follow-the-read-of-each-side).
+To confirm this for a run, view it with `infrahub-sync runs show`, which prints the read `mode` `full` for each side that was read. See [Follow the stages of a plan](../plan-and-apply/create-review-apply.mdx#follow-the-stages-of-a-plan).
 
 ## The `incremental` setting
 
@@ -28,7 +28,7 @@ The other adapters in `opsmill/infrahub-sync-adapters` set it to `false`. When o
 
 `infrahub-sync configs convert` keeps the `incremental` key only when the source adapter declares support for incremental extraction. Otherwise, it leaves the key out and lists it among the dropped keys with the reason `the <source> source does not support incremental extraction in V3`.
 
-The 2.x options `--full-extract` and `--no-full-extract` do not exist in the 3.0 command line. The [release 2.0.0 notes](../release-notes/infrahub-sync/release-2_0_0.mdx) describe them for the 2.x release.
+The 2.x options that forced or stopped a full extraction do not exist in the 3.0 command line. The [release 2.0.0 notes](../release-notes/infrahub-sync/release-2_0_0.mdx) describe them for the 2.x release.
 
 ## Deletes in a plan
 

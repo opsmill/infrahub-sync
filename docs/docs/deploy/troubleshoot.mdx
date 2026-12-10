@@ -21,7 +21,7 @@ when validation reports one.
 - Read the log of the service that has the problem, as in
   [Read logs](./observe/logs.mdx#read-the-logs-of-a-compose-deployment). Infrahub Sync removes
   credentials from the failure of a sync, but not a value shorter than six characters. Before you share a
-  log, read [What the logs hide](./observe/logs.mdx#what-the-logs-hide).
+  log, read [Credential values in logs](./observe/logs.mdx#credential-values-in-logs).
 - When the validation of a sync configuration reports a finding, look it up by its code in the
   [finding codes](../reference/durable-product-records.mdx#finding-codes). The message can change, and
   the code does not.
@@ -56,7 +56,7 @@ has its row. Run `docker compose up -d --wait` again after you remove the cause:
 | `refused: work-pool-conflict` | A Prefect work pool named by `INFRAHUB_SYNC_WORK_POOL` exists with a type other than `process`. | Check the type of the work pool in Prefect: Infrahub Sync creates a work pool of type `process` and refuses another type. |
 | `refused: deployment-failed` | The job could not apply the Prefect deployment that runs syncs. | Read the log of `prefect-server`, then run `docker compose up -d --wait`. |
 | `refused: product-store-unavailable` or `refused: bootstrap-record-failed` | The job could not open the product database in PostgreSQL, could not set up its tables, or could not write the bootstrap record. | Read the log of `postgres`, and check the database settings as for a `database` that is `down` in [Failures after the start](#failures-after-the-start). |
-| `refused: product-database-from-earlier-build` | The product database was created by an earlier build of Infrahub Sync, or holds several configurations that have one name. The lines before the refusal name the tables and columns, or the configuration names. | Infrahub Sync does not upgrade a product database in place. Replace it with a new, empty database, as in [Replace the installation with a fresh one](./maintain/upgrade.mdx#replace-the-installation-with-a-fresh-one). Replacing the installation that way deletes both volumes. For several configurations that have one name, you can also register, with the earlier build, a new version with another name for all but one configuration of each name. |
+| `refused: product-database-from-earlier-build` | The product database was created by an earlier build of Infrahub Sync, or holds several configurations that have one name. The lines before the refusal name the tables and columns, or the configuration names. | Infrahub Sync does not upgrade a product database in place. Replace it with a new, empty database, as in [Replace the installation with a fresh one](./maintain/upgrade.mdx#reset-the-deployment). Replacing the installation that way deletes both volumes. For several configurations that have one name, you can also register, with the earlier build, a new version with another name for all but one configuration of each name. |
 | `refused: schedules-not-matched` | The job could not create again the Prefect schedules of the stored schedules. The line before the refusal names the class of the error. | Read the logs of `prefect-server` and `postgres`, then run `docker compose up -d --wait`. |
 
 {/* TODO: the action that clears `refused: work-pool-conflict` is not documented. Setting `INFRAHUB_SYNC_WORK_POOL` to another name, or removing the other work pool in Prefect, may work; whether the schedules of earlier syncs follow a new work pool name is not known. A maintainer of Infrahub Sync can supply it. */}

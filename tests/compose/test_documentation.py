@@ -40,6 +40,7 @@ DOCUMENT_IDS = (
     "plan-and-apply/create-review-apply",
     "introduction/web-interface",
     "mapping/prepare-the-schema",
+    "reference/service-settings",
     "development-stack",
 )
 PAGES = [DOCS / f"{document_id}.mdx" for document_id in DOCUMENT_IDS]
@@ -474,7 +475,7 @@ def test_the_status_section_documents_every_error_category(category: str) -> Non
     """An operator names the failed component's reason from the Compose page alone."""
     rows = [
         line
-        for line in section(page(), "The status procedure of a Compose deployment").splitlines()
+        for line in section(page(), "Read the result on a Compose deployment").splitlines()
         if line.startswith("| ")
     ]
 
@@ -486,7 +487,7 @@ def test_the_status_section_documents_every_worker_state(state: str) -> None:
     """`/api/health` lists each worker as `live` or `stale`."""
     rows = [
         line
-        for line in section(page(), "The status procedure of a Compose deployment").splitlines()
+        for line in section(page(), "Read the result on a Compose deployment").splitlines()
         if line.startswith("| ")
     ]
 

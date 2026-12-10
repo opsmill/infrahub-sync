@@ -499,7 +499,7 @@ def test_configuration_docs_describe_registered_worker_execution() -> None:
 
     assert "register it with `infrahub-sync configs register`" in config
     assert "service worker resolves the registered configuration" in config
-    assert "loads installed or pre-rendered adapter classes" in config
+    assert "loads the installed version of each adapter" in config
     assert "builds runtime models from the registered package" not in config
     assert "generated in the same folder" not in config
     assert "registers the `from-netbox` sync configuration" in migration

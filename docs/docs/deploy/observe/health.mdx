@@ -84,11 +84,12 @@ container.
 | `workers.live_workers` is below `workers.minimum` | No worker, or too few, sent a heartbeat recently. A stopped, paused or hung worker causes this. | Read the worker logs, then run `docker compose restart sync-api sync-worker`. |
 | `workers.state` is `unknown` | The Sync API could not read the work pool from Prefect within the time limit. | Check `task_manager` and `task_manager_db` first. |
 
-If no container is running, run `docker compose up -d --wait`. The error of a `down` component is one
-of these:
+If no container is running, run `docker compose up -d --wait`. Each component reports an `error`, which
+is one of these:
 
 | Error | What it means |
 | --- | --- |
+| `none` | The component is up. |
 | `timeout` | No answer within `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` seconds (3 by default). A paused container gives this. |
 | `connection_refused` | The address was reached, but nothing listens on the port. |
 | `connection_closed` | The other side closed the connection after it opened. |
@@ -109,6 +110,11 @@ stays in the list as `stale`. A stale record does not make the answer `unhealthy
 `stale` when Prefect does not report it online or its last heartbeat is older than three heartbeat
 intervals or 30 seconds, whichever is longer. Submissions are accepted while no worker is live, and
 they wait unclaimed until a worker is live.
+
+| Worker state | What it means |
+| --- | --- |
+| `live` | The worker sends heartbeats and can take a sync. |
+| `stale` | Prefect does not report the worker online, or its last heartbeat is older than three heartbeat intervals or 30 seconds, whichever is longer. |
 
 ## Check a Compose deployment from the command line {#the-status-procedure-of-a-compose-deployment}
 

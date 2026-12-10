@@ -210,8 +210,8 @@ sync, its results, its files and its events stay.
 The Sync API records an event for each request it decides, and the worker records an event for each
 stage result. `GET /events` orders events by the time that each process recorded. Containers on one
 Docker host share its clock. When the Sync API and the workers run on different hosts, synchronize
-their clocks, for example with NTP. Otherwise a stage result can be listed before the request that
-started it.
+their clocks, for example with NTP. Otherwise the order of events is wrong: a stage result can be
+listed before the request that started it.
 
 ## Open the Prefect UI
 

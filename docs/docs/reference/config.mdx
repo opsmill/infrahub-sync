@@ -32,7 +32,7 @@ configuration:
           mapping: slug
 ```
 
-Write the sync configuration as YAML or JSON and register it with `infrahub-sync configs register`. A sync runs a registered version of the file, not the file on disk: a change to the file takes effect when you register it as a new version. [Register and validate a sync configuration](../mapping/register-and-validate.mdx) describes registration.
+Write the sync configuration as YAML or JSON and register it with `infrahub-sync configs register`. A sync runs a registered version of the file, not the file on disk: a change to the file takes effect when you register it as a new version. The service worker resolves the registered configuration by its configuration ID and version, and loads the installed version of each adapter that it names, or the `infrahub` adapter that is part of Sync. [Register and validate a sync configuration](../mapping/register-and-validate.mdx) describes registration.
 
 `examples/netbox_to_infrahub/sync-configuration.yml` in the repository is a complete sync configuration.
 

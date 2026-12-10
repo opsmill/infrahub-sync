@@ -74,7 +74,7 @@ This is the longest phase. Move one workflow at a time:
 2. Change it to read from Infrahub, with the Python SDK, `infrahubctl` or GraphQL.
 3. Check that Infrahub holds what the workflow reads:
    - Every field that the workflow reads is named in the mapping. The sync compares and writes only the fields that the mapping names, and a plan cannot show a field that the mapping leaves out.
-   - The number of nodes of each kind that the run read matches the old system; see [Follow the read of each side](../plan-and-apply/create-review-apply.mdx#follow-the-read-of-each-side).
+   - The number of nodes of each kind that the run read matches the old system; see [Follow the stages of a plan](../plan-and-apply/create-review-apply.mdx#follow-the-stages-of-a-plan).
    - A new plan lists no records left out, and no create or update that you did not expect.
 
    {/* TODO: the product owner to confirm these three checks. They are reasoned from the plan and the run's read state; no source names the check that nothing was dropped. */}

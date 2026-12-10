@@ -93,7 +93,7 @@ infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory 
 
 {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
-`--source`, `--ref` and `--directory` are required. `--reason` is optional: with one, the history entry and the audit event record it, and without one they record no reason. Without `--yes` and without `--check`, the command asks for confirmation. When standard input is not a terminal, the command sends no request and exits with the code 2.
+`adapters install --source NAME --ref REFERENCE --directory PATH` needs all three of these options. `--reason` is optional: with one, the history entry and the audit event record it, and without one they record no reason. Without `--yes` and without `--check`, the command asks for confirmation. When standard input is not a terminal, the command sends no request and exits with the code 2.
 
 The command prints the `idempotency_key` first, so that you can send a request that got no answer again with `--idempotency-key`. It then prints the adapter name, the version, the checksum of the stored source, the version that was active before, the `history_id`, and one `not_valid:` line for each configuration that is not valid with the version, with the schedules that name its versions. It also prints one `finding:` line for each finding, and the counts. It exits with the code 0 when the version is active, also when some configurations are not valid, and prints the warning on standard error as well. It exits with the code 1 when the Sync API refuses the install, with the code and the cause.
 
@@ -264,7 +264,7 @@ volumes:
 
 ### On Kubernetes
 
-{/* TODO: the Helm chart is not published (infrahub-helm pull request 129, chart `appVersion` 3.0.0a5), so everything in this subsection describes the chart source at commit 8950958 and a change that the chart needs, and can change. A maintainer of opsmill/infrahub-helm can confirm it at release. */}
+{/* TODO: the Helm chart is not published (infrahub-helm pull request 129, whose chart `appVersion` names an earlier pre-release), so everything in this subsection describes the chart source at commit 8950958 and a change that the chart needs, and can change. A maintainer of opsmill/infrahub-helm can confirm it at release. */}
 
 The chart mounts the three scratch directories of the worker as `emptyDir` volumes in memory, with no size limit, and does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Whether these volumes allow loading compiled code on a cluster is not known. The flock locks hold between processes and containers that share one file system on one node. Give each worker pod a volume of its own, or a volume that only pods of one node share. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
 

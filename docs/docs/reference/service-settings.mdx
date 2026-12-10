@@ -5,7 +5,7 @@ description: Look up an environment variable of an Infrahub Sync installation to
 
 An administrator sets these environment variables when installing a Sync service or changing it. Find the group that holds the setting, then read its default, the values it accepts and the container that reads it. A value that is not accepted usually stops the container that reads it, and a changed value applies only after the containers are recreated. For the steps of an installation, see [Install Infrahub Sync](../get-started/install.mdx), and for the choices that most installations make, see [Configure Infrahub Sync](../deploy/install/configure.mdx).
 
-{/* TODO: add the Helm value that sets each variable, as a column of each table, once the Helm chart is published. The chart (opsmill/infrahub-helm pull request 129) is not published, and its app version is 3.0.0a5. Who can supply it: the maintainers of the chart. */}
+{/* TODO: add the Helm value that sets each variable, as a column of each table, once the Helm chart is published. The chart (opsmill/infrahub-helm pull request 129) is not published, and its app version names an earlier pre-release. Who can supply it: the maintainers of the chart. */}
 
 ## Where to set a setting and when a change applies
 
@@ -100,7 +100,7 @@ The environment defines the `admin` and `worker` accounts. The API and the CLI r
 | `INFRAHUB_SYNC_DOCKER_IMAGE` | `registry.opsmill.io/opsmill/infrahub-sync` | The repository of the Sync image. |
 | `VERSION` | the release that the file was taken from | The tag of the Sync image. |
 
-The Sync services read no access key or secret key of their own for the object store. They use the standard credential chain of Boto3, and the Compose file passes the two keys as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. When a Sync service starts, it creates the PostgreSQL schema, so the database role needs the privileges to create the product tables and to read and write their rows. To connect your own store, see [Use your own object storage](../deploy/install/configure.mdx#use-your-own-object-storage).
+The Sync services read no access key or secret key of their own for the object store. They use the standard credential chain of Boto3, and the Compose file passes the two keys as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. When a Sync service starts, it creates the PostgreSQL schema, so the database role needs the privileges to create the product tables and to read and write their rows. To connect your own store, see [Use your own S3-compatible store](../deploy/install/configure.mdx#use-your-own-s3-compatible-store-with-compose).
 
 ## Automatic resume and run admission
 

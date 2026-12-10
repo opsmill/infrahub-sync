@@ -49,10 +49,10 @@ needs no installed version.
   part of the Sync package, in `infrahub_sync/adapters/`, and has no adapter version.
 
 This guide is for an adapter that OpsMill maintains in `opsmill/infrahub-sync-adapters`. An author outside OpsMill
-follows the public guide [Write an adapter](../../docs/docs/automate/build-an-adapter.mdx): the same project
+follows the public guide [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx): the same project
 files, installed from a Git repository under a name of their own.
-[Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx#load-an-adapter-from-a-file-path-for-development-only) describes what a developer can still run from a
-file path, and [Manage adapter versions](../../docs/docs/deploy/install/adapters.mdx) the commands of an
+[Build an adapter](../../docs/docs/automate/build-an-adapter.mdx#load-an-adapter-from-a-file-path-for-development-only) describes what a developer can still run from a
+file path, and [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx) the commands of an
 Adapter Manager and of an administrator.
 
 ### When to add an adapter

@@ -107,9 +107,10 @@ period. A container from an earlier image fails to start, because the image has 
 `/usr/bin/tini`.
 
 The first release that contains the Prefect server, the start check, `tini` and the stored
-credentials is 3.0.0a6, published on GitHub on 26 November 2026. The `appVersion` of the chart in
-the open pull request is still 3.0.0a5, so a release installed with the default image tag starts
-containers that fail. Set `image.tag` to 3.0.0a6 or later.
+credentials is the pre-release that OpsMill published on GitHub on 26 November 2026. The `appVersion`
+of the chart in the open pull request names the pre-release before it, so a release installed with the
+default image tag starts containers that fail. Set `image.tag` to the pre-release of 26 November 2026
+or a later release.
 
 ### Stored credentials and the chart
 
@@ -135,7 +136,7 @@ passwords of sources and destinations in the Sync API, and a sync configuration 
   trusts the certificates of [a private certificate authority](./private-ca.mdx#trust-a-private-certificate-authority).
 
 These variables are in the `opsmill/infrahub-helm` pull request that adds the chart, which is not
-merged. The Sync API reads them from 3.0.0a6 on; see [Minimum Sync version](#minimum-sync-version).
+merged. The Sync API reads them from the pre-release of 26 November 2026 on; see [Minimum Sync version](#minimum-sync-version).
 
 ## Next steps
 

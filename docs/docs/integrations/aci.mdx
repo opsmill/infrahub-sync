@@ -30,7 +30,7 @@ The declaration of adapter version 1.0.1 lists the source role only. Registratio
   {/* TODO: the APIC role or security domain that the account needs, to be supplied by the adapter owner. */}
 - **Network access** from each sync worker to the APIC address. The worker opens the connection, not the CLI.
 - **A trusted APIC certificate.** If a private certificate authority signed it, [trust that authority on the sync workers](../deploy/install/private-ca.mdx). On a Compose deployment, the certificates in `INFRAHUB_SYNC_CA_CERTIFICATES` apply to the ACI adapter.
-- **A matching Infrahub Sync version.** The declaration of version 1.0.1 accepts Infrahub Sync from 3.0.0a1 up to, but not including, 4. An install on another version is refused with `adapter-sync-version-unsupported`.
+- **A matching Infrahub Sync version.** The declaration of version 1.0.1 accepts Infrahub Sync `>=3.0.0a1,<4`: the first 3.0 pre-release up to, but not including, 4. An install on another version is refused with `adapter-sync-version-unsupported`.
 
 The adapter needs no library other than those that Infrahub Sync provides.
 

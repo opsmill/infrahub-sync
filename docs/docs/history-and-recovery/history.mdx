@@ -135,7 +135,7 @@ When the record does not explain the result, read the log that Infrahub Sync wro
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
-Open the sync from **Runs**, and select **Log** on a step of its **Timeline**. The web interface shows no list of the events of a sync. The **History** of a schedule shows the events of that schedule; see [Manage schedules](../automated-syncs/manage-schedules.mdx#the-schedules-history).
+Open the sync from **Runs**, and select **Log** on a step of its **Timeline**. The web interface shows no list of the events of a sync. The **History** of a schedule shows the events of that schedule; see [Manage schedules](../automated-syncs/manage-schedules.mdx#the-schedules-page-in-the-web-interface).
 
   </TabItem>
   <TabItem value="cli" label="CLI">
@@ -147,7 +147,7 @@ infrahub-sync events --run-id RUN_ID
 
 `runs logs` prints one line for each log line, oldest first: the time, the stage, the level and the message. `--stage` limits the log to one stage (`plan`, `verify`, `apply`, `sync` or `resume`). `--follow` reads new lines every 2 seconds until the sync ends.
 
-`events` prints one line for each event, oldest first: the time, the event type, the resource, the account, the outcome and the facts of the event. `--run-id` limits the list to one sync. `--config`, `--type` and `--schedule` limit it by configuration, event type and schedule, and `--follow` reads new events until you stop it.
+`events` prints one line for each event, oldest first: the time, the event type, the resource, the account, the outcome and the facts of the event. `events --run-id RUN_ID` limits the list to one sync. `--config`, `--type` and `--schedule` limit it by configuration, event type and schedule, and `--follow` reads new events until you stop it.
 
   </TabItem>
   <TabItem value="python" label="Python client">
@@ -173,7 +173,7 @@ Send `GET /runs/{run_id}/logs` for the log, with the optional parameters `stage`
 
 Infrahub Sync records an event for each request that starts a plan, a sync, a verify or an apply, for each request to cancel a sync, and for each registration of a configuration or a version. Each event names the account that sent the request. When you give a reason with `--reason` on `configs register`, `configs version`, `plan`, `verify`, `sync`, `apply`, `runs resume` or `runs cancel`, Infrahub Sync records the reason with the request. `GET /events` returns the reason as `reason`. The `events` command does not print it, and the web interface shows it in the **History** of a schedule.
 
-The log of a sync stays available until Prefect deletes the flow runs of that sync; after that, `runs logs` fails with `log-expired`. See [How long the log of a sync is kept](../deploy/observe/logs.mdx#how-long-the-log-of-a-sync-is-kept).
+The log of a sync stays available until Prefect deletes the flow runs of that sync; after that, `runs logs` fails with `log-expired`. See [How long the log of a sync is kept](../deploy/observe/logs.mdx#how-long-run-logs-are-kept).
 
 ## Find the Prefect flow runs of a sync
 
@@ -232,4 +232,4 @@ Infrahub Sync does not delete the record of a sync, its saved plan or its files 
 ## Next steps
 
 - [Recover a failed sync](./recover.mdx): find why a sync failed, then resume it, replace it with a new plan, or cancel it.
-- [Manage schedules](../automated-syncs/manage-schedules.mdx#check-that-a-schedule-ran): list the syncs of a schedule, and read its history of skipped and missed starts.
+- [Manage schedules](../automated-syncs/manage-schedules.mdx#check-a-schedule-in-every-interface): list the syncs of a schedule, and read its history of skipped and missed starts.

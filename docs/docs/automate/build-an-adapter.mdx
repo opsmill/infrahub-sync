@@ -85,8 +85,8 @@ build-backend = "hatchling.build"
   `dynamic`, because only a build backend could compute it, and no build backend runs.
 - Require `infrahub-sync` with the range of Sync versions that the adapter supports, and the client
   library of the source system with its range. Sync treats a pre-release as a version like any other when it
-  checks the range, so `>=3.0.0a1,<4` accepts `3.0.0a6`, and a range that starts at `3.0.0` refuses it. The
-  adapter projects of OpsMill start at `3.0.0a1`. An install refuses a project whose range does not include the
+  checks the range, so `>=3.0.0a1,<4` accepts every 3.0 pre-release, and a range that starts at `3.0.0` refuses them. The
+  adapter projects of OpsMill state `>=3.0.0a1,<4`. An install refuses a project whose range does not include the
   Sync version of the deployment with `adapter-sync-version-unsupported`.
 - The Sync image runs Python 3.13. The adapter projects of OpsMill declare
   `requires-python = ">=3.11,<3.14"`.
@@ -331,7 +331,7 @@ requires its libraries from a package index that the deployment reads, because a
 from a second repository or from Git.
 
 {/* TODO(release): The install of an adapter from Git, and the `directory` source, are in the code of
-`feature/v3-develop` and not in release 3.0.0a6, which has no `adapter_files` package. Which release first
+`feature/v3-develop` and not in the latest pre-release, which has no `adapter_files` package. Which release first
 carries them is not stated in any source. The release manager can supply it. */}
 
 ## What an install refuses
@@ -424,7 +424,7 @@ uv run --locked pytest
 - If the declaration has `incremental_extraction: true`, assert each cursor method.
 
 The adapters repository states that suites which exercise registered installs need a checkout of Sync that has
-the registered-adapter interfaces, because the published 3.0.0a6 wheel predates them. Set
+the registered-adapter interfaces, because the latest published pre-release wheel predates them. Set
 `PYTHONPATH=/path/to/infrahub-sync` to that checkout.
 
 {/* TODO: Sync has no test suite for adapters that you can run against your project, and no source says
@@ -476,12 +476,26 @@ A sync configuration cannot choose the code either: registration refuses `source
 `adapter-override-not-supported`, and refuses `destination.adapter`. Registration refuses a name with no active
 version with the finding `missing-adapter`.
 
+To run your own adapter in a deployment, install it from Git as the sections above describe.
+
+### Load an adapter from a file path, for development only {#load-an-adapter-from-a-file-path-for-development-only}
+
 For a run that does not go through the Sync API, such as a test or a development script that builds the run
-itself, the plugin loader of the Sync package (`infrahub_sync/plugin_loader.py`) still resolves an adapter class,
-and it reads `INFRAHUB_SYNC_ADAPTER_PATHS` to find a file. The Sync API and its workers never call the loader for a run. To run
-your own adapter in a deployment, install it from Git as the sections above describe. [Install and manage
-adapters](../deploy/install/adapters.mdx#load-an-adapter-from-a-file-path-for-development-only) lists the
-order in which the loader tries a dotted path, a file path, an entry point and the Sync package.
+itself, the plugin loader of the Sync package (`infrahub_sync/plugin_loader.py`) still resolves an adapter class.
+The Sync API and its workers never call the loader for a run, and never load an adapter from a file path.
+
+The loader takes the adapter name, or the `adapter` value of the source or the destination, and tries
+in this order:
+
+1. A dotted import path, such as `my_package.adapter:MyAdapter`.
+2. A file path, such as `./my_adapter.py:MyAdapter`. The loader looks in each directory that
+   `INFRAHUB_SYNC_ADAPTER_PATHS` names, then relative to the working directory.
+   On Windows, separate directories with `;` (for example, `C:\adapters;D:\plugins`).
+   On Unix, use `:` or `;`. When the list contains a `;`, colons are part of the directory names.
+3. An installed package that declares an entry point in the group `infrahub_sync.adapters`.
+4. An adapter module of the Sync package (`infrahub` only).
+
+None of these makes a name registrable, and none of them changes what a deployment runs.
 
 ## Write an adapter class
 

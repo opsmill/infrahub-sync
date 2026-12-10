@@ -52,12 +52,12 @@ job has created the bucket and the work pool if they were missing, and has appli
 the new release.
 
 The databases of every 3.0 alpha release have plan approval columns, which a later release removed, so a
-release after 3.0.0a6 refuses a database that any alpha release created. A start also refuses a database in which
+release after the latest pre-release (published on 26 November 2026) refuses a database that any alpha release created. A start also refuses a database in which
 several configurations share a name, because the new release requires each name to be unique, and the
 message names those configurations. Before you upgrade, register a new version with another name for all
 but one configuration of each name, or replace the database.
 
-{/* TODO: the number of the first release that refuses a database of an earlier alpha. The changelog fragments of the unreleased code describe the refusal, and 3.0.0a6, the latest pre-release, does not contain it. A maintainer can name the release when it is published, and say where its notes tell the reader. Source: changelog/+remove-plan-approval.removed.md. */}
+{/* TODO: the number of the first release that refuses a database of an earlier alpha. The changelog fragments of the unreleased code describe the refusal, and the latest pre-release does not contain it. A maintainer can name the release when it is published, and say where its notes tell the reader. Source: changelog/+remove-plan-approval.removed.md. */}
 
 On Docker Compose, you can also leave the old installation untouched: start the new release in a new
 directory, with a new `.env` and empty state, and keep the old directory and its volumes. If both use the
