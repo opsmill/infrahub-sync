@@ -1,11 +1,12 @@
 ---
 title: Schedule syncs
+description: Create a schedule that starts a sync of a registered sync configuration at fixed times, and choose where it writes, what happens on overlap and missed starts, and how to read a refusal.
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-A schedule holds one registered version of a sync configuration, a cron expression with five fields, and a time zone (`UTC` when you name none). At each time of the cron expression, a worker starts a sync of that version. Create a schedule when a sync must run at fixed times, for example twice a day against a DCIM system, and nobody is present to start it.
+A schedule holds one registered version of a sync configuration, a cron expression with five fields, and a time zone (`UTC` when you name none). At each time of the cron expression, a worker starts a sync of that version. Create a schedule when a sync must run at fixed times, for example twice a day against a DCIM system, and nobody is present to start it. Every signed-in account can create one.
 
 Because nobody is present at a start, decide before you create the schedule what happens when the previous sync is still running, when the service was down at a start time, and when syncs keep failing.
 
@@ -20,39 +21,37 @@ Because nobody is present at a start, decide before you create the schedule what
 
 A scheduled sync runs as the owner of the schedule: the account that created it, or the account that later took it over, resumed it, or changed one of its settings while it was active. Each scheduled sync is recorded with `trigger_type: scheduled`, the schedule identifier and its start time. The owner's account must stay enabled.
 
-Prefect stores the cadence of each schedule, and a Sync worker starts each sync. The Prefect server and a worker must be running at a start time. The Sync API is not involved in a start, so a start still happens while the Sync API is stopped.
+Prefect stores the cadence of each schedule, and a Sync worker starts each sync. The Prefect server and a worker must be running at a start time. The worker decides a start from the stored schedule without the Sync API, but the sync it starts needs the Sync API when the configuration names a stored credential, because the Sync API releases the credential values to the worker. A start with branch review also asks the Sync API for the state of the schedule's earlier Proposed Changes when the destination names a stored credential. Keep the Sync API running as well.
 
 ## Where the sync writes
 
 Choose the write target when you create the schedule.
 
-- `branch-review`, the default: each sync writes to a new Infrahub branch and opens a Proposed Change from that branch to the default branch. Your team reviews and merges the Proposed Change in Infrahub. The merge is the review, because Infrahub Sync has no plan approval.
-- `default-branch`: each sync writes to the branch that a `sync` started by a person writes to for that version, which is the destination branch the configuration declares, or `main`. Nobody reviews the sync before it writes.
+- `branch-review`, the default: each sync writes to a new Infrahub branch and opens a Proposed Change from that branch to the default branch. Your team reviews and merges the Proposed Change in Infrahub. The merge is the review, because Infrahub Sync has no plan approval. This target needs an Infrahub destination, a configuration version that declares no destination branch, and an Infrahub default branch named `main`.
+- `default-branch`: each sync writes to the branch that a `sync` started by a person writes to for that version, which is the destination branch the configuration declares, or `main`. For a destination that is not Infrahub, the sync writes directly to the destination, because only Infrahub has branches. Nobody reviews the sync before it writes.
 
 For `default-branch`, the left-out setting decides what a sync does when its plan leaves out records. Off, the default, the sync stops after the plan and writes nothing, as a `sync` that a person starts does; its outcome is `left-out-review-required`. On, the sync writes the other records. The setting does not apply to `branch-review`, where the Proposed Change is the review.
 
-A person's edit on the branch of an open Proposed Change that the schedule created is deleted by the next sync, unless the edit is approved first or made on another branch.
+A person's edit on the branch of an open Proposed Change that the schedule created is deleted by the next sync, unless your team approves the Proposed Change first or the edit is made on another branch. [Review changes in a Proposed Change](../plan-and-apply/proposed-change.mdx) describes what each scheduled sync creates, closes and leaves alone.
 
-{/* TODO: which page describes the review workflow (branch name, how the next sync replaces the earlier Proposed Change, the permissions and the `main` default branch that branch review needs)? The owner of "Review changes in a Proposed Change" can supply the path; this page then links to it. */}
-{/* TODO: a schedule can also save a plan and write nothing ("Plan only"). Confirm whether this page covers it. */}
-{/* TODO: which write targets does a schedule offer when the destination is a system other than Infrahub? The product owner can answer. */}
+A schedule can also save a plan and write nothing: choose the operation `plan`. It creates no branch, writes nothing and opens no Proposed Change, and it accepts no write setting.
+
+{/* TODO: some starts have no Prefect flow run and never run (for example after the Prefect server was stopped longer than the starts it had created ahead). Which page describes these cases? The page owner can decide. */}
 
 ## When the previous sync is still running
 
-The overlap policy applies when any sync of the same sync configuration is in progress at a start time, whoever started it.
+The overlap policy applies when any run of the same sync configuration is in progress at a start time, whoever started it.
 
 - `reject`, the default, skips the start and records it with the outcome `skipped-run-in-progress`. A skipped start is not a failure.
-- `queue` makes the start wait and starts its sync when the sync in progress ends. At most one start waits; a further start is skipped.
+- `queue` makes the start wait and starts its sync when the run in progress ends. At most one start waits; a further start is skipped with the outcome `skipped-start-waiting`.
 
 If the cadence is shorter than the time a sync takes, with `reject` you see skipped starts.
 
 ## When a start is missed
 
-A start is missed when the worker or the Prefect server was not running at its start time. When they run again, the worker handles the most recent missed start of each schedule. If it is late by no more than the schedule's late-start limit (default one hour), one sync starts, however many starts were missed. Otherwise no sync starts, and the start is recorded as missed.
+A start is missed when the worker or the Prefect server was not running at its start time. When they run again, the worker handles the most recent missed start of each schedule. If it is late by no more than the schedule's late-start limit (default one hour), one sync starts, however many starts were missed, and the start is recorded as `missed-started-late` when it is more than five minutes late. Otherwise no sync starts, and the start is recorded as `missed-skipped`.
 
-When Infrahub cannot be reached at a start, the start waits and the worker tries again every minute, for as long as the start can still run within the late-start limit. The wait creates no sync and does not count as a failure.
-
-{/* TODO: some missed starts have no Prefect flow run and never run (for example after the Prefect server was stopped longer than the starts it had created ahead). Which page describes these cases? The page owner can decide. */}
+When the destination cannot be reached at a start (no connection, a server error or no answer in time), the start waits and the worker tries again every minute, for as long as the start can still run within the late-start limit. The wait creates no sync and does not count as a failure. After that, the sync starts and records the failure. A refused token or a missing branch does not make a start wait.
 
 ## When a schedule stops
 
@@ -60,10 +59,11 @@ A schedule stops, and starts nothing, after five syncs in a row that failed, wer
 
 ## Create a schedule
 
-Choose the version of the sync configuration, the cron expression and the time zone. Then choose where the sync writes and, for `default-branch`, the left-out setting. Keep the defaults of the overlap policy and the late-start limit, or choose your own.
+Choose the version of the sync configuration, the cron expression and the time zone. Then choose the operation and, for `sync`, where it writes and the left-out setting. Keep the defaults of the overlap policy and the late-start limit, or choose your own.
 
 | Setting | Values | Default |
 | --- | --- | --- |
+| Operation | `sync` or `plan` | `sync` |
 | Write target | `branch-review` or `default-branch` | `branch-review` |
 | Left-out setting | on or off | off |
 | Overlap policy | `reject` or `queue` | `reject` |
@@ -72,7 +72,7 @@ Choose the version of the sync configuration, the cron expression and the time z
 <Tabs groupId="interface" queryString>
   <TabItem value="web" label="Web interface" default>
 
-Select **Create schedule** on the **Schedules** page, or on the page of a configuration that has no schedule. The form fills in the latest version of the configuration and the time zone of your browser, and lists the next five start times of the cron expression while you type.
+Select **Create schedule** on the **Schedules** page, or on the page of a configuration that has no schedule. The form fills in the latest version of the configuration and the time zone of your browser, and **Next starts** lists the next five start times of the cron expression while you type. Choose **Plan only** or **Plan and write** under **Each run**. For **Plan and write**, choose **Branch review** or **Default branch** as the write target, and select **Write when records are left out** to turn the left-out setting on. For a destination that is not Infrahub, the form offers only a direct write. Set the overlap policy under **When a run of this configuration is in progress**, with **Skip the start** for `reject` and **Wait for it** for `queue`, and **Start late by at most, in minutes**.
 
   </TabItem>
   <TabItem value="cli" label="CLI">
@@ -82,26 +82,46 @@ infrahub-sync schedules create --name from-netbox-nightly --config from-netbox -
   --cron "0 2 * * *" --timezone Europe/Paris
 ```
 
-The settings are `--write-to-default-branch`, `--write-when-left-out`, `--overlap-policy` and `--start-late-by-at-most`. Without `--write-to-default-branch`, the write target is `branch-review`.
+The settings are `--plan-only`, `--write-to-default-branch`, `--write-when-left-out`, `--overlap-policy` and `--start-late-by-at-most`, for example `30m`. Without `--write-to-default-branch`, the write target is `branch-review`. The command prints the `idempotency_key` of the request, and `--idempotency-key` sets it.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import CreateScheduleRequest, SyncClient
+
+request = CreateScheduleRequest(
+    name="from-netbox-nightly",
+    config_id="20261005T1200-1234abcd",
+    registry_version=3,
+    cron="0 2 * * *",
+    timezone="Europe/Paris",
+)
+with SyncClient("http://127.0.0.1:8001", "<an API token>") as client:
+    schedule = client.create_schedule(request, "from-netbox-nightly-create")
+    print(schedule.next_start_at)
+```
+
+The request also takes `operation`, `write_target`, `write_when_left_out`, `overlap_policy`, `start_late_by_at_most_seconds` and `reason`.
 
   </TabItem>
   <TabItem value="api" label="HTTP API">
 
 ```bash
-curl --request POST http://127.0.0.1:8000/api/schedules \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
+curl --request POST "$INFRAHUB_SYNC_API_URL/api/schedules" \
+  --header "Authorization: Bearer $INFRAHUB_SYNC_API_TOKEN" \
   --header "Idempotency-Key: from-netbox-nightly-create" \
   --header "Content-Type: application/json" \
   --data '{
     "name": "from-netbox-nightly",
-    "config_id": "from-netbox",
+    "config_id": "20261005T1200-1234abcd",
     "registry_version": 3,
     "cron": "0 2 * * *",
     "timezone": "Europe/Paris"
   }'
 ```
 
-The body also takes `write_target`, `write_when_left_out`, `overlap_policy`, `start_late_by_at_most_seconds` and `reason`. See the [Schedules section of the Sync HTTP API reference](../reference/sync-http-api.mdx#schedules).
+The body also takes `operation`, `write_target`, `write_when_left_out`, `overlap_policy`, `start_late_by_at_most_seconds` and `reason`. See the [Schedules section of the Sync HTTP API reference](../reference/sync-http-api.mdx#schedules).
 
   </TabItem>
 </Tabs>
@@ -118,165 +138,19 @@ The Sync API refuses the request, and stores nothing, in these cases.
 | `schedule-timezone-invalid` | The time zone is not known. | Use a time zone name such as `Europe/Paris`. |
 | `schedule-name-in-use` | Another schedule that is not deleted has the same name. | Choose another name. |
 | `schedule-exists-for-configuration` | The configuration already has a schedule that is not deleted. The message names it. | Change the existing schedule. |
-| `credential-not-found` | The version names a stored credential that does not exist. The message lists the missing names and the command that creates each. | Create the credentials, then create the schedule. A change that pins another version is refused the same way. |
+| `configuration-version-not-found` | The configuration has no such version. | Name a registered version. |
+| `credential-not-found` | The version names a stored credential that does not exist. The message lists the missing names and the command that creates each. | A Credential Manager creates the credentials, then create the schedule. A change that pins another version is refused the same way. |
+| `schedule-version-not-valid-for-adapter` | The version has an error finding with the installed version of its adapter. `details.findings` lists each finding. | Register a corrected version, then create the schedule. |
 | `schedule-branch-declared` | The version declares its own destination branch, and the write target is `branch-review`. | Choose `default-branch`, or register a version that declares no branch. |
-| `destination-has-no-branches` | The destination of the version is not Infrahub, and the write target is `branch-review`. Only an Infrahub destination has branches. | Choose `default-branch`. |
+| `destination-has-no-branches` | The destination of the version is not Infrahub, and the write target is `branch-review`. | Choose `default-branch`. |
 | `schedule-left-out-not-applicable` | The left-out setting is on for `branch-review`. | Turn the setting off, or choose `default-branch`. |
+| `schedule-plan-write-settings` | The operation is `plan` and the request names a write target or the left-out setting. | Leave the write settings out. |
 
-When the Sync API stores a change but cannot confirm that Prefect stores it, it answers `503 orchestration-unavailable`. Prefect may then still store the schedule as it was before the change, also after a deletion, and starts syncs with what it stores. The Sync API matches Prefect again at the next change to any schedule and at each restart of the Sync API. Until then `schedules show` prints `warning: this schedule is not yet handed to the task manager`. The task manager is Prefect.
-
-## What a scheduled sync records
-
-A run that a schedule starts records:
-
-- `trigger_type: scheduled`, the `schedule_id` and the start time of the cadence in
-  `scheduled_start_at`;
-- the schedule's owner as its actor. The owner is the account that created the schedule, or the
-  account that later took it over, resumed it, or changed one of its settings while it was
-  active.
-
-A run that a person or another system starts records `trigger_type: manual`.
-
-When a start falls in an hour that a daylight-saving change removes or repeats in the schedule's
-time zone, the schedule starts at most one run for that start.
-
-## The left-out setting and open branches
-
-The left-out setting decides what a run that writes to the default branch does when its plan
-leaves out records:
-
-- Off, the default: the run stops after the plan and writes nothing, as a `sync` that a person
-  starts does. Its outcome is `left-out-review-required`.
-- On: the run writes the other records.
-
-The setting applies only to the write target `default-branch`. The Sync API refuses to turn it on
-for branch review (`schedule-left-out-not-applicable`). The schedule records who turned the
-setting on and when, in `left_out_set_by` and `left_out_set_at`. Every scheduled run records the
-plan's count of records left out in `details.left_out` of its result event.
-
-Changing the write target to `default-branch`, or deleting the schedule, leaves the open proposed
-change and its branch in Infrahub. The answer names them in `open_branch`. Infrahub Sync does not
-close or delete them later: merge or close the proposed change in Infrahub.
-
-## How a skipped start is recorded
-
-The overlap policy applies when any run of the same configuration is in progress at a start time,
-whoever started it, including a person's `plan` or `verify`:
-
-- `reject` skips the start and records it as `infrahub_sync.schedule.start_skipped` with the
-  outcome `skipped-run-in-progress` and the identifier of the run in progress. A skipped start is
-  not a failure.
-- `queue` makes the start wait, and starts its run when the run in progress ends. At most one
-  start waits: a further start is skipped with the outcome `skipped-start-waiting`.
-
-## Details of a missed start
-
-A start is missed when the worker or the Prefect server was not running at its start time. When
-they run again, the worker handles the most recent missed start of each schedule:
-
-- When it is later than its start time by no more than the schedule's `--start-late-by-at-most`
-  duration (default one hour), one run starts, however many starts were missed.
-- Otherwise no run starts.
-
-A run that starts no more than five minutes after its start time counts as on time: it records no
-missed start. Every other missed start is recorded as `infrahub_sync.schedule.start_missed`, with
-the outcome `missed-started-late` when a late run started and `missed-skipped` when none did. The
-worker records missed starts when it handles the next flow run of the schedule: the waiting flow
-run of a missed start, as soon as the worker runs again, or otherwise the next start. When more
-than 500 starts of one schedule were missed, the 500 most recent are recorded one by one, and the
-older ones in one event that holds their count and their first and last start times. A paused or
-stopped schedule records no missed start. A late run follows the overlap policy like any other
-start.
-
-Before a start runs, the worker reads the schema of the configuration's destination. When
-Infrahub cannot be reached, answers with a server error or does not answer in time, for example
-because it is still starting after a maintenance, the start waits and the worker reads the schema
-again one minute later. The wait creates no run and does not count toward the five failed runs
-that stop a schedule. The start waits only as long as it can still run within its
-`--start-late-by-at-most` duration; after that its run starts and records the failure to reach
-Infrahub. A refused token, a missing permission or a missing branch does not make a start wait.
-The flow run of a waiting start shows the state `AwaitingRetry` in the Prefect interface.
-
-A late start can only run when Prefect created its flow run before the start time. Prefect creates
-the flow runs of each schedule ahead of time: at least the next three starts, and every start of
-the next hour. A start that passes while the Prefect server is stopped therefore keeps its flow run
-when the server returns, also after a restart of the whole Sync service. These cases leave a start
-with no flow run, so it does not run, and the worker records it as `missed-skipped` when it handles
-the next flow run of the schedule:
-
-- The Prefect server was stopped for longer than the starts it had created ahead, for example more
-  than an hour for a schedule that starts every minute. When it returns, Prefect creates flow runs
-  only for the start times that come after that moment.
-- The Sync API could not ask Prefect to create the flow runs after a create, change, pause, resume,
-  delete or take-over. Prefect then creates them at its next check, at most about one minute later,
-  and a start before that check has no flow run. The Sync API logs
-  `schedules.flow_runs_not_created`.
-- A schedule was deleted while the Sync worker was stopped. Prefect then deletes the flow runs that
-  wait for the worker, for every schedule of the Sync service, so the late run of each schedule
-  does not start.
-- Someone changed or deleted a schedule of the Sync service in the Prefect interface. Prefect then
-  deletes the future flow runs of every schedule and creates them again at its next check, at most
-  about one minute later.
-
-In these cases `next_start_at` can name a start that does not run.
-
-## Sync and plan schedules, and owners
-
-A schedule has one of two operations:
-
-| Operation | What each run does |
-| --- | --- |
-| `sync` | Plans and writes to the destination, as `infrahub-sync sync` does. |
-| `plan` | Saves a plan, as `infrahub-sync plan` does. It creates no branch, writes nothing and opens no proposed change. |
-
-Every signed-in account, with or without a role, can view, create, change, pause, resume, delete
-and take over schedules of both operations.
-
-`infrahub-sync schedules create` creates a `sync` schedule, or a `plan` schedule with `--plan-only`.
-`infrahub-sync schedules change` changes the operation with `--plan-only` or `--plan-and-write`; a
-change to `--plan-and-write` also needs `--write-to-branch-review` or `--write-to-default-branch`.
-`infrahub-sync schedules list --plan-only` or `--plan-and-write` lists the schedules of one
-operation. The schedule form of the web interface offers both operations, as "Plan only" and
-"Plan and write". Through the Sync API, a request to create or change a schedule sets
-`operation` to `plan` or `sync`; a creation that omits it creates a `sync` schedule, and a change
-that omits it keeps the operation. A `plan` schedule accepts no write setting.
-
-Every account can act on a schedule, whether or not it owns it. When an account resumes the
-schedule, takes it over, or changes a setting while the schedule is active, it becomes the owner,
-and the next runs record it as their actor.
-
-At each start, the worker checks that the owner's account is still active. When the owner's
-account is disabled or deleted, the schedule stops with the reason `owner-not-found` before the
-run starts, and any other account can take it over; see [When a stopped schedule can start again](#when-a-stopped-schedule-can-start-again).
-A run that was already writing when the owner's account was disabled is not stopped and finishes.
-
-## When a stopped schedule can start again
-
-A schedule stops, and starts no run, for one of two reasons. `schedules show` prints the reason
-and the action it needs:
-
-| Reason | When | What to do |
-| --- | --- | --- |
-| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | Another account takes the schedule over with `infrahub-sync schedules take-over`, or an administrator or an Account Manager enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again. |
-| `repeated-failures` | Five runs in a row failed, were interrupted or ended ambiguous. | Check the last runs of the schedule, then resume it. |
-
-A run that succeeds or ends with no change sets the count of failed runs back to zero. A skipped
-or missed start, a run that a person cancelled, a run that stopped for a review of records left
-out and a run refused because it could not load its adapter do not change the count. While the
-latest run of an active schedule was refused for its adapter, `schedules show` and `schedules list`
-warn that the runs are refused, and name the configuration and the cause code. When an install
-repairs the cause, the warning says that the schedule waits for one, and an Adapter Manager or an
-administrator installs another version with `infrahub-sync adapters install`. For any other cause,
-`runs show` gives the action that repairs it. An install does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
-`schedule-stopped` while the reason still holds. A resume also checks the owner: when the
-owner's account is disabled or deleted, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is
-refused with `schedule-stopped`, and the schedule stops with the reason `owner-not-found`. Otherwise a resume of a
-schedule stopped for `repeated-failures` succeeds and sets the count to zero.
+When the Sync API stores a change but cannot confirm that Prefect stores it, it answers `503 orchestration-unavailable`. For a new schedule, Prefect then starts no sync yet; for a change or a deletion, Prefect may still store the schedule as it was and starts syncs with what it stores. Send the same request again with the same `Idempotency-Key` to hand the schedule to Prefect, or wait: the Sync API matches Prefect again at the next change to any schedule and at each restart of the Sync API. Until then `schedules show` prints `warning: this schedule is not yet handed to the task manager`. The task manager is Prefect.
 
 ## Next steps
 
 - [Manage schedules](./manage-schedules.mdx) — change, pause, resume, delete and take over a schedule, and check that it ran.
+- [Review changes in a Proposed Change](../plan-and-apply/proposed-change.mdx) — review what a scheduled sync writes to a review branch.
 - [Start syncs from cron, CI or an orchestrator](./external-schedulers.mdx) — start a sync from a system you already run.
 - [Overview of Automated syncs](./overview.mdx) — compare the ways to start syncs.
-
-{/* TODO: link "Review changes in a Proposed Change" here once its path is known. */}
