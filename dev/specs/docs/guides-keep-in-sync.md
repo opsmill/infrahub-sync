@@ -145,3 +145,19 @@ the current schedule page. The plan's line numbers are replaced by the current o
 Page drafted at `docs/docs/guides/keep-in-sync.mdx`. Checks: build passed (one run for the group, no broken links); `rumdl check` found no issues; Vale reported 0 errors and 1 warning (sentence case of "NetBox and Nautobot" in the overview heading, kept because both are product names); the manual word check for simple, easy and just found no match. Subject and verb walks are in `dev/specs/docs/guides-keep-in-sync.checks.md`. Facts were re-checked against `automated-syncs/orchestration.mdx`, `integrations/ipfabric.mdx`, `integrations/slurpit.mdx`, `integrations/infrahub.mdx` and `plan-and-apply/running-a-sync.mdx`. Open questions are TODO comments in the page; the group PR text is `dev/specs/docs/guides-a.pr.md`.
 
 Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (the sidebar and redirects are not changed in this round).
+
+## Revision pass (page revised from the code at branch head)
+
+Rules read: all files of the Start, Research, Plan, Draft, Build and Ship rows for a smaller update, except `03-patterns/*` (the page is a single how-to, not a hub), `step-5-sidebar.md` and `step-7-redirects.md` (no sidebar or URL change), `step-2.5-spec-review.md` (the plan is the approved structure).
+
+Corrections to the earlier page, from the code:
+
+- "Register the sync configuration again" was wrong: `configs register` creates a new configuration; an edit is a new version (`configs version`; `mapping/register-and-validate.mdx`). A schedule keeps the version it names (`ScheduleRecord.registry_version`).
+- Unmapped attributes: a write carries only the mapped fields (`plan/derive.py`:848-852, `adapters/infrahub.py`:2065-2137). TODO resolved.
+- Deletes: `derive_deletes` (`plan/derive.py`:892-970) lists a delete for every destination node of a mapped kind that no filtered source record matches, whoever created it. TODO resolved; deleting is planned (ADR 0004: "explicit deletion is designed separately").
+- Branch review: branch created from `main`, Proposed Change to `main` (`service/branch_review.py`:47, 247-318); needs an Infrahub destination and no declared destination branch (`service/schedules.py`:1520-1543). The earlier Proposed Change is closed and its branch deleted after the new one opens, unless it is approved, merged or closed (`service/flow.py`:2940-2951, 3044-3092).
+- Title and description of the Proposed Change: `service/flow.py`:2908-2926.
+- Five failures: `product_store/store.py`:3902-3921, `_scheduled_run_verdict`:11071-11099.
+- A start is skipped while any run of the configuration runs (`schedule_admission.py`:311-326).
+- Full read: `service/flow.py`:543 `full_extract=True`; `reference/incremental-extraction.mdx`.
+- Link text now uses target titles; "Schedule sync runs" pointed at the overview and now points at "Schedule syncs".
