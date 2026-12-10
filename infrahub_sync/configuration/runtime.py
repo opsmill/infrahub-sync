@@ -1,4 +1,4 @@
-"""Construct worker-local runtime instances from verified registered packages."""
+"""Construct worker-local runtime instances from verified registered sync configurations."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from .capabilities import DeclarationSource
-    from .models import ConfigurationPackage
+    from .models import SyncConfiguration
 
 
 def effective_destination_branch(settings: Mapping[str, Any] | None, run_branch: str | None) -> str:
@@ -67,14 +67,14 @@ def _fill_released_values(
 
 
 def resolve_runtime_instance(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     *,
     directory: str,
     resolve_source_credentials: bool = True,
     released: Mapping[str, Mapping[str, str]] | None = None,
     declarations: DeclarationSource,
 ) -> SyncInstance:
-    """Resolve the credentials of a registered package without adapter ambient lookup.
+    """Resolve the credentials of a registered sync configuration without adapter ambient lookup.
 
     A block that names a stored credential (``credential: <name>``) takes its values from
     ``released``: for each block, the fields that the Sync API released to the run. The field
@@ -92,16 +92,16 @@ def resolve_runtime_instance(
             ``released`` does not hold its values.
     """
 
-    if package.configuration.store is not None:
+    if sync_configuration.configuration.store is not None:
         raise UnsupportedSyncStoreError
 
-    declared = cast("dict[str, object]", package.configuration.model_dump(mode="json", by_alias=True))
+    declared = cast("dict[str, object]", sync_configuration.configuration.model_dump(mode="json", by_alias=True))
     runtime: dict[str, object] = dict(declared)
     for side in ("source", "destination"):
         adapter = runtime[side]
         if type(adapter) is dict:  # pylint: disable=unidiomatic-typecheck
             adapter_mapping = cast("dict[str, object]", adapter)
-            # The runtime model has no `credential` key: the name belongs to the package.
+            # The runtime model has no `credential` key: the name belongs to the sync configuration.
             named = adapter_mapping.pop("credential", None)
             settings = adapter_mapping.get("settings")
             if settings is None:
@@ -123,7 +123,9 @@ def resolve_runtime_instance(
             cast("dict[str, object]", settings)[_REGISTERED_CONTEXT] = True
     runtime["directory"] = directory
     instance = SyncInstance.model_validate(runtime)
-    declared_destination = SyncAdapter.model_validate(package.configuration.destination.model_dump(mode="json"))
+    declared_destination = SyncAdapter.model_validate(
+        sync_configuration.configuration.destination.model_dump(mode="json")
+    )
     declared_destination.settings = {**(declared_destination.settings or {}), _REGISTERED_CONTEXT: True}
     instance._declared_destination = declared_destination
     return instance

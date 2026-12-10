@@ -3,7 +3,7 @@
 **The plan comes from the Sync API.** Until specification 031 this module planned and applied in
 the test process, and found the source adapter `netbox` by its name. The source adapters left the
 Sync package, and a run finds its source adapter in the registry (decision of 2026-11-29). So the
-fixture now registers a bounded package with the Sync API of a running stack, and the worker of
+fixture now registers a bounded sync configuration with the Sync API of a running stack, and the worker of
 that stack plans and applies it with the registered NetBox adapter file. The test process resolves
 no source adapter; it reads the plan through the Sync API and reads the destination with the
 Infrahub SDK.
@@ -52,7 +52,7 @@ snapshot `tests/data/nightly_schema`, and the local NetBox with the `seed` datas
 (`uv run invoke netbox.seed`): sites `site-a`/`site-b`/`site-c`, racks `rack-site-<x>-<n>`,
 devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`. `ADDED_FILTERS` bounds the run to `site-a`.
 The Sync API must hold the stored credentials `netbox-token` and `infrahub-token`, which the
-shipped package names; `invoke dev.infrahub` stores both while the local NetBox runs. See
+shipped sync configuration names; `invoke dev.infrahub` stores both while the local NetBox runs. See
 [Testing tiers](../../dev/guidelines/testing-tiers.md#integration). Then::
 
     export INFRAHUB_ADDRESS="http://127.0.0.1:8000"
@@ -77,7 +77,7 @@ its changes imply. A second run against the same instance finds the first run's 
 fixture fails naming the operation it wanted. Reset the instance between runs
 (`invoke dev.destroy`, `dev.infrahub`, load the schema snapshot again).
 
-The fixture runs the shipped package (`examples/netbox_to_infrahub/package.yml`) narrowed to the
+The fixture runs the shipped sync configuration (`examples/netbox_to_infrahub/sync-configuration.yml`) narrowed to the
 seven schema-mapping entries of the slice, copied **verbatim** apart from the documented field
 removal (`DROPPED_FIELDS`) and the documented source-side bounding filter (`ADDED_FILTERS`).
 
@@ -120,11 +120,11 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-QUALIFIED_PACKAGE = REPO_ROOT / "examples" / "netbox_to_infrahub" / "package.yml"
+QUALIFIED_CONFIGURATION = REPO_ROOT / "examples" / "netbox_to_infrahub" / "sync-configuration.yml"
 
 DESTINATION_BRANCH = "main"
 
-# The bounded slice of the shipped package, and the role each kind plays.
+# The bounded slice of the shipped sync configuration, and the role each kind plays.
 TAG_KIND = "BuiltinTag"
 SITE_KIND = "LocationSite"
 RACK_KIND = "LocationRack"
@@ -147,7 +147,7 @@ SEED_KINDS = (
 # replace-set paths are exercised by a supported kind.
 KINDS_UNDER_TEST = (*SEED_KINDS, DEVICE_KIND)
 
-# The first departure from copying the shipped package verbatim, and why. Every dropped field
+# The first departure from copying the shipped sync configuration verbatim, and why. Every dropped field
 # references `IpamIPAddress` or `IpamVLAN`, whose own closures pull in `IpamVRF`,
 # `IpamRouteTarget`, `IpamVLANGroup` and many addresses, none of which this module measures.
 # Dropping them bounds the live run.
@@ -160,7 +160,7 @@ DROPPED_FIELDS: Mapping[str, tuple[str, ...]] = {
 # **Ground one — size.** The source dataset carries 42 devices across three sites. Bounding to
 # one site keeps the live run short while leaving every shape this module measures in scope.
 #
-# **Ground two — `LocationRack` is not convergent across sites on the shipped package, and that
+# **Ground two — `LocationRack` is not convergent across sites on the shipped sync configuration, and that
 # is a separate recorded finding rather than something this fixture may assert away.** Destination
 # `LocationRack` declares `human_friendly_id: ['name__value']` — keyed on the rack name **alone**
 # — while the configuration's identity for it is `identifiers: ["name", "site"]`. Two racks that
@@ -232,33 +232,33 @@ def _destination_client(environment: Mapping[str, str]) -> Any:  # noqa: ANN401 
 
 
 # ---------------------------------------------------------------------------------------
-# The shipped package, bounded
+# The shipped sync configuration, bounded
 # ---------------------------------------------------------------------------------------
 
 
-def _bounded_package(*, name: str, kinds: Sequence[str]) -> dict[str, Any]:
-    """The shipped package narrowed to `kinds`, with the addresses the worker reaches.
+def _bounded_configuration(*, name: str, kinds: Sequence[str]) -> dict[str, Any]:
+    """The shipped sync configuration narrowed to `kinds`, with the addresses the worker reaches.
 
     The retained `schema_mapping` entries are copied **verbatim** apart from `DROPPED_FIELDS`
     and `ADDED_FILTERS`; only `name` and the two `url` settings are rewritten, so the mappings
     under test are the shipped ones rather than a paraphrase. The two stored credential names
-    stay as the package ships them. The name is unique per run, because the Sync API refuses a
+    stay as the sync configuration ships them. The name is unique per run, because the Sync API refuses a
     second configuration with a name that exists.
 
     A dropped field that is not there to drop is a setup error rather than a silent no-op: if
-    the shipped package renames it, the slice quietly stops being bounded and the live run
+    the shipped sync configuration renames it, the slice quietly stops being bounded and the live run
     pulls in a closure this module never intended to write.
 
     A bounding filter is **appended** to whatever filters the shipped entry already declares,
     never substituted for them, so the entry keeps every exclusion it ships with (AD091).
     """
-    document = yaml.safe_load(QUALIFIED_PACKAGE.read_text(encoding="utf-8"))
+    document = yaml.safe_load(QUALIFIED_CONFIGURATION.read_text(encoding="utf-8"))
     configuration = document["configuration"]
     entries = [entry for entry in configuration["schema_mapping"] if entry["name"] in kinds]
     absent = sorted(set(kinds) - {entry["name"] for entry in entries})
     if absent:
         msg = (
-            f"The shipped package at {QUALIFIED_PACKAGE} declares no schema-mapping entry for "
+            f"The shipped sync configuration at {QUALIFIED_CONFIGURATION} declares no schema-mapping entry for "
             f"{', '.join(absent)}, so the bounded slice this module runs against cannot be built."
         )
         raise LivePlanPreconditionError(msg)
@@ -269,7 +269,7 @@ def _bounded_package(*, name: str, kinds: Sequence[str]) -> dict[str, Any]:
                 msg = (
                     f"The {entry['name']!r} schema-mapping entry declares no field {field!r}, which this module "
                     "drops to bound the live run. The bounding is stale — re-derive DROPPED_FIELDS against the "
-                    "shipped package."
+                    "shipped sync configuration."
                 )
                 raise LivePlanPreconditionError(msg)
             entry["fields"] = retained
@@ -650,19 +650,22 @@ def _key() -> str:
     return f"saved-plan-{uuid.uuid4()}"
 
 
-def _register(sync: SyncClient, package: dict[str, Any], *, role: str) -> tuple[str, int]:
-    """Register one bounded package and return its configuration and version.
+def _register(sync: SyncClient, sync_configuration: dict[str, Any], *, role: str) -> tuple[str, int]:
+    """Register one bounded sync configuration and return its configuration and version.
 
     A refusal is a setup error: it means that the stack lacks a stored credential, a registered
     NetBox adapter or a kind of the schema snapshot, and the message of the Sync API names which.
     """
     try:
         registered = sync.register_config(
-            ConfigMutationRequest(package=package, reason=f"saved-plan integration: register the {role} package"),
+            ConfigMutationRequest(
+                configuration=sync_configuration,
+                reason=f"saved-plan integration: register the {role} sync configuration",
+            ),
             _key(),
         )
     except SyncClientError as exc:
-        msg = f"The Sync API refused the {role} package, so no plan can be made from it: {exc}"
+        msg = f"The Sync API refused the {role} sync configuration, so no plan can be made from it: {exc}"
         raise LivePlanPreconditionError(msg) from exc
     return registered.version.config_id, registered.version.registry_version
 
@@ -687,14 +690,14 @@ def _plan_run(sync: SyncClient, config_id: str, registry_version: int, *, role: 
             config_id=config_id,
             registry_version=registry_version,
             branch=DESTINATION_BRANCH,
-            reason=f"saved-plan integration: plan the {role} package",
+            reason=f"saved-plan integration: plan the {role} sync configuration",
         ),
         _key(),
     )
     finished = _wait(sync, accepted)
     if finished.run.phase != "planned":
         msg = (
-            f"The plan run {finished.run.run_id} of the {role} package ended in the phase "
+            f"The plan run {finished.run.run_id} of the {role} sync configuration ended in the phase "
             f"{finished.run.phase!r} with the outcome {finished.run.outcome!r}, not 'planned'."
         )
         raise LivePlanPreconditionError(msg)
@@ -714,10 +717,10 @@ def _plan_run(sync: SyncClient, config_id: str, registry_version: int, *, role: 
 def _seed_the_peer_kinds(sync: SyncClient, suffix: str) -> None:
     """Write every kind a device references, so its peers exist before the plan under test.
 
-    One registered `sync` run of the package narrowed to `SEED_KINDS`.
+    One registered `sync` run of the sync configuration narrowed to `SEED_KINDS`.
     """
     config_id, registry_version = _register(
-        sync, _bounded_package(name=f"live-apply-seed-{suffix}", kinds=SEED_KINDS), role="seed"
+        sync, _bounded_configuration(name=f"live-apply-seed-{suffix}", kinds=SEED_KINDS), role="seed"
     )
     accepted = sync.sync(
         CreateRunRequest(
@@ -880,7 +883,7 @@ def live_plan() -> Iterator[LivePlan]:
         perturbations = _perturb_the_destination(client, schemas, suffix)
 
         config_id, registry_version = _register(
-            sync, _bounded_package(name=f"live-apply-{suffix}", kinds=KINDS_UNDER_TEST), role="plan under test"
+            sync, _bounded_configuration(name=f"live-apply-{suffix}", kinds=KINDS_UNDER_TEST), role="plan under test"
         )
         plan = _plan_run(sync, config_id, registry_version, role="plan under test")
 
@@ -903,7 +906,7 @@ def live_plan() -> Iterator[LivePlan]:
             msg = (
                 f"The plan under test holds no reference-bearing operation on {DEVICE_KIND!r}, so the "
                 f"reference-resolution and replace-set paths would measure nothing. The slice is bounded to "
-                f"site {BOUNDING_SITE!r} (ADDED_FILTERS); if the shipped package or the source data no "
+                f"site {BOUNDING_SITE!r} (ADDED_FILTERS); if the shipped sync configuration or the source data no "
                 "longer carries devices there, re-derive the bounding against them."
             )
             raise LivePlanPreconditionError(msg)

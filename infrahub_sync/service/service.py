@@ -24,9 +24,9 @@ from infrahub_sync.account_roles import Permission, permission_requirement, run_
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.client.models import DEFAULT_LOG_LIMIT, PlanReportPageResource, PlanStepPart, PlanStepTimings
 from infrahub_sync.configuration import (
-    ConfigurationPackageParseError,
     RemovedCredentialFormatError,
-    parse_stored_configuration_package,
+    SyncConfigurationParseError,
+    parse_stored_sync_configuration,
 )
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.credential_admission import (
@@ -125,7 +125,7 @@ from .run_log import sync_lines
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.product_store import Account
 
 logger = structlog.get_logger(__name__)
@@ -229,7 +229,7 @@ class ServiceAPIError(Exception):
         super().__init__(self.message)
 
 
-def stored_version_refusal(error: ConfigurationPackageParseError, unavailable_message: str) -> ServiceAPIError:
+def stored_version_refusal(error: SyncConfigurationParseError, unavailable_message: str) -> ServiceAPIError:
     """Return the refusal of a worker route for a stored configuration version that cannot be parsed.
 
     A version stored in the removed credential format answers ``422 credential-format-removed``
@@ -512,13 +512,15 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             self._require_matching_receipt(existing, receipt)
             if existing.state == "accepted":
                 return await self._resume_or_replay(existing, {}, principal, request.reason)
-        package, package_checksum = self._registered_configuration(
+        sync_configuration, configuration_checksum = self._registered_configuration(
             request.config_id, request.registry_version, stage=request.operation
         )
-        sync_name = package.configuration.name
+        sync_name = sync_configuration.configuration.name
         # The worker resolves the branch it plans and writes against through the same function,
         # so the stored branch is the saved plan's destination branch.
-        destination_branch = effective_destination_branch(package.configuration.destination.settings, request.branch)
+        destination_branch = effective_destination_branch(
+            sync_configuration.configuration.destination.settings, request.branch
+        )
         if request.operation == "sync" and not request.confirm_writes:
             raise self._refusal(
                 409,
@@ -539,7 +541,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             configuration_reference=f"{request.config_id}@{request.registry_version}",
             config_id=request.config_id,
             registry_version=request.registry_version,
-            package_checksum=package_checksum,
+            configuration_checksum=configuration_checksum,
             actor=principal.actor,
             started_at=now,
             phase="accepted",
@@ -567,7 +569,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             "stage": request.operation,
             "config_id": request.config_id,
             "registry_version": request.registry_version,
-            "package_checksum": package_checksum,
+            "configuration_checksum": configuration_checksum,
             "branch": request.branch,
             "expected_checksum": None,
             "confirm_writes": request.confirm_writes,
@@ -577,8 +579,8 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
 
     def _registered_configuration(
         self, config_id: str, registry_version: int, *, stage: str, expected_checksum: str | None = None
-    ) -> tuple[ConfigurationPackage, str]:
-        """Read the immutable registered package before allocating any run-side state.
+    ) -> tuple[SyncConfiguration, str]:
+        """Read the immutable registered sync configuration before allocating any run-side state.
 
         ``stage`` is the operation that is about to start. The stored credentials that the
         blocks of that stage name must exist and hold the fields the blocks need, because a
@@ -597,28 +599,28 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 404, "configuration-version-not-found", "the requested configuration version does not exist"
             )
         try:
-            package, stored_checksum = parse_stored_configuration_package(stored.declared_content)
+            sync_configuration, stored_checksum = parse_stored_sync_configuration(stored.declared_content)
         except RemovedCredentialFormatError:
             # Stored before the removal of the `credentials` block (spec 027, FR-021): no run of
             # it can start. The message is fixed text and names nothing of the stored content.
             raise self._error(422, CREDENTIAL_FORMAT_REMOVED_REASON, STORED_VERSION_FORMAT_REMOVED_MESSAGE) from None
-        except ConfigurationPackageParseError:
+        except SyncConfigurationParseError:
             raise self._error(
                 503, "configuration-version-invalid", "the registered configuration version is invalid"
             ) from None
-        if stored_checksum != stored.package_checksum or (
-            expected_checksum is not None and expected_checksum != stored.package_checksum
+        if stored_checksum != stored.configuration_checksum or (
+            expected_checksum is not None and expected_checksum != stored.configuration_checksum
         ):
             raise self._error(503, "configuration-version-invalid", "the registered configuration version is invalid")
-        if package.configuration.store is not None:
+        if sync_configuration.configuration.store is not None:
             raise self._error(422, UNSUPPORTED_STORE_REASON, UNSUPPORTED_STORE_MESSAGE)
-        refused = self._stored_credential_refusal(package, stage)
+        refused = self._stored_credential_refusal(sync_configuration, stage)
         if refused is not None:
             raise self._error(422, refused.code, refused.message, details=refused.details())
-        return package, stored.package_checksum
+        return sync_configuration, stored.configuration_checksum
 
     def _stored_credential_refusal(
-        self, package: ConfigurationPackage, stage: str, *, run_id: str | None = None
+        self, sync_configuration: SyncConfiguration, stage: str, *, run_id: str | None = None
     ) -> StoredCredentialFinding | None:
         """Return why a named stored credential cannot serve a block of the stage, or ``None``.
 
@@ -637,11 +639,11 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             return None if credential is None else tuple(credential.fields)
 
         findings = stored_credential_findings(
-            package,
+            sync_configuration,
             stored_fields,
             blocks=STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS),
             declarations=declarations_of_configuration(
-                self._projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+                self._projection, sync_configuration.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
             ),
         )
         return findings[0] if findings else None
@@ -2145,7 +2147,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             parameters["configuration_name"] = configuration_name
         binding = run.configuration_binding
         if binding is not None:
-            parameters.update(config_id=binding[0], registry_version=binding[1], package_checksum=binding[2])
+            parameters.update(config_id=binding[0], registry_version=binding[1], configuration_checksum=binding[2])
         return parameters
 
     @staticmethod

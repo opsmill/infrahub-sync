@@ -1,4 +1,4 @@
-"""Typed declared-configuration records and stable package identity."""
+"""Typed declared-configuration records and stable sync configuration identity."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ import this module; a test holds it equal to their ``credential_setting_paths``.
 """
 _SETTING_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 # A declared path component must survive pointer rendering unchanged, so the pointer built
-# from the declaration and the pointer built while walking a package cannot disagree.
+# from the declaration and the pointer built while walking a sync configuration cannot disagree.
 _MAX_SETTING_PATH_COMPONENT_LENGTH = 64
 _SAFE_POINTER_RE = re.compile(r"^(/(?:[^~/]|~[01])*)*$")
 _MAX_DECLARATION_DEPTH = 64
@@ -139,15 +139,15 @@ _POINTER_CHARACTER_ESCAPES = {
 }
 
 
-class ConfigurationPackageParseError(ValueError):
-    """A declared package failed validation at a secret-safe public boundary."""
+class SyncConfigurationParseError(ValueError):
+    """A declared sync configuration failed validation at a secret-safe public boundary."""
 
 
-class RemovedCredentialFormatError(ConfigurationPackageParseError):
-    """A declared package uses the removed `credentials` block or `$credential` references.
+class RemovedCredentialFormatError(SyncConfigurationParseError):
+    """A declared sync configuration uses the removed `credentials` block or `$credential` references.
 
     A version that was stored before the removal raises it too, when its stored content is
-    parsed. The message is fixed text: it names `credential: <name>` and nothing of the package.
+    parsed. The message is fixed text: it names `credential: <name>` and nothing of the sync configuration.
     """
 
 
@@ -184,16 +184,16 @@ def _raise_unsupported_declared_fields(
     )
 
 
-# Keys a package may declare beyond the legacy model's fields: the legacy runtime model does
-# not carry them, the package model does.
-_PACKAGE_ONLY_FIELDS: dict[type[BaseModel], frozenset[str]] = {SyncAdapter: frozenset({"credential"})}
+# Keys a sync configuration may declare beyond the legacy model's fields: the legacy runtime model does
+# not carry them, the sync configuration model does.
+_CONFIGURATION_ONLY_FIELDS: dict[type[BaseModel], frozenset[str]] = {SyncAdapter: frozenset({"credential"})}
 
 
 def _require_known_fields(value: Any, model: type[BaseModel], *, location: str) -> None:
     """Prevent legacy permissive models from dropping declaration content before hashing."""
     if not isinstance(value, Mapping):
         return
-    unknown = sorted(set(value) - set(model.model_fields) - _PACKAGE_ONLY_FIELDS.get(model, frozenset()))
+    unknown = sorted(set(value) - set(model.model_fields) - _CONFIGURATION_ONLY_FIELDS.get(model, frozenset()))
     if unknown:
         _raise_unsupported_declared_fields(location=location, fields=unknown)
 
@@ -358,12 +358,12 @@ def _require_json_native(
 
 
 def _refuse_removed_credential_format(value: object) -> None:
-    """Refuse the removed credential format before any other check of the package."""
+    """Refuse the removed credential format before any other check of the sync configuration."""
     failures = removed_credential_format_failures(value)
     if failures:
         raise PydanticCustomError(
             _REMOVED_CREDENTIAL_FORMAT_ERROR,
-            "the package uses the removed credential format",
+            "the sync configuration uses the removed credential format",
             {"parts": tuple(location for location, _reason in failures)},
         )
 
@@ -387,7 +387,7 @@ def _thaw_json(value: Any) -> Any:
 
 
 class _ImmutableSchemaMappingFilter(SchemaMappingFilter):
-    """Package-local immutable form of a legacy schema filter."""
+    """Configuration-local immutable form of a legacy schema filter."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -402,7 +402,7 @@ class _ImmutableSchemaMappingFilter(SchemaMappingFilter):
 
 
 class _ImmutableSchemaMappingTransform(SchemaMappingTransform):
-    """Package-local immutable form of a legacy schema transform."""
+    """Configuration-local immutable form of a legacy schema transform."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -422,7 +422,7 @@ class _ImmutableSchemaMappingTransform(SchemaMappingTransform):
 
 
 class _ImmutableSchemaMappingField(SchemaMappingField):
-    """Package-local immutable form of a legacy schema field mapping."""
+    """Configuration-local immutable form of a legacy schema field mapping."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -437,7 +437,7 @@ class _ImmutableSchemaMappingField(SchemaMappingField):
 
 
 class _ImmutableSchemaMappingModel(SchemaMappingModel):
-    """Package-local immutable form of one legacy schema mapping."""
+    """Configuration-local immutable form of one legacy schema mapping."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -452,7 +452,7 @@ class _ImmutableSchemaMappingModel(SchemaMappingModel):
 
 
 class _ImmutableSyncAdapter(SyncAdapter):
-    """Package-local immutable form of legacy adapter settings."""
+    """Configuration-local immutable form of legacy adapter settings."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -462,7 +462,7 @@ class _ImmutableSyncAdapter(SyncAdapter):
     settings: Mapping[str, Any] | None = Field(default_factory=dict, validate_default=True)
 
     # The stored credential that fills this block's credential settings at run time. Serialized
-    # — and so covered by the package checksum — only when declared, so a package that does not
+    # — and so covered by the sync configuration checksum — only when declared, so a sync configuration that does not
     # name one keeps the declared content, and the checksum, it had before the key existed.
     credential: str | None = Field(default=None, pattern=CREDENTIAL_NAME_PATTERN)
 
@@ -487,9 +487,9 @@ class _ImmutableSyncAdapter(SyncAdapter):
 class _ImmutableSyncSourceAdapter(_ImmutableSyncAdapter):
     """The source adapter, which may declare one installed resolution target.
 
-    ``adapter`` is serialized — and so covered by the package checksum — whenever it is
-    declared, because two packages that resolve different source code are not the same
-    package. It is omitted when absent, so a package that declares no source adapter keeps
+    ``adapter`` is serialized — and so covered by the sync configuration checksum — whenever it is
+    declared, because two sync configurations that resolve different source code are not the same
+    sync configuration. It is omitted when absent, so a sync configuration that declares no source adapter keeps
     the exact declared content, and the exact checksum, it had before the field was
     admitted.
     """
@@ -498,7 +498,7 @@ class _ImmutableSyncSourceAdapter(_ImmutableSyncAdapter):
 
 
 class _ImmutableSyncStore(SyncStore):
-    """Package-local immutable form of legacy store settings."""
+    """Configuration-local immutable form of legacy store settings."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -515,7 +515,7 @@ class _ImmutableSyncStore(SyncStore):
 
 
 class _ImmutableIncrementalConfig(IncrementalConfig):
-    """Package-local immutable form of legacy incremental settings."""
+    """Configuration-local immutable form of legacy incremental settings."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -576,8 +576,8 @@ class _ImmutableSyncConfig(SyncConfig):
         return [item.name if isinstance(item, DiffSyncFlags) else item for item in value]
 
 
-class ConfigurationPackageMetadata(BaseModel):
-    """Behavior-affecting metadata included in declared package identity."""
+class SyncConfigurationMetadata(BaseModel):
+    """Behavior-affecting metadata included in declared sync configuration identity."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -640,14 +640,14 @@ class ValidationFinding(BaseModel):
     message: str = Field(min_length=1, max_length=_MAX_FINDING_TEXT_LENGTH)
 
 
-class ConfigurationPackage(BaseModel):
+class SyncConfiguration(BaseModel):
     """Strict version-1 envelope containing only declared, non-secret content."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     format_version: Literal[1] = 1
     configuration: _ImmutableSyncConfig
-    package_metadata: ConfigurationPackageMetadata = Field(default_factory=ConfigurationPackageMetadata)
+    configuration_metadata: SyncConfigurationMetadata = Field(default_factory=SyncConfigurationMetadata)
     # Always serialized, the empty tuple included: omissions change the validation report a
     # version produces, so they sit inside declared identity, and serializing the empty
     # declaration keeps absent and empty from being two different byte streams.
@@ -671,12 +671,12 @@ class ConfigurationPackage(BaseModel):
         return list(value)
 
     def declared_content(self) -> dict[str, Any]:
-        """Return the exact JSON-native content covered by the package checksum."""
+        """Return the exact JSON-native content covered by the sync configuration checksum."""
         return self.model_dump(mode="json", by_alias=True)
 
     def checksum(self) -> str:
-        """Return lowercase SHA-256 over canonical declared package content."""
-        return sha256(canonical_json_bytes(self.declared_content(), kind="configuration-package")).hexdigest()
+        """Return lowercase SHA-256 over canonical declared sync configuration content."""
+        return sha256(canonical_json_bytes(self.declared_content(), kind="sync configuration")).hexdigest()
 
 
 def _escape_pointer_character(character: str) -> str:
@@ -926,17 +926,17 @@ def _decode_validation_errors(errors: object) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(failures))
 
 
-def _configuration_package_parse_error(
+def _sync_configuration_parse_error(
     failures: Sequence[tuple[str, str]],
-) -> ConfigurationPackageParseError:
+) -> SyncConfigurationParseError:
     """Format one public parse error from value-free failure details."""
-    return ConfigurationPackageParseError(_parse_error_message(failures))
+    return SyncConfigurationParseError(_parse_error_message(failures))
 
 
 def _parse_error_message(failures: Sequence[tuple[str, str]]) -> str:
     """Write the message of a parse error from value-free failure details."""
     details = "; ".join(f"{location}: {reason}" for location, reason in failures)
-    return f"configuration package is invalid at {details}"
+    return f"sync configuration is invalid at {details}"
 
 
 def _is_removed_credential_format(errors: object) -> bool:
@@ -951,20 +951,20 @@ def _is_removed_credential_format(errors: object) -> bool:
     return type(error_type) is str and error_type == _REMOVED_CREDENTIAL_FORMAT_ERROR  # pylint: disable=unidiomatic-typecheck
 
 
-def parse_configuration_package(value: object) -> ConfigurationPackage:
-    """Parse declared package content without exposing rejected input in errors."""
+def parse_sync_configuration(value: object) -> SyncConfiguration:
+    """Parse declared sync configuration content without exposing rejected input in errors."""
     if type(value) is not dict:  # pylint: disable=unidiomatic-typecheck  # Exact JSON object roots only.
-        raise _configuration_package_parse_error((("/", "non-JSON value"),))
+        raise _sync_configuration_parse_error((("/", "non-JSON value"),))
     validation_errors: object | None = None
     try:
-        return ConfigurationPackage.model_validate(value)
+        return SyncConfiguration.model_validate(value)
     except ValidationError as exc:
         if exc.error_count() <= _MAX_VALIDATION_ERRORS:
             validation_errors = exc.errors(include_input=False, include_context=True, include_url=False)
     failures = _decode_validation_errors(validation_errors)
     if _is_removed_credential_format(validation_errors):
         raise RemovedCredentialFormatError(_parse_error_message(failures))
-    raise _configuration_package_parse_error(failures)
+    raise _sync_configuration_parse_error(failures)
 
 
 def sort_findings(findings: Sequence[ValidationFinding]) -> tuple[ValidationFinding, ...]:

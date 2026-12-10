@@ -35,10 +35,10 @@ def _instance(directory: Path) -> SyncInstance:
 
 
 def _write_generated_wrapper(directory: Path) -> None:
-    package = directory / "infrahub"
-    package.mkdir(parents=True)
-    (package / "__init__.py").touch()
-    (package / "sync_adapter.py").write_text(
+    sync_configuration = directory / "infrahub"
+    sync_configuration.mkdir(parents=True)
+    (sync_configuration / "__init__.py").touch()
+    (sync_configuration / "sync_adapter.py").write_text(
         "class InfrahubSync:\n    generated = True\n",
         encoding="utf-8",
     )

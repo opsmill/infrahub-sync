@@ -57,7 +57,7 @@ CREDENTIAL_ERROR_MESSAGES = {
     ),
 }
 _JSON_HELP = "Print the answer of the Sync API as JSON. It holds the names of the fields and no value."
-_NAME_HELP = "Name of the credential, as a configuration package names it in `credential:`."
+_NAME_HELP = "Name of the credential, as a sync configuration names it in `credential:`."
 _USERNAME_HELP = (
     "Username of the credential. A username is not a secret, so it is an option value. With it, the "
     "command reads a password, or a token with --token-stdin."
@@ -107,7 +107,7 @@ def in_use_fields(error: SyncClientError) -> tuple[tuple[str, object], ...]:
 
 
 def _refused_credential_text(refused: RefusedCredential) -> str:
-    """Return one line that says what is wrong with a stored credential a package names, and the command."""
+    """Return one line that says what is wrong with a stored credential a sync configuration names, and the command."""
     fields = ", ".join(ordered_fields(refused.fields))
     subject = f"{refused.block} names {refused.name}"
     if refused.code == "credential-not-found":

@@ -718,7 +718,7 @@ def test_the_ambiguous_arm_still_raises_against_the_real_store() -> None:
 def conflicting_duplicate_entry(references: Sequence[str | None]) -> SchemaMappingModel:
     """One entry declaring `name` once per item in `references`, each with that `reference`.
 
-    `SchemaMappingModel` accepts a `fields` list that names one field twice and package
+    `SchemaMappingModel` accepts a `fields` list that names one field twice and sync configuration
     validation does not reject it, so a proof over those declarations cannot let list order
     decide which one it reads.
     """

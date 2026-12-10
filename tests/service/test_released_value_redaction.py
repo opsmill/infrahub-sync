@@ -443,7 +443,7 @@ def _claimed_run(tmp_path: Path, run_id: str) -> tuple[ProductProjection, str]:
             configuration_reference="config-001@1",
             config_id="config-001",
             registry_version=1,
-            package_checksum="a" * 64,
+            configuration_checksum="a" * 64,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",

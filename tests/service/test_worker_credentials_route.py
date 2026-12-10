@@ -30,7 +30,7 @@ from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_crypto import CredentialCipher
 from infrahub_sync.service.orchestration import Submission
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
@@ -62,9 +62,9 @@ def _holds_a_value(text: str) -> bool:
     return any(marker in text for marker in MARKERS)
 
 
-def _package() -> dict[str, Any]:
-    """Return a package whose source and destination each name a stored credential."""
-    data = package_data()
+def _configuration() -> dict[str, Any]:
+    """Return a sync configuration whose source and destination each name a stored credential."""
+    data = configuration_data()
     data.pop("credentials", None)
     for block, name in (("source", SOURCE_CREDENTIAL), ("destination", DESTINATION_CREDENTIAL)):
         data["configuration"][block]["settings"].pop("token", None)
@@ -91,7 +91,7 @@ class Released:
             registered = self.api.client.post(
                 "/configs",
                 headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-release"},
-                json={"package": _package(), "reason": "register"},
+                json={"configuration": _configuration(), "reason": "register"},
             )
             assert registered.status_code == 201, registered.json()["error"]["code"]
             self._version = registered.json()["version"]

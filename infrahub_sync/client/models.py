@@ -118,15 +118,15 @@ ADAPTER_VERSION_TEXT_MAX_LENGTH = 64
 # The rule of a local account name (spec 022, research R8), which the Sync API and the client both
 # apply: no space, so a name differs from every placeholder and is safe in a URL path.
 ACCOUNT_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$"
-# The name of a stored credential, as a package names it in ``credential:`` (spec 027).
+# The name of a stored credential, as a sync configuration names it in ``credential:`` (spec 027).
 CREDENTIAL_NAME_PATTERN = r"^[a-z][a-z0-9-]{0,62}$"
-# The name of an adapter, as a configuration package names it in ``source.name`` (spec 031).
+# The name of an adapter, as a sync configuration names it in ``source.name`` (spec 031).
 ADAPTER_NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,127}$"
 # The text of an adapter version that the client sends in a URL path. The Sync API decides whether
 # the text is a version.
 ADAPTER_VERSION_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9.+!_-]{0,63}$"
-_JSON_PACKAGE_MESSAGE = "package must be recursively exact JSON-native"
-_PACKAGE_CHECK_FIELDS_MESSAGE = "exactly one of package and document is required"
+_JSON_CONFIGURATION_MESSAGE = "sync configuration must be recursively exact JSON-native"
+_CONFIGURATION_CHECK_FIELDS_MESSAGE = "exactly one of sync configuration and document is required"
 _ARTIFACT_TIME_MESSAGE = "artifact-reference timestamps must include a timezone"
 _EXECUTION_TIME_MESSAGE = "execution timestamps must include a timezone"
 _ARTIFACT_KEY_MESSAGE = "artifact object and manifest keys must include the content digest"
@@ -237,15 +237,15 @@ class ResumeRunRequest(_RequestModel):
     reason: str | None = Field(default=None, min_length=1, max_length=REASON_MAX_LENGTH)
 
 
-def _json_native_package(value: dict[str, Any]) -> dict[str, Any]:
-    """Refuse a package that is not recursively exact JSON-native: what the service hashes."""
+def _json_native_configuration(value: dict[str, Any]) -> dict[str, Any]:
+    """Refuse a sync configuration that is not recursively exact JSON-native: what the service hashes."""
 
     def visit(item: object) -> None:
         item_type = type(item)
         if item_type is dict:
             for key, child in cast("dict[object, object]", item).items():
                 if type(key) is not str:  # pylint: disable=unidiomatic-typecheck
-                    raise ValueError(_JSON_PACKAGE_MESSAGE)
+                    raise ValueError(_JSON_CONFIGURATION_MESSAGE)
                 visit(child)
             return
         if item_type is list:
@@ -253,21 +253,21 @@ def _json_native_package(value: dict[str, Any]) -> dict[str, Any]:
                 visit(child)
             return
         if item_type is float and not isfinite(cast("float", item)):
-            raise ValueError(_JSON_PACKAGE_MESSAGE)
+            raise ValueError(_JSON_CONFIGURATION_MESSAGE)
         if item_type not in {str, int, float, bool, type(None)}:
-            raise ValueError(_JSON_PACKAGE_MESSAGE)
+            raise ValueError(_JSON_CONFIGURATION_MESSAGE)
 
     visit(value)
     return value
 
 
 class ConfigMutationRequest(_RequestModel):
-    """Submit a configuration package with an optional audit reason.
+    """Submit a sync configuration with an optional audit reason.
 
-    The package is ``package``, as JSON, or ``document``, the text of a package file, YAML or
+    The sync configuration is ``configuration``, as JSON, or ``document``, the text of a sync configuration file, YAML or
     JSON, which the Sync API parses as `POST /configs/validate` does. The web interface sends
     ``document``, because a browser that parses and serializes the file again can change its
-    numbers; the CLI sends ``package``. Exactly one is set. The Sync API checks that rule
+    numbers; the CLI sends ``configuration``. Exactly one is set. The Sync API checks that rule
     itself, after checking publishing rights, so this model shared with it does not; the field
     that is not set is omitted.
 
@@ -277,7 +277,7 @@ class ConfigMutationRequest(_RequestModel):
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
-    package: dict[str, Any] | None = None
+    configuration: dict[str, Any] | None = None
     document: str | None = None
     reason: str | None = Field(default=None, min_length=1, max_length=REASON_MAX_LENGTH)
     registered_without_validation: StrictBool = False
@@ -289,17 +289,17 @@ class ConfigMutationRequest(_RequestModel):
             raise ValueError(_REASON_MESSAGE)
         return value
 
-    @field_validator("package")
+    @field_validator("configuration")
     @classmethod
-    def _require_json_package(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
-        return None if value is None else _json_native_package(value)
+    def _require_json_configuration(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return None if value is None else _json_native_configuration(value)
 
     # No return annotation on purpose: with one, Pydantic replaces the model's serialization
     # JSON schema (and so the OpenAPI document) with a bare object.
     @model_serializer(mode="wrap")
     def _omit_unset_fields(self, handler: SerializerFunctionWrapHandler):
         data = handler(self)
-        for field in ("package", "document"):
+        for field in ("configuration", "document"):
             if data.get(field) is None:
                 data.pop(field, None)
         if not self.registered_without_validation:
@@ -307,25 +307,25 @@ class ConfigMutationRequest(_RequestModel):
         return data
 
 
-class PackageCheckRequest(_RequestModel):
-    """Submit a package to check without registering it: as JSON, or as the text of a package file.
+class ConfigurationCheckRequest(_RequestModel):
+    """Submit a sync configuration to check without registering it: as JSON, or as the text of a sync configuration file.
 
-    Exactly one of ``package`` and ``document`` is set, and only that field is sent.
+    Exactly one of ``configuration`` and ``document`` is set, and only that field is sent.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
-    package: dict[str, Any] | None = None
+    configuration: dict[str, Any] | None = None
     document: str | None = None
 
-    @field_validator("package")
+    @field_validator("configuration")
     @classmethod
-    def _require_json_package(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
-        return None if value is None else _json_native_package(value)
+    def _require_json_configuration(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return None if value is None else _json_native_configuration(value)
 
     @model_validator(mode="after")
-    def _require_exactly_one(self) -> PackageCheckRequest:
-        if (self.package is None) == (self.document is None):
-            raise ValueError(_PACKAGE_CHECK_FIELDS_MESSAGE)
+    def _require_exactly_one(self) -> ConfigurationCheckRequest:
+        if (self.configuration is None) == (self.document is None):
+            raise ValueError(_CONFIGURATION_CHECK_FIELDS_MESSAGE)
         return self
 
     # No return annotation on purpose: with one, Pydantic replaces the model's serialization
@@ -476,7 +476,7 @@ class PublicRunResource(_ResourceModel):
     configuration_reference: str = Field(min_length=1)
     config_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
     registry_version: int | None = Field(default=None, ge=1, le=2**63 - 1)
-    package_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     actor: str | None = None
     audit_links: tuple[str, ...] = ()
     started_at: datetime
@@ -514,7 +514,7 @@ class PublicRunResource(_ResourceModel):
 
     @model_validator(mode="after")
     def _require_consistent_binding(self) -> PublicRunResource:
-        binding = (self.config_id, self.registry_version, self.package_checksum)
+        binding = (self.config_id, self.registry_version, self.configuration_checksum)
         if any(value is None for value in binding) and any(value is not None for value in binding):
             raise ValueError(_BINDING_MESSAGE)
         start = (self.schedule_id, self.scheduled_start_at)
@@ -661,7 +661,7 @@ class VersionResource(_ResourceModel):
     api_versions: tuple[str, ...]
     stability: str
     # The installed `infrahub-sdk` version; `None` from a server that predates the field, or
-    # when the service cannot read the SDK's package metadata.
+    # when the service cannot read the SDK's sync configuration metadata.
     sdk_version: str | None = None
 
 
@@ -1176,7 +1176,7 @@ class ScheduleAdapterRefusalResource(_ResourceModel):
     cause code of the refusal, such as ``adapter-not-installed``. ``adapter_name`` and
     ``adapter_version`` name the adapter the run could not load; ``adapter_version`` is ``None``
     when the adapter has no active version. ``configuration_name`` is ``None`` when the
-    configuration package declares no name.
+    sync configuration declares no name.
     """
 
     run_id: str = Field(pattern=_IDENTIFIER_PATTERN)
@@ -1387,7 +1387,7 @@ class PlanLineageNodeResource(_ResourceModel):
 class PlanLineageResource(_ResourceModel):
     """The lineage a saved plan writes: import account, source, owner and protection.
 
-    `owner` is `None` when the package names no owner.
+    `owner` is `None` when the sync configuration names no owner.
     """
 
     import_account: PlanLineageAccountResource
@@ -1616,7 +1616,7 @@ class ConfigurationSummaryResource(_ResourceModel):
 
     config_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     created_at: datetime
-    # ``configuration.name`` of the latest version's package; names are not unique.
+    # ``configuration.name`` of the latest version's sync configuration; names are not unique.
     name: str | None = None
     # The highest registered version. The server always sends it; ``None`` only when reading
     # a server that predates the field.
@@ -1664,19 +1664,19 @@ class RunReference(_ResourceModel):
 
 
 class ConfigurationVersionSummaryResource(_ResourceModel):
-    """One configuration version without its package, with its latest run and most recently applied run.
+    """One configuration version without its sync configuration, with its latest run and most recently applied run.
 
     ``GET /configs/{config_id}/versions/{registry_version}`` returns the full version.
     """
 
     config_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     registry_version: int = Field(ge=1)
-    package_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     created_at: datetime
     # ``None`` for versions registered before the server recorded who registered them and why.
     registered_by: str | None = None
     registration_reason: str | None = None
-    # ``True`` when the registration request said the package was not validated (spec 025).
+    # ``True`` when the registration request said the sync configuration was not validated (spec 025).
     registered_without_validation: bool = False
     # Each adapter version that this configuration version was validated with (spec 031).
     validated_with: tuple[AdapterVersionRefResource, ...] = ()
@@ -1703,10 +1703,10 @@ class ConfigurationVersionResource(_ResourceModel):
 
     config_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     registry_version: int = Field(ge=1)
-    package_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     declared_content: dict[str, Any]
     created_at: datetime
-    # ``True`` when the registration request said the package was not validated (spec 025).
+    # ``True`` when the registration request said the sync configuration was not validated (spec 025).
     registered_without_validation: bool = False
     # Each adapter version that this configuration version was validated with (spec 031).
     validated_with: tuple[AdapterVersionRefResource, ...] = ()
@@ -1720,18 +1720,18 @@ class ConfigurationVersionResource(_ResourceModel):
 
 
 class ConfigurationVersionReferenceResource(_ResourceModel):
-    """Name one registered version by its checksum, without its package (spec 007 FR-038).
+    """Name one registered version by its checksum, without its sync configuration (spec 007 FR-038).
 
-    The registration responses return this reference: the stored package is redacted, so
+    The registration responses return this reference: the stored sync configuration is redacted, so
     showing it next to the checksum of the original content would show two things that do not
     match. ``GET /configs/{config_id}/versions/{registry_version}`` returns the content.
     """
 
     config_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     registry_version: int = Field(ge=1)
-    package_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     created_at: datetime
-    # ``True`` when the registration request said the package was not validated (spec 025).
+    # ``True`` when the registration request said the sync configuration was not validated (spec 025).
     registered_without_validation: bool = False
     # Each adapter version that this configuration version was validated with (spec 031).
     validated_with: tuple[AdapterVersionRefResource, ...] = ()
@@ -1772,7 +1772,7 @@ class ValidationReportResource(_ResourceModel):
 
     config_id: str
     registry_version: int
-    package_checksum: str
+    configuration_checksum: str
     destination_schema_fingerprint: str | None = None
     findings: tuple[ValidationFindingResource, ...]
     offset: int
@@ -2170,10 +2170,10 @@ class CreatedTokenResource(TokenResource):
     __str__ = __repr__
 
 
-class PackageCheckResource(_ResourceModel):
-    """Return the check of a package that is not registered, with one page of its findings.
+class ConfigurationCheckResource(_ResourceModel):
+    """Return the check of a sync configuration that is not registered, with one page of its findings.
 
-    ``package_checksum`` and ``declared_content`` are what registering the package would store.
+    ``configuration_checksum`` and ``declared_content`` are what registering the sync configuration would store.
     ``destination_read`` is ``not_requested`` without a branch, ``read`` when the destination
     schema was read, ``not_read`` when the destination adapter is unknown or declares no schema
     read, or the reason the read failed: ``timeout``, ``unreachable``,
@@ -2186,7 +2186,7 @@ class PackageCheckResource(_ResourceModel):
     # serializes it again can change its numbers (`30.0` becomes `30`, integers above 2**53
     # lose precision), so the web interface registers the file's text as `document` instead.
     model_config = ConfigDict(extra="allow", frozen=True, str_strip_whitespace=False)
-    package_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     name: str | None = None
     declared_content: dict[str, Any]
     destination_read: str = Field(pattern=r"^[a-z][a-z_]*$", max_length=64)
@@ -2237,8 +2237,8 @@ class ConfigErrorDetail(_ResourceModel):
     status: int
     family: str
     reason: str | None = None
-    # Set when validation refuses a package. ``findings`` holds the findings of the package.
-    # ``credentials`` is present when the package names stored credentials that cannot serve
+    # Set when validation refuses a sync configuration. ``findings`` holds the findings of the sync configuration.
+    # ``credentials`` is present when the sync configuration names stored credentials that cannot serve
     # their blocks: one entry for each block whose credential does not exist or does not hold a
     # field the block needs. Absent from every other error body.
     details: dict[str, Any] | None = None

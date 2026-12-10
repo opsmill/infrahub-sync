@@ -15,7 +15,7 @@ from infrahub_sdk.schema import SchemaLoadResponse
 from infrahub_sync.client import ClientInputError
 from infrahub_sync.demo import assets, prepare
 from infrahub_sync.demo.errors import DemoAddressError, DemoBranchError, DemoSchemaError
-from infrahub_sync.demo.package import local_package_text
+from infrahub_sync.demo.sync_configuration import local_configuration_text
 from tests.demo.fakes import FakeBranches, FakeSchemaLoader, FakeSyncClient
 
 NETBOX_URL = "http://netbox:8080"
@@ -24,7 +24,7 @@ INFRAHUB_TOKEN = "canary-infrahub-token-7f3a91"  # noqa: S105 -- test canary, no
 
 
 def _sha12(netbox_url: str = NETBOX_URL, infrahub_url: str = INFRAHUB_URL, reason: str = "") -> str:
-    text = local_package_text(assets.netbox_package_text(), netbox_url, infrahub_url)
+    text = local_configuration_text(assets.netbox_configuration_text(), netbox_url, infrahub_url)
     return hashlib.sha256(f"{text}\0{reason}".encode()).hexdigest()[:12]
 
 
@@ -84,11 +84,11 @@ def test_another_netbox_address_adds_version_2_under_its_own_key() -> None:
     assert expected_key != f"demo-prepare-version-cfg-1-{_sha12()}"
 
 
-def test_two_configurations_with_the_package_name_version_the_newest_and_name_it() -> None:
+def test_two_configurations_with_the_configuration_name_version_the_newest_and_name_it() -> None:
     client, loader = FakeSyncClient(), FakeSchemaLoader()
-    package: dict[str, Any] = {"format_version": 1, "configuration": {"name": "from-netbox"}}
-    client.add("cfg-old", package)
-    client.add("cfg-new", package)
+    sync_configuration: dict[str, Any] = {"format_version": 1, "configuration": {"name": "from-netbox"}}
+    client.add("cfg-old", sync_configuration)
+    client.add("cfg-new", sync_configuration)
 
     result = _prepare(client, loader)
 
@@ -127,9 +127,9 @@ def test_switching_between_two_netbox_addresses_reports_versioned_only_when_a_ve
 
 def test_same_name_counts_the_configurations_on_every_page() -> None:
     client, loader = FakeSyncClient(page_size=1), FakeSchemaLoader()
-    package: dict[str, Any] = {"format_version": 1, "configuration": {"name": "from-netbox"}}
+    sync_configuration: dict[str, Any] = {"format_version": 1, "configuration": {"name": "from-netbox"}}
     for config_id in ("cfg-a", "cfg-b", "cfg-c"):
-        client.add(config_id, package)
+        client.add(config_id, sync_configuration)
 
     result = _prepare(client, loader)
 

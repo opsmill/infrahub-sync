@@ -1,4 +1,4 @@
-"""A worker with no credential variable executes a package that names stored credentials (spec 027).
+"""A worker with no credential variable executes a sync configuration that names stored credentials (spec 027).
 
 FR-006 and SC-003 at unit level: two workers, with no ``INFRAHUB_SYNC_CREDENTIAL_*`` variable in
 their environment, each complete the plan of a run. Each one gets the values of its run from the
@@ -52,7 +52,7 @@ from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.flow import service_sync_run
 from infrahub_sync.service.orchestration import Submission
 from infrahub_sync.service.settings import WORKER_API_URL_ENV, WORKER_TOKEN_ENV
-from tests.configuration.validation_packages import credential_package_data
+from tests.configuration.validation_configurations import credential_configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.runtime_schema.test_registered_execution import (
     MAPPING,
@@ -69,7 +69,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.product_store import ProductProjection
 
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
@@ -104,9 +104,9 @@ def _reachable_text(error: BaseException) -> str:
     return "\n".join(seen)
 
 
-def _package() -> dict[str, Any]:
-    """Return a NetBox to Infrahub package whose two blocks each name a stored credential."""
-    data = credential_package_data()
+def _configuration() -> dict[str, Any]:
+    """Return a NetBox to Infrahub sync configuration whose two blocks each name a stored credential."""
+    data = credential_configuration_data()
     data["configuration"]["schema_mapping"] = MAPPING
     for block, name in (("source", SOURCE_CREDENTIAL), ("destination", DESTINATION_CREDENTIAL)):
         data["configuration"][block]["credential"] = name
@@ -164,7 +164,7 @@ class Workers:
         registered = api.client.post(
             "/configs",
             headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-execution"},
-            json={"package": _package(), "reason": "register"},
+            json={"configuration": _configuration(), "reason": "register"},
         )
         assert registered.status_code == 201, registered.json()["error"]["code"]
         self.version: dict[str, Any] = registered.json()["version"]
@@ -174,7 +174,7 @@ class Workers:
         return self.api.store
 
     def binding(self) -> tuple[str, int, str]:
-        return self.version["config_id"], self.version["registry_version"], self.version["package_checksum"]
+        return self.version["config_id"], self.version["registry_version"], self.version["configuration_checksum"]
 
     def run(self) -> str:
         """Create a plan run through the API, as a person does, and return its identifier."""
@@ -284,7 +284,7 @@ def workers(
     _forget_netbox_adapter()
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", infrahub_client)
 
-    def read_schema(_package: ConfigurationPackage, _branch: str, **_declarations: object) -> dict[str, Any]:
+    def read_schema(_configuration: SyncConfiguration, _branch: str, **_declarations: object) -> dict[str, Any]:
         return SNAPSHOT
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read_schema)
@@ -355,7 +355,7 @@ def test_an_error_raised_after_the_release_and_before_the_stage_collects_its_sec
     run_id = workers.run()
     seen: dict[str, bool] = {}
 
-    def failing_schema_read(_package: ConfigurationPackage, _branch: str, **_declarations: object) -> dict[str, Any]:
+    def failing_schema_read(_configuration: SyncConfiguration, _branch: str, **_declarations: object) -> dict[str, Any]:
         # The stage released its values and has not yet collected the secrets of its configuration.
         seen["registered_at_the_release"] = set(MARKERS) <= set(registered_secret_values())
         logging.getLogger("infrahub_sync.adapters.test").error(

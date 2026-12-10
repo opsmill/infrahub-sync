@@ -1,8 +1,8 @@
-"""Load the demo schema into Infrahub, create the import branch, then register the NetBox package.
+"""Load the demo schema into Infrahub, create the import branch, then register the NetBox sync configuration.
 
 The steps run in that order, and a schema load or a branch creation that fails stops the
 preparation before anything is registered. The branch step runs only when a branch is named.
-The registration is idempotent: a package the configuration already holds answers `unchanged`,
+The registration is idempotent: a sync configuration the configuration already holds answers `unchanged`,
 with that version, and other addresses add a version. Nothing here plans or applies.
 """
 
@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from infrahub_sync.client import ClientInputError, ConfigMutationRequest
 from infrahub_sync.demo import assets
 from infrahub_sync.demo.errors import DemoAddressError, DemoBranchError, DemoSchemaError
-from infrahub_sync.demo.package import local_package_text, package_name
+from infrahub_sync.demo.sync_configuration import configuration_name, local_configuration_text
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -63,7 +63,7 @@ class ConfigRegistry(Protocol):
         ...
 
     def register_config(self, request: ConfigMutationRequest, idempotency_key: str) -> RegisteredConfigurationResource:
-        """Register a configuration package."""
+        """Register a sync configuration."""
         ...
 
     def create_config_version(
@@ -95,12 +95,12 @@ class BranchManager(Protocol):
 
 @dataclass(frozen=True)
 class Registration:
-    """The configuration the package was registered or versioned as."""
+    """The configuration the sync configuration was registered or versioned as."""
 
     config_id: str
     version: int
     state: ConfigurationState
-    # How many configurations carry the package name, across every page; above 1, the newest
+    # How many configurations carry the sync configuration name, across every page; above 1, the newest
     # was versioned.
     same_name: int
 
@@ -140,7 +140,7 @@ def _has_userinfo(url: str) -> bool:
 def refused_address_option(netbox_url: str, infrahub_url: str, infrahub_address: str | None) -> str | None:
     """Return the first address option that carries `user:password@`, or None when none does.
 
-    The package and the output hold these addresses, so a credential in one would leak.
+    The sync configuration and the output hold these addresses, so a credential in one would leak.
     """
     for option, value in (
         ("--netbox-url", netbox_url),
@@ -272,24 +272,24 @@ def _sha12(text: str) -> str:
 
 def _mutation_request(text: str, reason: str | None) -> ConfigMutationRequest:
     try:
-        return ConfigMutationRequest(package=yaml.safe_load(text), reason=reason)
+        return ConfigMutationRequest(configuration=yaml.safe_load(text), reason=reason)
     except ValidationError:
         raise ClientInputError(_REQUEST_ARGUMENT) from None
 
 
-def register_package(client: ConfigRegistry, text: str, reason: str | None = None) -> Registration:
-    """Register the package, or version the newest configuration with its name.
+def register_configuration(client: ConfigRegistry, text: str, reason: str | None = None) -> Registration:
+    """Register the sync configuration, or version the newest configuration with its name.
 
-    The idempotency key depends on the operation, its target, the package text and the reason,
+    The idempotency key depends on the operation, its target, the sync configuration text and the reason,
     as the Sync API's request fingerprint does, so a retry after a lost answer replays, a run
     with another reason is not refused as a conflict, and no key is used for two routes
     (research R-3).
 
     The state does not come from the answer's `created`: a key used before replays its first
     answer. A version above the configuration's latest version before the call was added
-    (`versioned`); any other version already held the package (`unchanged`).
+    (`versioned`); any other version already held the sync configuration (`unchanged`).
     """
-    name = package_name(text)
+    name = configuration_name(text)
     request = _mutation_request(text, reason)
     digest = _sha12(f"{text}\0{reason or ''}")
     existing = list(client.iter_configs(name=name))
@@ -327,7 +327,7 @@ def prepare(
     branch: str | None = None,
     branches: BranchManager | None = None,
 ) -> PreparationResult:
-    """Load the demo schema, create `branch` when named, then register the package.
+    """Load the demo schema, create `branch` when named, then register the sync configuration.
 
     `infrahub_address` is where this process reaches Infrahub; it defaults to `infrahub_url`,
     the address the worker uses. An address with `user:password@` raises `DemoAddressError`,
@@ -348,7 +348,7 @@ def prepare(
         msg = "the branch name must not be empty"
         raise DemoBranchError(msg)
     files = assets.schema_files()
-    text = local_package_text(assets.netbox_package_text(), netbox_url, infrahub_url)
+    text = local_configuration_text(assets.netbox_configuration_text(), netbox_url, infrahub_url)
     # Refuse an invalid reason here, so it never leaves a schema loaded and nothing registered.
     _mutation_request(text, reason)
     address = infrahub_address or infrahub_url
@@ -370,11 +370,11 @@ def prepare(
         if not branch_existed:
             manager.create(address, token, branch)
         branch_state = "exists" if branch_existed else "created"
-    registration = register_package(client, text, reason)
+    registration = register_configuration(client, text, reason)
     return PreparationResult(
         schema=schema,
         schema_files=len(files),
-        name=package_name(text),
+        name=configuration_name(text),
         config_id=registration.config_id,
         version=registration.version,
         configuration=registration.state,

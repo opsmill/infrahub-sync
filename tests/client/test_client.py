@@ -21,14 +21,14 @@ from infrahub_sync.client import (
     CompatibilityError,
     ConfigMutationRequest,
     ConfigsAPIError,
+    ConfigurationCheckRequest,
+    ConfigurationCheckResource,
     ConfigurationPage,
     ConfigurationVersionPage,
     CreateRunRequest,
     EventPage,
     EventResource,
     NotSyncAPIError,
-    PackageCheckRequest,
-    PackageCheckResource,
     PlanReportPageResource,
     PrincipalResource,
     ProtocolError,
@@ -80,7 +80,7 @@ def _run(run_id: str = "run-1") -> dict[str, object]:
             "configuration_reference": "cfg@1",
             "config_id": "cfg",
             "registry_version": 1,
-            "package_checksum": "a" * 64,
+            "configuration_checksum": "a" * 64,
             "actor": "operator",
             "audit_links": [],
             "started_at": NOW,
@@ -145,7 +145,7 @@ def _config_version() -> dict[str, object]:
     return {
         "config_id": "cfg",
         "registry_version": 1,
-        "package_checksum": "a" * 64,
+        "configuration_checksum": "a" * 64,
         "declared_content": {"format_version": 1},
         "created_at": NOW,
     }
@@ -313,7 +313,7 @@ def test_all_route_methods_send_the_frozen_contract() -> None:
         return httpx.Response(status, json=body)
 
     client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
-    mutation = ConfigMutationRequest(package={"format_version": 1}, reason="test")
+    mutation = ConfigMutationRequest(configuration={"format_version": 1}, reason="test")
     client.get_health()
     client.register_config(mutation, "key-1")
     client.create_config_version("cfg", mutation, "key-2")
@@ -364,8 +364,8 @@ def test_all_route_methods_send_the_frozen_contract() -> None:
         if request.method == "POST" and request.url.raw_path.decode() in body_paths
     }
     assert mutation_bodies == {
-        "/api/configs": {"package": {"format_version": 1}, "reason": "test"},
-        "/api/configs/cfg/versions": {"package": {"format_version": 1}, "reason": "test"},
+        "/api/configs": {"configuration": {"format_version": 1}, "reason": "test"},
+        "/api/configs/cfg/versions": {"configuration": {"format_version": 1}, "reason": "test"},
         "/api/configs/cfg/versions/1/validate?offset=2&limit=3": None,
         "/api/runs/run-1/verify": {"reason": "test"},
         "/api/runs/run-1/apply": {
@@ -423,7 +423,7 @@ def test_register_config_403_retains_machine_fields_and_discards_secrets() -> No
         )
 
     client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
-    request = ConfigMutationRequest(package={"format_version": 1}, reason="test")
+    request = ConfigMutationRequest(configuration={"format_version": 1}, reason="test")
 
     with pytest.raises(ConfigsAPIError) as raised:
         client.register_config(request, "key-1")
@@ -447,7 +447,7 @@ _OVERRIDE_FINDING = {
 }
 
 
-def _refused_package_handler(details: object) -> Callable[[httpx.Request], httpx.Response]:
+def _refused_configuration_handler(details: object) -> Callable[[httpx.Request], httpx.Response]:
     """Answer every configuration request with a 422 validation refusal that carries ``details``."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -474,17 +474,19 @@ def _refused_package_handler(details: object) -> Callable[[httpx.Request], httpx
     "send",
     [
         pytest.param(
-            lambda client: client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1"),
+            lambda client: client.register_config(ConfigMutationRequest(configuration={"format_version": 1}), "key-1"),
             id="register",
         ),
-        pytest.param(lambda client: client.check_package(PackageCheckRequest(document="{}")), id="check"),
+        pytest.param(lambda client: client.check_configuration(ConfigurationCheckRequest(document="{}")), id="check"),
     ],
 )
-def test_refused_package_keeps_its_findings(send: Callable[[SyncClient], object]) -> None:
-    """A package that validation refuses keeps each finding of `details.findings`, in order (spec 031)."""
+def test_refused_configuration_keeps_its_findings(send: Callable[[SyncClient], object]) -> None:
+    """A sync configuration that validation refuses keeps each finding of `details.findings`, in order (spec 031)."""
     other = {"code": "missing-adapter", "severity": "error", "location": "", "message": "no adapter"}
     details = {"findings": [_OVERRIDE_FINDING, other]}
-    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(_refused_package_handler(details)))
+    client = SyncClient(
+        "https://example.test", TOKEN, transport=httpx.MockTransport(_refused_configuration_handler(details))
+    )
 
     with pytest.raises(ConfigsAPIError) as raised:
         send(client)
@@ -502,11 +504,13 @@ def test_refused_package_keeps_its_findings(send: Callable[[SyncClient], object]
 
 
 @pytest.mark.parametrize("details", [None, {}, {"credentials": []}])
-def test_refused_package_without_findings_has_none(details: object) -> None:
-    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(_refused_package_handler(details)))
+def test_refused_configuration_without_findings_has_none(details: object) -> None:
+    client = SyncClient(
+        "https://example.test", TOKEN, transport=httpx.MockTransport(_refused_configuration_handler(details))
+    )
 
     with pytest.raises(ConfigsAPIError) as raised:
-        client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1")
+        client.register_config(ConfigMutationRequest(configuration={"format_version": 1}), "key-1")
 
     assert raised.value.findings == ()
 
@@ -519,15 +523,15 @@ def test_refused_package_without_findings_has_none(details: object) -> None:
         pytest.param([{**_OVERRIDE_FINDING, "severity": "fatal"}], id="unknown-severity"),
     ],
 )
-def test_refused_package_with_malformed_findings_is_a_protocol_error(findings: object) -> None:
+def test_refused_configuration_with_malformed_findings_is_a_protocol_error(findings: object) -> None:
     client = SyncClient(
         "https://example.test",
         TOKEN,
-        transport=httpx.MockTransport(_refused_package_handler({"findings": findings})),
+        transport=httpx.MockTransport(_refused_configuration_handler({"findings": findings})),
     )
 
     with pytest.raises(ProtocolError):
-        client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1")
+        client.register_config(ConfigMutationRequest(configuration={"format_version": 1}), "key-1")
 
 
 def test_register_config_name_in_use_keeps_the_configuration_that_has_the_name() -> None:
@@ -549,7 +553,7 @@ def test_register_config_name_in_use_keeps_the_configuration_that_has_the_name()
         )
 
     client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
-    request = ConfigMutationRequest(package={"format_version": 1}, reason="test")
+    request = ConfigMutationRequest(configuration={"format_version": 1}, reason="test")
 
     with pytest.raises(APIError) as raised:
         client.register_config(request, "key-1")
@@ -1002,7 +1006,7 @@ def test_list_config_versions_sends_limit_and_cursor_and_parses_the_page() -> No
     version = {
         "config_id": "cfg",
         "registry_version": 2,
-        "package_checksum": "a" * 64,
+        "configuration_checksum": "a" * 64,
         "created_at": NOW,
         "latest_run": {"run_id": "run-1", "phase": "planned", "outcome": None, "started_at": NOW},
         "latest_applied_run": None,
@@ -1023,7 +1027,7 @@ def test_iter_config_versions_follows_next_cursor_until_null() -> None:
     requests: list[httpx.Request] = []
 
     def version(number: int) -> dict[str, object]:
-        return {"config_id": "cfg", "registry_version": number, "package_checksum": "a" * 64, "created_at": NOW}
+        return {"config_id": "cfg", "registry_version": number, "configuration_checksum": "a" * 64, "created_at": NOW}
 
     pages: dict[str | None, object] = {
         None: {"items": [version(2)], "next_cursor": "c1"},
@@ -1408,9 +1412,9 @@ def test_validate_config_refuses_a_branch_with_surrounding_whitespace(branch: st
     assert requests == []
 
 
-def _package_check(**extra: object) -> dict[str, object]:
+def _configuration_check(**extra: object) -> dict[str, object]:
     return {
-        "package_checksum": "b" * 64,
+        "configuration_checksum": "b" * 64,
         "name": "edge-sync",
         "declared_content": {"format_version": 1, "configuration": {"name": "edge-sync"}},
         "destination_read": "not_requested",
@@ -1428,9 +1432,9 @@ def _package_check(**extra: object) -> dict[str, object]:
     ("request_fields", "body"),
     [
         pytest.param(
-            {"package": {"format_version": 1, "configuration": {"name": "edge-sync"}}},
-            {"package": {"format_version": 1, "configuration": {"name": "edge-sync"}}},
-            id="package",
+            {"configuration": {"format_version": 1, "configuration": {"name": "edge-sync"}}},
+            {"configuration": {"format_version": 1, "configuration": {"name": "edge-sync"}}},
+            id="configuration",
         ),
         pytest.param(
             {"document": "format_version: 1\nconfiguration:\n  name: edge-sync\n"},
@@ -1439,15 +1443,15 @@ def _package_check(**extra: object) -> dict[str, object]:
         ),
     ],
 )
-def test_check_package_posts_exactly_one_field_without_an_idempotency_key(
+def test_check_configuration_posts_exactly_one_field_without_an_idempotency_key(
     request_fields: dict[str, object], body: dict[str, object]
 ) -> None:
-    """contracts/sync-api.md: `POST /api/configs/validate` takes one of `package` and `document`."""
+    """contracts/sync-api.md: `POST /api/configs/validate` takes one of `configuration` and `document`."""
     requests: list[httpx.Request] = []
-    client = _list_client({None: _package_check(destination_read="read")}, requests)
+    client = _list_client({None: _configuration_check(destination_read="read")}, requests)
 
-    report = client.check_package(
-        PackageCheckRequest.model_validate(request_fields), offset=2, limit=3, branch="review"
+    report = client.check_configuration(
+        ConfigurationCheckRequest.model_validate(request_fields), offset=2, limit=3, branch="review"
     )
 
     (request,) = requests
@@ -1456,16 +1460,16 @@ def test_check_package_posts_exactly_one_field_without_an_idempotency_key(
     assert json.loads(request.content) == body
     assert "Idempotency-Key" not in request.headers
     assert request.headers["Authorization"] == f"Bearer {TOKEN}"
-    assert isinstance(report, PackageCheckResource)
+    assert isinstance(report, ConfigurationCheckResource)
     assert report.destination_read == "read"
     assert [finding.code for finding in report.findings] == ["finding"]
 
 
-def test_check_package_without_a_branch_sends_no_branch() -> None:
+def test_check_configuration_without_a_branch_sends_no_branch() -> None:
     requests: list[httpx.Request] = []
-    client = _list_client({None: _package_check()}, requests)
+    client = _list_client({None: _configuration_check()}, requests)
 
-    client.check_package(PackageCheckRequest(package={"format_version": 1}))
+    client.check_configuration(ConfigurationCheckRequest(configuration={"format_version": 1}))
 
     assert dict(requests[0].url.params) == {"offset": "0", "limit": "256"}
 
@@ -1480,16 +1484,16 @@ def test_check_package_without_a_branch_sends_no_branch() -> None:
         pytest.param({"branch": ""}, id="empty-branch"),
     ],
 )
-def test_check_package_refuses_bad_page_or_branch_arguments_before_sending(arguments: dict[str, object]) -> None:
+def test_check_configuration_refuses_bad_page_or_branch_arguments_before_sending(arguments: dict[str, object]) -> None:
     requests: list[httpx.Request] = []
     client = _list_client({}, requests)
 
     with pytest.raises(ClientInputError):
-        client.check_package(PackageCheckRequest(package={"format_version": 1}), **arguments)  # ty: ignore[invalid-argument-type]
+        client.check_configuration(ConfigurationCheckRequest(configuration={"format_version": 1}), **arguments)  # ty: ignore[invalid-argument-type]
     assert requests == []
 
 
-def test_check_package_v2_refusal_is_a_configs_api_error() -> None:
+def test_check_configuration_v2_refusal_is_a_configs_api_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/version":
             return httpx.Response(200, json=_version())
@@ -1509,7 +1513,7 @@ def test_check_package_v2_refusal_is_a_configs_api_error() -> None:
     client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
 
     with pytest.raises(ConfigsAPIError) as raised:
-        client.check_package(PackageCheckRequest(document="source: {}\ndestination: {}\n"))
+        client.check_configuration(ConfigurationCheckRequest(document="source: {}\ndestination: {}\n"))
 
     assert raised.value.status == 422
     assert raised.value.reason == "v2_configuration"

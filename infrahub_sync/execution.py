@@ -1404,7 +1404,7 @@ def run_remote_request(
     No route of a deployment calls this function any more: it was the entry point of the
     direct Prefect flow, which is retired in 3.0 and refuses every request before it gets
     here (`infrahub_sync/orchestration/flow.py`). It stays, with its tests, until the
-    package of that flow is removed.
+    sync configuration of that flow is removed.
 
     No public parameter accepts paths, CLI fragments, credentials, or environment
     overrides.

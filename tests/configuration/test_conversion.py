@@ -30,7 +30,7 @@ from infrahub_sync.configuration.conversion import (
 from infrahub_sync.configuration.models import (
     CREDENTIAL_NAME_PATTERN,
     ValidationFinding,
-    parse_configuration_package,
+    parse_sync_configuration,
 )
 from infrahub_sync.configuration.validation import collect_findings
 from tests.declaration_sources import capabilities_with_projects
@@ -270,8 +270,8 @@ def _convert(
 
 def _configuration(result: ConversionResult) -> Mapping[str, Any]:
     assert result.refusals == (), result.refusals
-    assert result.package is not None
-    return result.package["configuration"]
+    assert result.sync_configuration is not None
+    return result.sync_configuration["configuration"]
 
 
 def _credential(result: ConversionResult, location: str) -> CredentialEntry:
@@ -320,8 +320,8 @@ def test_source_token_becomes_a_named_credential(token: str | None, origin: str,
     source = _configuration(result)["source"]
     assert source["credential"] == "netbox-token"
     assert "token" not in source["settings"]
-    assert result.package is not None
-    assert "credentials" not in result.package
+    assert result.sync_configuration is not None
+    assert "credentials" not in result.sync_configuration
     entry = _credential(result, "source.credential")
     assert (entry.name, entry.fields) == ("netbox-token", ("token",))
     assert entry.command == "infrahub-sync credentials create netbox-token"
@@ -436,7 +436,7 @@ def test_slurpit_token_is_not_referenced_because_v2_did_not_read_it() -> None:
 
 
 def test_unused_credential_that_holds_a_value_is_left_out_and_noted() -> None:
-    """A block whose method needs no credential cannot name one, so the value has no place in the package."""
+    """A block whose method needs no credential cannot name one, so the value has no place in the sync configuration."""
     settings = {"url": "https://prometheus.example.com", "username": _CANARY, "token": "${PROM_TOKEN}", "password": ""}
     result = _convert(_config(settings, source_name="prometheus"))
     source = _configuration(result)["source"]
@@ -465,7 +465,7 @@ def test_unknown_authentication_method_is_refused_naming_the_setting(
 ) -> None:
     settings = {"url": "https://source.example.com", **_REST, "auth_method": auth_method}
     result = _convert(_config(settings, source_name=source_name))
-    assert result.package is None
+    assert result.sync_configuration is None
     refusal = next(item for item in result.refusals if item.location == "source.settings.auth_method")
     assert refusal.value == value
     assert "did not accept this authentication method" in refusal.reason
@@ -494,17 +494,17 @@ def test_prometheus_example_names_no_source_credential() -> None:
     assert "credential" not in _configuration(result)["source"]
 
 
-def test_device42_package_needs_the_fields_the_report_lists() -> None:
+def test_device42_configuration_needs_the_fields_the_report_lists() -> None:
     """The fields in the report are the ones registration asks of the named credential."""
     result = _convert(_example("device42_to_infrahub"))
-    assert result.package is not None
-    package = parse_configuration_package(copy.deepcopy(dict(result.package)))
-    source = package.configuration.source
+    assert result.sync_configuration is not None
+    sync_configuration = parse_sync_configuration(copy.deepcopy(dict(result.sync_configuration)))
+    source = sync_configuration.configuration.source
     needed = credential_field_map(source.name, dict(source.settings or {}), declarations=PACKAGED_DECLARATIONS).fields
     assert needed == set(_credential(result, "source.credential").fields)
     assert [
         finding
-        for finding in collect_findings(package, declarations=PACKAGED_DECLARATIONS)
+        for finding in collect_findings(sync_configuration, declarations=PACKAGED_DECLARATIONS)
         if finding.severity == "error"
     ] == []
 
@@ -519,7 +519,7 @@ def test_setting_without_v2_variable_and_value_has_origin_none() -> None:
 def test_no_result_names_a_credential_variable_or_the_env_provider(source_name: str) -> None:
     """The old format (a ``credentials`` block, ``provider: env``, ``$credential``) is never produced."""
     result = _convert(_config({"url": "https://source.example.com"}, source_name=source_name))
-    assert result.package is not None
+    assert result.sync_configuration is not None
     text = repr(result)
     assert "INFRAHUB_SYNC_CREDENTIAL_" not in text
     assert "$credential" not in text
@@ -584,7 +584,7 @@ def test_grilling_table(
 
 def test_neither_file_nor_variable_is_refused_naming_flag_and_variables() -> None:
     result = _convert(_config({}))
-    assert result.package is None
+    assert result.sync_configuration is None
     refusal = next(item for item in result.refusals if item.location == "source.settings.url")
     assert "--source-url" in refusal.reason
     assert "NETBOX_ADDRESS" in refusal.reason
@@ -594,7 +594,7 @@ def test_neither_file_nor_variable_is_refused_naming_flag_and_variables() -> Non
 @pytest.mark.parametrize("value", [{"host": _CANARY}, [_CANARY]], ids=["mapping", "list"])
 def test_mapping_or_list_address_is_refused_without_printing_it(value: object) -> None:
     result = _convert(_config({"url": value}), {"NETBOX_ADDRESS": "https://netbox.example.com"})
-    assert result.package is None
+    assert result.sync_configuration is None
     refusal = next(item for item in result.refusals if item.location == "source.settings.url")
     assert refusal.value is None
     assert "mapping or list" in refusal.reason
@@ -815,7 +815,7 @@ def test_address_with_user_information_is_refused_without_printing_it(  # noqa: 
 ) -> None:
     result = _convert(_config(settings, source_name=source_name), visible, source_url=source_url)
     location = f"source.settings.{setting}"
-    assert result.package is None
+    assert result.sync_configuration is None
     refusal = next(item for item in result.refusals if item.location == location)
     assert refusal.value is None
     assert "user name or password" in refusal.reason
@@ -916,8 +916,8 @@ def test_named_lineage_node_is_copied_unchanged() -> None:
 def test_incremental_is_copied_for_sources_that_support_it(source_name: str) -> None:
     data = _config({"url": "https://source.example.com"}, source_name=source_name, incremental={"full_resync_every": 5})
     result = _convert(data)
-    assert result.package is not None, result.refusals
-    assert result.package["configuration"]["incremental"] == {"full_resync_every": 5}
+    assert result.sync_configuration is not None, result.refusals
+    assert result.sync_configuration["configuration"]["incremental"] == {"full_resync_every": 5}
     assert all(entry.location != "incremental" for entry in result.dropped)
 
 
@@ -927,8 +927,8 @@ def test_incremental_is_dropped_for_other_sources(source_name: str) -> None:
     result = _convert(data)
     dropped = next(entry for entry in result.dropped if entry.location == "incremental")
     assert source_name in dropped.reason
-    if result.package is not None:
-        assert "incremental" not in result.package["configuration"]
+    if result.sync_configuration is not None:
+        assert "incremental" not in result.sync_configuration["configuration"]
 
 
 def test_store_and_adapters_path_are_dropped_with_reasons() -> None:
@@ -952,8 +952,8 @@ def test_generic_rest_env_vars_settings_are_dropped() -> None:
     result = _convert(_config(settings, source_name="genericrestapi"), {})
     locations = {entry.location for entry in result.dropped}
     assert {"source.settings.url_env_vars", "source.settings.token_env_vars"} <= locations
-    if result.package is not None:
-        assert "url_env_vars" not in result.package["configuration"]["source"]["settings"]
+    if result.sync_configuration is not None:
+        assert "url_env_vars" not in result.sync_configuration["configuration"]["source"]["settings"]
 
 
 def test_generation_note_is_present() -> None:
@@ -975,13 +975,15 @@ def test_v2_module_of_a_registered_adapter_is_noted_and_left_out(adapter: str) -
 # --- T012: the pre-write check (FR-020) -------------------------------------------------
 
 
-def test_netbox_example_package_parses_without_error_findings() -> None:
+def test_netbox_example_configuration_parses_without_error_findings() -> None:
     result = _convert(_example("netbox_to_infrahub"))
     assert result.refusals == ()
-    assert result.package is not None
-    package = parse_configuration_package(copy.deepcopy(dict(result.package)))
+    assert result.sync_configuration is not None
+    sync_configuration = parse_sync_configuration(copy.deepcopy(dict(result.sync_configuration)))
     assert [
-        item for item in collect_findings(package, declarations=PACKAGED_DECLARATIONS) if item.severity == "error"
+        item
+        for item in collect_findings(sync_configuration, declarations=PACKAGED_DECLARATIONS)
+        if item.severity == "error"
     ] == []
 
 
@@ -989,9 +991,9 @@ def test_error_finding_becomes_a_refusal_naming_its_code(monkeypatch: pytest.Mon
     forced = ValidationFinding(
         code="forced-error", severity="error", location="/configuration/name", message="forced for the test"
     )
-    monkeypatch.setattr(conversion, "collect_findings", lambda _package, **_declarations: (forced,))
+    monkeypatch.setattr(conversion, "collect_findings", lambda _sync_configuration, **_declarations: (forced,))
     result = _convert(_config())
-    assert result.package is None
+    assert result.sync_configuration is None
     assert any("forced-error" in item.reason for item in result.refusals)
 
 
@@ -999,9 +1001,9 @@ def test_warning_finding_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     warning = ValidationFinding(
         code="forced-warning", severity="warning", location="/configuration/name", message="forced for the test"
     )
-    monkeypatch.setattr(conversion, "collect_findings", lambda _package, **_declarations: (warning,))
+    monkeypatch.setattr(conversion, "collect_findings", lambda _sync_configuration, **_declarations: (warning,))
     result = _convert(_config())
-    assert result.package is not None
+    assert result.sync_configuration is not None
     assert result.findings == (warning,)
 
 
@@ -1015,10 +1017,10 @@ def test_v1_netbox_example_converts_like_the_v2_example() -> None:
     v1_result = _convert(copy.deepcopy(v1_input))
     v1_configuration = _configuration(v1_result)
     v2_configuration = _configuration(v2_result)
-    assert v1_result.package is not None
-    assert v2_result.package is not None
-    assert "credentials" not in v1_result.package
-    assert "credentials" not in v2_result.package
+    assert v1_result.sync_configuration is not None
+    assert v2_result.sync_configuration is not None
+    assert "credentials" not in v1_result.sync_configuration
+    assert "credentials" not in v2_result.sync_configuration
     assert v1_configuration["source"] == v2_configuration["source"]
     assert v1_configuration["destination"] == v2_configuration["destination"]
     expected = copy.deepcopy(v1_input)
@@ -1114,7 +1116,7 @@ _REFUSAL_CASES: list[tuple[dict[str, Any], str, str | None, str]] = [
 )
 def test_refusal(data: dict[str, Any], location: str, value: str | None, reason: str) -> None:
     result = _convert(data)
-    assert result.package is None
+    assert result.sync_configuration is None
     assert [(item.location, item.value, item.reason) for item in result.refusals] == [(location, value, reason)]
 
 
@@ -1134,7 +1136,7 @@ def test_every_refusal_in_one_file_is_reported_in_location_order() -> None:
     }
     first = _convert(data)
     second = _convert(copy.deepcopy(data))
-    assert first.package is None
+    assert first.sync_configuration is None
     assert [(item.location, item.value) for item in first.refusals] == [
         ("source.adapter", "./custom_adapter.py:MockdbAdapter"),
         ("source.settings.site_filter", None),
@@ -1173,7 +1175,7 @@ def test_generic_rest_env_vars_settings_are_not_refused_as_unaccepted() -> None:
 def test_a_refusal_never_carries_a_credential_value(data: dict[str, Any]) -> None:
     data["source"]["settings"]["token"] = _CANARY
     result = _convert(data)
-    assert result.package is None
+    assert result.sync_configuration is None
     assert result.refusals
     assert _CANARY not in repr(result)
 
@@ -1213,18 +1215,18 @@ def test_setting_origin_entry_derives_loopback_from_its_value(value: str, *, is_
 
 
 @pytest.mark.parametrize(
-    ("package", "refusals"),
+    ("sync_configuration", "refusals"),
     [
         ({"format_version": 1}, (conversion.RefusalEntry("source.name", "not registered"),)),
         (None, ()),
     ],
-    ids=["package-and-refusals", "neither"],
+    ids=["configuration-and-refusals", "neither"],
 )
-def test_conversion_result_holds_a_package_or_refusals(
-    package: dict[str, Any] | None, refusals: tuple[conversion.RefusalEntry, ...]
+def test_conversion_result_holds_a_configuration_or_refusals(
+    sync_configuration: dict[str, Any] | None, refusals: tuple[conversion.RefusalEntry, ...]
 ) -> None:
-    with pytest.raises(ValueError, match="package"):
-        ConversionResult(package=package, refusals=refusals)
+    with pytest.raises(ValueError, match="configuration"):
+        ConversionResult(sync_configuration=sync_configuration, refusals=refusals)
 
 
 # --- Review fixes: replaced v2 variables, unread keys and value comparison --------------

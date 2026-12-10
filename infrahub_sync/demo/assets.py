@@ -1,7 +1,7 @@
-"""Find the demo's destination schema and NetBox package.
+"""Find the demo's destination schema and NetBox sync configuration.
 
 A wheel carries both under `infrahub_sync/demo/assets/` (`schema/*.yml` and
-`netbox/package.yml`). An editable install from the source tree has no such directory, so
+`netbox/sync-configuration.yml`). An editable install from the source tree has no such directory, so
 the two repository paths they are built from are read instead (research R-1).
 """
 
@@ -14,7 +14,7 @@ from infrahub_sync.demo.errors import DemoAssetError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_SCHEMA_DIR = REPO_ROOT / "tests" / "data" / "nightly_schema" / "traditional-infrastructure-sot"
-SOURCE_PACKAGE = REPO_ROOT / "examples" / "netbox_to_infrahub" / "package.yml"
+SOURCE_CONFIGURATION = REPO_ROOT / "examples" / "netbox_to_infrahub" / "sync-configuration.yml"
 
 
 def bundled_root() -> Path | None:
@@ -50,11 +50,11 @@ def schema_files() -> list[Path]:
     return found
 
 
-def netbox_package_text() -> str:
-    """The text of the shipped `from-netbox` configuration package."""
-    path = _bundled("netbox/package.yml") or SOURCE_PACKAGE
+def netbox_configuration_text() -> str:
+    """The text of the shipped `from-netbox` sync configuration."""
+    path = _bundled("netbox/sync-configuration.yml") or SOURCE_CONFIGURATION
     try:
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
-        msg = f"demo NetBox package cannot be read: {path}"
+        msg = f"demo NetBox sync configuration cannot be read: {path}"
         raise DemoAssetError(msg) from error

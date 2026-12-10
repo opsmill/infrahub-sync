@@ -32,10 +32,10 @@ needs no installed version.
   not load an adapter from a file path, from the plugin loader, from an entry point or from a package
   installed next to Sync
   ([ADR 0061](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0061-only-registered-code-runs-in-a-run.md)).
-- **A package names an adapter that has an active version.** Registration and validation of a
-  package whose source names an adapter with no active version give the finding
-  `missing-adapter`. The source adapter is chosen by `source.name` only: a package that sets
-  `source.adapter` is refused with the finding `adapter-override-not-supported`, and a package that
+- **A sync configuration names an adapter that has an active version.** Registration and validation of a
+  sync configuration whose source names an adapter with no active version give the finding
+  `missing-adapter`. The source adapter is chosen by `source.name` only: a sync configuration that sets
+  `source.adapter` is refused with the finding `adapter-override-not-supported`, and a sync configuration that
   sets `destination.adapter` is refused when it is read.
 - **A run loads the active version of its adapter.** A configuration names an adapter, not an adapter
   version. A run of a configuration whose adapter has no active version is refused before any read
@@ -144,7 +144,7 @@ shared helpers that stay in the Sync package: `infrahub_sync.adapters.utils`,
 specification 031.
 
 Follow [Writing an adapter](../guidelines/writing-an-adapter.md): mixin first, `structlog`, and
-credentials read through `select_runtime_credential`, never from a value written in a package.
+credentials read through `select_runtime_credential`, never from a value written in a sync configuration.
 
 #### Step 3: Implement `list_records` and `record_to_data`
 
@@ -215,7 +215,7 @@ describes it.
 #### Step 5: Write the declaration
 
 `infrahub-sync-adapter.json` in the root of the project is the declaration of the adapter. Sync reads it as data and never imports the adapter to learn its facts. Validation of
-a package uses the declaration of the active version of the adapter that its source names. The contract of
+a sync configuration uses the declaration of the active version of the adapter that its source names. The contract of
 format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file.md`.
 `adapters/netbox/infrahub-sync-adapter.json` is an example:
 
@@ -239,14 +239,14 @@ format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file
 }
 ```
 
-- `name` is the name that a package states in `source.name`. It is lowercase and is matched
+- `name` is the name that a sync configuration states in `source.name`. It is lowercase and is matched
   exactly.
 - `version` equals the version in `pyproject.toml`, and `sync_versions` equals the range of
   `infrahub-sync` in `pyproject.toml`.
 - Leave out `python_tag` and `platform`. Each sync worker states both for the directory it installs.
-- `allowed_settings` is the closed set of settings that a package may state. Registration refuses
+- `allowed_settings` is the closed set of settings that a sync configuration may state. Registration refuses
   any other setting.
-- `credential_setting_paths` names the settings that hold a credential. A package names a stored
+- `credential_setting_paths` names the settings that hold a credential. A sync configuration names a stored
   credential with `credential: <name>` and holds no value at these paths.
 - `credential_fields` says which field of a stored credential (`token`, `username` or `password`)
   fills which setting: `fixed` for an adapter that always needs the same fields, `by_setting` for an
@@ -254,7 +254,7 @@ format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file
   name, with no dot.
 - `incremental_extraction` is `true` only when the adapter implements the cursor methods of
   Step 6.
-- `rules` names checks that Sync applies to a package. Format 1 knows
+- `rules` names checks that Sync applies to a sync configuration. Format 1 knows
   `relative-mapping-endpoints`, which the generic REST and Peering Manager adapters state.
 - `entry` names the adapter class and the model class, as `module:Class`, inside the package of the
   adapter.
@@ -345,8 +345,8 @@ Each refusal names the cause and what to do:
 
 #### Step 10: Add an example
 
-Put a directory under `examples/<system>_to_infrahub/` with a `config.yml` and a `package.yml`.
-A registered package is the envelope, with the configuration nested under `configuration:`. It
+Put a directory under `examples/<system>_to_infrahub/` with a `config.yml` and a `sync-configuration.yml`.
+A registered sync configuration is the envelope, with the configuration nested under `configuration:`. It
 names the adapter by `source.name` only, and names a stored credential instead of a value:
 
 ```yaml
@@ -373,9 +373,9 @@ configuration:
 
 Omit `order`: it is computed from `reference` edges by `infrahub_sync/dependency_graph.py`. See
 [schema mapping](../knowledge/schema-mapping.md) for fields, filters and transforms, and
-[Configuration package](../../docs/docs/mapping/configuration-package.mdx) for the envelope. A product test parses
-every `examples/*/package.yml` and asserts that its `configuration` block equals the sibling
-`config.yml`, and that the path of the `package.yml` appears in `README.md`, in a page of
+[Sync configuration](../../docs/docs/mapping/configuration-package.mdx) for the envelope. A product test parses
+every `examples/*/sync-configuration.yml` and asserts that its `configuration` block equals the sibling
+`config.yml`, and that the path of the `sync-configuration.yml` appears in `README.md`, in a page of
 `docs/docs/` or in a Markdown file of `examples/` (`tests/cli/test_parity_and_closure.py`). The
 documentation page of Step 11 is the place for it.
 
@@ -409,7 +409,7 @@ Then follow [Test an adapter in a development deployment](../../docs/docs/integr
 and the [Local development stack](../../docs/docs/development-stack.mdx) page: start a stack that has a
 destination Infrahub, record the repository that holds the project as an adapter source, install the
 adapter at a commit with `infrahub-sync adapters install`, create the stored credential that the
-package names, register the package with `infrahub-sync configs register`, and create a plan with
+sync configuration names, register the sync configuration with `infrahub-sync configs register`, and create a plan with
 `infrahub-sync plan`. These steps were not run for this page.
 
 - `infrahub-sync adapters list --name <name>` shows the active version, its adapter source, whether it
@@ -450,7 +450,7 @@ covers wait, idempotency, delete and failure behavior.
 - [ ] The project's tests, Ruff and ty pass from the project directory.
 - [ ] `infrahub-sync adapters install --check` against a development deployment accepts the project.
 - [ ] `configs register` and `plan` succeed for the example in a development deployment, and the plan reviews as expected against a known destination state.
-- [ ] Example added under `examples/` with both `config.yml` and `package.yml`.
+- [ ] Example added under `examples/` with both `config.yml` and `sync-configuration.yml`.
 - [ ] Documentation page added under `docs/docs/integrations/` and listed in `docs/sidebars.ts`.
 - [ ] News fragment added as `opsmill/infrahub-sync-adapters` describes.
 

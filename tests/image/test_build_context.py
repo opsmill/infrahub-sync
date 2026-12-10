@@ -29,7 +29,7 @@ ALLOWED_CONTEXT = {
 # `examples` and `tests` reach the context only for the NetBox demo's package and
 # schema, which the wheel carries; nothing else under either tree may follow them.
 DEMO_ASSET_SOURCES = (
-    "examples/netbox_to_infrahub/package.yml",
+    "examples/netbox_to_infrahub/sync-configuration.yml",
     "tests/data/nightly_schema/traditional-infrastructure-sot",
 )
 

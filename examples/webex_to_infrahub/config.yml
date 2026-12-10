@@ -3,8 +3,8 @@
 # them to Infrahub. The `webex` adapter is a source only: it sends GET
 # requests to Webex and never changes data in Webex.
 #
-# This file is the `configuration` of a configuration package. The example has no
-# package.yml yet: a version of the adapter must first be installed from adapters/webex/
+# This file is the `configuration` of a sync configuration. The example has no
+# sync-configuration.yml yet: a version of the adapter must first be installed from adapters/webex/
 # of opsmill/infrahub-sync-adapters (see README.md in this directory).
 #
 # Load schema.yml into Infrahub first: infrahubctl schema load schema.yml
@@ -13,7 +13,7 @@
 # `webex-token`, whose field `token` holds a Webex access token. The Sync API
 # releases it to the worker for a run, and the adapter receives it as the
 # setting `token`. An administrator creates the two credentials before
-# registering the package:
+# registering the sync configuration:
 #   infrahub-sync credentials create webex-token
 #   infrahub-sync credentials create infrahub-token
 #

@@ -258,10 +258,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Check Package
-         * @description Validate a package without registering it. Requires Configuration Manager.
+         * Check Configuration
+         * @description Validate a sync configuration without registering it. Requires Configuration Manager.
          */
-        post: operations["check_package_configs_validate_post"];
+        post: operations["check_configuration_configs_validate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2061,12 +2061,12 @@ export interface components {
         };
         /**
          * ConfigMutationRequest
-         * @description Submit a configuration package with an optional audit reason.
+         * @description Submit a sync configuration with an optional audit reason.
          *
-         *     The package is ``package``, as JSON, or ``document``, the text of a package file, YAML or
+         *     The sync configuration is ``configuration``, as JSON, or ``document``, the text of a sync configuration file, YAML or
          *     JSON, which the Sync API parses as `POST /configs/validate` does. The web interface sends
          *     ``document``, because a browser that parses and serializes the file again can change its
-         *     numbers; the CLI sends ``package``. Exactly one is set. The Sync API checks that rule
+         *     numbers; the CLI sends ``configuration``. Exactly one is set. The Sync API checks that rule
          *     itself, after checking publishing rights, so this model shared with it does not; the field
          *     that is not set is omitted.
          *
@@ -2075,8 +2075,8 @@ export interface components {
          *     keeps today's body, so it is omitted when ``false``.
          */
         ConfigMutationRequest: {
-            /** Package */
-            package?: {
+            /** Configuration */
+            configuration?: {
                 [key: string]: unknown;
             } | null;
             /** Document */
@@ -2088,6 +2088,59 @@ export interface components {
              * @default false
              */
             registered_without_validation: boolean;
+        };
+        /**
+         * ConfigurationCheckRequest
+         * @description The body of `POST /configs/validate`: a sync configuration as JSON, or the text of a sync configuration file.
+         *
+         *     Exactly one field is set. The route checks that rule itself, so that breaking it is the
+         *     `request` refusal of the contract rather than a schema refusal, and so that it is checked
+         *     only after the caller is authorized to publish configurations.
+         */
+        ConfigurationCheckRequest: {
+            /** Configuration */
+            configuration?: {
+                [key: string]: unknown;
+            } | null;
+            /** Document */
+            document?: string | null;
+        };
+        /**
+         * ConfigurationCheckResource
+         * @description Return the check of a sync configuration that is not registered, with one page of its findings.
+         *
+         *     ``configuration_checksum`` and ``declared_content`` are what registering the sync configuration would store.
+         *     ``destination_read`` is ``not_requested`` without a branch, ``read`` when the destination
+         *     schema was read, ``not_read`` when the destination adapter is unknown or declares no schema
+         *     read, or the reason the read failed: ``timeout``, ``unreachable``,
+         *     ``unauthorized``, ``forbidden``, ``nobranch``, ``rejected``, ``unconfigured`` or
+         *     ``credentials``.
+         */
+        ConfigurationCheckResource: {
+            /** Configuration Checksum */
+            configuration_checksum: string;
+            /** Name */
+            name?: string | null;
+            /** Declared Content */
+            declared_content: {
+                [key: string]: unknown;
+            };
+            /** Destination Read */
+            destination_read: string;
+            /** Destination Schema Fingerprint */
+            destination_schema_fingerprint?: string | null;
+            /** Findings */
+            findings: components["schemas"]["ValidationFindingResource"][];
+            /** Offset */
+            offset: number;
+            /** Limit */
+            limit: number;
+            /** Total Findings */
+            total_findings: number;
+            /** Next Offset */
+            next_offset: number | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ConfigurationPage
@@ -2135,7 +2188,7 @@ export interface components {
         };
         /**
          * ConfigurationVersionSummaryResource
-         * @description One configuration version without its package, with its latest run and most recently applied run.
+         * @description One configuration version without its sync configuration, with its latest run and most recently applied run.
          *
          *     ``GET /configs/{config_id}/versions/{registry_version}`` returns the full version.
          */
@@ -2144,8 +2197,8 @@ export interface components {
             config_id: string;
             /** Registry Version */
             registry_version: number;
-            /** Package Checksum */
-            package_checksum: string;
+            /** Configuration Checksum */
+            configuration_checksum: string;
             /**
              * Created At
              * Format: date-time
@@ -2679,59 +2732,6 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * PackageCheckRequest
-         * @description The body of `POST /configs/validate`: a package as JSON, or the text of a package file.
-         *
-         *     Exactly one field is set. The route checks that rule itself, so that breaking it is the
-         *     `request` refusal of the contract rather than a schema refusal, and so that it is checked
-         *     only after the caller is authorized to publish configurations.
-         */
-        PackageCheckRequest: {
-            /** Package */
-            package?: {
-                [key: string]: unknown;
-            } | null;
-            /** Document */
-            document?: string | null;
-        };
-        /**
-         * PackageCheckResource
-         * @description Return the check of a package that is not registered, with one page of its findings.
-         *
-         *     ``package_checksum`` and ``declared_content`` are what registering the package would store.
-         *     ``destination_read`` is ``not_requested`` without a branch, ``read`` when the destination
-         *     schema was read, ``not_read`` when the destination adapter is unknown or declares no schema
-         *     read, or the reason the read failed: ``timeout``, ``unreachable``,
-         *     ``unauthorized``, ``forbidden``, ``nobranch``, ``rejected``, ``unconfigured`` or
-         *     ``credentials``.
-         */
-        PackageCheckResource: {
-            /** Package Checksum */
-            package_checksum: string;
-            /** Name */
-            name?: string | null;
-            /** Declared Content */
-            declared_content: {
-                [key: string]: unknown;
-            };
-            /** Destination Read */
-            destination_read: string;
-            /** Destination Schema Fingerprint */
-            destination_schema_fingerprint?: string | null;
-            /** Findings */
-            findings: components["schemas"]["ValidationFindingResource"][];
-            /** Offset */
-            offset: number;
-            /** Limit */
-            limit: number;
-            /** Total Findings */
-            total_findings: number;
-            /** Next Offset */
-            next_offset: number | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
          * PendingInstallHealthResource
          * @description One pending install of a listed adapter version, with its cause (FR-034, FR-097, T267).
          */
@@ -2854,7 +2854,7 @@ export interface components {
          * PlanLineageResource
          * @description The lineage a saved plan writes: import account, source, owner and protection.
          *
-         *     `owner` is `None` when the package names no owner.
+         *     `owner` is `None` when the sync configuration names no owner.
          */
         PlanLineageResource: {
             import_account: components["schemas"]["PlanLineageAccountResource"];
@@ -3133,8 +3133,8 @@ export interface components {
             config_id?: string | null;
             /** Registry Version */
             registry_version?: number | null;
-            /** Package Checksum */
-            package_checksum?: string | null;
+            /** Configuration Checksum */
+            configuration_checksum?: string | null;
             /** Actor */
             actor?: string | null;
             /**
@@ -3563,7 +3563,7 @@ export interface components {
          *     cause code of the refusal, such as ``adapter-not-installed``. ``adapter_name`` and
          *     ``adapter_version`` name the adapter the run could not load; ``adapter_version`` is ``None``
          *     when the adapter has no active version. ``configuration_name`` is ``None`` when the
-         *     configuration package declares no name.
+         *     sync configuration declares no name.
          */
         ScheduleAdapterRefusalResource: {
             /** Run Id */
@@ -5068,7 +5068,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description The request sets both or neither of `package` and `document`, or `document` is not a YAML or JSON mapping (`ConfigErrorEnvelope`, family `request`). */
+            /** @description The request sets both or neither of `configuration` and `document`, or `document` is not a YAML or JSON mapping (`ConfigErrorEnvelope`, family `request`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5104,7 +5104,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request does not match the API schema (`ErrorEnvelope`), or the validation refused the package (`ConfigErrorEnvelope`, family `validation`). */
+            /** @description The request does not match the API schema (`ErrorEnvelope`), or the validation refused the sync configuration (`ConfigErrorEnvelope`, family `validation`). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5115,7 +5115,7 @@ export interface operations {
             };
         };
     };
-    check_package_configs_validate_post: {
+    check_configuration_configs_validate_post: {
         parameters: {
             query?: {
                 offset?: string;
@@ -5128,7 +5128,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PackageCheckRequest"];
+                "application/json": components["schemas"]["ConfigurationCheckRequest"];
             };
         };
         responses: {
@@ -5138,7 +5138,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PackageCheckResource"];
+                    "application/json": components["schemas"]["ConfigurationCheckResource"];
                 };
             };
             /** @description Validation Error */
@@ -5212,7 +5212,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description The request sets both or neither of `package` and `document`, or `document` is not a YAML or JSON mapping (`ConfigErrorEnvelope`, family `request`). */
+            /** @description The request sets both or neither of `configuration` and `document`, or `document` is not a YAML or JSON mapping (`ConfigErrorEnvelope`, family `request`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5248,7 +5248,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request does not match the API schema (`ErrorEnvelope`), or the validation refused the package (`ConfigErrorEnvelope`, family `validation`). */
+            /** @description The request does not match the API schema (`ErrorEnvelope`), or the validation refused the sync configuration (`ConfigErrorEnvelope`, family `validation`). */
             422: {
                 headers: {
                     [name: string]: unknown;

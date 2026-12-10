@@ -1,7 +1,7 @@
 ---
 # yaml-language-server: $schema=https://schema.infrahub.app/infrahub/schema/latest.json
-# The destination schema of package.yml: one node kind for the networks that PeeringDB lists.
-# Load it into Infrahub before you register the package:
+# The destination schema of sync-configuration.yml: one node kind for the networks that PeeringDB lists.
+# Load it into Infrahub before you register the sync configuration:
 #   infrahubctl schema load examples/genericrestapi_to_infrahub/schema.yml
 version: "1.0"
 

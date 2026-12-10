@@ -9,7 +9,7 @@ the same name, version and checksum makes that version active again (FR-014, FR-
 task removes, in the same transaction, the stored source of each other version that no unfinished run
 uses (FR-096); its cases are in ``test_adapter_removal.py``.
 
-The test adapter ``sample``: a package that sets ``encoding`` is valid with 1.0.0 and has an error
+The test adapter ``sample``: a sync configuration that sets ``encoding`` is valid with 1.0.0 and has an error
 finding with 1.1.0. Each case runs on three profiles, as the cases of ``test_adapter_versions.py``
 do. SQLite lets one transaction write at a time, so the case with two actions at the same moment
 proves the race only on the ``postgresql`` profile.
@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, get_args
 
 import pytest
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import (
     AdapterAction,
     AdapterVersionExistsError,
@@ -36,14 +36,14 @@ from infrahub_sync.product_store import (
 )
 from infrahub_sync.product_store.adapter_installs import HistoryEntry, SourceKind
 from infrahub_sync.product_store.adapter_versions import declaration_of_document
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.product_store.sample_adapters import (
     ADMIN,
     SAMPLE,
     T0,
     install_sample,
     new_sample_version,
-    sample_package_data,
+    sample_configuration_data,
     sample_stored_source,
 )
 from tests.product_store.test_configuration_adapters import _schedule_id
@@ -110,8 +110,8 @@ def _install(projection: ProductProjection, version: str, *, check: bool = False
     )
 
 
-def _package(name: str, *, encoding: str | None = None) -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(sample_package_data(name, encoding=encoding))
+def _configuration(name: str, *, encoding: str | None = None) -> SyncConfiguration:
+    return SyncConfiguration.model_validate(sample_configuration_data(name, encoding=encoding))
 
 
 def _schedule(config_id: str, name: str, registry_version: int) -> ScheduleRecord:
@@ -150,14 +150,18 @@ def _three_configurations(projection: ProductProjection) -> dict[str, str]:
     - ``paused``: one version that sets ``encoding``, named by a paused schedule, and a later
       version without it: its version 1 is validated because the schedule is not deleted.
     """
-    prod = projection.create_configuration(_package("sample-prod", encoding="utf-8"), registered_by=ADMIN).config_id
-    projection.add_configuration_version(prod, _package("sample-prod-2", encoding="latin-1"), registered_by=ADMIN)
-    lab = projection.create_configuration(_package("sample-lab"), registered_by=ADMIN).config_id
-    other = projection.create_configuration(
-        ConfigurationPackage.model_validate(package_data("netbox-prod")), registered_by=ADMIN
+    prod = projection.create_configuration(
+        _configuration("sample-prod", encoding="utf-8"), registered_by=ADMIN
     ).config_id
-    paused = projection.create_configuration(_package("sample-paused", encoding="utf-8"), registered_by=ADMIN).config_id
-    projection.add_configuration_version(paused, _package("sample-paused-2"), registered_by=ADMIN)
+    projection.add_configuration_version(prod, _configuration("sample-prod-2", encoding="latin-1"), registered_by=ADMIN)
+    lab = projection.create_configuration(_configuration("sample-lab"), registered_by=ADMIN).config_id
+    other = projection.create_configuration(
+        SyncConfiguration.model_validate(configuration_data("netbox-prod")), registered_by=ADMIN
+    ).config_id
+    paused = projection.create_configuration(
+        _configuration("sample-paused", encoding="utf-8"), registered_by=ADMIN
+    ).config_id
+    projection.add_configuration_version(paused, _configuration("sample-paused-2"), registered_by=ADMIN)
     # A configuration has one schedule that is not deleted: the deleted one comes first.
     deleted = _schedule(prod, "old", 1)
     projection.create_schedule(deleted)

@@ -40,7 +40,7 @@ async def test_same_opaque_key_creates_one_prefect_flow_run(isolated_prefect_ser
         "stage": "plan",
         "config_id": "config-001",
         "registry_version": 1,
-        "package_checksum": "a" * 64,
+        "configuration_checksum": "a" * 64,
         "branch": None,
         "expected_checksum": None,
         "confirm_writes": False,

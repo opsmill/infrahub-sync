@@ -29,7 +29,7 @@ from infrahub_sync.adapter_files import unpacked_copies
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, ArchiveLimits
 from infrahub_sync.adapter_files.loading import AdapterLoadSettings, load_registered_adapter, release_loaded_adapters
 from infrahub_sync.adapter_files.worker_download import DownloadError
-from infrahub_sync.configuration import ConfigurationPackage, parse_stored_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_stored_sync_configuration
 from infrahub_sync.product_store import ProductProjection, ProductRun
 from infrahub_sync.product_store.adapter_installs import ActiveVersion
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
@@ -47,7 +47,7 @@ from tests.product_store.sample_adapters import (
     SAMPLE_GIT_SOURCE,
     install_adapter_file,
     recover_sample_directory,
-    sample_package_data,
+    sample_configuration_data,
 )
 from tests.product_store.test_contract import _ConnectionAdapter
 
@@ -401,7 +401,7 @@ def test_a_run_whose_version_is_not_ready_installs_it_itself(site: PreheatSite) 
 
     site.pre_heat(install=refuse).run_pass()
     configuration = site.projection.create_configuration(
-        ConfigurationPackage.model_validate(sample_package_data()), registered_by=ADMIN
+        SyncConfiguration.model_validate(sample_configuration_data()), registered_by=ADMIN
     )
     site.projection.create_run(
         ProductRun(
@@ -419,7 +419,7 @@ def test_a_run_whose_version_is_not_ready_installs_it_itself(site: PreheatSite) 
             run_id="run-preheat-001",
             config_id=configuration.config_id,
             registry_version=configuration.registry_version,
-            package=parse_stored_configuration_package(configuration.declared_content).package,
+            sync_configuration=parse_stored_sync_configuration(configuration.declared_content).sync_configuration,
             scratch=site.root,
             settings=site.settings(),
         )

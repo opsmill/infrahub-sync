@@ -69,7 +69,7 @@ def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
 def _earlier_configuration(api: AccountApi, site: Site) -> ConfigurationVersion:
     """Store a configuration while the test adapter has no active version, with no validation."""
     site = site_over(api, site)
-    version = stored_before_this_release(site, site.package())
+    version = stored_before_this_release(site, site.sync_configuration())
     assert api.store.read_active_version(SAMPLE) is None
     return version
 
@@ -151,7 +151,7 @@ def _scheduled_sync(
         "sync",
         version.config_id,
         version.registry_version,
-        version.package_checksum,
+        version.configuration_checksum,
         confirm_writes=True,
         return_state=True,
     )

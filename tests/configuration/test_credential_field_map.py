@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
     UnknownAdapterCapabilitiesError,
@@ -87,7 +87,7 @@ def test_an_adapter_without_a_declaration_has_no_field_map() -> None:
         credential_field_map("custom-adapter", {}, declarations=PACKAGED_DECLARATIONS)
 
 
-def _package(source: dict[str, Any]) -> dict[str, Any]:
+def _configuration(source: dict[str, Any]) -> dict[str, Any]:
     return {
         "format_version": 1,
         "configuration": {
@@ -123,7 +123,7 @@ def _package(source: dict[str, Any]) -> dict[str, Any]:
 def test_a_block_whose_method_needs_no_credential_reports_credential_not_used(source: dict[str, Any]) -> None:
     source = {**source, "credential": "unused"}
 
-    findings = collect_findings(parse_configuration_package(_package(source)), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(parse_sync_configuration(_configuration(source)), declarations=PACKAGED_DECLARATIONS)
 
     assert [(item.code, item.severity, item.location) for item in findings] == [
         ("credential-not-used", "error", "/configuration/source/credential")
@@ -143,7 +143,7 @@ def test_a_block_whose_method_needs_a_credential_has_no_credential_not_used(sour
     source = {**source, "credential": "lab"}
     source["settings"] = {"url": "http://localhost:8080", **source["settings"]}
 
-    findings = collect_findings(parse_configuration_package(_package(source)), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(parse_sync_configuration(_configuration(source)), declarations=PACKAGED_DECLARATIONS)
 
     assert "credential-not-used" not in {item.code for item in findings}
 
@@ -151,6 +151,6 @@ def test_a_block_whose_method_needs_a_credential_has_no_credential_not_used(sour
 def test_a_block_that_names_no_credential_has_no_credential_not_used() -> None:
     source = {"name": "prometheus", "settings": {"url": "http://localhost:9090", "auth_method": "none"}}
 
-    findings = collect_findings(parse_configuration_package(_package(source)), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(parse_sync_configuration(_configuration(source)), declarations=PACKAGED_DECLARATIONS)
 
     assert "credential-not-used" not in {item.code for item in findings}

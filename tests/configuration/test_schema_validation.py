@@ -41,15 +41,19 @@ from infrahub_sync.configuration.schema_validation import (
     collect_destination_schema_findings,
     resolve_declared_destination_branch,
 )
-from infrahub_sync.configuration.validation import collect_findings, validate_package_credentials
+from infrahub_sync.configuration.validation import collect_findings, validate_configuration_credentials
 from infrahub_sync.runtime_schema import compute_consumed_schema_fingerprint, normalize_destination_schema
-from tests.configuration.validation_packages import credential_package_data, package, package_data
+from tests.configuration.validation_configurations import (
+    configuration_data,
+    credential_configuration_data,
+    sync_configuration,
+)
 from tests.declaration_sources import changed_declaration, packaged_with
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
 
 
 # A real destination schema snapshot shape, exactly what the accessor contract returns:
@@ -103,15 +107,15 @@ class _SpiedAccessor:
         self.snapshot = _SNAPSHOT if snapshot is None else snapshot
         self.calls: list[str] = []
 
-    def __call__(self, package_: ConfigurationPackage, branch: str) -> Mapping[str, Any]:
-        del package_
+    def __call__(self, sync_configuration_: SyncConfiguration, branch: str) -> Mapping[str, Any]:
+        del sync_configuration_
         self.calls.append(branch)
         return self.snapshot
 
 
-def _raising_accessor(reason: str) -> Callable[[ConfigurationPackage, str], Mapping[str, Any]]:
-    def read(package_: ConfigurationPackage, branch: str) -> Mapping[str, Any]:
-        del package_
+def _raising_accessor(reason: str) -> Callable[[SyncConfiguration, str], Mapping[str, Any]]:
+    def read(sync_configuration_: SyncConfiguration, branch: str) -> Mapping[str, Any]:
+        del sync_configuration_
         msg = f"schema read failed for branch {branch!r}"
         raise DestinationSchemaReadError(msg, reason=reason)
 
@@ -123,7 +127,7 @@ _SHIPPED_CODE = dict(capabilities_module.ADAPTER_CODE)
 
 
 def _table_with_accessor(
-    accessor: Callable[[ConfigurationPackage, str], Mapping[str, Any]],
+    accessor: Callable[[SyncConfiguration, str], Mapping[str, Any]],
 ) -> dict[str, AdapterCode]:
     """Return the shipped adapter code, with ``accessor`` as the schema read of infrahub and no access read."""
     table = dict(_SHIPPED_CODE)
@@ -154,12 +158,12 @@ def _inject(
     monkeypatch.setattr(capabilities_module, "ADAPTER_CODE", table)
 
 
-def _mapping_package_data(
+def _mapping_configuration_data(
     fields: list[dict[str, Any]] | None = None,
     *,
     kind: str = "InfraDevice",
 ) -> dict[str, Any]:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["schema_mapping"] = [
         {"name": kind, "mapping": "dcim.devices", "fields": [] if fields is None else fields}
     ]
@@ -174,11 +178,11 @@ def test_schema_validation_names_a_read_only_selected_identity(monkeypatch: pyte
     snapshot = copy.deepcopy(_SNAPSHOT)
     snapshot["InfraDevice"]["attributes"]["name"]["read_only"] = True
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor(snapshot)))
-    content = _mapping_package_data(fields=[{"name": "name", "mapping": "name"}])
+    content = _mapping_configuration_data(fields=[{"name": "name", "mapping": "name"}])
     content["configuration"]["schema_mapping"][0]["identifiers"] = ["name"]
 
     findings = collect_destination_schema_findings(
-        package(content), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(content), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     ).findings
 
     assert any(
@@ -192,10 +196,10 @@ def test_schema_validation_refuses_a_kind_with_no_selected_or_declared_key(monke
     snapshot["InfraDevice"]["uniqueness_constraints"] = []
     snapshot["InfraDevice"]["attributes"]["name"]["unique"] = False
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor(snapshot)))
-    content = _mapping_package_data(fields=[{"name": "name", "mapping": "name"}])
+    content = _mapping_configuration_data(fields=[{"name": "name", "mapping": "name"}])
 
     findings = collect_destination_schema_findings(
-        package(content), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(content), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     ).findings
 
     assert any(
@@ -242,35 +246,35 @@ def test_a_read_error_requires_a_short_lowercase_reason() -> None:
 
 
 def test_the_declared_branch_setting_is_resolved() -> None:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["settings"]["branch"] = "staging"
-    assert resolve_declared_destination_branch(package(data)) == "staging"
+    assert resolve_declared_destination_branch(sync_configuration(data)) == "staging"
 
 
 def test_an_absent_branch_setting_resolves_to_main() -> None:
-    assert resolve_declared_destination_branch(package(credential_package_data())) == "main"
+    assert resolve_declared_destination_branch(sync_configuration(credential_configuration_data())) == "main"
 
 
 def test_a_non_string_branch_setting_resolves_to_main() -> None:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["settings"]["branch"] = 5
-    assert resolve_declared_destination_branch(package(data)) == "main"
+    assert resolve_declared_destination_branch(sync_configuration(data)) == "main"
 
 
 def test_the_ambient_environment_is_never_read_for_the_branch(monkeypatch: pytest.MonkeyPatch) -> None:
     # The helper reads the declared setting only — never the environment (SYNC-79).
     monkeypatch.setenv("INFRAHUB_BRANCH", "ambient-branch")
     monkeypatch.setenv("INFRAHUB_DEFAULT_BRANCH", "ambient-branch")
-    assert resolve_declared_destination_branch(package(credential_package_data())) == "main"
+    assert resolve_declared_destination_branch(sync_configuration(credential_configuration_data())) == "main"
 
 
 def test_the_schema_read_consumes_the_resolved_branch(monkeypatch: pytest.MonkeyPatch) -> None:
     accessor = _SpiedAccessor()
     _inject(monkeypatch, _table_with_accessor(accessor))
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["settings"]["branch"] = "staging"
 
-    collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert accessor.calls == ["staging"]
 
@@ -282,9 +286,9 @@ def test_schema_client_ignores_ambient_git_branch(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("INFRAHUB_DEFAULT_BRANCH", "ambient")
     monkeypatch.setenv("INFRAHUB_DEFAULT_BRANCH_FROM_GIT", "true")
     monkeypatch.setenv("INFRAHUB_ADDRESS", "invalid-ambient-address")
-    content = credential_package_data()
+    content = credential_configuration_data()
     with capabilities_module.destination_token(_DESTINATION_TOKEN):
-        _, settings = capabilities_module._resolved_client_settings(package(content), "review")
+        _, settings = capabilities_module._resolved_client_settings(sync_configuration(content), "review")
 
     config = Config(**settings)
     assert config.default_branch_from_git is False
@@ -292,7 +296,7 @@ def test_schema_client_ignores_ambient_git_branch(monkeypatch: pytest.MonkeyPatc
 
 
 def test_schema_client_never_takes_authority_from_the_worker_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A package declaring no token or TLS setting gets neither from ``INFRAHUB_*`` variables."""
+    """A sync configuration declaring no token or TLS setting gets neither from ``INFRAHUB_*`` variables."""
     from infrahub_sdk import Config
 
     monkeypatch.setenv("INFRAHUB_API_TOKEN", "ambient-token")
@@ -300,9 +304,9 @@ def test_schema_client_never_takes_authority_from_the_worker_environment(monkeyp
     monkeypatch.setenv("INFRAHUB_PASSWORD", "ambient-password")
     monkeypatch.setenv("INFRAHUB_TLS_INSECURE", "true")
     monkeypatch.setenv("INFRAHUB_ADDRESS", "https://ambient-infrahub.example")
-    content = credential_package_data()
+    content = credential_configuration_data()
     del content["configuration"]["destination"]["credential"]
-    url, settings = capabilities_module._resolved_client_settings(package(content), "main")
+    url, settings = capabilities_module._resolved_client_settings(sync_configuration(content), "main")
 
     config = Config(**settings)
     assert config.address == url
@@ -319,9 +323,9 @@ def test_an_unknown_kind_is_an_error_finding(monkeypatch: pytest.MonkeyPatch) ->
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
     # The bogus field under the unknown kind is judged nowhere deeper: the kind made the
     # subtree unevaluable, so exactly one finding names the defect (the OES-15 rule).
-    data = _mapping_package_data([{"name": "bogus"}], kind="NopeKind")
+    data = _mapping_configuration_data([{"name": "bogus"}], kind="NopeKind")
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-mismatch", "/configuration/schema_mapping/0/name")
@@ -330,9 +334,9 @@ def test_an_unknown_kind_is_an_error_finding(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_an_unknown_field_is_an_error_finding(monkeypatch: pytest.MonkeyPatch) -> None:
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
-    data = _mapping_package_data([{"name": "serial_number", "mapping": "serial"}])
+    data = _mapping_configuration_data([{"name": "serial_number", "mapping": "serial"}])
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-mismatch", "/configuration/schema_mapping/0/fields/0/name"),
@@ -343,9 +347,9 @@ def test_an_unknown_field_is_an_error_finding(monkeypatch: pytest.MonkeyPatch) -
 def test_a_reference_on_an_attribute_is_a_wrong_type_error_finding(monkeypatch: pytest.MonkeyPatch) -> None:
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
     # `name` is an attribute of InfraDevice; a reference can only bind a relationship.
-    data = _mapping_package_data([{"name": "name", "mapping": "name", "reference": "LocationSite"}])
+    data = _mapping_configuration_data([{"name": "name", "mapping": "name", "reference": "LocationSite"}])
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-mismatch", "/configuration/schema_mapping/0/fields/0/reference")
@@ -373,7 +377,7 @@ def test_a_wrong_relationship_cardinality_is_an_error_finding(
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
 
     result = collect_destination_schema_findings(
-        package(_mapping_package_data([field])), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(_mapping_configuration_data([field])), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     )
 
     assert _codes_and_locations(result.findings) == [
@@ -384,14 +388,14 @@ def test_a_wrong_relationship_cardinality_is_an_error_finding(
 
 def test_a_conforming_mapping_yields_no_findings_and_a_fingerprint(monkeypatch: pytest.MonkeyPatch) -> None:
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
-    data = _mapping_package_data(
+    data = _mapping_configuration_data(
         [
             {"name": "name", "mapping": "name"},
             {"name": "site", "mapping": "site.name", "reference": "LocationSite"},
             {"name": "tags", "static": ["managed"]},
         ]
     )
-    parsed = package(data)
+    parsed = sync_configuration(data)
 
     result = collect_destination_schema_findings(parsed, _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
@@ -408,10 +412,10 @@ def test_an_explicit_request_against_a_non_declaring_destination_is_an_error_fin
     # peeringmanager is a real destination that does not declare schema validation, and it
     # declares no write operation, so the shipped infrahub_to_peering-manager
     # shape — creates requested, none declared — reports both defects (AR5 fixture).
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["name"] = "peeringmanager"
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-validation-unsupported", "/configuration/destination"),
@@ -424,11 +428,11 @@ def test_an_explicit_request_against_a_non_declaring_destination_is_an_error_fin
 def test_an_update_only_request_against_peeringmanager_is_refused_as_an_unsupported_write() -> None:
     # SKIP_UNMATCHED_SRC removes create, and delete is never requested under the supported
     # live-sync profile even though SKIP_UNMATCHED_DST is not configured (SYNC-78).
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["name"] = "peeringmanager"
     data["configuration"]["diffsync_flags"] = ["SKIP_UNMATCHED_SRC"]
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in result.findings] == [
         "destination-schema-validation-unsupported",
@@ -439,10 +443,10 @@ def test_an_update_only_request_against_peeringmanager_is_refused_as_an_unsuppor
 def test_an_unknown_destination_adapter_adds_no_schema_findings() -> None:
     # The core already reports missing-adapter for the destination and keeps judging
     # everything independent of it; the schema checks add nothing on the unevaluable subtree.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["name"] = "doesnotexist"
     data["configuration"]["source"]["settings"]["bogus_source"] = "x"
-    parsed = package(data)
+    parsed = sync_configuration(data)
 
     result = collect_destination_schema_findings(parsed, _OPTIONS, declarations=PACKAGED_DECLARATIONS)
     core = collect_findings(parsed, declarations=PACKAGED_DECLARATIONS)
@@ -462,7 +466,7 @@ def test_a_failed_schema_read_is_an_error_finding_not_a_raise(monkeypatch: pytes
     _inject(monkeypatch, _table_with_accessor(_raising_accessor(reason)))
 
     result = collect_destination_schema_findings(
-        package(credential_package_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(credential_configuration_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     )
 
     assert _codes_and_locations(result.findings) == [("destination-schema-read-failed", "/configuration/destination")]
@@ -477,7 +481,9 @@ def test_a_failed_schema_read_is_an_error_finding_not_a_raise(monkeypatch: pytes
 def test_a_failed_schema_read_returns_its_reason(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
     _inject(monkeypatch, _table_with_accessor(_raising_accessor(reason)))
 
-    result = collect_destination_schema_findings(package(package_data()), declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(
+        sync_configuration(configuration_data()), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert result.read_failure_reason == reason
     assert result.schema_read is False
@@ -487,8 +493,8 @@ def test_a_failed_schema_read_returns_its_reason(monkeypatch: pytest.MonkeyPatch
 def test_a_failed_access_read_returns_its_reason(monkeypatch: pytest.MonkeyPatch) -> None:
     """The schema was read and fingerprinted, but `schema_read` covers the access read too."""
 
-    def failing_access(package_: ConfigurationPackage, branch: str) -> DestinationAccess:
-        del package_
+    def failing_access(sync_configuration_: SyncConfiguration, branch: str) -> DestinationAccess:
+        del sync_configuration_
         msg = f"access read failed for branch {branch!r}"
         raise DestinationSchemaReadError(msg, reason="forbidden")
 
@@ -496,7 +502,9 @@ def test_a_failed_access_read_returns_its_reason(monkeypatch: pytest.MonkeyPatch
     table["infrahub"] = replace(table["infrahub"], destination_access_accessor=failing_access)
     _inject(monkeypatch, table)
 
-    result = collect_destination_schema_findings(package(package_data()), declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(
+        sync_configuration(configuration_data()), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert result.read_failure_reason == "forbidden"
     assert result.schema_read is False
@@ -507,7 +515,9 @@ def test_a_failed_access_read_returns_its_reason(monkeypatch: pytest.MonkeyPatch
 def test_a_successful_read_returns_no_read_failure_reason(monkeypatch: pytest.MonkeyPatch) -> None:
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
 
-    result = collect_destination_schema_findings(package(package_data()), declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(
+        sync_configuration(configuration_data()), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert result.read_failure_reason is None
     assert result.schema_read is True
@@ -521,10 +531,10 @@ def test_a_failed_schema_read_does_not_suppress_the_write_operations_check(
     table = dict(_SHIPPED_CODE)
     table["peeringmanager"] = AdapterCode(destination_schema_accessor=_raising_accessor("timeout"))
     _inject(monkeypatch, table)
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["name"] = "peeringmanager"
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-read-failed", "/configuration/destination"),
@@ -535,14 +545,14 @@ def test_a_failed_schema_read_does_not_suppress_the_write_operations_check(
 # --- AR6: determinism and ordering -----------------------------------------------------
 
 
-def test_the_same_package_and_snapshot_produce_byte_identical_findings(
+def test_the_same_configuration_and_snapshot_produce_byte_identical_findings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
-    data = _mapping_package_data([{"name": "bogus"}, {"name": "also_bogus"}])
+    data = _mapping_configuration_data([{"name": "bogus"}, {"name": "also_bogus"}])
 
-    first = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
-    second = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    first = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    second = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert first.findings == second.findings
     assert first.schema_fingerprint == second.schema_fingerprint
@@ -550,13 +560,13 @@ def test_the_same_package_and_snapshot_produce_byte_identical_findings(
 
 def test_schema_findings_arrive_in_the_stable_sort_order(monkeypatch: pytest.MonkeyPatch) -> None:
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["schema_mapping"] = [
         {"name": "InfraDevice", "mapping": "dcim.devices", "fields": [{"name": "bogus"}]},
         {"name": "NopeKind", "mapping": "dcim.nope"},
     ]
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS)
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-mismatch", "/configuration/schema_mapping/0/fields/0/name"),
@@ -572,13 +582,18 @@ def test_the_wrapper_and_the_core_never_call_a_schema_accessor(monkeypatch: pyte
     accessor = _SpiedAccessor()
     table = _table_with_accessor(accessor)
     _inject(monkeypatch, table)
-    defective = credential_package_data()
+    defective = credential_configuration_data()
     defective["configuration"]["destination"]["settings"]["bogus_dest"] = "x"
 
-    assert validate_package_credentials(package(credential_package_data()), declarations=PACKAGED_DECLARATIONS) is None
+    assert (
+        validate_configuration_credentials(
+            sync_configuration(credential_configuration_data()), declarations=PACKAGED_DECLARATIONS
+        )
+        is None
+    )
     with pytest.raises(CredentialConfigurationError, match="bogus_dest"):
-        validate_package_credentials(package(defective), declarations=PACKAGED_DECLARATIONS)
-    collect_findings(package(defective), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(defective), declarations=PACKAGED_DECLARATIONS)
+    collect_findings(sync_configuration(defective), declarations=PACKAGED_DECLARATIONS)
 
     assert accessor.calls == []
 
@@ -608,9 +623,9 @@ FROZEN_SCHEMA_CODES = frozenset(
 )
 
 
-def _access_accessor(package_: ConfigurationPackage, branch: str) -> DestinationAccess:
+def _access_accessor(sync_configuration_: SyncConfiguration, branch: str) -> DestinationAccess:
     """An access read in which the account lacks one write permission and each lineage check fails once."""
-    del package_
+    del sync_configuration_
     return DestinationAccess(
         branch=branch,
         missing_by_kind={"InfraDevice": ("object:Infra:Device:create",)},
@@ -669,19 +684,19 @@ def test_every_frozen_schema_code_is_reachable_and_nothing_else_is_emitted(
 
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor()))
     for finding in collect_destination_schema_findings(
-        package(_mapping_package_data(kind="NopeKind")), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(_mapping_configuration_data(kind="NopeKind")), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     ).findings:
         reached.add(finding.code)
         severities.add(finding.severity)
     _inject(monkeypatch, _table_with_accessor(_raising_accessor("timeout")))
     for finding in collect_destination_schema_findings(
-        package(credential_package_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(credential_configuration_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     ).findings:
         reached.add(finding.code)
         severities.add(finding.severity)
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor(_UNSUPPORTED_SNAPSHOT)))
     for finding in collect_destination_schema_findings(
-        package(credential_package_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(credential_configuration_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     ).findings:
         reached.add(finding.code)
         severities.add(finding.severity)
@@ -689,17 +704,19 @@ def test_every_frozen_schema_code_is_reachable_and_nothing_else_is_emitted(
     table = _table_with_accessor(_SpiedAccessor(_dropdown_snapshot(["active"])))
     table["infrahub"] = replace(table["infrahub"], destination_access_accessor=_access_accessor)
     _inject(monkeypatch, table)
-    dropdown = _mapping_package_data([{"name": "name", "mapping": "name"}, {"name": "status", "static": "retired"}])
+    dropdown = _mapping_configuration_data(
+        [{"name": "name", "mapping": "name"}, {"name": "status", "static": "retired"}]
+    )
     for finding in collect_destination_schema_findings(
-        package(dropdown), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(dropdown), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     ).findings:
         reached.add(finding.code)
         severities.add(finding.severity)
     _inject(monkeypatch, dict(_SHIPPED_CODE))
-    non_declaring = credential_package_data()
+    non_declaring = credential_configuration_data()
     non_declaring["configuration"]["destination"]["name"] = "peeringmanager"
     for finding in collect_destination_schema_findings(
-        package(non_declaring), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(non_declaring), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     ).findings:
         reached.add(finding.code)
         severities.add(finding.severity)
@@ -745,7 +762,9 @@ def _mock_schema_read_failure(monkeypatch: pytest.MonkeyPatch, exception: Except
 
 
 def _read_failure_and_write_findings(reason: str, options: DestinationSchemaOptions | None = _OPTIONS) -> None:
-    result = collect_destination_schema_findings(package(credential_package_data()), options, declarations=_UPDATE_ONLY)
+    result = collect_destination_schema_findings(
+        sync_configuration(credential_configuration_data()), options, declarations=_UPDATE_ONLY
+    )
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-read-failed", "/configuration/destination"),
@@ -807,7 +826,7 @@ def test_a_schema_read_without_permission_quotes_the_missing_permission(monkeypa
     _mock_schema_read_failure(monkeypatch, httpx.HTTPStatusError("refused", request=request, response=response))
 
     result = collect_destination_schema_findings(
-        package(credential_package_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(credential_configuration_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     )
 
     message = result.findings[0].message
@@ -839,7 +858,7 @@ def test_the_accessor_classifies_a_missing_branch_as_nobranch(monkeypatch: pytes
     _mock_schema_read_failure(monkeypatch, sdk_exceptions.BranchNotFoundError("demo-test"))
 
     with pytest.raises(DestinationSchemaReadError) as caught, capabilities_module.destination_token(_DESTINATION_TOKEN):
-        _live_accessor()(package(credential_package_data()), "demo-test")
+        _live_accessor()(sync_configuration(credential_configuration_data()), "demo-test")
 
     assert caught.value.reason == "nobranch"
     assert caught.value.detail is None
@@ -870,7 +889,7 @@ def test_an_http_400_on_the_schema_endpoint_reads_as_a_missing_branch(monkeypatc
     monkeypatch.setattr("infrahub_sdk.InfrahubClientSync", _client_with_400)
 
     with pytest.raises(DestinationSchemaReadError) as caught, capabilities_module.destination_token(_DESTINATION_TOKEN):
-        _live_accessor()(package(credential_package_data()), "demo-test")
+        _live_accessor()(sync_configuration(credential_configuration_data()), "demo-test")
 
     assert caught.value.reason == "nobranch"
     assert len(requested) == 1
@@ -910,10 +929,10 @@ def test_an_unresolvable_declared_token_lands_as_a_typed_finding() -> None:
 
 
 def test_a_missing_declared_url_lands_as_a_typed_finding() -> None:
-    data = credential_package_data()
+    data = credential_configuration_data()
     del data["configuration"]["destination"]["settings"]["url"]
 
-    result = collect_destination_schema_findings(package(data), _OPTIONS, declarations=_UPDATE_ONLY)
+    result = collect_destination_schema_findings(sync_configuration(data), _OPTIONS, declarations=_UPDATE_ONLY)
 
     assert _codes_and_locations(result.findings) == [
         ("destination-schema-read-failed", "/configuration/destination"),
@@ -1087,7 +1106,7 @@ def test_a_snapshot_outside_the_closed_domain_reports_a_finding(monkeypatch: pyt
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor(_UNSUPPORTED_SNAPSHOT)))
 
     result = collect_destination_schema_findings(
-        package(credential_package_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+        sync_configuration(credential_configuration_data()), _OPTIONS, declarations=PACKAGED_DECLARATIONS
     )
 
     assert result.schema_fingerprint is None
@@ -1109,8 +1128,10 @@ def _dropdown_snapshot(choices: list[str] | None) -> dict[str, Any]:
 
 def _dropdown_findings(monkeypatch: pytest.MonkeyPatch, *, choices: list[str] | None, value: str) -> list[Any]:
     _inject(monkeypatch, _table_with_accessor(_SpiedAccessor(_dropdown_snapshot(choices))))
-    data = _mapping_package_data([{"name": "name", "mapping": "name"}, {"name": "status", "static": value}])
-    findings = collect_destination_schema_findings(package(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS).findings
+    data = _mapping_configuration_data([{"name": "name", "mapping": "name"}, {"name": "status", "static": value}])
+    findings = collect_destination_schema_findings(
+        sync_configuration(data), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+    ).findings
     assert "destination-schema-read-failed" not in {finding.code for finding in findings}
     return [finding for finding in findings if finding.code == "destination-dropdown-value-not-in-choices"]
 

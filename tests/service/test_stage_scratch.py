@@ -26,7 +26,7 @@ from infrahub_sync.product_store import PrefectExecutionLink, ProductRun, local_
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.flow import service_sync_run
 from infrahub_sync.service.scratch import stage_scratch
-from tests.configuration.validation_packages import package
+from tests.configuration.validation_configurations import sync_configuration
 from tests.service.execution_fixtures import append_execution, bind_granting_guard, stage_root
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ WORKER_ID = "3f6b1c2e-52b6-4f1a-9d7c-8a1c0e5b4d21"
 SYNC_NAME_FOR_DIAGNOSTIC = "inventory"
 # The refusal these sync cases expect: the planning leg writes its artifact, and the
 # verify leg refuses it because the harness engine records a fixed `config_version`
-# rather than the registered package's. Pinned so neither case can pass on the
+# rather than the registered sync configuration's. Pinned so neither case can pass on the
 # earlier `stage_root` refusal, which is raised before any engine is constructed.
 _SYNC_PLAN_REFUSAL = "failed verification checks: config_version"
 
@@ -73,7 +73,7 @@ def canary_cwd(tmp_path: Path) -> Iterator[Path]:
 
 def _product_run(cache: Path, run_id: str, *, operation: str = "plan") -> Any:  # noqa: ANN401
     projection = local_product_projection(cache)
-    version = projection.create_configuration(package())
+    version = projection.create_configuration(sync_configuration())
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -81,7 +81,7 @@ def _product_run(cache: Path, run_id: str, *, operation: str = "plan") -> Any:  
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",

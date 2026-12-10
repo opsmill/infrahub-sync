@@ -6,7 +6,7 @@ both sides' model classes and the plan's schema fingerprint. There is no second 
 disagree with the first, and no generated Python on the path.
 
 The admitted profile is an Infrahub destination — it owns both V3 seams, schema
-discovery and saved-plan writes. A package outside it refuses here, before any schema
+discovery and saved-plan writes. A sync configuration outside it refuses here, before any schema
 I/O. The source is the adapter that the run loaded from its registered adapter file, or the
 Infrahub adapter of the Sync package. No class of a run is resolved through the plugin loader
 (spec 031, T073).
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync import SyncAdapter, SyncConfig, SyncInstance
     from infrahub_sync.configuration.capabilities import DeclarationSource
-    from infrahub_sync.configuration.models import ConfigurationPackage
+    from infrahub_sync.configuration.models import SyncConfiguration
 
     from .domain import DestinationSchemaSnapshot
 
@@ -153,7 +153,7 @@ def planned_dropdown_choices(configuration: Any) -> Mapping[str, Mapping[str, tu
 
 
 def read_destination_schema_snapshot(
-    package: ConfigurationPackage, branch: str, *, declarations: DeclarationSource
+    sync_configuration: SyncConfiguration, branch: str, *, declarations: DeclarationSource
 ) -> Mapping[str, Any]:
     """Read one destination schema snapshot through the declared capability accessor.
 
@@ -165,11 +165,11 @@ def read_destination_schema_snapshot(
         UnsupportedDestinationProfileError: the destination declares no schema accessor.
         DestinationSchemaReadError: the accessor's own typed read failure.
     """
-    accessor = _require_admitted_destination(package.configuration, declarations).destination_schema_accessor
+    accessor = _require_admitted_destination(sync_configuration.configuration, declarations).destination_schema_accessor
     if accessor is None:  # pragma: no cover - the admission check already refused this
         msg = "destination declares no schema accessor"
         raise UnsupportedDestinationProfileError(msg)
-    return accessor(package, branch)
+    return accessor(sync_configuration, branch)
 
 
 def _require_admitted_destination(configuration: SyncConfig, declarations: DeclarationSource) -> Any:
@@ -211,13 +211,13 @@ def _registered_destination_classes(adapter: SyncAdapter) -> tuple[type[Any], ty
 
     Raises:
         UnsupportedDestinationProfileError: the destination is not the Infrahub adapter, or the
-            package sets ``destination.adapter``.
+            sync configuration sets ``destination.adapter``.
     """
     if adapter.name != REGISTERED_DESTINATION_NAME or adapter.adapter:
         msg = (
             f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
             "a run writes through the Infrahub adapter of Sync, "
-            "and the package must not set destination.adapter"
+            "and the sync configuration must not set destination.adapter"
         )
         raise UnsupportedDestinationProfileError(msg)
     return _infrahub_classes()
@@ -231,7 +231,7 @@ def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]
 
     Raises:
         UnsupportedSourceAdapterError: the source is not an adapter of the Sync package, or the
-            package sets ``source.adapter``.
+            sync configuration sets ``source.adapter``.
     """
     names = _SYNC_SOURCE_CLASSES.get(adapter.name)
     if names is None or adapter.adapter:
@@ -246,7 +246,7 @@ def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]
 
 def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-locals
     *,
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     instance: SyncInstance,
     run_branch: str | None,
     scope: RuntimeModelScope,
@@ -293,14 +293,14 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
         )
     branch = effective_destination_branch(instance.destination.settings, run_branch)
     try:
-        if package.configuration.destination.credential is None:
-            raw = read_destination_schema_snapshot(package, branch, declarations=declarations)
+        if sync_configuration.configuration.destination.credential is None:
+            raw = read_destination_schema_snapshot(sync_configuration, branch, declarations=declarations)
         else:
             # The destination names a stored credential: the read takes the token that
             # `resolve_runtime_instance` wrote into the instance from the released values.
             released = (instance.destination.settings or {}).get("token")
             with destination_token(released if isinstance(released, str) else None):
-                raw = read_destination_schema_snapshot(package, branch, declarations=declarations)
+                raw = read_destination_schema_snapshot(sync_configuration, branch, declarations=declarations)
     except DestinationSchemaReadError as exc:
         if exc.reason == "nobranch":
             raise DestinationBranchNotFoundError(branch=branch) from None

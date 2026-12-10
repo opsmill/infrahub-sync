@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "tailwind-variants";
 
 import {
-  useCheckPackage,
+  useCheckConfiguration,
   useCreateConfigVersion,
   useIdempotencyKey,
   useRegisterConfig,
@@ -21,8 +21,8 @@ import {
 } from "#/api/queries";
 import type {
   ConfigMutationRequest,
+  ConfigurationCheck,
   DeclaredContent,
-  PackageCheck,
   RegisteredConfiguration,
   RegisteredVersion,
   ValidationFinding,
@@ -34,15 +34,12 @@ import { diffMappings, mappingEntries, removedEntries } from "#/domain/mapping";
 import { plural } from "#/domain/run-state";
 import { describeSystem } from "#/domain/systems";
 import { DialogFrame, Field, INPUT, MutationError, ReasonField } from "#/features/runs/form";
-
+import { ConfigurationDropArea } from "./ConfigurationDropArea";
 import {
   CheckedCredentialRemedy,
   CredentialRefusal,
   useRecheckOnCredentialChange,
 } from "./CredentialRefusal";
-import { MappingList } from "./detail-mapping";
-import { MappingDetail } from "./detail-mapping-panel";
-import { PackageDropArea } from "./PackageDropArea";
 import {
   blockCredentials,
   blockingNamesake,
@@ -72,10 +69,12 @@ import {
   validatingText,
   validText,
   warningFindings,
-} from "./package-review";
+} from "./configuration-review";
+import { MappingList } from "./detail-mapping";
+import { MappingDetail } from "./detail-mapping-panel";
 
 /**
- * Where the reviewed package goes.
+ * Where the reviewed sync configuration goes.
  * - `version`: the next version of a registered configuration, compared with its newest version.
  * - `configuration`: a new configuration with version 1, with nothing to compare.
  */
@@ -86,7 +85,7 @@ const BRANCH_CHECK_DELAY_MS = 600;
 
 /**
  * The request body. `document` is the text of the dropped file that the review step checked, so
- * the Sync API stores what it checked: a package parsed and serialized again by the browser can
+ * the Sync API stores what it checked: a sync configuration parsed and serialized again by the browser can
  * have different numbers (`30.0` becomes `30`) and so a different checksum (spec D-12).
  * `registered_without_validation` is sent only as `true`, when Register runs while the
  * destination cannot be reached (FR-021); otherwise it is left out. It is part of the locked
@@ -104,13 +103,13 @@ type Outcome =
   | { kind: "read-failed"; error: unknown };
 
 /**
- * The review step for one dropped package file: what it declares, how its mapping differs from
+ * The review step for one dropped sync configuration file: what it declares, how its mapping differs from
  * the newest version (for a new version), whether another configuration has its name, and the
  * result of validating it against a destination branch. Register is enabled only for a valid
- * package whose name no other configuration has, or, as "Register without validation", when the
+ * sync configuration whose name no other configuration has, or, as "Register without validation", when the
  * destination cannot be reached.
  */
-export function PackageReview({
+export function ConfigurationReview({
   target,
   document,
   onClose,
@@ -121,7 +120,7 @@ export function PackageReview({
   /** The text of the dropped file; the Sync API parses it. */
   document: string;
   onClose: () => void;
-  /** A first check the Sync API refused: the file is not a package it accepts. */
+  /** A first check the Sync API refused: the file is not a sync configuration it accepts. */
   onRefused: (message: string) => void;
   /** Review the same file as a new version of the configuration that has its name. */
   onAddAsVersion: (configId: string) => void;
@@ -132,15 +131,15 @@ export function PackageReview({
   const queryClient = useQueryClient();
   // One key for the whole review: every attempt sends the same request with it (FR-017).
   const [key] = useIdempotencyKey();
-  const check = useCheckPackage();
+  const check = useCheckConfiguration();
   const createVersion = useCreateConfigVersion();
   const registerConfig = useRegisterConfig();
   const create = isNew ? registerConfig : createVersion;
   const config = useQuery({ ...configQuery(configId ?? ""), enabled: !isNew });
 
-  /** The branch of the latest check; `null` for the first check, which reads the package only. */
+  /** The branch of the latest check; `null` for the first check, which reads the sync configuration only. */
   const [checkedBranch, setCheckedBranch] = useState<string | null>(null);
-  const [lastCheck, setLastCheck] = useState<PackageCheck>();
+  const [lastCheck, setLastCheck] = useState<ConfigurationCheck>();
   const [branch, setBranch] = useState("");
   const [reason, setReason] = useState("");
   /**
@@ -170,7 +169,7 @@ export function PackageReview({
       {
         onSuccess: (data) => {
           setLastCheck(data);
-          // The first check gives the package's own branch; the second validates against it.
+          // The first check gives the sync configuration's own branch; the second validates against it.
           if (b === null) {
             const declared = defaultBranch(declaredContent(data));
             setBranch(declared);
@@ -210,16 +209,16 @@ export function PackageReview({
 
   const content = lastCheck ? declaredContent(lastCheck) : undefined;
   // Configuration names are unique: the Sync API refuses a new configuration, or a version that
-  // renames its configuration, when another configuration has the name of the package. The
+  // renames its configuration, when another configuration has the name of the sync configuration. The
   // configurations with that name are read first, so Register is disabled before it is refused;
   // the refusal itself covers a configuration registered with that name meanwhile. Once the
   // request is sent, only the refusal blocks Retry: the configuration listed with that name can
   // be the one the request registered before its answer was lost.
-  const packageName = content?.configuration.name ?? "";
-  const renames = !isNew && config.data !== undefined && config.data.name !== packageName;
+  const configurationName = content?.configuration.name ?? "";
+  const renames = !isNew && config.data !== undefined && config.data.name !== configurationName;
   const namesake = useQuery({
-    ...configsNamedQuery(packageName),
-    enabled: !!packageName && (isNew || renames),
+    ...configsNamedQuery(configurationName),
+    enabled: !!configurationName && (isNew || renames),
   });
   const refusedName = nameInUseOf(create.error);
   const refusedCredentials = credentialFindings(create.error);
@@ -257,13 +256,13 @@ export function PackageReview({
   /** The configuration or its newest version could not be read, so nothing can be compared. */
   const comparisonFailed = (!isNew && config.isError) || base.isError;
 
-  /** The package is the newest version already, so registering it would add no version. */
+  /** The sync configuration is the newest version already, so registering it would add no version. */
   const sameAsNewest =
     !isNew &&
     sent === undefined &&
     lastCheck !== undefined &&
     base.data !== undefined &&
-    lastCheck.package_checksum === base.data.package_checksum;
+    lastCheck.configuration_checksum === base.data.configuration_checksum;
   const unchanged = outcome?.kind === "unchanged" || sameAsNewest;
   const noAnswer = create.isError && isNoAnswer(create.error);
   const registrable =
@@ -288,7 +287,7 @@ export function PackageReview({
   });
 
   const send = (sentBody: Body) => {
-    // The mark is left out unless it is true, and `package` is not sent, so the body matches the
+    // The mark is left out unless it is true, and `configuration` is not sent, so the body matches the
     // generated type only by a cast; the Sync API reads a missing mark as false.
     const body = sentBody as ConfigMutationRequest;
     if (configId === undefined) {
@@ -414,8 +413,8 @@ export function PackageReview({
       }
     >
       <p>
-        Configuration names are unique. Did you mean to add this package as a new version of{" "}
-        {nameInUse.name ?? "that configuration"}?
+        Configuration names are unique. Did you mean to add this sync configuration as a new version
+        of {nameInUse.name ?? "that configuration"}?
       </p>
     </Notice>
   ) : undefined;
@@ -500,13 +499,13 @@ export function PackageReview({
               : checkFailed
                 ? "Validate again to continue."
                 : comparisonFailed
-                  ? "The configuration could not be read. Cancel and drop the package again."
+                  ? "The configuration could not be read. Cancel and drop the sync configuration again."
                   : !comparisonReady
                     ? "Register is available once the newest version is read."
                     : refusal
                       ? "Change the validation branch to validate again."
                       : ((check.data && readFailureHint(check.data.destination_read)) ??
-                        "Fix the findings, then drop the package again.")
+                        "Fix the findings, then drop the sync configuration again.")
       }
       dismissLabel={unchanged ? "Close" : "Cancel"}
       submitOnEnter={false}
@@ -522,7 +521,9 @@ export function PackageReview({
             </p>
           </Notice>
         ) : (
-          <output className="block text-foreground-muted text-sm">Reading the package…</output>
+          <output className="block text-foreground-muted text-sm">
+            Reading the sync configuration…
+          </output>
         )
       ) : (
         <>
@@ -564,7 +565,7 @@ export function PackageReview({
             </h3>
             {credentials.length === 0 ? (
               <p className="text-foreground-muted text-sm">
-                The package names no stored credential.
+                The sync configuration names no stored credential.
               </p>
             ) : (
               <ul className="flex flex-wrap gap-1.5">
@@ -624,10 +625,10 @@ export function PackageReview({
 }
 
 /**
- * The drop area of a page and the review step of the package file dropped on it. A first check
+ * The drop area of a page and the review step of the sync configuration file dropped on it. A first check
  * the Sync API refuses closes the review step and shows its message under the area.
  */
-export function PackageRegistration({
+export function ConfigurationRegistration({
   action,
   target,
 }: {
@@ -636,9 +637,9 @@ export function PackageRegistration({
   target: ReviewTarget;
 }) {
   /**
-   * The text of the package file under review, where it goes, and the refusal of the last one.
+   * The text of the sync configuration file under review, where it goes, and the refusal of the last one.
    * The target is the page's until the review is moved to the configuration that has the name of
-   * the package.
+   * the sync configuration.
    */
   const [dropped, setDropped] = useState<{ text: string; key: number; target: ReviewTarget }>();
   const [message, setMessage] = useState<string>();
@@ -653,7 +654,7 @@ export function PackageRegistration({
   return (
     <>
       <div className="mb-6">
-        <PackageDropArea
+        <ConfigurationDropArea
           action={action}
           disabled={!canPublish}
           message={message}
@@ -662,7 +663,7 @@ export function PackageRegistration({
         />
       </div>
       {dropped && canPublish && (
-        <PackageReview
+        <ConfigurationReview
           key={dropped.key}
           target={dropped.target}
           document={dropped.text}
@@ -713,8 +714,8 @@ export function ValidationResult({
   locked,
   onRetry,
 }: {
-  check?: PackageCheck;
-  /** The package of the check, which gives the name of the stored credential of a finding. */
+  check?: ConfigurationCheck;
+  /** The sync configuration of the check, which gives the name of the stored credential of a finding. */
   content?: DeclaredContent;
   kind?: ReturnType<typeof resultKind>;
   branch: string;
@@ -764,7 +765,7 @@ export function ValidationResult({
   }
   if (kind !== "findings") return null;
   const more = moreFindingsText(check);
-  // A stored credential can be created or changed while the package stays open; the check then
+  // A stored credential can be created or changed while the sync configuration stays open; the check then
   // has to run again before Register is enabled.
   const aboutCredentials = check.findings.some((f) => checkedCredential(f, content));
   return (

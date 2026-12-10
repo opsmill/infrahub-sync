@@ -1,9 +1,9 @@
 # Map Nautobot 2.x data to the Infrahub example schema for Nautobot 2.x:
 #   https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml
-# Load that schema into the destination Infrahub before you register this package.
+# Load that schema into the destination Infrahub before you register this sync configuration.
 #
 # Converted from examples/nautobot-v2_to_infrahub/config.yml with `infrahub-sync configs convert`.
-# The package holds no token: it names the stored credentials nautobot-token and infrahub-token,
+# The sync configuration holds no token: it names the stored credentials nautobot-token and infrahub-token,
 # which a Credential Manager or an administrator creates before registration.
 #
 # Replace both URLs with addresses that the sync worker can reach. The InfraAutonomousSystem

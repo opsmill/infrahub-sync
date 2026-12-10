@@ -17,7 +17,7 @@ import pytest
 pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import ExecutionFinishWriteback, ProductRun, RunFilters
 from infrahub_sync.service import flow as service_flow
 from tests.service.schedule_fixtures import (
@@ -25,9 +25,9 @@ from tests.service.schedule_fixtures import (
     OWNER_TOKEN,
     WORKER_ID,
     ScheduleApi,
-    package,
     restarted,
     schedule_api,
+    sync_configuration,
 )
 
 if TYPE_CHECKING:
@@ -160,9 +160,9 @@ def test_a_newer_version_is_reported_and_the_schedule_still_runs_its_own(
     schedule_id = api.create(write_target="default-branch")["schedule_id"]
     assert api.get(schedule_id)["newer_version"] is None
 
-    content = package("from-netbox").model_dump(mode="json")
+    content = sync_configuration("from-netbox").model_dump(mode="json")
     content["configuration"]["source"]["settings"]["url"] = "https://netbox-2.example"
-    api.projection.add_configuration_version(api.config_id, ConfigurationPackage.model_validate(content))
+    api.projection.add_configuration_version(api.config_id, SyncConfiguration.model_validate(content))
     listed = api.client.get("/schedules", headers={"Authorization": f"Bearer {OWNER_TOKEN}"}).json()["items"]
 
     assert api.get(schedule_id)["newer_version"] == 2

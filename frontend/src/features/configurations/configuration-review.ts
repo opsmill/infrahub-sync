@@ -1,5 +1,5 @@
 import { isEnvelope, isTimeout, SyncApiUnavailable } from "#/api/errors";
-import type { DeclaredContent, PackageCheck } from "#/api/types";
+import type { ConfigurationCheck, DeclaredContent } from "#/api/types";
 import { plural } from "#/domain/run-state";
 
 /** The largest findings page the Sync API serves; the review step asks for all of it. */
@@ -15,11 +15,11 @@ const READ_FAILED_CODE = "destination-schema-read-failed";
 const UNREACHABLE_READS = new Set(["timeout", "unreachable"]);
 
 export const MESSAGES = {
-  moreThanOneFile: "Drop one package file.",
+  moreThanOneFile: "Drop one sync configuration file.",
   unreadableFile: "The file could not be read. Choose it again.",
-  invalidPackage: "This file is not a YAML or JSON configuration package.",
+  invalidConfiguration: "This file is not a YAML or JSON sync configuration.",
   v2Configuration:
-    "This is a v2 configuration. Convert it with `infrahub-sync configs convert`, then drop the package here. Converting a v2 configuration in the web interface is planned for a later release.",
+    "This is a v2 configuration. Convert it with `infrahub-sync configs convert`, then drop the sync configuration here. Converting a v2 configuration in the web interface is planned for a later release.",
   tooLarge: "The file is larger than the Sync API accepts.",
   publisherRequired: "Publishing requires the Configuration Manager role",
   checkFailed: "Validation did not complete.",
@@ -27,11 +27,11 @@ export const MESSAGES = {
   requestFailed: "The request did not complete. Retry.",
 } as const;
 
-/** The package as the store would keep it. The OpenAPI document types it as an open object. */
-export const declaredContent = (check: PackageCheck): DeclaredContent =>
+/** The sync configuration as the store would keep it. The OpenAPI document types it as an open object. */
+export const declaredContent = (check: ConfigurationCheck): DeclaredContent =>
   check.declared_content as unknown as DeclaredContent;
 
-/** The branch the review step validates against first: the one the package declares, else `main`. */
+/** The branch the review step validates against first: the one the sync configuration declares, else `main`. */
 export function defaultBranch(content: DeclaredContent): string {
   const branch = content.configuration.destination.settings?.branch;
   return typeof branch === "string" && branch.trim() ? branch.trim() : "main";
@@ -50,9 +50,9 @@ export function defaultBranch(content: DeclaredContent): string {
 export type ResultKind = "valid" | "findings" | "unreachable" | "unchecked";
 
 /** True when the page does not hold every finding, so an error finding may be on a later page. */
-const pageIncomplete = (check: PackageCheck) => check.total_findings > check.findings.length;
+const pageIncomplete = (check: ConfigurationCheck) => check.total_findings > check.findings.length;
 
-export function resultKind(check: PackageCheck): ResultKind {
+export function resultKind(check: ConfigurationCheck): ResultKind {
   if (UNREACHABLE_READS.has(check.destination_read)) {
     const onlyReadFailed =
       !pageIncomplete(check) &&
@@ -67,7 +67,7 @@ export function resultKind(check: PackageCheck): ResultKind {
 
 /**
  * What to do when Register is disabled because the destination schema could not be read for a
- * reason the package does not cause; `undefined` when the package is the thing to fix.
+ * reason the sync configuration does not cause; `undefined` when the sync configuration is the thing to fix.
  */
 export function readFailureHint(destinationRead: string): string | undefined {
   switch (destinationRead) {
@@ -83,10 +83,10 @@ export function readFailureHint(destinationRead: string): string | undefined {
 }
 
 /** The warning findings a check returned, which the review step lists without blocking. */
-export const warningFindings = (check: PackageCheck) =>
+export const warningFindings = (check: ConfigurationCheck) =>
   check.findings.filter((f) => f.severity === "warning");
 
-/** One block of a package and the stored credential it names. */
+/** One block of a sync configuration and the stored credential it names. */
 export interface BlockCredential {
   block: "Source" | "Destination";
   name: string;
@@ -94,7 +94,7 @@ export interface BlockCredential {
 
 /**
  * The stored credential that each block of the configuration names, source first, without a
- * value: a package names a stored credential with `credential: <name>` and never holds a value.
+ * value: a sync configuration names a stored credential with `credential: <name>` and never holds a value.
  */
 export function blockCredentials(content: DeclaredContent): BlockCredential[] {
   const { source, destination } = content.configuration;
@@ -129,7 +129,7 @@ export const refusedForMissingCredential = (finding: RefusedCredential) =>
 
 /**
  * Whether creating the stored credential or changing its value answers the finding. It does not
- * for `credential-method-unknown`, where the package sets an `auth_method` that the adapter of
+ * for `credential-method-unknown`, where the sync configuration sets an `auth_method` that the adapter of
  * the block does not accept, nor for a code this page does not know.
  */
 export const refusedCredentialHasRemedy = (finding: RefusedCredential) =>
@@ -144,7 +144,7 @@ export function refusedCredentialText(finding: RefusedCredential): string {
     return `lacks ${neededFields(finding.fields)}.`;
   }
   if (finding.code === "credential-method-unknown") {
-    return "cannot be used: the adapter of the block does not accept the auth_method that the package sets.";
+    return "cannot be used: the adapter of the block does not accept the auth_method that the sync configuration sets.";
   }
   return "cannot be used.";
 }
@@ -155,11 +155,11 @@ export function credentialRefusalNextStep(
   stored: readonly { name: string; fields: readonly string[] }[] | undefined
 ): string {
   if (!findings.every(refusedCredentialHasRemedy)) {
-    return "Correct the package, then add it again. A change to a stored credential does not answer every line above.";
+    return "Correct the sync configuration, then add it again. A change to a stored credential does not answer every line above.";
   }
   return findings.every((f) => refusedCredentialResolved(f, stored))
     ? "Every credential can be used now. Press Register again."
-    : "The package stays open here. Press Register again when each credential can be used.";
+    : "The sync configuration stays open here. Press Register again when each credential can be used.";
 }
 
 /** The title of the notice of a registration refused for its stored credentials. */
@@ -189,7 +189,7 @@ const CHECK_CREDENTIAL_LOCATION = /^\/configuration\/(source|destination)\/crede
 
 /**
  * The stored credential that one finding of the check is about, or `undefined` for any other
- * finding. The finding gives the block in its location; the package gives the name. The fields are
+ * finding. The finding gives the block in its location; the sync configuration gives the name. The fields are
  * in the message of the finding only, so `fields` is empty.
  */
 export function checkedCredential(
@@ -212,7 +212,7 @@ export function renameText(current: string | null | undefined, next: string | nu
 }
 
 /** The sentence under a findings page that does not hold every finding. */
-export function moreFindingsText(check: PackageCheck): string | undefined {
+export function moreFindingsText(check: ConfigurationCheck): string | undefined {
   const more = check.total_findings - check.findings.length;
   if (more <= 0) return undefined;
   return `${plural(more, "more finding", "more findings")}. Run \`infrahub-sync configs check\` to list them all.`;
@@ -223,23 +223,23 @@ export const reviewTitle = (name: string, nextVersion: number) =>
 
 export const NEW_CONFIGURATION_TITLE = "Register a new configuration";
 
-/** The refusal of a package whose name another configuration has: names are unique. */
+/** The refusal of a sync configuration whose name another configuration has: names are unique. */
 export const sameNameText = (name: string | undefined) =>
   name
     ? `A configuration named ${name} already exists.`
-    : "Another configuration already has the name of this package.";
+    : "Another configuration already has the name of this sync configuration.";
 
-/** Why Register stays disabled while another configuration has the name of the package. */
+/** Why Register stays disabled while another configuration has the name of the sync configuration. */
 export const sameNameHint = (name: string | undefined) =>
   name
-    ? `Add the package as a new version of ${name} instead.`
-    : "Add the package as a new version of the configuration that has its name instead.";
+    ? `Add the sync configuration as a new version of ${name} instead.`
+    : "Add the sync configuration as a new version of the configuration that has its name instead.";
 
 /** The Sync API error code of a registration refused because another configuration has the name. */
 export const CONFIGURATION_NAME_IN_USE = "configuration-name-in-use";
 
 /**
- * The configuration that already has the name of the package. `configId` is used only as the
+ * The configuration that already has the name of the sync configuration. `configId` is used only as the
  * target of "add a new version"; the review step never shows it.
  */
 export interface NameInUse {
@@ -263,7 +263,7 @@ export function nameInUseOf(error: unknown): NameInUse | undefined {
 }
 
 /**
- * The configuration, other than `ownConfigId`, that has the name of the package, among the
+ * The configuration, other than `ownConfigId`, that has the name of the sync configuration, among the
  * configurations listed for that name. For a new configuration `ownConfigId` is undefined, so
  * any listed configuration has the name.
  */
@@ -299,11 +299,11 @@ export const validatingText = (branch: string) => `Validating against branch ${b
 export const validText = (branch: string) => `Valid against branch ${branch}`;
 
 export const unchangedText = (version: number) =>
-  `This package is the same as version ${version}. No new version was registered.`;
+  `This sync configuration is the same as version ${version}. No new version was registered.`;
 
-/** Before Register: the package has the checksum of the newest version, so Register adds nothing. */
+/** Before Register: the sync configuration has the checksum of the newest version, so Register adds nothing. */
 export const sameAsNewestText = (version: number) =>
-  `This package is the same as version ${version}. Registering it would add no version.`;
+  `This sync configuration is the same as version ${version}. Registering it would add no version.`;
 
 /** Names the account that registered the version when the Sync API returns it (AGENTS.md, "Sync frontend"). */
 export const registeredMeanwhileText = (version: number, registeredBy?: string | null) =>
@@ -327,7 +327,7 @@ export function refusalMessage(error: unknown): string | undefined {
   if (!isEnvelope(error)) return undefined;
   const { status, reason, message } = error.error;
   if (status >= 500 || status === 408 || status === 429) return undefined;
-  if (reason === "invalid_package") return MESSAGES.invalidPackage;
+  if (reason === "invalid_configuration") return MESSAGES.invalidConfiguration;
   if (reason === "v2_configuration") return MESSAGES.v2Configuration;
   if (status === 413) return MESSAGES.tooLarge;
   if (isPublishingRefusal(error)) return `${MESSAGES.publisherRequired}.`;

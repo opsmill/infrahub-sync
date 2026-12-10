@@ -8,11 +8,11 @@ class DemoError(RuntimeError):
 
 
 class DemoAssetError(DemoError):
-    """A bundled demo asset (the schema or the NetBox package) cannot be found or read."""
+    """A bundled demo asset (the schema or the NetBox sync configuration) cannot be found or read."""
 
 
-class DemoPackageError(DemoError):
-    """The NetBox package does not have the shape the address rewrite expects."""
+class DemoConfigurationError(DemoError):
+    """The NetBox sync configuration does not have the shape the address rewrite expects."""
 
 
 class DemoSchemaError(DemoError):

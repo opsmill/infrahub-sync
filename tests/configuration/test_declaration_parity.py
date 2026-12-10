@@ -1,7 +1,7 @@
 """Parity of validation between the adapter tables and the adapter declarations (spec 031, FR-012).
 
 The JSON files under ``tests/data/declaration_parity/`` were produced from the fixed adapter tables,
-before any reader was changed. A fixed set of packages must give the same findings, the same warnings
+before any reader was changed. A fixed set of sync configurations must give the same findings, the same warnings
 and the same credential field maps after the readers take their facts from the declarations.
 
 The test reaches validation through four functions only: `_evaluate`, `_stored_credentials`,
@@ -28,7 +28,7 @@ from typing import Any
 import pytest
 import yaml
 
-from infrahub_sync.configuration import ConfigurationPackage, ValidationFinding, collect_findings
+from infrahub_sync.configuration import SyncConfiguration, ValidationFinding, collect_findings
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
     UnknownAdapterCapabilitiesError,
@@ -120,46 +120,46 @@ def _declaration_arguments() -> dict[str, Any]:
     return {"declarations": PACKAGED_DECLARATIONS}
 
 
-def _evaluate(package: ConfigurationPackage) -> dict[str, Any]:
-    """Return the findings and the two warning families of one package."""
+def _evaluate(sync_configuration: SyncConfiguration) -> dict[str, Any]:
+    """Return the findings and the two warning families of one sync configuration."""
     return {
         "findings": _findings(
             tuple(
                 finding
-                for finding in collect_findings(package, **_declaration_arguments())
-                # Not a fact of a declaration: the finding exists for every package that sets
+                for finding in collect_findings(sync_configuration, **_declaration_arguments())
+                # Not a fact of a declaration: the finding exists for every sync configuration that sets
                 # `source.adapter`, whatever the declarations say, and it was added after the baseline
                 # was recorded (spec 031, FR-024). `test_adapter_override.py` holds its tests.
                 if finding.code != ADAPTER_OVERRIDE_NOT_SUPPORTED
             )
         ),
-        "omission_warnings": _findings(accumulate_intentional_omissions(package)),
+        "omission_warnings": _findings(accumulate_intentional_omissions(sync_configuration)),
         "optional_feature_warnings": _findings(
-            accumulate_unqualified_optional_features(package, **_declaration_arguments())
+            accumulate_unqualified_optional_features(sync_configuration, **_declaration_arguments())
         ),
     }
 
 
-def _stored_credentials(package: ConfigurationPackage) -> dict[str, Any]:
+def _stored_credentials(sync_configuration: SyncConfiguration) -> dict[str, Any]:
     """Return the stored credential findings when no credential exists, and when each holds no field."""
     return {
         "credential_does_not_exist": _stored(
-            stored_credential_findings(package, lambda _name: None, **_declaration_arguments())
+            stored_credential_findings(sync_configuration, lambda _name: None, **_declaration_arguments())
         ),
         "credential_holds_no_field": _stored(
-            stored_credential_findings(package, lambda _name: (), **_declaration_arguments())
+            stored_credential_findings(sync_configuration, lambda _name: (), **_declaration_arguments())
         ),
     }
 
 
-def _destination_schema(package: ConfigurationPackage) -> dict[str, Any]:
-    """Return the destination schema findings of a package whose destination is not read over the network.
+def _destination_schema(sync_configuration: SyncConfiguration) -> dict[str, Any]:
+    """Return the destination schema findings of a sync configuration whose destination is not read over the network.
 
-    Only the packages named ``destination-schema/...`` are evaluated here. Their destination either
+    Only the sync configurations named ``destination-schema/...`` are evaluated here. Their destination either
     declares no schema validation, or names a stored credential that no caller gives, which refuses
     the read before any request.
     """
-    validation = collect_destination_schema_findings(package, **_declaration_arguments())
+    validation = collect_destination_schema_findings(sync_configuration, **_declaration_arguments())
     return {
         "destination_schema_findings": _findings(validation.findings),
         "destination_schema_fingerprint": validation.schema_fingerprint,
@@ -209,7 +209,7 @@ def _dump(data: dict[str, Any]) -> str:
     return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
 
 
-# --- The fixed set of packages -------------------------------------------------------------------
+# --- The fixed set of sync configurations -------------------------------------------------------------------
 
 
 def _content(source: dict[str, Any], destination: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -224,28 +224,28 @@ def _content(source: dict[str, Any], destination: dict[str, Any] | None = None) 
 
 
 def _in_role(role: str, block: dict[str, Any]) -> dict[str, Any]:
-    """Return a package with ``block`` as the source, or as the destination of a NetBox source."""
+    """Return a sync configuration with ``block`` as the source, or as the destination of a NetBox source."""
     if role == "source":
         return _content(block)
     return _content({"name": "netbox", "settings": {"url": "https://netbox.example"}}, block)
 
 
-def _crafted_packages() -> dict[str, dict[str, Any]]:
-    """Return the packages written for the finding codes that depend on a declaration."""
-    packages: dict[str, dict[str, Any]] = {}
+def _crafted_configurations() -> dict[str, dict[str, Any]]:
+    """Return the sync configurations written for the finding codes that depend on a declaration."""
+    sync_configurations: dict[str, dict[str, Any]] = {}
     for adapter in (*ADAPTERS, UNKNOWN_ADAPTER):
         for role in ROLES:
             # Every setting name with no value: only the check of the allowed settings reports.
-            packages[f"settings-without-value/{role}/{adapter}"] = _in_role(
+            sync_configurations[f"settings-without-value/{role}/{adapter}"] = _in_role(
                 role, {"name": adapter, "settings": dict.fromkeys(SETTING_NAMES)}
             )
             # Every setting name with a value: the credential settings and the URL settings report too.
-            packages[f"settings-with-value/{role}/{adapter}"] = _in_role(
+            sync_configurations[f"settings-with-value/{role}/{adapter}"] = _in_role(
                 role, {"name": adapter, "settings": dict.fromkeys(SETTING_NAMES, "https://value.example/path")}
             )
         incremental = _content({"name": adapter, "settings": {}})
         incremental["configuration"]["incremental"] = {"full_resync_every": 5}
-        packages[f"incremental/{adapter}"] = incremental
+        sync_configurations[f"incremental/{adapter}"] = incremental
         endpoints = _content({"name": adapter, "settings": {}})
         endpoints["configuration"]["schema_mapping"] = [
             {"name": "InfraDevice", "mapping": "api/devices"},
@@ -255,13 +255,13 @@ def _crafted_packages() -> dict[str, dict[str, Any]]:
             {"name": "InfraRole", "mapping": "//other.example/api/roles"},
             {"name": "InfraVlan"},
         ]
-        packages[f"mapping-endpoints/{adapter}"] = endpoints
+        sync_configurations[f"mapping-endpoints/{adapter}"] = endpoints
         for label, method in AUTH_METHODS:
             settings = {} if method is None else {"auth_method": method}
-            packages[f"named-credential/{adapter}/{label}"] = _content(
+            sync_configurations[f"named-credential/{adapter}/{label}"] = _content(
                 {"name": adapter, "credential": "source-credential", "settings": settings}
             )
-        packages[f"{DESTINATION_SCHEMA_PREFIX}{adapter}"] = _in_role(
+        sync_configurations[f"{DESTINATION_SCHEMA_PREFIX}{adapter}"] = _in_role(
             "destination",
             {"name": adapter, "credential": "destination-credential", "settings": {"url": "https://value.example"}},
         )
@@ -273,22 +273,22 @@ def _crafted_packages() -> dict[str, dict[str, Any]]:
         {"kind": "InfraDevice", "fields": ["serial_number"]},
         {"kind": "InfraCircuit", "reason": "not synchronized"},
     ]
-    packages["omissions/netbox"] = omissions
-    return packages
+    sync_configurations["omissions/netbox"] = omissions
+    return sync_configurations
 
 
-def _example_packages() -> dict[str, dict[str, Any]]:
-    """Return each example under ``examples/`` that has a ``package.yml``, by directory name."""
-    packages: dict[str, dict[str, Any]] = {}
-    for path in sorted(EXAMPLES.glob("*/package.yml")):
+def _example_configurations() -> dict[str, dict[str, Any]]:
+    """Return each example under ``examples/`` that has a ``sync-configuration.yml``, by directory name."""
+    sync_configurations: dict[str, dict[str, Any]] = {}
+    for path in sorted(EXAMPLES.glob("*/sync-configuration.yml")):
         if path.parent.name in SKIPPED_EXAMPLES:
             continue
-        packages[f"example/{path.parent.name}"] = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return packages
+        sync_configurations[f"example/{path.parent.name}"] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return sync_configurations
 
 
-def _packages() -> dict[str, dict[str, Any]]:
-    return {**_example_packages(), **_crafted_packages()}
+def _configurations() -> dict[str, dict[str, Any]]:
+    return {**_example_configurations(), **_crafted_configurations()}
 
 
 def _field_map_cases() -> dict[str, tuple[str, dict[str, Any]]]:
@@ -299,20 +299,20 @@ def _field_map_cases() -> dict[str, tuple[str, dict[str, Any]]]:
     return cases
 
 
-PACKAGES = _packages()
+CONFIGURATIONS = _configurations()
 FIELD_MAP_CASES = _field_map_cases()
 
 
-def _package_result(name: str) -> dict[str, Any]:
-    package = ConfigurationPackage.model_validate(copy.deepcopy(PACKAGES[name]))
-    result = {**_evaluate(package), **_stored_credentials(package)}
+def _configuration_result(name: str) -> dict[str, Any]:
+    sync_configuration = SyncConfiguration.model_validate(copy.deepcopy(CONFIGURATIONS[name]))
+    result = {**_evaluate(sync_configuration), **_stored_credentials(sync_configuration)}
     if name.startswith(DESTINATION_SCHEMA_PREFIX):
-        result.update(_destination_schema(package))
+        result.update(_destination_schema(sync_configuration))
     return result
 
 
 def _current_findings() -> dict[str, Any]:
-    return {name: _package_result(name) for name in PACKAGES}
+    return {name: _configuration_result(name) for name in CONFIGURATIONS}
 
 
 def _current_field_maps() -> dict[str, Any]:
@@ -341,17 +341,17 @@ def _write_baseline_on_request() -> None:
 # --- The comparison ------------------------------------------------------------------------------
 
 
-def test_the_baseline_holds_exactly_the_fixed_set_of_packages() -> None:
-    assert sorted(_baseline(FINDINGS_FILE)) == sorted(PACKAGES)
+def test_the_baseline_holds_exactly_the_fixed_set_of_configurations() -> None:
+    assert sorted(_baseline(FINDINGS_FILE)) == sorted(CONFIGURATIONS)
 
 
 def test_the_baseline_holds_exactly_the_fixed_set_of_credential_blocks() -> None:
     assert sorted(_baseline(FIELD_MAPS_FILE)) == sorted(FIELD_MAP_CASES)
 
 
-@pytest.mark.parametrize("name", sorted(PACKAGES))
-def test_a_package_gives_the_findings_of_the_baseline(name: str) -> None:
-    assert _package_result(name) == _baseline(FINDINGS_FILE)[name]
+@pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
+def test_a_configuration_gives_the_findings_of_the_baseline(name: str) -> None:
+    assert _configuration_result(name) == _baseline(FINDINGS_FILE)[name]
 
 
 @pytest.mark.parametrize("name", sorted(FIELD_MAP_CASES))
@@ -361,11 +361,11 @@ def test_a_block_gives_the_credential_field_map_of_the_baseline(name: str) -> No
     assert _field_map(adapter, settings) == _baseline(FIELD_MAPS_FILE)[name]
 
 
-def test_every_example_with_a_package_is_in_the_set() -> None:
-    examples = {path.parent.name for path in EXAMPLES.glob("*/package.yml")}
+def test_every_example_with_a_configuration_is_in_the_set() -> None:
+    examples = {path.parent.name for path in EXAMPLES.glob("*/sync-configuration.yml")}
 
     assert examples
-    assert {f"example/{name}" for name in examples - set(SKIPPED_EXAMPLES)} <= set(PACKAGES)
+    assert {f"example/{name}" for name in examples - set(SKIPPED_EXAMPLES)} <= set(CONFIGURATIONS)
 
 
 # --- The baseline is not empty where a declaration decides ---------------------------------------
@@ -398,7 +398,7 @@ def _codes(name: str, family: str = "findings") -> set[str]:
         ("destination-schema/infrahub", "destination_schema_findings", "destination-schema-read-failed"),
     ],
 )
-def test_the_baseline_holds_the_finding_that_a_package_was_written_for(name: str, family: str, code: str) -> None:
+def test_the_baseline_holds_the_finding_that_a_configuration_was_written_for(name: str, family: str, code: str) -> None:
     assert code in _codes(name, family)
 
 

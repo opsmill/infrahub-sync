@@ -34,7 +34,7 @@ from infrahub_sync.product_store import (
 )
 from infrahub_sync.product_store import stored_credentials as credential_statements
 from infrahub_sync.product_store.stored_credentials import VersionCredentialsMissingError
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
 if TYPE_CHECKING:
@@ -62,9 +62,9 @@ def _store(projection: ProductProjection, name: str = CREDENTIAL) -> None:
     )
 
 
-def _package(name: str, *, source: str | None, destination: str | None = None) -> dict[str, Any]:
-    """Return a package with this configuration name, whose blocks name these credentials or none."""
-    data = package_data()
+def _configuration(name: str, *, source: str | None, destination: str | None = None) -> dict[str, Any]:
+    """Return a sync configuration with this configuration name, whose blocks name these credentials or none."""
+    data = configuration_data()
     data["configuration"]["name"] = name
     for block, credential in (("source", source), ("destination", destination)):
         if credential is not None:
@@ -74,12 +74,16 @@ def _package(name: str, *, source: str | None, destination: str | None = None) -
 
 def _register(projection: ProductProjection, name: str = "from-netbox", *, source: str | None = CREDENTIAL) -> str:
     """Register a configuration whose first version names the credential, and return its identifier."""
-    return configs.register(package=_package(name, source=source), projection=projection).configuration.config_id
+    return configs.register(
+        sync_configuration=_configuration(name, source=source), projection=projection
+    ).configuration.config_id
 
 
 def _new_version(projection: ProductProjection, config_id: str, name: str = "from-netbox") -> None:
     """Register a second version that names no credential."""
-    registered = configs.create_version(config_id=config_id, package=_package(name, source=None), projection=projection)
+    registered = configs.create_version(
+        config_id=config_id, sync_configuration=_configuration(name, source=None), projection=projection
+    )
     assert registered.version.registry_version == 2
 
 
@@ -154,7 +158,8 @@ def test_the_latest_version_of_a_configuration_blocks_the_deletion(projection: P
 def test_a_configuration_whose_two_blocks_name_the_credential_is_listed_once(projection: ProductProjection) -> None:
     _store(projection)
     registered = configs.register(
-        package=_package("from-netbox", source=CREDENTIAL, destination=CREDENTIAL), projection=projection
+        sync_configuration=_configuration("from-netbox", source=CREDENTIAL, destination=CREDENTIAL),
+        projection=projection,
     )
 
     with pytest.raises(CredentialInUseError) as refused:

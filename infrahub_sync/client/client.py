@@ -61,6 +61,8 @@ from .models import (
     ChangeScheduleRequest,
     ConfigErrorEnvelope,
     ConfigMutationRequest,
+    ConfigurationCheckRequest,
+    ConfigurationCheckResource,
     ConfigurationPage,
     ConfigurationSummaryResource,
     ConfigurationVersionPage,
@@ -78,8 +80,6 @@ from .models import (
     HealthResource,
     ListPage,
     OrchestrationSummary,
-    PackageCheckRequest,
-    PackageCheckResource,
     PlanReportPageResource,
     PlanResource,
     PrincipalResource,
@@ -243,8 +243,8 @@ def _refused_credentials(details: Mapping[str, object] | None) -> tuple[RefusedC
     return tuple(RefusedCredential(item.block, item.name, item.code, item.fields) for item in parsed.credentials)
 
 
-class _RefusedPackageDetails(BaseModel):
-    """The ``details`` of a refused package: ``findings`` is absent or a list of validation findings."""
+class _RefusedConfigurationDetails(BaseModel):
+    """The ``details`` of a refused sync configuration: ``findings`` is absent or a list of validation findings."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -252,7 +252,7 @@ class _RefusedPackageDetails(BaseModel):
 
 
 def _refused_findings(details: Mapping[str, object] | None) -> tuple[RefusedFinding, ...]:
-    """Return the findings that the ``details`` of a package refused by validation hold.
+    """Return the findings that the ``details`` of a sync configuration refused by validation hold.
 
     An answer without ``details``, or whose details hold no ``findings``, has none.
 
@@ -262,7 +262,7 @@ def _refused_findings(details: Mapping[str, object] | None) -> tuple[RefusedFind
     """
     if details is None:
         return ()
-    parsed = _RefusedPackageDetails.model_validate(details)
+    parsed = _RefusedConfigurationDetails.model_validate(details)
     return tuple(RefusedFinding(item.code, item.severity, item.location, item.message) for item in parsed.findings)
 
 
@@ -437,7 +437,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         raise error
 
     def register_config(self, request: ConfigMutationRequest, idempotency_key: str) -> RegisteredConfigurationResource:
-        """Register a configuration package idempotently."""
+        """Register a sync configuration idempotently."""
 
         return self._request_model(
             "register_config",
@@ -564,10 +564,10 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             config_route=True,
         )
 
-    def check_package(
-        self, request: PackageCheckRequest, *, offset: int = 0, limit: int = 256, branch: str | None = None
-    ) -> PackageCheckResource:
-        """Validate a package without registering it and return one findings page.
+    def check_configuration(
+        self, request: ConfigurationCheckRequest, *, offset: int = 0, limit: int = 256, branch: str | None = None
+    ) -> ConfigurationCheckResource:
+        """Validate a sync configuration without registering it and return one findings page.
 
         The service stores nothing. With ``branch``, it also reads the destination schema of that
         Infrahub branch; ``destination_read`` in the result says whether the read succeeded.
@@ -575,10 +575,10 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         """
 
         return self._request_model(
-            "check_package",
+            "check_configuration",
             "POST",
             "/configs/validate",
-            model=PackageCheckResource,
+            model=ConfigurationCheckResource,
             success={200},
             body=request,
             params=self._validation_params(offset, limit, branch),

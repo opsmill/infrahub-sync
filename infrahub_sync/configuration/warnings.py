@@ -1,4 +1,4 @@
-"""The warning families over one declared configuration package.
+"""The warning families over one declared sync configuration.
 
 The declared-content core (``validation.py``) emits errors only and its frozen code
 enumeration stays untouched; this module owns the warning channel's finding codes and
@@ -10,12 +10,12 @@ error, never a warning.
 
 The declared-omission family: one ``intentional-omission`` warning per ``omissions``
 entry, at the declaration itself, so the validation report states declared intent rather
-than silence. An omission that names content a schema mapping also maps is a package
+than silence. An omission that names content a schema mapping also maps is a sync configuration
 defect, not a preference — the ``omission-contradicts-mapping`` **error** replaces the
 warning at that location, which keeps the omissions section from silently rotting as
 mappings evolve.
 
-The unqualified-optional-feature family: a package declaring the optional ``incremental``
+The unqualified-optional-feature family: a sync configuration declaring the optional ``incremental``
 feature against a source whose capability declaration does not qualify it silently runs
 full extraction, and ``optional-feature-unqualified`` names that declaration. A source
 with no capability declaration at all stays the core's own error — a missing capability
@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .models import REDACTED, ConfigurationPackage, ValidationFinding
+from .models import REDACTED, SyncConfiguration, ValidationFinding
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -56,10 +56,10 @@ _UNQUALIFIED_INCREMENTAL_MESSAGE = (
 )
 
 
-def _mapped_field_names(package: ConfigurationPackage) -> dict[str, frozenset[str]]:
+def _mapped_field_names(sync_configuration: SyncConfiguration) -> dict[str, frozenset[str]]:
     """Return every mapped kind with the field names its mapping entries declare."""
     mapped: dict[str, set[str]] = {}
-    for mapping in package.configuration.schema_mapping:
+    for mapping in sync_configuration.configuration.schema_mapping:
         field_names = mapped.setdefault(mapping.name, set())
         field_names.update(field.name for field in mapping.fields)
     return {kind: frozenset(field_names) for kind, field_names in mapped.items()}
@@ -92,7 +92,7 @@ def _redacted_reason(reason: str | None, secrets: Sequence[str]) -> str | None:
 
 
 def accumulate_intentional_omissions(
-    package: ConfigurationPackage, secrets: Sequence[str] = ()
+    sync_configuration: SyncConfiguration, secrets: Sequence[str] = ()
 ) -> tuple[ValidationFinding, ...]:
     """Report each declared omission at its declaration: a warning, or the contradiction error.
 
@@ -102,9 +102,9 @@ def accumulate_intentional_omissions(
     ``secrets`` are the collected values the reason must not disclose. The reason is replaced
     whole before the finding is constructed, because the model normalizes what it stores.
     """
-    mapped = _mapped_field_names(package)
+    mapped = _mapped_field_names(sync_configuration)
     findings: list[ValidationFinding] = []
-    for index, omission in enumerate(package.omissions):
+    for index, omission in enumerate(sync_configuration.omissions):
         location = f"/omissions/{index}"
         if _contradicts(omission, mapped):
             findings.append(
@@ -130,7 +130,7 @@ def accumulate_intentional_omissions(
 
 
 def accumulate_unqualified_optional_features(
-    package: ConfigurationPackage, *, declarations: DeclarationSource
+    sync_configuration: SyncConfiguration, *, declarations: DeclarationSource
 ) -> tuple[ValidationFinding, ...]:
     """Warn where a declared optional feature has no capability that qualifies it.
 
@@ -139,9 +139,9 @@ def accumulate_unqualified_optional_features(
     that role and its subtree is unevaluable. ``declarations`` gives the declaration of the
     source adapter.
     """
-    if package.configuration.incremental is None:
+    if sync_configuration.configuration.incremental is None:
         return ()
-    declaration = declarations.get(package.configuration.source.name)
+    declaration = declarations.get(sync_configuration.configuration.source.name)
     if declaration is None or declaration.incremental_extraction:
         return ()
     return (

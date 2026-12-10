@@ -468,7 +468,7 @@ def test_dev_smoke_seeds_then_runs_the_suite_against_the_dev_stack(
 def test_dev_smoke_installs_the_netbox_adapter_before_the_suite(
     context: Context, fake: FakeDocker, credential_store: CredentialStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The NetBox package rows register a package whose source is `netbox`, which needs an installed version."""
+    """The NetBox sync configuration rows register a sync configuration whose source is `netbox`, which needs an installed version."""
     monkeypatch.setattr(dev, "_infrahub_reachable", lambda _address: True)
     monkeypatch.setattr(dev, "load_smoke_dataset", lambda _context, _address, _token: None)
     monkeypatch.delenv(dev.DEMO_ADAPTER_TOKEN_VARIABLE, raising=False)
@@ -1256,10 +1256,12 @@ def test_development_credentials_names_what_the_shipped_examples_name(
 
 @pytest.mark.parametrize("example", ["netbox_to_infrahub"])
 def test_the_shipped_example_names_the_credentials_the_tasks_store(example: str) -> None:
-    package = yaml.safe_load((dev.REPO_BASE / "examples" / example / "package.yml").read_text(encoding="utf-8"))
+    sync_configuration = yaml.safe_load(
+        (dev.REPO_BASE / "examples" / example / "sync-configuration.yml").read_text(encoding="utf-8")
+    )
 
-    assert package["configuration"]["source"]["credential"] == dev.NETBOX_CREDENTIAL
-    assert package["configuration"]["destination"]["credential"] == dev.INFRAHUB_CREDENTIAL
+    assert sync_configuration["configuration"]["source"]["credential"] == dev.NETBOX_CREDENTIAL
+    assert sync_configuration["configuration"]["destination"]["credential"] == dev.INFRAHUB_CREDENTIAL
 
 
 def test_a_sync_api_without_an_admin_token_cannot_store_credentials() -> None:

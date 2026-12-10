@@ -17,12 +17,12 @@ from pydantic import BaseModel, ConfigDict
 
 from infrahub_sync.client.errors import CONFIGURATION_NAME_IN_USE, configuration_name_in_use_message
 from infrahub_sync.client.models import (
+    ConfigurationCheckResource,
     ConfigurationPage,
     ConfigurationSummaryResource,
     ConfigurationVersionPage,
     ConfigurationVersionResource,
     ConfigurationVersionSummaryResource,
-    PackageCheckResource,
     RegisteredConfigurationResource,
     RegisteredVersionResource,
     ValidationReportResource,
@@ -73,13 +73,13 @@ CONFIG_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
 # The errors the two registration routes declare: a refused request, authentication and
 # authorization, and a name or an idempotency key in use. A 400 is a `ConfigErrorEnvelope` of the
 # family `request`. A 422 has two bodies: a request that does not match the API schema is an
-# `ErrorEnvelope`, and a package that the validation refuses is a `ConfigErrorEnvelope`.
+# `ErrorEnvelope`, and a sync configuration that the validation refuses is a `ConfigErrorEnvelope`.
 # The refusals of the adapter version that answer 422: the request cannot succeed as it is sent.
 _MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {
     400: {
         "model": ConfigErrorEnvelope,
         "description": (
-            "The request sets both or neither of `package` and `document`, or `document` is not a YAML "
+            "The request sets both or neither of `configuration` and `document`, or `document` is not a YAML "
             "or JSON mapping (`ConfigErrorEnvelope`, family `request`)."
         ),
     },
@@ -88,7 +88,7 @@ _MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {
         "model": ErrorEnvelope | ConfigErrorEnvelope,
         "description": (
             "The request does not match the API schema (`ErrorEnvelope`), or the validation refused "
-            "the package (`ConfigErrorEnvelope`, family `validation`)."
+            "the sync configuration (`ConfigErrorEnvelope`, family `validation`)."
         ),
     },
 }
@@ -98,19 +98,19 @@ _MAX_VALIDATION_FINDINGS_PAGE = 256
 
 # The refusal of a document that is not a mapping with string keys, or whose YAML aliases expand
 # past `_MAX_DOCUMENT_VALUES` values (`POST /configs/validate`).
-INVALID_PACKAGE_REASON = "invalid_package"
+INVALID_CONFIGURATION_REASON = "invalid_configuration"
 # The message of `409 idempotency-in-progress`: another attempt with the same key holds the receipt.
 _IN_PROGRESS_MESSAGE = "the matching request is still being processed"
-# The refusal of a v2 `config.yml` sent where a configuration package is expected.
+# The refusal of a v2 `config.yml` sent where a sync configuration is expected.
 V2_CONFIGURATION_REASON = "v2_configuration"
 V2_CONFIGURATION_MESSAGE = (
-    "this is a v2 configuration, not a configuration package; "
-    "convert it with `infrahub-sync configs convert`, then check the package it writes"
+    "this is a v2 configuration, not a sync configuration; "
+    "convert it with `infrahub-sync configs convert`, then check the sync configuration it writes"
 )
 
 
-class PackageCheckRequest(BaseModel):
-    """The body of `POST /configs/validate`: a package as JSON, or the text of a package file.
+class ConfigurationCheckRequest(BaseModel):
+    """The body of `POST /configs/validate`: a sync configuration as JSON, or the text of a sync configuration file.
 
     Exactly one field is set. The route checks that rule itself, so that breaking it is the
     `request` refusal of the contract rather than a schema refusal, and so that it is checked
@@ -118,17 +118,21 @@ class PackageCheckRequest(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
-    package: dict[str, Any] | None = None
+    configuration: dict[str, Any] | None = None
     document: str | None = None
 
 
-def _is_v2_configuration(package: Mapping[str, Any]) -> bool:
-    """Return whether a mapping is a v2 `config.yml` rather than a configuration package."""
-    return "configuration" not in package and "source" in package and "destination" in package
+def _is_v2_configuration(sync_configuration: Mapping[str, Any]) -> bool:
+    """Return whether a mapping is a v2 `config.yml` rather than a sync configuration."""
+    return (
+        "configuration" not in sync_configuration
+        and "source" in sync_configuration
+        and "destination" in sync_configuration
+    )
 
 
-# Most values a package document may hold, counting a YAML alias once at every place it is
-# used. A few hundred bytes of nested aliases expand to billions of values, and the package
+# Most values a sync configuration document may hold, counting a YAML alias once at every place it is
+# used. A few hundred bytes of nested aliases expand to billions of values, and the sync configuration
 # checks walk every one of them, so such a document would hold a request thread for hours.
 _MAX_DOCUMENT_VALUES = 1_000_000
 
@@ -151,8 +155,8 @@ def _within_document_value_limit(value: object) -> bool:
     return not pending
 
 
-def _document_package(document: str) -> dict[str, Any]:
-    """Parse a package file's text as the CLI does, refusing anything but a non-empty mapping.
+def _document_configuration(document: str) -> dict[str, Any]:
+    """Parse a sync configuration file's text as the CLI does, refusing anything but a non-empty mapping.
 
     A document whose aliases expand past `_MAX_DOCUMENT_VALUES` values is refused the same
     way. The refusal is fixed text: the parser's error would repeat the document.
@@ -160,17 +164,17 @@ def _document_package(document: str) -> dict[str, Any]:
     try:
         value = yaml.safe_load(document)
     except (yaml.YAMLError, ValueError, RecursionError):
-        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON) from None
+        raise ConfigurationAPIError(400, "request", reason=INVALID_CONFIGURATION_REASON) from None
     if type(value) is not dict or not value or not all(type(key) is str for key in value):  # pylint: disable=unidiomatic-typecheck
-        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON)
+        raise ConfigurationAPIError(400, "request", reason=INVALID_CONFIGURATION_REASON)
     if not _within_document_value_limit(value):
-        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON)
+        raise ConfigurationAPIError(400, "request", reason=INVALID_CONFIGURATION_REASON)
     return cast("dict[str, Any]", value)
 
 
 def _registrable_document(document: str) -> dict[str, Any]:
-    """Parse a package file's text for registration, refusing it as `POST /configs/validate` does."""
-    content = _document_package(document)
+    """Parse a sync configuration file's text for registration, refusing it as `POST /configs/validate` does."""
+    content = _document_configuration(document)
     if _is_v2_configuration(content):
         raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
     return content
@@ -190,8 +194,8 @@ class ConfigurationAPIError(Exception):
         self.status = status
         self.family = family
         self.reason = reason
-        # Set on a package that validation refused: `{"findings": [...]}` with the findings of
-        # the package, and `{"credentials": [{"block", "name", "code", "fields"}]}` when it names
+        # Set on a sync configuration that validation refused: `{"findings": [...]}` with the findings of
+        # the sync configuration, and `{"credentials": [{"block", "name", "code", "fields"}]}` when it names
         # stored credentials which cannot serve their blocks. Neither holds a value.
         self.details = details
 
@@ -261,7 +265,7 @@ class ConfigurationRoutes:
         self._projection = product_projection
         self._service = service
         self._secrets = secrets
-        # The declarations that every operation validates a package with. The routes are an entry
+        # The declarations that every operation validates a sync configuration with. The routes are an entry
         # point, so without a source from the caller they name the one of the Sync package.
         self._declarations: DeclarationSource = PACKAGED_DECLARATIONS if declarations is None else declarations
         # Reads the fields of a stored credential for the destination schema read of `validate`;
@@ -282,7 +286,7 @@ class ConfigurationRoutes:
 
         Raises:
             ServiceAPIError: ``409 configuration-name-in-use`` when another configuration has
-                the name of the package; ``details`` names that configuration.
+                the name of the sync configuration; ``details`` names that configuration.
         """
         try:
             return operation(projection=self._projection, **kwargs)
@@ -339,15 +343,15 @@ class ConfigurationRoutes:
     def _refusal_details(
         self, findings: Sequence[ValidationFinding], refused: tuple[StoredCredentialFinding, ...]
     ) -> dict[str, Any] | None:
-        """Return the details of a package that validation refused, or ``None`` when it has none.
+        """Return the details of a sync configuration that validation refused, or ``None`` when it has none.
 
-        - ``findings``: every finding of the refused package, in the order of a validation
+        - ``findings``: every finding of the refused sync configuration, in the order of a validation
           report, each redacted with the secrets of this server as the findings of a report are
-          (spec 031, FR-025). A caller reads here why the package was refused, for example
+          (spec 031, FR-025). A caller reads here why the sync configuration was refused, for example
           ``missing-adapter`` or ``adapter-override-not-supported``.
         - ``credentials``: one entry for each block whose named stored credential does not exist
           or does not hold a field the block needs: the block, the credential name, the code and
-          the field names. A name comes from the package, so it is redacted as the message of a
+          the field names. A name comes from the sync configuration, so it is redacted as the message of a
           finding is. A block, a code and a field name come from fixed lists.
 
         No entry holds a credential value.
@@ -366,7 +370,7 @@ class ConfigurationRoutes:
 
     def register(
         self,
-        package: dict[str, Any],
+        sync_configuration: dict[str, Any],
         *,
         actor: str | None = None,
         reason: str | None = None,
@@ -374,7 +378,7 @@ class ConfigurationRoutes:
         event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
         answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> RegisteredConfigurationResource:
-        """Register a package and return its configuration and first version.
+        """Register a sync configuration and return its configuration and first version.
 
         ``actor`` and ``reason`` are recorded on the first version, with this server's
         secrets redacted; ``registered_without_validation`` marks it. ``event_for`` and
@@ -383,7 +387,7 @@ class ConfigurationRoutes:
 
         result = self._call(
             self._service.register,
-            package=package,
+            sync_configuration=sync_configuration,
             actor=actor,
             reason=reason,
             registered_without_validation=registered_without_validation,
@@ -397,7 +401,7 @@ class ConfigurationRoutes:
     def create_version(
         self,
         config_id: str,
-        package: dict[str, Any],
+        sync_configuration: dict[str, Any],
         *,
         actor: str | None = None,
         reason: str | None = None,
@@ -409,7 +413,7 @@ class ConfigurationRoutes:
 
         ``actor`` and ``reason`` are recorded on a created version, with this server's
         secrets redacted; ``registered_without_validation`` marks it. An identical stored
-        version keeps its own values. The package is validated with the active version of the
+        version keeps its own values. The sync configuration is validated with the active version of the
         adapter that its source names (spec 031, FR-022). ``event_for`` and ``answer`` reach the
         transaction that adds or finds the version (spec 037).
 
@@ -419,7 +423,7 @@ class ConfigurationRoutes:
         result = self._call(
             self._service.create_version,
             config_id=config_id,
-            package=package,
+            sync_configuration=sync_configuration,
             actor=actor,
             reason=reason,
             registered_without_validation=registered_without_validation,
@@ -516,45 +520,47 @@ class ConfigurationRoutes:
             {
                 "config_id": report.config_id,
                 "registry_version": report.registry_version,
-                "package_checksum": report.package_checksum,
+                "configuration_checksum": report.configuration_checksum,
                 "destination_schema_fingerprint": report.destination_schema_fingerprint,
                 **self._findings_page(report.findings, offset=offset, limit=limit),
             }
         )
 
-    def check_package(
+    def check_configuration(
         self,
         *,
-        package: dict[str, Any] | None,
+        sync_configuration: dict[str, Any] | None,
         document: str | None,
         offset: int = 0,
         limit: int = _MAX_VALIDATION_FINDINGS_PAGE,
         branch: str | None = None,
-    ) -> PackageCheckResource:
-        """Validate a package that is not registered and return the requested findings page.
+    ) -> ConfigurationCheckResource:
+        """Validate a sync configuration that is not registered and return the requested findings page.
 
-        Exactly one of ``package`` and ``document`` is set; ``document`` is the text of a
-        package file, YAML or JSON. Every refusal the registration gives for the same package
+        Exactly one of ``sync_configuration`` and ``document`` is set; ``document`` is the text of a
+        sync configuration file, YAML or JSON. Every refusal the registration gives for the same sync configuration
         is given here. With ``branch``, the destination checks run as for :meth:`validate`, and
         ``destination_read`` says whether the destination was read. Findings are redacted
         with this server's secrets, as for :meth:`validate`. ``declared_content`` is returned
-        as the caller sent it, defaults filled, because its checksum is ``package_checksum``.
+        as the caller sent it, defaults filled, because its checksum is ``configuration_checksum``.
         """
-        if (package is None) == (document is None):
+        if (sync_configuration is None) == (document is None):
             raise ConfigurationAPIError(400, "request")
-        content = _document_package(document) if document is not None else cast("dict[str, Any]", package)
+        content = (
+            _document_configuration(document) if document is not None else cast("dict[str, Any]", sync_configuration)
+        )
         if _is_v2_configuration(content):
             raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
         checked = self._call(
-            self._service.check_package,
-            package=content,
+            self._service.check_configuration,
+            sync_configuration=content,
             secrets=self._secrets,
             declarations=self._declarations,
             **self._destination_options(branch),
         )
-        return PackageCheckResource.model_validate(
+        return ConfigurationCheckResource.model_validate(
             {
-                "package_checksum": checked.package_checksum,
+                "configuration_checksum": checked.configuration_checksum,
                 "name": checked.name,
                 "declared_content": checked.declared_content,
                 "destination_read": checked.destination_read,
@@ -591,24 +597,24 @@ class ConfigurationRoutes:
         operation: str,
         resource_kind: Literal["configuration", "configuration-registry"],
         resource_id: str,
-        package: dict[str, Any] | None,
+        sync_configuration: dict[str, Any] | None,
         reason: str | None,
         registered_without_validation: bool = False,
         document: str | None = None,
     ) -> tuple[int, dict[str, Any]]:
         """Persist one configuration mutation response and replay it exactly.
 
-        Exactly one of ``package`` and ``document`` is set; ``document`` is the text of a
-        package file, YAML or JSON, parsed and refused as :meth:`check_package` does. A
+        Exactly one of ``sync_configuration`` and ``document`` is set; ``document`` is the text of a
+        sync configuration file, YAML or JSON, parsed and refused as :meth:`check_configuration` does. A
         document is fingerprinted by a digest of its text, so a retry replays only when it sends
-        the same text, and a package request keeps the fingerprint it had before documents existed.
+        the same text, and a sync configuration request keeps the fingerprint it had before documents existed.
 
         A key reused with a different ``registered_without_validation`` is refused as for a
         different reason. The fingerprint carries the mark only when it is ``true``, so an
         unmarked request keeps the fingerprint that receipts stored before the mark existed
         were given, and their retries still replay.
         """
-        if (package is None) == (document is None):
+        if (sync_configuration is None) == (document is None):
             raise ConfigurationAPIError(400, "request")
         now = datetime.now(UTC)
         fingerprinted = _mutation_fingerprint(
@@ -616,7 +622,7 @@ class ConfigurationRoutes:
             resource_id=resource_id,
             operation=operation,
             reason=reason,
-            package=package,
+            sync_configuration=sync_configuration,
             document=document,
             registered_without_validation=registered_without_validation,
         )
@@ -657,7 +663,9 @@ class ConfigurationRoutes:
         accepted = _AcceptedEvents(actor, operation, reason)
         answered = False
         try:
-            content = _registrable_document(document) if document is not None else cast("dict[str, Any]", package)
+            content = (
+                _registrable_document(document) if document is not None else cast("dict[str, Any]", sync_configuration)
+            )
             if operation == "register-config":
                 self.register(
                     content,
@@ -698,7 +706,7 @@ class ConfigurationRoutes:
         except ServiceAPIError as error:
             # A name in use, each refusal for the adapter version of the configuration, and a
             # claim that a newer attempt took, are given before anything is stored, so the same
-            # key can be sent again, for example after the package is renamed or after an
+            # key can be sent again, for example after the sync configuration is renamed or after an
             # install of its adapter.
             self._audit(actor, operation, reason, f"refused-{error.code}", *_configuration_of(receipt, None))
             raise
@@ -775,14 +783,14 @@ def _mutation_fingerprint(
     resource_id: str,
     operation: str,
     reason: str | None,
-    package: dict[str, Any] | None,
+    sync_configuration: dict[str, Any] | None,
     document: str | None,
     registered_without_validation: bool,
 ) -> dict[str, Any]:
     """Return the values a configuration mutation's request fingerprint digests.
 
     A document is fingerprinted by a digest of its text, and the mark only when it is ``true``,
-    so a package request without the mark keeps the fingerprint it had before either existed.
+    so a sync configuration request without the mark keeps the fingerprint it had before either existed.
     """
     fingerprinted: dict[str, Any] = {
         "resource_kind": resource_kind,
@@ -791,10 +799,10 @@ def _mutation_fingerprint(
         "reason": reason,
     }
     if document is None:
-        fingerprinted["package"] = package
+        fingerprinted["configuration"] = sync_configuration
     else:
         # A digest, not the text: canonical JSON cannot encode a lone surrogate, which the
-        # parser then refuses as `invalid_package`, as the check route does.
+        # parser then refuses as `invalid_configuration`, as the check route does.
         fingerprinted["document_sha256"] = sha256(document.encode("utf-8", "surrogatepass")).hexdigest()
     if registered_without_validation:
         fingerprinted["registered_without_validation"] = True
@@ -834,7 +842,7 @@ class _AcceptedEvents:
         return self._event(CONFIG_REGISTERED, version)
 
     def version(self, written: tuple[ConfigurationVersion, bool]) -> AuditEvent:
-        """Return the event of a new version, or of a stored version that has the checksum of the package."""
+        """Return the event of a new version, or of a stored version that has the checksum of the sync configuration."""
         version, created = written
         return self._event(CONFIG_VERSION_REGISTERED if created else CONFIG_VERSION_RETRIEVED, version)
 
@@ -865,7 +873,7 @@ def _version_body(written: tuple[ConfigurationVersion, bool]) -> Mapping[str, An
 
 
 def _version_status(written: tuple[ConfigurationVersion, bool]) -> int:
-    """Return ``201`` for a new version and ``200`` for a stored version with the checksum of the package."""
+    """Return ``201`` for a new version and ``200`` for a stored version with the checksum of the sync configuration."""
     return 201 if written[1] else 200
 
 
@@ -899,7 +907,7 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
             operation="register-config",
             resource_kind="configuration-registry",
             resource_id="configs",
-            package=body.package,
+            sync_configuration=body.configuration,
             document=body.document,
             reason=body.reason,
             registered_without_validation=body.registered_without_validation,
@@ -907,27 +915,27 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         return JSONResponse(status_code=status, content=content)
 
     def check_publisher(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
-        """Require package publishing rights before checking a package.
+        """Require sync configuration publishing rights before checking a sync configuration.
 
         A dependency, so the refusal comes before FastAPI validates the body and before any
         parsing or destination read: with a branch, the check connects to the address the
-        package declares with the destination credential this server holds (critique E1).
+        sync configuration declares with the destination credential this server holds (critique E1).
         """
-        require_publisher(principal, "check-config-package")
+        require_publisher(principal, "check-sync configuration")
         return principal
 
     # Registered before the `/configs/{config_id}` routes: `validate` is a valid configuration ID.
     @router.post("/configs/validate")
-    def check_package(
-        body: PackageCheckRequest,
+    def check_configuration(
+        body: ConfigurationCheckRequest,
         _principal: Annotated[Principal, Depends(check_publisher)],
         offset: Annotated[str, page_offset] = "0",
         limit: Annotated[str, page_limit] = str(_MAX_VALIDATION_FINDINGS_PAGE),
         branch: Annotated[str | None, branch_parameter] = None,
-    ) -> PackageCheckResource:
-        """Validate a package without registering it. Requires Configuration Manager."""
-        return routes.check_package(
-            package=body.package,
+    ) -> ConfigurationCheckResource:
+        """Validate a sync configuration without registering it. Requires Configuration Manager."""
+        return routes.check_configuration(
+            sync_configuration=body.configuration,
             document=body.document,
             offset=parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION),
             limit=parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE),
@@ -949,7 +957,7 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
             operation="create-config-version",
             resource_kind="configuration",
             resource_id=config_id,
-            package=body.package,
+            sync_configuration=body.configuration,
             document=body.document,
             reason=body.reason,
             registered_without_validation=body.registered_without_validation,

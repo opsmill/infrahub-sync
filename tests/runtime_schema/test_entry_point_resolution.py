@@ -165,7 +165,7 @@ def test_an_explicit_class_name_resolves_that_exact_class(monkeypatch: pytest.Mo
 def test_an_explicit_class_name_the_distribution_does_not_declare_refuses(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    # The declared class is checksummed into the package, so resolving a different one
+    # The declared class is checksummed into the sync configuration, so resolving a different one
     # would let the executed identity differ from the reviewed one.
     module = _plugin_module(with_model=True)
     _publish(monkeypatch, module, value=module.PluginAdapter if value == "class" else module)
@@ -235,11 +235,11 @@ def test_a_class_valued_entry_point_source_is_refused_for_a_registered_run(
     """The execution-level case, since spec 031: a published entry point serves no registered run.
 
     The loader above still resolves a class-valued entry point for the development loading. A
-    registered run loads the adapter file of its configuration, and a package that names the
+    registered run loads the adapter file of its configuration, and a sync configuration that names the
     entry point in `source.adapter` is refused at registration and at run start.
     """
-    from infrahub_sync.configuration import parse_configuration_package
-    from tests.configuration.validation_packages import credential_package_data
+    from infrahub_sync.configuration import parse_sync_configuration
+    from tests.configuration.validation_configurations import credential_configuration_data
     from tests.runtime_schema.override_refusals import (
         assert_registration_refuses_the_override,
         assert_run_start_refuses_the_override,
@@ -247,15 +247,15 @@ def test_a_class_valued_entry_point_source_is_refused_for_a_registered_run(
 
     module = _plugin_module(with_model=True)
     _publish(monkeypatch, module, value=module.PluginAdapter)
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = [
         {"name": "BuiltinTag", "mapping": "extras.tags", "fields": [{"name": "name", "mapping": "name"}]}
     ]
     content["configuration"]["source"]["adapter"] = ENTRY_POINT
-    package = parse_configuration_package(content)
+    sync_configuration = parse_sync_configuration(content)
 
-    assert_registration_refuses_the_override(package)
-    assert_run_start_refuses_the_override(package, tmp_path)
+    assert_registration_refuses_the_override(sync_configuration)
+    assert_run_start_refuses_the_override(sync_configuration, tmp_path)
 
 
 @pytest.fixture(autouse=True)

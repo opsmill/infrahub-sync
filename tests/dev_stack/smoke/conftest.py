@@ -82,10 +82,10 @@ def skip_unless_the_stack_publishes_the_api(context: Context, settings: dev.DevS
 def smoke_settings() -> dict[str, Any]:
     """The development stack's settings, with derived URLs and tokens.
 
-    The worker runs in a container, so a package names Infrahub by its service name
+    The worker runs in a container, so a sync configuration names Infrahub by its service name
     (`urls["infrahub"]`) while the suite's own Infrahub client uses the host publication
     (`urls["infrahub_host"]`). In dependencies mode (`dev.worker` on the host, after
-    `dev.deps`, which `dev.smoke` reports through `INFRAHUB_SYNC_SMOKE_STACK`), the package
+    `dev.deps`, which `dev.smoke` reports through `INFRAHUB_SYNC_SMOKE_STACK`), the sync configuration
     names the host publication too. Unreadable settings skip like every other
     unavailable-stack condition; these tests never fail for setup reasons.
     """
@@ -112,7 +112,7 @@ def smoke_settings() -> dict[str, Any]:
 
 
 def infrahub_host_url(settings: dict[str, Any]) -> str:
-    """The Infrahub URL the suite itself reaches, which differs from a package's on the dev stack."""
+    """The Infrahub URL the suite itself reaches, which differs from a sync configuration's on the dev stack."""
     return settings["urls"].get("infrahub_host", settings["urls"]["infrahub"])
 
 

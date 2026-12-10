@@ -33,7 +33,7 @@ from infrahub_sync.adapter_files.loading import (
     AdapterLoadError,
     release_loaded_adapters,
 )
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.plan.ownership import WriteDispatchTracker
 from infrahub_sync.plugin_loader import PluginLoader, PluginLoadError
 from infrahub_sync.product_store import (
@@ -54,7 +54,7 @@ from infrahub_sync.service.models import run_adapter_resource
 from infrahub_sync.service.scratch import StageScratch
 from infrahub_sync.utils import get_potenda_from_instance
 from tests.adapter_files.archives import project_adapter_file
-from tests.configuration.validation_packages import credential_package_data, name_source_adapter
+from tests.configuration.validation_configurations import credential_configuration_data, name_source_adapter
 from tests.conftest import SAMPLE_ADAPTER_PROJECTS
 from tests.declaration_sources import PROJECT_ADAPTER_NAMES
 from tests.helpers.stored_credentials import create_stored_credential_names
@@ -63,8 +63,8 @@ from tests.product_store.sample_adapters import (
     SAMPLE,
     expire_versions,
     install_adapter_file,
+    sample_configuration_data,
     sample_installer,
-    sample_package_data,
 )
 from tests.runtime_schema.test_registered_execution import MAPPING, SNAPSHOT, _InfrahubClient
 from tests.service.execution_fixtures import append_execution
@@ -124,17 +124,17 @@ class Site:
         for version in versions:
             install_adapter_file(self.projection, self.files[version])
 
-    def package(self, name: str = "sample-prod", **settings: Any) -> ConfigurationPackage:  # noqa: ANN401
-        """Return a package whose source is the test adapter and reads the records file of the site."""
-        data = sample_package_data(name, **settings)
+    def sync_configuration(self, name: str = "sample-prod", **settings: Any) -> SyncConfiguration:  # noqa: ANN401
+        """Return a sync configuration whose source is the test adapter and reads the records file of the site."""
+        data = sample_configuration_data(name, **settings)
         data["configuration"]["source"]["settings"]["records_path"] = str(self.records)
         data["configuration"]["schema_mapping"] = MAPPING
         data["configuration"]["destination"]["credential"] = _DESTINATION_CREDENTIAL
-        return ConfigurationPackage.model_validate(data)
+        return SyncConfiguration.model_validate(data)
 
     def configuration(self, name: str = "sample-prod", **settings: Any) -> ConfigurationVersion:  # noqa: ANN401
         """Register a configuration whose source names the test adapter."""
-        return self.projection.create_configuration(self.package(name, **settings), registered_by=ADMIN)
+        return self.projection.create_configuration(self.sync_configuration(name, **settings), registered_by=ADMIN)
 
     def run(self, version: ConfigurationVersion, run_id: str, *, operation: str = "plan") -> str:
         """Create a run of one configuration version with a claimed execution, and return its flow run identifier."""
@@ -145,7 +145,7 @@ class Site:
                 configuration_reference=f"{version.config_id}@{version.registry_version}",
                 config_id=version.config_id,
                 registry_version=version.registry_version,
-                package_checksum=version.package_checksum,
+                configuration_checksum=version.configuration_checksum,
                 actor=ADMIN,
                 started_at=datetime.now(UTC),
                 phase="accepted",
@@ -163,7 +163,7 @@ class Site:
         """Resolve the runtime of one stage as the worker does, and return the instance."""
         _, instance, _ = service_flow._worker_execution_context(
             run_id,
-            (version.config_id, version.registry_version, version.package_checksum),
+            (version.config_id, version.registry_version, version.configuration_checksum),
             projection=self.projection,
             run_branch=None,
             stage=stage,
@@ -222,7 +222,7 @@ def _flow(site: Site, monkeypatch: pytest.MonkeyPatch, version: ConfigurationVer
     )
     monkeypatch.setattr(service_flow, "create_markdown_artifact", lambda **_kwargs: None)
     return service_sync_run(  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload
-        run_id, "plan", version.config_id, version.registry_version, version.package_checksum, return_state=True
+        run_id, "plan", version.config_id, version.registry_version, version.configuration_checksum, return_state=True
     )
 
 
@@ -309,7 +309,7 @@ def test_registered_source_import_excludes_deployment_credential(
     assert present is False, "deployment credential reached the adapter import"
 
 
-def test_the_classes_of_a_registered_run_come_from_the_file_and_from_the_sync_package_by_name(
+def test_the_classes_of_a_registered_run_come_from_the_file_and_from_the_sync_configuration_by_name(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No plugin loader and no entry point resolves a class of a registered run (T046)."""
@@ -362,7 +362,7 @@ def test_a_sync_loads_at_its_first_context_before_its_write_lock_and_records_one
             "sync",
             version.config_id,
             version.registry_version,
-            version.package_checksum,
+            version.configuration_checksum,
             None,
             None,
             confirm_writes=True,
@@ -439,12 +439,12 @@ def test_a_source_whose_adapter_has_no_active_version_is_refused_before_any_clas
 ) -> None:
     """The Sync package holds no source adapter: no fallback, and no stored credential is requested (T073, T135)."""
     site.register("1.0.0")
-    data = credential_package_data(f"{name}-prod")
+    data = credential_configuration_data(f"{name}-prod")
     for block in ("source", "destination"):
         del data["configuration"][block]["credential"]
     name_source_adapter(data, name)
     data["configuration"]["schema_mapping"] = MAPPING
-    version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
+    version = site.projection.create_configuration(SyncConfiguration.model_validate(data), registered_by=ADMIN)
     site.run(version, "run-netbox-no-row")
     resolved: list[str] = []
 
@@ -569,7 +569,9 @@ def test_a_run_validates_a_configuration_version_that_has_no_validation_row_and_
     site.register("1.0.0", "1.1.0")
     version = site.configuration()
     # The install of 1.0.0 again validates the latest version only: version 1 has no validation with 1.0.0.
-    site.projection.add_configuration_version(version.config_id, site.package("sample-renamed"), registered_by=ADMIN)
+    site.projection.add_configuration_version(
+        version.config_id, site.sync_configuration("sample-renamed"), registered_by=ADMIN
+    )
     site.register("1.0.0")
 
     state = _flow(site, monkeypatch, version, "run-validates")
@@ -707,11 +709,11 @@ def test_an_error_of_adapter_code_at_import_reaches_no_log_and_no_record_with_it
 
 
 class _StoredVersion:
-    """The durable reads of a stage for a package that names stored credentials, without a store."""
+    """The durable reads of a stage for a sync configuration that names stored credentials, without a store."""
 
-    def __init__(self, package: ConfigurationPackage) -> None:
-        self.package = package
-        self.binding = ("cfg-adapter-loading", 1, package.checksum())
+    def __init__(self, sync_configuration: SyncConfiguration) -> None:
+        self.sync_configuration = sync_configuration
+        self.binding = ("cfg-adapter-loading", 1, sync_configuration.checksum())
 
     def lookup_run(self, run_id: str) -> LookupResult[ProductRun]:
         return LookupResult(
@@ -721,7 +723,7 @@ class _StoredVersion:
                 configuration_reference=f"{self.binding[0]}@{self.binding[1]}",
                 config_id=self.binding[0],
                 registry_version=self.binding[1],
-                package_checksum=self.binding[2],
+                configuration_checksum=self.binding[2],
                 actor="owner",
                 started_at=datetime.now(UTC),
                 phase="reserved",
@@ -733,8 +735,8 @@ class _StoredVersion:
             value=ConfigurationVersion(
                 config_id=config_id,
                 registry_version=registry_version,
-                package_checksum=self.binding[2],
-                declared_content=self.package.model_dump(mode="json"),
+                configuration_checksum=self.binding[2],
+                declared_content=self.sync_configuration.model_dump(mode="json"),
                 created_at=datetime.now(UTC),
             )
         )
@@ -745,7 +747,7 @@ def test_a_refused_run_asked_for_no_credential_value(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: str
 ) -> None:
     """The load comes before the request for the stored credentials (FR-027)."""
-    stored = _StoredVersion(ConfigurationPackage.model_validate(credential_package_data()))
+    stored = _StoredVersion(SyncConfiguration.model_validate(credential_configuration_data()))
     credentials = _CountedCredentials()
     _CountedCredentials.requests = 0
 
@@ -770,9 +772,9 @@ def test_a_refused_run_asked_for_no_credential_value(
 
 def test_a_stored_version_that_sets_source_adapter_is_refused_before_any_credential_request(tmp_path: Path) -> None:
     """Also for an adapter with no registered version: no store is read for this refusal (FR-024a)."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["adapter"] = "acme_adapter.adapter:AcmeAdapter"
-    stored = _StoredVersion(ConfigurationPackage.model_validate(data))
+    stored = _StoredVersion(SyncConfiguration.model_validate(data))
     credentials = _CountedCredentials()
     _CountedCredentials.requests = 0
 

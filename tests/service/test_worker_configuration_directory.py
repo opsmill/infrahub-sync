@@ -20,7 +20,11 @@ pytest.importorskip("opsmill_prefect_extras")
 from infrahub_sync.execution import redaction_scope
 from infrahub_sync.product_store import ProductRun, local_product_projection
 from infrahub_sync.service import flow as service_flow
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, credential_package
+from tests.configuration.validation_configurations import (
+    DESTINATION_CREDENTIAL,
+    SOURCE_CREDENTIAL,
+    credential_configuration,
+)
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.execution_fixtures import serve_released_credentials
 
@@ -37,8 +41,8 @@ def _registered_run(cache: Path, run_id: str) -> tuple[ProductProjection, tuple[
     """One durable run bound to a registered configuration version."""
     projection = local_product_projection(cache)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(credential_package())
-    binding = (version.config_id, version.registry_version, version.package_checksum)
+    version = projection.create_configuration(credential_configuration())
+    binding = (version.config_id, version.registry_version, version.configuration_checksum)
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -46,7 +50,7 @@ def _registered_run(cache: Path, run_id: str) -> tuple[ProductProjection, tuple[
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -75,7 +79,7 @@ def test_a_registered_run_resolves_with_no_configuration_directory(
 ) -> None:
     """Declared content comes from the registry and both adapters from installed code."""
     monkeypatch.delenv(CONFIG_DIR_ENV, raising=False)
-    # The declared package names both credentials, so the Sync API has to release them
+    # The declared sync configuration names both credentials, so the Sync API has to release them
     # for the run to reach the question this test is about.
     serve_released_credentials(
         monkeypatch,
@@ -96,5 +100,5 @@ def test_a_registered_run_resolves_with_no_configuration_directory(
             credentials=service_flow._RunCredentials(run_id, "flow-run-without-directory"),
         )
 
-    assert name == credential_package().configuration.name
+    assert name == credential_configuration().configuration.name
     assert instance._configuration_binding == binding

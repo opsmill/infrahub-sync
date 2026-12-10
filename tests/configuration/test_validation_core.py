@@ -1,7 +1,7 @@
 """The accumulating validation core: one declared defect, one finding.
 
-``validate_package_credentials`` reports the first defect and stops. The core behind it keeps
-going, so a package carrying N independent defects yields N findings. These tests fix the two
+``validate_configuration_credentials`` reports the first defect and stops. The core behind it keeps
+going, so a sync configuration carrying N independent defects yields N findings. These tests fix the two
 orderings that separates — execution order, which the wrapper's message comes from, and the
 stable cross-interface order ``collect_findings`` returns.
 """
@@ -21,42 +21,42 @@ import infrahub_sync
 from infrahub_sync.adapter_files.declaration import relative_mapping_endpoints
 from infrahub_sync.configuration import (
     AdapterRole,
-    ConfigurationPackage,
     CredentialConfigurationError,
+    SyncConfiguration,
     ValidationFinding,
     capabilities,
     sort_findings,
-    validate_package_credentials,
+    validate_configuration_credentials,
     validation,
 )
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, AdapterCode
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE
 from infrahub_sync.configuration.validation import collect_findings
-from tests.configuration.test_validation_compatibility import SHIPPED_REFUSALS, mutated_package_data
-from tests.configuration.validation_packages import (
-    credential_package,
-    credential_package_data,
-    package,
+from tests.configuration.test_validation_compatibility import SHIPPED_REFUSALS, mutated_configuration_data
+from tests.configuration.validation_configurations import (
+    credential_configuration,
+    credential_configuration_data,
+    sync_configuration,
 )
 
 _NARROW_TYPE = "UnknownAdapterCapabilitiesError"
 _FINDING_TEXT_BOUND = 256
 
 
-def _triples(package_content: dict[str, Any]) -> list[tuple[str, str]]:
+def _triples(configuration_content: dict[str, Any]) -> list[tuple[str, str]]:
     return [
         (finding.code, finding.location)
-        for finding in collect_findings(package(package_content), declarations=PACKAGED_DECLARATIONS)
+        for finding in collect_findings(sync_configuration(configuration_content), declarations=PACKAGED_DECLARATIONS)
     ]
 
 
-def test_a_valid_package_produces_no_findings() -> None:
-    assert collect_findings(credential_package(), declarations=PACKAGED_DECLARATIONS) == ()
+def test_a_valid_configuration_produces_no_findings() -> None:
+    assert collect_findings(credential_configuration(), declarations=PACKAGED_DECLARATIONS) == ()
 
 
 def test_independent_defects_each_become_one_finding() -> None:
     """Independent defects each become one finding."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     # A block that names a stored credential declares no token setting, so this block names none.
     inline_value = "declared-in-line"
     del data["configuration"]["source"]["credential"]
@@ -74,11 +74,11 @@ def test_independent_defects_each_become_one_finding() -> None:
 
 
 def test_findings_are_returned_in_the_stable_cross_interface_order() -> None:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["store"] = {"type": "redis", "settings": {}}
     data["configuration"]["source"]["settings"]["url"] = "demo.netbox.dev"
     data["configuration"]["destination"]["settings"]["bogus_dest"] = 1
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert len(findings) == 3
     assert findings == sort_findings(findings)
@@ -88,14 +88,14 @@ def test_execution_first_error_and_sort_first_finding_are_different_findings() -
     # OES-16. The pinned pair: the store check executes first and sorts last, while the
     # destination setting executes last and sorts first. A fixture whose two orders agree
     # would prove nothing.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["store"] = {"type": "redis", "settings": {}}
     data["configuration"]["destination"]["settings"]["bogus_dest"] = 1
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
     assert findings[0].location == "/configuration/destination/settings/bogus_dest"
     assert findings[0].code == "undeclared-setting"
@@ -141,7 +141,7 @@ def test_a_value_nested_beneath_a_refused_setting_adds_no_second_finding(
 ) -> None:
     # The flat form of each of these is one finding. A value nested beneath the refused
     # setting must not turn one defect into two, with a second finding at the deeper pointer.
-    data = credential_package_data()
+    data = credential_configuration_data()
     mutate(data)
 
     assert _triples(data) == [expected]
@@ -150,7 +150,7 @@ def test_a_value_nested_beneath_a_refused_setting_adds_no_second_finding(
 def test_a_role_mismatch_and_an_undeclared_setting_stay_two_findings() -> None:
     # Not the same defect twice. The setting is undeclared on its own merits whether or not the
     # adapter can serve the destination role. Suppressing either would under-report.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"] = {"name": "netbox", "settings": {"bogus_dest": 1}}
 
     assert _triples(data) == [
@@ -159,9 +159,9 @@ def test_a_role_mismatch_and_an_undeclared_setting_stay_two_findings() -> None:
     ]
 
 
-def _shared_validator_package_data() -> dict[str, Any]:
-    """One package-level mapping defect judged by two adapters sharing one validator."""
-    data = credential_package_data()
+def _shared_validator_configuration_data() -> dict[str, Any]:
+    """One configuration-level mapping defect judged by two adapters sharing one validator."""
+    data = credential_configuration_data()
     data["configuration"]["source"] = {"name": "genericrestapi", "settings": {"url": "https://api.example"}}
     data["configuration"]["destination"] = {"name": "infrahub", "settings": {"url": "https://ih.example"}}
     data["configuration"]["schema_mapping"] = [{"name": "Device", "mapping": "https://evil.example/devices"}]
@@ -183,8 +183,10 @@ def test_one_mapping_defect_judged_by_two_adapters_yields_one_finding(monkeypatc
     _share_the_rest_validator(monkeypatch)
     # The rule relative-mapping-endpoints is one function object serving both adapters and
     # it interpolates the adapter name, so the two findings differ only in message. The defect is
-    # a package-level schema_mapping entry and is role-independent; first in execution order wins.
-    findings = collect_findings(package(_shared_validator_package_data()), declarations=PACKAGED_DECLARATIONS)
+    # a configuration-level schema_mapping entry and is role-independent; first in execution order wins.
+    findings = collect_findings(
+        sync_configuration(_shared_validator_configuration_data()), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert [(finding.code, finding.location) for finding in findings] == [
         ("unsafe-rest-request-endpoint", "/configuration/schema_mapping/0/mapping"),
@@ -203,7 +205,7 @@ def test_two_defects_one_check_reports_at_one_pointer_still_yield_two_findings(
         "ADAPTER_CODE",
         _capabilities_with(_validator_reporting_at("/configuration/destination"), "nautobot"),
     )
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"] = {"name": "nautobot", "settings": {}}
 
     assert _triples(data) == [
@@ -213,7 +215,7 @@ def test_two_defects_one_check_reports_at_one_pointer_still_yield_two_findings(
 
 
 def test_a_missing_adapter_is_expressible_as_a_finding() -> None:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["name"] = "NetBox"
 
     assert _triples(data) == [("missing-adapter", "/configuration/source")]
@@ -223,7 +225,7 @@ def test_a_missing_adapter_suppresses_only_its_own_role() -> None:
     # Its settings cannot be judged against a surface that does not exist, so claiming a finding
     # about them would be inventing one. Everything else still runs.
     """A missing adapter suppresses only its own role."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["name"] = "NetBox"
     data["configuration"]["source"]["settings"]["bogus_source"] = 1
     data["configuration"]["destination"]["settings"]["bogus_dest"] = 1
@@ -239,7 +241,7 @@ def test_a_missing_adapter_suppresses_only_its_own_role() -> None:
 def test_an_undeclared_store_type_suppresses_only_its_own_settings() -> None:
     # Refusing the whole store reports nothing about its settings; unrelated adapter defects still report.
     """Refuse an unknown store without suppressing unrelated findings."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["store"] = {"type": "mystery", "settings": {"url": "declared-in-line", "bogus_store": 1}}
     data["configuration"]["destination"]["settings"]["bogus_dest"] = 1
     data["configuration"]["source"]["settings"]["url"] = "demo.netbox.dev"
@@ -253,7 +255,7 @@ def test_an_undeclared_store_type_suppresses_only_its_own_settings() -> None:
 
 def test_an_undeclared_store_type_carrying_nothing_is_refused() -> None:
     """An undeclared store type carrying nothing is refused."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["store"] = {"type": "mystery", "settings": {}}
 
     assert _triples(data) == [("unsupported-sync-store", "/configuration/store")]
@@ -294,8 +296,8 @@ def _capabilities_with(
     return declared
 
 
-def _both_roles_package_data(mapping: str = "https://evil.example/devices") -> dict[str, Any]:
-    data = credential_package_data()
+def _both_roles_configuration_data(mapping: str = "https://evil.example/devices") -> dict[str, Any]:
+    data = credential_configuration_data()
     block = {"name": "infrahub", "credential": "netbox-token", "settings": {"url": "https://ih.example"}}
     data["configuration"]["source"] = block
     data["configuration"]["destination"] = {**block, "settings": dict(block["settings"])}
@@ -310,8 +312,8 @@ def test_one_adapter_serving_both_roles_reports_its_validator_finding_once(
     # returns the same finding twice; two identical findings would break the sort's totality.
     roles: list[str] = []
 
-    def _validator(package_argument: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-        del package_argument
+    def _validator(configuration_argument: SyncConfiguration, role: AdapterRole) -> tuple[ValidationFinding, ...]:
+        del configuration_argument
         roles.append(role)
         return (
             ValidationFinding(
@@ -323,7 +325,9 @@ def test_one_adapter_serving_both_roles_reports_its_validator_finding_once(
         )
 
     monkeypatch.setattr(capabilities, "ADAPTER_CODE", _capabilities_with(_validator))
-    findings = collect_findings(package(_both_roles_package_data()), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(
+        sync_configuration(_both_roles_configuration_data()), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert roles == ["source", "destination"]
     assert [(finding.code, finding.location) for finding in findings] == [
@@ -332,7 +336,7 @@ def test_one_adapter_serving_both_roles_reports_its_validator_finding_once(
 
 
 def test_an_adapter_validator_keeps_its_own_code_and_location() -> None:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"] = {"name": "genericrestapi", "settings": {"url": "https://api.example"}}
     data["configuration"]["schema_mapping"] = [{"name": "Device", "mapping": "https://evil.example/devices"}]
 
@@ -342,8 +346,8 @@ def test_an_adapter_validator_keeps_its_own_code_and_location() -> None:
 def _validator_reporting_at(location: str) -> Callable[..., tuple[ValidationFinding, ...]]:
     """Return a validator that reports one finding at `location`, whatever role it is given."""
 
-    def _validator(package_argument: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-        del package_argument, role
+    def _validator(configuration_argument: SyncConfiguration, role: AdapterRole) -> tuple[ValidationFinding, ...]:
+        del configuration_argument, role
         return (ValidationFinding(code="adapter-note", severity="error", location=location, message="Zq7"),)
 
     return _validator
@@ -361,13 +365,13 @@ def test_a_source_validator_cannot_silence_a_finding_in_the_destination_subtree(
         "ADAPTER_CODE",
         _capabilities_with(_validator_reporting_at("/configuration/destination/settings/token"), "netbox"),
     )
-    data = credential_package_data()
+    data = credential_configuration_data()
     inline_value = "declared-in-line"
     # A block that names a stored credential declares no token setting, so this block names none.
     del data["configuration"]["destination"]["credential"]
     data["configuration"]["destination"]["settings"]["token"] = inline_value
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert [(finding.code, finding.location) for finding in findings] == [
         ("inline-credential-value", "/configuration/destination/settings/token"),
@@ -383,7 +387,7 @@ def test_a_source_validator_cannot_silence_a_finding_in_the_destination_subtree(
         pytest.param("/configuration/destination", id="the-other-role-root"),
         pytest.param("/configuration/store/settings/password", id="the-store"),
         pytest.param("/credentials/netbox-token", id="the-credential-declarations"),
-        pytest.param("", id="the-whole-package"),
+        pytest.param("", id="the-whole-configuration"),
         pytest.param("/configuration/schema_mapping_other", id="a-prefix-lookalike"),
     ],
 )
@@ -397,7 +401,7 @@ def test_a_finding_outside_the_validator_role_subtree_is_contained(
         _capabilities_with(_validator_reporting_at(location), "netbox"),
     )
 
-    assert _triples(credential_package_data()) == [("adapter-validator-finding", "/configuration/source")]
+    assert _triples(credential_configuration_data()) == [("adapter-validator-finding", "/configuration/source")]
 
 
 @pytest.mark.parametrize(
@@ -405,15 +409,15 @@ def test_a_finding_outside_the_validator_role_subtree_is_contained(
     [
         pytest.param("/configuration/source", id="its-own-role-root"),
         pytest.param("/configuration/source/settings/url", id="its-own-role-subtree"),
-        pytest.param("/configuration/schema_mapping", id="package-level-mapping-root"),
-        pytest.param("/configuration/schema_mapping/0/mapping", id="package-level-mapping-entry"),
+        pytest.param("/configuration/schema_mapping", id="configuration-level-mapping-root"),
+        pytest.param("/configuration/schema_mapping/0/mapping", id="configuration-level-mapping-entry"),
     ],
 )
 def test_a_finding_inside_the_validator_role_subtree_is_kept(
     monkeypatch: pytest.MonkeyPatch,
     location: str,
 ) -> None:
-    # The permitted set is the validator's own role subtree plus the role-independent package
+    # The permitted set is the validator's own role subtree plus the role-independent sync configuration
     # content the shipped genericrestapi validator legitimately reports at.
     monkeypatch.setattr(
         capabilities,
@@ -421,7 +425,7 @@ def test_a_finding_inside_the_validator_role_subtree_is_kept(
         _capabilities_with(_validator_reporting_at(location), "netbox"),
     )
 
-    assert _triples(credential_package_data()) == [("adapter-note", location)]
+    assert _triples(credential_configuration_data()) == [("adapter-note", location)]
 
 
 def test_an_adapter_validator_cannot_mint_a_warning(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -429,8 +433,8 @@ def test_an_adapter_validator_cannot_mint_a_warning(monkeypatch: pytest.MonkeyPa
     # module report warnings. A warning is advice the wrapper never raises on, so a validator
     # allowed to return one could write a defect into the non-blocking channel. It is contained
     # to the existing contained-validator-failure error, exactly like any other unusable result.
-    def _validator(package_argument: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-        del package_argument, role
+    def _validator(configuration_argument: SyncConfiguration, role: AdapterRole) -> tuple[ValidationFinding, ...]:
+        del configuration_argument, role
         return (
             ValidationFinding(
                 code="adapter-note",
@@ -442,7 +446,7 @@ def test_an_adapter_validator_cannot_mint_a_warning(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(capabilities, "ADAPTER_CODE", _capabilities_with(_validator, "netbox"))
 
-    findings = collect_findings(package(credential_package_data()), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(credential_configuration_data()), declarations=PACKAGED_DECLARATIONS)
 
     assert [(finding.code, finding.severity, finding.location) for finding in findings] == [
         ("adapter-validator-finding", "error", "/configuration/source"),
@@ -456,8 +460,8 @@ _ROLE_INDEPENDENT_POINTER = "/configuration/schema_mapping/0/mapping"
 def _validator_reporting(code: str) -> Callable[..., tuple[ValidationFinding, ...]]:
     """Return a validator reporting one distinctly coded finding at the shared mapping pointer."""
 
-    def _validator(package_argument: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-        del package_argument, role
+    def _validator(configuration_argument: SyncConfiguration, role: AdapterRole) -> tuple[ValidationFinding, ...]:
+        del configuration_argument, role
         return (
             ValidationFinding(
                 code=code,
@@ -477,35 +481,35 @@ def test_the_first_check_to_report_at_a_pointer_silences_a_different_check_there
     # adapters. The (code, location) half drops a repeat of the same code; this half drops a
     # *different* check's finding at a pointer some earlier check already owns, and it needs
     # two adapters that both have standing at one pointer. A schema mapping is declared once
-    # for the package, so each role's own validator may report at it, and the two roles are
+    # for the sync configuration, so each role's own validator may report at it, and the two roles are
     # two different checks. Source runs first, so the destination adapter's distinct finding
     # is dropped - not deduplicated, dropped, and nothing tells the operator it existed.
     declared = dict(capabilities.ADAPTER_CODE)
     declared["netbox"] = AdapterCode(validator=_validator_reporting("source-note"))
     declared["infrahub"] = replace(declared["infrahub"], validator=_validator_reporting("destination-note"))
     monkeypatch.setattr(capabilities, "ADAPTER_CODE", declared)
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["schema_mapping"] = [{"name": "Device", "mapping": "/devices"}]
 
     assert _triples(data) == [("source-note", _ROLE_INDEPENDENT_POINTER)]
 
 
-def _raising_validator(package_argument: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-    del package_argument, role
+def _raising_validator(configuration_argument: SyncConfiguration, role: AdapterRole) -> tuple[ValidationFinding, ...]:
+    del configuration_argument, role
     msg = "Zq7"
     raise RuntimeError(msg)
 
 
-def _string_returning_validator(package_argument: ConfigurationPackage, role: AdapterRole) -> str:
-    del package_argument, role
+def _string_returning_validator(configuration_argument: SyncConfiguration, role: AdapterRole) -> str:
+    del configuration_argument, role
     return "Zq7"
 
 
 def _non_finding_returning_validator(
-    package_argument: ConfigurationPackage,
+    configuration_argument: SyncConfiguration,
     role: AdapterRole,
 ) -> list[dict[str, str]]:
-    del package_argument, role
+    del configuration_argument, role
     return [{"code": "Zq7", "severity": "error", "location": "/a", "message": "Zq7"}]
 
 
@@ -523,10 +527,10 @@ def test_a_failing_adapter_validator_is_contained_as_one_finding(
 ) -> None:
     # A str is a Sequence, so "returned a sequence" is not the test; "returned findings" is.
     monkeypatch.setattr(capabilities, "ADAPTER_CODE", _capabilities_with(validator))
-    data = _both_roles_package_data(mapping="/devices")
+    data = _both_roles_configuration_data(mapping="/devices")
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert _triples(data) == [
         ("adapter-validator-finding", "/configuration/destination"),
@@ -544,8 +548,8 @@ def _constructed_finding_validator(fields: dict[str, Any]) -> Callable[..., list
     passes ``isinstance(item, ValidationFinding)`` while carrying fields the contract refuses.
     """
 
-    def _validator(package_argument: ConfigurationPackage, role: AdapterRole) -> list[ValidationFinding]:
-        del package_argument, role
+    def _validator(configuration_argument: SyncConfiguration, role: AdapterRole) -> list[ValidationFinding]:
+        del configuration_argument, role
         return [ValidationFinding.model_construct(**fields)]
 
     return _validator
@@ -588,7 +592,7 @@ def test_a_returned_finding_the_contract_refuses_is_contained(
     )
 
     findings = collect_findings(
-        package(_both_roles_package_data(mapping="/devices")), declarations=PACKAGED_DECLARATIONS
+        sync_configuration(_both_roles_configuration_data(mapping="/devices")), declarations=PACKAGED_DECLARATIONS
     )
 
     assert [(finding.code, finding.location) for finding in findings] == [
@@ -640,7 +644,7 @@ def test_a_returned_finding_the_contract_refuses_is_contained_inside_the_role_su
         _capabilities_with(_constructed_finding_validator(fields), "netbox"),
     )
 
-    findings = collect_findings(package(credential_package_data()), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(credential_configuration_data()), declarations=PACKAGED_DECLARATIONS)
 
     assert [(finding.code, finding.location) for finding in findings] == [
         ("adapter-validator-finding", "/configuration/source"),
@@ -658,11 +662,11 @@ _LIMIT_POINTER = ""
 _OVER_CAP_DEFECTS_PER_ROLE = _OVER_CAP_DEFECTS // 2
 
 
-def _over_cap_package_data(*, reversed_declaration: bool) -> dict[str, Any]:
+def _over_cap_configuration_data(*, reversed_declaration: bool) -> dict[str, Any]:
     # Undeclared settings on both roles. The source role runs first and sorts last, so a
     # truncation taken in execution order would keep every source finding and cut the
     # destination ones, and the test below pins the opposite.
-    data = credential_package_data()
+    data = credential_configuration_data()
     names = [f"undeclared{index:03}" for index in range(_OVER_CAP_DEFECTS_PER_ROLE)]
     if reversed_declaration:
         names.reverse()
@@ -674,7 +678,7 @@ def _over_cap_package_data(*, reversed_declaration: bool) -> dict[str, Any]:
 
 def test_the_finding_count_is_bounded_and_the_bound_reports_itself_first() -> None:
     findings = collect_findings(
-        package(_over_cap_package_data(reversed_declaration=False)), declarations=PACKAGED_DECLARATIONS
+        sync_configuration(_over_cap_configuration_data(reversed_declaration=False)), declarations=PACKAGED_DECLARATIONS
     )
 
     assert len(findings) == _FINDING_CAP + 1
@@ -689,11 +693,11 @@ def test_the_finding_count_is_bounded_and_the_bound_reports_itself_first() -> No
     assert len(kept_for_the_destination) == _OVER_CAP_DEFECTS_PER_ROLE
 
 
-def test_a_reordered_equivalent_package_yields_an_identical_finding_set() -> None:
+def test_a_reordered_equivalent_configuration_yields_an_identical_finding_set() -> None:
     # Truncating in execution order would make the surviving 256 depend on the order the
     # defects were declared in, which is why the cut happens after the sort and not before it.
-    declared = package(_over_cap_package_data(reversed_declaration=False))
-    reordered = package(_over_cap_package_data(reversed_declaration=True))
+    declared = sync_configuration(_over_cap_configuration_data(reversed_declaration=False))
+    reordered = sync_configuration(_over_cap_configuration_data(reversed_declaration=True))
 
     assert collect_findings(declared, declarations=PACKAGED_DECLARATIONS) == collect_findings(
         reordered, declarations=PACKAGED_DECLARATIONS
@@ -702,15 +706,15 @@ def test_a_reordered_equivalent_package_yields_an_identical_finding_set() -> Non
 
 @pytest.mark.parametrize("declaration", ["declared", "reordered"])
 def test_no_two_findings_share_a_location_severity_and_code_over_the_cap(declaration: str) -> None:
-    data = _over_cap_package_data(reversed_declaration=declaration == "reordered")
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    data = _over_cap_configuration_data(reversed_declaration=declaration == "reordered")
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     keys = [(finding.location, finding.severity, finding.code) for finding in findings]
     assert len(set(keys)) == len(keys)
 
 
-def _many_omissions_package_data(*, contradiction_at: int | None = None) -> dict[str, Any]:
-    data = credential_package_data()
+def _many_omissions_configuration_data(*, contradiction_at: int | None = None) -> dict[str, Any]:
+    data = credential_configuration_data()
     if contradiction_at is not None:
         data["configuration"]["schema_mapping"] = [{"name": f"Kind{contradiction_at:03}", "mapping": "x"}]
     data["omissions"] = [{"kind": f"Kind{index:03}"} for index in range(_FINDING_CAP + 1)]
@@ -720,26 +724,26 @@ def _many_omissions_package_data(*, contradiction_at: int | None = None) -> dict
 def test_a_warnings_only_suppression_yields_a_warning_sentinel_and_no_refusal() -> None:
     # The sentinel's severity is the maximum severity among the *suppressed* findings.
     # 257 warnings: the one cut is a warning, so the report stays error-free and the
-    # package still validates with no wrapper raise.
-    data = _many_omissions_package_data()
+    # sync configuration still validates with no wrapper raise.
+    data = _many_omissions_configuration_data()
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert len(findings) == _FINDING_CAP + 1
     assert findings[0].code == "finding-limit-reached"
     assert findings[0].location == _LIMIT_POINTER
     assert {finding.severity for finding in findings} == {"warning"}
-    validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_one_suppressed_error_yields_an_error_sentinel() -> None:
     # The contradiction error's pointer "/omissions/99" sorts lexicographically last among
     # the 257 omission pointers, so warnings fill the cap and the one suppressed finding
     # is the error: the sentinel says error even though every presented real finding is a
-    # warning — an error-free presentation would misreport a package that cannot register.
-    data = _many_omissions_package_data(contradiction_at=99)
+    # warning — an error-free presentation would misreport a sync configuration that cannot register.
+    data = _many_omissions_configuration_data(contradiction_at=99)
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert len(findings) == _FINDING_CAP + 1
     assert findings[0].code == "finding-limit-reached"
@@ -813,10 +817,10 @@ def test_the_core_can_emit_exactly_the_frozen_code_enumeration() -> None:
     assert validation._CODE_UNSUPPORTED_SYNC_STORE == "unsupported-sync-store"
 
 
-def _totality_package_data() -> dict[str, Any]:
+def _totality_configuration_data() -> dict[str, Any]:
     # A missing adapter makes its role unevaluable, so it goes on one role and every other
     # family is spread across the other role and the store.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"] = {
         "name": "genericrestapi",
         "settings": {
@@ -835,11 +839,11 @@ def _totality_package_data() -> dict[str, Any]:
     return data
 
 
-def test_one_package_carrying_every_reachable_family_keeps_the_sort_total() -> None:
+def test_one_configuration_carrying_every_reachable_family_keeps_the_sort_total() -> None:
     # Two of these codes appear more than once and are separated only by location, which is
     # the collision a per-family test cannot see.
     """Order all reachable findings deterministically."""
-    findings = collect_findings(package(_totality_package_data()), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(_totality_configuration_data()), declarations=PACKAGED_DECLARATIONS)
 
     keys = [(finding.location, finding.severity, finding.code) for finding in findings]
     assert len(set(keys)) == len(keys)
@@ -856,28 +860,28 @@ def test_one_package_carrying_every_reachable_family_keeps_the_sort_total() -> N
     }
 
 
-def _collision_prone_package_data() -> dict[str, Any]:
-    """The two collisions a per-family fixture cannot see, in one package.
+def _collision_prone_configuration_data() -> dict[str, Any]:
+    """The two collisions a per-family fixture cannot see, in one sync configuration.
 
-    A shared adapter validator judging one package-level mapping under both roles, and a
+    A shared adapter validator judging one configuration-level mapping under both roles, and a
     value at a setting name the adapter does not declare.
     """
-    data = _shared_validator_package_data()
+    data = _shared_validator_configuration_data()
     data["configuration"]["source"]["settings"]["api_key"] = {"nested": "declared-in-line"}
     return data
 
 
-def test_the_collision_prone_package_reports_each_defect_once(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_collision_prone_configuration_reports_each_defect_once(monkeypatch: pytest.MonkeyPatch) -> None:
     _share_the_rest_validator(monkeypatch)
-    assert _triples(_collision_prone_package_data()) == [
+    assert _triples(_collision_prone_configuration_data()) == [
         ("unsafe-rest-request-endpoint", "/configuration/schema_mapping/0/mapping"),
         ("undeclared-setting", "/configuration/source/settings/api_key"),
     ]
 
 
-def _unused_credential_package_data() -> dict[str, Any]:
+def _unused_credential_configuration_data() -> dict[str, Any]:
     """A source that names a stored credential its ``auth_method`` never uses (spec 027)."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"] = {
         "name": "prometheus",
         "credential": "unused",
@@ -886,9 +890,9 @@ def _unused_credential_package_data() -> dict[str, Any]:
     return data
 
 
-def _adapter_override_package_data() -> dict[str, Any]:
+def _adapter_override_configuration_data() -> dict[str, Any]:
     """A source that names the code of its adapter with ``adapter`` (spec 031, FR-024)."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["adapter"] = "installed_adapters.netbox"
     return data
 
@@ -897,16 +901,20 @@ def _reachable_codes(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     reached: set[str] = set()
     reached.update(
         finding.code
-        for finding in collect_findings(package(_adapter_override_package_data()), declarations=PACKAGED_DECLARATIONS)
+        for finding in collect_findings(
+            sync_configuration(_adapter_override_configuration_data()), declarations=PACKAGED_DECLARATIONS
+        )
     )
     for _name, mutate, _message in SHIPPED_REFUSALS:
-        data = mutated_package_data(mutate)
-        reached.update(finding.code for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS))
+        data = mutated_configuration_data(mutate)
+        reached.update(
+            finding.code for finding in collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
+        )
     reached.update(
         finding.code
         for finding in collect_findings(
-            package(
-                _over_cap_package_data(
+            sync_configuration(
+                _over_cap_configuration_data(
                     reversed_declaration=False,
                 )
             ),
@@ -915,13 +923,15 @@ def _reachable_codes(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     )
     reached.update(
         finding.code
-        for finding in collect_findings(package(_unused_credential_package_data()), declarations=PACKAGED_DECLARATIONS)
+        for finding in collect_findings(
+            sync_configuration(_unused_credential_configuration_data()), declarations=PACKAGED_DECLARATIONS
+        )
     )
     monkeypatch.setattr(capabilities, "ADAPTER_CODE", _capabilities_with(_raising_validator))
     reached.update(
         finding.code
         for finding in collect_findings(
-            package(_both_roles_package_data(mapping="/x")), declarations=PACKAGED_DECLARATIONS
+            sync_configuration(_both_roles_configuration_data(mapping="/x")), declarations=PACKAGED_DECLARATIONS
         )
     )
     return reached
@@ -976,10 +986,10 @@ _TRUNCATED_POINTER = re.compile(r"\\u2026[0-9a-f]{8}$")
 def test_a_hostile_declaration_still_yields_a_well_formed_finding() -> None:
     # A finding pointer is bounded and refuses a lone "~", while the diagnostic truncation
     # marker is "~2". So the marker changes form here, to one escaping can never produce.
-    over_length_key = credential_package_data()
+    over_length_key = credential_configuration_data()
     over_length_key["configuration"]["source"]["settings"]["k" * 5000] = 1
 
-    truncated_component = collect_findings(package(over_length_key), declarations=PACKAGED_DECLARATIONS)
+    truncated_component = collect_findings(sync_configuration(over_length_key), declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in truncated_component] == ["undeclared-setting"]
     assert _TRUNCATED_POINTER.search(truncated_component[0].location) is not None
@@ -989,7 +999,7 @@ def test_a_hostile_declaration_still_yields_a_well_formed_finding() -> None:
 
 def _escape_at_the_component_bound() -> dict[str, Any]:
     """Two undeclared settings whose names hold a "/" at the component bound and differ after it."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     shared = ("k" * 63) + "/"
     data["configuration"]["source"]["settings"][f"{shared}a"] = 1
     data["configuration"]["source"]["settings"][f"{shared}b"] = 1
@@ -998,7 +1008,7 @@ def _escape_at_the_component_bound() -> dict[str, Any]:
 
 def _component_bound_collision() -> dict[str, Any]:
     """Two undeclared settings whose names differ only past the component bound."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     shared = "k" * 70
     data["configuration"]["source"]["settings"][f"{shared}a"] = 1
     data["configuration"]["source"]["settings"][f"{shared}b"] = 1
@@ -1020,7 +1030,7 @@ def test_two_defects_under_one_truncated_pointer_stay_distinguishable(
     # separate defects arrive as one byte-identical finding twice and the operator cannot tell
     # them apart. The module's global "no two findings share (location, severity, code)" claim
     # is what that falsifies.
-    findings = collect_findings(package(build()), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(build()), declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in findings] == [expected_code, expected_code]
     assert findings[0].location != findings[1].location
@@ -1031,7 +1041,7 @@ def test_two_defects_under_one_truncated_pointer_stay_distinguishable(
 
 def _normalized_setting_collision() -> dict[str, Any]:
     """Two undeclared adapter settings whose names differ only by a trailing space."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["settings"]["zz"] = 1
     data["configuration"]["source"]["settings"]["zz "] = 1
     return data
@@ -1039,7 +1049,7 @@ def _normalized_setting_collision() -> dict[str, Any]:
 
 def _normalized_empty_component_collision() -> dict[str, Any]:
     """An empty declared key and a whitespace-only one, which normalize onto each other."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["settings"][""] = 1
     data["configuration"]["source"]["settings"][" "] = 1
     return data
@@ -1061,7 +1071,7 @@ def test_two_defects_the_finding_model_normalizes_together_stay_distinguishable(
     # bounds and it breaks the same way: two declared keys differing only in what the model
     # strips arrive at one pointer, and (code, location) deduplication then deletes one of the
     # two defects outright. Under-reporting a credential-safety defect is the failure this pins.
-    findings = collect_findings(package(build()), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(build()), declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in findings] == [expected_code, expected_code]
     assert findings[0].location != findings[1].location
@@ -1075,11 +1085,11 @@ def test_two_defects_at_one_normalized_pointer_keep_their_own_codes() -> None:
     # Distinguishability is not only about deduplication deleting a finding. Two independent
     # defects whose keys differ only by what the model strips must not be rendered at one
     # pointer either, or the operator is told to look in one place for two different keys.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["settings"]["url "] = "demo.netbox.dev"
     data["configuration"]["source"]["settings"]["url"] = "demo.netbox.dev"
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
     locations = [finding.location for finding in findings]
 
     assert len(findings) == 2
@@ -1089,8 +1099,8 @@ def test_two_defects_at_one_normalized_pointer_keep_their_own_codes() -> None:
 @pytest.mark.parametrize(
     "build",
     [
-        pytest.param(_totality_package_data, id="every-family"),
-        pytest.param(_collision_prone_package_data, id="collision-prone"),
+        pytest.param(_totality_configuration_data, id="every-family"),
+        pytest.param(_collision_prone_configuration_data, id="collision-prone"),
         pytest.param(_escape_at_the_component_bound, id="escape-at-the-component-bound"),
         pytest.param(_component_bound_collision, id="component-bound"),
         pytest.param(_normalized_setting_collision, id="normalized-adapter-setting"),
@@ -1100,7 +1110,7 @@ def test_two_defects_at_one_normalized_pointer_keep_their_own_codes() -> None:
 def test_no_two_findings_share_a_location_severity_and_code(build: Callable[[], dict[str, Any]]) -> None:
     # The global invariant, not a property of one fixture. Every family that has been shown to
     # break it gets a fixture here.
-    findings = collect_findings(package(build()), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(build()), declarations=PACKAGED_DECLARATIONS)
 
     keys = [(finding.location, finding.severity, finding.code) for finding in findings]
     assert len(keys) >= 2

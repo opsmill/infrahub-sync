@@ -455,8 +455,8 @@ class PlanLineageRecord(BaseModel):
     """The lineage a plan writes, recorded in the manifest (FR-012).
 
     `import_account` is what an apply compares its own account with, by `id`. `source` is
-    `CoreAccount` and the import account's name when the package names no source. `owner`
-    is `None` when the package names no owner.
+    `CoreAccount` and the import account's name when the sync configuration names no source. `owner`
+    is `None` when the sync configuration names no owner.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -555,12 +555,12 @@ class PlanManifest(BaseModel):
     operations_count: int = Field(ge=0)
     delete_operations_computed: bool
     plan_checksum: str
-    # Registered plans bind the exact configuration package the worker verified.  The
+    # Registered plans bind the exact sync configuration the worker verified.  The
     # three values are deliberately separate artifact fields so they participate in the
     # canonical checksum alongside every other manifest fact.
     config_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     registry_version: int | None = Field(default=None, ge=1, le=2**63 - 1)
-    package_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     # Additive: manifests written before this field exists carry no
     # binding, and the apply-time destination comparison skips them.
     destination_binding: DestinationBindingRecord | None = None
@@ -596,7 +596,7 @@ class PlanManifest(BaseModel):
 
     @model_validator(mode="after")
     def _require_complete_configuration_binding(self) -> PlanManifest:
-        binding = (self.config_id, self.registry_version, self.package_checksum)
+        binding = (self.config_id, self.registry_version, self.configuration_checksum)
         if any(value is None for value in binding) and any(value is not None for value in binding):
             msg = "configuration binding must be all absent or all present"
             raise ValueError(msg)
@@ -628,12 +628,12 @@ class PlanManifest(BaseModel):
 
     @property
     def configuration_binding(self) -> tuple[str, int, str] | None:
-        """Return the complete registered package identity, never a partial tuple."""
+        """Return the complete registered sync configuration identity, never a partial tuple."""
         if self.config_id is None:
             return None
         assert self.registry_version is not None
-        assert self.package_checksum is not None
-        return self.config_id, self.registry_version, self.package_checksum
+        assert self.configuration_checksum is not None
+        return self.config_id, self.registry_version, self.configuration_checksum
 
     @property
     def registered_schema_fingerprint(self) -> str | None:
@@ -667,7 +667,7 @@ class PlanManifest(BaseModel):
         if self.configuration_binding is None:
             data.pop("config_id", None)
             data.pop("registry_version", None)
-            data.pop("package_checksum", None)
+            data.pop("configuration_checksum", None)
         return data
 
 

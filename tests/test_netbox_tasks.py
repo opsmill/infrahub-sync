@@ -240,12 +240,12 @@ def test_the_demo_sql_is_pinned_to_one_commit_and_checksum() -> None:
     assert int(netbox.DEMO_SQL_SHA256, 16) >= 0
 
 
-def test_the_demo_sql_and_the_local_package_live_in_the_gitignored_state_directory() -> None:
+def test_the_demo_sql_and_the_local_configuration_live_in_the_gitignored_state_directory() -> None:
     """Both files are downloaded or generated; neither may ever be committed."""
     ignored = (netbox.REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
 
     assert ".netbox/" in ignored
-    for path in (netbox.DEMO_SQL_FILE, netbox.DEMO_SQL_RESTORE_FILE, netbox.LOCAL_PACKAGE):
+    for path in (netbox.DEMO_SQL_FILE, netbox.DEMO_SQL_RESTORE_FILE, netbox.LOCAL_CONFIGURATION):
         assert path.parent == netbox.REPO_ROOT / ".netbox"
 
 
@@ -438,35 +438,37 @@ def test_prepare_restore_sql_refuses_a_dump_without_exactly_one_search_path_line
         netbox.prepare_restore_sql(sql_file, tmp_path / "demo.restore.sql")
 
 
-def test_local_package_text_writes_both_urls_through_the_shared_rewrite() -> None:
-    """The rewrite cases live in `tests/demo/test_package.py`; the task keeps its own error."""
-    shipped = netbox.SHIPPED_PACKAGE.read_text(encoding="utf-8")
+def test_local_configuration_text_writes_both_urls_through_the_shared_rewrite() -> None:
+    """The rewrite cases live in `tests/demo/test_sync_configuration.py`; the task keeps its own error."""
+    shipped = netbox.SHIPPED_CONFIGURATION.read_text(encoding="utf-8")
 
-    local = yaml.safe_load(netbox.local_package_text(shipped, "http://localhost:8082", "http://localhost:8080"))
+    local = yaml.safe_load(netbox.local_configuration_text(shipped, "http://localhost:8082", "http://localhost:8080"))
 
     assert local["configuration"]["source"]["settings"]["url"] == "http://localhost:8082"
     assert local["configuration"]["destination"]["settings"]["url"] == "http://localhost:8080"
 
 
-def test_local_package_text_refuses_a_package_without_the_public_demo_url() -> None:
-    """The task still raises `NetboxError`, naming the shipped package as before the move."""
+def test_local_configuration_text_refuses_a_configuration_without_the_public_demo_url() -> None:
+    """The task still raises `NetboxError`, naming the shipped sync configuration as before the move."""
     with pytest.raises(netbox.NetboxError) as raised:
-        netbox.local_package_text('url: "http://localhost:8000"\n', "http://localhost:8082", "http://localhost:8080")
+        netbox.local_configuration_text(
+            'url: "http://localhost:8000"\n', "http://localhost:8082", "http://localhost:8080"
+        )
 
     assert str(raised.value) == (
-        f"{netbox.SHIPPED_PACKAGE} must contain 'url: \"https://demo.netbox.dev\"' exactly once, found 0"
+        f"{netbox.SHIPPED_CONFIGURATION} must contain 'url: \"https://demo.netbox.dev\"' exactly once, found 0"
     )
 
 
-def test_demo_package_writes_the_local_copy(
+def test_demo_configuration_writes_the_local_copy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     destination = tmp_path / "state" / "from-netbox.local.yml"
     monkeypatch.setattr(netbox, "load_netbox_env", lambda: REQUIRED_VALUES)
     monkeypatch.setattr(netbox, "STATE_DIR", destination.parent)
-    monkeypatch.setattr(netbox, "LOCAL_PACKAGE", destination)
+    monkeypatch.setattr(netbox, "LOCAL_CONFIGURATION", destination)
 
-    cast("Task", netbox.demo_package).body(Context(), infrahub_url="http://localhost:18080")
+    cast("Task", netbox.demo_configuration).body(Context(), infrahub_url="http://localhost:18080")
 
     written = yaml.safe_load(destination.read_text(encoding="utf-8"))
     assert written["configuration"]["source"]["settings"]["url"] == "http://localhost:8082"
@@ -474,7 +476,7 @@ def test_demo_package_writes_the_local_copy(
     assert str(destination) in capsys.readouterr().out
 
 
-def test_demo_package_names_the_infrahub_the_development_stack_publishes(
+def test_demo_configuration_names_the_infrahub_the_development_stack_publishes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Without --infrahub-url, the Infrahub URL is the stack's publication, not a fixed port."""
@@ -482,16 +484,16 @@ def test_demo_package_names_the_infrahub_the_development_stack_publishes(
     settings = SimpleNamespace(infrahub=dev.Publication(host_ip="127.0.0.1", port="18000"), infrahub_network="")
     monkeypatch.setattr(netbox, "load_netbox_env", lambda: REQUIRED_VALUES)
     monkeypatch.setattr(netbox, "STATE_DIR", destination.parent)
-    monkeypatch.setattr(netbox, "LOCAL_PACKAGE", destination)
+    monkeypatch.setattr(netbox, "LOCAL_CONFIGURATION", destination)
     monkeypatch.setattr(dev, "dev_settings", lambda: settings)
 
-    cast("Task", netbox.demo_package).body(Context())
+    cast("Task", netbox.demo_configuration).body(Context())
 
     written = yaml.safe_load(destination.read_text(encoding="utf-8"))
     assert written["configuration"]["destination"]["settings"]["url"] == "http://127.0.0.1:18000"
 
 
-def test_demo_package_needs_an_infrahub_url_for_an_infrahub_on_another_network(
+def test_demo_configuration_needs_an_infrahub_url_for_an_infrahub_on_another_network(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The worker's address for an attached Infrahub does not answer on the host."""
@@ -500,7 +502,7 @@ def test_demo_package_needs_an_infrahub_url_for_an_infrahub_on_another_network(
     monkeypatch.setattr(dev, "dev_settings", lambda: settings)
 
     with pytest.raises(netbox.NetboxError, match="--infrahub-url"):
-        cast("Task", netbox.demo_package).body(Context())
+        cast("Task", netbox.demo_configuration).body(Context())
 
 
 @pytest.mark.parametrize(("dataset", "tier"), [("seed", "X"), ("demo", "M"), ("demo", "L")])

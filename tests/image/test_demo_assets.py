@@ -29,7 +29,7 @@ RESOLVE_PROBE = (
     "'root': str(root) if root else None, "
     "'schema_parents': sorted({str(path.parent) for path in schema}), "
     "'schema_count': len(schema), "
-    "'package_bundled': bool(root) and (root / 'netbox' / 'package.yml').is_file(), "
+    "'configuration_bundled': bool(root) and (root / 'netbox' / 'sync-configuration.yml').is_file(), "
     "'package_bytes': len(assets.netbox_package_text())}))"
 )
 
@@ -50,5 +50,5 @@ def test_the_demo_assets_resolve_from_the_bundled_path(image_ref: str) -> None:
     assert root.startswith("/opt/infrahub-sync/venv/"), root
     assert resolved["schema_parents"] == [f"{root}/schema"]
     assert resolved["schema_count"] == EXPECTED_SCHEMA_FILES
-    assert resolved["package_bundled"] is True
+    assert resolved["configuration_bundled"] is True
     assert resolved["package_bytes"] > 0

@@ -66,7 +66,7 @@ import structlog
 
 from infrahub_sync.account_roles import Permission
 from infrahub_sync.client.models import DEFAULT_LIMIT
-from infrahub_sync.configuration import ConfigurationPackageParseError, parse_stored_configuration_package
+from infrahub_sync.configuration import SyncConfigurationParseError, parse_stored_sync_configuration
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
     DestinationSchemaReadError,
@@ -125,7 +125,7 @@ if TYPE_CHECKING:
 
     from pydantic import SecretStr
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.product_store import (
         AuditEvent,
         PrefectExecutionLink,
@@ -183,7 +183,7 @@ _PROPOSED_CHANGE_READ_FAILED_MESSAGE = (
 )
 # The branch rows whose proposed change a scheduled start reads before it creates its run.
 _EARLIER_BRANCH_STATES: Final = ("pending", "open")
-# A registered package reads nothing from a directory (`flow._NO_CONFIGURATION_DIRECTORY`).
+# A registered sync configuration reads nothing from a directory (`flow._NO_CONFIGURATION_DIRECTORY`).
 _NO_CONFIGURATION_DIRECTORY: Final = ""
 # The declarations that this module gives to each reader of adapter facts: the ones stored in the
 # Sync package. This module is an entry point, so it names the source; no reader names one.
@@ -532,7 +532,7 @@ class CredentialActions:
         and ``open`` branch rows of the schedule that have a proposed change, the rows that
         the admission of a scheduled start reads. The token is decrypted here, added to the
         redaction registry of the request, used for the reads on ``main``, and returned in no
-        answer. The address is the one of the stored version: a registered package pins the
+        answer. The address is the one of the stored version: a registered sync configuration pins the
         Infrahub client to it, so no variable of this process changes the address or the token.
 
         Raises:
@@ -554,12 +554,12 @@ class CredentialActions:
         if version is None:
             raise ServiceAPIError(500, "configuration-version-unavailable", _SCHEDULE_VERSION_UNAVAILABLE_MESSAGE)
         try:
-            package = parse_stored_configuration_package(version.declared_content).package
-        except ConfigurationPackageParseError as error:
+            sync_configuration = parse_stored_sync_configuration(version.declared_content).sync_configuration
+        except SyncConfigurationParseError as error:
             # The parse error can quote the declared content; the answer names the fact only.
             raise stored_version_refusal(error, _SCHEDULE_VERSION_UNAVAILABLE_MESSAGE) from None
-        name = package.configuration.destination.credential
-        entry = None if name is None else self._checked_block("destination", name, package)
+        name = sync_configuration.configuration.destination.credential
+        entry = None if name is None else self._checked_block("destination", name, sync_configuration)
         if entry is None:
             # Refused before any client is built: without a stored token, the client would
             # read a token from the variables of this process.
@@ -575,7 +575,7 @@ class CredentialActions:
         states: dict[str, str] = {}
         try:
             instance = resolve_runtime_instance(
-                package,
+                sync_configuration,
                 directory=_NO_CONFIGURATION_DIRECTORY,
                 resolve_source_credentials=False,
                 released={"destination": fields},
@@ -611,13 +611,13 @@ class CredentialActions:
 
     def _named(
         self, run: ProductRun, stage: CredentialStage
-    ) -> list[tuple[CredentialBlock, str, ConfigurationPackage, str]]:
+    ) -> list[tuple[CredentialBlock, str, SyncConfiguration, str]]:
         """Return the blocks of the stage that name a credential, read from the run's stored version.
 
-        Each entry holds the block, the credential name, the package and the run.
+        Each entry holds the block, the credential name, the sync configuration and the run.
 
         The stored version is the source: the names are part of its declared content, which the
-        package checksum covers. A run without a registered version names no stored credential.
+        sync configuration checksum covers. A run without a registered version names no stored credential.
         """
         if run.config_id is None or run.registry_version is None:
             return []
@@ -625,22 +625,22 @@ class CredentialActions:
         if version is None:
             raise ServiceAPIError(500, "configuration-version-unavailable", _VERSION_UNAVAILABLE_MESSAGE)
         try:
-            package = parse_stored_configuration_package(version.declared_content).package
-        except ConfigurationPackageParseError as error:
+            sync_configuration = parse_stored_sync_configuration(version.declared_content).sync_configuration
+        except SyncConfigurationParseError as error:
             # The parse error can quote the declared content; the answer names the fact only.
             raise stored_version_refusal(error, _VERSION_UNAVAILABLE_MESSAGE) from None
-        named: list[tuple[CredentialBlock, str, ConfigurationPackage, str]] = []
+        named: list[tuple[CredentialBlock, str, SyncConfiguration, str]] = []
         for block in STAGE_BLOCKS[stage]:
-            name = getattr(package.configuration, block).credential
+            name = getattr(sync_configuration.configuration, block).credential
             if name is not None:
-                named.append((block, name, package, run.run_id))
+                named.append((block, name, sync_configuration, run.run_id))
         return named
 
     def _checked_block(
         self,
         block: CredentialBlock,
         name: str,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         run_id: str | None = None,
     ) -> _BlockCredential | None:
         """Return the block with its credential and the fields it needs, or ``None`` when it needs none.
@@ -657,9 +657,9 @@ class CredentialActions:
                 ``422 credential-method-unknown``. The details name the block, the credential
                 and the missing fields, never a value.
         """
-        adapter = getattr(package.configuration, block)
+        adapter = getattr(sync_configuration.configuration, block)
         declarations = declarations_of_configuration(
-            self._access.projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+            self._access.projection, sync_configuration.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
         )
         try:
             needed = credential_field_map(adapter.name, adapter.settings or {}, declarations=declarations).fields

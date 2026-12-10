@@ -11,8 +11,8 @@ import pytest
 
 from infrahub_sync import runtime_schema
 
-PACKAGE = Path(runtime_schema.__file__).parent
-MODULES = sorted(PACKAGE.glob("*.py"))
+CONFIGURATION = Path(runtime_schema.__file__).parent
+MODULES = sorted(CONFIGURATION.glob("*.py"))
 
 # Names that would make one run's construction reachable from another, or would put
 # generated Python back on the registered path.

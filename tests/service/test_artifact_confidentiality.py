@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi.testclient import TestClient
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import ProductRun, local_product_projection
 from infrahub_sync.product_store.bundle import (
     FINAL_CHECKPOINT_ARTIFACT_ID,
@@ -19,7 +19,7 @@ from infrahub_sync.product_store.bundle import (
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.models import EMITTED_RESOURCES, EmittedArtifactListResource
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import account_identifier, seed_accounts
 from tests.service.schedule_fixtures import NoDeploymentSchedules
@@ -68,8 +68,8 @@ class _StubOrchestration(NoDeploymentSchedules):
         raise NotImplementedError
 
 
-def _package() -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(
+def _configuration() -> SyncConfiguration:
+    return SyncConfiguration.model_validate(
         {
             "format_version": 1,
             "configuration": {
@@ -99,7 +99,7 @@ def published(tmp_path: Path) -> tuple[TestClient, ProductProjection, RunService
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_package())
+    version = projection.create_configuration(_configuration())
     projection.create_run(
         ProductRun(
             run_id=RUN_ID,
@@ -107,7 +107,7 @@ def published(tmp_path: Path) -> tuple[TestClient, ProductProjection, RunService
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=account_identifier(projection, "owner"),
             started_at=datetime(2026, 9, 3, 12, tzinfo=UTC),
             phase="accepted",

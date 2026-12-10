@@ -5,7 +5,7 @@ title: "V2 configuration conversion"
 ## V2 configuration conversion
 
 `infrahub-sync configs convert` reads one v1 or v2 `config.yml` and writes one V3 configuration
-package. What the command does for each key, the order in which it reads variables, its refusals
+sync configuration. What the command does for each key, the order in which it reads variables, its refusals
 and its exit statuses are on [Move a V2 configuration to V3](../../docs/docs/deploy/maintain/v2-to-v3.mdx) and in the
 [CLI reference](../../docs/docs/reference/cli.mdx). This page explains how the code is built, for a
 developer who changes it. The reasons are in
@@ -45,16 +45,16 @@ refused request produces a client error with a hint that names the Sync API.
 
 `convert_v2_configuration` takes the parsed file, the visible v2 variables, the two address
 flags and the declarations. It reads no file and no environment, and prints nothing. It returns a `ConversionResult`
-that holds either a package mapping or one or more refusals, never both, and the report
+that holds either a sync configuration mapping or one or more refusals, never both, and the report
 entries.
 
 - Every refusal in the input is gathered before the result is returned.
-- The registration checks (`parse_configuration_package`, then `collect_findings`) run only when
+- The registration checks (`parse_sync_configuration`, then `collect_findings`) run only when
   the input has no other refusal. An error finding becomes a refusal; a warning finding goes in
   the report.
 - Input that is not a v1 or v2 configuration at all, such as a file that already declares
   `format_version`, raises `ConversionInputError`, which the command maps to exit status 2.
-- The package names one stored credential in each block that uses authentication
+- The sync configuration names one stored credential in each block that uses authentication
   (`credential: <name>`). It has no credential setting, no `credentials` block and no value.
 - No report entry carries a credential value. A `CredentialEntry` names the stored credential to
   create, the fields it needs, the command that creates it and where each v2 value came from. A
@@ -95,16 +95,16 @@ Change a row only when a reading of the released v2 code shows it is wrong.
 
 ### The `--live-schema` fill
 
-`with_live_schema` runs on a result that holds a package. It removes the `token` setting of the
-destination from a copy of the package, reads the destination schema through the
+`with_live_schema` runs on a result that holds a sync configuration. It removes the `token` setting of the
+destination from a copy of the sync configuration, reads the destination schema through the
 `destination_schema_accessor` of the destination adapter, and fills each unmapped IP namespace that a uniqueness
-constraint names. After a fill, it runs the registration checks again on the filled package. A
-failed read adds a note and returns the package unchanged. `cli.py` imports the module only
+constraint names. After a fill, it runs the registration checks again on the filled sync configuration. A
+failed read adds a note and returns the sync configuration unchanged. `cli.py` imports the module only
 when the flag is given.
 
 ### How the file is written
 
-The command writes the package to a temporary file in the target directory, then moves it into
+The command writes the sync configuration to a temporary file in the target directory, then moves it into
 place. With `--force` the move replaces the target. Without it the move is a hard link, which
 fails when the target appeared while the question waited for an answer; on a file system without
 hard links the file is created exclusively instead. A YAML error in the input names only the line
@@ -115,7 +115,7 @@ and the column, because the parser's message can quote a credential.
 - `tests/configuration/test_conversion.py`: the tables, the naming and the conversion core.
 - `tests/configuration/test_conversion_examples.py`: the example files of `tests/data/v2_examples/`.
 - `tests/configuration/test_conversion_secrets.py`: a known test credential value is absent from
-  the package, the output and the logs.
+  the sync configuration, the output and the logs.
 - `tests/configuration/test_conversion_live_schema.py`: the IP namespace fill.
 - `tests/cli/test_convert_command.py`: the command, its confirmation and its exit statuses.
 - The nightly `v2-gate` suite: see [Testing tiers](../guidelines/testing-tiers.md).

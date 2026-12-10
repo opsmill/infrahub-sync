@@ -244,7 +244,7 @@ def _seed_records_of_the_account(projection: ProductProjection) -> tuple[Any, di
     from infrahub_sync.service.credentials import digest, new_api_token
     from infrahub_sync.service.models import PlanOperationResource, PlanResource, PlanSummaryResource
     from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
-    from tests.configuration.validation_packages import package_data
+    from tests.configuration.validation_configurations import configuration_data
     from tests.service.account_api import Orchestration
 
     def headers(name: str, *, administrator: bool) -> dict[str, str]:
@@ -262,7 +262,7 @@ def _seed_records_of_the_account(projection: ProductProjection) -> tuple[Any, di
     registered = client.post(
         "/configs",
         headers={**zelda, "Idempotency-Key": "register-1"},
-        json={"package": package_data(), "reason": f"registered by {_NAME}"},
+        json={"configuration": configuration_data(), "reason": f"registered by {_NAME}"},
     )
     assert registered.status_code == 201, registered.text
     version = registered.json()["version"]
@@ -287,7 +287,7 @@ def _seed_records_of_the_account(projection: ProductProjection) -> tuple[Any, di
             configuration_reference=f"{version['config_id']}@{version['registry_version']}",
             config_id=version["config_id"],
             registry_version=version["registry_version"],
-            package_checksum=stored_version.package_checksum,
+            configuration_checksum=stored_version.configuration_checksum,
             actor=zelda_id.account_id,
             started_at=_T0,
             phase="planned",

@@ -1,6 +1,6 @@
 """A version stored in the removed credential format (spec 027, FR-021).
 
-The package model refuses the ``credentials`` block and ``$credential`` references, so no test
+The sync configuration model refuses the ``credentials`` block and ``$credential`` references, so no test
 can register such a version. A database written before the removal can hold one. These helpers
 write that content into the row of a version that a test registered in the current format.
 
@@ -27,10 +27,10 @@ REMOVED_IDENTIFIER = "INFRAHUB_SYNC_CREDENTIAL_MARKER_OF_THE_TEST"
 
 
 def removed_format_content(content: dict[str, Any]) -> dict[str, Any]:
-    """Return the package content as a release before the removal declared it.
+    """Return the sync configuration content as a release before the removal declared it.
 
     Each block that names a stored credential declares a ``$credential`` reference in its
-    ``token`` setting instead, and the package gets a ``credentials`` block.
+    ``token`` setting instead, and the sync configuration gets a ``credentials`` block.
     """
     removed = copy.deepcopy(content)
     for block in ("source", "destination"):
@@ -54,7 +54,7 @@ def store_in_removed_format(root: Path, config_id: str, registry_version: int, c
 
 
 def earlier_build_content(content: dict[str, Any]) -> dict[str, Any]:
-    """Return the package content as the build before the removal stored a package without a reference.
+    """Return the sync configuration content as the build before the removal stored a sync configuration without a reference.
 
     That build knew no ``credential`` key in an adapter block, and it wrote an empty
     ``credentials`` block into every version.
@@ -68,7 +68,7 @@ def earlier_build_content(content: dict[str, Any]) -> dict[str, Any]:
 
 def earlier_build_checksum(content: dict[str, Any]) -> str:
     """Return the checksum that the build before the removal stored for ``content``."""
-    return sha256(canonical_json_bytes(earlier_build_content(content), kind="configuration-package")).hexdigest()
+    return sha256(canonical_json_bytes(earlier_build_content(content), kind="sync configuration")).hexdigest()
 
 
 def store_as_the_earlier_build(root: Path, config_id: str, registry_version: int) -> str:
@@ -88,7 +88,7 @@ def store_as_the_earlier_build(root: Path, config_id: str, registry_version: int
         content = json.loads(rows[0][0])
         checksum = earlier_build_checksum(content)
         changed = connection.execute(
-            "UPDATE configuration_versions SET declared_content = ?, package_checksum = ? "
+            "UPDATE configuration_versions SET declared_content = ?, configuration_checksum = ? "
             "WHERE config_id = ? AND registry_version = ?",
             (json.dumps(earlier_build_content(content)), checksum, config_id, registry_version),
         ).rowcount

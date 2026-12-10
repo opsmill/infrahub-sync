@@ -47,7 +47,7 @@ COMPOSE_SUITE_COMMAND = (
 # `infrahub-sync`. Each has to be a call the shipped CLI has.
 CLI_CALLS = (
     "configs list",
-    "configs register package.yml --reason 'register my configuration'",
+    "configs register sync-configuration.yml --reason 'register my configuration'",
     "configs show CONFIG_ID",
     "configs versions CONFIG_ID",
     "configs validate CONFIG_ID 1",
@@ -57,7 +57,7 @@ CLI_CALLS = (
     "runs show RUN_ID",
     "runs results RUN_ID",
     "plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'verify unchanged source'",
-    "configs version CONFIG_ID edited-package.yml --reason 'register edited configuration'",
+    "configs version CONFIG_ID edited-sync-configuration.yml --reason 'register edited configuration'",
 )
 
 

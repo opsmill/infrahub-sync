@@ -35,9 +35,9 @@ class SideloadedAdapter(Adapter):
 @pytest.fixture(name="sideloaded")
 def _sideloaded(tmp_path: Path) -> Path:
     """A working adapter module on disk, reachable only through filesystem resolution."""
-    package = tmp_path / "sideloaded"
-    package.mkdir()
-    (package / "__init__.py").write_text(_ADAPTER_SOURCE, encoding="utf-8")
+    sync_configuration = tmp_path / "sideloaded"
+    sync_configuration.mkdir()
+    (sync_configuration / "__init__.py").write_text(_ADAPTER_SOURCE, encoding="utf-8")
     return tmp_path
 
 

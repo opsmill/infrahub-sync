@@ -275,11 +275,11 @@ export function Details({
     ]);
   }
   rows.push([
-    "Package checksum",
-    run.package_checksum ? (
+    "Sync configuration checksum",
+    run.configuration_checksum ? (
       <span className="flex w-full min-w-0 items-center gap-1">
-        <span className="min-w-0 truncate font-mono text-xs">{run.package_checksum}</span>
-        <CopyButton value={run.package_checksum} label="Copy package checksum" />
+        <span className="min-w-0 truncate font-mono text-xs">{run.configuration_checksum}</span>
+        <CopyButton value={run.configuration_checksum} label="Copy sync configuration checksum" />
       </span>
     ) : (
       "Not recorded"

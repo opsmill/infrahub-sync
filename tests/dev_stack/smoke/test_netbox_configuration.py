@@ -1,8 +1,8 @@
-"""The shipped `from-netbox` package against the running service: register and validate.
+"""The shipped `from-netbox` sync configuration against the running service: register and validate.
 
 The development stack has no NetBox source by default, no schema library and no NetBox token, so this
-module never plans or applies this package. What it does prove is the part that needs no
-source: the package a reader actually copies out of `examples/` registers, reaches the
+module never plans or applies this sync configuration. What it does prove is the part that needs no
+source: the sync configuration a reader actually copies out of `examples/` registers, reaches the
 same stored content through all three interfaces, resolves its credentials by reference
 rather than by value, and reports the same findings whichever interface asked.
 
@@ -10,7 +10,7 @@ Each registration replaces only the configuration name with a unique one. A name
 one configuration, and the stack keeps the configurations of earlier runs, so registering
 the shipped name `from-netbox` would be refused once anything has registered it.
 
-The last row is the one the package's shape rests on. Default validation judges declared
+The last row is the one the sync configuration's shape rests on. Default validation judges declared
 content only — no schema read, no network — so the source URL is pointed at a listener
 that answers anything and records what it was asked, and the recording has to stay empty.
 """
@@ -31,7 +31,7 @@ import yaml
 
 from infrahub_sync.client import SyncClient
 from infrahub_sync.client.models import ConfigMutationRequest
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from tasks import dev
 from tasks.utils import REPO_BASE as REPO_ROOT
 from tests.dev_stack.smoke.evidence import canary_leaks
@@ -44,9 +44,9 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.smoke
 
-PACKAGE_FILE = REPO_ROOT / "examples" / "netbox_to_infrahub" / "package.yml"
-REASON = "smoke qualification: register the shipped NetBox package"
-# A destination kind the shipped package deliberately does not map, so declaring it omitted
+CONFIGURATION_FILE = REPO_ROOT / "examples" / "netbox_to_infrahub" / "sync-configuration.yml"
+REASON = "smoke qualification: register the shipped NetBox sync configuration"
+# A destination kind the shipped sync configuration deliberately does not map, so declaring it omitted
 # is accepted and reports exactly one warning. This is the copy that separates an interface
 # which renders findings from one that renders none because there were none to render.
 OMITTED_KIND = "DcimCable"
@@ -132,27 +132,30 @@ def _probe_from_the_api(url: str) -> None:
         pytest.skip(f"the sync-api container cannot reach the host at {url}: {completed.stderr.strip()}")
 
 
-def shipped_package() -> dict[str, Any]:
-    """The package exactly as `examples/netbox_to_infrahub/package.yml` declares it."""
-    return dict(yaml.safe_load(PACKAGE_FILE.read_text(encoding="utf-8")))
+def shipped_configuration() -> dict[str, Any]:
+    """The sync configuration exactly as `examples/netbox_to_infrahub/sync-configuration.yml` declares it."""
+    return dict(yaml.safe_load(CONFIGURATION_FILE.read_text(encoding="utf-8")))
 
 
-def _named(package: dict[str, Any], name: str | None = None) -> dict[str, Any]:
-    """`package` with only `configuration.name` replaced, by default with a new unique name.
+def _named(sync_configuration: dict[str, Any], name: str | None = None) -> dict[str, Any]:
+    """`sync_configuration` with only `configuration.name` replaced, by default with a new unique name.
 
     A name belongs to one configuration, and the stack keeps every configuration earlier
     runs registered, so the shipped name `from-netbox` is refused once anything has
     registered it. Every other declared value stays as the file declares it.
     """
     return {
-        **package,
-        "configuration": {**package["configuration"], "name": name or unique_config_name("from-netbox-smoke")},
+        **sync_configuration,
+        "configuration": {
+            **sync_configuration["configuration"],
+            "name": name or unique_config_name("from-netbox-smoke"),
+        },
     }
 
 
 def _with_omission() -> dict[str, Any]:
-    """The shipped package plus one declared omission, which is one warning finding."""
-    return {**shipped_package(), "omissions": [{"kind": OMITTED_KIND, "reason": OMISSION_REASON}]}
+    """The shipped sync configuration plus one declared omission, which is one warning finding."""
+    return {**shipped_configuration(), "omissions": [{"kind": OMITTED_KIND, "reason": OMISSION_REASON}]}
 
 
 def _rendered(code: str, severity: str, location: str, message: str) -> str:
@@ -171,17 +174,17 @@ def _http_findings(payload: dict[str, Any]) -> list[str]:
     ]
 
 
-def _register_over_http(client: Any, package: dict[str, Any]) -> dict[str, Any]:  # noqa: ANN401 — the raw client
+def _register_over_http(client: Any, sync_configuration: dict[str, Any]) -> dict[str, Any]:  # noqa: ANN401 — the raw client
     response = client.post(
         "/configs",
         headers=idempotency_headers("smoke-netbox"),
-        json={"package": package, "reason": REASON},
+        json={"configuration": sync_configuration, "reason": REASON},
     )
     assert response.status_code == 201, response.text
     return dict(response.json()["version"])
 
 
-def test_the_shipped_netbox_package_registers_through_every_interface(  # noqa: PLR0914
+def test_the_shipped_netbox_configuration_registers_through_every_interface(  # noqa: PLR0914
     smoke_env: dict[str, Any], evidence_dir: Path, tmp_path: Path
 ) -> None:
     """The file on disk registers under a free name, replays on its key, and checksums the same everywhere.
@@ -192,23 +195,23 @@ def test_the_shipped_netbox_package_registers_through_every_interface(  # noqa: 
     only its name replaced by a unique one, and the checksum it reports is the one computed
     locally from that content. The Python client and raw HTTP then submit the same content as
     a new version of that configuration: the registry answers with the stored version 1
-    (`created` false), which it does only for a package whose checksum it already holds. Raw
+    (`created` false), which it does only for a sync configuration whose checksum it already holds. Raw
     HTTP first tries to register that content as another configuration, which is refused
     with 409 `configuration-name-in-use` naming the configuration that has the name.
     """
-    package = shipped_package()
-    # The stored credential names are what makes registration possible at all: a package
+    sync_configuration = shipped_configuration()
+    # The stored credential names are what makes registration possible at all: a sync configuration
     # carrying a literal token is refused before anything is persisted. `dev.start` stores
     # both credentials through the Sync API.
-    assert package["configuration"]["source"]["credential"] == "netbox-token"
-    assert package["configuration"]["destination"]["credential"] == "infrahub-token"
-    assert "token" not in package["configuration"]["source"]["settings"]
-    assert "token" not in package["configuration"]["destination"]["settings"]
-    assert "credentials" not in package
-    named = _named(package)
+    assert sync_configuration["configuration"]["source"]["credential"] == "netbox-token"
+    assert sync_configuration["configuration"]["destination"]["credential"] == "infrahub-token"
+    assert "token" not in sync_configuration["configuration"]["source"]["settings"]
+    assert "token" not in sync_configuration["configuration"]["destination"]["settings"]
+    assert "credentials" not in sync_configuration
+    named = _named(sync_configuration)
     name = named["configuration"]["name"]
-    package_file = tmp_path / "package.yml"
-    package_file.write_text(yaml.safe_dump(named, sort_keys=False), encoding="utf-8")
+    configuration_file = tmp_path / "sync-configuration.yml"
+    configuration_file.write_text(yaml.safe_dump(named, sort_keys=False), encoding="utf-8")
 
     artifacts: dict[str, object] = {}
     key = idempotency_headers("smoke-netbox")["Idempotency-Key"]
@@ -216,33 +219,33 @@ def test_the_shipped_netbox_package_registers_through_every_interface(  # noqa: 
         smoke_env,
         "configs",
         "register",
-        str(package_file),
+        str(configuration_file),
         "--reason",
         REASON,
         "--idempotency-key",
         key,
         artifacts=artifacts,
-        artifact_name="NetBox package register",
+        artifact_name="NetBox sync configuration register",
     )
     replayed_cli = run_cli(
         smoke_env,
         "configs",
         "register",
-        str(package_file),
+        str(configuration_file),
         "--reason",
         REASON,
         "--idempotency-key",
         key,
         artifacts=artifacts,
-        artifact_name="NetBox package register replay",
+        artifact_name="NetBox sync configuration register replay",
     )
     assert replayed_cli == from_cli
     config_id = from_cli["config_id"]
     # The registry stored the file's content: only the name differs from the shipped file.
-    assert from_cli["package_checksum"] == parse_configuration_package(named).checksum()
+    assert from_cli["configuration_checksum"] == parse_sync_configuration(named).checksum()
 
     with SyncClient(smoke_env["urls"]["sync_api"], smoke_env["bearer_token"], timeout=30.0) as client:
-        request = ConfigMutationRequest(package=named, reason=REASON)
+        request = ConfigMutationRequest(configuration=named, reason=REASON)
         python_key = idempotency_headers("smoke-netbox")["Idempotency-Key"]
         from_python = client.create_config_version(config_id, request, python_key)
         replayed_python = client.create_config_version(config_id, request, python_key)
@@ -250,9 +253,9 @@ def test_the_shipped_netbox_package_registers_through_every_interface(  # noqa: 
         assert from_python.created is False
         assert from_python.version.registry_version == 1
 
-    transcript = evidence_dir / "netbox-package-register-http.jsonl"
+    transcript = evidence_dir / "netbox-configuration-register-http.jsonl"
     with authenticated_client(smoke_env, transcript=transcript) as api:
-        body = {"package": named, "reason": REASON}
+        body = {"configuration": named, "reason": REASON}
         refused = api.post("/configs", headers=idempotency_headers("smoke-netbox"), json=body)
         assert refused.status_code == 409, refused.text
         assert refused.json()["error"]["code"] == "configuration-name-in-use"
@@ -264,7 +267,11 @@ def test_the_shipped_netbox_package_registers_through_every_interface(  # noqa: 
         assert from_http["registry_version"] == 1
 
     # One declared content through three interfaces: the checksum the registry holds is one value.
-    assert from_cli["package_checksum"] == from_python.version.package_checksum == from_http["package_checksum"]
+    assert (
+        from_cli["configuration_checksum"]
+        == from_python.version.configuration_checksum
+        == from_http["configuration_checksum"]
+    )
     assert from_python.version.config_id == from_http["config_id"] == config_id
     captured = transcript.read_text(encoding="utf-8")
     exchanges = [
@@ -281,16 +288,16 @@ def test_the_shipped_netbox_package_registers_through_every_interface(  # noqa: 
     assert canary_leaks(smoke_env["infrahub_token"], artifacts) == []
 
 
-def test_the_netbox_package_validates_identically_through_every_interface(
+def test_the_netbox_configuration_validates_identically_through_every_interface(
     smoke_env: dict[str, Any], evidence_dir: Path
 ) -> None:
     """Findings are byte-identical across the interfaces, both when empty and when not."""
-    transcript = evidence_dir / "netbox-package-validate-http.jsonl"
+    transcript = evidence_dir / "netbox-configuration-validate-http.jsonl"
     artifacts: dict[str, object] = {}
     python_reports: list[object] = []
     http_bodies: list[bytes] = []
     with authenticated_client(smoke_env, transcript=transcript) as api:
-        clean = _register_over_http(api, _named(shipped_package()))
+        clean = _register_over_http(api, _named(shipped_configuration()))
         warned = _register_over_http(api, _named(_with_omission()))
         expected = {
             (clean["config_id"], clean["registry_version"]): [],
@@ -313,7 +320,7 @@ def test_the_netbox_package_validates_identically_through_every_interface(
                 config_id,
                 version,
                 artifacts=artifacts,
-                artifact_name=f"NetBox package validate {index}",
+                artifact_name=f"NetBox sync configuration validate {index}",
             )
             assert cli.returncode == 0, cli.stderr
 
@@ -352,12 +359,12 @@ def test_the_netbox_package_validates_identically_through_every_interface(
     assert canary_leaks(smoke_env["infrahub_token"], artifacts) == []
 
 
-def test_validating_the_netbox_package_reads_no_source(
+def test_validating_the_netbox_configuration_reads_no_source(
     smoke_env: dict[str, Any], source_sink: str, evidence_dir: Path
 ) -> None:
     """Default validation judges declared content, so the source endpoint is never called."""
-    package = _named(shipped_package())
-    package["configuration"]["source"]["settings"]["url"] = source_sink
+    sync_configuration = _named(shipped_configuration())
+    sync_configuration["configuration"]["source"]["settings"]["url"] = source_sink
     # Prove the Sync API's side can reach the listener, and that it records, before relying
     # on it recording nothing; an empty log from a listener the API could not have reached
     # would be evidence of the harness, not the route.
@@ -365,10 +372,10 @@ def test_validating_the_netbox_package_reads_no_source(
     assert _sink_requests == ["GET /"]
     _sink_requests.clear()
 
-    transcript = evidence_dir / "netbox-package-zero-source-http.jsonl"
+    transcript = evidence_dir / "netbox-configuration-zero-source-http.jsonl"
     with authenticated_client(smoke_env, transcript=transcript) as api:
-        version = _register_over_http(api, package)
-        # A registration answers with a reference to the version, without its package (spec 007).
+        version = _register_over_http(api, sync_configuration)
+        # A registration answers with a reference to the version, without its sync configuration (spec 007).
         stored = api.get(f"/configs/{version['config_id']}/versions/{version['registry_version']}")
         assert stored.status_code == 200, stored.text
         assert stored.json()["declared_content"]["configuration"]["source"]["settings"]["url"] == source_sink

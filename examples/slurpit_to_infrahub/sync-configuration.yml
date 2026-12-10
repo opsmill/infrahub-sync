@@ -16,7 +16,7 @@ configuration:
 
   # Each block names a stored credential. The Sync API stores the value and
   # releases it to the worker for a run; this file holds no value. An
-  # administrator creates the two credentials before registering this package.
+  # administrator creates the two credentials before registering this sync configuration.
   # The first command asks for the Slurp'it API key, and the second for the
   # Infrahub token, both without echo:
   #   uv run infrahub-sync credentials create slurpit-api-key

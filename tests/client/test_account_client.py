@@ -525,7 +525,7 @@ def test_from_environment_without_the_token_variable_refuses_and_reads_no_sessio
     assert raised.value.argument == "token"
 
 
-def test_the_client_package_imports_no_service_and_no_session_module() -> None:
+def test_the_client_configuration_imports_no_service_and_no_session_module() -> None:
     import subprocess  # noqa: S404 - a fresh interpreter shows what the import alone loads.
     import sys
 

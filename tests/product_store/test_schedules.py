@@ -60,7 +60,7 @@ from infrahub_sync.product_store.models import ADAPTER_REFUSAL_FAILURE_TYPE
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
 from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import isolated_schema_fixture
-from tests.product_store.test_contract import _named_configuration_package, _with_named_credentials
+from tests.product_store.test_contract import _named_sync_configuration, _with_named_credentials
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -119,8 +119,8 @@ def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRec
     values.update(overrides)
     if "config_id" not in values:
         # A name is unique among configurations, so each configuration gets its own.
-        package = _named_configuration_package(f"configuration-{uuid4().hex[:8]}")
-        values["config_id"] = _with_named_credentials(projection).create_configuration(package).config_id
+        sync_configuration = _named_sync_configuration(f"configuration-{uuid4().hex[:8]}")
+        values["config_id"] = _with_named_credentials(projection).create_configuration(sync_configuration).config_id
     return ScheduleRecord.model_validate(values)
 
 
@@ -151,7 +151,7 @@ def _scheduled_run(
         "configuration_reference": f"{schedule.config_id}@{schedule.registry_version}",
         "config_id": schedule.config_id,
         "registry_version": schedule.registry_version,
-        "package_checksum": version.package_checksum,
+        "configuration_checksum": version.configuration_checksum,
         "actor": schedule.owner,
         "started_at": start + timedelta(seconds=1),
         "phase": "accepted",
@@ -882,7 +882,7 @@ def test_a_change_that_stops_the_waiting_start_from_running_ends_the_wait(
     "overrides",
     [
         pytest.param({"actor": "someone-else@example.com"}, id="another-actor"),
-        pytest.param({"package_checksum": "f" * 64}, id="another-package"),
+        pytest.param({"configuration_checksum": "f" * 64}, id="another-configuration"),
         pytest.param({"scheduled_start_at": _FIRST_START + _DAY}, id="another-start"),
         pytest.param({"schedule_id": f"s-{'0' * 32}"}, id="another-schedule"),
     ],

@@ -255,14 +255,14 @@ Each write then carries these properties on every attribute and relationship edg
 | Property | Create | Update |
 |---|---|---|
 | `source` | The import account, or the named source | The same |
-| `owner` | The named owner, when the package names one | Not sent on attributes or on edges the node already has. Sent only on the edges the update adds |
+| `owner` | The named owner, when the sync configuration names one | Not sent on attributes or on edges the node already has. Sent only on the edges the update adds |
 | `is_protected` | `true` when `protect` is on; otherwise the key is not sent | The same |
 
 To find the edges an update adds, `_set_owner_on_added_edges` calls `_current_peer_ids`: one
 `client.get` by the recorded `destination_id`, which includes the cardinality-many relationships
 the update writes and excludes every attribute and every other relationship. An edge is added when
 its peer is not among the node's current peers (cardinality many), or differs from the current
-peer (cardinality one). The read is made only when the package names an owner and the update
+peer (cardinality one). The read is made only when the sync configuration names an owner and the update
 writes relationships. When the node is not found, no edge gets the owner, and the upsert that
 follows is refused because its recorded id no longer exists.
 

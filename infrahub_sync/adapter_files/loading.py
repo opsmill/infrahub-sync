@@ -7,7 +7,7 @@ Sync API, the registration, the install and the health check never call it.
 :func:`load_registered_adapter` does these steps in this order, and refuses with one
 :class:`AdapterLoadError` whose ``code`` is a cause code of ``contracts/http-api.md``:
 
-1. Refuse a stored package that sets ``source.adapter`` (``adapter-override-not-supported``),
+1. Refuse a stored sync configuration that sets ``source.adapter`` (``adapter-override-not-supported``),
    also when its source names an adapter of the Sync package.
 2. Read the active version of the adapter that the source names (FR-026). An adapter with no
    active version is refused (``adapter-not-installed``). The Sync package holds only the
@@ -119,7 +119,7 @@ if TYPE_CHECKING:
     from infrahub_sync.adapter_files.declaration import AdapterFileDeclaration
     from infrahub_sync.adapter_files.libraries import ProvidedLibraries
     from infrahub_sync.configuration.capabilities import DeclarationSource
-    from infrahub_sync.configuration.models import ConfigurationPackage
+    from infrahub_sync.configuration.models import SyncConfiguration
     from infrahub_sync.configuration.validation import AdapterValidation
     from infrahub_sync.product_store.adapter_installs import ActiveVersion, InstallSource
     from infrahub_sync.product_store.adapter_sources_stored import StoredSource
@@ -411,7 +411,7 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
     run_id: str,
     config_id: str,
     registry_version: int,
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     scratch: Path,
     settings: AdapterLoadSettings,
     declarations: DeclarationSource | None = None,
@@ -420,7 +420,7 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
 ) -> LoadedAdapter | None:
     """Load the active version of the adapter of a run's source, and return its classes.
 
-    ``package`` is the stored package of the configuration version ``registry_version``, whose
+    ``sync_configuration`` is the stored sync configuration of the configuration version ``registry_version``, whose
     checksum the caller verified. ``scratch`` is the scratch directory of the stage; the directory
     of the version is kept below ``settings.unpack_directory`` when that is set. ``declarations`` gives the
     declaration of the destination adapter to the validation of step 4. ``sync_version`` and
@@ -439,7 +439,7 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
     """
     if run_id in _RECORD.results:
         return _RECORD.results[run_id]
-    source = package.configuration.source
+    source = sync_configuration.configuration.source
     # Before the check on the adapters of the Sync package: a stored version that sets the field is refused
     # whatever adapter its source names (FR-024a). This refusal reads nothing, logs nothing and
     # imports nothing, so it has no loading time to report.

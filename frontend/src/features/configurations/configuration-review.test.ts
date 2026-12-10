@@ -15,7 +15,7 @@ import {
   refusedCredentialText,
   sameNameHint,
   sameNameText,
-} from "./package-review";
+} from "./configuration-review";
 
 const envelope = (code: string, status: number, details?: Record<string, unknown> | null) => ({
   error: {
@@ -125,7 +125,7 @@ describe("blockingNamesake", () => {
     ).toEqual({ configId: "cfg-9", name: "from-netbox" });
   });
 
-  it("ignores the listing when the package keeps the configuration's name", () => {
+  it("ignores the listing when the sync configuration keeps the configuration's name", () => {
     expect(
       blockingNamesake({
         refused: undefined,
@@ -142,7 +142,7 @@ describe("the words of a name in use", () => {
   it("names the configuration when its name is known", () => {
     expect(sameNameText("from-netbox")).toBe("A configuration named from-netbox already exists.");
     expect(sameNameHint("from-netbox")).toBe(
-      "Add the package as a new version of from-netbox instead."
+      "Add the sync configuration as a new version of from-netbox instead."
     );
   });
 
@@ -247,7 +247,7 @@ describe("checkedCredential", () => {
     expect(checkedCredential(finding, content)).toBeUndefined();
   });
 
-  it("returns nothing before the package is read", () => {
+  it("returns nothing before the sync configuration is read", () => {
     const finding = { code: "credential-not-found", location: "/configuration/source/credential" };
     expect(checkedCredential(finding, undefined)).toBeUndefined();
   });
@@ -280,7 +280,7 @@ describe("a refusal for an auth_method that the adapter does not accept", () => 
 
   it("does not say that the credential lacks a value", () => {
     expect(refusedCredentialText(unknownMethod)).toBe(
-      "cannot be used: the adapter of the block does not accept the auth_method that the package sets."
+      "cannot be used: the adapter of the block does not accept the auth_method that the sync configuration sets."
     );
   });
 
@@ -294,15 +294,15 @@ describe("a refusal for an auth_method that the adapter does not accept", () => 
     expect(refusedCredentialResolved(unknownMethod, stored)).toBe(false);
   });
 
-  it("tells the user to correct the package", () => {
+  it("tells the user to correct the sync configuration", () => {
     expect(credentialRefusalNextStep([unknownMethod, missing], [])).toContain(
-      "Correct the package, then add it again."
+      "Correct the sync configuration, then add it again."
     );
   });
 
   it("tells the user to press Register again when every finding has a remedy", () => {
     expect(credentialRefusalNextStep([missing], [])).toBe(
-      "The package stays open here. Press Register again when each credential can be used."
+      "The sync configuration stays open here. Press Register again when each credential can be used."
     );
     expect(
       credentialRefusalNextStep([missing], [{ name: "infrahub-token", fields: ["token"] }])

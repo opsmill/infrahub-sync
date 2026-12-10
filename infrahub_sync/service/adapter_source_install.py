@@ -193,7 +193,7 @@ def fetch_and_check(  # pylint: disable=too-many-arguments,too-many-locals
 ) -> FetchedSource:
     """Fetch the source of an install and run every check of FR-015 on it, as data.
 
-    ``provided`` holds the libraries and the version of this Sync. ``network`` holds the package
+    ``provided`` holds the libraries and the version of this Sync. ``network`` holds the sync configuration
     indexes, the proxy variables and the certificates of the Sync API. ``max_source_bytes`` is the
     size limit of a stored source (``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES``); it bounds the read of
     the tree and the stored source. The Git read and the reads of the package index share one

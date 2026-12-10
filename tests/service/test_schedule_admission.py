@@ -32,7 +32,14 @@ from infrahub_sync.product_store.claim_proof import ReleaseClaim, current_claim_
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.events import ACCOUNT_DELETED, account_event
 from infrahub_sync.service.schedule_admission import MISSED_STARTS_RECORDED_ONE_BY_ONE
-from tests.service.schedule_fixtures import OWNER_TOKEN, WORKER_ID, ScheduleApi, headers, package, schedule_api
+from tests.service.schedule_fixtures import (
+    OWNER_TOKEN,
+    WORKER_ID,
+    ScheduleApi,
+    headers,
+    schedule_api,
+    sync_configuration,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -198,7 +205,9 @@ def test_a_run_to_the_default_branch_writes_to_the_branch_of_a_run_of_a_person(
     config_id = (
         api.config_id
         if declared_branch is None
-        else api.projection.create_configuration(package("declares-a-branch", branch=declared_branch)).config_id
+        else api.projection.create_configuration(
+            sync_configuration("declares-a-branch", branch=declared_branch)
+        ).config_id
     )
     schedule_id = _schedule(api, config_id=config_id)
     stage_arguments: list[dict[str, Any]] = []

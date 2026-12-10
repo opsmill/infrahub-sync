@@ -68,7 +68,7 @@ from infrahub_sync.service.service import (
     RunService,
     _PlanLayoutCache,  # noqa: PLC2701  # the cache under test
 )
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, package
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, sync_configuration
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.helpers.write_account import write_account
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
@@ -81,7 +81,7 @@ from tests.service.test_http_api import (
     OWNER_TOKEN,
     _create,
     _FakeOrchestration,
-    _registered_package,
+    _registered_configuration,
     _settle_open_executions,
     service_api,  # noqa: F401 - the fixture is used by name.
 )
@@ -416,7 +416,7 @@ def test_a_resume_of_a_cancelled_run_is_refused_with_run_not_resumable(service_a
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=account_identifier(projection, "owner"),
             started_at=datetime.now(UTC),
             phase="cancelled",
@@ -878,7 +878,7 @@ def _start(
 
 def _store_run(tmp_path: Path, run_id: str) -> ProductProjection:
     projection = local_product_projection(tmp_path / "store")
-    version = projection.create_configuration(package())
+    version = projection.create_configuration(sync_configuration())
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -886,7 +886,7 @@ def _store_run(tmp_path: Path, run_id: str) -> ProductProjection:
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -1437,7 +1437,7 @@ def takeover_api(tmp_path: Path) -> _TakeOverAPI:
     ).resolver
     orchestration = _FakeOrchestration()
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_registered_package())
+    version = projection.create_configuration(_registered_configuration())
     service = RunService(projection, orchestration, secrets=resolver.secret_values)
     client = TestClient(create_app(service, resolver))
     client.app.state.run_binding = version

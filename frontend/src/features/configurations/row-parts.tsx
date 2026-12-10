@@ -29,7 +29,7 @@ export function SystemsLine({ row }: { row: ConfigurationRow }) {
   if (row.latestVersion === undefined)
     return <span className="text-subtle">Latest version not known</span>;
   if (row.versionError)
-    return <span className="text-subtle">Could not read the configuration package</span>;
+    return <span className="text-subtle">Could not read the sync configuration</span>;
   if (!row.source || !row.destination) return <Bar className="my-0.5 h-3.5 w-36" />;
   const branch = defaultBranch(row);
   const fromRun = Boolean(row.run?.destination_branch);

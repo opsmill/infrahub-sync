@@ -22,7 +22,7 @@ import yaml
 from infrahub_sync.client import SyncClient
 from tasks.smoke_dataset import SCHEMA_FILE, SHARED_DEVICE_NAME, SMOKE_BRANCH, SMOKE_KIND
 from tests.dev_stack.smoke.evidence import canary_leaks
-from tests.dev_stack.smoke.test_cli_client import ANSI, package_file, run_cli, run_cli_command
+from tests.dev_stack.smoke.test_cli_client import ANSI, configuration_file, run_cli, run_cli_command
 from tests.dev_stack.smoke.test_run_completion import _await_prefect_terminal_state
 from tests.dev_stack.smoke.test_service_api import (
     authenticated_client,
@@ -86,7 +86,7 @@ def test_an_apply_refuses_a_plan_whose_destination_schema_changed(  # noqa: PLR0
         smoke_env,
         "configs",
         "register",
-        str(package_file(smoke_env, tmp_path)),
+        str(configuration_file(smoke_env, tmp_path)),
         "--reason",
         REASON,
         artifacts=artifacts,

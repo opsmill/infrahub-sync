@@ -79,7 +79,7 @@ def environment() -> dict[str, str]:
     publications (`dev.host_environment`), plus the host addresses of Infrahub, the Sync API
     and NetBox. `dev.start` reads the same environment: once the stack runs, it stores the
     Infrahub token and the NetBox token through the Sync API as the stored credentials
-    `infrahub-token` and `netbox-token`, which the shipped packages name.
+    `infrahub-token` and `netbox-token`, which the shipped sync configurations name.
     """
     from tasks import dev  # noqa: PLC0415 -- suite-only dependency
     from tasks.netbox import load_netbox_env, netbox_token, netbox_url  # noqa: PLC0415 -- suite-only dependency
@@ -237,9 +237,9 @@ def check_import_counts(run_id: str, env: dict[str, str]) -> None:
 
 def from_netbox(env: dict[str, str]) -> None:
     """Register, plan, and apply the shipped example against the local demo dataset."""
-    # The worker runs in a container, so the package names NetBox and Infrahub on the
+    # The worker runs in a container, so the sync configuration names NetBox and Infrahub on the
     # networks it joins.
-    run("uv", "run", "--no-sync", "invoke", "netbox.demo-package", "--dev-stack", env=env)
+    run("uv", "run", "--no-sync", "invoke", "netbox.demo-configuration", "--dev-stack", env=env)
     registered = parsed_fields(
         run(
             "uv",
@@ -616,7 +616,7 @@ def gate_context(env: dict[str, str]) -> dict[str, str]:
     """Name the local NetBox, the development stack's Infrahub and the pinned dataset the gate runs against.
 
     The host addresses serve v2, which runs on the host, and the schema read of
-    `configs convert --live-schema`. The worker addresses are what the registered package
+    `configs convert --live-schema`. The worker addresses are what the registered sync configuration
     names, because the Sync worker runs in a container on the stack's networks.
     """
     from tasks.netbox import (  # noqa: PLC0415 -- suite-only dependency
@@ -651,14 +651,14 @@ def infrahub_version(env: dict[str, str]) -> str:
         return "unknown"
 
 
-def worker_addresses(package: Path, context: dict[str, str]) -> None:
-    """Point the registered package at the addresses the containerized Sync worker reaches."""
+def worker_addresses(sync_configuration: Path, context: dict[str, str]) -> None:
+    """Point the registered sync configuration at the addresses the containerized Sync worker reaches."""
     import yaml  # noqa: PLC0415 -- the summary and log steps run without the project's packages
 
-    data = yaml.safe_load(package.read_text(encoding="utf-8"))
+    data = yaml.safe_load(sync_configuration.read_text(encoding="utf-8"))
     data["configuration"]["source"]["settings"]["url"] = context["worker_netbox_address"]
     data["configuration"]["destination"]["settings"]["url"] = context["worker_infrahub_address"]
-    package.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    sync_configuration.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
 def v2_sync(work: Path, env: dict[str, str], context: dict[str, str]) -> Path:
@@ -705,16 +705,16 @@ def v3_plan(project: Path, env: dict[str, str], context: dict[str, str]) -> tupl
     cli = ("uv", "run", "--no-sync", "infrahub-sync")
     # The NetBox adapter left the Sync package (spec 031): `configs convert` reads its declaration
     # from the Sync API in `env`, which must have the NetBox adapter installed from its Git repository.
-    # That is the version the next step registers the package against.
+    # That is the version the next step registers the sync configuration against.
     # `--live-schema` maps the IP namespace v2 never mapped to `default`, where v2 wrote it.
     run(*cli, "configs", "convert", str(project / "config.yml"), "--live-schema", "--yes", env=convert_env)
-    worker_addresses(project / "package.yml", context)
+    worker_addresses(project / "sync-configuration.yml", context)
     registered = parsed_fields(
         run(
             *cli,
             "configs",
             "register",
-            str(project / "package.yml"),
+            str(project / "sync-configuration.yml"),
             "--reason",
             "nightly v2-to-V3 plan gate",
             env=env,
@@ -751,7 +751,7 @@ def v3_plan(project: Path, env: dict[str, str], context: dict[str, str]) -> tupl
 
 
 def v2_gate(env: dict[str, str], context: dict[str, str]) -> None:
-    """Plan from the converted package against the data v2 wrote, and fail on every difference."""
+    """Plan from the converted sync configuration against the data v2 wrote, and fail on every difference."""
     # A run that fails before the comparison must not leave an earlier run's result to publish.
     (REPORTS / GATE_RESULT).unlink(missing_ok=True)
     run("uv", "run", "--no-sync", "infrahubctl", "branch", "create", V2_GATE_BRANCH, env=env)

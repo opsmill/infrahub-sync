@@ -1,17 +1,17 @@
 ---
 # from-ipfabric: a sync configuration for the IP Fabric source adapter (`ipfabricsync`).
 #
-# `package.yml` in this directory holds the same configuration in the envelope that
+# `sync-configuration.yml` in this directory holds the same configuration in the envelope that
 # registration reads. The mapping matches the example schema in opsmill/infrahub,
 # models/examples/ipfabric/ipfabric.yml. Load that schema into Infrahub before you plan.
 #
 # Each block names a stored credential; this file holds no token. An administrator
-# creates the two credentials before registering the package:
+# creates the two credentials before registering the sync configuration:
 #   uv run infrahub-sync credentials create ipfabric-token
 #   uv run infrahub-sync credentials create infrahub-token
 #
 # Usage from this repository's root:
-#   uv run infrahub-sync configs register examples/ipfabric_to_infrahub_v3/package.yml \
+#   uv run infrahub-sync configs register examples/ipfabric_to_infrahub_v3/sync-configuration.yml \
 #     --reason "register IP Fabric import"
 
 name: from-ipfabric

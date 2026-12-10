@@ -20,8 +20,8 @@ local pipeline lock for callers that share a cache root.
 
 ### Registered write stages
 
-The service requires a configuration ID, registry version and package checksum for a write.
-It checks that binding against the product run and registered package before executing the
+The service requires a configuration ID, registry version and sync configuration checksum for a write.
+It checks that binding against the product run and registered sync configuration before executing the
 stage. The guard key uses the configuration ID, so different versions of that configuration
 contend for the same lock.
 

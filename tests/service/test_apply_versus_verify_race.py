@@ -40,7 +40,7 @@ from infrahub_sync.service.models import (
 )
 from infrahub_sync.service.orchestration import Observation, Submission
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
-from tests.configuration.validation_packages import package
+from tests.configuration.validation_configurations import sync_configuration
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -91,7 +91,7 @@ def _run(run_id: str, version: ConfigurationVersion) -> ProductRun:
         configuration_reference=f"{version.config_id}@{version.registry_version}",
         config_id=version.config_id,
         registry_version=version.registry_version,
-        package_checksum=version.package_checksum,
+        configuration_checksum=version.configuration_checksum,
         actor="operator@example.com",
         started_at=_STARTED_AT,
         phase="accepted",
@@ -205,7 +205,7 @@ def test_a_concurrent_apply_and_verify_admit_exactly_one_of_them(projection: Pro
     way that round went.
     """
     principal = Principal(actor="operator@example.com", administrator=True)
-    version = projection.create_configuration(package())
+    version = projection.create_configuration(sync_configuration())
 
     for round_number in range(_RACE_ROUNDS):
         run_id = _rid(f"apply-versus-verify-race-{round_number}")

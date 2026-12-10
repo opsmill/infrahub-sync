@@ -24,7 +24,7 @@ import pytest
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 
-from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_sync_configuration
 from infrahub_sync.configuration import capabilities as capabilities_module
 from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
 from infrahub_sync.product_store.models import ConfigurationVersion, LookupResult, ProductRun
@@ -37,7 +37,7 @@ from infrahub_sync.service.credential_client import (
 )
 from infrahub_sync.service.schedule_admission import EarlierProposedChangesUnreadableError
 from infrahub_sync.service.settings import WORKER_API_URL_ENV, WORKER_TOKEN_ENV, CredentialSettingsError
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.removed_credential_format import (
     REMOVED_REFERENCE_NAME,
     earlier_build_checksum,
@@ -71,22 +71,22 @@ def _digest(value: object) -> str:
     return hashlib.sha256(str(value).encode()).hexdigest()
 
 
-def _package(*, blocks: tuple[str, ...] = ("source", "destination")) -> ConfigurationPackage:
-    """Return a package whose ``blocks`` each name a stored credential; the others name none."""
-    data = package_data()
+def _configuration(*, blocks: tuple[str, ...] = ("source", "destination")) -> SyncConfiguration:
+    """Return a sync configuration whose ``blocks`` each name a stored credential; the others name none."""
+    data = configuration_data()
     data["configuration"]["schema_mapping"] = MAPPING
     names = {"source": SOURCE_CREDENTIAL, "destination": DESTINATION_CREDENTIAL}
     for block in blocks:
         data["configuration"][block]["credential"] = names[block]
-    return parse_configuration_package(data)
+    return parse_sync_configuration(data)
 
 
 class _Projection:
     """The two durable reads that the resolution of a stage performs, without a store."""
 
-    def __init__(self, package: ConfigurationPackage) -> None:
-        self.package = package
-        self.binding = ("cfg-stored-credentials", 1, package.checksum())
+    def __init__(self, sync_configuration: SyncConfiguration) -> None:
+        self.sync_configuration = sync_configuration
+        self.binding = ("cfg-stored-credentials", 1, sync_configuration.checksum())
 
     def lookup_run(self, run_id: str) -> LookupResult[ProductRun]:
         return LookupResult(
@@ -96,7 +96,7 @@ class _Projection:
                 configuration_reference=f"{self.binding[0]}@{self.binding[1]}",
                 config_id=self.binding[0],
                 registry_version=self.binding[1],
-                package_checksum=self.binding[2],
+                configuration_checksum=self.binding[2],
                 actor="owner",
                 started_at=datetime.now(UTC),
                 phase="reserved",
@@ -125,8 +125,8 @@ class _Projection:
             value=ConfigurationVersion(
                 config_id=config_id,
                 registry_version=registry_version,
-                package_checksum=self.binding[2],
-                declared_content=self.package.model_dump(mode="json"),
+                configuration_checksum=self.binding[2],
+                declared_content=self.sync_configuration.model_dump(mode="json"),
                 created_at=datetime.now(UTC),
             )
         )
@@ -151,7 +151,7 @@ class _SyncApi:
 @pytest.fixture(autouse=True)
 def _no_destination_request(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        worker_module, "read_destination_schema_snapshot", lambda _package, _branch, **_declarations: SNAPSHOT
+        worker_module, "read_destination_schema_snapshot", lambda _configuration, _branch, **_declarations: SNAPSHOT
     )
     # A worker of these tests holds no variable to reach the Sync API: a stage that asks fails.
     monkeypatch.delenv(WORKER_API_URL_ENV, raising=False)
@@ -180,7 +180,7 @@ def _resolve(
 def test_a_stage_asks_once_however_often_it_resolves_its_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     api = _SyncApi()
     monkeypatch.setattr(service_flow, "release_run_credentials", api)
-    projection = _Projection(_package())
+    projection = _Projection(_configuration())
     credentials = service_flow._RunCredentials("run-stored-credentials", "flow-run-1")
 
     # A `sync` resolves its configuration before it waits for the write guard, and again under it.
@@ -210,7 +210,7 @@ def test_a_stage_that_builds_the_destination_only_fills_no_source_setting(
     monkeypatch.setattr(service_flow, "release_run_credentials", api)
     credentials = service_flow._RunCredentials("run-stored-credentials", "flow-run-1")
 
-    instance = _resolve(_Projection(_package()), stage, credentials)
+    instance = _resolve(_Projection(_configuration()), stage, credentials)
 
     assert len(api.requests) == 1
     assert "token" not in instance.source.settings
@@ -234,7 +234,7 @@ def test_a_configuration_that_names_no_stored_credential_makes_no_request(monkey
     _refuse_requests(monkeypatch)
     credentials = service_flow._RunCredentials("run-stored-credentials", "flow-run-1")
 
-    instance = _resolve(_Projection(_package(blocks=())), "plan", credentials)
+    instance = _resolve(_Projection(_configuration(blocks=())), "plan", credentials)
 
     # No request was made, and the variables of the removed format fill no setting.
     assert "token" not in instance.source.settings
@@ -247,9 +247,9 @@ def test_a_stage_of_a_version_stored_in_the_removed_format_fails_with_that_cause
 ) -> None:
     """A run that was queued before the removal fails with the cause that says to register a new version."""
     _refuse_requests(monkeypatch)
-    package = _package()
-    projection = _Projection(package)
-    removed = removed_format_content(package.declared_content())
+    sync_configuration = _configuration()
+    projection = _Projection(sync_configuration)
+    removed = removed_format_content(sync_configuration.declared_content())
     monkeypatch.setattr(
         projection,
         "lookup_configuration_version",
@@ -257,7 +257,7 @@ def test_a_stage_of_a_version_stored_in_the_removed_format_fails_with_that_cause
             value=ConfigurationVersion(
                 config_id=config_id,
                 registry_version=registry_version,
-                package_checksum=projection.binding[2],
+                configuration_checksum=projection.binding[2],
                 declared_content=removed,
                 created_at=datetime.now(UTC),
             )
@@ -280,9 +280,9 @@ def test_a_stage_of_a_version_stored_with_an_empty_credentials_block_runs_with_t
     monkeypatch.setenv("INFRAHUB_API_TOKEN", "worker-variable-infrahub-value-0001")
     monkeypatch.setenv("NETBOX_TOKEN", "worker-variable-netbox-value-0001")
     _refuse_requests(monkeypatch)
-    package = _package(blocks=())
-    projection = _Projection(package)
-    declared = package.declared_content()
+    sync_configuration = _configuration(blocks=())
+    projection = _Projection(sync_configuration)
+    declared = sync_configuration.declared_content()
     projection.binding = (projection.binding[0], projection.binding[1], earlier_build_checksum(declared))
     monkeypatch.setattr(
         projection,
@@ -291,7 +291,7 @@ def test_a_stage_of_a_version_stored_with_an_empty_credentials_block_runs_with_t
             value=ConfigurationVersion(
                 config_id=config_id,
                 registry_version=registry_version,
-                package_checksum=projection.binding[2],
+                configuration_checksum=projection.binding[2],
                 declared_content=earlier_build_content(declared),
                 created_at=datetime.now(UTC),
             )
@@ -314,7 +314,7 @@ def test_a_stage_makes_no_request_for_a_credential_of_the_source_it_does_not_bui
     _refuse_requests(monkeypatch)
     credentials = service_flow._RunCredentials("run-stored-credentials", "flow-run-1")
 
-    instance = _resolve(_Projection(_package(blocks=("source",))), stage, credentials)
+    instance = _resolve(_Projection(_configuration(blocks=("source",))), stage, credentials)
 
     assert "token" not in instance.source.settings
 
@@ -323,7 +323,7 @@ def test_a_stage_without_its_execution_does_not_resolve_a_named_credential(monke
     _refuse_requests(monkeypatch)
 
     with pytest.raises(ValueError, match="needs its execution"):
-        _resolve(_Projection(_package()), "plan")
+        _resolve(_Projection(_configuration()), "plan")
 
 
 # --- the reads of a scheduled start that come before its run ------------------------------
@@ -364,7 +364,7 @@ def _sync_api_states(monkeypatch: pytest.MonkeyPatch, answer: dict[str, str] | E
 
 def test_the_worker_holds_no_destination_setting_of_a_schedule_before_its_run(monkeypatch: pytest.MonkeyPatch) -> None:
     _refuse_requests(monkeypatch)
-    projection = _Projection(_package())
+    projection = _Projection(_configuration())
 
     with pytest.raises(EarlierProposedChangesUnreadableError) as unreadable:
         service_flow._destination_settings(cast("ProductProjection", projection), _schedule(projection))
@@ -377,7 +377,7 @@ def test_the_reader_of_a_schedule_asks_the_sync_api_for_the_states(monkeypatch: 
     asked = _sync_api_states(monkeypatch, {"run-1": "approved", "run-2": "merged", "run-of-another-read": "open"})
     built: list[object] = []
     monkeypatch.setattr(service_flow.review_ops, "build_client", lambda *_args: built.append(_args))
-    projection = _Projection(_package())
+    projection = _Projection(_configuration())
     read = service_flow._earlier_proposed_changes_reader(cast("ProductProjection", projection))
 
     states = read(_schedule(projection), _branches("run-1", "run-2"))
@@ -393,7 +393,7 @@ def test_a_destination_without_a_stored_credential_is_read_by_the_worker(monkeyp
     asked = _sync_api_states(monkeypatch, AssertionError("the worker asked the Sync API for the states"))
     monkeypatch.setattr(service_flow.review_ops, "build_client", lambda *_args: object())
     monkeypatch.setattr(service_flow.review_ops, "read_proposed_change", lambda *_args, **_kwargs: "open")
-    projection = _Projection(_package(blocks=("source",)))
+    projection = _Projection(_configuration(blocks=("source",)))
     read = service_flow._earlier_proposed_changes_reader(cast("ProductProjection", projection))
 
     states = read(_schedule(projection), _branches("run-1"))
@@ -403,7 +403,7 @@ def test_a_destination_without_a_stored_credential_is_read_by_the_worker(monkeyp
 
 def test_an_answer_without_the_state_of_a_row_fails_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
     _sync_api_states(monkeypatch, {"run-1": "merged"})
-    projection = _Projection(_package())
+    projection = _Projection(_configuration())
     read = service_flow._earlier_proposed_changes_reader(cast("ProductProjection", projection))
 
     # A row with no state would read as "not approved", and a new run could replace an approved change.
@@ -428,7 +428,7 @@ def test_a_failed_read_of_the_states_fails_the_start_with_its_cause(
     monkeypatch: pytest.MonkeyPatch, error: Exception, cause: str
 ) -> None:
     _sync_api_states(monkeypatch, error)
-    projection = _Projection(_package())
+    projection = _Projection(_configuration())
     read = service_flow._earlier_proposed_changes_reader(cast("ProductProjection", projection))
 
     with pytest.raises(EarlierProposedChangesUnreadableError) as unreadable:
@@ -444,14 +444,14 @@ def test_the_destination_of_a_scheduled_start_is_read_without_a_token(
     _refuse_requests(monkeypatch)
     tokens: list[object] = []
 
-    def read(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
-        _, sdk_config = capabilities_module._resolved_client_settings(package, branch)
+    def read(sync_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
+        _, sdk_config = capabilities_module._resolved_client_settings(sync_configuration, branch)
         tokens.append(sdk_config["api_token"])
         message = "the destination schema read failed"
         raise DestinationSchemaReadError(message, reason=reason)
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read)
-    projection = _Projection(_package())
+    projection = _Projection(_configuration())
     start = datetime(2026, 11, 20, 2, 0, tzinfo=UTC)
 
     not_ready = service_flow._destination_not_ready(

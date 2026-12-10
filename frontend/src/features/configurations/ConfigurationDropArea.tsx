@@ -4,13 +4,13 @@ import { cn } from "tailwind-variants";
 
 import { InlineCode, Notice } from "#/components/page";
 
-import { MESSAGES } from "./package-review";
+import { MESSAGES } from "./configuration-review";
 
 /**
- * A region that takes one package file, dropped or chosen with the "choose a file" button, and
+ * A region that takes one sync configuration file, dropped or chosen with the "choose a file" button, and
  * passes its text on. The button keeps the action usable without a mouse.
  */
-export function PackageDropArea({
+export function ConfigurationDropArea({
   action,
   disabled = false,
   message,
@@ -80,7 +80,7 @@ export function PackageDropArea({
           over && "border-ring bg-content-muted"
         )}
       >
-        <span>{action}: drop a package file here, or</span>
+        <span>{action}: drop a sync configuration file here, or</span>
         <Button
           variant="outline"
           size="xs"

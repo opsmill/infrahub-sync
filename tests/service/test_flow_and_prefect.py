@@ -62,14 +62,14 @@ from infrahub_sync.service.orchestration import (
     Observation,
     PrefectOrchestration,
 )
-from tests.configuration.validation_packages import package
+from tests.configuration.validation_configurations import sync_configuration
 from tests.logging_registry_fixtures import logging_registry_snapshot  # noqa: F401 - fixture, used by name
 from tests.service.execution_fixtures import append_execution, bind_granting_guard
 
 if TYPE_CHECKING:
     from prefect.client.schemas.actions import DeploymentUpdate
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
 
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
@@ -136,13 +136,13 @@ def _saved(run_id: str) -> SavedPlan:
 
 
 def _instance(
-    configuration: ConfigurationPackage,
+    configuration: SyncConfiguration,
     *,
     directory: str,
     resolve_source_credentials: bool = True,
     **_declarations: object,
 ) -> SimpleNamespace:
-    """Build the flow's minimal runtime fake from a registered package."""
+    """Build the flow's minimal runtime fake from a registered sync configuration."""
     del directory, resolve_source_credentials
     return SimpleNamespace(name=configuration.configuration.name)
 
@@ -202,7 +202,7 @@ def _create_product_run(
     operation: Literal["plan", "sync", "verify", "apply"] = "plan",
 ):
     projection = local_product_projection(cache)
-    version = projection.create_configuration(package())
+    version = projection.create_configuration(sync_configuration())
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -210,7 +210,7 @@ def _create_product_run(
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -228,11 +228,11 @@ def _binding(projection, run_id: str) -> tuple[str, int, str]:
 
 
 @pytest.mark.usefixtures("_claimed_worker_execution")
-def test_worker_rejects_missing_registered_package_before_runtime_construction(
+def test_worker_rejects_missing_registered_configuration_before_runtime_construction(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A bound worker cannot fall back to caller-local configuration files."""
-    run_id = "run-missing-registered-package"
+    run_id = "run-missing-registered-configuration"
     projection = local_product_projection(tmp_path)
     projection.create_run(
         ProductRun(
@@ -241,7 +241,7 @@ def test_worker_rejects_missing_registered_package_before_runtime_construction(
             configuration_reference="config-001@1",
             config_id="config-001",
             registry_version=1,
-            package_checksum="a" * 64,
+            configuration_checksum="a" * 64,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -264,7 +264,7 @@ def test_service_and_direct_prefect_flow_schemas_are_separate_and_exact() -> Non
         "stage",
         "config_id",
         "registry_version",
-        "package_checksum",
+        "configuration_checksum",
         "branch",
         "expected_checksum",
         "confirm_writes",
@@ -984,7 +984,7 @@ async def test_prefect_extras_executor_receives_opaque_key_unchanged() -> None:
         "stage": "plan",
         "config_id": "config-001",
         "registry_version": 1,
-        "package_checksum": "a" * 64,
+        "configuration_checksum": "a" * 64,
         "branch": None,
         "expected_checksum": None,
         "confirm_writes": False,
@@ -1751,7 +1751,7 @@ def _stage_execution(
     run_id = f"run-events-{stage}"
     flow_run_id = f"flow-events-{stage}"
     projection = local_product_projection(tmp_path)
-    version = projection.create_configuration(package())
+    version = projection.create_configuration(sync_configuration())
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -1759,7 +1759,7 @@ def _stage_execution(
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="initiator",
             started_at=datetime.now(UTC),
             phase="accepted",

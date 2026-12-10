@@ -40,7 +40,7 @@ from tests.compose.lifecycle import (
     plant_pending_update,
     probe_json,
     register,
-    smoke_package,
+    smoke_configuration,
     wait_for,
     worker_state,
     worker_state_of,
@@ -163,7 +163,7 @@ def started(
     """A fresh project of the operator file, written a `.env` and taken to READY.
 
     The destination credential is stored through the Sync API once it runs, for the
-    managed rows below, which do register a package and run against the pinned
+    managed rows below, which do register a sync configuration and run against the pinned
     Infrahub. The start itself needs neither.
     """
     destination = f"http://{container_reachable_host()}:{FIXTURE_INFRAHUB_PORT}"
@@ -187,7 +187,7 @@ def started(
     assert launched.returncode == 0, launched.stderr[-3000:]
     try:
         wait_until_ready(deployment)
-        # The credential the smoke package names. PostgreSQL keeps it across the stops,
+        # The credential the smoke sync configuration names. PostgreSQL keeps it across the stops,
         # restarts and replacements below, as it keeps the registry.
         deployment.store_destination_token(infrahub_fixture["token"])
         yield deployment
@@ -260,7 +260,7 @@ def test_a_busy_worker_is_still_ready_at_the_deployment_level(started: Deploymen
     with api_client(started, principal) as client:
         config_id, registry_version = register(
             client,
-            smoke_package(started.destination, BUSY_CHECK_NAME),
+            smoke_configuration(started.destination, BUSY_CHECK_NAME),
             "compose suite: configuration for the busy check",
         )
         paused = docker(["pause", worker])
@@ -428,7 +428,7 @@ def test_a_plan_apply_and_separate_sync_run_through_the_replacement_worker(
     planted = plant_pending_update(infrahub_fixture)
     with api_client(started, principal) as client:
         config_id, registry_version = register(
-            client, smoke_package(started.destination), "compose suite: configuration for the write path"
+            client, smoke_configuration(started.destination), "compose suite: configuration for the write path"
         )
         run_id = submit(client, config_id, registry_version, "plan", "compose suite: plan after restart")
         await_phase(client, run_id, "planned")

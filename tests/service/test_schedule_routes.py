@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.removed_credential_format import STORED_VERSION_FORMAT_REMOVED_MESSAGE
 from infrahub_sync.product_store import ExecutionFinishWriteback
 from infrahub_sync.service import serve
@@ -31,8 +31,8 @@ from tests.service.schedule_fixtures import (
     WORKER_ID,
     ScheduleApi,
     headers,
-    package,
     schedule_api,
+    sync_configuration,
 )
 
 if TYPE_CHECKING:
@@ -290,7 +290,7 @@ def test_the_message_of_an_invalid_cron_expression_holds_the_reason(api: Schedul
 
 def test_a_name_in_use_is_refused_and_a_deleted_schedule_frees_its_name(api: ScheduleApi) -> None:
     first = api.create()
-    other_config = api.projection.create_configuration(package("from-nautobot")).config_id
+    other_config = api.projection.create_configuration(sync_configuration("from-nautobot")).config_id
 
     refused = api.client.post("/schedules", json=api.body(config_id=other_config), headers=headers())
 
@@ -317,7 +317,7 @@ def test_a_second_schedule_for_a_configuration_is_refused_with_the_name_of_the_f
 
 
 def test_branch_review_is_refused_for_a_version_that_declares_its_destination_branch(api: ScheduleApi) -> None:
-    declared = api.projection.create_configuration(package("declares-a-branch", branch="staging")).config_id
+    declared = api.projection.create_configuration(sync_configuration("declares-a-branch", branch="staging")).config_id
 
     response = api.client.post("/schedules", json=api.body(config_id=declared), headers=headers())
 
@@ -391,7 +391,7 @@ def test_queue_and_the_late_start_duration_are_accepted_by_create_and_change(api
 
 def test_the_list_is_newest_first_and_filters_and_pages(api: ScheduleApi) -> None:
     configs = [api.config_id] + [
-        api.projection.create_configuration(package(f"source-{index}")).config_id for index in range(2)
+        api.projection.create_configuration(sync_configuration(f"source-{index}")).config_id for index in range(2)
     ]
     created = [api.create(name=f"schedule-{index}", config_id=config) for index, config in enumerate(configs)]
     assert api.post(created[0]["schedule_id"], "pause").status_code == 200
@@ -428,7 +428,7 @@ def test_the_list_is_newest_first_and_filters_and_pages(api: ScheduleApi) -> Non
 
 def test_the_owner_changes_the_version_and_the_cadence(api: ScheduleApi) -> None:
     created = api.create()
-    _version, added = api.projection.add_configuration_version(api.config_id, package("from-netbox-renamed"))
+    _version, added = api.projection.add_configuration_version(api.config_id, sync_configuration("from-netbox-renamed"))
     assert added
     before = datetime.now(UTC)
 
@@ -450,11 +450,11 @@ def _naming_a_deleted_credential(api: ScheduleApi, config_id: str, name: str) ->
     the deletion pass: no latest version and no schedule names the credential.
     """
     create_stored_credential_names(api.projection, name)
-    data = package(name).model_dump()
+    data = sync_configuration(name).model_dump()
     data["configuration"]["source"]["credential"] = name
-    named, added = api.projection.add_configuration_version(config_id, ConfigurationPackage.model_validate(data))
+    named, added = api.projection.add_configuration_version(config_id, SyncConfiguration.model_validate(data))
     assert added
-    _later, added = api.projection.add_configuration_version(config_id, package(f"{name}-later"))
+    _later, added = api.projection.add_configuration_version(config_id, sync_configuration(f"{name}-later"))
     assert added
     api.projection.delete_stored_credential(name=name)
     return named.registry_version
@@ -544,7 +544,7 @@ def test_a_change_to_a_write_target_that_is_not_delivered_is_refused(
 
 
 def test_a_change_to_branch_review_is_refused_for_a_version_that_declares_its_branch(api: ScheduleApi) -> None:
-    declared = api.projection.create_configuration(package("declares-a-branch", branch="staging")).config_id
+    declared = api.projection.create_configuration(sync_configuration("declares-a-branch", branch="staging")).config_id
     created = api.create(config_id=declared, write_target="default-branch")
 
     response = api.post(created["schedule_id"], "change", write_target="branch-review")
@@ -920,7 +920,7 @@ def _format_removed(response: Response) -> None:
 
 
 def test_create_refuses_a_version_stored_in_the_removed_credential_format(api: ScheduleApi, tmp_path: Path) -> None:
-    store_in_removed_format(tmp_path.resolve(), api.config_id, 1, package().declared_content())
+    store_in_removed_format(tmp_path.resolve(), api.config_id, 1, sync_configuration().declared_content())
 
     response = api.client.post("/schedules", json=api.body(), headers=headers())
 
@@ -932,7 +932,7 @@ def test_create_refuses_a_version_stored_in_the_removed_credential_format(api: S
 
 def test_change_refuses_a_version_stored_in_the_removed_credential_format(api: ScheduleApi, tmp_path: Path) -> None:
     created = api.create()
-    store_in_removed_format(tmp_path.resolve(), api.config_id, 1, package().declared_content())
+    store_in_removed_format(tmp_path.resolve(), api.config_id, 1, sync_configuration().declared_content())
 
     response = api.post(created["schedule_id"], "change", cron="30 3 * * *", timezone="UTC")
 

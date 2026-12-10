@@ -27,6 +27,8 @@ from infrahub_sync.client import (
     CompatibilityError,
     ConfigMutationRequest,
     ConfigsAPIError,
+    ConfigurationCheckRequest,
+    ConfigurationCheckResource,
     ConfigurationPage,
     ConfigurationSummaryResource,
     ConfigurationVersionPage,
@@ -38,8 +40,6 @@ from infrahub_sync.client import (
     EventPrimaryResource,
     EventResource,
     OrchestrationSummary,
-    PackageCheckRequest,
-    PackageCheckResource,
     PlanLastChangeResource,
     PlanOperationResource,
     PlanResource,
@@ -86,7 +86,7 @@ def _version(version: int = 1) -> ConfigurationVersionResource:
     return ConfigurationVersionResource(
         config_id="edge-sync",
         registry_version=version,
-        package_checksum=CHECKSUM,
+        configuration_checksum=CHECKSUM,
         declared_content={"name": "edge-sync"},
         created_at=NOW,
     )
@@ -94,7 +94,7 @@ def _version(version: int = 1) -> ConfigurationVersionResource:
 
 def _version_reference(version: int = 1) -> ConfigurationVersionReferenceResource:
     return ConfigurationVersionReferenceResource(
-        config_id="edge-sync", registry_version=version, package_checksum=CHECKSUM, created_at=NOW
+        config_id="edge-sync", registry_version=version, configuration_checksum=CHECKSUM, created_at=NOW
     )
 
 
@@ -107,7 +107,7 @@ def _version_summary(
     return ConfigurationVersionSummaryResource(
         config_id="edge-sync",
         registry_version=version,
-        package_checksum=CHECKSUM,
+        configuration_checksum=CHECKSUM,
         created_at=NOW,
         latest_run=latest_run,
         latest_applied_run=latest_applied_run,
@@ -147,7 +147,7 @@ def _run(
             configuration_reference="edge-sync@1",
             config_id="edge-sync",
             registry_version=1,
-            package_checksum=CHECKSUM,
+            configuration_checksum=CHECKSUM,
             actor="operator",
             started_at=NOW,
             phase=phase,
@@ -216,7 +216,7 @@ def client() -> MagicMock:
     injected.validate_config.return_value = ValidationReportResource(
         config_id="edge-sync",
         registry_version=1,
-        package_checksum=CHECKSUM,
+        configuration_checksum=CHECKSUM,
         destination_schema_fingerprint="schema-1",
         findings=(
             ValidationFindingResource(code="first", severity="warning", location="/a", message="first finding"),
@@ -257,15 +257,15 @@ def _invoke(client: MagicMock, *args: str):  # type: ignore[no-untyped-def]
     return RUNNER.invoke(app, list(args), obj={"client": client})
 
 
-def test_configs_register_reads_one_package_and_preserves_identity(client: MagicMock, tmp_path: Path) -> None:
-    package = tmp_path / "package.yaml"
-    package.write_text("name: edge-sync\nsource:\n  name: netbox\n", encoding="utf-8")
+def test_configs_register_reads_one_configuration_and_preserves_identity(client: MagicMock, tmp_path: Path) -> None:
+    sync_configuration = tmp_path / "sync-configuration.yaml"
+    sync_configuration.write_text("name: edge-sync\nsource:\n  name: netbox\n", encoding="utf-8")
 
     result = _invoke(
         client,
         "configs",
         "register",
-        str(package),
+        str(sync_configuration),
         "--reason",
         "initial registration",
         "--idempotency-key",
@@ -275,19 +275,19 @@ def test_configs_register_reads_one_package_and_preserves_identity(client: Magic
     assert result.exit_code == 0, result.output
     request, key = client.register_config.call_args.args
     assert request == ConfigMutationRequest(
-        package={"name": "edge-sync", "source": {"name": "netbox"}},
+        configuration={"name": "edge-sync", "source": {"name": "netbox"}},
         reason="initial registration",
     )
     assert key == "retry-register"
     assert "config_id: edge-sync" in result.output
     assert "registry_version: 1" in result.output
-    assert f"package_checksum: {CHECKSUM}" in result.output
+    assert f"configuration_checksum: {CHECKSUM}" in result.output
     assert "idempotency_key: retry-register" in result.output
 
 
 _NAME_IN_USE_MESSAGE = (
     "message: A configuration named 'from-netbox' already exists (20261120T1249-9d57f620). Did you mean to add "
-    "a new version of it? Register the package as a new version of that configuration."
+    "a new version of it? Register the sync configuration as a new version of that configuration."
 )
 
 
@@ -302,24 +302,27 @@ def _name_in_use() -> APIError:
 def test_configs_register_refused_for_a_name_in_use_prints_the_version_command(
     client: MagicMock, tmp_path: Path
 ) -> None:
-    package = tmp_path / "from netbox.yaml"
-    package.write_text("name: from-netbox\n", encoding="utf-8")
+    sync_configuration = tmp_path / "from netbox.yaml"
+    sync_configuration.write_text("name: from-netbox\n", encoding="utf-8")
     client.register_config.side_effect = _name_in_use()
 
-    result = _invoke(client, "configs", "register", str(package))
+    result = _invoke(client, "configs", "register", str(sync_configuration))
 
     assert result.exit_code == 1
     assert "code: configuration-name-in-use" in result.stderr
     assert _NAME_IN_USE_MESSAGE in result.stderr
-    assert f"hint: infrahub-sync configs version 20261120T1249-9d57f620 '{package}'" in result.stderr.splitlines()
+    assert (
+        f"hint: infrahub-sync configs version 20261120T1249-9d57f620 '{sync_configuration}'"
+        in result.stderr.splitlines()
+    )
 
 
 def test_configs_version_refused_for_a_name_in_use_prints_the_message(client: MagicMock, tmp_path: Path) -> None:
-    package = tmp_path / "package.yaml"
-    package.write_text("name: from-netbox\n", encoding="utf-8")
+    sync_configuration = tmp_path / "sync-configuration.yaml"
+    sync_configuration.write_text("name: from-netbox\n", encoding="utf-8")
     client.create_config_version.side_effect = _name_in_use()
 
-    result = _invoke(client, "configs", "version", "edge-sync", str(package))
+    result = _invoke(client, "configs", "version", "edge-sync", str(sync_configuration))
 
     assert result.exit_code == 1
     assert "code: configuration-name-in-use" in result.stderr
@@ -328,15 +331,15 @@ def test_configs_version_refused_for_a_name_in_use_prints_the_message(client: Ma
 
 
 def test_configs_version_generates_and_discloses_retry_key(client: MagicMock, tmp_path: Path) -> None:
-    package = tmp_path / "package.json"
-    package.write_text('{"name": "edge-sync"}', encoding="utf-8")
+    sync_configuration = tmp_path / "package.json"
+    sync_configuration.write_text('{"name": "edge-sync"}', encoding="utf-8")
 
-    result = _invoke(client, "configs", "version", "edge-sync", str(package), "--reason", "new version")
+    result = _invoke(client, "configs", "version", "edge-sync", str(sync_configuration), "--reason", "new version")
 
     assert result.exit_code == 0, result.output
     config_id, request, key = client.create_config_version.call_args.args
     assert config_id == "edge-sync"
-    assert request.package == {"name": "edge-sync"}
+    assert request.configuration == {"name": "edge-sync"}
     assert re.fullmatch(r"[0-9a-f]{32}", key)
     assert f"idempotency_key: {key}" in result.output
     assert "created: true" in result.output
@@ -344,10 +347,10 @@ def test_configs_version_generates_and_discloses_retry_key(client: MagicMock, tm
 
 def test_configs_version_has_no_adapter_version_option(client: MagicMock, tmp_path: Path) -> None:
     """A configuration version names no adapter version (spec 031, T138): the option is refused, nothing is sent."""
-    package = tmp_path / "package.json"
-    package.write_text('{"name": "edge-sync"}', encoding="utf-8")
+    sync_configuration = tmp_path / "package.json"
+    sync_configuration.write_text('{"name": "edge-sync"}', encoding="utf-8")
 
-    result = _invoke(client, "configs", "version", "edge-sync", str(package), "--adapter-version", "1.4.0")
+    result = _invoke(client, "configs", "version", "edge-sync", str(sync_configuration), "--adapter-version", "1.4.0")
 
     assert result.exit_code == 2
     assert any("No such option: --adapter-version" in line for line in _error_lines(result.stderr))
@@ -356,11 +359,11 @@ def test_configs_version_has_no_adapter_version_option(client: MagicMock, tmp_pa
 
 def test_configs_version_prints_the_unvalidated_mark_and_never_sets_it(client: MagicMock, tmp_path: Path) -> None:
     """Only the web interface marks a version; the CLI shows the mark it reads back (spec 025, US4)."""
-    package = tmp_path / "package.json"
-    package.write_text('{"name": "edge-sync"}', encoding="utf-8")
+    sync_configuration = tmp_path / "package.json"
+    sync_configuration.write_text('{"name": "edge-sync"}', encoding="utf-8")
     client.get_config_version.return_value = _version().model_copy(update={"registered_without_validation": True})
 
-    registered = _invoke(client, "configs", "version", "edge-sync", str(package))
+    registered = _invoke(client, "configs", "version", "edge-sync", str(sync_configuration))
     shown = _invoke(client, "configs", "show", "edge-sync", "--version", "1")
 
     assert registered.exit_code == 0, registered.output
@@ -385,7 +388,7 @@ def test_configuration_reads_and_validation_keep_machine_fields_and_finding_orde
     client.get_config_version.assert_called_once_with("edge-sync", 1)
     client.list_config_versions.assert_called_once_with("edge-sync", limit=None)
     client.validate_config.assert_called_once_with("edge-sync", 1, offset=2, limit=3)
-    assert f"package_checksum: {CHECKSUM}" in shown.output
+    assert f"configuration_checksum: {CHECKSUM}" in shown.output
     assert "offset: 2" in validated.output
     assert "limit: 3" in validated.output
     assert "total_findings: 7" in validated.output
@@ -419,7 +422,7 @@ def test_configs_validate_exits_1_on_an_error_finding_only_with_a_branch(
     client.validate_config.return_value = ValidationReportResource(
         config_id="edge-sync",
         registry_version=1,
-        package_checksum=CHECKSUM,
+        configuration_checksum=CHECKSUM,
         findings=tuple(
             ValidationFindingResource(code="finding", severity=severity, location="/a", message="a finding")
             for severity in severities
@@ -436,11 +439,11 @@ def test_configs_validate_exits_1_on_an_error_finding_only_with_a_branch(
     assert "code=finding" in result.output
 
 
-def _package_check(
+def _configuration_check(
     severities: tuple[Literal["error", "warning"], ...] = (), destination_read: str = "not_requested"
-) -> PackageCheckResource:
-    return PackageCheckResource(
-        package_checksum=CHECKSUM,
+) -> ConfigurationCheckResource:
+    return ConfigurationCheckResource(
+        configuration_checksum=CHECKSUM,
         name="edge-sync",
         declared_content={"format_version": 1, "configuration": {"name": "edge-sync"}},
         destination_read=destination_read,
@@ -458,19 +461,23 @@ def _package_check(
     )
 
 
-def test_configs_check_sends_the_file_as_package_and_prints_the_report(client: MagicMock, tmp_path: Path) -> None:
+def test_configs_check_sends_the_file_as_configuration_and_prints_the_report(client: MagicMock, tmp_path: Path) -> None:
     """contracts/sync-api.md (CLI, FR-006): the report of `configs validate`, plus `destination_read`."""
-    package = tmp_path / "package.yaml"
-    package.write_text("format_version: 1\nconfiguration:\n  name: edge-sync\n", encoding="utf-8")
-    client.check_package.return_value = _package_check(("warning", "error"), destination_read="read")
+    sync_configuration = tmp_path / "sync-configuration.yaml"
+    sync_configuration.write_text("format_version: 1\nconfiguration:\n  name: edge-sync\n", encoding="utf-8")
+    client.check_configuration.return_value = _configuration_check(("warning", "error"), destination_read="read")
 
-    result = _invoke(client, "configs", "check", str(package), "--branch", "review", "--offset", "2", "--limit", "3")
+    result = _invoke(
+        client, "configs", "check", str(sync_configuration), "--branch", "review", "--offset", "2", "--limit", "3"
+    )
 
-    (request,) = client.check_package.call_args.args
-    assert request == PackageCheckRequest(package={"format_version": 1, "configuration": {"name": "edge-sync"}})
-    assert client.check_package.call_args.kwargs == {"offset": 2, "limit": 3, "branch": "review"}
+    (request,) = client.check_configuration.call_args.args
+    assert request == ConfigurationCheckRequest(
+        configuration={"format_version": 1, "configuration": {"name": "edge-sync"}}
+    )
+    assert client.check_configuration.call_args.kwargs == {"offset": 2, "limit": 3, "branch": "review"}
     for line in (
-        f"package_checksum: {CHECKSUM}",
+        f"configuration_checksum: {CHECKSUM}",
         f"destination_schema_fingerprint: {'f' * 64}",
         "destination_read: read",
         "offset: 2",
@@ -502,21 +509,21 @@ def test_configs_check_exits_1_when_the_page_has_an_error_finding(
     exit_code: int,
 ) -> None:
     """contracts/sync-api.md (CLI): the command exits 1 when the returned page has an error finding."""
-    package = tmp_path / "package.json"
-    package.write_text('{"format_version": 1}', encoding="utf-8")
-    client.check_package.return_value = _package_check(severities)
+    sync_configuration = tmp_path / "package.json"
+    sync_configuration.write_text('{"format_version": 1}', encoding="utf-8")
+    client.check_configuration.return_value = _configuration_check(severities)
 
-    result = _invoke(client, "configs", "check", str(package), *arguments)
+    result = _invoke(client, "configs", "check", str(sync_configuration), *arguments)
 
     assert result.exit_code == exit_code, result.output
     assert "destination_read: not_requested" in result.output
-    assert client.check_package.call_args.kwargs["branch"] == (arguments[1] if arguments else None)
+    assert client.check_configuration.call_args.kwargs["branch"] == (arguments[1] if arguments else None)
 
 
 def _check_page(
     severities: tuple[Literal["error", "warning"], ...], offset: int, next_offset: int | None
-) -> PackageCheckResource:
-    return _package_check(severities).model_copy(
+) -> ConfigurationCheckResource:
+    return _configuration_check(severities).model_copy(
         update={"offset": offset, "limit": 1, "total_findings": 3, "next_offset": next_offset}
     )
 
@@ -545,19 +552,19 @@ def _check_page(
     ],
 )
 def test_configs_check_exits_1_when_a_later_page_has_an_error_finding(
-    client: MagicMock, tmp_path: Path, pages: list[PackageCheckResource], exit_code: int, calls: int
+    client: MagicMock, tmp_path: Path, pages: list[ConfigurationCheckResource], exit_code: int, calls: int
 ) -> None:
     """contracts/sync-api.md (CLI, D-10): an error finding on any page exits 1; only the requested page prints."""
-    package = tmp_path / "package.json"
-    package.write_text('{"format_version": 1}', encoding="utf-8")
-    client.check_package.side_effect = pages
+    sync_configuration = tmp_path / "package.json"
+    sync_configuration.write_text('{"format_version": 1}', encoding="utf-8")
+    client.check_configuration.side_effect = pages
 
-    result = _invoke(client, "configs", "check", str(package), "--limit", "1", "--branch", "review")
+    result = _invoke(client, "configs", "check", str(sync_configuration), "--limit", "1", "--branch", "review")
 
     assert result.exit_code == exit_code, result.output
-    assert [call.kwargs["offset"] for call in client.check_package.call_args_list] == list(range(calls))
-    assert {call.kwargs["limit"] for call in client.check_package.call_args_list} == {1}
-    assert {call.kwargs["branch"] for call in client.check_package.call_args_list} == {"review"}
+    assert [call.kwargs["offset"] for call in client.check_configuration.call_args_list] == list(range(calls))
+    assert {call.kwargs["limit"] for call in client.check_configuration.call_args_list} == {1}
+    assert {call.kwargs["branch"] for call in client.check_configuration.call_args_list} == {"review"}
     assert result.output.count("code=finding-0") == 1
     assert ("run again with --offset" in result.output) is (exit_code == 1)
 
@@ -570,19 +577,19 @@ def test_configs_check_exits_1_when_a_later_page_has_an_error_finding(
     ],
 )
 def test_configs_check_refuses_a_next_offset_that_does_not_move_forward(
-    client: MagicMock, tmp_path: Path, pages: list[PackageCheckResource]
+    client: MagicMock, tmp_path: Path, pages: list[ConfigurationCheckResource]
 ) -> None:
     """A `next_offset` at or before the page just read is a protocol error, not an endless loop."""
-    package = tmp_path / "package.json"
-    package.write_text('{"format_version": 1}', encoding="utf-8")
-    client.check_package.side_effect = pages
+    sync_configuration = tmp_path / "package.json"
+    sync_configuration.write_text('{"format_version": 1}', encoding="utf-8")
+    client.check_configuration.side_effect = pages
 
-    result = _invoke(client, "configs", "check", str(package), "--limit", "1")
+    result = _invoke(client, "configs", "check", str(sync_configuration), "--limit", "1")
 
     assert result.exit_code == 1, result.output
     assert "error: protocol" in result.output
-    assert "operation: check_package" in result.output
-    assert client.check_package.call_count == len(pages)
+    assert "operation: check_configuration" in result.output
+    assert client.check_configuration.call_count == len(pages)
 
 
 def _error_lines(output: str) -> list[str]:
@@ -610,32 +617,34 @@ def _error_lines(output: str) -> list[str]:
 def test_configs_check_refuses_an_unreadable_file_like_configs_register(
     client: MagicMock, tmp_path: Path, content: str | bytes | None
 ) -> None:
-    package = tmp_path / "package.yaml"
+    sync_configuration = tmp_path / "sync-configuration.yaml"
     if isinstance(content, bytes):
-        package.write_bytes(content)
+        sync_configuration.write_bytes(content)
     elif content is not None:
-        package.write_text(content, encoding="utf-8")
+        sync_configuration.write_text(content, encoding="utf-8")
 
-    checked = _invoke(client, "configs", "check", str(package))
-    registered = _invoke(client, "configs", "register", str(package))
+    checked = _invoke(client, "configs", "check", str(sync_configuration))
+    registered = _invoke(client, "configs", "register", str(sync_configuration))
 
     assert checked.exit_code == registered.exit_code != 0
     assert _error_lines(checked.output) == _error_lines(registered.output) != []
-    client.check_package.assert_not_called()
+    client.check_configuration.assert_not_called()
     client.register_config.assert_not_called()
 
 
 def test_configs_check_sends_an_alias_used_in_several_places(client: MagicMock, tmp_path: Path) -> None:
-    """An alias that does not hold itself is sent expanded, not refused as a package that holds itself."""
-    package = tmp_path / "package.yaml"
-    package.write_text("format_version: 1\na: &x [1]\nb: {c: *x, d: *x}\n", encoding="utf-8")
-    client.check_package.return_value = _package_check()
+    """An alias that does not hold itself is sent expanded, not refused as a sync configuration that holds itself."""
+    sync_configuration = tmp_path / "sync-configuration.yaml"
+    sync_configuration.write_text("format_version: 1\na: &x [1]\nb: {c: *x, d: *x}\n", encoding="utf-8")
+    client.check_configuration.return_value = _configuration_check()
 
-    result = _invoke(client, "configs", "check", str(package))
+    result = _invoke(client, "configs", "check", str(sync_configuration))
 
     assert result.exit_code == 0, result.output
-    (request,) = client.check_package.call_args.args
-    assert request == PackageCheckRequest(package={"format_version": 1, "a": [1], "b": {"c": [1], "d": [1]}})
+    (request,) = client.check_configuration.call_args.args
+    assert request == ConfigurationCheckRequest(
+        configuration={"format_version": 1, "a": [1], "b": {"c": [1], "d": [1]}}
+    )
 
 
 def test_plan_uses_registered_tuple_waits_and_renders_service_plan(client: MagicMock) -> None:
@@ -1033,7 +1042,7 @@ def test_runs_show_renders_the_service_record_and_its_selected_execution(client:
         "operation: apply",
         "config_id: edge-sync",
         "registry_version: 1",
-        f"package_checksum: {CHECKSUM}",
+        f"configuration_checksum: {CHECKSUM}",
         "phase: applied",
         "execution_state: pending",
         "flow_run_id: flow-service-1",
@@ -1198,7 +1207,7 @@ def test_runs_show_prints_no_read_fields_for_a_run_without_read_state(client: Ma
         "operation: plan",
         "config_id: edge-sync",
         "registry_version: 1",
-        f"package_checksum: {CHECKSUM}",
+        f"configuration_checksum: {CHECKSUM}",
         "phase: accepted",
         "outcome: <none>",
         "reconciliation_required: false",
@@ -1927,17 +1936,19 @@ def test_closed_client_errors_map_to_cli_exits(
 @pytest.mark.parametrize(
     ("command", "method"),
     [
-        pytest.param(("configs", "register", "{package}"), "register_config", id="register"),
-        pytest.param(("configs", "version", "edge-sync", "{package}"), "create_config_version", id="version"),
-        pytest.param(("configs", "check", "{package}"), "check_package", id="check"),
+        pytest.param(("configs", "register", "{sync_configuration}"), "register_config", id="register"),
+        pytest.param(
+            ("configs", "version", "edge-sync", "{sync_configuration}"), "create_config_version", id="version"
+        ),
+        pytest.param(("configs", "check", "{sync_configuration}"), "check_configuration", id="check"),
     ],
 )
-def test_refused_package_prints_each_finding(
+def test_refused_configuration_prints_each_finding(
     tmp_path: Path, client: MagicMock, command: tuple[str, ...], method: str
 ) -> None:
-    """A refused package prints its findings in the form of `configs check` (spec 031, contracts/cli.md)."""
-    package_path = tmp_path / "package.json"
-    package_path.write_text("{}", encoding="utf-8")
+    """A refused sync configuration prints its findings in the form of `configs check` (spec 031, contracts/cli.md)."""
+    configuration_path = tmp_path / "package.json"
+    configuration_path.write_text("{}", encoding="utf-8")
     getattr(client, method).side_effect = ConfigsAPIError(
         422,
         "configs-validation",
@@ -1953,7 +1964,7 @@ def test_refused_package_prints_each_finding(
         ),
     )
 
-    result = _invoke(client, *(part.format(package=package_path) for part in command))
+    result = _invoke(client, *(part.format(sync_configuration=configuration_path) for part in command))
 
     assert result.exit_code == 1
     assert "code: configs-validation" in result.stderr
@@ -1965,15 +1976,15 @@ def test_refused_package_prints_each_finding(
     ]
 
 
-def test_refused_package_finding_is_escaped(tmp_path: Path, client: MagicMock) -> None:
+def test_refused_configuration_finding_is_escaped(tmp_path: Path, client: MagicMock) -> None:
     """A control character in a finding message is escaped as in every other error field."""
-    package_path = tmp_path / "package.json"
-    package_path.write_text("{}", encoding="utf-8")
+    configuration_path = tmp_path / "package.json"
+    configuration_path.write_text("{}", encoding="utf-8")
     client.register_config.side_effect = ConfigsAPIError(
         422, "configs-validation", "validation", findings=(RefusedFinding("bad", "error", "", "line\nbreak"),)
     )
 
-    result = _invoke(client, "configs", "register", str(package_path))
+    result = _invoke(client, "configs", "register", str(configuration_path))
 
     assert "finding: code=bad severity=error location= message=line\\nbreak" in result.stderr
 
@@ -1982,12 +1993,12 @@ def test_refused_package_finding_is_escaped(tmp_path: Path, client: MagicMock) -
 def test_store_refusal_explains_how_to_keep_data_in_memory(tmp_path: Path, client: MagicMock, operation: str) -> None:
     """A 422 unsupported-sync-store response prints guidance to remove the store block."""
     if operation == "register":
-        package_path = tmp_path / "package.json"
-        package_path.write_text("{}", encoding="utf-8")
+        configuration_path = tmp_path / "package.json"
+        configuration_path.write_text("{}", encoding="utf-8")
         client.register_config.side_effect = ConfigsAPIError(
             422, "configs-validation", "validation", "unsupported-sync-store"
         )
-        arguments = ("configs", "register", str(package_path), "--reason", "register inventory")
+        arguments = ("configs", "register", str(configuration_path), "--reason", "register inventory")
     else:
         client.plan.side_effect = APIError(422, "unsupported-sync-store")
         arguments = ("plan", "--config", "edge-sync", "--version", "1", "--reason", "plan inventory")
@@ -2005,12 +2016,12 @@ def test_removed_credential_format_refusal_names_what_replaces_it(
 ) -> None:
     """A 422 credential-format-removed response says to name stored credentials (spec 027, FR-021)."""
     if operation == "register":
-        package_path = tmp_path / "package.json"
-        package_path.write_text("{}", encoding="utf-8")
+        configuration_path = tmp_path / "package.json"
+        configuration_path.write_text("{}", encoding="utf-8")
         client.register_config.side_effect = ConfigsAPIError(
             422, "configs-validation", "validation", "credential-format-removed"
         )
-        arguments = ("configs", "register", str(package_path), "--reason", "register inventory")
+        arguments = ("configs", "register", str(configuration_path), "--reason", "register inventory")
     else:
         client.plan.side_effect = APIError(422, "credential-format-removed")
         arguments = ("plan", "--config", "edge-sync", "--version", "1", "--reason", "plan inventory")
@@ -2026,8 +2037,10 @@ def test_removed_credential_format_refusal_names_what_replaces_it(
 @pytest.mark.parametrize(
     ("arguments", "method"),
     [
-        pytest.param(("configs", "register", "{package}"), "register_config", id="configs-register"),
-        pytest.param(("configs", "version", "edge-sync", "{package}"), "create_config_version", id="configs-version"),
+        pytest.param(("configs", "register", "{sync_configuration}"), "register_config", id="configs-register"),
+        pytest.param(
+            ("configs", "version", "edge-sync", "{sync_configuration}"), "create_config_version", id="configs-version"
+        ),
         pytest.param(("plan", "--config", "edge-sync", "--version", "1"), "plan", id="plan"),
         pytest.param(("verify", "service-run-1"), "verify", id="verify"),
         pytest.param(("runs", "cancel", "service-run-1", "--yes"), "cancel_run", id="runs-cancel"),
@@ -2039,10 +2052,10 @@ def test_a_mutation_without_reason_sends_no_reason(
     client: MagicMock, tmp_path: Path, arguments: tuple[str, ...], method: str
 ) -> None:
     """`--reason` is optional: when it is omitted, the request carries no reason at all."""
-    package = tmp_path / "package.yaml"
-    package.write_text("name: edge-sync\n", encoding="utf-8")
+    sync_configuration = tmp_path / "sync-configuration.yaml"
+    sync_configuration.write_text("name: edge-sync\n", encoding="utf-8")
 
-    result = _invoke(client, *(argument.format(package=package) for argument in arguments))
+    result = _invoke(client, *(argument.format(sync_configuration=sync_configuration) for argument in arguments))
 
     assert result.exit_code == 0, result.output
     request = next(argument for argument in getattr(client, method).call_args.args if hasattr(argument, "reason"))
@@ -2053,10 +2066,10 @@ def test_a_mutation_without_reason_sends_no_reason(
 
 @pytest.mark.parametrize("reason", ["", "line\nbreak"])
 def test_a_given_reason_is_still_validated(client: MagicMock, tmp_path: Path, reason: str) -> None:
-    package = tmp_path / "package.yaml"
-    package.write_text("name: edge-sync\n", encoding="utf-8")
+    sync_configuration = tmp_path / "sync-configuration.yaml"
+    sync_configuration.write_text("name: edge-sync\n", encoding="utf-8")
 
-    result = _invoke(client, "configs", "register", str(package), "--reason", reason)
+    result = _invoke(client, "configs", "register", str(sync_configuration), "--reason", reason)
 
     assert result.exit_code != 0
     client.register_config.assert_not_called()
@@ -2202,7 +2215,7 @@ def _public_run(run_id: str, *, config_id: str | None = "edge-sync", outcome: st
         configuration_reference="edge-sync@1",
         config_id=config_id,
         registry_version=1 if config_id is not None else None,
-        package_checksum=CHECKSUM if config_id is not None else None,
+        configuration_checksum=CHECKSUM if config_id is not None else None,
         actor="operator",
         started_at=NOW,
         phase="planned",
@@ -2776,8 +2789,8 @@ def test_configuration_with_no_identifier_or_name_match_is_refused(
 
 def test_configs_version_retry_after_a_rename_uses_the_printed_config_id(client: MagicMock, tmp_path: Path) -> None:
     """The name follows the newest version, so the first attempt can rename the configuration."""
-    package = tmp_path / "package.yaml"
-    package.write_text("name: renamed\n", encoding="utf-8")
+    sync_configuration = tmp_path / "sync-configuration.yaml"
+    sync_configuration.write_text("name: renamed\n", encoding="utf-8")
     names = {"cfg-1": "from netbox"}
 
     def get_config(value: str) -> ConfigurationSummaryResource:
@@ -2802,11 +2815,11 @@ def test_configs_version_retry_after_a_rename_uses_the_printed_config_id(client:
     client.iter_configs.side_effect = iter_configs
     client.create_config_version.side_effect = stored_then_lost
 
-    first = _invoke(client, "configs", "version", "from netbox", str(package))
+    first = _invoke(client, "configs", "version", "from netbox", str(sync_configuration))
     key = client.create_config_version.call_args.args[2]
-    by_name = _invoke(client, "configs", "version", "from netbox", str(package), "--idempotency-key", key)
+    by_name = _invoke(client, "configs", "version", "from netbox", str(sync_configuration), "--idempotency-key", key)
     client.create_config_version.side_effect = None
-    by_id = _invoke(client, "configs", "version", "cfg-1", str(package), "--idempotency-key", key)
+    by_id = _invoke(client, "configs", "version", "cfg-1", str(sync_configuration), "--idempotency-key", key)
 
     assert first.exit_code == 1
     assert "config_id: cfg-1" in first.stdout

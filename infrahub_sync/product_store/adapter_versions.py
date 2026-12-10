@@ -383,7 +383,7 @@ _SELECT_ANY_REGISTERED_OF_NAME = (
 class ConfigurationAdapterChangedError(RuntimeError):
     """The active version of an adapter is not the one that the caller validated with.
 
-    An install or a start committed between the validation of a package and the
+    An install or a start committed between the validation of a sync configuration and the
     transaction that records it (``409 config-adapter-changed``), or the version that the
     loading step read is no longer active. Nothing was written. The caller sends the request
     again.
@@ -391,12 +391,12 @@ class ConfigurationAdapterChangedError(RuntimeError):
 
     def __init__(self, config_id: str | None) -> None:
         self.config_id = config_id
-        super().__init__("the active version of the adapter changed after the package was validated")
+        super().__init__("the active version of the adapter changed after the sync configuration was validated")
 
 
 @dataclass(frozen=True)
 class ValidatedAdapter:
-    """The adapter version that the caller validated a package with, given to the store transaction.
+    """The adapter version that the caller validated a sync configuration with, given to the store transaction.
 
     The transaction requires that this version is still the active version of the adapter.
     """
@@ -452,7 +452,7 @@ def read_validations(
     }
 
 
-# --- The declaration that a package is validated with ---------------------------------------------
+# --- The declaration that a sync configuration is validated with ---------------------------------------------
 
 
 @lru_cache(maxsize=1)
@@ -528,16 +528,16 @@ def active_adapter_version(reader: ActiveVersionReader, adapter_name: str) -> Ad
 
 
 class RegistryDeclarationSource:
-    """The declarations that one package is validated with (spec 031, FR-022, FR-025, research R12).
+    """The declarations that one sync configuration is validated with (spec 031, FR-022, FR-025, research R12).
 
-    For the adapter that the source of the package names, the declaration is the one of its
+    For the adapter that the source of the sync configuration names, the declaration is the one of its
     active version (FR-022). A source adapter with no active version has no
     declaration, so validation reports ``missing-adapter`` (FR-025). Every other name, which is
     the destination adapter, gets its declaration from ``fallback``: the Sync package unless the
     caller gives another source. The Infrahub adapter is part of Sync and always comes from
     ``fallback``, also as a source (FR-022b).
 
-    Build one with :meth:`for_package`. The object reads
+    Build one with :meth:`for_configuration`. The object reads
     the registry once, when it is built, so every reader of one request sees one adapter version.
     ``validated`` is that version in the form that the store transaction takes: the transaction
     refuses the registration when the active version is another one by then
@@ -579,14 +579,14 @@ class RegistryDeclarationSource:
         return self._declaration
 
     @classmethod
-    def for_package(
+    def for_configuration(
         cls,
         reader: AdapterRegistryReader,
         source_name: str,
         *,
         fallback: DeclarationSource = PACKAGED_DECLARATIONS,
     ) -> RegistryDeclarationSource:
-        """Return the declarations for a package, of a new configuration or of an existing one.
+        """Return the declarations for a sync configuration, of a new configuration or of an existing one.
 
         The source adapter gets its active version, whatever adapter an earlier version of the
         configuration named (FR-022).
@@ -620,4 +620,4 @@ def declarations_of_configuration(
         loaded = reader.read_adapter_version(used.adapter_name, used.adapter_version)
         if loaded is not None:
             return RegistryDeclarationSource(source_name, version=loaded, fallback=fallback)
-    return RegistryDeclarationSource.for_package(reader, source_name, fallback=fallback)
+    return RegistryDeclarationSource.for_configuration(reader, source_name, fallback=fallback)

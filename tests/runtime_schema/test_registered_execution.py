@@ -25,7 +25,7 @@ from infrahub_sdk import InfrahubClientSync
 from infrahub_sdk.exceptions import NodeNotFoundError
 
 from infrahub_sync.adapter_files.loading import AdapterLoadSettings, load_registered_adapter, release_loaded_adapters
-from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import execute_run
@@ -35,7 +35,7 @@ from infrahub_sync.product_store.adapter_versions import declarations_of_configu
 from infrahub_sync.runtime_schema import RegisteredSourceClasses, build_runtime_model_plan
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.utils import PlanApplier, get_potenda_from_instance
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, credential_package_data
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, credential_configuration_data
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_adapter_file, recover_sample_directory
 from tests.runtime_schema.override_refusals import (
@@ -55,7 +55,7 @@ TAG_ATTRIBUTES = {
     "name": {"kind": "Text", "optional": False, "default_value": None, "unique": True},
     "description": {"kind": "Text", "optional": True, "default_value": None, "unique": False},
 }
-# The fields that the Sync API released to the run for each block of the package.
+# The fields that the Sync API released to the run for each block of the sync configuration.
 RELEASED = {"source": {"token": "netbox-execution-canary"}, "destination": {"token": "infrahub-execution-canary"}}
 SNAPSHOT: dict[str, Any] = {
     "BuiltinTag": {
@@ -224,7 +224,7 @@ def _providers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[dict
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", _infrahub_client)
     schema_branches: list[str] = []
 
-    def _read_schema(_package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
+    def _read_schema(_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
         schema_branches.append(branch)
         return SNAPSHOT
 
@@ -242,20 +242,24 @@ def _registered_instance(
     run_branch: str | None = None,
     source_adapter: str | None = None,
 ) -> SyncInstance:
-    """One registered package resolved and prepared exactly as the worker prepares it."""
-    content = credential_package_data()
+    """One registered sync configuration resolved and prepared exactly as the worker prepares it."""
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = MAPPING
     if branch is not None:
         content["configuration"]["destination"]["settings"]["branch"] = branch
     if source_adapter is not None:
         content["configuration"]["source"]["adapter"] = source_adapter
-    package: ConfigurationPackage = parse_configuration_package(content)
+    sync_configuration: SyncConfiguration = parse_sync_configuration(content)
     instance = resolve_runtime_instance(
-        package, directory=str(tmp_path / "config"), released=RELEASED, declarations=PACKAGED_DECLARATIONS
+        sync_configuration, directory=str(tmp_path / "config"), released=RELEASED, declarations=PACKAGED_DECLARATIONS
     )
     (tmp_path / "config").mkdir(exist_ok=True)
     instance._runtime_models = build_runtime_model_plan(
-        package=package, instance=instance, run_branch=run_branch, scope="both", declarations=PACKAGED_DECLARATIONS
+        sync_configuration=sync_configuration,
+        instance=instance,
+        run_branch=run_branch,
+        scope="both",
+        declarations=PACKAGED_DECLARATIONS,
     )
     return instance
 
@@ -329,9 +333,9 @@ def test_registered_engine_and_saved_plan_apply_use_snapshot_generic_peers(
         "relationships": {},
     }
     monkeypatch.setattr(
-        worker_module, "read_destination_schema_snapshot", lambda _package, _branch, **_declarations: snapshot
+        worker_module, "read_destination_schema_snapshot", lambda _configuration, _branch, **_declarations: snapshot
     )
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = [
         {"name": "LocationSite", "mapping": "dcim.sites", "fields": [{"name": "name", "mapping": "name"}]},
         {
@@ -343,13 +347,17 @@ def test_registered_engine_and_saved_plan_apply_use_snapshot_generic_peers(
             ],
         },
     ]
-    package = parse_configuration_package(content)
+    sync_configuration = parse_sync_configuration(content)
     instance = resolve_runtime_instance(
-        package, directory=str(tmp_path / "config"), released=RELEASED, declarations=PACKAGED_DECLARATIONS
+        sync_configuration, directory=str(tmp_path / "config"), released=RELEASED, declarations=PACKAGED_DECLARATIONS
     )
     (tmp_path / "config").mkdir()
     instance._runtime_models = build_runtime_model_plan(
-        package=package, instance=instance, run_branch=None, scope="both", declarations=PACKAGED_DECLARATIONS
+        sync_configuration=sync_configuration,
+        instance=instance,
+        run_branch=None,
+        scope="both",
+        declarations=PACKAGED_DECLARATIONS,
     )
     assert instance._runtime_models.generic_peers == {"LocationHosting": ("LocationSite", "UnmappedKind")}
 
@@ -358,7 +366,11 @@ def test_registered_engine_and_saved_plan_apply_use_snapshot_generic_peers(
     assert engine.tiers == [{"LocationSite"}, {"InfraDevice"}]
 
     instance._runtime_models = build_runtime_model_plan(
-        package=package, instance=instance, run_branch=None, scope="destination", declarations=PACKAGED_DECLARATIONS
+        sync_configuration=sync_configuration,
+        instance=instance,
+        run_branch=None,
+        scope="destination",
+        declarations=PACKAGED_DECLARATIONS,
     )
     applier = PlanApplier.open_existing(instance, run_id="generic-engine")
     assert applier.engine.top_level == ["LocationSite", "InfraDevice"]
@@ -477,9 +489,9 @@ def test_the_constructed_destination_receives_the_effective_branch(
 
 # --- Spec 031: the class the engine runs is the class of the registered adapter file ---------
 #
-# Earlier releases let a registered package name an installed class in `source.adapter`: a
+# Earlier releases let a registered sync configuration name an installed class in `source.adapter`: a
 # dotted module, a namespace distribution or an entry point, with an optional `:ClassName`.
-# A run now loads the adapter file that is registered for its configuration, and a package
+# A run now loads the adapter file that is registered for its configuration, and a sync configuration
 # that sets `source.adapter` is refused.
 
 
@@ -493,11 +505,11 @@ def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
     row = install_adapter_file(projection, sample_adapter_files["1.0.0"]).version
     assert row is not None
     create_stored_credential_names(projection, DESTINATION_CREDENTIAL)
-    content = credential_package_data("sample-prod")
+    content = credential_configuration_data("sample-prod")
     content["configuration"]["source"] = {"name": SAMPLE, "settings": {"records_path": str(records)}}
     content["configuration"]["schema_mapping"] = MAPPING
-    package: ConfigurationPackage = parse_configuration_package(content)
-    version = projection.create_configuration(package, registered_by=ADMIN)
+    sync_configuration: SyncConfiguration = parse_sync_configuration(content)
+    version = projection.create_configuration(sync_configuration, registered_by=ADMIN)
     projection.create_run(
         ProductRun(
             run_id="registered-file",
@@ -515,7 +527,7 @@ def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
             run_id="registered-file",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package=package,
+            sync_configuration=sync_configuration,
             scratch=tmp_path / "scratch",
             settings=AdapterLoadSettings(install=recover_sample_directory),
         )
@@ -524,13 +536,13 @@ def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
             projection, SAMPLE, run_id="registered-file", fallback=PACKAGED_DECLARATIONS
         )
         instance = resolve_runtime_instance(
-            package,
+            sync_configuration,
             directory=str(tmp_path / "config"),
             released={"destination": RELEASED["destination"]},
             declarations=declarations,
         )
         instance._runtime_models = build_runtime_model_plan(
-            package=package,
+            sync_configuration=sync_configuration,
             instance=instance,
             run_branch=None,
             scope="both",
@@ -565,12 +577,12 @@ def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
         pytest.param("vendor_ns.sync_plugins.adapter", id="namespace-distribution"),
     ],
 )
-def test_a_package_that_names_an_installed_source_class_is_refused(tmp_path: Path, source_adapter: str) -> None:
+def test_a_configuration_that_names_an_installed_source_class_is_refused(tmp_path: Path, source_adapter: str) -> None:
     """The three installed-source cases of earlier releases: none reaches engine assembly (FR-024a)."""
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = MAPPING
     content["configuration"]["source"]["adapter"] = source_adapter
-    package: ConfigurationPackage = parse_configuration_package(content)
+    sync_configuration: SyncConfiguration = parse_sync_configuration(content)
 
-    assert_registration_refuses_the_override(package)
-    assert_run_start_refuses_the_override(package, tmp_path)
+    assert_registration_refuses_the_override(sync_configuration)
+    assert_run_start_refuses_the_override(sync_configuration, tmp_path)

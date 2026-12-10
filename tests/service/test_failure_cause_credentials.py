@@ -54,12 +54,12 @@ from tests.cli.test_client_commands import (
     _terminal,
     client,  # noqa: F401 - the fixture is used by name.
 )
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import account_identifier, seed_accounts
 from tests.service.execution_fixtures import append_execution
 from tests.service.failure_cases import CASES, CREDENTIALS, ERROR_TEXT, HOLDER_RUN_ID, FailureCase, forbidden_values
-from tests.service.test_http_api import _FakeOrchestration, _registered_package
+from tests.service.test_http_api import _FakeOrchestration, _registered_configuration
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -114,7 +114,7 @@ def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient, str]:
     projection = local_product_projection((tmp_path / "store").resolve())
     resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_registered_package())
+    version = projection.create_configuration(_registered_configuration())
     projection.create_run(
         ProductRun(
             run_id=RUN_ID,
@@ -122,7 +122,7 @@ def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient, str]:
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=account_identifier(projection, "owner"),
             started_at=datetime(2026, 11, 11, 12, tzinfo=UTC),
             phase="accepted",
@@ -154,7 +154,7 @@ def _arrange_holder(projection: ProductProjection, case: FailureCase, monkeypatc
                 configuration_reference=failing.configuration_reference,
                 config_id=failing.config_id,
                 registry_version=failing.registry_version,
-                package_checksum=failing.package_checksum,
+                configuration_checksum=failing.configuration_checksum,
                 actor=failing.actor,
                 started_at=failing.started_at,
                 phase="accepted",

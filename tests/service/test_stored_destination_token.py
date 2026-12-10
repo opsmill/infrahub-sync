@@ -32,7 +32,7 @@ pytest.importorskip("cryptography")
 from fastapi.testclient import TestClient
 
 from infrahub_sync.configuration import capabilities as capabilities_module
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.configuration.capabilities import (
     DestinationSchemaReadError,
     destination_token,
@@ -45,7 +45,7 @@ from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import StoreAccountResolver
 from infrahub_sync.service.config_routes import ConfigurationRoutes
 from infrahub_sync.service.credential_crypto import CredentialCipher
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
 
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 
     from httpx import Response
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
 
 SOURCE_TOKEN = "schema-read-marker-source-token-2f6a"  # noqa: S105 - a test value, not a secret.
 DESTINATION_TOKEN = "schema-read-marker-destination-token-d09c"  # noqa: S105 - a test value, not a secret.
@@ -76,8 +76,8 @@ def _digest(value: object) -> str:
     return hashlib.sha256(str(value).encode()).hexdigest()
 
 
-def _package() -> dict[str, Any]:
-    data = package_data()
+def _configuration() -> dict[str, Any]:
+    data = configuration_data()
     data.pop("credentials", None)
     data["configuration"]["schema_mapping"] = MAPPING
     for block, name in (("source", SOURCE_CREDENTIAL), ("destination", DESTINATION_CREDENTIAL)):
@@ -94,9 +94,9 @@ class Reads:
         self.fail_with_the_token = False
         self.refuse_with_the_token = False
 
-    def accessor(self, package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
+    def accessor(self, sync_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
         """Build the client settings as the Infrahub accessor does, and answer a fixed snapshot."""
-        _, sdk_config = capabilities_module._resolved_client_settings(package, branch)
+        _, sdk_config = capabilities_module._resolved_client_settings(sync_configuration, branch)
         token = sdk_config["api_token"]
         self.tokens.append(_digest(token))
         if self.refuse_with_the_token:
@@ -132,7 +132,7 @@ class Validation:
         registered = api.client.post(
             "/configs",
             headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-schema-read"},
-            json={"package": _package(), "reason": "register"},
+            json={"configuration": _configuration(), "reason": "register"},
         )
         assert registered.status_code == 201, registered.json()["error"]["code"]
         self.version: dict[str, Any] = registered.json()["version"]
@@ -300,41 +300,41 @@ def _served_again(first: Validation, *, key: bytes | None, fixed_secrets: bool =
 
 
 def test_a_read_outside_every_given_token_is_refused_before_any_request() -> None:
-    package = parse_configuration_package(_package())
+    sync_configuration = parse_sync_configuration(_configuration())
 
     with pytest.raises(DestinationSchemaReadError) as refused:
-        capabilities_module._resolved_client_settings(package, "main")
+        capabilities_module._resolved_client_settings(sync_configuration, "main")
 
     assert refused.value.reason == "credentials"
 
 
 def test_a_read_without_a_token_sends_none_and_reads_no_worker_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INFRAHUB_API_TOKEN", "ambient-token-of-the-worker")
-    package = parse_configuration_package(_package())
+    sync_configuration = parse_sync_configuration(_configuration())
 
     with destination_token(None):
-        _, sdk_config = capabilities_module._resolved_client_settings(package, "main")
+        _, sdk_config = capabilities_module._resolved_client_settings(sync_configuration, "main")
 
     assert sdk_config["api_token"] is None
 
 
 def test_the_given_token_ends_with_its_block() -> None:
-    package = parse_configuration_package(_package())
+    sync_configuration = parse_sync_configuration(_configuration())
 
     with destination_token(DESTINATION_TOKEN):
-        _, sdk_config = capabilities_module._resolved_client_settings(package, "main")
+        _, sdk_config = capabilities_module._resolved_client_settings(sync_configuration, "main")
     assert _digest(sdk_config["api_token"]) == _digest(DESTINATION_TOKEN)
 
     with pytest.raises(DestinationSchemaReadError):
-        capabilities_module._resolved_client_settings(package, "main")
+        capabilities_module._resolved_client_settings(sync_configuration, "main")
 
 
-def test_a_package_that_names_no_credential_ignores_the_given_token(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_configuration_that_names_no_credential_ignores_the_given_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INFRAHUB_SYNC_CREDENTIAL_INFRAHUB_API_TOKEN", "old-path-infrahub-value-0001")
-    package = parse_configuration_package(package_data())
+    sync_configuration = parse_sync_configuration(configuration_data())
 
     with destination_token(DESTINATION_TOKEN):
-        _, sdk_config = capabilities_module._resolved_client_settings(package, "main")
+        _, sdk_config = capabilities_module._resolved_client_settings(sync_configuration, "main")
 
     # Neither the given token nor the variable of the removed format is used.
     assert sdk_config["api_token"] is None
@@ -348,15 +348,15 @@ def test_the_worker_reads_the_schema_with_the_token_released_to_its_run(
 ) -> None:
     seen: list[str] = []
 
-    def read(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
-        _, sdk_config = capabilities_module._resolved_client_settings(package, branch)
+    def read(sync_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
+        _, sdk_config = capabilities_module._resolved_client_settings(sync_configuration, branch)
         seen.append(_digest(sdk_config["api_token"]))
         return SNAPSHOT
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read)
-    package = parse_configuration_package(_package())
+    sync_configuration = parse_sync_configuration(_configuration())
     instance = resolve_runtime_instance(
-        package,
+        sync_configuration,
         directory=str(tmp_path),
         resolve_source_credentials=False,
         released={"destination": {"token": DESTINATION_TOKEN}},
@@ -364,7 +364,11 @@ def test_the_worker_reads_the_schema_with_the_token_released_to_its_run(
     )
 
     build_runtime_model_plan(
-        package=package, instance=instance, run_branch=None, scope="destination", declarations=PACKAGED_DECLARATIONS
+        sync_configuration=sync_configuration,
+        instance=instance,
+        run_branch=None,
+        scope="destination",
+        declarations=PACKAGED_DECLARATIONS,
     )
 
     assert seen == [_digest(DESTINATION_TOKEN)]

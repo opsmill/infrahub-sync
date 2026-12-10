@@ -127,7 +127,7 @@ _MAX_FINDINGS = 20
 _MAX_FINDING_LENGTH = 500
 _ARGUMENT_EXIT = 2
 _JSON_HELP = "Print the answer of the Sync API as JSON."
-_NAME_HELP = "Name of the adapter, as a configuration package names it in `source.name`."
+_NAME_HELP = "Name of the adapter, as a sync configuration names it in `source.name`."
 _KEY_HELP = (
     "Key of this request. A new key is generated and printed when omitted. Running the command again with the "
     "same key returns the first answer."

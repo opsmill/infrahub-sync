@@ -20,7 +20,7 @@ def _ty_check_command() -> str:
 
 
 def _pylint_command() -> str:
-    """Return the Pylint command, which checks every tree of the package."""
+    """Return the Pylint command, which checks every tree of the sync configuration."""
     return "pylint --output-format=json2 infrahub_sync/"
 
 

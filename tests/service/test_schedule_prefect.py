@@ -28,7 +28,7 @@ from infrahub_sync.service.orchestration import (
     PrefectOrchestration,
 )
 from infrahub_sync.service.schedules import match_prefect_schedules
-from tests.service.schedule_fixtures import ScheduleApi, headers, package, restarted, schedule_api
+from tests.service.schedule_fixtures import ScheduleApi, headers, restarted, schedule_api, sync_configuration
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -234,7 +234,7 @@ def test_a_request_on_another_schedule_repairs_the_first(api: ScheduleApi) -> No
     assert api.client.post("/schedules", json=api.body(), headers=headers()).status_code == 503
     first = api.client.get("/schedules", headers=headers()).json()["items"][0]["schedule_id"]
     api.orchestration.unavailable = False
-    other_config = api.projection.create_configuration(package("from-nautobot")).config_id
+    other_config = api.projection.create_configuration(sync_configuration("from-nautobot")).config_id
 
     api.create(name="from-nautobot-nightly", config_id=other_config)
 
@@ -413,7 +413,7 @@ def test_a_schedule_that_was_stored_after_the_match_read_the_store_keeps_its_pre
 def test_the_match_reads_every_page_of_the_stored_schedules(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> None:
     created = [api.create()["schedule_id"]]
     for index in range(2):
-        config_id = api.projection.create_configuration(package(f"source-{index}")).config_id
+        config_id = api.projection.create_configuration(sync_configuration(f"source-{index}")).config_id
         created.append(api.create(name=f"schedule-{index}", config_id=config_id)["schedule_id"])
     api.orchestration.calls.clear()
     monkeypatch.setattr(schedules, "_MATCH_PAGE_SIZE", 1)
@@ -713,7 +713,7 @@ async def test_an_orchestrator_identifier_that_is_not_one_is_reported_as_unavail
 
 def test_a_failed_schedule_does_not_stop_the_match_of_the_others(api: ScheduleApi) -> None:
     first = api.create()["schedule_id"]
-    other_config = api.projection.create_configuration(package("from-nautobot")).config_id
+    other_config = api.projection.create_configuration(sync_configuration("from-nautobot")).config_id
     second = api.create(name="from-nautobot-nightly", config_id=other_config)["schedule_id"]
     api.orchestration.schedules.clear()
     create = api.orchestration.create_schedule

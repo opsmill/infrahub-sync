@@ -787,7 +787,7 @@ def test_nothing_outside_the_sync_image_reaches_the_prefect_api(
     assert by_value == [], f"services outside the Sync image hold the Prefect API credential: {by_value}"
 
 
-def test_the_prefect_server_starts_the_sync_package_factory(model: dict[str, Any]) -> None:
+def test_the_prefect_server_starts_the_sync_configuration_factory(model: dict[str, Any]) -> None:
     """uvicorn serves the server application the Sync package builds, not the `prefect` CLI."""
     assert service(model, PREFECT_SERVER)["command"] == PREFECT_SERVER_COMMAND
 

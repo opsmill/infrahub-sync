@@ -41,10 +41,10 @@ from infrahub_sync.adapter_files.loading import (
 )
 from infrahub_sync.client.models import RECOVERY_NEXT_ACTIONS, RecoveryAction
 from infrahub_sync.configuration import (
-    ConfigurationPackage,
-    ConfigurationPackageParseError,
     RemovedCredentialFormatError,
-    parse_stored_configuration_package,
+    SyncConfiguration,
+    SyncConfigurationParseError,
+    parse_stored_sync_configuration,
 )
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
@@ -522,18 +522,18 @@ def _baseline_writeback(manifest: PlanManifest) -> BaselineWriteback:
 
 
 def _worker_binding(
-    config_id: str | None, registry_version: int | None, package_checksum: str | None
+    config_id: str | None, registry_version: int | None, configuration_checksum: str | None
 ) -> tuple[str, int, str]:
     """Return the registered configuration binding the Prefect parameters carry, or refuse.
 
     Parameters that carry no binding get the fixed refusal of a run without a registered
     configuration. Parameters that carry only part of one are refused as invalid.
     """
-    if config_id is None and registry_version is None and package_checksum is None:
+    if config_id is None and registry_version is None and configuration_checksum is None:
         raise ValueError(_RUN_BINDING_REQUIRED)
-    if config_id is None or registry_version is None or package_checksum is None:
+    if config_id is None or registry_version is None or configuration_checksum is None:
         raise ValueError(_WORKER_BINDING_PARAMETERS_INVALID)
-    return config_id, registry_version, package_checksum
+    return config_id, registry_version, configuration_checksum
 
 
 def _canonical_uuid(value: object) -> str | None:
@@ -758,7 +758,7 @@ class _Execution:  # pylint: disable=too-many-instance-attributes
     worker_id: str
     config_id: str | None
     registry_version: int | None
-    package_checksum: str | None
+    configuration_checksum: str | None
     branch: str | None
     confirm_writes: bool
     schedule_operation: Literal["plan", "sync"] | None = None
@@ -886,7 +886,7 @@ def _admit_scheduled_flow_run(
         worker_id=worker_id,
         config_id=run.config_id,
         registry_version=run.registry_version,
-        package_checksum=run.package_checksum,
+        configuration_checksum=run.configuration_checksum,
         # A run that writes to the default branch passes no branch, as a `sync` of a person
         # that names none; a run with branch review writes to its derived branch.
         branch=run.destination_branch if admission.branch_review else None,
@@ -919,35 +919,39 @@ def _destination_not_ready(
     if stored is None:
         return None
     try:
-        package = parse_stored_configuration_package(stored.declared_content).package
-        branch = effective_destination_branch(package.configuration.destination.settings, None)
-        if package.configuration.destination.credential is None:
-            runtime_schema_worker.read_destination_schema_snapshot(package, branch, declarations=_DECLARATIONS)
+        sync_configuration = parse_stored_sync_configuration(stored.declared_content).sync_configuration
+        branch = effective_destination_branch(sync_configuration.configuration.destination.settings, None)
+        if sync_configuration.configuration.destination.credential is None:
+            runtime_schema_worker.read_destination_schema_snapshot(
+                sync_configuration, branch, declarations=_DECLARATIONS
+            )
         else:
             # No run exists yet, so the Sync API releases no value (spec 027, FR-004). The read
             # goes without a token: it still shows whether the destination answers, and a
             # refusal for the missing token is no reason to wait.
             with destination_token(None):
-                runtime_schema_worker.read_destination_schema_snapshot(package, branch, declarations=_DECLARATIONS)
+                runtime_schema_worker.read_destination_schema_snapshot(
+                    sync_configuration, branch, declarations=_DECLARATIONS
+                )
     except DestinationSchemaReadError as exc:
         return exc.reason if exc.reason in _NOT_READY_REASONS else None
-    except (ConfigurationPackageParseError, RuntimeSchemaError):
+    except (SyncConfigurationParseError, RuntimeSchemaError):
         return None
     return None
 
 
-def _schedule_package(projection: ProductProjection, schedule: ScheduleRecord) -> ConfigurationPackage:
-    """The package of the schedule's version.
+def _schedule_configuration(projection: ProductProjection, schedule: ScheduleRecord) -> SyncConfiguration:
+    """The sync configuration of the schedule's version.
 
     Raises:
         EarlierProposedChangesUnreadableError: the version is not found.
-        ConfigurationPackageParseError: the stored content is not a package.
+        SyncConfigurationParseError: the stored content is not a sync configuration.
     """
     stored = projection.lookup_configuration_version(schedule.config_id, schedule.registry_version).value
     if stored is None:
         cause = "configuration-version-not-found"
         raise EarlierProposedChangesUnreadableError(cause)
-    return parse_stored_configuration_package(stored.declared_content).package
+    return parse_stored_sync_configuration(stored.declared_content).sync_configuration
 
 
 def _destination_settings(projection: ProductProjection, schedule: ScheduleRecord) -> Mapping[str, Any]:
@@ -957,14 +961,14 @@ def _destination_settings(projection: ProductProjection, schedule: ScheduleRecor
         EarlierProposedChangesUnreadableError: the version is not found, or its destination
             names a stored credential (cause ``credential_unavailable``).
     """
-    package = _schedule_package(projection, schedule)
-    if package.configuration.destination.credential is not None:
+    sync_configuration = _schedule_configuration(projection, schedule)
+    if sync_configuration.configuration.destination.credential is not None:
         # The Sync API releases a value only to a claimed execution of a run (spec 027, FR-004),
         # and no run exists yet: the worker holds no token of this destination. The reader asks
         # the Sync API for the states and never calls this function for such a destination.
         raise EarlierProposedChangesUnreadableError(_CREDENTIAL_UNAVAILABLE)
     instance = resolve_runtime_instance(
-        package,
+        sync_configuration,
         directory=_NO_CONFIGURATION_DIRECTORY,
         resolve_source_credentials=False,
         declarations=_DECLARATIONS,
@@ -1006,7 +1010,7 @@ def _earlier_proposed_changes_reader(
 
     def read(schedule: ScheduleRecord, branches: tuple[ScheduleBranch, ...]) -> dict[str, str]:
         try:
-            if _schedule_package(projection, schedule).configuration.destination.credential is not None:
+            if _schedule_configuration(projection, schedule).configuration.destination.credential is not None:
                 return _states_from_the_sync_api(schedule, branches)
             client = review_ops.build_client(_destination_settings(projection, schedule), review_ops.DEFAULT_BRANCH)
             return {
@@ -1022,7 +1026,7 @@ def _earlier_proposed_changes_reader(
         except (
             *_BRANCH_REVIEW_ERRORS,
             CredentialConfigurationError,
-            ConfigurationPackageParseError,
+            SyncConfigurationParseError,
             CredentialUnavailableError,
             CredentialSettingsError,
         ) as exc:
@@ -1124,7 +1128,7 @@ def _worker_execution_context(
     have passed.
 
     A `plan` and a `sync`, whose scope is both sides, load the registered adapter file of the
-    source here (spec 031, research R10): after the checksum of the package is verified and
+    source here (spec 031, research R10): after the checksum of the sync configuration is verified and
     before the stored credentials are requested, so a run whose adapter cannot be verified
     receives no credential value. The file is unpacked below `scratch`, the scratch root of the
     stage, unless the deployment names another directory. The load happens once in the process:
@@ -1146,12 +1150,12 @@ def _worker_execution_context(
     if stored.value.configuration_binding != binding:
         msg = "service run binding does not match worker parameters"
         raise ValueError(msg)
-    config_id, registry_version, package_checksum = binding
+    config_id, registry_version, configuration_checksum = binding
     registered = projection.lookup_configuration_version(config_id, registry_version).value
     if registered is None:
         raise ValueError(_REGISTERED_VERSION_UNAVAILABLE)
     try:
-        package, stored_checksum = parse_stored_configuration_package(registered.declared_content)
+        sync_configuration, stored_checksum = parse_stored_sync_configuration(registered.declared_content)
     except RemovedCredentialFormatError:
         # A run that was queued before the removal of the `credentials` block (spec 027,
         # FR-021). The Sync API refuses its stored credentials with the same code; the worker
@@ -1160,13 +1164,13 @@ def _worker_execution_context(
             "credential-format-removed",  # noqa: EM101 - the reason of the error, not its message.
             code=CREDENTIAL_FORMAT_REMOVED_REASON,
         ) from None
-    except ConfigurationPackageParseError:
+    except SyncConfigurationParseError:
         raise ValueError(_REGISTERED_VERSION_INVALID) from None
-    if registered.package_checksum != package_checksum or stored_checksum != package_checksum:
+    if registered.configuration_checksum != configuration_checksum or stored_checksum != configuration_checksum:
         raise ValueError(_REGISTERED_CHECKSUM_MISMATCH)
     # A saved-plan apply, a resume and a verify construct the destination only, so they
     # resolve no source credential (spec 016 FR-010: a resume never reads the source).
-    if package.configuration.store is not None:
+    if sync_configuration.configuration.store is not None:
         # Refused before the request for the stored credentials: a stage that cannot run
         # receives no value, and the Sync API records no release for it.
         raise UnsupportedSyncStoreError
@@ -1179,7 +1183,7 @@ def _worker_execution_context(
             run_id=run_id,
             config_id=config_id,
             registry_version=registry_version,
-            package=package,
+            sync_configuration=sync_configuration,
             scratch=scratch if scratch is not None else Path(gettempdir()),
             settings=_settings_for_run(run_id, credentials),
             declarations=_DECLARATIONS,
@@ -1190,14 +1194,14 @@ def _worker_execution_context(
     # the request for the stored credentials, as the loading step is: an apply, a resume and a
     # verify load no adapter file, so this is where they meet a stored declaration that
     # cannot be read (FR-030e).
-    declarations = _declarations_of_run(projection, package.configuration.source.name, run_id)
+    declarations = _declarations_of_run(projection, sync_configuration.configuration.source.name, run_id)
     released: dict[str, Mapping[str, Mapping[str, str]]] = {}
-    if named_credentials(package, STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)):
+    if named_credentials(sync_configuration, STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)):
         if credentials is None:
             raise ValueError(_STAGE_CREDENTIALS_REQUIRED)
         released["released"] = credentials.values()
     instance = resolve_runtime_instance(
-        package,
+        sync_configuration,
         directory=_NO_CONFIGURATION_DIRECTORY,
         resolve_source_credentials=stage not in ("apply", "resume", "verify"),
         declarations=declarations,
@@ -1208,7 +1212,7 @@ def _worker_execution_context(
     scope = model_scope if model_scope is not None else STAGE_RUNTIME_MODEL_SCOPE.get(stage)
     if scope is not None and build_models:
         instance._runtime_models = build_runtime_model_plan(
-            package=package,
+            sync_configuration=sync_configuration,
             instance=instance,
             run_branch=run_branch,
             scope=scope,
@@ -1219,7 +1223,7 @@ def _worker_execution_context(
                 else RegisteredSourceClasses(adapter_class=loaded.adapter_class, model_base=loaded.model_base)
             ),
         )
-    return projection, instance, package.configuration.name
+    return projection, instance, sync_configuration.configuration.name
 
 
 # The checks a verify runs on the plan files alone, before it contacts the destination.
@@ -1368,7 +1372,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
     stage: ServiceStage,
     config_id: str | None,
     registry_version: int | None,
-    package_checksum: str | None,
+    configuration_checksum: str | None,
     branch: str | None,
     expected_checksum: str | None,
     *,
@@ -1423,7 +1427,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         record_waiting(projection, run_id, flow_run_id)
         plan_step = plan_step or StorePlanStepObserver(projection, run_id, flow_run_id)
         plan_step.begin()
-    parameter_binding = _worker_binding(config_id, registry_version, package_checksum)
+    parameter_binding = _worker_binding(config_id, registry_version, configuration_checksum)
     credentials = credentials or _RunCredentials(run_id, flow_run_id)
     if (branch_review is not None or scheduled is not None) and stage != "sync":
         msg = f"branch review and a scheduled run apply only to the stage sync, not {stage}"
@@ -2324,7 +2328,7 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     stage: ServiceStage = "sync",
     config_id: str | None = None,
     registry_version: int | None = None,
-    package_checksum: str | None = None,
+    configuration_checksum: str | None = None,
     branch: str | None = None,
     expected_checksum: str | None = None,
     confirm_writes: bool = False,
@@ -2360,7 +2364,7 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
             stage,
             config_id,
             registry_version,
-            package_checksum,
+            configuration_checksum,
             branch,
             expected_checksum,
             confirm_writes=confirm_writes,
@@ -2376,7 +2380,7 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
     stage: ServiceStage,
     config_id: str | None,
     registry_version: int | None,
-    package_checksum: str | None,
+    configuration_checksum: str | None,
     branch: str | None,
     expected_checksum: str | None,
     *,
@@ -2418,7 +2422,7 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
             worker_id=worker_id,
             config_id=config_id,
             registry_version=registry_version,
-            package_checksum=package_checksum,
+            configuration_checksum=configuration_checksum,
             branch=branch,
             confirm_writes=confirm_writes,
         )
@@ -2449,7 +2453,7 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
                 stage,
                 execution.config_id,
                 execution.registry_version,
-                execution.package_checksum,
+                execution.configuration_checksum,
                 execution.branch,
                 expected_checksum,
                 confirm_writes=execution.confirm_writes,

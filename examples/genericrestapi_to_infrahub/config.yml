@@ -1,7 +1,7 @@
 ---
-# from-peeringdb: the same configuration as the `configuration` block of package.yml.
-# Register package.yml, not this file:
-#   infrahub-sync configs register examples/genericrestapi_to_infrahub/package.yml
+# from-peeringdb: the same configuration as the `configuration` block of sync-configuration.yml.
+# Register sync-configuration.yml, not this file:
+#   infrahub-sync configs register examples/genericrestapi_to_infrahub/sync-configuration.yml
 name: from-peeringdb
 
 # The source is the Generic REST API adapter, reading the public PeeringDB API.
@@ -10,7 +10,7 @@ name: from-peeringdb
 #
 # Each block names a stored credential. The Sync API stores the value and releases it to
 # the worker for a run; this file holds no value. Create both credentials before you
-# register this package. Each command asks for the value without echoing it:
+# register this sync configuration. Each command asks for the value without echoing it:
 #   infrahub-sync credentials create peeringdb-api-key
 #   infrahub-sync credentials create infrahub-token
 #

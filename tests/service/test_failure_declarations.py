@@ -75,7 +75,7 @@ def test_a_refused_vendor_client_request_of_a_run_that_loaded_the_adapter_file_k
 
 
 @pytest.mark.parametrize("name", sorted(REFUSED_REQUESTS))
-def test_the_sync_package_alone_does_not_know_the_request_errors_of_the_vendor_client(name: str) -> None:
+def test_the_sync_configuration_alone_does_not_know_the_request_errors_of_the_vendor_client(name: str) -> None:
     declarations = _declarations(_Projection(name, recorded=False))
 
     assert declarations is service_flow._DECLARATIONS
@@ -83,7 +83,7 @@ def test_the_sync_package_alone_does_not_know_the_request_errors_of_the_vendor_c
     assert failure_class(REFUSED_REQUESTS[name](401, "refused"), declarations=declarations) != "token_rejected"
 
 
-def test_a_stored_declaration_that_cannot_be_read_gives_the_declarations_of_the_sync_package() -> None:
+def test_a_stored_declaration_that_cannot_be_read_gives_the_declarations_of_the_sync_configuration() -> None:
     declarations = _declarations(_Projection("netbox", recorded=True, declaration={"format_version": 1}))
 
     assert declarations is service_flow._DECLARATIONS

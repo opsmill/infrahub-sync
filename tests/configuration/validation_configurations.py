@@ -1,11 +1,11 @@
-"""Declared-package builders shared by the accumulating-validation tests."""
+"""Declared-configuration builders shared by the accumulating-validation tests."""
 
 from __future__ import annotations
 
 import copy
 from typing import Any
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 
 # Each block names a stored credential and declares no credential setting (spec 027).
 SOURCE_CREDENTIAL = "netbox-token"
@@ -28,8 +28,8 @@ _VALID_CONTENT: dict[str, Any] = {
 }
 
 
-def credential_package_data(name: str | None = None) -> dict[str, Any]:
-    """Return one valid declared package whose blocks each name a stored credential, as mutable content.
+def credential_configuration_data(name: str | None = None) -> dict[str, Any]:
+    """Return one valid declared sync configuration whose blocks each name a stored credential, as mutable content.
 
     ``name`` replaces the configuration name, since a name is unique among configurations.
     """
@@ -39,26 +39,26 @@ def credential_package_data(name: str | None = None) -> dict[str, Any]:
     return data
 
 
-def credential_package(data: dict[str, Any] | None = None, *, name: str | None = None) -> ConfigurationPackage:
-    """Parse declared content into a package, defaulting to the valid one that names stored credentials."""
-    return ConfigurationPackage.model_validate(credential_package_data(name) if data is None else data)
+def credential_configuration(data: dict[str, Any] | None = None, *, name: str | None = None) -> SyncConfiguration:
+    """Parse declared content into a sync configuration, defaulting to the valid one that names stored credentials."""
+    return SyncConfiguration.model_validate(credential_configuration_data(name) if data is None else data)
 
 
-def package_data(name: str | None = None) -> dict[str, Any]:
-    """Return one valid declared package whose blocks name no stored credential, as mutable content.
+def configuration_data(name: str | None = None) -> dict[str, Any]:
+    """Return one valid declared sync configuration whose blocks name no stored credential, as mutable content.
 
-    Such a package registers in a store that holds no stored credential. ``name`` replaces the
+    Such a sync configuration registers in a store that holds no stored credential. ``name`` replaces the
     configuration name, since a name is unique among configurations.
     """
-    data = credential_package_data(name)
+    data = credential_configuration_data(name)
     for block in ("source", "destination"):
         del data["configuration"][block]["credential"]
     return data
 
 
-def package(data: dict[str, Any] | None = None, *, name: str | None = None) -> ConfigurationPackage:
-    """Parse declared content into a package, defaulting to the valid one that names no stored credential."""
-    return ConfigurationPackage.model_validate(package_data(name) if data is None else data)
+def sync_configuration(data: dict[str, Any] | None = None, *, name: str | None = None) -> SyncConfiguration:
+    """Parse declared content into a sync configuration, defaulting to the valid one that names no stored credential."""
+    return SyncConfiguration.model_validate(configuration_data(name) if data is None else data)
 
 
 # The source settings of `_VALID_CONTENT` that an adapter does not allow, by adapter name. The

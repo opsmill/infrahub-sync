@@ -28,12 +28,12 @@ from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES
 from infrahub_sync.adapter_files.source_archive import SOURCE_ARCHIVE_MAX_BYTES
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
-    ConfigurationPackage,
-    ConfigurationPackageParseError,
     RemovedCredentialFormatError,
+    SyncConfiguration,
+    SyncConfigurationParseError,
     ValidationFinding,
-    parse_stored_configuration_package,
-    validate_package_credentials,
+    parse_stored_sync_configuration,
+    validate_configuration_credentials,
 )
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DeclarationSource
 from infrahub_sync.configuration.credential_admission import (
@@ -195,7 +195,7 @@ CREATE TABLE IF NOT EXISTS product_runs (
     actor TEXT, audit_links TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
     phase TEXT NOT NULL, outcome TEXT, summary TEXT NOT NULL, results TEXT NOT NULL,
     reconciliation_required BOOLEAN NOT NULL DEFAULT FALSE,
-    config_id TEXT, registry_version INTEGER, package_checksum TEXT, destination_branch TEXT,
+    config_id TEXT, registry_version INTEGER, configuration_checksum TEXT, destination_branch TEXT,
     trigger_type TEXT NOT NULL DEFAULT 'manual', schedule_id TEXT, scheduled_start_at TEXT
 );
 CREATE TABLE IF NOT EXISTS artifact_refs (
@@ -266,14 +266,14 @@ CREATE TABLE IF NOT EXISTS configurations (
     config_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, name TEXT
 );
 CREATE TABLE IF NOT EXISTS configuration_versions (
-    config_id TEXT NOT NULL, registry_version INTEGER NOT NULL, package_checksum TEXT NOT NULL,
+    config_id TEXT NOT NULL, registry_version INTEGER NOT NULL, configuration_checksum TEXT NOT NULL,
     declared_content TEXT NOT NULL, created_at TEXT NOT NULL,
     registered_by TEXT, registration_reason TEXT,
     PRIMARY KEY (config_id, registry_version),
     FOREIGN KEY (config_id) REFERENCES configurations(config_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS configuration_versions_checksum
-    ON configuration_versions (config_id, package_checksum);
+    ON configuration_versions (config_id, configuration_checksum);
 CREATE TABLE IF NOT EXISTS configuration_versions_unvalidated (
     config_id TEXT NOT NULL, registry_version INTEGER NOT NULL,
     PRIMARY KEY (config_id, registry_version),
@@ -518,7 +518,10 @@ _SCHEMA += pending_statements.SCHEMA
 # accept the resource kind ``schedule``. A later kind replaces the check by its name instead
 # (see ``_MUTATION_RECEIPT_RESOURCE_CONSTRAINT``).
 _COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
-    "product_runs": ("trigger_type", "schedule_id", "scheduled_start_at"),
+    # The sync configuration checksum replaces the package checksum of every earlier alpha
+    # (decision of 9 December 2026: the "package" is renamed the "sync configuration").
+    "product_runs": ("trigger_type", "schedule_id", "scheduled_start_at", "configuration_checksum"),
+    "configuration_versions": ("configuration_checksum",),
     "audit_events": ("details",),
     # Spec 031: the facts of an install from an adapter source (FR-013, T233).
     "adapter_versions": (
@@ -542,8 +545,10 @@ _COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
     # Spec 031: the option of a reserved name is removed with the install of a prebuilt file (T217),
     # and the build job of an install with the build worker (T247).
     "adapter_history": ("reserved_name_override", "build_job_id"),
-    # Spec 035: the columns of plan approval (ADR 0071).
-    "product_runs": ("approved_by", "approved_at", "approved_checksum", "approval_reason"),
+    # Spec 035: the columns of plan approval (ADR 0071), and the package checksum that every
+    # earlier alpha created, renamed the sync configuration checksum (9 December 2026).
+    "product_runs": ("approved_by", "approved_at", "approved_checksum", "approval_reason", "package_checksum"),
+    "configuration_versions": ("package_checksum",),
 }
 _SELECT_SQLITE_TABLE_COLUMNS = "SELECT name FROM pragma_table_info(?)"
 _SELECT_POSTGRESQL_TABLE_COLUMNS = (
@@ -654,8 +659,8 @@ _PLAN_STEP_PARTS = frozenset({"preparing", "comparing", "checking", "saving"})
 _PLAN_STEP_PART_FIELDS = frozenset({"started_at", "ended_at"})
 _CONFIGURATION_BINDING_CONSTRAINT = "product_runs_configuration_binding_consistent"
 _CONFIGURATION_BINDING_CHECK_EXPRESSION = (
-    "(config_id IS NULL AND registry_version IS NULL AND package_checksum IS NULL) "
-    "OR (config_id IS NOT NULL AND registry_version IS NOT NULL AND package_checksum IS NOT NULL)"
+    "(config_id IS NULL AND registry_version IS NULL AND configuration_checksum IS NULL) "
+    "OR (config_id IS NOT NULL AND registry_version IS NOT NULL AND configuration_checksum IS NOT NULL)"
 )
 # The receipt check is named after the resource kinds it accepts. A build that adds a kind
 # gives the check a new name, and start-up drops the check of an earlier build by its name
@@ -739,8 +744,8 @@ _SQLITE_CONFIGURATION_BINDING_INSERT_TRIGGER = f"""
 CREATE TRIGGER IF NOT EXISTS {_SQLITE_CONFIGURATION_BINDING_INSERT_TRIGGER_NAME}
 BEFORE INSERT ON product_runs
 WHEN NOT (
-    (NEW.config_id IS NULL AND NEW.registry_version IS NULL AND NEW.package_checksum IS NULL)
-    OR (NEW.config_id IS NOT NULL AND NEW.registry_version IS NOT NULL AND NEW.package_checksum IS NOT NULL)
+    (NEW.config_id IS NULL AND NEW.registry_version IS NULL AND NEW.configuration_checksum IS NULL)
+    OR (NEW.config_id IS NOT NULL AND NEW.registry_version IS NOT NULL AND NEW.configuration_checksum IS NOT NULL)
 )
 BEGIN
     SELECT RAISE(ABORT, 'product_runs configuration-binding columns must be all NULL or all NOT NULL');
@@ -750,8 +755,8 @@ _SQLITE_CONFIGURATION_BINDING_UPDATE_TRIGGER = f"""
 CREATE TRIGGER IF NOT EXISTS {_SQLITE_CONFIGURATION_BINDING_UPDATE_TRIGGER_NAME}
 BEFORE UPDATE ON product_runs
 WHEN NOT (
-    (NEW.config_id IS NULL AND NEW.registry_version IS NULL AND NEW.package_checksum IS NULL)
-    OR (NEW.config_id IS NOT NULL AND NEW.registry_version IS NOT NULL AND NEW.package_checksum IS NOT NULL)
+    (NEW.config_id IS NULL AND NEW.registry_version IS NULL AND NEW.configuration_checksum IS NULL)
+    OR (NEW.config_id IS NOT NULL AND NEW.registry_version IS NOT NULL AND NEW.configuration_checksum IS NOT NULL)
 )
 BEGIN
     SELECT RAISE(ABORT, 'product_runs configuration-binding columns must be all NULL or all NOT NULL');
@@ -898,7 +903,7 @@ _CONFIGURATION_LIST_AFTER = (
 )
 _CONFIGURATION_LIST_ORDER = " ORDER BY configurations.created_at DESC, configurations.config_id DESC LIMIT ?"
 _UPDATE_CONFIGURATION_NAME = "UPDATE configurations SET name = ? WHERE config_id = ?"
-_INSERT_CONFIGURATION_VERSION = """INSERT INTO configuration_versions (config_id, registry_version, package_checksum,
+_INSERT_CONFIGURATION_VERSION = """INSERT INTO configuration_versions (config_id, registry_version, configuration_checksum,
 declared_content, created_at, registered_by, registration_reason) VALUES (?, ?, ?, ?, ?, ?, ?)"""
 # A version registered without validation (spec 025) has a row in its own table, so a database
 # created by an earlier build gains it at start-up; no row reads as ``false``. The column is a
@@ -909,9 +914,9 @@ _INSERT_CONFIGURATION_VERSION_UNVALIDATED = (
 _UNVALIDATED_COLUMN = """EXISTS (SELECT 1 FROM configuration_versions_unvalidated AS unvalidated
 WHERE unvalidated.config_id = configuration_versions.config_id
 AND unvalidated.registry_version = configuration_versions.registry_version)"""
-# The paged version list: summaries without the package, newest version first.
+# The paged version list: summaries without the sync configuration, newest version first.
 _CONFIGURATION_VERSION_SUMMARY_COLUMNS = (
-    "config_id, registry_version, package_checksum, created_at, registered_by, registration_reason, "
+    "config_id, registry_version, configuration_checksum, created_at, registered_by, registration_reason, "
     + _UNVALIDATED_COLUMN
 )
 _SELECT_CONFIGURATION_VERSION_LIST = (
@@ -935,13 +940,13 @@ ROW_NUMBER() OVER (PARTITION BY registry_version ORDER BY finished_at DESC, run_
 FROM product_runs WHERE config_id = ? AND registry_version IN ({0}) AND phase = 'applied'
 ) ranked WHERE position = 1"""
 _CONFIGURATION_VERSION_COLUMNS = (
-    "config_id, registry_version, package_checksum, declared_content, created_at, " + _UNVALIDATED_COLUMN
+    "config_id, registry_version, configuration_checksum, declared_content, created_at, " + _UNVALIDATED_COLUMN
 )
 _SELECT_FROM_CONFIGURATION_VERSIONS = "SELECT " + _CONFIGURATION_VERSION_COLUMNS + " FROM configuration_versions"  # noqa: S608 - module constants only.
 _SELECT_CONFIGURATION_VERSION = _SELECT_FROM_CONFIGURATION_VERSIONS + " WHERE config_id = ? AND registry_version = ?"
 _CONFIGURATION_VERSION_EXISTS = "SELECT 1 FROM configuration_versions WHERE config_id = ? AND registry_version = ?"
 _SELECT_CONFIGURATION_VERSION_BY_CHECKSUM = (
-    _SELECT_FROM_CONFIGURATION_VERSIONS + " WHERE config_id = ? AND package_checksum = ?"
+    _SELECT_FROM_CONFIGURATION_VERSIONS + " WHERE config_id = ? AND configuration_checksum = ?"
 )
 _SELECT_CONFIGURATION_VERSIONS = _SELECT_FROM_CONFIGURATION_VERSIONS + " WHERE config_id = ? ORDER BY registry_version"
 _SELECT_NEXT_CONFIGURATION_VERSION = (
@@ -949,11 +954,11 @@ _SELECT_NEXT_CONFIGURATION_VERSION = (
 )
 
 _INSERT_PRODUCT_RUN = """INSERT INTO product_runs (run_id, operation, configuration_reference, config_id,
-registry_version, package_checksum, actor, audit_links, started_at, finished_at, phase, outcome, summary, results,
+registry_version, configuration_checksum, actor, audit_links, started_at, finished_at, phase, outcome, summary, results,
 reconciliation_required, destination_branch, trigger_type, schedule_id, scheduled_start_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 _PRODUCT_RUN_COLUMNS = """run_id, operation, configuration_reference, actor, audit_links, started_at,
-finished_at, phase, outcome, summary, results, config_id, registry_version, package_checksum, reconciliation_required,
+finished_at, phase, outcome, summary, results, config_id, registry_version, configuration_checksum, reconciliation_required,
 destination_branch, trigger_type, schedule_id, scheduled_start_at"""
 _SELECT_PRODUCT_RUN = "SELECT " + _PRODUCT_RUN_COLUMNS + " FROM product_runs WHERE run_id = ?"  # noqa: S608 - module constants only.
 # The run list is assembled from these fixed fragments only; every value is a bound parameter.
@@ -1308,7 +1313,7 @@ class DuplicateConfigurationError(ValueError):
 
 
 class ConfigurationNameInUseError(ValueError):
-    """Raised when another configuration already has the name of the package.
+    """Raised when another configuration already has the name of the sync configuration.
 
     ``config_id`` and ``name`` identify that configuration.
     """
@@ -1587,7 +1592,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def create_configuration(
         self,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         *,
         registered_by: str | None = None,
         registration_reason: str | None = None,
@@ -1601,7 +1606,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     def add_configuration_version(
         self,
         config_id: str,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         *,
         registered_by: str | None = None,
         registration_reason: str | None = None,
@@ -2402,7 +2407,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 run.configuration_reference,
                 run.config_id,
                 run.registry_version,
-                run.package_checksum,
+                run.configuration_checksum,
                 run.actor,
                 _json(run.audit_links),
                 # Stored as UTC so that text order equals time order when runs are listed,
@@ -4562,7 +4567,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 
     def create_configuration(  # pylint: disable=too-many-arguments
         self,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         *,
         registered_by: str | None = None,
         registration_reason: str | None = None,
@@ -4587,7 +4592,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         configuration summary that this transaction reads, on the receipt (spec 037).
 
         Raises:
-            ConfigurationNameInUseError: Another configuration has the name of the package.
+            ConfigurationNameInUseError: Another configuration has the name of the sync configuration.
             ConfigurationAdapterChangedError: ``validated`` is not the active version now, or it
                 is ``None`` and the adapter of the source has an active version now.
             ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
@@ -4597,8 +4602,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         version = ConfigurationVersion(
             config_id=config_id,
             registry_version=1,
-            package_checksum=package.checksum(),
-            declared_content=package.declared_content(),
+            configuration_checksum=sync_configuration.checksum(),
+            declared_content=sync_configuration.declared_content(),
             created_at=datetime.now(UTC),
             registered_without_validation=registered_without_validation,
         )
@@ -4608,17 +4613,17 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             try:
                 if answer is not None:
                     self._lock_claimed_receipt(cursor, answer)
-                self._require_active_adapter(cursor, None, package, validated)
-                self._require_valid_package(cursor, package, declarations, validated)
+                self._require_active_adapter(cursor, None, sync_configuration, validated)
+                self._require_valid_configuration(cursor, sync_configuration, declarations, validated)
                 cursor.execute(self._sql(_INSERT_CONFIGURATION), (config_id, version.created_at.isoformat()))
                 self._insert_configuration_version_row(
                     cursor,
                     version,
-                    name=package.configuration.name or None,
+                    name=sync_configuration.configuration.name or None,
                     registered_by=registered_by,
                     registration_reason=registration_reason,
                 )
-                self._insert_version_credentials(cursor, version, package)
+                self._insert_version_credentials(cursor, version, sync_configuration)
                 if validated is not None:
                     adapter_statements.record_validation(
                         cursor,
@@ -4641,7 +4646,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 if _is_unique_violation(exc):
                     # Two registrations can both pass the name check; the unique index refuses
                     # the second, and the check on a new connection names the configuration.
-                    self._refuse_configuration_name_in_use_now(package.configuration.name or None, config_id)
+                    self._refuse_configuration_name_in_use_now(sync_configuration.configuration.name or None, config_id)
                     msg = f"Configuration ID {config_id!r} already exists"
                     raise DuplicateConfigurationError(msg) from exc
                 raise
@@ -4652,15 +4657,19 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         return version
 
     def _require_active_adapter(
-        self, cursor: _Cursor, config_id: str | None, package: ConfigurationPackage, validated: ValidatedAdapter | None
+        self,
+        cursor: _Cursor,
+        config_id: str | None,
+        sync_configuration: SyncConfiguration,
+        validated: ValidatedAdapter | None,
     ) -> None:
         """Lock the active version of the adapter of the source, and require that the caller validated with it.
 
         Runs first in the transaction that registers a version, before the stored credentials
         are locked: the lock of the adapter name, then the row of ``adapter_active_versions``,
         the order of the installs. The adapter is the one that the source of
-        ``package`` names, whatever an earlier version of the configuration named (FR-022).
-        ``validated`` is the active version that the caller validated the package with, before
+        ``sync_configuration`` names, whatever an earlier version of the configuration named (FR-022).
+        ``validated`` is the active version that the caller validated the sync configuration with, before
         this transaction began (research R12, "A race"), or ``None`` when it used the declaration
         of its fallback. A source that names an adapter of the Sync package has no active version
         (FR-022b).
@@ -4669,14 +4678,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             ConfigurationAdapterChangedError: an install or a start changed the
                 active version after the validation (``409 config-adapter-changed``).
         """
-        source_name = package.configuration.source.name
+        source_name = sync_configuration.configuration.source.name
         if source_name in SYNC_ADAPTER_NAMES:
             if validated is not None:
                 msg = "an adapter of the Sync package has no adapter version"
                 raise ValueError(msg)
             return
         if validated is not None and validated.adapter_name != source_name:
-            msg = "a package is validated with a version of the adapter that its source names"
+            msg = "a sync configuration is validated with a version of the adapter that its source names"
             raise ValueError(msg)
         self._lock_adapter_name(cursor, source_name)
         active = install_statements.lock_active_version(cursor, self._sql, source_name)
@@ -4714,15 +4723,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if not getattr(connection, "in_transaction", True):
             cursor.execute(_SQLITE_BEGIN_IMMEDIATE)
 
-    def _validated_package(
+    def _validated_configuration(
         self,
         cursor: _Cursor,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         declaration: AdapterDeclaration | None,
         declarations: DeclarationSource,
         secrets: Sequence[str] = (),
     ) -> AdapterValidation:
-        """Lock the stored credentials the package names, and validate the package with ``declaration``.
+        """Lock the stored credentials the sync configuration names, and validate the sync configuration with ``declaration``.
 
         ``declaration`` is the one of the source adapter, and ``declarations`` gives the one of
         the destination adapter.
@@ -4732,25 +4741,25 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         transaction writes (spec 027, research R8, critique E4). The result is the one of
         ``validate_for_adapter``, which defines "validated" (spec 031, research R12).
         """
-        named = named_credentials(package)
+        named = named_credentials(sync_configuration)
         held: dict[str, tuple[str, ...] | None] = {}
         if named:
             held = credential_statements.lock_and_read_fields(cursor, self._sql, tuple(named.values()))
         return validate_for_adapter(
-            package, declaration, declarations=declarations, stored_fields=held.get, secrets=secrets
+            sync_configuration, declaration, declarations=declarations, stored_fields=held.get, secrets=secrets
         )
 
-    def _require_valid_package(
+    def _require_valid_configuration(
         self,
         cursor: _Cursor,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None,
     ) -> None:
-        """Refuse a package that the transaction must not record; nothing was written.
+        """Refuse a sync configuration that the transaction must not record; nothing was written.
 
         A named stored credential that cannot serve its block always refuses. With
-        ``validated``, the transaction records that the package was validated with an adapter
+        ``validated``, the transaction records that the sync configuration was validated with an adapter
         version, so every error finding of ``validate_for_adapter`` refuses: the caller of the
         store checked the declared content before the transaction, with the same declarations.
         Without it, the declared content is judged by that caller only, as before adapter
@@ -4765,16 +4774,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if validated is None:
             # Only the stored credentials are judged here, so the declared content is not
             # validated a second time inside the write transaction.
-            named = named_credentials(package)
+            named = named_credentials(sync_configuration)
             if not named:
                 return
             held = credential_statements.lock_and_read_fields(cursor, self._sql, tuple(named.values()))
-            refused = stored_credential_findings(package, held.get, declarations=declarations)
+            refused = stored_credential_findings(sync_configuration, held.get, declarations=declarations)
             if refused:
                 raise StoredCredentialCheckError(refused)
             return
-        declaration = declarations.get(package.configuration.source.name)
-        validation = self._validated_package(cursor, package, declaration, declarations)
+        declaration = declarations.get(sync_configuration.configuration.source.name)
+        validation = self._validated_configuration(cursor, sync_configuration, declaration, declarations)
         stored = {(item.code, item.finding.location) for item in validation.stored_credentials}
         for finding in validation.errors:
             if (finding.code, finding.location) not in stored:
@@ -4783,7 +4792,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             raise StoredCredentialCheckError(validation.stored_credentials)
 
     def _insert_version_credentials(
-        self, cursor: _Cursor, version: ConfigurationVersion, package: ConfigurationPackage
+        self, cursor: _Cursor, version: ConfigurationVersion, sync_configuration: SyncConfiguration
     ) -> None:
         """Record the credential each block of the version names, in the transaction that inserts it."""
         credential_statements.write_version_credentials(
@@ -4791,7 +4800,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             self._sql,
             config_id=version.config_id,
             registry_version=version.registry_version,
-            credentials=named_credentials(package),
+            credentials=named_credentials(sync_configuration),
         )
 
     def _insert_configuration_version_row(
@@ -4803,11 +4812,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         registered_by: str | None = None,
         registration_reason: str | None = None,
     ) -> None:
-        """Insert one version and make ``name``, its package's name, the configuration's name.
+        """Insert one version and make ``name``, its sync configuration's name, the configuration's name.
 
         Runs inside the transaction that allocates the version, which is always the newest
         one, so the configuration's name is always its latest version's name. ``name`` is
-        ``None`` when the package declares an empty name. A version marked
+        ``None`` when the sync configuration declares an empty name. A version marked
         ``registered_without_validation`` gets its mark row after the version row, which the
         mark's foreign key requires.
 
@@ -4815,13 +4824,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             ConfigurationNameInUseError: Another configuration has ``name``. The check runs after
                 the version row, so a known checksum still answers with its stored version.
         """
-        _require_checksum_digests_content(version.package_checksum, version.declared_content)
+        _require_checksum_digests_content(version.configuration_checksum, version.declared_content)
         cursor.execute(
             self._sql(_INSERT_CONFIGURATION_VERSION),
             (
                 version.config_id,
                 version.registry_version,
-                version.package_checksum,
+                version.configuration_checksum,
                 _json(version.declared_content),
                 version.created_at.isoformat(),
                 registered_by,
@@ -4855,7 +4864,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     def add_configuration_version(  # pylint: disable=too-many-arguments
         self,
         config_id: str,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         *,
         registered_by: str | None = None,
         registration_reason: str | None = None,
@@ -4888,7 +4897,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
                 time. Nothing was written.
         """
-        checksum = package.checksum()
+        checksum = sync_configuration.checksum()
         last_conflict: BaseException | None = None
         for attempt in range(_CONFIGURATION_VERSION_ATTEMPTS):
             connection = self._connect()
@@ -4897,8 +4906,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 try:
                     if answer is not None:
                         self._lock_claimed_receipt(cursor, answer)
-                    self._require_active_adapter(cursor, config_id, package, validated)
-                    self._require_valid_package(cursor, package, declarations, validated)
+                    self._require_active_adapter(cursor, config_id, sync_configuration, validated)
+                    self._require_valid_configuration(cursor, sync_configuration, declarations, validated)
                     now = datetime.now(UTC)
                     # Read under the lock, before any insert: a known checksum must not end in a
                     # unique violation, which would undo what this transaction records for it.
@@ -4912,19 +4921,19 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         version = ConfigurationVersion(
                             config_id=config_id,
                             registry_version=next_version,
-                            package_checksum=checksum,
-                            declared_content=package.declared_content(),
+                            configuration_checksum=checksum,
+                            declared_content=sync_configuration.declared_content(),
                             created_at=now,
                             registered_without_validation=registered_without_validation,
                         )
                         self._insert_configuration_version_row(
                             cursor,
                             version,
-                            name=package.configuration.name or None,
+                            name=sync_configuration.configuration.name or None,
                             registered_by=registered_by,
                             registration_reason=registration_reason,
                         )
-                        self._insert_version_credentials(cursor, version, package)
+                        self._insert_version_credentials(cursor, version, sync_configuration)
                     else:
                         version = _configuration_version_from_row(known)
                     if validated is not None:
@@ -4961,7 +4970,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             # The unique index on the name refused a registration that passed the name check. A
             # checksum that another request registered at the same time is found by the next
             # attempt, which reads it under the lock.
-            self._refuse_configuration_name_in_use_now(package.configuration.name or None, config_id)
+            self._refuse_configuration_name_in_use_now(sync_configuration.configuration.name or None, config_id)
             if attempt + 1 == _CONFIGURATION_VERSION_ATTEMPTS:
                 msg = f"Could not allocate a configuration version for {config_id!r}"
                 raise ConfigurationVersionAllocationError(msg) from last_conflict
@@ -5005,7 +5014,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         return LookupResult(value=_configuration_version_from_row(row, validated))
 
     def configuration_version_exists(self, config_id: str, registry_version: int) -> bool:
-        """Return whether one configuration version exists, without reading its package."""
+        """Return whether one configuration version exists, without reading its sync configuration."""
         with self._reading() as cursor:
             cursor.execute(self._sql(_CONFIGURATION_VERSION_EXISTS), (config_id, registry_version))
             return cursor.fetchone() is not None
@@ -5855,7 +5864,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             raise ScheduleChangedError(msg)
         cursor.execute(
             self._sql(
-                "SELECT package_checksum FROM configuration_versions WHERE config_id = ? AND registry_version = ?"
+                "SELECT configuration_checksum FROM configuration_versions WHERE config_id = ? AND registry_version = ?"
             ),
             (schedule.config_id, schedule.registry_version),
         )
@@ -5863,8 +5872,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if version is None:
             msg = f"configuration version {schedule.config_id}@{schedule.registry_version} is not registered"
             raise ConfigurationNotFoundError(msg)
-        if str(version[0]) != run.package_checksum:
-            msg = f"the run of the start does not hold the package of {schedule.config_id}@{schedule.registry_version}"
+        if str(version[0]) != run.configuration_checksum:
+            msg = f"the run of the start does not hold the sync configuration of {schedule.config_id}@{schedule.registry_version}"
             raise ScheduleChangedError(msg)
         receipt = _scheduled_start_receipt(run, flow_run_id, now)
         self._insert_product_run_row(cursor, run)
@@ -7256,32 +7265,36 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 
         The stored credentials that all the versions name are locked once, together, in sorted
         order, so this transaction and a registration cannot wait for each other. Nothing is
-        written. A stored version that this Sync cannot read as a package gives one error finding.
+        written. A stored version that this Sync cannot read as a sync configuration gives one error finding.
         """
-        packages: dict[tuple[str, int], ConfigurationPackage] = {}
+        sync_configurations: dict[tuple[str, int], SyncConfiguration] = {}
         found: dict[tuple[str, int], tuple[ValidationFinding, ...]] = {}
         for pair in pairs:
             cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION), pair)
             content = _configuration_version_from_row(_required_row(cursor.fetchone())).declared_content
             try:
-                packages[pair] = parse_stored_configuration_package(content).package
+                sync_configurations[pair] = parse_stored_sync_configuration(content).sync_configuration
             except RemovedCredentialFormatError:
                 found[pair] = (
                     _unreadable_version_finding(
                         CREDENTIAL_FORMAT_REMOVED_REASON, STORED_VERSION_FORMAT_REMOVED_MESSAGE
                     ),
                 )
-            except ConfigurationPackageParseError:
+            except SyncConfigurationParseError:
                 found[pair] = (
                     _unreadable_version_finding(_CONFIGURATION_VERSION_INVALID, _CONFIGURATION_VERSION_INVALID_MESSAGE),
                 )
-        named = {name for package in packages.values() for name in named_credentials(package).values()}
+        named = {
+            name
+            for sync_configuration in sync_configurations.values()
+            for name in named_credentials(sync_configuration).values()
+        }
         held: dict[str, tuple[str, ...] | None] = {}
         if named:
             held = credential_statements.lock_and_read_fields(cursor, self._sql, tuple(named))
-        for pair, package in packages.items():
+        for pair, sync_configuration in sync_configurations.items():
             validation = validate_for_adapter(
-                package, declaration, declarations=declarations, stored_fields=held.get, secrets=secrets
+                sync_configuration, declaration, declarations=declarations, stored_fields=held.get, secrets=secrets
             )
             found[pair] = tuple(validation.findings)
         return found
@@ -7514,7 +7527,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     def _stored_source_name_at(self, cursor: _Cursor, config_id: str, registry_version: int) -> str | None:
         """Return the adapter name that the source of a stored version states, or ``None``.
 
-        The stored content is read as it is, without the rules of a package, so a version in a
+        The stored content is read as it is, without the rules of a sync configuration, so a version in a
         format that this Sync no longer reads still names its adapter.
         """
         cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION), (config_id, registry_version))
@@ -7551,7 +7564,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 
         Raises:
             LookupError: the configuration version does not exist.
-            ConfigurationPackageParseError: the stored content is not a package.
+            SyncConfigurationParseError: the stored content is not a sync configuration.
             ConfigurationAdapterChangedError: ``expected`` is not the active version.
         """
         if expected is not None:
@@ -7598,10 +7611,12 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if row is None:
             msg = f"configuration {config_id!r} has no registered version {registry_version}"
             raise LookupError(msg)
-        package = parse_stored_configuration_package(_configuration_version_from_row(row).declared_content).package
+        sync_configuration = parse_stored_sync_configuration(
+            _configuration_version_from_row(row).declared_content
+        ).sync_configuration
         used = adapter_statements.read_adapter_version(cursor, self._sql, adapter.adapter_name, adapter.adapter_version)
         declaration = None if used is None else adapter_statements.declaration_of(used)
-        validation = self._validated_package(cursor, package, declaration, declarations, secrets)
+        validation = self._validated_configuration(cursor, sync_configuration, declaration, declarations, secrets)
         if validation.valid:
             adapter_statements.record_validation(
                 cursor,
@@ -8619,7 +8634,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
 
     def create_configuration(
         self,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         *,
         registered_by: str | None = None,
         registration_reason: str | None = None,
@@ -8638,16 +8653,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         stored in the transaction of the registration, redacted with ``secrets`` (spec 037). The
         builders run inside the open transaction and must make no store call.
 
-        The source of the package is validated with the active version of its adapter, and the
+        The source of the sync configuration is validated with the active version of its adapter, and the
         validation is recorded (spec 031, FR-022, FR-022a). A source whose adapter has no active
         version has no declaration, so validation reports ``missing-adapter`` (FR-025). A source
         that names the Infrahub adapter is validated with ``declarations``. ``declarations`` also
         gives the declaration of the destination adapter. Without it, the declarations stored in
         the Sync package are used. A caller that already built the
-        :class:`RegistryDeclarationSource` of the package passes it as ``declarations``.
+        :class:`RegistryDeclarationSource` of the sync configuration passes it as ``declarations``.
 
         Raises:
-            ConfigurationNameInUseError: Another configuration has the name of the package.
+            ConfigurationNameInUseError: Another configuration has the name of the sync configuration.
             ConfigurationAdapterChangedError: the active version of the adapter changed between
                 the validation and the registration. Nothing was written.
             ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
@@ -8656,12 +8671,14 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         source = (
             declarations
             if isinstance(declarations, RegistryDeclarationSource)
-            else self.new_configuration_declarations(package.configuration.source.name, fallback=declarations)
+            else self.new_configuration_declarations(
+                sync_configuration.configuration.source.name, fallback=declarations
+            )
         )
-        validate_package_credentials(package, declarations=source)
+        validate_configuration_credentials(sync_configuration, declarations=source)
         actor, reason = _redacted_registration(registered_by, registration_reason, secrets)
         return self._records.create_configuration(
-            package,
+            sync_configuration,
             registered_by=actor,
             registration_reason=reason,
             registered_without_validation=registered_without_validation,
@@ -8674,12 +8691,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def new_configuration_declarations(
         self, source_name: str, *, fallback: DeclarationSource | None = None
     ) -> RegistryDeclarationSource:
-        """Return the declarations that a package of a new configuration is validated with.
+        """Return the declarations that a sync configuration of a new configuration is validated with.
 
         The adapter that ``source_name`` names gets its active version. ``fallback`` gives every
         other declaration; without it, the declarations stored in the Sync package are used.
         """
-        return RegistryDeclarationSource.for_package(
+        return RegistryDeclarationSource.for_configuration(
             self, source_name, fallback=PACKAGED_DECLARATIONS if fallback is None else fallback
         )
 
@@ -8689,20 +8706,20 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         fallback: DeclarationSource | None = None,
     ) -> RegistryDeclarationSource:
-        """Return the declarations that a package of an existing configuration is validated with.
+        """Return the declarations that a sync configuration of an existing configuration is validated with.
 
         The adapter that ``source_name`` names gets its active version, whatever adapter an
         earlier version of the configuration named. ``fallback`` gives every other declaration;
         without it, the declarations stored in the Sync package are used.
         """
-        return RegistryDeclarationSource.for_package(
+        return RegistryDeclarationSource.for_configuration(
             self, source_name, fallback=PACKAGED_DECLARATIONS if fallback is None else fallback
         )
 
     def add_configuration_version(
         self,
         config_id: str,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         *,
         registered_by: str | None = None,
         registration_reason: str | None = None,
@@ -8722,20 +8739,20 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         stored in the transaction that adds or finds the version, redacted with ``secrets`` (spec
         037). The builders run inside the open transaction and must make no store call.
 
-        The source of the package is validated with the active version of the adapter that it
+        The source of the sync configuration is validated with the active version of the adapter that it
         names, which may be another adapter than the one of an earlier version, and the
-        validation is recorded (spec 031, FR-022, FR-022a). This also holds for a package whose
+        validation is recorded (spec 031, FR-022, FR-022a). This also holds for a sync configuration whose
         checksum the configuration already has. A source whose adapter has no active version
         reports ``missing-adapter`` (FR-025).
 
         ``declarations`` gives the declaration of the destination adapter. Without it, the
         declarations stored in the Sync package are used. A caller that already built the
-        :class:`RegistryDeclarationSource` of the package passes it as ``declarations``.
+        :class:`RegistryDeclarationSource` of the sync configuration passes it as ``declarations``.
 
         Raises:
             ConfigurationNotFoundError: no configuration has ``config_id``.
-            ConfigurationNameInUseError: Another configuration has the name of the package. A
-                package whose checksum the configuration already has returns that version.
+            ConfigurationNameInUseError: Another configuration has the name of the sync configuration. A
+                sync configuration whose checksum the configuration already has returns that version.
             ConfigurationAdapterChangedError: the active version of the adapter changed between
                 the validation and the registration. Nothing was written.
             ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
@@ -8746,14 +8763,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         else:
             if not self._records.configuration_exists(config_id):
                 raise ConfigurationNotFoundError(_unavailable_configuration(config_id))
-            source = self.configuration_declarations(package.configuration.source.name, fallback=declarations)
-        validate_package_credentials(package, declarations=source)
+            source = self.configuration_declarations(
+                sync_configuration.configuration.source.name, fallback=declarations
+            )
+        validate_configuration_credentials(sync_configuration, declarations=source)
         if not self._records.configuration_exists(config_id):
             raise ConfigurationNotFoundError(_unavailable_configuration(config_id))
         actor, reason = _redacted_registration(registered_by, registration_reason, secrets)
         return self._records.add_configuration_version(
             config_id,
-            package,
+            sync_configuration,
             registered_by=actor,
             registration_reason=reason,
             registered_without_validation=registered_without_validation,
@@ -8772,7 +8791,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         return self._records.lookup_configuration_version(config_id, registry_version)
 
     def configuration_version_exists(self, config_id: str, registry_version: int) -> bool:
-        """Return whether one configuration version exists, without reading or parsing its package."""
+        """Return whether one configuration version exists, without reading or parsing its sync configuration."""
         return self._records.configuration_version_exists(config_id, registry_version)
 
     def list_configurations(self) -> tuple[ConfigurationSummary, ...]:
@@ -9921,7 +9940,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
 
         Raises:
             LookupError: the configuration version does not exist.
-            ConfigurationPackageParseError: the stored content is not a package.
+            SyncConfigurationParseError: the stored content is not a sync configuration.
             ConfigurationAdapterChangedError: ``expected`` is not the active version.
         """
         return self._records.validate_version_for_adapter(
@@ -10598,7 +10617,7 @@ def _run_from_rows(
             "results": json.loads(row[10]),
             "config_id": row[11],
             "registry_version": row[12],
-            "package_checksum": row[13],
+            "configuration_checksum": row[13],
             # SQLite stores a BOOLEAN column as 0/1; PostgreSQL returns a bool.
             "reconciliation_required": bool(row[14]),
             "destination_branch": row[15],
@@ -11151,7 +11170,7 @@ _CONFIGURATION_VERSION_INVALID_MESSAGE = "the registered configuration version i
 
 
 def _unreadable_version_finding(code: str, message: str) -> ValidationFinding:
-    """Return the error finding of a stored version that this Sync cannot read as a package."""
+    """Return the error finding of a stored version that this Sync cannot read as a sync configuration."""
     return ValidationFinding(code=code, severity="error", location="", message=message)
 
 
@@ -11249,7 +11268,7 @@ def _configuration_version_summary_from_row(
         validated_with=validated.get(int(row[1]), ()),
         config_id=row[0],
         registry_version=row[1],
-        package_checksum=row[2],
+        configuration_checksum=row[2],
         created_at=row[3],
         registered_by=row[4],
         registration_reason=row[5],
@@ -11283,7 +11302,7 @@ def _configuration_version_from_row(
             "validated_with": () if validated is None else validated.get(int(row[1]), ()),
             "config_id": row[0],
             "registry_version": row[1],
-            "package_checksum": row[2],
+            "configuration_checksum": row[2],
             "declared_content": json.loads(row[3]),
             "created_at": row[4],
             # SQLite returns the ``EXISTS`` column as 0 or 1, PostgreSQL as a boolean.
@@ -11345,14 +11364,14 @@ def _require_checksum_digests_content(checksum: str, declared_content: Mapping[s
     """Refuse to persist a configuration version whose checksum does not digest its own
     declared content.
 
-    ``create_configuration``/``add_configuration_version`` trust ``package.checksum()`` and
-    separately persist ``package.declared_content()``; nothing else checks the two
+    ``create_configuration``/``add_configuration_version`` trust ``sync_configuration.checksum()`` and
+    separately persist ``sync_configuration.declared_content()``; nothing else checks the two
     correspond, and ``configuration_versions`` is append-only, so any future drift between
     them would write a permanently mismatched row with no later chance to catch it.
     """
-    expected = sha256(canonical_json_bytes(declared_content, kind="configuration-package")).hexdigest()
+    expected = sha256(canonical_json_bytes(declared_content, kind="sync configuration")).hexdigest()
     if checksum != expected:
-        msg = f"package checksum {checksum!r} does not digest its own declared content"
+        msg = f"sync configuration checksum {checksum!r} does not digest its own declared content"
         raise AssertionError(msg)
 
 

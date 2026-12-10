@@ -1,7 +1,7 @@
 # AGENTS.md
 
 `infrahub-sync` reads data from a source system (NetBox, Nautobot, ACI and others) and writes it
-to Infrahub. Teams register a configuration package with the Sync API, review a plan of the
+to Infrahub. Teams register a sync configuration with the Sync API, review a plan of the
 changes, and apply that plan; a worker runs each stage. Because `sync`, `apply` and a resume
 write to a live system of record, the safe, read-only path is the default everywhere in this
 repository.
@@ -26,7 +26,7 @@ repository.
 | `infrahub_sync/` | The Sync package: CLI, Sync API service and worker, plans, product store, the Infrahub adapter, the Potenda engine |
 | `frontend/` | The web interface |
 | `tests/` | Unit tests (offline default) and the opt-in live tiers |
-| `examples/` | Example configuration packages and a custom adapter |
+| `examples/` | Example sync configurations and a custom adapter |
 | `tasks/` | Invoke tasks |
 | `development/` | The local development stack (`development/docker-compose.yml`) |
 | `docs/` | The published user documentation |
@@ -84,7 +84,7 @@ uv run invoke docs.docusaurus
 **Policy:**
 
 - New or changed code is Ruff-clean and typed where touched (docstrings, specific exceptions).
-- The codebase is clean under ty with no `[[tool.ty.overrides]]` blocks in `pyproject.toml`. Don't reintroduce overrides to mask type errors — fix the underlying issue, or use a targeted `# ty: ignore[<rule>]` with a short TODO at the call site. Run `uv run ty check .` (the frozen vendored upstream tests are excluded via `[tool.ty.src]` in `pyproject.toml`; the vendored package itself stays checked).
+- The codebase is clean under ty with no `[[tool.ty.overrides]]` blocks in `pyproject.toml`. Don't reintroduce overrides to mask type errors — fix the underlying issue, or use a targeted `# ty: ignore[<rule>]` with a short TODO at the call site. Run `uv run ty check .` (the frozen vendored upstream tests are excluded via `[tool.ty.src]` in `pyproject.toml`; the vendored sync configuration itself stays checked).
 - While you work, run only the tests that cover your change. Run the full unit tier once, at a checkpoint such as a finished change or a pull request. See [Tests](#tests).
 
 ## Commands
@@ -192,7 +192,7 @@ The commands that write, delete or cannot be reversed are listed under
   endpoints, object counts), never secrets.
 - CLI: predictable, idempotent commands with clear validation and errors; explicit flags rather
   than implicit behavior.
-- Configuration packages: YAML keys `name`, `source`, `destination` and an optional `order`. When
+- Sync configurations: YAML keys `name`, `source`, `destination` and an optional `order`. When
   `order` is omitted, infrahub-sync computes a write order from schema references. Example
   defaults often target `localhost`.
 - Web interface: name the account where it explains who acted (the signed-in account, the account
@@ -207,7 +207,7 @@ The commands that write, delete or cannot be reversed are listed under
 
 - `infrahub` is still a module of the Sync package (`infrahub_sync/adapters/`), until it moves to the adapters repository. It is the only destination, has no adapter version, and its name is reserved.
 - The maintained source adapters live in [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters), one project for each under `adapters/<name>/` of that repository: `aci`, `genericrestapi`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`. This repository holds none of them. An Adapter Manager or an administrator installs a project from an adapter source, a Git repository, at a tag or a commit; the Sync API stores its source, the sync workers install it, and a run loads the active version of the adapter that its configuration uses. A run whose source is `genericrestapi` needs an installed version too. The list of maintained adapters that a start installs (`infrahub_sync/maintained_adapters.json`) ships empty until that repository has release tags.
-- A package names its source adapter by `source.name` only. A source whose adapter has no registered version is refused with the finding `missing-adapter`, and a package that sets `source.adapter` with `adapter-override-not-supported`.
+- A sync configuration names its source adapter by `source.name` only. A source whose adapter has no registered version is refused with the finding `missing-adapter`, and a sync configuration that sets `source.adapter` with `adapter-override-not-supported`.
 - A new source adapter is a project of its own in that repository, never a module of the Sync package ([ADR 0067](dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0069](dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)). Follow [`dev/guides/adding-an-adapter.md`](dev/guides/adding-an-adapter.md). An adapter provides a read-only `diff` pathway, validated before `sync` is enabled. Its unit tests live in its project.
 
 ## Boundaries
@@ -248,7 +248,7 @@ instruction, against confirmed targets, with a person's approval:
 ### Never do
 
 - Commit, print, log or guess a secret. Credentials come from environment variables, a secret
-  manager, or the stored credentials of the Sync API: a configuration package names one with
+  manager, or the stored credentials of the Sync API: a sync configuration names one with
   `credential: <name>` and never holds a value. A Configuration Manager chooses where the worker
   sends a stored credential, so that role is trusted with every stored credential. Example
   configurations stay authentic but sanitized.

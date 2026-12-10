@@ -44,7 +44,7 @@ def _setting_origin(entry: SettingOriginEntry, width: int) -> str:
 def _credential_section(result: ConversionResult) -> list[str]:
     if not result.credentials:
         return []
-    lines = ["", "Credentials (create each stored credential before you register the package):"]
+    lines = ["", "Credentials (create each stored credential before you register the sync configuration):"]
     for entry in result.credentials:
         lines.append(_row(entry.location, f"{entry.name} ({', '.join(entry.fields)}): {entry.command}"))
         lines.extend(
@@ -88,7 +88,7 @@ def report_lines(input_name: str, configuration_name: str, result: ConversionRes
         lines.extend(["", "Notes:"])
         lines.extend(f"  {entry.text}" for entry in result.notes)
     if result.findings:
-        lines.extend(["", "Warnings from the package checks:"])
+        lines.extend(["", "Warnings from the sync configuration checks:"])
         lines.extend(_row(entry.location or "/", f"{entry.code}: {entry.message}") for entry in result.findings)
     return lines
 
@@ -104,7 +104,7 @@ def refusal_lines(input_name: str, refusals: tuple[RefusalEntry, ...]) -> list[s
 
 
 def next_step_lines(output: str, result: ConversionResult) -> list[str]:
-    """Return the numbered next steps printed after the package is written."""
+    """Return the numbered next steps printed after the sync configuration is written."""
     # One command for each stored credential: the source and the destination can name the same one.
     steps = list(dict.fromkeys(entry.command for entry in result.credentials))
     steps.append(f"infrahub-sync configs register {output}")

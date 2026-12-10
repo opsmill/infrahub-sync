@@ -20,10 +20,9 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { credentialsQuery, meQuery } from "#/api/queries";
-import type { DeclaredContent, PackageCheck } from "#/api/types";
-
+import type { ConfigurationCheck, DeclaredContent } from "#/api/types";
+import { ConfigurationRegistration, ValidationResult } from "./ConfigurationReview";
 import { CredentialRefusal, useRecheckOnCredentialChange } from "./CredentialRefusal";
-import { PackageRegistration, ValidationResult } from "./PackageReview";
 
 const content = {
   configuration: {
@@ -50,7 +49,7 @@ const check = {
       message: "no kind is mapped",
     },
   ],
-} as unknown as PackageCheck;
+} as unknown as ConfigurationCheck;
 
 /** Renders inside a router with a `/credentials` route, as the signed-in account given. */
 async function show(node: ReactNode, { canManageCredentials }: { canManageCredentials: boolean }) {
@@ -178,9 +177,9 @@ describe("CredentialRefusal", () => {
     expect(links).toHaveLength(1);
     expect(links[0].getAttribute("href")).toBe("/credentials?value=infrahub-token");
     const notice = screen.getByRole("alert").textContent ?? "";
-    expect(notice).toContain("does not accept the auth_method that the package sets");
+    expect(notice).toContain("does not accept the auth_method that the sync configuration sets");
     expect(notice).toContain("lacks a token.");
-    expect(notice).toContain("Correct the package, then add it again.");
+    expect(notice).toContain("Correct the sync configuration, then add it again.");
     expect(notice).not.toContain("Press Register again");
   });
 });
@@ -198,7 +197,7 @@ describe("useRecheckOnCredentialChange", () => {
           },
         ];
 
-  function watch(initial: { paused: boolean; findings: PackageCheck["findings"] }) {
+  function watch(initial: { paused: boolean; findings: ConfigurationCheck["findings"] }) {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
     });
@@ -261,7 +260,7 @@ describe("useRecheckOnCredentialChange", () => {
   });
 });
 
-describe("PackageRegistration when the account loses the Configuration Manager role", () => {
+describe("ConfigurationRegistration when the account loses the Configuration Manager role", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("closes the review, says why, and does not reopen it when the role is granted again", async () => {
@@ -279,7 +278,10 @@ describe("PackageRegistration when the account loses the Configuration Manager r
     client.setQueryData(meQuery().queryKey, publisher);
     render(
       <QueryClientProvider client={client}>
-        <PackageRegistration action="Register a configuration" target={{ kind: "configuration" }} />
+        <ConfigurationRegistration
+          action="Register a configuration"
+          target={{ kind: "configuration" }}
+        />
       </QueryClientProvider>
     );
     const input = document.querySelector<HTMLInputElement>('input[type="file"]');

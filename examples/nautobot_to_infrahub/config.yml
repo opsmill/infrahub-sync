@@ -1,4 +1,4 @@
-# The configuration body of package.yml, kept equal to it. Register package.yml, not this file.
+# The configuration body of sync-configuration.yml, kept equal to it. Register sync-configuration.yml, not this file.
 # See docs/docs/integrations/nautobot.mdx.
 name: from-nautobot
 source:

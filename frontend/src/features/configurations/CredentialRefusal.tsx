@@ -26,7 +26,7 @@ import {
   refusedCredentialResolved,
   refusedCredentialText,
   refusedForMissingCredential,
-} from "./package-review";
+} from "./configuration-review";
 
 const ACTION = cn(
   "inline-flex min-h-8 pointer-coarse:min-h-11 items-center gap-1 rounded-sm font-medium text-foreground underline decoration-border-strong underline-offset-4 transition-colors duration-150 ease-out hover:decoration-foreground motion-reduce:transition-none",
@@ -35,7 +35,7 @@ const ACTION = cn(
 
 /**
  * What the signed-in account can do about one finding. A Credential Manager opens the Credentials page
- * in a new tab, with the form for this credential open, so the package stays open in this tab.
+ * in a new tab, with the form for this credential open, so the sync configuration stays open in this tab.
  */
 function Remedy({
   finding,
@@ -99,7 +99,7 @@ export function CheckedCredentialRemedy({ finding }: { finding: RefusedCredentia
 }
 
 /**
- * A registration that the Sync API refused because a stored credential that the package names does
+ * A registration that the Sync API refused because a stored credential that the sync configuration names does
  * not exist or lacks a field. The notice lists each block with the reason and what the signed-in
  * account can do. It reads the stored credentials again while it is open, so a credential that a
  * Credential Manager creates or changes in another tab is marked here.

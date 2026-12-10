@@ -8,7 +8,7 @@ cardinality-one relationship to an IP namespace, maps that relationship to the `
 namespace and says so in the report.
 
 The schema read is anonymous: the name of the destination's stored credential is removed
-before the read, so the command still reads no credential value. A read that fails is reported, and the package
+before the read, so the command still reads no credential value. A read that fails is reported, and the sync configuration
 is written without the fill.
 """
 
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from infrahub_sync.configuration.capabilities import DestinationSchemaReadError, get_adapter_capabilities
 from infrahub_sync.configuration.conversion import ConversionResult, NoteEntry, RefusalEntry
-from infrahub_sync.configuration.models import ConfigurationPackageParseError, parse_configuration_package
+from infrahub_sync.configuration.models import SyncConfigurationParseError, parse_sync_configuration
 from infrahub_sync.configuration.runtime import effective_destination_branch
 from infrahub_sync.configuration.validation import collect_findings
 from infrahub_sync.runtime_schema.domain import normalize_destination_schema
@@ -56,24 +56,24 @@ class FilledRelationship:
 
 
 def read_live_destination_schema(
-    package: Mapping[str, Any], *, declarations: DeclarationSource
+    sync_configuration: Mapping[str, Any], *, declarations: DeclarationSource
 ) -> DestinationSchemaSnapshot:
-    """Read the destination schema of a converted package without a token.
+    """Read the destination schema of a converted sync configuration without a token.
 
     ``declarations`` gives the declaration of the destination adapter.
 
     Raises:
         DestinationSchemaReadError: the read failed, including a refused anonymous read.
     """
-    anonymous = copy.deepcopy(dict(package))
+    anonymous = copy.deepcopy(dict(sync_configuration))
     destination = anonymous["configuration"]["destination"]
     # Without the name, the read asks for no stored credential and sends no token.
     destination.pop("credential", None)
     destination.setdefault("settings", {}).pop("token", None)
     try:
-        parsed = parse_configuration_package(anonymous)
-    except ConfigurationPackageParseError:
-        msg = "the converted package could not be read for the schema request"
+        parsed = parse_sync_configuration(anonymous)
+    except SyncConfigurationParseError:
+        msg = "the converted sync configuration could not be read for the schema request"
         raise DestinationSchemaReadError(msg, reason="unconfigured") from None
     accessor = get_adapter_capabilities(
         parsed.configuration.destination.name, declarations=declarations
@@ -176,27 +176,27 @@ def _is_ip_namespace(peer: str, snapshot: DestinationSchemaSnapshot) -> bool:
 def with_live_schema(result: ConversionResult, *, declarations: DeclarationSource) -> ConversionResult:
     """Return ``result`` with default IP namespaces filled from the live schema, and notes saying so.
 
-    ``declarations`` gives the declarations of the adapters that the package names.
+    ``declarations`` gives the declarations of the adapters that the sync configuration names.
     """
-    if result.package is None:
+    if result.sync_configuration is None:
         return result
     try:
-        snapshot = read_live_destination_schema(result.package, declarations=declarations)
+        snapshot = read_live_destination_schema(result.sync_configuration, declarations=declarations)
     except DestinationSchemaReadError as error:
         note = NoteEntry(
             f"--live-schema: the destination schema was not read ({error.reason}); "
             "no IP namespace was filled, so a kind whose uniqueness constraint needs one will not plan"
         )
         return replace(result, notes=(*result.notes, note))
-    package = copy.deepcopy(dict(result.package))
-    filled = fill_default_ip_namespaces(package["configuration"], snapshot)
+    sync_configuration = copy.deepcopy(dict(result.sync_configuration))
+    filled = fill_default_ip_namespaces(sync_configuration["configuration"], snapshot)
     if not any(entry.skipped is None for entry in filled):
         return replace(result, notes=(*result.notes, *(_fill_note(entry) for entry in filled)))
-    refusals = _check_filled(package, declarations)
+    refusals = _check_filled(sync_configuration, declarations)
     if refusals:
-        return replace(result, package=None, refusals=refusals)
+        return replace(result, sync_configuration=None, refusals=refusals)
     notes = tuple(_fill_note(entry) for entry in filled)
-    return replace(result, package=package, notes=(*result.notes, *notes))
+    return replace(result, sync_configuration=sync_configuration, notes=(*result.notes, *notes))
 
 
 def _fill_note(entry: FilledRelationship) -> NoteEntry:
@@ -217,12 +217,14 @@ def _fill_note(entry: FilledRelationship) -> NoteEntry:
     return NoteEntry(f"{filled}; identifiers are now {', '.join(entry.identifiers)}")
 
 
-def _check_filled(package: Mapping[str, Any], declarations: DeclarationSource) -> tuple[RefusalEntry, ...]:
-    """Run the connection-free registration checks again on the filled package (spec FR-020)."""
+def _check_filled(sync_configuration: Mapping[str, Any], declarations: DeclarationSource) -> tuple[RefusalEntry, ...]:
+    """Run the connection-free registration checks again on the filled sync configuration (spec FR-020)."""
     try:
-        parsed = parse_configuration_package(copy.deepcopy(dict(package)))
-    except ConfigurationPackageParseError as exc:
-        return (RefusalEntry("package", f"the package with the filled namespace does not register: {exc}"),)
+        parsed = parse_sync_configuration(copy.deepcopy(dict(sync_configuration)))
+    except SyncConfigurationParseError as exc:
+        return (
+            RefusalEntry("configuration", f"the sync configuration with the filled namespace does not register: {exc}"),
+        )
     return tuple(
         RefusalEntry(finding.location or "/", f"{finding.code}: {finding.message}")
         for finding in collect_findings(parsed, declarations=declarations)

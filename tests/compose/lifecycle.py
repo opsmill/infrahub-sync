@@ -143,14 +143,14 @@ class Deployment:
 
         `credentials` maps each name to its fields. Every value is registered at the redaction
         boundary first. A name that exists gets a new revision, so a call can be repeated.
-        The Sync API must run: call this after `up`, and before a package that names one of
+        The Sync API must run: call this after `up`, and before a sync configuration that names one of
         the credentials is registered.
         """
         SECRETS.register(*(value for fields in credentials.values() for value in fields.values() if value))
         create_credentials_through_api(self.api, self.setting("INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN"), credentials)
 
     def store_destination_token(self, token: str) -> None:
-        """Store `token` as the credential the smoke package names for both of its blocks."""
+        """Store `token` as the credential the smoke sync configuration names for both of its blocks."""
         self.store_credentials({SMOKE_CREDENTIAL: {"token": token}})
 
     def up(self, *services: str) -> Captured:
@@ -299,12 +299,12 @@ def worker_state(deployment: Deployment) -> str:
     return worker_state_of(health_report(deployment.api))
 
 
-def register(client: httpx.Client, package: Mapping[str, Any], reason: str) -> tuple[str, int]:
-    """Register one declared package and return the version it created."""
+def register(client: httpx.Client, sync_configuration: Mapping[str, Any], reason: str) -> tuple[str, int]:
+    """Register one declared sync configuration and return the version it created."""
     response = client.post(
         "/configs",
         headers=idempotency("compose-register"),
-        json={"package": dict(package), "reason": reason},
+        json={"configuration": dict(sync_configuration), "reason": reason},
     )
     assert response.status_code == 201, response.text
     version = response.json()["version"]
@@ -481,11 +481,11 @@ def container_reachable_host() -> str:
     return ""
 
 
-# The fields the smoke package maps. Both sides are the built-in
+# The fields the smoke sync configuration maps. Both sides are the built-in
 # `infrahub` adapter, so the registered worker resolves them through the
 # installed loader with nothing generated and nothing on a filesystem.
 SMOKE_FIELDS = ("name", "type")
-# The stored credential both blocks of the smoke package name.
+# The stored credential both blocks of the smoke sync configuration name.
 SMOKE_CREDENTIAL = "infrahub-token"
 # The name of the smoke configuration. A deployment refuses a second configuration with the
 # name of another (`409 configuration-name-in-use`), so each case that registers on a
@@ -493,13 +493,13 @@ SMOKE_CREDENTIAL = "infrahub-token"
 SMOKE_NAME = "compose-suite-registered"
 
 
-def smoke_package(destination_url: str, name: str = SMOKE_NAME) -> dict[str, Any]:
-    """The declared package this suite registers, under the configuration name ``name``.
+def smoke_configuration(destination_url: str, name: str = SMOKE_NAME) -> dict[str, Any]:
+    """The declared sync configuration this suite registers, under the configuration name ``name``.
 
     Infrahub to Infrahub against the fixture's own instance: `main` as the
     source, the disposable smoke branch as the destination. Both blocks name the
     stored credential `infrahub-token`, which `Deployment.store_destination_token`
-    creates before the package is registered, so the package holds no value.
+    creates before the sync configuration is registered, so the sync configuration holds no value.
     """
     return {
         "format_version": 1,
@@ -559,7 +559,7 @@ projection = service_product_projection()
 versions = []
 for summary in projection.list_configurations():
     for version in projection.list_configuration_versions(summary.config_id):
-        versions.append([summary.config_id, version.registry_version, version.package_checksum])
+        versions.append([summary.config_id, version.registry_version, version.configuration_checksum])
 with psycopg.connect(os.environ["INFRAHUB_SYNC_DATABASE_URL"]) as connection:
     with connection.cursor() as cursor:
         cursor.execute("SELECT count(*) FROM product_runs")

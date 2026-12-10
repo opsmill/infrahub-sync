@@ -11,7 +11,7 @@ Each case of the ``projection`` fixture runs on three profiles, as the cases of
 class over a SQLite file) and ``postgresql`` (a real server, marked ``integration``).
 
 The test adapter ``sample`` is installed. Version 1.1.0 no longer allows the setting ``encoding``,
-so a package that sets it is valid with 1.0.0 only. ``netbox`` has no active version here.
+so a sync configuration that sets it is valid with 1.0.0 only. ``netbox`` has no active version here.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from infrahub_sync.configuration import ConfigurationPackage, CredentialConfigurationError
+from infrahub_sync.configuration import CredentialConfigurationError, SyncConfiguration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.product_store import EarlierProductDatabaseError, ProductProjection, ProductRun
 from infrahub_sync.product_store.adapter_versions import (
@@ -34,7 +34,7 @@ from infrahub_sync.product_store.adapter_versions import (
 )
 from infrahub_sync.product_store.models import AdapterVersionRef
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.product_store.postgresql_isolation import dsn_or_skip, isolated_schema
 from tests.product_store.sample_adapters import (
     ADMIN,
@@ -44,7 +44,7 @@ from tests.product_store.sample_adapters import (
     install_sample,
     new_sample_version,
     register_sample,
-    sample_package_data,
+    sample_configuration_data,
     sample_stored_source,
 )
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
@@ -65,21 +65,21 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
     yield from _projection_profile(request.param, tmp_path, "the configuration adapter store's PostgreSQL parameter")
 
 
-def _package(name: str = "sample-prod", *, encoding: str | None = None) -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(sample_package_data(name, encoding=encoding))
+def _configuration(name: str = "sample-prod", *, encoding: str | None = None) -> SyncConfiguration:
+    return SyncConfiguration.model_validate(sample_configuration_data(name, encoding=encoding))
 
 
-def _netbox_package(name: str = "netbox-prod") -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(package_data(name))
+def _netbox_configuration(name: str = "netbox-prod") -> SyncConfiguration:
+    return SyncConfiguration.model_validate(configuration_data(name))
 
 
-def _infrahub_source_package() -> ConfigurationPackage:
-    data = package_data("infrahub-copy")
+def _infrahub_source_configuration() -> SyncConfiguration:
+    data = configuration_data("infrahub-copy")
     data["configuration"]["source"] = {
         "name": "infrahub",
         "settings": dict(data["configuration"]["destination"]["settings"]),
     }
-    return ConfigurationPackage.model_validate(data)
+    return SyncConfiguration.model_validate(data)
 
 
 def _adapter(projection: ProductProjection, config_id: str) -> AdapterVersionRef | None:
@@ -137,7 +137,7 @@ def test_a_sqlite_database_created_before_the_two_tables_opens_and_gains_them(tm
 
     assert _tables(database) == tables_before | set(_NEW_TABLES)
     _install(projection, "1.0.0", "1.1.0")
-    version = projection.create_configuration(_package(), registered_by=ADMIN)
+    version = projection.create_configuration(_configuration(), registered_by=ADMIN)
     assert _adapter(projection, version.config_id) == _V110
 
 
@@ -211,7 +211,7 @@ def test_a_new_configuration_is_validated_with_the_active_version_and_the_valida
 ) -> None:
     _install(projection, "1.0.0", "1.1.0")
 
-    version = projection.create_configuration(_package(), registered_by=ADMIN)
+    version = projection.create_configuration(_configuration(), registered_by=ADMIN)
 
     assert version.validated_with == (_V110,)
     assert _validated_with(projection, version.config_id, 1) == ("1.1.0",)
@@ -224,19 +224,19 @@ def test_a_new_configuration_is_validated_with_an_earlier_version_that_an_instal
     _install(projection, "1.0.0", "1.1.0")
     install_sample(projection, "1.0.0", reason="1.1.0 drops encoding")
 
-    version = projection.create_configuration(_package(encoding="utf-8"), registered_by=ADMIN)
+    version = projection.create_configuration(_configuration(encoding="utf-8"), registered_by=ADMIN)
 
     assert version.validated_with == (_V100,)
     assert _adapter(projection, version.config_id) == _V100
 
 
-def test_a_new_configuration_is_refused_when_its_package_is_not_valid_for_the_active_version(
+def test_a_new_configuration_is_refused_when_its_configuration_is_not_valid_for_the_active_version(
     projection: ProductProjection,
 ) -> None:
     _install(projection, "1.0.0", "1.1.0")
 
     with pytest.raises(CredentialConfigurationError, match="encoding"):
-        projection.create_configuration(_package(encoding="utf-8"), registered_by=ADMIN)
+        projection.create_configuration(_configuration(encoding="utf-8"), registered_by=ADMIN)
 
     assert projection.list_configurations() == ()
 
@@ -244,7 +244,7 @@ def test_a_new_configuration_is_refused_when_its_package_is_not_valid_for_the_ac
 def test_a_source_that_names_infrahub_gets_no_adapter_version(projection: ProductProjection) -> None:
     _install(projection, "1.0.0")
 
-    version = projection.create_configuration(_infrahub_source_package(), registered_by=ADMIN)
+    version = projection.create_configuration(_infrahub_source_configuration(), registered_by=ADMIN)
 
     assert version.validated_with == ()
     assert _adapter(projection, version.config_id) is None
@@ -258,7 +258,7 @@ def test_a_source_whose_adapter_has_no_active_version_is_refused_with_missing_ad
     _install(projection, "1.0.0")
 
     with pytest.raises(CredentialConfigurationError, match="adapter 'netbox' has no configuration capability"):
-        projection.create_configuration(_netbox_package(), registered_by=ADMIN)
+        projection.create_configuration(_netbox_configuration(), registered_by=ADMIN)
 
     assert projection.list_configurations() == ()
 
@@ -270,7 +270,7 @@ def test_a_registered_version_that_is_not_active_gives_no_declaration(projection
     assert projection.read_active_version(SAMPLE) is None
 
     with pytest.raises(CredentialConfigurationError, match="adapter 'sample' has no configuration capability"):
-        projection.create_configuration(_package(), registered_by=ADMIN)
+        projection.create_configuration(_configuration(), registered_by=ADMIN)
 
     assert projection.list_configurations() == ()
 
@@ -282,10 +282,12 @@ def test_a_new_version_is_validated_with_the_version_that_is_active_when_it_is_r
     projection: ProductProjection,
 ) -> None:
     _install(projection, "1.0.0")
-    first = projection.create_configuration(_package(encoding="utf-8"), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(encoding="utf-8"), registered_by=ADMIN)
     _install(projection, "1.1.0")
 
-    second, created = projection.add_configuration_version(first.config_id, _package("renamed"), registered_by=ADMIN)
+    second, created = projection.add_configuration_version(
+        first.config_id, _configuration("renamed"), registered_by=ADMIN
+    )
 
     assert created
     assert second.validated_with == (_V110,)
@@ -296,10 +298,10 @@ def test_a_new_version_is_validated_with_the_version_that_is_active_when_it_is_r
 
 def test_a_new_version_that_is_not_valid_for_the_active_version_is_refused(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", "1.1.0")
-    first = projection.create_configuration(_package(), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), registered_by=ADMIN)
 
     with pytest.raises(CredentialConfigurationError, match="encoding"):
-        projection.add_configuration_version(first.config_id, _package(encoding="utf-8"), registered_by=ADMIN)
+        projection.add_configuration_version(first.config_id, _configuration(encoding="utf-8"), registered_by=ADMIN)
 
     assert len(projection.list_configuration_versions(first.config_id)) == 1
 
@@ -307,10 +309,10 @@ def test_a_new_version_that_is_not_valid_for_the_active_version_is_refused(proje
 def test_a_new_version_may_name_another_adapter_than_the_earlier_version(projection: ProductProjection) -> None:
     """No `config-uses-another-adapter`: a configuration has no adapter of its own (FR-022)."""
     _install(projection, "1.0.0")
-    first = projection.create_configuration(_package(), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), registered_by=ADMIN)
 
     second, created = projection.add_configuration_version(
-        first.config_id, _netbox_package("sample-prod"), registered_by=ADMIN
+        first.config_id, _netbox_configuration("sample-prod"), registered_by=ADMIN
     )
 
     assert created
@@ -320,16 +322,16 @@ def test_a_new_version_may_name_another_adapter_than_the_earlier_version(project
     assert _adapter(projection, first.config_id) is None
 
 
-def test_a_known_package_records_one_validation_for_each_active_version(projection: ProductProjection) -> None:
+def test_a_known_configuration_records_one_validation_for_each_active_version(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", "1.1.0")
-    first = projection.create_configuration(_package(), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), registered_by=ADMIN)
 
     for _ in range(2):
-        same, created = projection.add_configuration_version(first.config_id, _package(), registered_by=ADMIN)
+        same, created = projection.add_configuration_version(first.config_id, _configuration(), registered_by=ADMIN)
         assert not created
         assert same.validated_with == (_V110,)
     install_sample(projection, "1.0.0", reason="back to 1.0.0")
-    same, created = projection.add_configuration_version(first.config_id, _package(), registered_by=ADMIN)
+    same, created = projection.add_configuration_version(first.config_id, _configuration(), registered_by=ADMIN)
 
     assert not created
     assert same.validated_with == (_V100, _V110)
@@ -359,17 +361,17 @@ def test_an_install_after_the_validation_refuses_the_registration_with_config_ad
 ) -> None:
     """The caller validated with 1.0.0; an install made 1.1.0 active before the transaction."""
     _install(projection, "1.0.0")
-    first = projection.create_configuration(_package(), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), registered_by=ADMIN)
     validated_with_1_0_0 = projection.configuration_declarations(SAMPLE)
     new_configuration = projection.new_configuration_declarations(SAMPLE)
     _install(projection, "1.1.0")
 
     with pytest.raises(ConfigurationAdapterChangedError):
         projection.add_configuration_version(
-            first.config_id, _package("renamed"), registered_by=ADMIN, declarations=validated_with_1_0_0
+            first.config_id, _configuration("renamed"), registered_by=ADMIN, declarations=validated_with_1_0_0
         )
     with pytest.raises(ConfigurationAdapterChangedError):
-        projection.create_configuration(_package("another"), registered_by=ADMIN, declarations=new_configuration)
+        projection.create_configuration(_configuration("another"), registered_by=ADMIN, declarations=new_configuration)
 
     assert len(projection.list_configurations()) == 1
     assert len(projection.list_configuration_versions(first.config_id)) == 1
@@ -378,13 +380,13 @@ def test_an_install_after_the_validation_refuses_the_registration_with_config_ad
 
 def test_an_install_after_the_validation_refuses_the_registration(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", "1.1.0")
-    first = projection.create_configuration(_package(), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), registered_by=ADMIN)
     validated_with_1_1_0 = projection.configuration_declarations(SAMPLE)
     install_sample(projection, "1.0.0", reason="back to 1.0.0")
 
     with pytest.raises(ConfigurationAdapterChangedError):
         projection.add_configuration_version(
-            first.config_id, _package("renamed"), registered_by=ADMIN, declarations=validated_with_1_1_0
+            first.config_id, _configuration("renamed"), registered_by=ADMIN, declarations=validated_with_1_1_0
         )
 
     assert len(projection.list_configuration_versions(first.config_id)) == 1
@@ -392,16 +394,16 @@ def test_an_install_after_the_validation_refuses_the_registration(projection: Pr
 
 def test_a_first_install_after_the_validation_refuses_the_registration(projection: ProductProjection) -> None:
     """The caller validated with its fallback, while the adapter had no active version; then an install."""
-    first = projection.create_configuration(_package(), declarations=_sample_as_packaged(), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), declarations=_sample_as_packaged(), registered_by=ADMIN)
     validated_before = _sample_as_packaged()
     _install(projection, "1.0.0")
 
     with pytest.raises(ConfigurationAdapterChangedError):
         projection.add_configuration_version(
-            first.config_id, _package("renamed"), registered_by=ADMIN, declarations=validated_before
+            first.config_id, _configuration("renamed"), registered_by=ADMIN, declarations=validated_before
         )
     with pytest.raises(ConfigurationAdapterChangedError):
-        projection.create_configuration(_package("another"), registered_by=ADMIN, declarations=validated_before)
+        projection.create_configuration(_configuration("another"), registered_by=ADMIN, declarations=validated_before)
 
     assert len(projection.list_configurations()) == 1
     assert len(projection.list_configuration_versions(first.config_id)) == 1
@@ -412,9 +414,9 @@ def test_a_first_install_after_the_validation_refuses_the_registration(projectio
 
 def test_the_lists_carry_the_active_version_and_the_validations(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", "1.1.0")
-    first = projection.create_configuration(_package(), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), registered_by=ADMIN)
     install_sample(projection, "1.0.0", reason="back to 1.0.0")
-    other = projection.create_configuration(_netbox_package(), registered_by=ADMIN)
+    other = projection.create_configuration(_netbox_configuration(), registered_by=ADMIN)
 
     adapters = {item.config_id: item.adapter for item in projection.list_configuration_page().items}
     summaries = projection.list_configuration_version_page(first.config_id).items
@@ -432,8 +434,8 @@ def test_the_lists_carry_the_active_version_and_the_validations(projection: Prod
 def _two_versions_then_1_1_0(projection: ProductProjection, *, encoding: str | None = None) -> str:
     """Register two versions under 1.0.0, then install 1.1.0, which validates the latest version only."""
     _install(projection, "1.0.0")
-    first = projection.create_configuration(_package(encoding=encoding), registered_by=ADMIN)
-    projection.add_configuration_version(first.config_id, _package("renamed"), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(encoding=encoding), registered_by=ADMIN)
+    projection.add_configuration_version(first.config_id, _configuration("renamed"), registered_by=ADMIN)
     _install(projection, "1.1.0")
     assert _validated_with(projection, first.config_id, 1) == ("1.0.0",)
     return first.config_id
@@ -463,7 +465,7 @@ def test_a_stored_version_with_an_error_finding_is_reported_and_not_recorded(pro
 
 
 def test_a_stored_version_whose_adapter_has_no_active_version_is_not_validated(projection: ProductProjection) -> None:
-    first = projection.create_configuration(_netbox_package(), declarations=PACKAGED_DECLARATIONS)
+    first = projection.create_configuration(_netbox_configuration(), declarations=PACKAGED_DECLARATIONS)
 
     assert projection.validate_version_for_adapter(first.config_id, 1) is None
     assert _validated_with(projection, first.config_id, 1) == ()
@@ -554,8 +556,8 @@ def test_the_validation_of_a_run_is_made_only_while_the_expected_version_is_acti
     projection: ProductProjection,
 ) -> None:
     _install(projection, "1.0.0", "1.1.0")
-    first = projection.create_configuration(_package(), registered_by=ADMIN)
-    projection.add_configuration_version(first.config_id, _package("sample-renamed"), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(), registered_by=ADMIN)
+    projection.add_configuration_version(first.config_id, _configuration("sample-renamed"), registered_by=ADMIN)
     # The install of 1.0.0 again validates the latest version only.
     install_sample(projection, "1.0.0", reason="back to 1.0.0")
     assert _validated_with(projection, first.config_id, 1) == ("1.1.0",)

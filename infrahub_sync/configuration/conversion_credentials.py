@@ -1,6 +1,6 @@
-"""The stored credentials a converted package names, as ``configs convert`` reports them.
+"""The stored credentials a converted sync configuration names, as ``configs convert`` reports them.
 
-A V3 package names one stored credential in each block that uses authentication
+A V3 sync configuration names one stored credential in each block that uses authentication
 (``credential: <name>``, spec 027 FR-009). ``credential_name`` builds that name, and a
 ``CredentialEntry`` tells the engineer which stored credential to create, with which fields and
 with which command. No entry holds a credential value.
@@ -114,10 +114,10 @@ class CredentialSettingEntry:
 
 @dataclass(frozen=True, slots=True)
 class CredentialEntry:
-    """One stored credential that a block of the package names, to create before registration.
+    """One stored credential that a block of the sync configuration names, to create before registration.
 
     ``location`` is the block's key, for example ``source.credential``. ``name`` is the name
-    written to the package. ``fields`` are the fields the stored credential must hold, in the
+    written to the sync configuration. ``fields`` are the fields the stored credential must hold, in the
     order username, password, token. ``settings`` are the v2 settings it fills, with the origin
     of each v2 value. The entry never holds a credential value.
     """

@@ -24,10 +24,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import ScheduleFilters, ScheduleRecord, ScheduleVersionNotValidForAdapterError
 from infrahub_sync.product_store import adapter_installs as install_statements
-from tests.product_store.sample_adapters import ADMIN, T0, install_sample, sample_package_data
+from tests.product_store.sample_adapters import ADMIN, T0, install_sample, sample_configuration_data
 from tests.product_store.test_configuration_adapters import _sample_as_packaged
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
@@ -46,8 +46,8 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
     yield from _projection_profile(request.param, tmp_path, "the adapter version race store's PostgreSQL parameter")
 
 
-def _package(name: str = "sample-prod", *, encoding: str | None = None) -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(sample_package_data(name, encoding=encoding))
+def _configuration(name: str = "sample-prod", *, encoding: str | None = None) -> SyncConfiguration:
+    return SyncConfiguration.model_validate(sample_configuration_data(name, encoding=encoding))
 
 
 def _schedule(config_id: str, registry_version: int, *, name: str = "nightly") -> ScheduleRecord:
@@ -73,8 +73,8 @@ def _two_versions_on_1_0_0(projection: ProductProjection, *, first_encoding: str
     Version 2, the latest, is valid with both adapter versions.
     """
     install_sample(projection, "1.0.0")
-    first = projection.create_configuration(_package(encoding=first_encoding), registered_by=ADMIN)
-    projection.add_configuration_version(first.config_id, _package("sample-renamed"), registered_by=ADMIN)
+    first = projection.create_configuration(_configuration(encoding=first_encoding), registered_by=ADMIN)
+    projection.add_configuration_version(first.config_id, _configuration("sample-renamed"), registered_by=ADMIN)
     return first.config_id
 
 
@@ -186,7 +186,9 @@ def test_the_first_install_of_an_adapter_waits_for_a_registration_that_read_that
 
     monkeypatch.setattr(install_statements, "lock_active_version", read_then_install_elsewhere)
 
-    configuration = projection.create_configuration(_package(), registered_by=ADMIN, declarations=_sample_as_packaged())
+    configuration = projection.create_configuration(
+        _configuration(), registered_by=ADMIN, declarations=_sample_as_packaged()
+    )
 
     assert waited == [True]
     deadline = time.monotonic() + 10

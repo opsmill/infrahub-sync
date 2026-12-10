@@ -174,7 +174,7 @@ _RUN_DISCOVERY_COLUMNS = {
     "product_runs": {
         "config_id",
         "registry_version",
-        "package_checksum",
+        "configuration_checksum",
         "destination_branch",
         "trigger_type",
         "schedule_id",

@@ -26,13 +26,13 @@ on a page. Writers and reviewers check pages against this list, and so does the 
   with their settings, and the stored credentials that the sync uses. It also contains the mapping. The
   reader writes the file and registers it with Infrahub Sync.
 - How to use it: write "sync configuration" the first time a page mentions the file. After that,
-  "configuration" is enough. Do not write "sync project" or "configuration package", which are older names
+  "configuration" is enough. Do not write "sync project", "package" or "configuration package", which are older names
   for the same file.
 - Names in Infrahub Sync:
     - Configurations, the page in the web interface;
     - `configs`, the group of CLI commands;
-    - `package`, the CLI argument and the API field that hold the file;
-    - `package.yml`, the file name in the examples.
+    - `configuration`, the CLI argument and the API field that hold the file;
+    - `sync-configuration.yml`, the file name in the examples.
 
 #### Version
 

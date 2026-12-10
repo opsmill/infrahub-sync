@@ -49,11 +49,11 @@ from infrahub_sync.product_store.bundle import (
 )
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID
 from infrahub_sync.service.storage import service_product_projection
-from tests.configuration.validation_packages import (
+from tests.configuration.validation_configurations import (
     DESTINATION_CREDENTIAL,
     SOURCE_CREDENTIAL,
-    credential_package,
-    credential_package_data,
+    credential_configuration,
+    credential_configuration_data,
 )
 from tests.helpers.stored_credentials import create_stored_credential_names
 
@@ -180,17 +180,17 @@ def qualification(tmp_path: Path) -> dict[str, Any]:
     """One registered configuration, its run, and a configuration directory off-checkout."""
     settings = _settings_or_skip()
     projection = service_product_projection(environ=settings)
-    # The package names a stored credential in each block. The store holds the two names, and the
+    # The sync configuration names a stored credential in each block. The store holds the two names, and the
     # worker program answers their values in place of the Sync API (`release_run_credentials`).
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     # The source names `infrahub`, whose adapter is in the Sync package (spec 031, FR-022b). A run
     # of any other source must load a registered adapter file, which the store and the bucket
     # prefix of this test do not hold. The worker program stands in for the extraction, so no
     # source adapter is constructed.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["name"] = "infrahub"
-    version = projection.create_configuration(credential_package(data))
-    binding = (version.config_id, version.registry_version, version.package_checksum)
+    version = projection.create_configuration(credential_configuration(data))
+    binding = (version.config_id, version.registry_version, version.configuration_checksum)
     # Outside the repository checkout on purpose: a worker's configuration directory is
     # configuration data, never flow source.
     config_directory = tmp_path / "configuration-data"
@@ -220,7 +220,7 @@ def _create_run(
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="qualification",
             started_at=datetime.now(UTC),
             phase=phase,

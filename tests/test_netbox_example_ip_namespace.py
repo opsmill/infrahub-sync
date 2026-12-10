@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 EXAMPLE_DIR = Path(__file__).resolve().parent.parent / "examples" / "netbox_to_infrahub"
 CONFIG_PATH = EXAMPLE_DIR / "config.yml"
-PACKAGE_PATH = EXAMPLE_DIR / "package.yml"
+CONFIGURATION_PATH = EXAMPLE_DIR / "sync-configuration.yml"
 
 # The two kinds Infrahub identifies by namespace, with the NetBox field each
 # one is keyed on.
@@ -276,11 +276,11 @@ def test_netbox_example_maps_vrfs_to_namespaces() -> None:
     assert [field.name for field in mapping.fields] == ["name", "description"]
 
 
-def test_the_package_carries_the_same_configuration_as_the_standalone_file() -> None:
-    """`package.yml` embeds `config.yml` as its `configuration` body, so both must agree.
+def test_the_configuration_carries_the_same_configuration_as_the_standalone_file() -> None:
+    """`sync-configuration.yml` embeds `config.yml` as its `configuration` body, so both must agree.
 
-    The two are edited separately and only the package reaches the service, so a mapping
-    change applied to one and not the other would ship a package that does not match the
+    The two are edited separately and only the sync configuration reaches the service, so a mapping
+    change applied to one and not the other would ship a sync configuration that does not match the
     example a reader is told to copy.
     """
-    assert yaml.safe_load(CONFIG_PATH.read_text()) == yaml.safe_load(PACKAGE_PATH.read_text())["configuration"]
+    assert yaml.safe_load(CONFIG_PATH.read_text()) == yaml.safe_load(CONFIGURATION_PATH.read_text())["configuration"]

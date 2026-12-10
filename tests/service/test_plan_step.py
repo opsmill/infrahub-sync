@@ -557,14 +557,14 @@ def _store(tmp_path: Path, purpose: str) -> ProductProjection:
     projection = ProductProjection(
         SQLiteRunStore(tmp_path / "records.sqlite3"), FileArtifactStore(tmp_path / "objects")
     )
-    config_id, registry_version, package_checksum = _BINDING
+    config_id, registry_version, configuration_checksum = _BINDING
     projection.create_run(
         _run(_RUN_ID).model_copy(
             update={
                 "configuration_reference": f"{config_id}@{registry_version}",
                 "config_id": config_id,
                 "registry_version": registry_version,
-                "package_checksum": package_checksum,
+                "configuration_checksum": configuration_checksum,
             }
         )
     )

@@ -52,10 +52,10 @@ def test_cli_checks_registers_and_validates_with_current_access(live_api: Accoun
     api.store.set_account_role(api.identifier("alice"), Role.CONFIGURATION_MANAGER, granted=True)
     create_stored_credential_names(api.store, "netbox-token", "infrahub-token")
     runner = CliRunner()
-    package = str(Path(__file__).resolve().parents[2] / "examples/netbox_to_infrahub/package.yml")
-    checked = runner.invoke(app, ["configs", "check", package])
+    sync_configuration = str(Path(__file__).resolve().parents[2] / "examples/netbox_to_infrahub/sync-configuration.yml")
+    checked = runner.invoke(app, ["configs", "check", sync_configuration])
     assert checked.exit_code == 0, checked.output
-    register = ["configs", "register", package, "--idempotency-key", "cli-role"]
+    register = ["configs", "register", sync_configuration, "--idempotency-key", "cli-role"]
     registered = runner.invoke(app, register)
     assert registered.exit_code == 0, registered.output
     config_id = api.store.list_configuration_page().items[0].config_id
@@ -64,7 +64,7 @@ def test_cli_checks_registers_and_validates_with_current_access(live_api: Accoun
     versions = runner.invoke(app, ["configs", "versions", config_id])
     assert "registered_by: alice" in versions.output
     api.store.set_account_role(api.identifier("alice"), Role.CONFIGURATION_MANAGER, granted=False)
-    for args in (["configs", "check", package], register, ["configs", "validate", config_id, "1"]):
+    for args in (["configs", "check", sync_configuration], register, ["configs", "validate", config_id, "1"]):
         refused = runner.invoke(app, args)
         assert refused.exit_code != 0
         assert "403" in refused.output

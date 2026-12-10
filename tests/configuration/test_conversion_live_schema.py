@@ -19,7 +19,7 @@ from infrahub_sync.runtime_schema.domain import normalize_destination_schema
 from tests.declaration_sources import use_adapter_code
 
 if TYPE_CHECKING:
-    from infrahub_sync.configuration.models import ConfigurationPackage
+    from infrahub_sync.configuration.models import SyncConfiguration
 
 _TEXT = {"kind": "Text", "optional": False, "default_value": None, "unique": False}
 _NAMESPACE = {"peer": "BuiltinIPNamespace", "cardinality": "one", "optional": True, "kind": "Generic"}
@@ -133,7 +133,7 @@ def test_relationship_to_another_peer_is_not_filled() -> None:
 
 
 def _result() -> ConversionResult:
-    package = {
+    sync_configuration = {
         "format_version": 1,
         "configuration": {
             **_configuration(),
@@ -145,7 +145,7 @@ def _result() -> ConversionResult:
             },
         },
     }
-    return ConversionResult(package=package)
+    return ConversionResult(sync_configuration=sync_configuration)
 
 
 def test_live_schema_fills_and_notes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -155,41 +155,41 @@ def test_live_schema_fills_and_notes(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda _p, **_declarations: normalize_destination_schema(_SNAPSHOT),
     )
     result = with_live_schema(_result(), declarations=PACKAGED_DECLARATIONS)
-    assert result.package is not None
-    fields = result.package["configuration"]["schema_mapping"][1]["fields"]
+    assert result.sync_configuration is not None
+    fields = result.sync_configuration["configuration"]["schema_mapping"][1]["fields"]
     assert {"name": "ip_namespace", "static": "default", "reference": "IpamNamespace"} in fields
     assert any("IpamPrefix.ip_namespace" in note.text and "'default'" in note.text for note in result.notes)
 
 
-def test_failed_read_is_noted_and_package_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(_package: object, **_declarations: object) -> None:
+def test_failed_read_is_noted_and_configuration_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(_sync_configuration: object, **_declarations: object) -> None:
         msg = "refused"
         raise DestinationSchemaReadError(msg, reason="unauthorized")
 
     monkeypatch.setattr(conversion_live_schema, "read_live_destination_schema", refuse)
     original = _result()
     result = with_live_schema(original, declarations=PACKAGED_DECLARATIONS)
-    assert result.package == original.package
+    assert result.sync_configuration == original.sync_configuration
     assert any("not read (unauthorized)" in note.text for note in result.notes)
 
 
 def test_schema_read_sends_no_token_and_names_no_credential(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
 
-    def accessor(package: ConfigurationPackage, branch: str) -> dict[str, Any]:
-        seen["settings"] = dict(package.configuration.destination.settings or {})
-        seen["credential"] = package.configuration.destination.credential
+    def accessor(sync_configuration: SyncConfiguration, branch: str) -> dict[str, Any]:
+        seen["settings"] = dict(sync_configuration.configuration.destination.settings or {})
+        seen["credential"] = sync_configuration.configuration.destination.credential
         seen["branch"] = branch
         return _SNAPSHOT
 
     use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor)
     original = _result()
-    read_live_destination_schema(original.package or {}, declarations=PACKAGED_DECLARATIONS)
+    read_live_destination_schema(original.sync_configuration or {}, declarations=PACKAGED_DECLARATIONS)
     assert "token" not in seen["settings"]
     assert seen["credential"] is None
     assert seen["branch"] == "main"
-    assert original.package is not None
-    assert original.package["configuration"]["destination"]["credential"] == "infrahub-token"
+    assert original.sync_configuration is not None
+    assert original.sync_configuration["configuration"]["destination"]["credential"] == "infrahub-token"
 
 
 @pytest.mark.parametrize(("declared", "expected"), [("feature-x", "feature-x"), (5, "main"), ("", "main")])
@@ -198,18 +198,18 @@ def test_schema_read_resolves_the_branch_like_the_runtime(
 ) -> None:
     seen: dict[str, str] = {}
 
-    def accessor(_package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def accessor(_sync_configuration: SyncConfiguration, branch: str) -> dict[str, Any]:
         seen["branch"] = branch
         return _SNAPSHOT
 
     use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor)
-    package = _result().package or {}
-    package["configuration"]["destination"]["settings"]["branch"] = declared
-    read_live_destination_schema(package, declarations=PACKAGED_DECLARATIONS)
+    sync_configuration = _result().sync_configuration or {}
+    sync_configuration["configuration"]["destination"]["settings"]["branch"] = declared
+    read_live_destination_schema(sync_configuration, declarations=PACKAGED_DECLARATIONS)
     assert seen["branch"] == expected
 
 
-def test_filled_package_that_fails_a_registration_check_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_filled_configuration_that_fails_a_registration_check_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         conversion_live_schema,
         "read_live_destination_schema",
@@ -218,8 +218,8 @@ def test_filled_package_that_fails_a_registration_check_is_refused(monkeypatch: 
     monkeypatch.setattr(
         conversion_live_schema,
         "_check_filled",
-        lambda _package, _declarations: (conversion_live_schema.RefusalEntry("/", "x"),),
+        lambda _sync_configuration, _declarations: (conversion_live_schema.RefusalEntry("/", "x"),),
     )
     result = with_live_schema(_result(), declarations=PACKAGED_DECLARATIONS)
-    assert result.package is None
+    assert result.sync_configuration is None
     assert result.refusals

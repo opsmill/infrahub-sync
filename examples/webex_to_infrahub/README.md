@@ -4,16 +4,16 @@
 to the kinds of `schema.yml`: `WebexLocation`, `WebexWorkspace` and `WebexDevice`. The
 [Webex adapter page](../../docs/docs/integrations/webex.mdx) explains each setting.
 
-## Why this example has no `package.yml`
+## Why this example has no `sync-configuration.yml`
 
-`config.yml` is the `configuration` of a configuration package, in the form that a registered package
-has: the source block names a stored credential and states no secret. The example has no `package.yml`
+`config.yml` is the `configuration` of a sync configuration, in the form that a registered sync configuration
+has: the source block names a stored credential and states no secret. The example has no `sync-configuration.yml`
 yet, for two reasons:
 
-- The Sync package holds no declaration of the `webex` adapter. The Sync service accepts a package that
+- The Sync package holds no declaration of the `webex` adapter. The Sync service accepts a sync configuration that
   names `webex` only after a version of [`adapters/webex/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/webex) of `opsmill/infrahub-sync-adapters` is installed
   from Git.
-- The tests of this repository validate every `examples/*/package.yml` with the copies of the adapter
+- The tests of this repository validate every `examples/*/sync-configuration.yml` with the copies of the adapter
   declarations in `tests/fixtures/maintained_adapters/`.
 
 No test of this repository validates `config.yml`. The parity tests that did were removed with the

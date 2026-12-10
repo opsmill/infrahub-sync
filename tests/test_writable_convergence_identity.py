@@ -15,7 +15,7 @@ from infrahub_sync.plan.identity import canonical_identity, operation_id
 from infrahub_sync.plan.keying import unkeyed_create_reason, writable_convergence_reason
 from infrahub_sync.plan.models import PlannedOperation
 from infrahub_sync.runtime_schema import normalize_destination_schema
-from tests.configuration.validation_packages import package, package_data
+from tests.configuration.validation_configurations import configuration_data, sync_configuration
 from tests.declaration_sources import use_adapter_code
 
 
@@ -289,10 +289,10 @@ def _validation_refuses_the_kind(
     use_adapter_code(
         monkeypatch,
         "infrahub",
-        destination_schema_accessor=lambda _package, _branch: snapshot,
+        destination_schema_accessor=lambda _configuration, _branch: snapshot,
         destination_access_accessor=None,
     )
-    content = package_data()
+    content = configuration_data()
     content["configuration"]["schema_mapping"] = [
         {
             "name": "InfraDevice",
@@ -301,7 +301,9 @@ def _validation_refuses_the_kind(
             "fields": [{"name": field, "mapping": field} for field in fields],
         }
     ]
-    findings = collect_destination_schema_findings(package(content), declarations=PACKAGED_DECLARATIONS).findings
+    findings = collect_destination_schema_findings(
+        sync_configuration(content), declarations=PACKAGED_DECLARATIONS
+    ).findings
     assert "destination-schema-read-failed" not in {finding.code for finding in findings}
     return any(finding.location == "/configuration/schema_mapping/0/identifiers" for finding in findings)
 

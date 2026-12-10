@@ -1,8 +1,8 @@
-"""Credential primitives of a registered package's runtime, and of its diagnostics.
+"""Credential primitives of a registered sync configuration's runtime, and of its diagnostics.
 
 The checks that read these primitives live in :mod:`infrahub_sync.configuration.validation`,
 which accumulates findings instead of raising at the first defect, and which owns
-``validate_package_credentials`` with them. What stays here is how an adapter selects a
+``validate_configuration_credentials`` with them. What stays here is how an adapter selects a
 credential setting at run time, and how a declared key is rendered into a diagnostic. The
 dependency runs one way — validation reads these primitives and nothing here reads it back.
 """
@@ -24,9 +24,9 @@ _REGISTERED_CONTEXT = "_infrahub_sync_registered_context"
 
 
 def is_registered_context(settings: Mapping[str, object]) -> bool:
-    """Whether adapter settings belong to a registered package's runtime instance.
+    """Whether adapter settings belong to a registered sync configuration's runtime instance.
 
-    Registered settings are the package's whole authority: an adapter reads no worker
+    Registered settings are the sync configuration's whole authority: an adapter reads no worker
     environment variable for an address, a credential, or TLS verification when this is
     true. Transport settings such as a CA file, a proxy, or retries still come from the
     environment. Only direct adapter use keeps an environment fallback.
@@ -47,10 +47,10 @@ def pin_infrahub_sdk_authority(sdk_config: dict[str, Any]) -> dict[str, Any]:
     """Fill the Infrahub SDK ``Config`` fields it would otherwise read from ``INFRAHUB_*``.
 
     ``infrahub_sdk.Config`` is a pydantic settings class: every field its caller leaves out
-    is read from the environment. For a registered package the address, the credentials,
-    and TLS verification come from the package alone, so each one the package does not
+    is read from the environment. For a registered sync configuration the address, the credentials,
+    and TLS verification come from the sync configuration alone, so each one the sync configuration does not
     declare is passed explicitly as unset — no token, no username or password, and TLS
-    verified. Transport settings the package cannot declare stay with the worker.
+    verified. Transport settings the sync configuration cannot declare stay with the worker.
     """
     pinned = dict(sdk_config)
     for field, unset in (("api_token", None), ("username", None), ("password", None), ("tls_insecure", False)):
@@ -61,7 +61,7 @@ def pin_infrahub_sdk_authority(sdk_config: dict[str, Any]) -> dict[str, Any]:
 def select_runtime_credential(
     settings: Mapping[str, object], setting_name: str, environment_names: tuple[str, ...]
 ) -> str | None:
-    """Select a credential without ambient reads for a registered runtime package."""
+    """Select a credential without ambient reads for a registered runtime sync configuration."""
     if is_registered_context(settings):
         value = settings.get(setting_name)
         return value if isinstance(value, str) else None
@@ -105,7 +105,7 @@ _MAX_DIAGNOSTIC_LOCATION_LENGTH = 256
 _MAX_DIAGNOSTIC_NAME_ENTRIES = 16
 # safe_pointer_component only ever emits ~0 and ~1, so ~2 cannot collide with escaped
 # content: a literal "~2" in a declared key renders as "~02". This is what makes a truncated
-# pointer unforgeable — declared components are capped at 64, so an over-length package key
+# pointer unforgeable — declared components are capped at 64, so an over-length sync configuration key
 # always carries the marker and can never truncate onto a legitimately declared pointer.
 # Changing the marker to something escaping can produce reopens that. This holds for the "~2"
 # form, which only ever appears in a message; validation.py notes where the pointer form of the
@@ -114,7 +114,7 @@ _TRUNCATION_MARKER = "~2"
 
 
 class CredentialConfigurationError(ValueError):
-    """A declared package contains an unsafe or unresolved credential shape."""
+    """A declared sync configuration contains an unsafe or unresolved credential shape."""
 
 
 def _bounded_component(name: object) -> str:

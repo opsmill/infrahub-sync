@@ -192,7 +192,7 @@ SMOKE_COMMAND = "uv run pytest -m smoke tests/dev_stack/smoke -q"
 # The label that Compose puts on each container of a project, with the name of the project.
 COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 # The value `dev.smoke` sets in dependencies mode, where the worker runs on the host and a
-# package therefore names Infrahub by its host publication.
+# sync configuration therefore names Infrahub by its host publication.
 DEPS_SMOKE_STACK = "dev-deps"
 # The profiles `dev.deps` selects: the core services, which have none, and Infrahub.
 DEPS_PROFILES = ("infrahub",)
@@ -328,7 +328,7 @@ class DevSettings:
     # an Infrahub network (`--infrahub-network`).
     infrahub: Publication | None
     infrahub_admin_token: str
-    # The Infrahub URL the worker uses, the one a package names.
+    # The Infrahub URL the worker uses, the one a sync configuration names.
     worker_infrahub_url: str
     infrahub_network: str
     # The API token of the `admin` account, as the Sync API receives it.
@@ -854,7 +854,7 @@ def store_development_credentials(service_url: str, admin_token: str, values: Ma
         if exc.code == KEY_NOT_CONFIGURED_CODE:
             print(
                 f" - [{NAMESPACE}] The Sync API has no {ENCRYPTION_KEY_VARIABLE}, so it stores no credential; "
-                f"not stored: {names}. A package that names one of them cannot run"
+                f"not stored: {names}. A sync configuration that names one of them cannot run"
             )
             return
         msg = f"the Sync API refused the stored credential {current} ({exc.status} {exc.code})"
@@ -918,13 +918,17 @@ def _print_urls(settings: DevSettings, *, host_worker: bool = False) -> None:
     print(f" - [{NAMESPACE}] Sync API    {settings.sync_api_url}  (bearer {bearer})")
     print(f" - [{NAMESPACE}] Prefect UI  {settings.prefect_url}")
     if settings.infrahub is not None and host_worker:
-        print(f" - [{NAMESPACE}] Infrahub    {settings.infrahub_url}  (also for a package the host worker runs)")
+        print(
+            f" - [{NAMESPACE}] Infrahub    {settings.infrahub_url}  (also for a sync configuration the host worker runs)"
+        )
     elif settings.infrahub is not None:
         print(f" - [{NAMESPACE}] Infrahub    {settings.infrahub_url}  (worker: {settings.worker_infrahub_url})")
     elif settings.infrahub_network:
         print(f" - [{NAMESPACE}] Infrahub    {settings.worker_infrahub_url} on {settings.infrahub_network}")
     elif host_worker:
-        print(f" - [{NAMESPACE}] Infrahub    not part of this stack; the host worker uses the URL a package names")
+        print(
+            f" - [{NAMESPACE}] Infrahub    not part of this stack; the host worker uses the URL a sync configuration names"
+        )
     else:
         print(
             f" - [{NAMESPACE}] Infrahub    {settings.worker_infrahub_url}  "
@@ -1376,7 +1380,7 @@ def _smoke_environment(settings: DevSettings) -> dict[str, str]:
 def dev_smoke(context: Context) -> None:
     """Seed the smoke dataset and install the NetBox adapter, then run the smoke suite against the running stack.
 
-    The NetBox package rows of the suite register a package whose source is `netbox`, which
+    The NetBox sync configuration rows of the suite register a sync configuration whose source is `netbox`, which
     registration refuses without an installed version (`missing-adapter`). The task installs the
     version that `dev.demo` installs, from `opsmill/infrahub-sync-adapters` at a pinned commit: the
     Sync API reads GitHub, so the stack needs access to the network. While that repository is
@@ -1454,7 +1458,7 @@ def dev_deps(context: Context, preset: str = "", infrahub_network: str = "") -> 
     print(f" - [{NAMESPACE}] Next: run `uv run invoke dev.api` and `uv run invoke dev.worker` in separate terminals")
     print(
         f" - [{NAMESPACE}] No Sync API runs yet, so no credential is stored; once `dev.api` runs, create the "
-        f"credentials a package names with `uv run infrahub-sync credentials create`, for example {INFRAHUB_CREDENTIAL}"
+        f"credentials a sync configuration names with `uv run infrahub-sync credentials create`, for example {INFRAHUB_CREDENTIAL}"
     )
 
 
