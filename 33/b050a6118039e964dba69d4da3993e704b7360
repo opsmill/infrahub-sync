@@ -1,0 +1,30 @@
+dev/specs/docs/deploy-troubleshoot.questions.md
+  s_902467517a6b7a::t_94d8d09fa139e6 1-7
+  s_902467517a6b7a::t_750b6e756d8a65 8
+dev/specs/docs/deploy-troubleshoot.checks.md
+  s_902467517a6b7a::t_cefd58569c49a9 4-287,292,296-300
+  s_902467517a6b7a::t_54a151b60a14e5 3,288
+docs/docs/deploy/troubleshoot.mdx
+  s_902467517a6b7a::t_8163153e913b3a 91
+  s_902467517a6b7a::t_88f830a7a41eed 3,6-7,16-17,28-29,38-49,51-54,56,60-62,69,71,76,78-82,84,88-90,93-95,97-99,108,110-111,117-119,123,141,145-146
+  s_902467517a6b7a::t_3b93b2326fb661 74
+  s_902467517a6b7a::t_19567edf6dfbea 8,14-15,18,20-21,32-34,37,50,66-68,70,72-73,100,104-106,109,120-121,127-129,131-132,138-139,147,149
+  s_902467517a6b7a::t_4071273e7e1435 35,55,83,85-87,107,112-113,130,136-137
+  s_902467517a6b7a::t_ad535065d361d8 92,122,133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "33b050a6118039e964dba69d4da3993e704b7360",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
