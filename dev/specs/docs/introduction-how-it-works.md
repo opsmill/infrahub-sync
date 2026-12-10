@@ -109,7 +109,7 @@ configuration (registered version)
 
 ## Open questions (also appended to the Notion page)
 
-1. Both reads at the same time: may the page state that the source and Infrahub are read at the same time? The code does it by default (`potenda/__init__.py:787-826`), and a constructor option turns it off. (Plan open question 19.)
+1. RESOLVED from code (round 3): the page now says both reads run at the same time (`potenda/__init__.py:967-996`; nothing in `infrahub_sync` sets `concurrent_load` to False). Was: may the page state that the source and Infrahub are read at the same time? The code does it by default (`potenda/__init__.py:787-826`), and a constructor option turns it off. (Plan open question 19.)
 2. V2 contrast: are the statements that V2 can apply changes that differ from the reviewed ones, and that V2 needs generated Python files after a schema change, correct to publish? The sources are Notion pages that this outline did not open (plan line 555).
 3. Direction: `readme.mdx:5-9` says Infrahub Sync synchronizes "between Infrahub and other systems", while the destination classes are fixed to the Infrahub adapter (`runtime_schema/worker.py:209-211`) and every adapter row except Infrahub reads "X to Infrahub" (`readme.mdx:107-116`). Does the page say that Infrahub is the only destination in 3.0, or leave destinations unstated? (Plan lines 545 and open question 25.)
 4. Schema change: for a mapped attribute or relationship that the destination schema no longer holds, which stage refuses, and does anything get written before it? The code read for this outline confirms only the missing-kind case (`runtime_schema/worker.py:195-200`).

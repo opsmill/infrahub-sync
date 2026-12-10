@@ -1,8 +1,9 @@
 ---
 title: How Infrahub Sync works
+description: Read the parts of a sync and the stages it goes through, from a registered configuration to the written result and its recovery.
 ---
 
-{/* TODO: Peering Manager can also be a destination (spec 036, #479). The product owner decides whether this page says so and how it describes the direction of a sync. The page says "to Infrahub" only where the sources do (dev/specs/docs/introduction-how-it-works.md, question 3). */}
+{/* TODO: Peering Manager can also be a destination (spec 036, #479); the code on this branch still fixes the registered destination to the Infrahub adapter. The product owner decides whether this page says so and how it describes the direction of a sync (dev/specs/docs/introduction-how-it-works.md, question 3). */}
 
 A sync reads a source system and Infrahub, compares them, and saves a plan: the list of changes that would make Infrahub match the source. Nothing is written to Infrahub until the plan is applied. Applying writes exactly the plan that was saved, so the changes a person reviewed are the changes written to Infrahub.
 
@@ -34,9 +35,7 @@ configuration (a registered version)
   run:     the record of the plan, the result and the history
 ```
 
-{/* TODO: the page does not say that the source and Infrahub are read at the same time. The code reads both sides at once by default; a maintainer confirms that the page may say so (dev/specs/docs/introduction-how-it-works.md, question 1). */}
-
-**Plan.** The worker reads the source system and Infrahub in full and saves a plan. The plan lists the nodes to create and update, the relationships that change, the deletions it records, and the source records it left out, each with the reason. A record that cannot be written as it is, such as a value that is not one of the choices of a Dropdown attribute, is left out together with every record that depends on it. The plan includes every other record. See [Run a sync](../plan-and-apply/create-review-apply.mdx#create-a-plan) and [Incremental extraction](../reference/incremental-extraction.mdx) for what a full read means in the supported service.
+**Plan.** The worker reads the source system and Infrahub in full, both at the same time, and saves a plan. The plan lists the nodes to create and update, the relationships that change, the deletions it records, and the source records it left out, each with the reason. A record that cannot be written as it is, such as a value that is not one of the choices of a Dropdown attribute, is left out together with every record that depends on it. The plan includes every other record. See [Run a sync](../plan-and-apply/create-review-apply.mdx#create-a-plan) and [Incremental extraction](../reference/incremental-extraction.mdx) for what a full read means in the supported service.
 
 **Review.** A person reads the plan, starting from its summary, then its operations. Any signed-in account can plan, review and apply a run, so one person can do every step, or one account can plan while another reviews and applies. When a second person must review a write before it reaches the default branch, a schedule can write to a new branch and open a proposed change instead ([Schedule sync runs](../automated-syncs/overview.mdx)).
 
