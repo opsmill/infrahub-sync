@@ -1,0 +1,23 @@
+dev/specs/docs/history-and-recovery-recover.checks.md
+  s_902467517a6b7a::t_503fffc9aa94e8 53-62
+dev/specs/docs/history-and-recovery-recover.questions.md
+  s_902467517a6b7a::t_503fffc9aa94e8 1-5
+dev/specs/docs/history-and-recovery-recover.md
+  s_902467517a6b7a::t_503fffc9aa94e8 79-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "228e30ec92b27e38df9e95cfecfd6caccf8caee5",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
