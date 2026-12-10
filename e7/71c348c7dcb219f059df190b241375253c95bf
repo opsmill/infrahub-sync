@@ -1,0 +1,34 @@
+docs/docs/integrations/msgraph.mdx
+  s_902467517a6b7a::t_02ac1e83c6d1ce 21,23,29,33,37,47,56-57,77,91-100,103,105-106,108,113,125,138,169,175,241,251,253,268,301-303,305
+  s_902467517a6b7a::t_9fb44b2352090d 3
+dev/specs/docs/integrations-msgraph.checks.md
+  s_5391d1ef44289c::t_dca9a05519b45c 244-271
+dev/specs/docs/integrations-msgraph.md
+  s_5391d1ef44289c::t_63eb8c51092083 671-678
+dev/specs/docs/integrations-msgraph.questions.md
+  s_5391d1ef44289c::t_0febba44830950 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e771c348c7dcb219f059df190b241375253c95bf",
+  "prompts": {},
+  "sessions": {
+    "s_5391d1ef44289c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ae6d39741bae25ce0",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
