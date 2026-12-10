@@ -1,11 +1,12 @@
 ---
 title: Container image
+description: Find the tag to pull, the supported platforms, the paths the image writes to, and the commands that check the signature and the bills of materials.
 ---
 
-Every part of an Infrahub Sync installation runs one container image: the Sync API, the worker, the
-start-up jobs, the CLI and Python. You approve and pin one image, and that approval covers each
-part. This page gives the tag to pull, the platforms, the paths the image writes to, and the commands
-that check who built it.
+Every part of an Infrahub Sync installation runs one container image: the Sync API, which also serves
+the web interface, the Prefect server, the worker, the start-up jobs, the CLI and Python. You approve
+and pin one image, and that approval covers each part. Look here for the tag to pull, the platforms,
+the paths the image writes to, and the commands that check who built it.
 
 ## Pull the image
 
@@ -21,16 +22,17 @@ You can pull the image without signing in to the registry:
 docker pull registry.opsmill.io/opsmill/infrahub-sync:<version>
 ```
 
-| Tag | Applied to | Does it move? |
+| Tag | Applied to | Changes over time? |
 | --- | --- | --- |
-| `<version>`, for example `3.0.0` | Every release, stable or pre-release | No. It names one release. |
-| `latest` | Stable releases only | Yes. It follows the newest stable release. |
+| `<version>`, for example `3.0.0` | Every release, stable or pre-release | No. It always names the same release. |
+| `latest` | Stable releases only | Yes. It points to the newest stable release. |
 
-A tag is the bare version, with no `v` prefix: the same text as the Git tag and the PyPI version. A
-pre-release never moves `latest`, and neither does a stable patch release of an older line.
+A tag is the bare version, with no `v` prefix: the same text as the Git tag and the PyPI version.
+Publishing a pre-release never changes `latest`, and neither does publishing a stable patch release of
+an older line.
 
-Pin a version tag in every installation. A tag that moves changes what runs after a restart. Use
-`latest` only to try the image.
+Pin a version tag in every installation. When a tag points to a newer release, the
+containers that start after a restart run the newer release. Use `latest` only to try the image.
 
 The release workflow builds the image from the release commit for each platform and runs a smoke test on
 each one. It applies a tag only after every platform passes. It then signs the image and attaches the
@@ -64,22 +66,27 @@ If Compose cannot pull the image, `up` stops with a pull error that names the im
 that you can reach the registry, and check `VERSION` and `INFRAHUB_SYNC_DOCKER_IMAGE`. If your mirror
 requires a sign-in, run `docker login` for its host first.
 
-A Compose file from a newer release can expect services, settings or a schema that an older image does
-not have. Fetch the `docker-compose.yml` of the release that you run.
+A Compose file from a newer release can define services or settings that an older image does not
+support. Fetch the `docker-compose.yml` of the release that you run.
 
 ## Start each part from the image
 
 The image starts the Sync API by default. Each other part is a command that you give explicitly.
 Replace `IMAGE` with the image reference that you pulled.
 
-| Part | Command |
-| --- | --- |
-| Sync API | `docker run IMAGE` |
-| Worker | `docker run IMAGE python -m infrahub_sync.service.worker --pool POOL` |
-| Start-up job that prepares the deployment | `docker run IMAGE python -m infrahub_sync.service.deploy` |
-| Start-up job that the Sync API and the worker require before they start | `docker run IMAGE python -m infrahub_sync.service.bootstrap` |
-| CLI | `docker run IMAGE infrahub-sync --help` |
-| Python | `docker run IMAGE python -c "import infrahub_sync"` |
+| Part | Command | What it does |
+| --- | --- | --- |
+| Sync API | `docker run IMAGE` | Serves the Sync API and the web interface. |
+| Prefect server | `docker run IMAGE uvicorn --host 0.0.0.0 --port 4200 --factory infrahub_sync.service.prefect_server:create_prefect_app` | Serves the Prefect API that the Sync API, the worker and the start-up jobs call. |
+| Worker | `docker run IMAGE python -m infrahub_sync.service.worker --pool POOL` | Runs the syncs that start in the Prefect work pool `POOL`. |
+| Deployment job | `docker run IMAGE python -m infrahub_sync.service.deploy` | Applies the worker's deployment to the Prefect work pool that `INFRAHUB_SYNC_SERVICE_WORK_POOL` names. |
+| Bootstrap job | `docker run IMAGE python -m infrahub_sync.service.bootstrap` | Creates the product schema, the artifact bucket and the work pool, applies the worker's deployment, and records the Infrahub Sync version. The Sync API and the worker refuse to start until it has run for their version. |
+| CLI | `docker run IMAGE infrahub-sync --help` | Runs an `infrahub-sync` command. |
+| Python | `docker run IMAGE python -c "import infrahub_sync"` | Runs Python with Infrahub Sync installed. |
+
+Each command reads its settings from environment variables, such as the address of the database, so the
+commands above need the settings of your installation to do their work. [Configure Infrahub Sync](./configure.mdx)
+lists them.
 
 On Docker Compose, a `command` keeps the image's entrypoint. On Kubernetes, a `command` replaces it, so
 the Helm chart starts each command with `/usr/bin/tini -g --`.
@@ -102,7 +109,7 @@ writable path at each of these locations:
 | `/var/lib/infrahub-sync-unpack` | The adapter versions that a worker installs, when `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names it. The image creates it owned by `10001:10001`. |
 
 Each mount must be owned by user `10001:10001` before the container starts. A `--tmpfs` mount takes its
-own ownership and arrives owned by root, so set the owner on the mount:
+own ownership, and the owner is root unless you set it, so set the owner on the mount:
 
 ```bash
 docker run --rm --read-only \
@@ -137,11 +144,11 @@ repository over HTTPS. For the adapters that OpsMill maintains, the source is
 `opsmill/infrahub-sync-adapters`, and the tag of a version is `<adapter>/v<version>`. The Sync API reads
 the repository with the `git` program in the image. Each worker installs the stored version and its
 libraries with the `uv` program in the image. The image holds both programs, each at a fixed version.
-[Manage adapter versions](./adapters.mdx) describes the install.
+[Install and manage adapters](./adapters.mdx) describes the install.
 
 ## Image labels
 
-Each published image carries these labels, which trace it to its release:
+The release workflow sets these labels on each published image, which trace it to its release:
 
 | Label | Value |
 | --- | --- |
