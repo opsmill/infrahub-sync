@@ -1512,11 +1512,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         mapped: dict[str, MappedFields] = {}
         nodes = self._read_model_nodes(model_name, model, mapped)
         node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node, mapped=mapped)) for node in nodes]
-        if self.metadata_read:
+        if self._reads_metadata(model_name):
             for node in nodes:
-                self._record_last_changes(node, mapped=mapped)
-                if self.target == "destination":
-                    self._record_builtin_node(node)
+                self._record_builtin_node(node)
         total = len(node_dict_pairs)
         records = [pair[1] for pair in node_dict_pairs]
 
@@ -1548,7 +1546,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             attributes, relationships = self._mapped_fields(kind, mapped)
             # Conversion and edge metadata also read mapped components outside the DiffSync attributes.
             selection["only"] = list(dict.fromkeys([*fields, *attributes, *(rel.name for rel, _ in relationships)]))
-        nodes = self._read_all(kind, populate_store=True, include_metadata=self.metadata_read, **selection)
+        nodes = self._read_all(kind, populate_store=True, include_metadata=self._reads_metadata(kind), **selection)
         if relationships:
             self._load_missing_peers(nodes, relationships)
         return nodes
@@ -1959,18 +1957,79 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             if peer_schema is not None:
                 yield rel_schema, peer_schema
 
-    def _record_last_changes(self, node: InfrahubNodeSync, *, mapped: dict[str, MappedFields] | None = None) -> None:
+    def _reads_metadata(self, kind: str) -> bool:
+        """Whether the full read of `kind` asks for metadata: only a destination kind of built-in nodes.
+
+        The last changes a plan records are those of the fields its updates change, so
+        `read_last_changes` reads them after the comparison, for the updated nodes only. The full
+        read keeps the metadata only where it marks the nodes Infrahub created itself
+        (`_record_builtin_node`).
+        """
+        return self.metadata_read and self.target == "destination" and kind in INFRAHUB_BUILTIN_NODE_KINDS
+
+    def read_last_changes(self, operations: Sequence[PlannedOperation]) -> None:
+        """Read who last changed each field the plan's updates change, and when (spec 007 FR-007).
+
+        One read by kind, one page of ids per request, of the nodes the updates name by their
+        recorded destination id, selecting only the fields those updates write, with the
+        metadata. A plan that changes nothing reads nothing. Without metadata support
+        (`metadata_read` is false) nothing is read.
+        """
+        if not self.metadata_read:
+            return
+        fields_by_kind: dict[str, dict[str, set[str]]] = {}
+        for operation in operations:
+            if operation.action != "update" or not operation.destination_id:
+                continue
+            fields = set(operation.payload or {})
+            fields.update(reference.field for reference in operation.relationships or ())
+            fields_by_kind.setdefault(operation.kind, {}).setdefault(operation.destination_id, set()).update(fields)
+        page_size = self.client.pagination_size
+        for kind, fields_by_id in fields_by_kind.items():
+            node_schema = self.schema.get(kind)
+            if node_schema is None:
+                continue
+            known = {*node_schema.attribute_names, *node_schema.relationship_names}
+            every_field = sorted(set().union(*fields_by_id.values()) & known)
+            if not every_field:
+                continue
+            selection = _field_selection(node_schema, every_field)
+            ids = sorted(fields_by_id)
+            for start in range(0, len(ids), page_size):
+                chunk = ids[start : start + page_size]
+                for node in self.client.filters(
+                    kind=kind,
+                    ids=chunk,
+                    limit=len(chunk),
+                    populate_store=False,
+                    include_metadata=True,
+                    **selection,
+                ):
+                    self._record_last_changes(node, fields=fields_by_id.get(str(node.id), set()))
+
+    def _record_last_changes(
+        self,
+        node: InfrahubNodeSync,
+        *,
+        mapped: dict[str, MappedFields] | None = None,
+        fields: set[str] | None = None,
+    ) -> None:
         """Keep the `updated_by` and `updated_at` of each mapped field of a node read with metadata.
 
         The fields are those `infrahub_node_to_diffsync` converts: mapped attributes, and mapped
         relationships whose peer kind the schema has. An attribute's values come from
         `node.<attribute>`; a cardinality-one relationship's from its edge; a cardinality-many
         relationship's from its most recently changed edge. A field Infrahub returned nothing
-        for is kept as `NOT_RECORDED`. Nothing here reaches the DiffSync models.
+        for is kept as `NOT_RECORDED`. Nothing here reaches the DiffSync models. With `fields`,
+        only those fields are kept: `read_last_changes` selects no other.
         """
         last_changes = self.last_changes
         node_id = str(node.id)
         attr_names, relationships = self._mapped_fields(node.get_kind(), mapped)
+        if fields is not None:
+            # A read of the fields the plan changes: only those were selected.
+            attr_names = [name for name in attr_names if name in fields]
+            relationships = [pair for pair in relationships if pair[0].name in fields]
         for attr_name in attr_names:
             attr = getattr(node, attr_name)
             last_changes[node_id, attr_name] = LastChange(

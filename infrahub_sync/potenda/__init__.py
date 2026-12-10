@@ -47,6 +47,7 @@ from infrahub_sync.plan.write_surface import (
     destination_builtin_node_ids,
     destination_last_changes,
     destination_lineage_record,
+    read_destination_last_changes,
     resolve_destination_lineage,
     resolve_destination_metadata_read,
 )
@@ -1186,8 +1187,11 @@ class Potenda:
             identity_groups=identity_groups,
             dropdown_choices=planned_dropdown_choices(self.config),
         )
-        self._notify_plan_step("checking", ended=True)
         operations = result.operations
+        # The last changes are those of the fields the selected updates change, read now that
+        # the updates are known, rather than with every node of the full read (spec 007 FR-007).
+        read_destination_last_changes(self.destination, operations, last_changes)
+        self._notify_plan_step("checking", ended=True)
         action_counts: dict[str, int] = dict.fromkeys(ACTIONS, 0)
         for operation in operations:
             action_counts[operation.action] += 1

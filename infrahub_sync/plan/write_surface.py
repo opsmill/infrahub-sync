@@ -20,6 +20,8 @@ from infrahub_sync.plan.last_changes import LastChangeCollector
 from infrahub_sync.plan.models import PlanLineageRecord
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from infrahub_sync.plan.last_changes import LastChange
     from infrahub_sync.plan.models import PlanManifest, PlannedOperation
     from infrahub_sync.plan.peer_resolver import PeerResolver
@@ -98,6 +100,29 @@ class MetadataReadingDestination(Protocol):
 
     def resolve_metadata_read(self) -> None:
         """Decide, before either side of a plan is loaded, whether the destination's reads ask for metadata."""
+
+
+@runtime_checkable
+class LastChangeReadingDestination(Protocol):
+    """A destination that reads the last changes of a plan's updates after the comparison (spec 007 FR-007).
+
+    Its full read then needs no metadata. The `isinstance` check is presence-only.
+    """
+
+    def read_last_changes(self, operations: Sequence[PlannedOperation]) -> None:
+        """Read who last changed each field the updates of `operations` change, into `last_changes`."""
+
+
+def read_destination_last_changes(
+    destination: object, operations: Sequence[PlannedOperation], collector: LastChangeCollector | None
+) -> None:
+    """Have the destination read the last changes of the plan's updates, when it reads them after the comparison.
+
+    Nothing is read when the plan records no last changes or the destination did not ask for them.
+    """
+    if collector is None or not collector.metadata_read or not isinstance(destination, LastChangeReadingDestination):
+        return
+    destination.read_last_changes(operations)
 
 
 @runtime_checkable
