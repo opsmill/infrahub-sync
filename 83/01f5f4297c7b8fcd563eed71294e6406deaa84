@@ -1,0 +1,20 @@
+dev/specs/docs/deploy-troubleshoot.md
+  s_902467517a6b7a::t_efbc8968a55f10 35
+  s_902467517a6b7a::t_f1b345ecf33cb7 3-4,6-34,36-46,52,58-66,70-77,80-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8301f5f4297c7b8fcd563eed71294e6406deaa84",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
