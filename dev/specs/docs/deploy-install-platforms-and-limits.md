@@ -17,7 +17,7 @@ Gate summaries (the user is not available):
 | # | Heading | States | Source |
 |---|---|---|---|
 | 1 | Platforms | amd64 and arm64 image; only amd64 tested on a server with nothing else installed (capabilities page, via the plan); Compose 2.24 or later; Docker Desktop on macOS runs arm64 but is not tested. | old page lines 9-26 |
-| 2 | Kubernetes (anchor `what-a-kubernetes-deployment-does-not-do` kept) | One Sync API and one worker tested; Ingress or Gateway API with TLS not tested on a cluster; OpenShift not tested; fixed user IDs. | old page lines 44-47, 72-80 |
+| 2 | Kubernetes (the link in `get-started/demo.mdx` now points at `#kubernetes`; Vale refuses the old anchor id) | One Sync API and one worker tested; Ingress or Gateway API with TLS not tested on a cluster; OpenShift not tested; fixed user IDs. | old page lines 44-47, 72-80 |
 | 3 | Tested versions (anchor `measured-versions` kept) | Table: Infrahub 1.10.6, NetBox 4.6.10, Nautobot 2.4.41 with `depth: 1`. They come from the tutorials, not an automated test. | old page lines 28-38 |
 | 4 | Limits of what a sync does (anchor `product-limits` kept) | Deletions are listed, never applied; a sync cannot remove a single relationship (TODO: another page contradicts it); a schedule writes to a review branch or the target branch; no notification. | old page lines 48-58 |
 | 5 | Limits of the installation | No verified upgrade, migration, return, backup or restore. | old page lines 53-54 |
