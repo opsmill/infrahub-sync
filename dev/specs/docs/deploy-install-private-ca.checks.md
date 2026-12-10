@@ -40,3 +40,13 @@ Read once. No finding.
 ## Mechanical checks
 
 Run once for the group.
+
+## Round 2 additions (new or rewritten sentences)
+
+Subject walk, 22 sentences: the worker -> connects/trusts (yes); the Sync API -> connects, reads (yes); you -> recreate, read (reader); `docker compose restart` -> does not read (a command; literal, kept from configure.mdx); the mount -> is new (state); the Sync API and the worker -> read the directory only at start (yes); the services -> write, trust, log (yes); a service -> stops (yes); the error -> names (yes: the error message names the file); a file -> can hold (property); each service -> sets (yes); a flow run -> inherits (yes); a connection -> trusts (rewritten from "the service trusts": a library reads a variable; kept as "a connection trusts the certificate when its library reads one of them"); the library -> reads (yes); Peering Manager -> can be a destination (property); the same client -> writes (yes); an adapter -> skips (yes); a source -> keeps the check off (yes); a worker -> does not trust (yes); `plan`, `apply`, `sync` -> print (yes); the cause line -> says (a line of text states; kept); the hint line -> tells you (same).
+Rewritten: 1.
+
+Verb walk, 9 verbs: "recreate" (literal Compose term); "reads" a variable (literal); "sets" (literal); "inherits" (literal Linux environment term, kept from trust_store.py); "keeps the check off" (literal state); "comes back on" appears only in a TODO comment, not shown; "replaces" (literal); "counts" each certificate (literal); "names" a file (literal).
+Count: 9 listed, 0 replaced.
+
+Naturalness read: once, whole page. No finding.
