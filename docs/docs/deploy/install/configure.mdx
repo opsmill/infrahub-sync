@@ -540,7 +540,7 @@ The file passes no `INFRAHUB_SYNC_CREDENTIAL_*` variable. A value set under such
   but it cannot decrypt the values stored under the earlier one, and each run that needs one
   fails before it reads its source. An administrator then runs `infrahub-sync credentials set
   <name>` for every credential. See
-  [When the key is lost or replaced](../../integrations/credentials.mdx#when-the-key-is-lost-or-replaced).
+  [Keep a copy of the encryption key](../security/secrets.mdx#keep-a-copy-of-the-encryption-key).
 - **The worker's request is plain HTTP inside the Compose network.** The worker token travels in
   the request and the values travel in the answer, between `sync-worker` and `sync-api`, on the
   network that Compose creates for the deployment, without TLS. The worker routes are routes of
@@ -579,8 +579,7 @@ which a sync configuration named in a `credentials` block. This build removes th
 A version that was registered with a `$credential` reference is refused with
 `credential-format-removed` when a run or a schedule change names it. Its saved
 plans cannot be applied. You can still view the version and its runs. A version that
-was registered with no secret keeps its checksum and runs as before. See
-[Versions registered with the earlier format](../../integrations/credentials.mdx#versions-registered-with-the-earlier-format).
+was registered with no secret keeps its checksum and runs as before.
 
 #### Reading from NetBox or Nautobot
 
