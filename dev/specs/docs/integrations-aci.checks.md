@@ -157,3 +157,17 @@ are shown (troubleshooting), so no two adjacent sections open with the same cons
 ## Mechanical checks
 
 Recorded in the outline's Step 9 gate summary and in the PR description.
+
+## Revision pass (2026-12-10), new or changed sentences
+
+Subject and verb of each new or changed sentence; all subjects can perform their verbs.
+
+1. Front matter description: "Find which records ... and fix a sync" (imperative; reader). Verbs: find, configure, map, fix.
+2. Table cells: "fabric nodes whose `fabricSt` is `active`", "physical interfaces whose ID contains `eth`" (definitions; the example's filters at `sync-configuration.yml` lines 106-109 and 128-131).
+3. "The declaration of version 1.0.1 accepts Infrahub Sync from 3.0.0a1 up to, but not including, 4." Subject: a declaration; verb: accepts (property; `infrahub-sync-adapter.json` `sync_versions`).
+4. "An install on another version is refused with `adapter-sync-version-unsupported`." Subject: an install; verb: is refused (passive, actor is Sync; `adapter_files/loading.py:1011`).
+5. "set a new password with `credentials set apic-account --username <APIC username>`. The command replaces every field of the credential, so it needs the username again." Subject: the command; verb: replaces, needs (`credentials set --help`).
+6. "On Docker Compose, print it with `docker compose logs ...`" (imperative; `deploy/observe/logs.mdx` lines 66-71).
+
+Subject walk: 8 sentences listed, 0 rewritten. Verb walk: 9 verbs listed (find, configure, map, fix, accepts, refused, replaces, needs, print), 0 replaced.
+Corrections ledger: all seven entries still hold.
