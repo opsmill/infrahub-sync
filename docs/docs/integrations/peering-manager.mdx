@@ -1,24 +1,25 @@
 ---
 title: Peering Manager adapter
+description: Read Peering Manager records into Infrahub, or write Infrahub nodes to Peering Manager, with the permissions, settings and limits of the Peering Manager adapter.
 ---
 
-The Peering Manager adapter reads records from the Peering Manager REST API, so that a sync can create and update the matching nodes in Infrahub. It reads any list endpoint that your sync configuration maps, such as `peering/autonomous-systems`, `peering/communities`, `peering/bgp-groups` or `net/connections`. Choose it when your autonomous systems, Internet Exchange connections, BGP groups, routing policies and communities are recorded in Peering Manager, and you want them as nodes in Infrahub next to the devices and IP addresses you already model.
+The Peering Manager adapter reads records from the Peering Manager REST API, so that a sync can create and update the matching nodes in Infrahub. It reads any list endpoint that your sync configuration maps, such as `peering/autonomous-systems`, `bgp/communities`, `peering/bgp-groups` or `net/connections`. Choose it when your autonomous systems, Internet Exchange connections, BGP groups, routing policies and communities are recorded in Peering Manager, and you want them as nodes in Infrahub next to the devices and IP addresses you already model. It can also write nodes from Infrahub to Peering Manager; see [Write to Peering Manager](#write-to-peering-manager).
 
-{/* TODO: confirm the reader situation in the previous sentence with the product owner; no source describes it. */}
+{/* TODO: confirm the reader situation in the previous sentences with the product owner; no source describes it. */}
 
-For each mapping entry, the adapter sends one `GET` request to `<url>/<api_endpoint>/<mapping>` and reads the records from the `results` key of the response. Peering Manager returns a related object, such as the Internet Exchange point of a connection, as a nested object with an `id`. With `reference`, the adapter resolves that `id` to the record of the referenced kind that has the same Peering Manager `id`.
+For each mapping entry, the adapter sends a `GET` request to `<url><api_endpoint>/<mapping>/` and reads the records from the `results` key of the response. While the response has a `next` address, the adapter requests that page as well, so a sync reads every record of the list. Peering Manager returns a related object, such as the Internet Exchange point of a connection, as a nested object with an `id`, and some lists, such as `communities`, as a list of ids. With `reference`, the adapter resolves each `id` to the record of the referenced kind that has the same Peering Manager `id`.
 
 ## Direction
 
-Version 1.1.0 of the adapter can be the source of a sync configuration. Peering Manager can also be the destination when the active version of the adapter declares the role `destination`; see [Write to Peering Manager](#write-to-peering-manager). When the active version declares the role `source` only, registration refuses a sync configuration whose destination is `peeringmanager`, with the finding `adapter-role-mismatch`.
+Version 1.2.0 and later versions of the adapter declare the roles `source` and `destination`. Version 1.1.0 declares only the role `source`. Registration refuses a sync configuration whose destination is `peeringmanager` when the active version of the adapter does not declare the role `destination`, with the finding `adapter-role-mismatch`.
 
-The repository example [`examples/infrahub_to_peering-manager/`](https://github.com/opsmill/infrahub-sync/tree/main/examples/infrahub_to_peering-manager) is a V2 configuration whose destination is Peering Manager. `infrahub-sync configs convert` converts it when the active version of the adapter declares the role `destination`, and refuses it otherwise, as [Configurations that the command refuses](../deploy/maintain/v2-to-v3.mdx#configurations-that-the-command-refuses) shows. Convert it before you register it.
+The repository example [`examples/infrahub_to_peering-manager/`](https://github.com/opsmill/infrahub-sync-adapters/blob/main/examples/infrahub_to_peering-manager/config.yml) in the adapter repository is a sync configuration whose destination is Peering Manager 1.11. The example of the same name in the Infrahub Sync repository is a V2 file. Convert a V2 file with `infrahub-sync configs convert` before you register it, as [Configurations that the command refuses](../deploy/maintain/v2-to-v3.mdx#configurations-that-the-command-refuses) shows.
 
 ### Write to Peering Manager
 
-Registration reads the declaration of the active version of the `peeringmanager` adapter. When the declaration states the role `destination`, `destination_write_operations` and `destination_schema_read: true`, the Sync API registers a sync configuration whose destination is `peeringmanager` and checks it.
+Registration reads the declaration of the active version of the `peeringmanager` adapter. When the declaration states the role `destination`, the write operations `create` and `update`, and `destination_schema_read: true`, the Sync API registers a sync configuration whose destination is `peeringmanager` and checks it.
 
-{/* TODO(release): name the first released version of the adapter that declares the role `destination`. The spec 036 test runs used version 1.2.0 from a branch of opsmill/infrahub-sync-adapters that was not released. */}
+{/* TODO(release): no tag is published in opsmill/infrahub-sync-adapters yet. Name the first released version of the adapter that declares the role `destination` when it is tagged; the repository example names 1.2.0. */}
 
 To find out whether the active version declares the role, print its declaration and read `roles`:
 
@@ -28,14 +29,20 @@ infrahub-sync adapters show peeringmanager VERSION --declaration
 
 A sync that writes to Peering Manager works as a sync that writes to Infrahub:
 
-- `configs check --destination` and `configs validate --destination` queue a destination check job. A sync worker loads the active version of the adapter and reads the Peering Manager schema; the Sync API reads none. `--branch` is refused with `destination-has-no-branches`.
+- `configs check --destination` and `configs validate --destination` queue a destination check job. A sync worker loads the active version of the adapter and reads the Peering Manager schema from `api/schema/?format=json`; the Sync API reads none. `--branch` is refused with `destination-has-no-branches`.
 - The writes follow the saved plan: `plan`, `apply`, `verify` and `runs resume`. An apply, a verify and a resume use the adapter version that the plan used, also after a newer version is installed.
 - When Peering Manager answers a write with an HTTP error status, the run records a failed operation and a failure type from the status code, as [When a destination other than Infrahub refuses a write](../history-and-recovery/recover.mdx#when-a-destination-other-than-infrahub-refuses-a-write) describes.
+
+What the adapter writes to Peering Manager:
+
+- It writes the creates and updates of the saved plan with `POST` and `PATCH` requests. The plan lists a deletion and the adapter does not apply it.
+- A create first looks up a node with the same identifiers. When one node matches, the adapter updates it with a `PATCH` request. When none matches, it sends a `POST` request. When several match, it writes nothing for that operation. So a create that a resume sends again does not make a second node.
+- Peering Manager returns an empty text as `""`. The adapter reads it as no value, and writes `""` for a missing value where Peering Manager does not accept `null`, so a second plan with no change at the source holds no operation.
 
 Peering Manager has no branches, so these rules apply:
 
 - The sync configuration must not declare `destination.settings.branch`. Registration refuses it with `destination-branch-unsupported`.
-- A run request that names a branch, and a schedule with the write target `branch-review`, are refused with `destination-has-no-branches`. There is no branch review and no proposed change outside Infrahub. A schedule with the write target `default-branch` is accepted.
+- A run request that names a branch, and a schedule with the write target `branch-review`, are refused with `destination-has-no-branches`. There is no branch review and no Proposed Change outside Infrahub. A schedule with the write target `default-branch` is accepted.
 
 ## Before you start
 
@@ -43,17 +50,17 @@ You need four things before the first sync:
 
 - **An installed version of the adapter.** Infrahub Sync includes only the Infrahub adapter. An administrator records the OpsMill adapter repository as an adapter source, and an Adapter Manager or an administrator installs the `peeringmanager` adapter from it. [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes the install and what it checks.
 
-  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+  {/* TODO(release): no tag is published in opsmill/infrahub-sync-adapters yet; confirm the tag name `peeringmanager/v<version>` of the version to install. main holds version 1.2.1. */}
 
   ```bash
   infrahub-sync adapters sources create opsmill --public --address https://github.com/opsmill/infrahub-sync-adapters
-  infrahub-sync adapters install --source opsmill --ref peeringmanager/v1.1.0 --directory adapters/peeringmanager
+  infrahub-sync adapters install --source opsmill --ref peeringmanager/v1.2.1 --directory adapters/peeringmanager
   ```
 
   Without an active version, registration refuses the sync configuration with `missing-adapter`, and a sync of a registered configuration fails with `adapter-not-installed`.
-- **A Peering Manager API token.** As a source, the adapter sends only `GET` requests, so a token with **Write enabled** cleared is enough. Peering Manager users create tokens on the API tokens page of their profile.
+- **A Peering Manager API token.** A token that Peering Manager created with **Write enabled** cleared restricts requests to read operations, as the [Peering Manager REST API documentation](https://docs.peering-manager.net/integrations/rest-api/) describes. As a source, the adapter sends only `GET` requests, so that token is enough. As a destination, the adapter sends `POST` and `PATCH` requests, so the token needs **Write enabled**. Peering Manager users create tokens on the API tokens page of their profile.
 - **Network access from the sync workers to Peering Manager** over HTTP or HTTPS. If a private certificate authority signed the Peering Manager certificate, trust it as [A custom CA on a Compose deployment](../deploy/install/private-ca.mdx#a-custom-ca-on-a-compose-deployment) describes.
-- **An Infrahub schema with the kinds your mapping writes to.** The example mapping on this page is written for the base demo schema and the Peering Manager extension in the `opsmill/infrahub` repository: [`models/base/`](https://github.com/opsmill/infrahub/tree/stable/models/base) and [`models/examples/extension_peering_manager.yml`](https://github.com/opsmill/infrahub/blob/stable/models/examples/extension_peering_manager.yml). [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch) shows how to load them.
+- **For a source, an Infrahub schema with the kinds your mapping writes to.** The example mapping on this page is written for the base demo schema and the Peering Manager extension in the `opsmill/infrahub` repository: [`models/base/`](https://github.com/opsmill/infrahub/tree/stable/models/base) and [`models/examples/extension_peering_manager.yml`](https://github.com/opsmill/infrahub/blob/stable/models/examples/extension_peering_manager.yml). [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch) shows how to load them.
 
 ## Stored credential
 
@@ -100,7 +107,7 @@ configuration:
       url: "https://infrahub.example.com"
   schema_mapping:
     - name: InfraBGPCommunity
-      mapping: peering/communities
+      mapping: bgp/communities
       identifiers: ["name"]
       fields:
         - name: name
@@ -113,7 +120,9 @@ configuration:
           mapping: type
 ```
 
-The repository example [`examples/peering-manager_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/main/examples/peering-manager_to_infrahub/config.yml) maps autonomous systems, communities, routing policies, BGP groups, Internet Exchange points and connections. It is a V2 file, which registration refuses. Convert it with `infrahub-sync configs convert`, as [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) describes.
+To write to Peering Manager, name `peeringmanager` as the destination and Infrahub as the source, and keep the same `schema_mapping` entries. The `name` of an entry and of a field is the Infrahub kind and attribute, and `mapping` is the Peering Manager endpoint and property. Do not set `branch` in the destination settings.
+
+The endpoint paths on this page are those of Peering Manager 1.11.1. The adapter repository example [`examples/infrahub_to_peering-manager/config.yml`](https://github.com/opsmill/infrahub-sync-adapters/blob/main/examples/infrahub_to_peering-manager/config.yml) maps autonomous systems, communities, routing policies, BGP groups and Internet Exchange points, and its comments describe each difference that a write has to follow. The Infrahub Sync repository example [`examples/peering-manager_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/main/examples/peering-manager_to_infrahub/config.yml) maps the same kinds, with connections, as a source. It is a V2 file, which registration refuses. Convert it with `infrahub-sync configs convert`, as [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) describes.
 
 ## Settings
 
@@ -128,9 +137,9 @@ The adapter accepts the setting names of the [Generic REST API adapter](./generi
 | `timeout` | Time limit of each request, in seconds | `30` |
 | `verify_ssl` | Verify the TLS certificate of Peering Manager | `true` |
 
-The settings `token`, `username` and `password` take their values from the stored credential. Validation reports `inline-credential-value` for a value written in the sync configuration. Registration refuses any other setting with `undeclared-setting`, including `params`.
+The settings `token`, `username` and `password` take their values from the stored credential. Validation reports `inline-credential-value` for a value written in the sync configuration. Registration refuses any other setting with `undeclared-setting`, including `params` and `branch`.
 
-Each `mapping` is a path relative to `api_endpoint`, such as `peering/communities`. Registration refuses a full address or a path with a query string, with `unsafe-rest-request-endpoint`.
+Each `mapping` is a path relative to `api_endpoint`, such as `bgp/communities`. Registration refuses a full address or a path with a query string, with `unsafe-rest-request-endpoint`.
 
 ## Example mapping
 
@@ -138,7 +147,7 @@ A field maps a Peering Manager field by name, a nested value with a dotted path,
 
 ```yaml
   - name: InfraBGPRoutingPolicy
-    mapping: peering/routing-policies
+    mapping: bgp/routing-policies
     identifiers: ["name"]
     fields:
       - name: name
@@ -150,44 +159,55 @@ A field maps a Peering Manager field by name, a nested value with a dotted path,
       - name: address_family
         mapping: address_family
       - name: bgp_communities        # Relationship in Infrahub
-        mapping: communities         # List of nested objects in Peering Manager
+        mapping: communities         # List of ids or nested objects in Peering Manager
         reference: InfraBGPCommunity # Kind mapped by another entry
 ```
 
-For a nested value, such as the status of a BGP group, write the path: `mapping: status.value`. The list endpoints of your instance are listed at `/api/` on Peering Manager. The [API description of the public demo](https://demo.peering-manager.net/api/schema/swagger-ui) shows the fields of each endpoint.
+Peering Manager returns a choice field, such as the status of a BGP group, as an object with `value` and `label`. A field that maps the whole property, such as `mapping: status`, reads the `value`. A dotted path, such as `status.value`, reads inside the object. The list endpoints of your instance are listed at `/api/` on Peering Manager. The [API description of the public demo](https://demo.peering-manager.net/api/schema/swagger-ui) shows the fields of each endpoint.
 
 Identifiers, filters and transforms work the same way for every adapter, as [Schema mapping](../reference/schema-mapping.mdx) describes. [Write order](../mapping/write-a-configuration.mdx#write-order) explains the order in which a sync writes the mapped kinds.
 
 ## Limits
 
-A sync reads only the first page of each list endpoint. Peering Manager returns 50 records per page unless its administrator changed the `PAGINATE_COUNT` setting. The adapter does not follow the `next` link of the response, and a sync configuration cannot set `limit`, because `params` and query strings are refused.
+When the adapter reads Peering Manager:
 
-Records on later pages are not read, so a sync does not create or update their nodes. A record that references one of them is affected too:
+- It sends no `limit` parameter, so each page holds the number of records that Peering Manager sets with its `PAGINATE_COUNT` setting, 50 by default. A list of 1,000 records takes 20 requests. A sync configuration cannot set `limit`, because `params` and query strings are refused.
+- It requests each `next` address on the scheme, host and port of `url`, so a Peering Manager behind a proxy that writes another address in `next` still works, and the token is never sent to another host.
+- It stops with an error when a `next` address repeats an earlier page, and when a list has more than 10,000 pages.
+- When Peering Manager answers a request with `429`, the adapter waits for the time in the `Retry-After` header, at most 60 seconds, and sends the request again up to three times.
+- Every sync reads each mapped endpoint in full; the adapter has no incremental read.
+- A page whose response has no key `results` gives no records, with no error. A response that is a list is read as one page.
+- An attribute of a list type cannot use a plain mapping; map it with `reference`.
 
-- through a required relationship, the record is left out of the sync and listed in the load report;
-- through an optional relationship, the record is kept with a placeholder value and listed in the load report.
+When the adapter writes to Peering Manager:
 
-{/* TODO: name where the reader views the load report (runs show, the run page, or both); the engineering owner can supply this. */}
-
-Every sync reads each mapped endpoint in full; the adapter has no incremental read. A response that has neither a `results` key nor a key named after the mapping path gives zero records, with no error.
+- It applies creates and updates only. The plan lists a deletion, and the node stays in Peering Manager.
+- A node of a mapped kind is found again by its `identifiers`. Choose identifiers that Peering Manager lets a client write and returns. Peering Manager computes the name of a connection (`net/connections`) and has no writable property that identifies one, so the repository example leaves connections out.
+- Peering Manager 1.11.1 refuses an Internet Exchange point without a local autonomous system, although its API description marks `local_autonomous_system` as optional (live run on 9 December 2026, as the repository example states). Map `local_autonomous_system` for each Internet Exchange point.
 
 ## Troubleshooting
 
 ### Authentication fails
 
-The sync fails with `Error fetching data from REST API: API request failed: …`. Peering Manager answers `403` with "Authentication credentials were not provided." when a request has no token.
+The read or the write fails with the HTTP status that Peering Manager returned. Peering Manager answers `403` with "Authentication credentials were not provided." when a request has no token.
+
+{/* TODO: name where the reader views the HTTP status of a failed read (runs show, the run page, or both); the engineering owner can supply this. */}
 
 1. Check that the stored credential exists and has a `token` field: `infrahub-sync credentials show peering-manager-token`.
 2. Check that `auth_method` is `token`, or not set.
 3. If the token changed in Peering Manager, a Credential Manager or an administrator sets the new value with `infrahub-sync credentials set peering-manager-token`.
-
-### A sync reads fewer records than expected
-
-The adapter reads one page of each endpoint, so a sync can read fewer records than Peering Manager holds. See [Limits](#limits).
+4. For a write, check that the token has **Write enabled**.
 
 ### A mapping reads zero records
 
 Check that the mapping path matches a list endpoint at `/api/` on Peering Manager, and that `response_key_pattern` is `results` or not set.
+
+### A write fails
+
+Read the failure type, as [When a destination other than Infrahub refuses a write](../history-and-recovery/recover.mdx#when-a-destination-other-than-infrahub-refuses-a-write) describes. Two causes belong to the adapter:
+
+- Several nodes in Peering Manager match the identifiers of a create, or of a relationship peer, so the adapter writes nothing for that operation. Make the identifiers unique, then plan again.
+- No node matches the identifiers of a relationship peer. Check that the mapping of the peer kind is in the sync configuration and that the peer is in Peering Manager or was created earlier in the same apply.
 
 ### Registration refuses the sync configuration
 

@@ -548,3 +548,34 @@ Rules read since the last gate: `02-workflow/step-10-pr-description.md`.
   and forbids pushing.
 
 Rules read since the last gate: `02-workflow/step-11-lint-commit-push.md`.
+
+## Revision of 2026-12-10 (adapter repository at 24dc154)
+
+Gate summaries (user not available; work continued). Kind of work: smaller update to a drafted page, with a full
+fact check against `origin/main` of opsmill/infrahub-sync-adapters at `24dc154` (version 1.2.1) and this branch.
+
+- What the research changed: `ae2d9df` (destination) and `24dc154` plus the changelog `+source-pages.fixed.md` make
+  the page's Limits section false. The adapter now subclasses `djangorestapi` and reads every page
+  (`http_client.py` `list_all`, follows `next` on the configured host, 10,000-page cap, 429 retry up to 3 times).
+  Open questions 1, 11 and 12 and the "first page only" decision are therefore closed. Reads end with a slash
+  (`drf_adapter.py` `endpoint_of`). The Peering Manager 1.11.1 OpenAPI fixture puts communities and routing policies
+  under `bgp/`, not `peering/`; the example mapping was changed.
+- Destination facts added: create/update only, deletes listed and not applied, look-up before create, `""` read as no
+  value (`drf_adapter.py` `apply_planned_operation`, module docstring); write token needs "Write enabled" (Peering
+  Manager REST API docs, "Restricting Write Operations"); the connection and Internet Exchange limits come from the
+  comments of `examples/infrahub_to_peering-manager/config.yml` in the adapter repository.
+- Sync-side facts re-checked: `validation.py` codes, `destination-has-no-branches` (`service.py:529`,
+  `schedules.py:1532`, `config_routes.py:732`), `--destination` flags (`cli.py:998`, `1220`), `adapter_files/lock.py`
+  accepts a sibling `directory` source, so the main layout installs.
+- Rules read since the last gate: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`,
+  `02-workflow/step-0.5-detect-repo.md`, `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`,
+  `02-workflow/step-2.7-content-audit.md`, `02-workflow/step-2.5-spec-review.md`, `04-infrahub/domain-lifecycles.md`,
+  `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`, `02-workflow/step-3-outline.md`,
+  `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`, `03-patterns/overview-page-content.md`,
+  `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`,
+  `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`,
+  `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`,
+  `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
+  `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
+  Not read: `03-patterns/*` pattern files (single page, no hub), `01-principles/tutorial-shape-test.md` (no tutorial),
+  `02-workflow/step-5-sidebar.md` and `step-7-redirects.md` (no URL or sidebar change).

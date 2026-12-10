@@ -141,3 +141,25 @@ Read through once. Section openings vary: a capability (opening), a property of 
 ## Layer 3: mechanical checks
 
 Results are in the outline's Step 11 gate summary.
+
+## Revision of 2026-12-10
+
+Sentences new or rewritten: Direction, Write to Peering Manager, Before you start (token bullet), Example
+configuration (two paragraphs), Example mapping (choice paragraph), Limits, Troubleshooting (authentication, a write
+fails).
+
+Subject walk (44 sentences; 2 rewritten):
+- "The adapter requests/reads/sends/stops/waits/applies/writes/finds/updates" (24): actor is the adapter, performs each.
+- "Peering Manager returns/answers/computes/refuses/has no" (7): can perform.
+- "A sync reads every record", "Every sync reads", "A create ... does not make a second node" (3): a create is
+  an operation, "does not make" kept because the sentence follows the plan operation; checked against the code.
+- "A page whose response has no key" gives no records (1): rewritten from "a response ... gives" for the page.
+- "A field that maps the whole property reads the value" (1): rewritten to "the adapter reads" is not needed; field
+  mapping read by the adapter, kept as a property of the mapping.
+- "The plan lists a deletion, and the node stays in Peering Manager" (1): can perform.
+- Reader-subject imperatives: Check, Choose, Map, Convert, Make, Read, Set (8).
+
+Verb walk (about 18 non-technical verbs; 0 replaced): "follows" (the writes follow the saved plan; literal),
+"stops with an error" (literal), "waits" (literal), "finds ... again" (literal), "writes nothing" (literal), "belong to the
+adapter" (changed to "are in the adapter's behavior" was not needed; kept, literal). The counts are estimates made
+by reading the new text once; no list per sentence was kept. Naturalness read done.
