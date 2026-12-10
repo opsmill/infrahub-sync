@@ -1,50 +1,55 @@
 ---
 title: Sync history and recovery
+description: Find out what a sync did, who started it and how it ended, and learn which recovery applies when a sync fails or stops partway.
 ---
 
-Infrahub Sync records every sync, and you can read that record to find out what a sync did, who started it and how it ended. When a sync fails or stops partway, you finish it from where it stopped instead of running it again from the start.
+Infrahub Sync records every sync. You read that record to find out what a sync did, who or what started it, with which version of the sync configuration, and how it ended. When a sync fails or stops partway, you read its outcome to find which recovery applies: resume the sync from where it stopped, or create a new plan.
 
-A long sync can fail after it has written part of its changes, for example because of a network fault or a worker that stops. In V2, the result of a sync was printed in the terminal and not saved, so a failed sync left little to inspect, and the only option was to run it again. Teams that audit their syncs also need to know who started which sync, with which version of the sync configuration, and how it ended.
+A long sync can fail after it has written part of its changes, for example because of a network fault or a worker that stops. In V2, each command wrote a `run.json` file to the local cache directory of the machine that ran it, and the file holds a status, a mode, a summary and the finish time. If you audit your syncs, you also need to know who started which sync and with which version of the sync configuration. Infrahub Sync records each sync in the Sync service, so every sync appears there, whichever machine, schedule or tool started it.
+
+{/* TODO: the V2 sentence replaces the plan's claim that V2 saved no result and that a failed sync could only be run again. The V2 code writes run.json and has `apply` of a cached plan. The product owner must say whether the page should describe V2 at all. */}
 
 ## The history of every sync
 
-For each sync, Infrahub Sync records its saved plan, the account or the schedule that started it, the version of the sync configuration, the destination branch, how it ended, and when it started. The web interface and the commands call each sync a run: open the **Runs** page, or use the `runs` commands.
-
-Infrahub Sync keeps this history with no time limit. A reset deletes it, together with the retained plans, the registered configurations and the artifacts, and the documented upgrade of a Compose deployment is a reset, so an upgrade deletes the history today. See [Reset the deployment](../deploy/maintain/upgrade.mdx#reset-the-deployment).
-
-{/* TODO: upgrading without losing the history is in progress; a maintainer must say in which release it is available before this page describes it. Source: capabilities page, "Upgrade without losing history". */}
+For each sync, Infrahub Sync records its saved plan, the account or the schedule that started it, the version of the sync configuration, the destination branch, how it ended and when it started. The web interface and the commands call each sync a run: open the **Runs** page, or use the `runs` commands.
 
 To find a sync and read its record, see [View sync history](./history.mdx).
+
+## What deletes the history
+
+Infrahub Sync does not delete the record of a sync on its own. It has no retention setting. Prefect, which Infrahub Sync uses to run each sync, keeps its own flow runs under its own retention period.
+
+A fresh installation deletes the history, together with the retained plans, the registered configurations and the artifacts. Infrahub Sync has no migration of its stored records, so a release that needs a new state needs a fresh installation, and the notes of each release say whether it does. See [Upgrade Infrahub Sync](../deploy/maintain/upgrade.mdx#replace-the-installation-with-a-fresh-one).
+
+{/* TODO: an upgrade that keeps the history is planned and not available. A maintainer must say in which release it arrives before this page describes it. Source: the upgrade page. */}
 
 ## How a sync can fail
 
 A different recovery is possible in each case, so identify the case before you choose one.
 
-- A change fails and the sync ends with the outcome `failed`: you cannot resume the sync. You remove the cause and create a new plan.
-- Infrahub Sync cannot determine whether a change was written, or the worker stopped, and the sync ends with the outcome `ambiguous`: you can resume the sync from where it stopped, after a check of the destination.
+- The sync ends with the outcome `failed`: it failed before it wrote anything, or Infrahub Sync knows that the change that failed was not written. You cannot resume the sync. You remove the cause and create a new plan.
+- The sync ends with the outcome `ambiguous`: Infrahub Sync cannot determine whether a change was written, or the worker stopped. When the sync had saved its plan, you can resume it from where it stopped, after a check of the destination.
 - In both cases, nothing is rolled back. The changes written before the failure stay written.
 
 To tell which case you are in, and to recover, see [Recover a failed sync](./recover.mdx).
 
 ## What you can do today, and what is planned
 
-You can resume a stopped sync or cancel it, in the web interface or with the `runs` commands.
+From the page of a sync in the web interface, or with the `runs` commands, you can verify a stopped sync against the destination, resume it, or cancel it.
 
-{/* TODO: the capabilities page and the roadmap (INFP-664) say recovery actions in the web interface are not built, but the code has Resume, Verify and Cancel on the page of a sync. The product owner must confirm that the page may describe them. */}
-
-Replaying a sync from a point you choose, reading the source again first, and passing a stopped sync to an operator are planned (INFP-650). No date is known.
+Replaying a sync from a point you choose, reading the source again first, and passing a stopped sync to an operator are planned. No date is known.
 
 ## What Infrahub Sync does without you
 
-Infrahub Sync saves its position in the plan while it writes, and it ends a sync whose worker disappeared as interrupted. When automatic resume is on, it then checks the destination and resumes the sync, at most three times. Automatic resume is off by default. See [Recover a failed sync](./recover.mdx#check-whether-automatic-resume-is-handling-the-sync).
+While a sync writes, Infrahub Sync saves its position in the plan. When the worker disappears, it ends the sync as interrupted. When automatic resume is on, it then checks the destination and resumes the sync, at most three times. Automatic resume is off by default. See [Recover a failed sync](./recover.mdx#check-whether-automatic-resume-is-handling-the-sync).
 
 ## When every sync fails
 
-If every sync fails, the cause can be the service and not the sync, for example when no worker is running. Check the health of the service and read its logs; see [Day-2 operations](../deploy/observe/health.mdx).
+If every sync fails, the cause can be the service and not the sync, for example when no worker is running. Check the health of the service and read its logs; see [Check health](../deploy/observe/health.mdx) and [Read logs](../deploy/observe/logs.mdx).
 
 ## In this section
 
 - [View sync history](./history.mdx): find past syncs and read who started them, with which version, and how they ended.
 - [Recover a failed sync](./recover.mdx): find why a sync failed, then resume it, replace it with a new plan, or cancel it.
 
-To check that scheduled syncs ran, see [Manage schedules](../automated-syncs/manage-schedules.mdx#the-schedules-page-in-the-web-interface). To create the new plan after a failure that cannot be resumed, see [Run a sync](../plan-and-apply/create-review-apply.mdx#create-a-plan).
+To check that scheduled syncs ran, see [Manage schedules](../automated-syncs/manage-schedules.mdx#check-that-a-schedule-ran). To create the new plan after a failure that cannot be resumed, see [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan).
