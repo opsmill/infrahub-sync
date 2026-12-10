@@ -1,6 +1,6 @@
 # Outline: Register and validate a sync configuration (round 2)
 
-Page: `docs/docs/mapping/register-and-validate.mdx`. Type: how-to with a web interface tab and a CLI tab, plus reference sections for the details that other pages link to. Plan entry: https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93 (plan text lines 1469-1510). Plan status: merge. Plan length: 100 to 150 lines. Result: 237 lines (was 358).
+Page: `docs/docs/mapping/register-and-validate.mdx`. Type: how-to with a web interface tab and a CLI tab, plus reference sections for the details that other pages link to. Plan entry: https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93 (plan text lines 1469-1510). Plan status: merge. Plan length: 100 to 150 lines. Result: 233 lines (was 358).
 
 ## Decision
 
