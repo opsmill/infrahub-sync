@@ -921,7 +921,7 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         parsing or destination read: with a branch, the check connects to the address the
         sync configuration declares with the destination credential this server holds (critique E1).
         """
-        require_publisher(principal, "check-sync configuration")
+        require_publisher(principal, "check-sync-configuration")
         return principal
 
     # Registered before the `/configs/{config_id}` routes: `validate` is a valid configuration ID.

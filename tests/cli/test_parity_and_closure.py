@@ -470,7 +470,7 @@ def test_workflows_tasks_and_unreleased_changelog_do_not_invoke_removed_commands
     assert offenders == {}
 
 
-def test_documented_example_configurations_use_and_parse_the_registry_envelope() -> None:
+def test_documented_example_packages_use_and_parse_the_registry_envelope() -> None:
     files = [ROOT / "README.md"]
     files.extend(path for path in (ROOT / "docs/docs").rglob("*.mdx") if "release-notes" not in path.parts)
     files.extend((ROOT / "examples").rglob("*.md"))
@@ -480,15 +480,15 @@ def test_documented_example_configurations_use_and_parse_the_registry_envelope()
     )
     assert bare_registration.search(text) is None
 
-    configuration_paths = sorted((ROOT / "examples").glob("*/sync-configuration.yml"))
-    assert configuration_paths
-    for configuration_path in configuration_paths:
-        relative_path = configuration_path.relative_to(ROOT).as_posix()
+    package_paths = sorted((ROOT / "examples").glob("*/sync-configuration.yml"))
+    assert package_paths
+    for package_path in package_paths:
+        relative_path = package_path.relative_to(ROOT).as_posix()
         assert relative_path in text
-        configuration_document = yaml.safe_load(configuration_path.read_text(encoding="utf-8"))
-        config_document = yaml.safe_load(configuration_path.with_name("config.yml").read_text(encoding="utf-8"))
-        assert configuration_document["configuration"] == config_document
-        SyncConfiguration.model_validate(configuration_document)
+        package_document = yaml.safe_load(package_path.read_text(encoding="utf-8"))
+        config_document = yaml.safe_load(package_path.with_name("config.yml").read_text(encoding="utf-8"))
+        assert package_document["configuration"] == config_document
+        SyncConfiguration.model_validate(package_document)
 
 
 def test_configuration_docs_describe_registered_worker_execution() -> None:
@@ -500,9 +500,9 @@ def test_configuration_docs_describe_registered_worker_execution() -> None:
     assert "register it with `infrahub-sync configs register`" in config
     assert "service worker resolves the registered configuration" in config
     assert "loads installed or pre-rendered adapter classes" in config
-    assert "builds runtime models from the registered sync configuration" not in config
+    assert "builds runtime models from the registered package" not in config
     assert "generated in the same folder" not in config
-    assert "registers the `from-netbox` sync configuration" in migration
+    assert "registers the `from-netbox` configuration package" in migration
     assert "generates the `from-netbox` sync code" not in migration
 
 

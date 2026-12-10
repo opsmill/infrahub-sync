@@ -2051,7 +2051,7 @@ def test_a_check_by_a_non_administrator_is_refused_before_any_read(
     assert branches == []
     refusals = [event for event in projection.audit_events() if event.outcome.startswith("refused-")]
     assert [(event.event_type, event.operation, event.outcome, event.config_id) for event in refusals] == [
-        ("infrahub_sync.config.refused", "check-sync configuration", "refused-authorization", None),
+        ("infrahub_sync.config.refused", "check-sync-configuration", "refused-authorization", None),
     ]
 
 
