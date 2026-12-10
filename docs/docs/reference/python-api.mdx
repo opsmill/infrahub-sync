@@ -122,7 +122,7 @@ Reading adapters is open to every account except `worker`. `install_from_adapter
 
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
-| `list_adapters(...)`, `iter_adapters(...)` | Lists adapters by name. | `GET /adapters` | `adapters list` |
+| `list_adapters(name, limit, cursor)`, `iter_adapters(name, limit)` | Lists adapters by name. | `GET /adapters` | `adapters list` |
 | `get_adapter(name)` | Returns one adapter with its versions. | `GET /adapters/{name}` | `adapters show` |
 | `get_adapter_version(name, version)` | Returns one version, also a removed one. | `GET /adapters/{name}/versions/{version}` | `adapters show NAME VERSION` |
 | `adapter_history(name, limit, cursor)` | Returns the history of an adapter, newest first. | `GET /adapters/{name}/history` | `adapters history` |
