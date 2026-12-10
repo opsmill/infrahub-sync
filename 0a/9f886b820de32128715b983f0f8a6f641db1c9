@@ -1,0 +1,25 @@
+docs/docs/guides/keep-in-sync.mdx
+  s_902467517a6b7a::t_fdfb8a6dd85f87 3,6,12,14,18,22,28-30,33,35,39,43,45,48-54,56,60,64,66,69,73,77-79
+dev/specs/docs/guides-keep-in-sync.checks.md
+  s_902467517a6b7a::t_d965342f0ba0fb 1,3,5-6,8,10-11
+dev/specs/docs/guides-keep-in-sync.md
+  s_902467517a6b7a::t_5d8baf3841d7f7 148-163
+dev/specs/docs/guides-keep-in-sync.questions.md
+  s_902467517a6b7a::t_4ffc616ff98f96 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a9f886b820de32128715b983f0f8a6f641db1c9",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
