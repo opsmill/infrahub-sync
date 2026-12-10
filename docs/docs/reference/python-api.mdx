@@ -5,7 +5,7 @@ description: Find the SyncClient method for an action, with its arguments, HTTP 
 
 `SyncClient` is the Python client of the [Sync HTTP API](./sync-http-api.mdx). Look a method up here when your Python code registers sync configurations, starts a sync and waits for it, reads a plan or a result, or manages schedules, stored credentials, adapters and accounts. A method sends a request to the Sync service and returns a typed resource. The `iter_*` methods, `wait_for_run` and the destination checks send several requests. [Script syncs with the Python client](../automate/python-client.mdx) gives the order of calls in a sync, and the [Sync HTTP API reference](./sync-http-api.mdx) gives the fields of each answer.
 
-The base `infrahub-sync` installation includes the client and HTTPX, and needs Python 3.11 to 3.13. The client does not open a product store, load an adapter, resolve credentials for a sync, or run a sync in the process of the caller.
+The base `infrahub-sync` installation includes the client and HTTPX, and needs Python 3.11 to 3.13. While 3.0 is a pre-release, install it with `pip install --pre infrahub-sync`: a plain `pip install infrahub-sync` installs the 2.x release, which has no client. The client does not open a product store, load an adapter, resolve credentials for a sync, or run a sync in the process of the caller.
 
 ## Create a client
 
@@ -25,7 +25,7 @@ client = SyncClient("https://sync.example.com", "API_TOKEN", timeout=30)
 
 `SyncClient.from_environment(timeout=30)` reads `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN`. It has no default for either and raises `ClientInputError` when one is missing. `SyncClient.without_token(service_url, timeout=30)` creates a client that holds no token, for `sign_in` and the routes that need none; every other method raises `ClientInputError("token")` before it sends a request. `client.service_url` returns the address without `/api`, and `client.close()` closes the connection. A client works as a context manager. The client refuses an address that has a user name, a password, a query string or a fragment.
 
-TLS verification is on, and the client refuses a redirect. HTTP provides no transport encryption for bearer credentials, so use HTTP only on a network that you trust.
+TLS verification is on, and the client does not follow a redirect: an answer that is a redirect raises `NotSyncAPIError` when its body is not JSON, and `ProtocolError` when it is. HTTP provides no transport encryption for bearer credentials, so use HTTP only on a network that you trust.
 
 Before the first request of any method other than `get_version` and `get_health`, `sign_in` included, the client reads `GET /api/version` and requires the answer to declare `v3-unstable` in `api_versions`. Otherwise it raises `CompatibilityError`. A successful check is kept for that client. The service does not reject a client by its version: the [Sync HTTP API reference](./sync-http-api.mdx#discovery-and-health) says so for `GET /version`, and the check above is made by the client.
 
@@ -190,7 +190,7 @@ Import the types from `infrahub_sync.client`. A request type is a model that you
 | Ends in another state (`failed`, `cancelled`, `abandoned`, `interrupted`) or with another outcome (`failed`, `cancelled`, `abandoned`, `ambiguous`) | Raises `RunTerminalError`, with the run ID, `terminal_state`, `terminal_outcome`, and the `phase` and `outcome` of the run. |
 | Does not end before `timeout` | Raises `RunWaitTimeoutError`, with the run ID and the last phase, outcome and execution state. |
 
-Read `RunResource.run.outcome` and `RunResource.run.reconciliation_required` after a `RunTerminalError` to decide whether to resume the run.
+A run outcome such as `left-out-review-required` or `no-change` does not raise: the execution completed with success, and the client returns the `RunResource`. Read `RunResource.run.outcome` and `RunResource.run.reconciliation_required` after a `RunTerminalError` to decide whether to resume the run.
 
 A `KeyboardInterrupt` stops the wait and is raised unchanged. It does not cancel the run.
 
