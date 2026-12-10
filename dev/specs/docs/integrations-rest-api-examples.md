@@ -101,3 +101,29 @@ None.
 ### PR description (Step 10)
 
 Written once for the group at `dev/specs/docs/guides-b.pr.md`.
+
+## Round 2 (revision against the code at the head of `docs/v3-sidebar-sections`)
+
+Gates run without the user; each summary is the gate record.
+
+### Triage and audit (Steps 0 and 2)
+
+- Kind of work: smaller update to an existing page. Page read in full (84 lines). Inbound links: `integrations/overview.mdx:46`, `guides/rest-api-without-adapter.mdx:133`, redirects in `docusaurus.config.ts`, sidebar entry in `sidebars.ts:48`; no heading anchor of this page is linked.
+- Findings: front matter had no `description`; the page linked "Manage stored credentials" (the page is titled "Store source credentials"); `url` was described as "the address of your own system", wrong for PeeringDB; the example filters and the nodes that the Observium example expects (`InfraPlatform`, `OrganizationManufacturer`) were not stated; "validation refuses" differed from the adapter page ("registration refuses", `credential-not-used`).
+- Rules read since the skill started: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`, `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`.
+
+### Comparable docs and code (Step 2.7)
+
+- Code accuracy pass: see `integrations-rest-api-examples.checks.md`, "Facts checked against code". Adapter 1.1.0 changes (list of peer ids) do not affect this page. Domain lifecycle: the adapter is read-only, so no write operations apply; stated on the page.
+- External comparables not read (token budget; the plan's model page is the Infrahub marketplace page). Said here, not claimed.
+- Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`. Not read: `02-workflow/step-2.5-spec-review.md` (the plan entry is the agreed structure).
+
+### Outline (Step 3)
+
+- Scope: keep the structure; fix the findings above; add the filters and prerequisite nodes to "The data each example maps". Left out: vendor descriptions kept as they are (sourced from the four old pages).
+- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md`, `01-principles/product-terminology.md`. Not read: `03-patterns/overview-page-content.md` and `03-patterns/comparison-page.md` (a reference page, not an introducing or comparison page).
+
+### Pre-PR audit (Steps 9 and 10)
+
+- Factual, placement, customer-data, voice, terminology, corrections-ledger passes run; checks file has both walks (27 subjects, 9 verbs). rumdl, Vale (0 errors, 0 warnings) and the docs build passed. No PR body here: the coordinator merges.
+- Rules read since the last gate: `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-4-create-files.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read: `step-5-sidebar.md`, `step-7-redirects.md` (no sidebar or URL change).
