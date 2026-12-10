@@ -1,11 +1,11 @@
 ---
 title: Python client reference
-description: The methods, request types, arguments and exceptions of SyncClient, the Python client of the Sync HTTP API.
+description: Find the SyncClient method for an action, with its arguments, HTTP route, CLI command, request types and the exceptions it raises.
 ---
 
-`SyncClient` is the Python client of the [Sync HTTP API](./sync-http-api.mdx). Each method sends one request to the Sync service and returns a typed resource. [Script syncs with the Python client](../automate/python-client.mdx) gives the order of calls in a sync. The base `infrahub-sync` installation includes the client and HTTPX.
+`SyncClient` is the Python client of the [Sync HTTP API](./sync-http-api.mdx). Look a method up here when your Python code registers sync configurations, starts a sync and waits for it, reads a plan or a result, or manages schedules, stored credentials, adapters and accounts. A method sends a request to the Sync service and returns a typed resource. The `iter_*` methods, `wait_for_run` and the destination checks send several requests. [Script syncs with the Python client](../automate/python-client.mdx) gives the order of calls in a sync, and the [Sync HTTP API reference](./sync-http-api.mdx) gives the fields of each answer.
 
-The client does not open a product store, load an adapter, resolve credentials for a sync, or run a sync in the process of the caller.
+The base `infrahub-sync` installation includes the client and HTTPX, and needs Python 3.11 to 3.13. While 3.0 is a pre-release, install it with `pip install --pre infrahub-sync`: a plain `pip install infrahub-sync` installs the 2.x release, which has no client. The client does not open a product store, load an adapter, resolve credentials for a sync, or run a sync in the process of the caller.
 
 ## Create a client
 
@@ -21,23 +21,21 @@ client = SyncClient("https://sync.example.com", "API_TOKEN", timeout=30)
 | --- | --- | --- |
 | `service_url` | string | An HTTP or HTTPS address. The client adds `/api` to every request. An address that already ends in `/api` is accepted without a second `/api`. |
 | `token` | string | The API token or the session token that the client sends as a bearer token. |
-| `timeout` | number | The timeout of one request, in seconds. It must be positive. |
+| `timeout` | number | The timeout of one request, in seconds. It must be positive, and it is a keyword argument. The default is 30. |
 
-`SyncClient.from_environment(timeout=30)` reads `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN`. `SyncClient.without_token(service_url, timeout)` creates a client that holds no token, for `sign_in` and the routes that need none. `client.service_url` returns the address without `/api`, and `client.close()` closes the connection. A client works as a context manager.
+`SyncClient.from_environment(timeout=30)` reads `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN`. It has no default for either and raises `ClientInputError` when one is missing. `SyncClient.without_token(service_url, timeout=30)` creates a client that holds no token, for `sign_in` and the routes that need none; every other method raises `ClientInputError("token")` before it sends a request. `client.service_url` returns the address without `/api`, and `client.close()` closes the connection. A client works as a context manager. The client refuses an address that has a user name, a password, a query string or a fragment.
 
-TLS verification is on, and the client refuses a redirect. HTTP does not encrypt a bearer token, so use HTTP only on a network that you trust.
+TLS verification is on, and the client does not follow a redirect: an answer that is a redirect raises `NotSyncAPIError` when its body is not JSON, and `ProtocolError` when it is. HTTP provides no transport encryption for bearer credentials, so use HTTP only on a network that you trust.
 
-Before the first request that needs a token, the client reads `GET /api/version` and requires the answer to declare `v3-unstable` in `api_versions`. Otherwise it raises `CompatibilityError`. A successful check is kept for that client.
-
-The server does not reject a client by its version: the HTTP API reference says so for `GET /version`, and the check above is made by the client.
+Before the first request of any method other than `get_version` and `get_health`, `sign_in` included, the client reads `GET /api/version` and requires the answer to declare `v3-unstable` in `api_versions`. Otherwise it raises `CompatibilityError`. A successful check is kept for that client. The service does not reject a client by its version: the [Sync HTTP API reference](./sync-http-api.mdx#discovery-and-health) says so for `GET /version`, and the check above is made by the client.
 
 ## Rules that decide the arguments
 
-- A method with an `idempotency_key` argument sends the key as the `Idempotency-Key` header. The argument is required, except for the stored credential methods, where it is optional. Reuse the same key when you retry a request after an uncertain result. The HTTP API reference explains [idempotency and retries](./sync-http-api.mdx#idempotency-and-retries).
-- A `reason` argument or request field is optional unless the table says otherwise. When you give one, the service records it in the audit history.
-- `list_*` returns one page. `iter_*` returns every item and reads the next page until none is left.
-- `plan`, `sync`, `verify`, `apply` and `resume` call the same routes as `create_run`, `verify_run`, `apply_run` and `resume_run`.
-- Which accounts may call a method is the rule of its route. See the entry of the route in the HTTP API reference.
+- A method with an `idempotency_key` argument sends the key as the `Idempotency-Key` header. The argument is required for the methods on sync configurations, syncs and plans, and schedules. It is optional for the stored credential methods, the adapter and adapter source methods that change something, `change_account_role` and `decide_role_request`; the client generates a key when you give none. Reuse the same key when you retry a request after an uncertain result. The HTTP API reference explains [idempotency and retries](./sync-http-api.mdx#idempotency-and-retries).
+- A `reason` argument or request field is optional. When you give one, the service records it in the audit history. For the account, token, adapter and password methods, the client refuses a `reason` that is longer than 512 characters, has a space at either end or has a character that cannot be printed, before it sends a request.
+- `list_*` returns one page. `iter_*` returns every item and reads the next page until none is left. A page method takes a `limit` from 1 to 200, except `read_run_logs` (1 to 1000), the plan report methods (1 to 500), the validation methods (1 to 256) and `list_role_requests` (1 to 100). `list_events` and `list_credentials` page with `offset`; the other list methods page with `cursor`.
+- `plan` and `sync` send the same request as `create_run`, after a check. `plan` raises `ClientInputError` unless `request.operation` is `plan` and `confirm_writes` is false. `sync` raises it unless `operation` is `sync` and `confirm_writes` is true. `verify`, `apply` and `resume` are the short names of `verify_run`, `apply_run` and `resume_run`.
+- Which accounts may call a method is the rule of its route. Each section below names the roles that it needs; a method of a section that names none is open to every account except `worker`. The route entries of the HTTP API reference give the same rules.
 
 ## Service
 
@@ -45,13 +43,15 @@ The server does not reject a client by its version: the HTTP API reference says 
 | --- | --- | --- | --- |
 | `get_version()` | Returns the version declaration of the service. Needs no token. | `GET /version` | None |
 | `get_health()` | Returns a `HealthResource`, for both a `200` and a `503` answer. Needs no token. Read `status`, `dependencies` and `workers` to find a cause. | `GET /health` | None |
-| `me()` | Returns the account that the token belongs to and whether it is an administrator. | `GET /me` | `whoami` |
+| `me()` | Returns the account that the token belongs to, whether it is an administrator, its roles and its permissions. | `GET /me` | `whoami` |
 
 ## Sync configurations
 
+Reading a sync configuration is open to every account except `worker`. `register_config`, `create_config_version`, `validate_config`, `check_configuration`, `start_config_check` and `start_configuration_check` need a Configuration Manager or an administrator. `read_destination_check` and `wait_for_destination_check` answer only the account that started the check, or an administrator.
+
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
-| `register_config(request, idempotency_key)` | Registers a sync configuration as version 1. `request` is a `ConfigMutationRequest`. | `POST /configs` | `configs register` |
+| `register_config(request, idempotency_key)` | Registers a sync configuration as version 1. `request` is a `ConfigMutationRequest` with `configuration` or `document`. | `POST /configs` | `configs register` |
 | `create_config_version(config_id, request, idempotency_key)` | Registers a new version of a sync configuration, or returns the identical version. | `POST /configs/{config_id}/versions` | `configs version` |
 | `list_configs(name, limit, cursor)`, `iter_configs(name, limit)` | Lists sync configurations, newest first, optionally only the one named `name`. | `GET /configs` | `configs list` |
 | `get_config(config_id)` | Returns the summary of one sync configuration. | `GET /configs/{config_id}` | `configs show` |
@@ -59,56 +59,58 @@ The server does not reject a client by its version: the HTTP API reference says 
 | `get_config_version(config_id, registry_version)` | Returns one version with its content. | `GET /configs/{config_id}/versions/{registry_version}` | `configs show --version` |
 | `validate_config(config_id, registry_version, offset, limit, branch, destination, wait_seconds)` | Validates a registered version and returns one page of findings. | `POST /configs/{config_id}/versions/{registry_version}/validate` | `configs validate` |
 | `check_configuration(request, offset, limit, branch, destination, wait_seconds)` | Validates a sync configuration that is not registered. `request` is a `ConfigurationCheckRequest` with `configuration` or `document`. | `POST /configs/validate` | `configs check` |
-| `start_config_check(...)`, `start_configuration_check(...)`, `read_destination_check(check_id, offset, limit)`, `wait_for_destination_check(check_id, wait_seconds, poll_interval)` | Queue a destination check job for a registered version or an unregistered file, read its state, and wait for it to end. | `POST` to the two validate routes, `GET /configs/checks/{check_id}` | `configs validate` and `configs check` with `--branch` or `--destination` |
+| `start_config_check(config_id, registry_version, offset, limit, branch, destination)`, `start_configuration_check(request, offset, limit, branch, destination)`, `read_destination_check(check_id, offset, limit)`, `wait_for_destination_check(check_id, wait_seconds, poll_interval)` | Queue a destination check job for a registered version or an unregistered file, read its state, and wait for it to end. | `POST` to the two validate routes, `GET /configs/checks/{check_id}` | `configs validate` and `configs check` with `--branch` or `--destination` |
 
-`branch` and `destination` add checks that read the destination schema. When the wait ends before the job does, the client raises `DestinationCheckPendingError`. When the job ends without a result, it raises `DestinationCheckFailedError`.
+`branch` and `destination` add checks that read the destination schema. With either one, `validate_config` and `check_configuration` queue a destination check job and wait for it, for `wait_seconds` seconds at most (120 by default). When the wait ends before the job does, they raise `DestinationCheckPendingError`. When the job ends without a result, they raise `DestinationCheckFailedError`. `wait_for_destination_check` raises neither: it returns the last state that it read, which is `queued` or `running` when the wait ended first.
 
 ## Syncs and plans
 
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
 | `create_run(request, idempotency_key)` | Creates a plan or a sync. `request` is a `CreateRunRequest`. | `POST /runs` | `plan`, `sync` |
-| `plan(request, idempotency_key)` | Creates a plan. | `POST /runs` | `plan` |
-| `sync(request, idempotency_key)` | Creates a confirmed sync. | `POST /runs` | `sync` |
-| `list_runs(...)`, `iter_runs(...)` | Lists runs, newest first. Filters: `config_id`, `registry_version`, `trigger_type`, `schedule_id`. | `GET /runs` | `runs list` |
+| `plan(request, idempotency_key)` | Creates a plan. See the rules above for what the client checks first. | `POST /runs` | `plan` |
+| `sync(request, idempotency_key)` | Creates a sync that writes to the destination branch. A sync that the client starts has no branch review; only a schedule has one. | `POST /runs` | `sync` |
+| `list_runs(config_id, registry_version, limit, cursor, trigger_type, schedule_id)`, `iter_runs(...)` | Lists runs, newest first. Filters: `config_id`, `registry_version`, `trigger_type` (`manual` or `scheduled`), `schedule_id`. | `GET /runs` | `runs list` |
 | `get_run(run_id)` | Returns a `RunResource` with its history. | `GET /runs/{run_id}` | `runs show` |
 | `get_plan(run_id)` | Returns the saved plan and its checksum. | `GET /runs/{run_id}/plan` | `runs plan` |
-| `get_plan_problems(run_id, ...)` | Returns one page of the problems of the plan. | `GET /runs/{run_id}/plan/problems` | `runs plan --problems` |
-| `get_plan_left_out(run_id, ...)` | Returns one page of the records that the plan leaves out. | `GET /runs/{run_id}/plan/left-out` | `runs plan --left-out` |
-| `get_plan_kept(run_id, ...)` | Returns one page of the records that the plan keeps without one optional relationship. | `GET /runs/{run_id}/plan/kept` | `runs plan --kept` |
+| `get_plan_problems(run_id, offset, limit, problem_type, kind, expected_checksum)` | Returns one page of the problems of the plan. | `GET /runs/{run_id}/plan/problems` | `runs plan --problems` |
+| `get_plan_left_out(run_id, offset, limit, kind, expected_checksum)` | Returns one page of the records that the plan leaves out. | `GET /runs/{run_id}/plan/left-out` | `runs plan --left-out` |
+| `get_plan_kept(run_id, offset, limit, kind, expected_checksum)` | Returns one page of the records that the plan keeps without one optional relationship. | `GET /runs/{run_id}/plan/kept` | `runs plan --kept` |
 | `get_results(run_id)` | Returns the recorded results. | `GET /runs/{run_id}/results` | `runs results` |
-| `list_artifacts(run_id)`, `get_artifact(run_id, artifact_id)` | Lists the artifacts of a run, and downloads one after checking its digest. | `GET /runs/{run_id}/artifacts`, `GET /runs/{run_id}/artifacts/{artifact_id}` | `runs artifacts` |
-| `read_run_logs(run_id, stage, limit, offset)` | Returns one page of the log lines of a run, oldest first. | `GET /runs/{run_id}/logs` | `runs logs` |
+| `list_artifacts(run_id)`, `get_artifact(run_id, artifact_id)` | Lists the artifacts of a run, and downloads one after checking its digest. | `GET /runs/{run_id}/artifacts`, `GET /runs/{run_id}/artifacts/{artifact_id}` | `runs artifacts` for the list; none for the download |
+| `read_run_logs(run_id, stage, limit, offset)` | Returns one page of the log lines of a run, oldest first. `stage` is `plan`, `verify`, `apply`, `sync` or `resume`. `offset` is the number of lines that you already read. | `GET /runs/{run_id}/logs` | `runs logs` |
 | `verify_run(run_id, request, idempotency_key)`, `verify(...)` | Starts a verify of the saved plan. | `POST /runs/{run_id}/verify` | `verify` |
-| `apply_run(run_id, request, idempotency_key)`, `apply(...)` | Applies the reviewed plan. `request` holds the expected checksum of the plan. | `POST /runs/{run_id}/apply` | `apply` |
-| `resume_run(run_id, request, idempotency_key)`, `resume(...)` | Applies the rest of the plan of an interrupted run. | `POST /runs/{run_id}/resume` | `runs resume` |
+| `apply_run(run_id, request, idempotency_key)`, `apply(...)` | Applies the reviewed plan. `request` is an `ApplyRunRequest` with the expected checksum of the plan. | `POST /runs/{run_id}/apply` | `apply` |
+| `resume_run(run_id, request, idempotency_key)`, `resume(...)` | Applies the rest of the plan of an interrupted run. `request` is a `ResumeRunRequest` with the expected checksum of the plan. | `POST /runs/{run_id}/resume` | `runs resume` |
 | `cancel_run(run_id, request, idempotency_key)` | Cancels a run, or withdraws a finished plan that is not applied. | `POST /runs/{run_id}/cancel` | `runs cancel` |
-| `wait_for_run(accepted_resource, timeout, poll_interval, on_observation)` | Follows the execution that an accepted request started. See [How `wait_for_run` ends](#how-wait_for_run-ends). | `GET /runs/{run_id}` | None |
+| `wait_for_run(accepted_resource, timeout, poll_interval, on_observation)` | Follows the execution that an accepted request started. `timeout` and `poll_interval` are required keyword arguments. `on_observation` is an optional function that the client calls with each `RunResource` that it reads, the first one included. See [How `wait_for_run` ends](#how-wait_for_run-ends). | `GET /runs/{run_id}` | None |
 
-`apply_run` sends the checksum of the `PlanResource` that you reviewed, and it does not read or rebuild the plan locally. `get_artifact` compares the `Digest` header of the response with the bytes it received before it returns an `ArtifactContent`.
+`apply_run` sends the checksum of the `PlanResource` that you reviewed, and it does not read or rebuild the plan locally. The plan report methods take an optional `expected_checksum`; when the saved plan has another checksum, the service refuses the read with `409 plan-changed`. `get_artifact` compares the `Digest` header of the response with the bytes it received before it returns an `ArtifactContent`, and raises `ProtocolError` when they differ. `read_run_logs` raises `APIError` with the code `log-expired` (status 410) when the service no longer holds the log, and `log-unavailable` (status 503) when it cannot read it now.
 
 ## Schedules and events
 
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
-| `create_schedule(request, idempotency_key)` | Creates a schedule that starts a sync on a cron cadence. | `POST /schedules` | `schedules create` |
-| `list_schedules(...)`, `iter_schedules(...)` | Lists schedules, newest first. Without `state`, deleted schedules are left out. | `GET /schedules` | `schedules list` |
+| `create_schedule(request, idempotency_key)` | Creates a schedule that starts a plan or a sync on a cron cadence, by `request.operation` (`sync` by default). `request` is a `CreateScheduleRequest`. | `POST /schedules` | `schedules create` |
+| `list_schedules(config_id, state, limit, cursor, operation)`, `iter_schedules(config_id, state, limit, operation)` | Lists schedules, newest first. Without `state`, deleted schedules are left out. `operation` keeps only the `plan` or only the `sync` schedules. | `GET /schedules` | `schedules list` |
 | `get_schedule(schedule_id)` | Returns one schedule, also a deleted one. | `GET /schedules/{schedule_id}` | `schedules show` |
-| `change_schedule(schedule_id, request, idempotency_key)` | Changes one or more settings of a schedule. | `POST /schedules/{schedule_id}/change` | `schedules change` |
-| `pause_schedule(...)` | Pauses a schedule. | `POST /schedules/{schedule_id}/pause` | `schedules pause` |
-| `resume_schedule(...)` | Makes a paused schedule active again. | `POST /schedules/{schedule_id}/resume` | `schedules resume` |
-| `delete_schedule(...)` | Deletes a schedule and keeps its record. | `POST /schedules/{schedule_id}/delete` | `schedules delete` |
-| `take_over_schedule(...)` | Makes the calling administrator the owner of a schedule. | `POST /schedules/{schedule_id}/take-over` | `schedules take-over` |
-| `list_events(...)`, `iter_events(...)` | Lists events about syncs, sync configurations and schedules, oldest first. | `GET /events` | `events` |
+| `change_schedule(schedule_id, request, idempotency_key)` | Changes one or more settings of a schedule. `request` is a `ChangeScheduleRequest` with at least one setting. | `POST /schedules/{schedule_id}/change` | `schedules change` |
+| `pause_schedule(schedule_id, request, idempotency_key)` | Pauses a schedule. `request` is a `ScheduleActionRequest`, as for the next three methods. | `POST /schedules/{schedule_id}/pause` | `schedules pause` |
+| `resume_schedule(schedule_id, request, idempotency_key)` | Makes a paused schedule active again, or a stopped schedule whose reason no longer holds. | `POST /schedules/{schedule_id}/resume` | `schedules resume` |
+| `delete_schedule(schedule_id, request, idempotency_key)` | Deletes a schedule. The record, the runs and the open Proposed Change of the schedule stay. | `POST /schedules/{schedule_id}/delete` | `schedules delete` |
+| `take_over_schedule(schedule_id, request, idempotency_key)` | Makes the calling account the owner of a schedule. A schedule that stopped because its owner's account was disabled or deleted becomes active. Every account except `worker` can call it. | `POST /schedules/{schedule_id}/take-over` | `schedules take-over` |
+| `list_events(run_id, config_id, event_types, related, since, until, limit, offset)`, `iter_events(...)` | Lists events about syncs, sync configurations and schedules, oldest first. Every argument is a keyword argument. `related` takes `(kind, id)` pairs. `since` is inclusive, `until` is exclusive, and both need a time zone. | `GET /events` | `events` |
 
 ## Stored credentials
+
+Reading stored credentials is open to every account except `worker`. `create_credential`, `set_credential_value`, `set_credential_description` and `delete_credential` need a Credential Manager or an administrator. [Store source credentials](../integrations/credentials.mdx) explains the task.
 
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
 | `list_credentials(offset, limit)`, `iter_credentials(limit)` | Lists stored credentials by name. | `GET /credentials` | `credentials list` |
 | `get_credential(name)` | Returns one stored credential. | `GET /credentials/{name}` | `credentials show` |
-| `create_credential(name, ..., idempotency_key)` | Creates a stored credential with its first value. | `POST /credentials` | `credentials create` |
-| `set_credential_value(name, ..., idempotency_key)` | Replaces every field of the value. The revision increases by one. | `PUT /credentials/{name}/value` | `credentials set` |
+| `create_credential(name, username, password, token, description, idempotency_key)` | Creates a stored credential with its first value. Every argument after `name` is a keyword argument. | `POST /credentials` | `credentials create` |
+| `set_credential_value(name, username, password, token, idempotency_key)` | Replaces every field of the value. The revision increases by one. | `PUT /credentials/{name}/value` | `credentials set` |
 | `set_credential_description(name, description, idempotency_key)` | Replaces the description. The revision stays. | `PATCH /credentials/{name}` | `credentials describe` |
 | `delete_credential(name, idempotency_key)` | Deletes the stored credential. This cannot be reversed. | `DELETE /credentials/{name}` | `credentials delete` |
 
@@ -116,13 +118,15 @@ A value is one of three sets of fields: `token`; `username` and `password`; `use
 
 ## Adapters and adapter sources
 
+Reading adapters is open to every account except `worker`. `install_from_adapter_source` needs an Adapter Manager or an administrator. Removing a version and every method on adapter sources need an administrator.
+
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
-| `list_adapters(...)`, `iter_adapters(...)` | Lists adapters by name. | `GET /adapters` | `adapters list` |
+| `list_adapters(name, limit, cursor)`, `iter_adapters(name, limit)` | Lists adapters by name. | `GET /adapters` | `adapters list` |
 | `get_adapter(name)` | Returns one adapter with its versions. | `GET /adapters/{name}` | `adapters show` |
-| `get_adapter_version(name, version)` | Returns one version, also a removed one. | `GET /adapters/{name}/versions/{version}` | `adapters show` |
+| `get_adapter_version(name, version)` | Returns one version, also a removed one. | `GET /adapters/{name}/versions/{version}` | `adapters show NAME VERSION` |
 | `adapter_history(name, limit, cursor)` | Returns the history of an adapter, newest first. | `GET /adapters/{name}/history` | `adapters history` |
-| `install_from_adapter_source(adapter_source, reference, directory, reason, check, idempotency_key)` | Installs an adapter from an adapter source at a tag or a commit. | `POST /adapters/install/adapter-source` | `adapters install` |
+| `install_from_adapter_source(adapter_source, reference, directory, reason, check, idempotency_key)` | Installs an adapter from an adapter source at a tag or a commit. `directory` is required. With `check=True` the service runs every check and stores nothing. The client waits up to 660 seconds for the answer. | `POST /adapters/install/adapter-source` | `adapters install` |
 | `remove_adapter_version(name, version, reason, idempotency_key)` | Removes an adapter version that is not active. Administrators only. | `DELETE /adapters/{name}/versions/{version}` | `adapters remove` |
 | `list_adapter_sources()`, `get_adapter_source(name)` | Return the adapter sources. Administrators only. | `GET /adapter-sources`, `GET /adapter-sources/{name}` | `adapters sources list`, `adapters sources show` |
 | `create_adapter_source(name, address, token, idempotency_key)` | Creates an adapter source. Administrators only. | `POST /adapter-sources` | `adapters sources create` |
@@ -142,13 +146,15 @@ A value is one of three sets of fields: `token`; `username` and `password`; `use
 
 ## Accounts
 
+These methods need an Account Manager or an administrator, except `decide_role_request`, `handoff_account` and `set_account_level`, which need an administrator, and `create_account` with `administrator=True`, which needs one too. An Account Manager can change, disable, delete or end the tokens of an account only when that account is not an administrator, not `admin` or `worker`, not the Account Manager's own account, and holds no permission that the Account Manager lacks. The [Sync HTTP API reference](./sync-http-api.mdx) gives the rule of each route.
+
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
 | `list_accounts(state)` | Lists accounts that are `active`, `disabled` or `all`. | `GET /accounts` | `accounts list` |
 | `create_account(name, password, administrator, reason)` | Creates an account with its first password. | `POST /accounts` | `accounts create` |
 | `get_account(name)` | Returns one account. | `GET /accounts/{name}` | `accounts roles` |
-| `change_account_role(name, request, idempotency_key)` | Grants or revokes one role. | `POST /accounts/{name}/role-changes` | `accounts grant-role`, `accounts revoke-role` |
-| `list_role_requests(cursor, limit)`, `decide_role_request(request_id, decision, idempotency_key)` | Lists role requests, and records the decision of an independent administrator. | `GET /role-requests`, `POST /role-requests/{request_id}/decision` | `accounts role-requests`, `accounts decide-role-request` |
+| `change_account_role(name, request, idempotency_key)` | Grants or revokes one role. `request` is a `RoleChangeRequest`. The answer says whether the change took effect or waits for an administrator. | `POST /accounts/{name}/role-changes` | `accounts grant-role`, `accounts revoke-role` |
+| `list_role_requests(cursor, limit)`, `decide_role_request(request_id, decision, idempotency_key)` | Lists role requests, and records the decision of an independent administrator. `decision` is a `RoleDecisionRequest`. | `GET /role-requests`, `POST /role-requests/{request_id}/decision` | `accounts role-requests`, `accounts decide-role-request` |
 | `handoff_account(name, new_password, reason)` | Completes the handoff of credentials, which ends earlier sessions and API tokens. | `POST /accounts/{name}/handoff` | `accounts handoff` |
 | `set_account_disabled(name, disabled, reason)` | Disables an account, which deletes its tokens and sessions, or enables it again. | `PATCH /accounts/{name}` | `accounts disable`, `accounts enable` |
 | `set_account_password(name, new_password, reason)` | Replaces the password of an account. | `PUT /accounts/{name}/password` | `accounts set-password` |
@@ -159,17 +165,32 @@ A value is one of three sets of fields: `token`; `username` and `password`; `use
 
 ## Request and result types
 
-Import the types from `infrahub_sync.client`. A request type is a model that you build and pass to a method, for example `CreateRunRequest`, `ConfigMutationRequest`, `ConfigurationCheckRequest`, `ApplyRunRequest`, `CancelRunRequest`, `CreateScheduleRequest` and `ChangeScheduleRequest`. A result type has the fields of the answer of the route, for example `RunResource`, `PlanResource`, `HealthResource` and `CredentialResource`. The HTTP API reference lists the fields of each route.
+Import the types from `infrahub_sync.client`. A request type is a model that you build and pass to a method. A result type has the fields of the answer of the route, for example `RunResource`, `PlanResource`, `HealthResource` and `CredentialResource`; the [Sync HTTP API reference](./sync-http-api.mdx) lists the fields of each route. A required field has no default.
+
+| Request type | Passed to | Fields |
+| --- | --- | --- |
+| `CreateRunRequest` | `create_run`, `plan`, `sync` | `config_id` and `registry_version` (required), `operation` (`plan` by default, or `sync`), `branch`, `confirm_writes`, `reason`. |
+| `VerifyRunRequest`, `CancelRunRequest` | `verify_run`, `cancel_run` | `reason`. |
+| `ApplyRunRequest` | `apply_run` | `expected_checksum` (required, the checksum of the reviewed plan), `confirm_writes`, `confirm_left_out`, `branch`, `reason`. |
+| `ResumeRunRequest` | `resume_run` | `expected_checksum` (required), `confirm_writes`, `confirm_left_out`, `reason`. |
+| `ConfigMutationRequest` | `register_config`, `create_config_version` | `configuration` or `document`, exactly one; `reason`; `registered_without_validation`. |
+| `ConfigurationCheckRequest` | `check_configuration`, `start_configuration_check` | `configuration` or `document`, exactly one. |
+| `CreateScheduleRequest` | `create_schedule` | `name`, `config_id`, `registry_version` and `cron` (required), `timezone` (`UTC`), `operation` (`sync`), `write_target` (`branch-review`), `write_when_left_out`, `overlap_policy` (`reject`), `start_late_by_at_most_seconds`, `reason`. |
+| `ChangeScheduleRequest` | `change_schedule` | The fields of `CreateScheduleRequest` except `name` and `config_id`, all optional, at least one. |
+| `ScheduleActionRequest` | `pause_schedule`, `resume_schedule`, `delete_schedule`, `take_over_schedule` | `reason`. |
+| `RoleChangeRequest`, `RoleDecisionRequest` | `change_account_role`, `decide_role_request` | `role` and `action` (`grant` or `revoke`); `decision` (`approve` or `decline`). |
 
 ## How `wait_for_run` ends
 
-`wait_for_run` follows the last execution in the answer that accepted your request, by its `flow_run_id`. The client does not treat a plan or a verify that finished earlier as the result of a later apply. `timeout` and `poll_interval` are seconds and must be positive. The client keeps waiting while the state is unknown and not final, until the deadline.
+`wait_for_run` follows the last execution in the answer that accepted your request, by its `flow_run_id`. The client does not treat a plan or a verify that finished earlier as the result of a later apply. `timeout` and `poll_interval` are seconds and must be positive. The client keeps reading the run until the execution has a terminal outcome or the deadline passes. It raises `ProtocolError` when the answer holds no execution, or when a later answer no longer lists the execution that it follows.
 
-| The run | The client |
+| The execution | The client |
 | --- | --- |
-| Completed with success | Returns the latest `RunResource`. |
-| Failed, cancelled, abandoned or with an ambiguous outcome | Raises `RunTerminalError`. |
-| Does not finish before `timeout` | Raises `RunWaitTimeoutError`, with the run ID and the last phase, outcome and execution state. |
+| Ends in the state `completed` with the outcome `succeeded` | Returns the latest `RunResource`. |
+| Ends in another state (`failed`, `cancelled`, `abandoned`, `interrupted`) or with another outcome (`failed`, `cancelled`, `abandoned`, `ambiguous`) | Raises `RunTerminalError`, with the run ID, `terminal_state`, `terminal_outcome`, and the `phase` and `outcome` of the run. |
+| Does not end before `timeout` | Raises `RunWaitTimeoutError`, with the run ID and the last phase, outcome and execution state. |
+
+A run outcome such as `left-out-review-required` or `no-change` does not raise: the execution completed with success, and the client returns the `RunResource`. Read `RunResource.run.outcome` and `RunResource.run.reconciliation_required` after a `RunTerminalError` to decide whether to resume the run.
 
 A `KeyboardInterrupt` stops the wait and is raised unchanged. It does not cancel the run.
 
@@ -179,14 +200,14 @@ Catch `SyncClientError` for every failure that the client raises.
 
 | Exception | When it is raised |
 | --- | --- |
-| `ClientInputError` | An argument is not valid. Raised before any request. |
-| `CompatibilityError` | The service does not declare `v3-unstable`. |
-| `TransportError`, `ClientTimeoutError` | The HTTP transport failed, or a request timed out. |
-| `ProtocolError` | A response breaks the contract of the API. |
+| `ClientInputError` | An argument is not valid. Its `argument` attribute names it. Raised before any request. |
+| `CompatibilityError` | The service does not declare `v3-unstable`. It has `server_version` and `api_versions`. |
+| `TransportError`, `ClientTimeoutError` | The HTTP transport failed, or a request timed out. `ClientTimeoutError` is a `TransportError`. |
+| `ProtocolError` | A response breaks the contract of the API: it is larger than 16 MiB, it does not match the model of the route, or its status is not one that the route declares. |
 | `NotSyncAPIError` | The address answers as something other than a Sync API, such as a web page or a proxy page. Its `operation`, `url` without query string, and `status` name the request. |
-| `APIError` | The API refused the request. It has `status` and `code`, and, where they apply, `run_id`, `mutation_id`, `left_out`, `configurations`, `schedules`, `details` and `required_permissions`. |
-| `ConfigsAPIError` | The API refused a request about a sync configuration. It is an `APIError` with the fields `family` and `reason`. |
+| `APIError` | The API refused the request. It has `status`, `code` and `operation`, and, where they apply, `run_id`, `mutation_id`, `left_out`, `configurations`, `schedules`, `details` and `required_permissions` (the permissions that a `403 forbidden` names). |
+| `ConfigsAPIError` | The API refused a request about a sync configuration. It is an `APIError` with the fields `family`, `reason`, `credentials` (the stored credentials that a refused registration names) and `findings` (the validation findings that refused the sync configuration). |
 | `RunWaitTimeoutError`, `RunTerminalError` | See [How `wait_for_run` ends](#how-wait_for_run-ends). |
-| `DestinationCheckPendingError`, `DestinationCheckFailedError` | A destination check job did not end before the wait ended, or ended without a result. |
+| `DestinationCheckPendingError`, `DestinationCheckFailedError` | A destination check job did not end before the wait ended (`check_id`, `state`, `worker_seen`), or ended without a result (`check_id`, `failure`, `detail`). |
 
-An exception holds fixed text of the client. It keeps no response body, no header, no bearer token and no HTTPX exception chain.
+The message of an exception is fixed text of the client. An exception keeps no response header, no bearer token and no HTTPX exception chain.
