@@ -1,5 +1,6 @@
 ---
 title: Trust a private certificate authority
+description: Give the Sync API, the worker and the start-up job the certificate of your company's certificate authority, so syncs connect to systems that use your certificates with certificate checks on.
 ---
 
 import Tabs from '@theme/Tabs';
@@ -15,12 +16,13 @@ that you install on the host where you run the CLI does not fix a sync.
 | Part | Connects to |
 | --- | --- |
 | CLI | The Sync API only |
-| Worker | The source systems, Infrahub and the object storage |
-| Sync API | The object storage, and Infrahub when it validates a sync configuration against a branch. It also connects to the Git server and the package indexes of an adapter install. |
+| Worker | The source systems, Infrahub and the object storage. It also connects to the Sync API to receive stored credential values, and trusts the certificate authority there when `INFRAHUB_SYNC_API_URL` of the worker is an `https://` address. |
+| Sync API | The object storage, and Infrahub when it validates a sync configuration against a branch or reads the states of earlier Proposed Changes for a scheduled sync. It also connects to the Git server and the package indexes of an adapter install. |
 | Start-up job | The object storage |
 
 Each worker also connects to the package indexes of an adapter install. See
-[The network of an adapter install](./adapters.mdx#adapter-install-network).
+[The network of an adapter install on Compose](./adapters.mdx#adapter-install-network) or
+[on Kubernetes](./configure.mdx#adapter-install-network).
 
 ## Trust a private certificate authority
 
@@ -38,21 +40,35 @@ Each worker also connects to the package indexes of an adapter install. See
    INFRAHUB_SYNC_CA_CERTIFICATES=./ca
    ```
 
-3. Restart the Sync API and the worker. `docker compose up -d` starts only the start-up job again.
+3. Recreate the services. `docker compose restart` does not read a changed `.env`, and the mount of
+   the directory is new:
 
    ```bash
-   docker compose restart sync-api sync-worker
+   docker compose up -d --wait
    ```
 
-4. Read the start log of each service. It states how many certificates the service loaded.
+4. Read the start log of the start-up job, the Sync API and the worker. Each states how many
+   certificates the service loaded:
+
+   ```bash
+   docker compose logs sync-bootstrap sync-api sync-worker | grep "CA certificate"
+   ```
+
 5. Start the sync again.
+
+To add or replace a file in a directory that `.env` already names, restart the Sync API and the worker.
+They read the directory only when they start. `docker compose up -d` starts the start-up job again:
+
+```bash
+docker compose restart sync-api sync-worker
+```
 
 The start-up job, the Sync API and the worker mount the directory read-only at `/etc/infrahub-sync/ca`.
 At each start, each of them writes one trust file from the directory, trusts it next to the public
-certificate authorities of the image, and logs the number of certificates that it loaded and the path of
+root certificates of the image, and logs the number of certificates that it loaded and the path of
 the file. A flow run that the worker starts trusts the same certificates. When the directory holds no
 certificate file, the log says so. When you do not set `INFRAHUB_SYNC_CA_CERTIFICATES`, the mount is an
-empty volume, and the services trust only the public certificate authorities of the image.
+empty volume, and the services trust only the public root certificates of the image.
 
 When a trust variable such as `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `AWS_CA_BUNDLE` or
 `INFRAHUB_TLS_CA_FILE` already has a value, that value wins, and the service logs a warning that names
@@ -84,13 +100,13 @@ Give the Sync API, the worker and the start-up job the certificate of the author
   ```
 
 The chart refuses to render when you set both. It mounts the files read-only at
-`/etc/infrahub-sync/ca` in the three pods, and each one trusts them next to the public certificate
-authorities of the image.
+`/etc/infrahub-sync/ca` in the three pods, and each one trusts them next to the public root
+certificates of the image.
 
 A change to `caCertificates.certificates` replaces the Sync API and worker pods, and runs a new start-up
 job at the next `helm upgrade`. A change to a ConfigMap that you created does not. Restart the pods, as
-[Configure Infrahub Sync](./configure.mdx#settings) describes.
-{/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129). Check the values and the upgrade behavior against the published chart. The maintainer of the chart can supply it. */}
+[Apply a change and check it](./configure.mdx#apply-a-change-and-check-it) describes.
+{/* TODO(release): the Helm chart is not published yet. The values, the refusal and the upgrade behavior match the chart of opsmill/infrahub-helm#129 (open); check them against the published chart. The maintainer of the chart can supply it. */}
 
 The rules for the files and the start log are the same as on Docker Compose.
 
@@ -99,10 +115,11 @@ The rules for the files and the start log are the same as on Docker Compose.
 
 ## Rules for the certificate files
 
-- The directory holds public certificates only. A service stops at start when a file in it holds a
-  private key. The error names the file and prints none of its content. A file that is not a readable
+- The directory holds public certificates only. A service stops at start when any file in it holds a
+  private key, whatever its extension. The error names the file and prints none of its content. A file that is not a readable
   certificate stops the service too, and so does a `.pem` or `.crt` file that holds DER content.
 - A file with another extension is not trusted.
+- A file can hold several certificates, for example a chain. The start log counts each one.
 - Each server certificate that the authority signed needs an authority key identifier, and the
   certificate of the authority needs a subject key identifier. Python 3.13 checks certificates in strict
   mode, so the adapters refuse a server certificate without them, even though the services start and the
@@ -110,20 +127,38 @@ The rules for the files and the start log are the same as on Docker Compose.
 
 ## Where Infrahub Sync uses the certificate
 
-The services trust the certificate for Infrahub, the object storage, and the sources of the NetBox,
-Nautobot, Cisco ACI, Generic REST API, Peering Manager and Prometheus adapters.
-{/* TODO: whether the IP Fabric and Slurp'it adapters read the certificate is not known, because they use the Python libraries of their vendors. The maintainers of the adapters can supply it. */}
-{/* TODO: it is not known whether the worker trusts the certificate authority for every destination that Infrahub Sync can write to, or whether this list changes when it writes to systems other than Infrahub. The maintainers of Infrahub Sync can supply it. */}
+Each service sets the trust variables `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `AWS_CA_BUNDLE` and
+`INFRAHUB_TLS_CA_FILE` to the trust file, and a flow run inherits them. A connection trusts the
+certificate when its library reads one of them:
+
+- Infrahub, as a source or as a destination: the Infrahub SDK.
+- The object storage: the S3 client.
+- NetBox, Nautobot, Cisco ACI, Generic REST API, Peering Manager and Prometheus: the `requests` library.
+  Peering Manager can be a destination as well as a source, and the same client writes to it.
+- Slurp'it: the `httpx` library reads `SSL_CERT_FILE` (read in the source of `httpx` 0.28.1).
+- IP Fabric: the HTTP library of the IP Fabric SDK reads `REQUESTS_CA_BUNDLE` when the request names no
+  certificate file (read in the source of `niquests` 3.21.3).
+
+{/* TODO: the Slurp'it and IP Fabric lines come from reading the libraries, not from a run against a server with a private certificate authority. The maintainers of the adapters can test them. */}
 
 An adapter that has the setting `verify_ssl: false` skips the certificate check. That setting does not
-establish trust. Use it for development only. A NetBox or Nautobot source with `verify_ssl: false` skips
-the check even when you set `INFRAHUB_SYNC_CA_CERTIFICATES`.
+establish trust. Use it for development only. A source with `verify_ssl: false` keeps the check off even
+when you set `INFRAHUB_SYNC_CA_CERTIFICATES`.
+{/* TODO: for IP Fabric with `verify_ssl: false`, the adapter sets the check on the session, and the HTTP library of the IP Fabric SDK replaces a session setting with `REQUESTS_CA_BUNDLE`, so the check may come back on when you trust a certificate authority. Not tested. The maintainers of the adapter can confirm. */}
+
+## Recognize a certificate failure
+
+When a worker does not trust the certificate of a NetBox, Nautobot, Cisco ACI, Prometheus, Peering Manager
+or Generic REST API system, `plan`, `apply` and `sync` print the failure type `tls_certificate_rejected` with the role and adapter of the system. The `cause:` line says
+that the system presented a TLS certificate that was not accepted. The `hint:` line tells you to check the
+certificate of the system, or the certificate authorities that the worker trusts.
 
 ## Trust the Sync API in the CLI
 
 The CLI connects to the Sync API at `INFRAHUB_SYNC_API_URL`. When a certificate that your authority
 signed protects that address, add the authority to the system trust store of the workstation, and point
-`SSL_CERT_FILE` at it. The CLI uses `httpx`, so it does not read `REQUESTS_CA_BUNDLE`. On Debian and
+`SSL_CERT_FILE` at it. The CLI uses `httpx`, which reads `SSL_CERT_FILE` and `SSL_CERT_DIR`, not
+`REQUESTS_CA_BUNDLE`. On Debian and
 Ubuntu:
 
 ```bash
