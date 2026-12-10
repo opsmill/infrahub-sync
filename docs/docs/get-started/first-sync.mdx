@@ -1,9 +1,12 @@
 ---
 title: Run your first sync
-description: Connect your own source system, register a sync configuration for one or two kinds, create a plan, review it and apply it to put the first data in Infrahub.
+description: Connect your own source system, register a sync configuration for one or two kinds, then create, review and apply a plan to put the first data in Infrahub.
 ---
 
-A first sync puts the data of one or two kinds from your own system in Infrahub, and leaves you with a registered sync configuration that you can extend or schedule. The worked example uses the NetBox adapter. The steps are the same for every other adapter, and [Adapters for other systems](#adapters-for-other-systems) lists what changes.
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A first sync puts the data of one or two kinds from your own source system in Infrahub, and leaves you with a registered sync configuration that you can extend or schedule. The worked example reads NetBox sites and tags. The steps are the same for every other adapter, and [Adapters for other systems](#adapters-for-other-systems) lists what changes.
 
 You do the work in this order, because each step needs the result of the one before:
 
@@ -16,27 +19,26 @@ You do the work in this order, because each step needs the result of the one bef
 7. Create a plan and review it.
 8. Apply the plan, and view the result in Infrahub.
 
+This page does not explain the mapping syntax, scheduling or recovery from a failed sync. Each step links to the page that does.
+
 ## Before you start
 
-- Infrahub Sync is installed and you are signed in. See [Install Infrahub Sync](install.mdx) and [Start a Compose deployment](./install.mdx).
-- A destination Infrahub that you can write to, and an Infrahub API token that can load a schema and read the mapped kinds on your branch.
-- An API token for the source system that can read every endpoint the mapping names.
-- Accounts with these roles. A single administrator account can do every step. Several accounts can share the steps:
+- You installed Infrahub Sync and you are signed in. See [Install Infrahub Sync](./install.mdx).
+- You have a destination Infrahub that you can write to, and an Infrahub API token that can load a schema and write the mapped kinds on your branch. [Infrahub adapter](../integrations/infrahub.mdx#permissions-of-the-infrahub-account) lists the permissions.
+- You have an API token for the source system that can read every endpoint the mapping names.
+- You have accounts with these roles. A single administrator account can do every step, or several accounts can share the steps:
 
   | Step | Role that is required |
   | --- | --- |
-  | 2. Install the adapter | Adapter Manager, or an administrator |
+  | 2. Add the adapter source | An administrator |
+  | 2. Install the adapter from a saved adapter source | Adapter Manager, or an administrator |
   | 3. Store the credentials | Credential Manager, or an administrator |
   | 6. Register and validate | Configuration Manager, or an administrator |
   | 7 and 8. Plan and apply | None. Every signed-in account can plan and apply. |
 
   An account without the role is refused with `403 forbidden`. See [Built-in roles](../deploy/security/accounts.mdx#built-in-roles).
 
-{/* TODO: the Sync CLI install path at the 3.0.0 release (PyPI or the `cli` service of the deployment) is not decided; the older NetBox page says "Until version 3.0.0 is published on PyPI". Who can supply it: the maintainer. */}
-
-The commands on this page use the `infrahub-sync` CLI. [Connect the CLI to the Sync API](./install.mdx#connect-the-cli-to-the-sync-api) describes the two environment variables it needs.
-
-{/* TODO: which of these steps the web interface offers (install an adapter, register by dropping a sync configuration file, create a plan from a configuration) is not confirmed, and the web interface page and the CLI page name different roles for registering. Who can supply it: the maintainer of the web interface. Add the web interface tabs when it is answered. */}
+The web interface and the CLI do each step. The tabs show both, and your choice applies to every tab on the page. For the CLI, [Connect the CLI to the Sync API](./install.mdx#connect-the-cli-to-the-sync-api) describes the two environment variables it needs. [Ways to work with Infrahub Sync](../introduction/interfaces.mdx) compares these interfaces with the Python client and the HTTP API, which use the same Sync API.
 
 ## Step 1: Choose the adapter
 
@@ -46,9 +48,21 @@ If no adapter exists for your system and it has a REST API, see the [Generic RES
 
 ## Step 2: Install the adapter
 
-The Sync image does not include any adapter. Until an active version of the adapter is installed, registering a sync configuration that names it reports `missing-adapter`. An Adapter Manager or an administrator installs a version from the OpsMill adapter repository:
+The Sync image does not include any adapter. Until an active version of the adapter is installed, registering a sync configuration that names it reports `missing-adapter`. An administrator saves the OpsMill adapter repository as an adapter source, and an Adapter Manager or an administrator installs a version from it.
 
 {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+1. Open **Adapters**. As an administrator, select **Add the OpsMill repository**. This saves `https://github.com/opsmill/infrahub-sync-adapters` with no token.
+2. Select the saved adapter source, then **Install from** and its name. Enter `netbox/v1.0.1` as the tag and `adapters/netbox` as the directory.
+3. Select **Check** to run the checks of an install without storing anything, or **Install without a check**.
+
+An Adapter Manager who is not an administrator does not see the saved adapter sources. They select **Install from a saved source** and enter the name of a source that an administrator saved.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
@@ -56,41 +70,59 @@ infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory 
   --reason "NetBox adapter 1.0.1"
 ```
 
-Run `infrahub-sync adapters list` to check that the version is active. [NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes upgrades and removals.
+Run `infrahub-sync adapters list` to check that the version is active.
+
+  </TabItem>
+</Tabs>
+
+[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Manage adapter versions](../deploy/install/adapters.mdx#install-an-adapter-version) describes upgrades and removals.
 
 ## Step 3: Store the credentials
 
-The sync configuration holds no token. It names two stored credentials, one for the source and one for Infrahub. A Credential Manager or an administrator creates each one. The command asks for the value and does not echo it:
+The sync configuration holds no token. It names two stored credentials, one for the source and one for Infrahub. A Credential Manager or an administrator creates each one. Name them `netbox-token` and `infrahub-token`, as the example in step 5 does.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+On **Credentials**, select **New credential**. Enter the **Name** and a **Description**, choose **Token**, enter the token, and select **Create credential**. Do this once for `netbox-token` and once for `infrahub-token`. No page shows the value afterwards.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+Each command asks for the value and does not echo it:
 
 ```bash
 infrahub-sync credentials create netbox-token
 infrahub-sync credentials create infrahub-token
 ```
 
-Use a NetBox API token and an Infrahub API token created under your account settings. A login password does not work for Infrahub. [Manage stored credentials](../integrations/credentials.mdx) describes the fields and the commands to change or delete a credential.
+  </TabItem>
+</Tabs>
+
+Use a NetBox API token for `netbox-token` and an Infrahub API token that you created in your Infrahub account settings for `infrahub-token`. [Manage stored credentials](../integrations/credentials.mdx) describes the fields and how to change or delete a credential.
 
 Registering is refused while a credential that the sync configuration names does not exist, so create both credentials before step 6.
 
 ## Step 4: Load the Infrahub schema
 
-Infrahub holds the kinds a sync writes only when you have loaded a schema that defines them. Registering a sync configuration does not load a schema, and a plan for a kind that the branch does not hold reports the kind as missing. This is the first problem a new reader meets, so do it before you write the sync configuration.
+Infrahub holds the kinds a sync writes only when you have loaded a schema that defines them. Registering a sync configuration does not load a schema, and validation reports each mapped kind that the branch does not hold. This is the first problem a new reader meets, so load the schema before you write the sync configuration.
 
-For NetBox, the `infrahub/traditional-infrastructure-sot` collection in the [Infrahub Marketplace](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot) is the schema that the [NetBox adapter page](../integrations/netbox.mdx) maps to. {/* TODO: confirm that the collection loads without edits into a trial Infrahub and matches the worked example below. Who can supply it: the maintainer of the NetBox example. */} The other adapter pages link a schema that matches their example mapping.
+For NetBox, the [`infrahub/traditional-infrastructure-sot` collection](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot) of the Infrahub Marketplace is the schema that the [NetBox adapter page](../integrations/netbox.mdx#example-sync-configuration) maps to. {/* TODO: confirm that the collection loads without edits into a trial Infrahub and that the kinds in step 5 exist in it. Who can supply it: the maintainer of the NetBox example. */} The pages of the other adapters link a schema that matches their example mapping.
 
-Load the schema into the branch where you plan to write, with `infrahubctl`. [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch) lists the steps. In Infrahub, select the branch and check that each kind the sync configuration will write exists. To create a branch for the sync, run `infrahubctl branch create BRANCH_NAME` with the same address and token settings, before you load the schema.
+Load the schema into the branch where you plan to write, with `infrahubctl`. [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch) lists the steps, including `infrahubctl branch create BRANCH_NAME` for a new branch. In Infrahub, select the branch and check that each kind the sync configuration will write exists.
 
-The schema file and the sync configuration have different purposes. The schema file defines the kinds and fields in Infrahub, and you load it with `infrahubctl`. The sync configuration declares the source, the destination, the mapping and the names of the stored credentials, and you register it with the `infrahub-sync` CLI.
+The schema file and the sync configuration have different purposes. The schema file defines the kinds and fields in Infrahub, and you load it with `infrahubctl`. The sync configuration declares the source, the destination, the mapping and the names of the stored credentials, and you register it with Infrahub Sync.
 
 ## Step 5: Write a sync configuration
 
-A sync configuration names the source and the destination, and maps each source endpoint to an Infrahub kind. Start with one or two kinds. This one maps NetBox sites and devices to the kinds `TestingSite` and `TestingDevice`:
+A sync configuration names the source and the destination, and maps each source endpoint to an Infrahub kind. Start with one or two kinds. This one maps NetBox tags and sites to the kinds `BuiltinTag` and `LocationSite`. It is a shortened form of `examples/netbox_to_infrahub/sync-configuration.yml`. Save it as `sync-configuration.yml`:
 
 {/* TODO: the example configurations and sync configurations will be renamed; replace this configuration with the renamed example when it exists. Who can supply it: the maintainer of the examples. */}
 
 ```yaml
 format_version: 1
 configuration:
-  name: netbox-evaluation
+  name: from-netbox
   source:
     name: netbox
     credential: netbox-token
@@ -102,50 +134,78 @@ configuration:
     settings:
       url: REPLACE_WITH_INFRAHUB_URL
   schema_mapping:
-    - name: TestingSite
+    - name: BuiltinTag
+      mapping: extras.tags
+      identifiers: ["name"]
+      fields:
+        - name: name
+          mapping: name
+        - name: description
+          mapping: description
+    - name: LocationSite
       mapping: dcim.sites
-      identifiers: [name]
+      identifiers: ["name"]
       fields:
         - name: name
+          mapping: slug
+        - name: description
           mapping: name
-    - name: TestingDevice
-      mapping: dcim.devices
-      identifiers: [name]
-      fields:
-        - name: name
-          mapping: name
-        - name: model
-          mapping: device_type.model
-        - name: serial
-          mapping: serial
-        - name: site
-          mapping: site
-          reference: TestingSite
+        - name: status
+          mapping: status.value
+        - name: tags
+          mapping: tags
+          reference: BuiltinTag
 ```
 
-Replace both URLs with addresses that the worker container can reach. The worker reads the source and writes to Infrahub, and `localhost` inside the worker container is the worker itself. An address that works in your browser can therefore fail in the sync. Write no `token` in `settings`: registration refuses a block that holds one.
+Replace both URLs with addresses that the worker container can reach. The worker reads the source and writes to Infrahub, and `localhost` inside the worker container is the worker itself. An address that works in your browser can therefore fail in the sync. Write no `token` in `settings`: validation refuses a block that holds one, with `inline-credential-value`.
+
+You do not list the kinds in write order. Infrahub Sync computes the order from the `reference` fields, so `BuiltinTag` is written before `LocationSite`.
 
 [Write a sync configuration](../mapping/write-a-configuration.mdx) describes each key. To draft the configuration with an AI agent, see [Use Infrahub Sync with an AI agent](../automate/ai-agent.mdx), and review the result before you register it.
 
 ## Step 6: Register and validate
 
-A Configuration Manager or an administrator registers the sync configuration:
+A Configuration Manager or an administrator registers the sync configuration and validates the registered version against the branch you will write to.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+1. Open **Configurations** and drop `sync-configuration.yml` on **Register a configuration**, or select **choose a file**.
+2. In the review step, set **Validation branch** to the branch where you loaded the schema. Read the result.
+3. Fix each error and drop the file again. **Register** is enabled only when the result is "Valid against branch" and the branch name.
+4. Select **Register**. The web interface opens the page of the configuration at version 1.
+
+</TabItem>
+<TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync configs register sync-configuration.yml --reason "register first sync"
 ```
 
-The output includes a `config_id` and a `registry_version`, which is `1` for a new registration. Every later command names the sync configuration by these two values. Validate the registered version against the branch you will write to:
+The output includes a `config_id` and a `registry_version`, which is `1` for a new registration. Every later command names the sync configuration by these two values, and accepts its name in place of the `config_id`. Validate the registered version against the branch:
 
 ```bash
 infrahub-sync configs validate CONFIG_ID 1 --branch BRANCH
 ```
 
-Validation reports problems in the declared content, each named credential that does not exist, and each mapped kind, attribute or relationship that the branch schema does not hold. It does not connect to the source system. Resolve every finding with `severity=error` before you plan. To change the sync configuration later, register a new version with `infrahub-sync configs version`; [Sync configuration](../mapping/register-and-validate.mdx#registration-and-versions) describes versions.
+The command exits with code 1 when a finding is an error. If you run the CLI through the `cli` service of a Compose deployment, mount the file into the container first; see [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
+
+  </TabItem>
+</Tabs>
+
+Validation reports problems in the declared content, each named credential that does not exist, and each mapped kind, attribute or relationship that the branch schema does not hold. It does not read the source system. Resolve every finding with `severity=error` before you plan. To change the sync configuration later, register a new version; [Register and validate a sync configuration](../mapping/register-and-validate.mdx#registration-and-versions) describes versions.
 
 ## Step 7: Create a plan and review it
 
-The worker reads the source and the destination and saves a plan. It writes nothing to Infrahub:
+The worker reads the source and the destination and saves a plan. It writes nothing to Infrahub.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+On the page of the configuration, select **Start run**. In **Destination branch**, enter the branch, select **Plan for review**, then select **Create plan**. The page of the new run shows the plan when the worker has saved it. Select **Review** to view the creates and updates.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
 
 ```bash
 infrahub-sync plan --config-id CONFIG_ID --version 1 \
@@ -153,26 +213,32 @@ infrahub-sync plan --config-id CONFIG_ID --version 1 \
 infrahub-sync runs plan RUN_ID --detail
 ```
 
-`plan` prints the `run_id`, the `plan_checksum` and the number of operations by action and kind. Check these in the plan:
+`plan` prints the `run_id`, the `plan_checksum`, `checksum_ok` and the number of operations by action and kind. Expect `checksum_ok: true`.
 
-- `plan` also prints `checksum_ok`; expect `checksum_ok: true`.
+  </TabItem>
+</Tabs>
+
+Check these in the plan:
+
 - On a branch that holds none of the mapped kinds, expect a create for each source record. An empty plan means either that the source has no records or that the destination already matches it. Find out which.
-- Check the device names, models, serial values and the site of a few devices.
-- Read `left_out` and `problems`. The plan leaves out a record that cannot be written as it is, and every record that depends on it. [Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records) explains each line.
+- Check the names, descriptions and statuses of a few sites, and their tags.
+- Read the records that the plan left out and its problems. The plan leaves out a record that cannot be written as it is, and every record that depends on it. [Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records) explains each line.
 
-The plan can contain deletes: a delete is listed for a node in Infrahub that the source does not contain. The plan records a delete and an apply never executes it ([ADR 0004](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0004-deletes-are-recorded-but-never-executed.md)). The plan lists no delete for a node that Infrahub creates itself, such as the built-in `default` namespace.
-
-{/* TODO: the older pages say the plan reads the Infrahub schema when it starts and computes the write order from the mapping; this was not checked in the code. Who can supply it: the maintainer of the plan code. */}
-
-## When the plan fails
-
-If a command fails, its error output includes the `run_id`. Read the record of the sync with `infrahub-sync runs show RUN_ID` and `infrahub-sync runs results RUN_ID`. `runs show` reports the status and the Prefect execution ID (`flow_run_id`), and `runs results` prints the saved evidence of the failure, including the stage and the error types, without the exception messages. For more detail, read the log of the sync; see [Recover a failed sync](../history-and-recovery/recover.mdx#find-why-the-sync-failed) and [Read the logs](../deploy/observe/logs.mdx). If the messages report a connection failure to the source, check the source URL and whether the worker container can reach it. Both URLs in the sync configuration must be addresses that the worker container can reach: `localhost` and `127.0.0.1` inside the worker refer to that container. When Infrahub or the source runs in containers on the same host, publish it on an address that containers can reach, and use `http://<host-IP>:<port>`. To replace a token, run `infrahub-sync credentials set <name>`. After a change to the file, register and validate the new version.
-
-Do not run `source .env`: the file holds the internal credentials of the deployment, and the CLI needs only the Sync API address and token.
+The plan can list deletes: a delete is listed for a node in Infrahub that the source does not contain. The plan records a delete and an apply never executes it ([ADR 0004](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0004-deletes-are-recorded-but-never-executed.md)). The plan lists no delete for a node that Infrahub created itself.
 
 ## Step 8: Apply the plan and view the result
 
-Pass the checksum that the review printed and the same branch that you gave `plan`:
+Apply the plan that you reviewed. The apply writes exactly that plan, identified by its checksum, to the same branch that you gave to the plan.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+On the page of the run, select **Apply**, type the destination branch to confirm it, and select the button that names the number of changes. When the plan left out records, the dialog asks you to confirm that you reviewed them.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+Pass the checksum that the review printed and the same branch that you gave to `plan`:
 
 ```bash
 infrahub-sync apply RUN_ID --expected-checksum CHECKSUM \
@@ -180,90 +246,33 @@ infrahub-sync apply RUN_ID --expected-checksum CHECKSUM \
 infrahub-sync runs show RUN_ID
 ```
 
-The Sync service refuses the apply before it writes when the checksum does not match the saved plan. When the plan left out records, add `--confirm-left-out` to confirm that you reviewed them. The apply is finished when `runs show` reports `phase: applied` and `execution_state: completed`. To run the checks of an apply against the destination first, without writing, use `infrahub-sync verify RUN_ID`; [Verify the plan against the destination](../plan-and-apply/create-review-apply.mdx#verify-the-plan-against-infrahub) describes it.
+The Sync service refuses the apply before it writes when the checksum does not match the saved plan. When the plan left out records, add `--confirm-left-out` to confirm that you reviewed them. The apply is finished when `runs show` reports `phase: applied` and `execution_state: completed`.
+
+  </TabItem>
+</Tabs>
+
+To run the checks of an apply against the destination first, without writing, see [Verify the plan against Infrahub](../plan-and-apply/create-review-apply.mdx#verify-the-plan-against-infrahub).
 
 ## Verification
 
 Check these in Infrahub, on the branch you applied to:
 
 - The kinds you mapped hold nodes, and the count matches the creates in the plan.
-- Open one device and compare its name, model, serial and site with the source.
+- Open one site and compare its name, description, status and tags with NetBox.
 - Create a new plan for the same sync configuration. After a successful apply of an unchanged mapping, expect no creates and no updates. {/* TODO: confirm this expectation against a run on a current build. Who can supply it: the maintainer. */}
 
-If a run fails, [Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed) describes how to read its failure type, and [Troubleshoot a deployment](../deploy/troubleshoot.mdx) covers the deployment.
+## When a step fails
 
-## Run the CLI from the Compose deployment
+- A command fails: its error output includes the `run_id`. Read the status with `infrahub-sync runs show RUN_ID` and the saved evidence of the failure with `infrahub-sync runs results RUN_ID`. [Recover a failed sync](../history-and-recovery/recover.mdx#find-why-the-sync-failed) describes how to read the failure type, and [Read the logs](../deploy/observe/logs.mdx) describes the log of the sync.
+- The messages report a connection failure to the source: check the source URL and whether the worker container can reach it. `localhost` and `127.0.0.1` inside the worker refer to that container. When Infrahub or the source runs in containers on the same host, publish it on an address that containers can reach, and use `http://<host-IP>:<port>`.
+- A token is wrong: run `infrahub-sync credentials set <name>` to replace it. In the web interface, select **Change value** on **Credentials**.
+- You changed the file: register it as a new version and validate it again.
 
-Run the `infrahub-sync` CLI from your machine against the published Sync API port.
-To install it, see [Install the CLI](./install.mdx#install-the-cli).
-From the directory that holds `.env`, point it at this deployment, then run a
-command:
-
-```bash
-export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
-export INFRAHUB_SYNC_API_TOKEN="$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)"
-infrahub-sync configs list
-```
-
-If `.env` sets `INFRAHUB_SYNC_API_PORT`, use that port in the URL instead of `8000`.
-`INFRAHUB_SYNC_BIND_ADDRESS` sets which network interfaces of the Docker host accept
-connections; it is not an address to put in the URL. To run the CLI from another
-machine, use the Docker host's hostname or IP address that this machine can reach, for
-example `http://sync.example.invalid:8000`. This works only when
-`INFRAHUB_SYNC_BIND_ADDRESS` includes that interface: the default, `127.0.0.1`, accepts
-connections from the Docker host itself only. That machine has no `.env`, so set
-`INFRAHUB_SYNC_API_TOKEN` to the `INFRAHUB_SYNC_API_TOKEN` value from `.env` on the
-Docker host instead of running the `sed` line.
-
-The exported `INFRAHUB_SYNC_API_TOKEN` also overrides the value in `.env` for every
-`docker compose` command you run from this shell, including the `cli` service. After
-you change the token in `.env`, export it again, or open a new shell.
-
-A CLI installed on a workstation can sign in with an account name and password
-instead of a token. `INFRAHUB_SYNC_API_TOKEN`, when set and not empty, takes precedence over
-the saved session, so unset it first if you exported it in the steps above:
-
-```bash
-unset INFRAHUB_SYNC_API_TOKEN
-export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
-infrahub-sync login --name admin
-infrahub-sync whoami
-```
-
-`login` asks for the password without showing it and saves a session for that
-Sync API address. See [Sign in from a workstation](../deploy/security/accounts.mdx#sign-in-from-a-workstation).
-
-See [Connect the CLI to the Sync API](./install.mdx#connect-the-cli-to-the-sync-api).
-The commands on this page use the CLI this way.
-
-The deployment also has a `cli` service. It runs the same CLI in a container of
-the same image, on the deployment's own network, so any command on this page can
-also run as `docker compose run --rm --no-deps -T cli <command>`:
-
-```bash
-docker compose run --rm --no-deps -T cli configs list
-```
-
-The `cli` service sits in the `cli` profile, so `up` never starts it, and
-`docker compose run` uses it all the same. It presents `INFRAHUB_SYNC_API_TOKEN`
-from `.env`: the `admin` token, or a token that an account created. The service
-keeps no file, so `infrahub-sync login` does not keep a session there. With
-`INFRAHUB_SYNC_API_TOKEN` empty, the API refuses every `cli` call.
-
-Each call is one container: nothing is published, no service is started as a
-side effect, no volume is kept, and the container is removed when the command
-ends. `docker compose run --rm --no-deps -T cli --help` displays help for the
-CLI, and everything after `cli` is passed through as given.
-
-The `cli` service is given the address and the token of the Sync API and nothing
-else. It gets no storage, Prefect, source, or destination credential, and no
-Docker socket. Every command it runs calls only the Sync API, except
-`configs convert`: that command reads the declaration of the source adapter from the Sync API,
-and with `--live-schema` it also reads the schema of the destination Infrahub without a token.
+[Troubleshoot a deployment](../deploy/troubleshoot.mdx) covers problems of the deployment itself.
 
 ## Adapters for other systems
 
-For another adapter, change the adapter name, the stored credential and the source field names in the mapping. Each adapter page has its own example mapping and schema.
+For another adapter, change the adapter name, the stored credential and the source endpoints in the mapping. Each adapter page has its own example mapping, and most link a schema.
 
 | Source system | Stored credential fields | Page |
 | --- | --- | --- |
@@ -272,8 +281,11 @@ For another adapter, change the adapter name, the stored credential and the sour
 | IP Fabric | `token` | [IP Fabric adapter](../integrations/ipfabric.mdx) |
 | Slurp'it | `token` | [Slurp'it adapter](../integrations/slurpit.mdx) |
 | Cisco ACI | `username` and `password` | [Cisco ACI adapter](../integrations/aci.mdx) |
-
-{/* TODO: add the other adapters (Peering Manager, Prometheus, Microsoft Graph, Webex, Generic REST API) and a column for the source field names; each adapter page has to be read for both. Who can supply it: the author of each adapter page. */}
+| Microsoft Graph | `token` | [Microsoft Graph adapter](../integrations/msgraph.mdx) |
+| Webex | `token` | [Webex adapter](../integrations/webex.mdx) |
+| Peering Manager, source or destination | `token`, `username` and `password` for the `basic` value of the `auth_method` setting, or none for `none` | [Peering Manager adapter](../integrations/peering-manager.mdx) |
+| Prometheus | None for the default `none` value of the `auth_method` setting. `token` for `bearer`, or `username` and `password` for `basic` | [Prometheus adapter](../integrations/prometheus.mdx) |
+| Generic REST API | `token`, `username` and `password` for the `basic` value of the `auth_method` setting, or none for `none` | [Generic REST API adapter](../integrations/genericrestapi.mdx) |
 
 ## Next steps
 
