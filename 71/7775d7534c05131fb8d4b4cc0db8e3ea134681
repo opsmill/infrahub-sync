@@ -1,0 +1,33 @@
+dev/specs/docs/reference-config.checks.md
+  s_522254d0bc0ca3::t_0f42d3f2a22858 27-32
+dev/specs/docs/reference-config.md
+  s_522254d0bc0ca3::t_d2913a8e6d71a6 9-24
+dev/specs/docs/reference-config.questions.md
+  s_522254d0bc0ca3::t_3e942b7e40f715 1-5
+docs/docs/reference/config.mdx
+  s_f018e6a746a909::t_c765e640dae654 3,35,45-46,61-62,64,66-78,87,98,100-103,110,116-118,131,133-134,136,138,149-150,152-153,155,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "717775d7534c05131fb8d4b4cc0db8e3ea134681",
+  "prompts": {},
+  "sessions": {
+    "s_522254d0bc0ca3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ac0d2d06b243a10db",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_f018e6a746a909": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a2e056fafc7cd3a73",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
