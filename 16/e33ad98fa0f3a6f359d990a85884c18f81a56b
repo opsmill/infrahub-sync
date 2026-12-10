@@ -1,0 +1,26 @@
+docs/docs/introduction/web-interface.mdx
+  s_902467517a6b7a::t_bdab0de575f5fa 48,78,111
+  s_902467517a6b7a::t_d3aec3b1fc8d23 5,7,9,11,17,19,21,23-24,26-32,38,40-44,46,50,52,54,56,58,60,64,70,72,74,76,79-81,83,85,91-92,96-109
+  s_902467517a6b7a::t_cbab859eb2ec9f 62,68,87-90
+  s_902467517a6b7a::t_5a6a6f1507d0c9 77,86,110
+dev/specs/docs/introduction-web-interface.md
+  s_902467517a6b7a::t_d3efb62eaa7660 1-34
+dev/specs/docs/introduction-web-interface.checks.md
+  s_902467517a6b7a::t_a8a49aca4e10ac 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16e33ad98fa0f3a6f359d990a85884c18f81a56b",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
