@@ -122,3 +122,23 @@ Written without a user; each gate continued automatically.
 - Subject and verb walks: see the checks file beside this outline, with counts.
 - Step 10: the pull request description for the group is `dev/specs/docs/automate-reference.pr.md`.
 - Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read, with the reason: `02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md` (the sidebar and redirects are not changed in this round).
+
+## Round 2 (full pass against the code at branch head)
+
+Work type: new feature docs (code is the main source). Placement: unchanged, `automate/python-client.mdx` (plan entry; navigation map covers the Infrahub main site only).
+
+What the code check changed in the plan and the earlier draft:
+
+- Install: releases before 3.0 have no `infrahub_sync/client` (`git ls-tree origin/main`: 0 files), and a plain `pip install` skips pre-releases, so the page gives `pip install --pre infrahub-sync`. Python is 3.11 to 3.13 (`pyproject.toml` `requires-python = ">=3.11,<3.14"`), not 3.10 to 3.13 as the plan says. Resolves open questions 1 and 4.
+- Version match: the client checks only `v3-unstable` in `api_versions` (`client.py` 2097-2103); it does not compare package versions. `get_version()` returns `server_version`, `sdk_version` and `stability` (`models.py` 660-668). The service reports `stability: "unstable"` (`service/compatibility.py` 9-10).
+- `branch`: the declared `destination.settings.branch` wins over the request's `branch`, then `main` (`configuration/runtime.py` 21-33); a non-Infrahub destination refuses a `branch` (`service/service.py` 526-537). A client sync writes straight to that branch.
+- `get_health` returns a report on a 503 only when the body is an unhealthy report; a 503 with the error envelope raises `APIError` (`client.py` 420-449). The earlier draft overstated this.
+- `wait_for_run` returns normally for a `sync` that stopped on left-out records: the run ends phase `planned`, outcome `left-out-review-required` (`service/flow.py` 1988-2025; `cli.py` 2381-2386). A plan with nothing to write ends with outcome `no-change` (`flow.py` 1674).
+- Reading a failure from code: `client.get_results(run_id).stage_failure(stage)` returns `failure_type`, `cause`, `next_action` (`models.py` 1567-1607, 1621-1630).
+- Idempotency: same actor, key, target and body returns the stored answer; another request with that key is `409 idempotency-conflict`; a run admits one write (`reference/sync-http-api.mdx` 16-75). `idempotency_key` is required and must not be blank (`client.py` 2014). This resolves open question 3 from the documented behavior; the page gives a rule, not a format.
+- Added a section on finding or registering the configuration (plan reader actions 3), verify and resume snippets (plan actions 5 and 6) and a schedule snippet (action 7). `approve_run` does not exist; approval is not mentioned.
+- Large replies: `_json` refuses a body over 16 MiB with `ProtocolError` (`client.py` 136, 2161); `get_plan` returns every operation in one reply.
+
+Questions left open: what "unstable" commits to between releases (question 2, already raised); the plan size at which `get_plan` reaches 16 MiB (not known).
+
+Rules read since the last gate: all files of the Start, Research, Plan (except `03-patterns/overview-page-content.md` and `03-patterns/comparison-page.md`: the page is a how-to, not an overview or comparison; and `03-patterns/decision-rules.md` and pattern files: the plan fixes one page), Draft, Build and Ship rows; plus `02-workflow/step-2.5-spec-review.md` and `_checklist.md`. Not read: `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md` (sidebar and URL do not change).

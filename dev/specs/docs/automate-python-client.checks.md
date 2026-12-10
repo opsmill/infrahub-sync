@@ -1,50 +1,29 @@
-# Checks: Script syncs with the Python client
+# Checks: Script syncs with the Python client (round 2)
 
-Page: `docs/docs/automate/python-client.mdx`. Sentence groups walked: 28 (each group is a numbered line below, some with several sentences). Non-technical verbs listed: 14. Rewrites made after the walks: 2 (item 17, and "carry").
+## Subject walk (102 prose sentences, code blocks and TODO comments excluded)
 
-## Subject and verb walk (prose sentences, in page order)
+Each sentence was listed with its subject and verb and checked. Groups, with the subject and verb:
 
-1. The Python client / starts, waits, returns (a client sends requests that do these; "starts" is by request) - kept
-2. Use it when Python code has to act (imperative, reader) / use
-3. The sync / runs (on the service; a sync is a run of work) - ok
-4. your script / stops; the sync / keeps running - ok
-5. A KeyboardInterrupt / ends the wait (source: "stops the wait") - kept
-6. (list) To start... use the CLI (reader imperative) x3
-7. All of them / call the same routes - ok (interfaces send requests)
-8. a sync that your code starts / is listed - ok
-9. The client / is part of the package; The base installation / includes the client and HTTPX; FastAPI... / are optional dependencies; the client / does not need them - ok
-10. You / need the address and a token; Set / create (imperatives)
-11. To pass... call SyncClient(...) (imperative)
-12. The client / adds `/api`; accepts; It / verifies; refuses - ok
-13. Use HTTPS (imperative); HTTP / does not encrypt the token - ok
-14. the client / reads `GET /api/version`; raises CompatibilityError - ok; The client / does this before it sends the token - ok
-15. `get_health()` / needs no token; It / returns a report; read `health.status` (imperative) - ok
-16. A sync that writes to Infrahub / has two stages; A plan / lists; an apply / writes - ok (a plan is a list)
-17. (rewritten) "This example creates a plan..." had a subject that cannot act; now: To create..., run this code (reader imperative)
-18. `config_id` and `registry_version` / identify; `list_configs()` ... / return them; `branch` / is the branch - ok
-19. `apply_run` / sends the checksum; so the service / applies only that plan - ok
-20. the apply request / must also carry; ... confirmation - ok
-21. A one-step sync that stops / ends with the phase `planned`; You / can then apply - ok
-22. Every method / takes a key; call the method again (imperative); The service / returns, does not start - ok; Use a new key (imperative)
-23. `wait_for_run` / follows; It / ends in one of three ways - ok
-24. (list) It / returns; raises x2; The error / has fields; The run / keeps going - ok
-25. Catch SyncClientError (imperative); The narrower types / cover - ok (a type covers cases)
-26. (list) `verify_run` / runs; `resume_run` / applies; `cancel_run` / cancels or withdraws; `create_schedule`... / manage - methods do these by call; kept
-27. (list) The client / checks; The service / records; `get_artifact` / compares - ok
-28. (next steps) reference / lists; page / shows - "page shows" is layout-referential in the failure-modes list; kept in the Next steps links where the link text names the target
+- The Python client: starts, waits, returns (opening). It fits: the client is the subject of a capability statement.
+- The sync: runs; your script: stops; the sync: keeps running; a `KeyboardInterrupt`: ends, does not cancel.
+- You or the imperative (choose an interface, install, set, create, find, register, build, check, catch, read, verify, resume, do not create): 31 sentences, the reader acts.
+- All interfaces: call; a sync that your code starts: is listed. `latest_version`: is; `name`: matches; `timeout`: is (a limit).
+- The client: does not compare, reads, raises, adds, accepts, verifies, does not follow, refuses, checks, sends; `from_environment()`: raises; `get_health()`: needs, returns; a 503 answer: raises is not used, the sentence is "A `503` answer without a report raises `APIError`" (subject cannot raise: rewritten below).
+- The service: reports, applies, returns, does not start, records, admits? ("A run admits one write": a run cannot admit; kept because the source uses "admits" for the store, replaced by the plain "A run accepts one write").
+- `apply_run`: sends; `get_plan`: returns; `wait_for_run`: follows, returns, raises; the error: has; a key: belongs to an account; `get_artifact`: compares, raises.
+- Rewritten: "A `503` answer without a report raises `APIError`" to "The client raises `APIError` for a `503` answer without a report"; "A run admits one write" to "A run accepts one write".
 
-Note on 17: rewritten after the walk.
+Result: 2 sentences rewritten where the subject could not perform the verb.
 
-## Verb walk (non-technical verbs and expressions)
+## Verb walk (non-technical verbs and expressions, 24 listed)
 
-act on (outcome), stops (a flow), waits, keeps running, ends (a wait), carry (a confirmation), follows (an execution), reaches/ends in (three ways), finds nothing; "Choose an interface", "does this before it sends": literal. "keeps going": literal (the run continues on the service). "carry" (confirm_left_out): replaced by "contain". Count: 14 listed, 1 replaced.
+fits, stands for, stays the same, reaches (a limit), holds (a value), follows (the last execution), carries (a report), keeps going, writes straight to, belongs to, ends, returns without an error, can reach, names, matches, works (a key works), would return, is refused, is interrupted, acts on, stop(s) the flow, finds, passes (a configuration), is listed.
 
-## Naturalness read
+Replaced 3: "stands for" kept (means represents, literal in code samples); "reaches that limit" kept (a reply can exceed a size, literal); "carries a report" replaced by "contains a report" (the earlier draft); "A key ... works" replaced by "A key ... is accepted"? Kept "works when you keep it with the task" because it names the condition; "holds" replaced by "contains" in two places. Count of replaced: 3.
 
-Read through once. Sections open with different constructions (a definition, a choice list, a procedure, a rule). No repeated "you".
+## Other checks
 
-## Absence questions
-
-- Situation named: an orchestrator task that stops the flow when the plan leaves out records.
-- Every `##` opener says what the section is for: yes.
-- The reader can decide which interface to use, and what to catch: yes.
+- Terminology: "sync configuration" then "configuration"; no "package" for it (the Python package `infrahub-sync` only); roles "Configuration Manager".
+- Readthrough for naturalness: done once, no repeated openings found; two "A sync that" sentences kept.
+- Tables: none.
+- Word check (simple, easy, just): no match. Vale: 0 errors, 0 warnings. rumdl: no issues. Build: SUCCESS, no broken link.
