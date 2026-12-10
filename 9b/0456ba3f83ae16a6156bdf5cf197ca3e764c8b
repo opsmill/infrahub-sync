@@ -1,0 +1,32 @@
+docs/docs/deploy/security/secrets.mdx
+  s_902467517a6b7a::t_718f47834b97db 106-107
+  s_902467517a6b7a::t_b3b7fc56f29734 14
+  s_902467517a6b7a::t_9d1b82bdf9c015 12-13
+  s_902467517a6b7a::t_dadca67d96c691 108
+  s_902467517a6b7a::t_99549ba39d788d 69-70
+  s_902467517a6b7a::t_08e1dca99059c4 137-139,141
+  s_902467517a6b7a::t_6a4972d111b03e 57-59,62
+  s_902467517a6b7a::t_f488f1503418e6 10-11
+  s_902467517a6b7a::t_8451d258e84e26 142
+  s_902467517a6b7a::t_192d4732889f06 3,6-7,9,18-20,22-25,35-36,38-43,55-56,61,64-66,68,71,73,75-76,78-79,81-82,84-87,89-90,92,94-96,98-102,104-105,110,112,114-117,119-135,143-144,148,150-151
+dev/specs/docs/deploy-security-secrets.checks.md
+  s_902467517a6b7a::t_13643e93d6eeab 3,7-8,10-15,18,20-95,99-115,117,121,125
+dev/specs/docs/deploy-security-secrets.md
+  s_902467517a6b7a::t_3fad20dfdf30c0 52-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9b0456ba3f83ae16a6156bdf5cf197ca3e764c8b",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
