@@ -153,3 +153,36 @@ Kept with a note: 41 "built on" in a link description.
 Read the page once through after the walks. Sections open differently (a definition, a rule list,
 a declaration fact, a procedure, a table, an example). "Registration refuses" opens three
 sentences in different sections; kept because each names a different check.
+
+## Second pass (2026-12-10): new and changed prose
+
+Subject walk, 22 sentences and table cells (subject / verb; can the subject perform the verb):
+
+1. description: reader (imperative) / check, install, write. Yes.
+2. "To check your API ..., follow [the guide]": reader / follow. Yes.
+3. "The Peering Manager and Webex adapters are built on the code of this adapter, and so share its limits": adapters / are built on, share. Yes.
+4. "Each of them is installed as an adapter of its own": passive; the installer is named earlier in the section. Yes.
+5. "a `token`, `username` or `password` written in `settings`: with `inline-credential-value` ...": continues "Registration refuses". Yes.
+6. "The credential holds these values": credential / holds. Yes.
+7. "Registration also refuses a block that names a credential that does not exist ...": registration / refuses. Yes.
+8. "For a `reference` field that fills a list, the adapter reads a list ...": adapter / reads. Yes (rewritten from "a field reads").
+9. "When the response is a JSON array, the plan fails with `internal_error`": plan / fails. Yes (rewritten from "the read fails").
+10. "Registration reports a finding code": registration / reports. Yes.
+11. "`plan` and `runs show` print a failure type and a fixed cause": commands / print. Yes (rewritten from "A failed plan shows").
+12. "That message is in the worker log and on the Prefect flow run": message / is in. Yes.
+13. Row: "The API answered `401` or `403`": API / answered. Yes.
+14. Row: "The worker cannot reach `url`, or the API answered a status ...": worker, API. Yes.
+15. Row: "`url`, `api_endpoint` and the mapping may not form the API's path": parts / form. Yes.
+16. Row: "The API did not answer within `timeout` seconds, or the worker does not trust its certificate". Yes.
+17. Row: "The path returns a page that is not JSON": path / returns. Kept from the first pass.
+18. Row: "A record has no `id` ...": record / has. Yes.
+19. Row: "a plain `mapping` fills a list attribute": mapping / fills. Yes, as in Limits.
+20. "The adapter reads every network that PeeringDB returns, and the filter then keeps ...": adapter / reads; filter / keeps. Yes.
+21. "PeeringDB also gives public, rate-limited access without a key": PeeringDB / gives. Yes.
+22. Related-page entries: noun phrases, no verb to walk.
+
+Rewritten after the walk: 3 (items 8, 9, 11).
+
+Verb walk, 16 non-technical verbs: check, follow, share, built on, hold, refuse, report, print, fail, answer, return, keep, fill, read, give, form. Replaced: none. "Built on" is the only figurative candidate; it is kept because it says the adapter reuses the code of this one, which `adapters/webex/pyproject.toml` and `adapters/peeringmanager/pyproject.toml` confirm (directly, and through the `djangorestapi` base). "Share its limits" is kept: both read with one request per mapping.
+
+Naturalness: read the page continuously after the edits. The troubleshooting intro opens with finding codes and then failure types, the order of the table.
