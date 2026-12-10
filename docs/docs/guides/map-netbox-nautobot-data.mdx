@@ -1,41 +1,27 @@
 ---
 title: Map NetBox and Nautobot data
+description: Change the example mapping for your NetBox or Nautobot 2.x one model at a time, add your custom fields, and choose how IP namespaces are set.
 ---
 
-The example sync configurations map a demonstration NetBox and a Nautobot 2.x with their default models. Your installation has its own custom fields, roles, plugins and IP addressing, so the mapping needs changes before a sync reads your data. Change the mapping one model at a time, add your custom fields, and choose how IP namespaces are set. The result is a sync configuration that maps your models, custom fields and IP addresses to your Infrahub schema.
-
-{/* TODO: the situation above is reasoned from the NetBox discovery brief. The product owner confirms or replaces it. */}
+The example sync configurations map a demonstration NetBox and a Nautobot 2.x with their default models. An installation of your own defines its own custom fields, roles and plugin models, and holds IP addresses in VRFs, so the example mapping needs changes before a sync reads your data. Change the mapping one model at a time, add your custom fields, and choose how IP namespaces are set. The result is a sync configuration that maps your models, custom fields and IP addresses to your Infrahub schema.
 
 ## Before you start
 
-- Run a first sync with the example for your system:
-  [NetBox](../get-started/first-sync.mdx) or
-  [Nautobot](../get-started/first-sync.mdx). Start from a mapping that already runs.
-- Load an Infrahub schema that your mapping writes to. The NetBox example maps to the
-  `infrahub/traditional-infrastructure-sot` schema collection, and the Nautobot example maps to the
-  [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml).
-- Check the versions. The tested NetBox version is 4.6.10; see the [NetBox adapter](../integrations/netbox.mdx).
-  The Nautobot adapter reads Nautobot 2.x only; see the [Nautobot adapter](../integrations/nautobot.mdx).
+- Run a first sync with the example for your system, so that you start from a mapping that already works. [Run your first sync](../get-started/first-sync.mdx) describes the steps, and [Sync the public NetBox demo into Infrahub](../tutorials/netbox-demo-to-infrahub.mdx) runs the NetBox example end to end.
+- Load an Infrahub schema that your mapping writes to; [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx) describes how. The NetBox example maps to the `infrahub/traditional-infrastructure-sot` schema collection, and the Nautobot example maps to the [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml).
+- Check the versions. The tested NetBox version is 4.6.10; see the [NetBox adapter](../integrations/netbox.mdx). The Nautobot adapter reads Nautobot 2.x only; see the [Nautobot adapter](../integrations/nautobot.mdx).
 
-NetBox and Nautobot models do not map one to one to Infrahub kinds. The NetBox example writes sites as
-`LocationSite` nodes. Nautobot 2.x has no site model: sites are records of `dcim.locations` with a
-location type, and the Nautobot example writes them as `LocationGeneric` nodes. The entries below use
-the kinds and endpoints of the example sync configurations. Replace the kinds with the ones in your schema.
+NetBox and Nautobot models do not map one to one to Infrahub kinds. The NetBox example writes sites as `LocationSite` nodes. Nautobot 2.x has no site model: sites are records of `dcim.locations` with a location type, and the Nautobot example writes them as `LocationGeneric` nodes. The entries below use the kinds and endpoints of the example sync configurations, `examples/netbox_to_infrahub/sync-configuration.yml` and `examples/nautobot_to_infrahub/sync-configuration.yml`. Replace the kinds with the ones in your schema.
 
-The mapping syntax, with identifiers, filters and transforms, is in
-[Write a sync configuration](../mapping/write-a-configuration.mdx) and the
-[schema mapping reference](../reference/schema-mapping.mdx).
+The mapping syntax, with identifiers, filters and transforms, is in [Write a sync configuration](../mapping/write-a-configuration.mdx) and the [Schema mapping reference](../reference/schema-mapping.mdx).
 
 ## Map one model at a time
 
-Add one model to the mapping, create a plan, and read it before you add the next. A `mapping` is the
-endpoint of the source API, written `<app>.<endpoint>` with the plural name that the API uses, such as
-`dcim.sites` or `ipam.ip-addresses`.
+Add one model to the mapping, create a plan, and read it before you add the next. The `mapping` of an entry is the endpoint of the source API, written `<app>.<endpoint>` with the plural name that the API uses, such as `dcim.sites` or `ipam.ip-addresses`.
 
 ### Sites and locations
 
-In NetBox, a site is the `dcim.sites` endpoint. The example identifies a `LocationSite` by its `name`
-and takes the name from the NetBox `slug`:
+In NetBox, a site is a record of the `dcim.sites` endpoint. The example identifies a `LocationSite` by its `name` and takes the name from the NetBox `slug`:
 
 ```yaml
 - name: LocationSite
@@ -48,8 +34,7 @@ and takes the name from the NetBox `slug`:
       mapping: name
 ```
 
-In Nautobot 2.x, a site is a location. Each location refers to a location type and a status. The
-example maps both as references to their own kinds:
+In Nautobot 2.x, a site is a location. Each location refers to a location type and a status. The example maps both as references to their own kinds:
 
 ```yaml
 - name: LocationGeneric
@@ -66,15 +51,11 @@ example maps both as references to their own kinds:
       reference: StatusGeneric
 ```
 
-Nautobot requires a status on every location and device and a role on every device. A record that
-lacks one fails the run, also when your mapping does not read the field.
+Nautobot requires a status on every location and device and a role on every device. A record that lacks one fails the run, also when your mapping does not read the field.
 
 ### Devices
 
-A NetBox device has a mandatory site and an optional rack. The Infrahub schema of the example holds one
-`location` relationship that points to a rack or a site, so the example has two `DcimDevice` entries over
-`dcim.devices` with opposite filters: devices in a rack use the rack, and the others use the site. This
-excerpt of the first entry shows the references to the device type, the platform and the rack:
+The Infrahub schema of the example holds one `location` relationship on a device, which points to a rack or to a site. The example therefore has two `DcimDevice` entries over `dcim.devices` with opposite filters: devices in a rack use the rack as their location, and devices without a rack use the site. This excerpt of the first entry shows the references to the device type, the platform and the rack:
 
 ```yaml
 - name: DcimDevice
@@ -97,10 +78,7 @@ excerpt of the first entry shows the references to the device type, the platform
       operation: "is_not_empty"
 ```
 
-NetBox allows a device without a name, and the identifier needs a name, so the example also filters out
-empty names. See
-[`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml)
-for the complete entries.
+NetBox allows a device without a name, and the identifier needs a name, so the example also filters out empty names. Choose the `identifiers` of each entry from a key of your Infrahub kind; see [Destination key for Infrahub writes](../reference/schema-mapping.mdx#destination-key-for-infrahub-writes). The example identifies a device by `location` and `name`, and Infrahub identifies a `DcimDevice` by its name only, so two devices with the same name at two sites are a problem in the plan; the [example README](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/README.md#device-data-that-the-mapping-writes-and-device-data-that-a-plan-lists-as-problems) describes it. The complete entries are in [`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml).
 
 ### Interfaces
 
@@ -118,24 +96,39 @@ An interface is identified by its name and its device, so the mapping references
       reference: DcimDevice
 ```
 
-Nautobot differs from NetBox in three places: a status is a nested record, so map `status.name` where
-NetBox has `status.value`; some fields use `display` where NetBox uses `name`; and custom fields are in
-another part of the response.
+When the plan leaves out a device, it also leaves out the interfaces of that device, because the interface needs its device.
 
-{/* TODO: the path of a Nautobot 2.x custom field in the API response is not in any source. The Nautobot adapter owner can supply it. */}
+### Fields that differ in Nautobot
+
+Nautobot differs from NetBox in two places that a mapping reads:
+
+- A status is a nested record. Map `status.name` where NetBox has `status.value`.
+- A record has a `display` field with its label. The Nautobot example maps the `display` field of a role to the `label` attribute.
+
+To map a field of a nested record, such as `device_type.model`, set `depth: 1` in the source settings; without it, Nautobot returns the nested record as a reference with no such field. See [Settings](../integrations/nautobot.mdx#settings) of the Nautobot adapter.
 
 ### Limit a model
 
-A `filters` entry removes records before the sync maps them. The example limits devices to the ones that
-are in a rack and have a name.
+A `filters` entry removes records before the sync maps them. The example limits devices to the ones that are in a rack and have a name. A filter reads the fields of the source record with dots for nested values, so this entry limits the devices to one tenant of NetBox:
 
-{/* TODO: an example filter that limits a model to one tenant needs a tested field path for the tenant (the reference page uses `tenant.slug`). The adapter owner can confirm it. */}
+```yaml
+- name: DcimDevice
+  mapping: dcim.devices
+  identifiers: ["name"]
+  filters:
+    - field: tenant.slug
+      operation: "=="
+      value: production
+  fields:
+    - name: name
+      mapping: name
+```
+
+A device without a tenant has no `tenant.slug`, so the filter removes it. A filter also affects the records that refer to the removed ones: the plan leaves out a record whose required peer a filter removed, and drops the references to a removed peer from optional relationships. See [Limits](../integrations/netbox.mdx#limits) of the NetBox adapter.
 
 ## Add custom fields
 
-A custom field is not in the mapping until you add it. NetBox returns custom fields under
-`custom_fields` in each record, so the path of a field is `custom_fields.<field name>`. A sync writes
-only the custom fields that the mapping names:
+A custom field is not in the mapping until you add it, and a sync writes only the custom fields that the mapping names. Both systems return the custom fields of a record under `custom_fields`, so the path of a field is `custom_fields.<name>`. In NetBox, the name is the name of the custom field. In Nautobot 2.x, the dictionary is keyed by the `key` of each custom field, as the [Nautobot documentation](https://docs.nautobot.com/projects/core/en/stable/user-guide/platform-functionality/customfield/) describes:
 
 ```yaml
 - name: DcimDevice
@@ -145,21 +138,15 @@ only the custom fields that the mapping names:
       mapping: custom_fields.asset_owner
 ```
 
-`asset_owner` stands for a custom field of your NetBox and an attribute of your Infrahub kind. Add the
-attribute to the Infrahub schema first.
+`asset_owner` stands for a custom field of your NetBox and an attribute of your Infrahub kind. Add the attribute to the Infrahub schema first. When a mapped field is neither an attribute nor a relationship of the kind, validation against the destination reports `destination-schema-mismatch`; see [Register and validate a sync configuration](../mapping/register-and-validate.mdx).
 
 ## Choose how IP namespaces are set
 
-Infrahub identifies a prefix by its namespace and its prefix, and an address by its namespace and its
-address. If your source can hold the same prefix in two VRFs, the two prefixes collide unless they are in
-different namespaces. Like a VRF, a namespace can hold the same address once, and each namespace has its
-own set of addresses.
+Infrahub identifies a prefix by its namespace and its prefix, and an address by its namespace and its address. If your source can hold the same prefix in two VRFs, the two prefixes have the same identity unless they are in different namespaces. Like a VRF, a namespace can hold the same address once, and each namespace has its own set of addresses.
 
 ### NetBox
 
-NetBox has no namespaces, so the mapping derives one from the VRF. The example loads every NetBox VRF as an
-`IpamNamespace` node, and a transform sets `namespace_name` to the name of the VRF of each prefix and
-address. Objects without a VRF go to the `default` namespace that Infrahub provides:
+NetBox has no namespaces, so the mapping derives one from the VRF. The example loads every NetBox VRF as an `IpamNamespace` node, and a transform sets `namespace_name` to the name of the VRF of each prefix and address. Objects without a VRF go to the `default` namespace that Infrahub provides. These entries are excerpts of the example:
 
 ```yaml
 - name: IpamNamespace
@@ -183,12 +170,11 @@ address. Objects without a VRF go to the `default` namespace that Infrahub provi
       expression: '{{ "%r" % (vrf.name if vrf is defined and vrf else "default") }}'
 ```
 
-The `IpamPrefix` entry of the example uses the same transform. Two VRFs with the same name produce the
-same namespace twice, and the run fails while it reads NetBox, before a plan exists. A VRF named `default`
-shares the built-in namespace with every object that has no VRF.
+The `IpamPrefix` entry of the example uses the same transform.
 
-To keep same-name VRFs apart, derive the namespace from the VRF ID, which NetBox does not repeat.
-Replace the transform of the `IpamNamespace`, `IpamPrefix` and `IpamIPAddress` entries:
+Two VRFs with the same name give the same namespace twice. The read does not fail. The plan lists one `duplicate_source_identity` problem for the two VRFs and leaves both out. Prefixes and addresses that hold the same value in both VRFs have the same identity as well, and the plan lists them the same way. In the example, the `IpamVRF` entry also identifies a VRF by its name, so the plan lists one more problem for that kind. A VRF named `default` shares the built-in namespace with every object that has no VRF.
+
+To keep same-name VRFs apart, derive the namespace from the VRF ID, which NetBox does not repeat. In the `IpamNamespace` entry, map `name` to `namespace_name` and add this transform:
 
 ```yaml
 - name: IpamNamespace
@@ -202,26 +188,18 @@ Replace the transform of the `IpamNamespace`, `IpamPrefix` and `IpamIPAddress` e
       expression: '{{ "%r" % ("netbox-vrf-%s" % id) }}'
 ```
 
-The prefix and address entries use `'{{ "%r" % ("netbox-vrf-%s" % vrf.id if vrf is defined and vrf else "default") }}'`.
-This recipe has limits:
+In the `IpamPrefix` and `IpamIPAddress` entries, replace the `namespace_name` transform with `'{{ "%r" % ("netbox-vrf-%s" % vrf.id if vrf is defined and vrf else "default") }}'`. The prefix of a VRF with ID 3 is then in the namespace `netbox-vrf-3`, whatever the VRF is called. This recipe has limits:
 
-- The `IpamVRF` entry still uses the VRF name as its identifier and needs its own unique name.
-- A VRF named `default` gets a namespace of its own, `netbox-vrf-<id>`, and no longer shares the
-  built-in one.
-- The ID belongs to one NetBox instance. A recreated VRF has a new ID and so a new namespace, and two
-  NetBox instances can use the same ID for different VRFs.
+- It covers namespaces, prefixes and addresses. The entries of the recipe have no `vrf` field, so remove that field from the prefix and address entries of the example.
+- The `IpamVRF` entry still uses the VRF name as its identifier, so the plan still lists a `duplicate_source_identity` problem for two VRFs with one name until you give each its own name.
+- A VRF named `default` gets a namespace of its own, `netbox-vrf-<id>`, and no longer shares the built-in one.
+- The ID belongs to one NetBox instance. A recreated VRF has a new ID and so a new namespace, and two NetBox instances can use the same ID for different VRFs.
 
-{/* TODO: the transform expressions of the ID recipe come from the schema mapping reference and were not run for this page. The Sync maintainers test them. */}
-
-If an earlier sync already wrote prefixes and addresses, the sync creates new nodes beside the old ones
-when the namespace identity changes. See
-[Adopt namespaces in an Infrahub that already holds imported data](./migrate-from-netbox-nautobot.mdx#adopt-namespaces-in-an-infrahub-that-already-holds-imported-data).
+If an earlier sync already wrote prefixes and addresses, a sync creates new nodes beside the old ones when the namespace identity changes. See [Adopt namespaces in an Infrahub that already holds imported data](./migrate-from-netbox-nautobot.mdx#adopt-namespaces-in-an-infrahub-that-already-holds-imported-data).
 
 ### Nautobot 2.x
 
-Nautobot 2.x has namespaces of its own, at the `ipam.namespaces` endpoint. Map them and reference them from
-the prefixes. The Nautobot example identifies a prefix by its prefix and its namespace, and an address by
-its address and its prefix:
+Nautobot 2.x has namespaces of its own, at the `ipam.namespaces` endpoint. Map them and reference them from the prefixes, and do not derive a namespace from the VRF name. The Nautobot example identifies a prefix by its prefix and its namespace, and an address by its address and its prefix, so the address is in the namespace of its prefix:
 
 ```yaml
 - name: NautobotNamespace
@@ -240,26 +218,25 @@ its address and its prefix:
     - name: ip_namespace
       mapping: namespace
       reference: NautobotNamespace
+
+- name: InfraIPAddress
+  mapping: ipam.ip-addresses
+  identifiers: ["address", "ip_prefix"]
+  fields:
+    - name: address
+      mapping: address
+    - name: ip_prefix
+      mapping: parent
+      reference: InfraPrefix
 ```
-
-Do not derive the namespace from the VRF name in Nautobot: the source already separates the objects, and
-two VRFs that share a name would collide. Map the native namespace directly into the identity of the prefix, as the example above does, and into the identity of an address through its prefix: `InfraPrefix` is identified by `["prefix", "ip_namespace"]`, and `InfraIPAddress` by `["address", "ip_prefix"]`.
-
-In a measured run, the source supplied the namespaces `Global` and `a4-ns-blue`, and Infrahub also held its built-in `default` namespace. The first plan listed 17 creates and one delete of `default`. The apply created the intended nodes and left the built-in namespace unchanged in identifier, name and description. The second plan listed no create, no update and the same delete. A plan now leaves out the deletes of nodes that Infrahub creates itself, such as `default`, as [ADR 0047](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0047-a-plan-leaves-out-the-deletes-of-nodes-that-infrahub-creates-itself.md) describes, so a plan of this configuration no longer lists that delete. The plan still lists other nodes that exist only in Infrahub as deletes, and an apply never runs them. Review the identity of each listed delete. Treat any delete, create or update on a second plan of an unchanged mapping as a change to investigate.
 
 ## Register the sync configuration and check the plan
 
-Register the version, create a plan, and review the plan before you apply it. For the commands, see
-[Register the sync configuration](../mapping/register-and-validate.mdx) and
-[Create a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan). In the review,
-look at the nodes that the plan leaves out and the problems it lists; see
-[Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
+Register the sync configuration as a new version, create a plan, and review the plan before you apply it. For the commands, see [Register and validate a sync configuration](../mapping/register-and-validate.mdx) and [Create a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan). In the review, look at the problems the plan lists and the records it leaves out; see [Review the problems and the left-out records](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records). After the first apply, create a second plan without changing the mapping. That plan can be empty, so investigate each create or update that it lists. The plan lists a deletion for a node that exists only in Infrahub, and an apply does not run it.
 
 ## Related pages
 
-- [NetBox features and their Infrahub equivalents](./netbox-feature-equivalents.mdx): which features
-  have no equivalent in Infrahub.
+- [NetBox features and their Infrahub equivalents](./netbox-feature-equivalents.mdx): which features have no equivalent in Infrahub.
 - [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx): move data one model at a time.
-- [NetBox adapter](../integrations/netbox.mdx) and [Nautobot adapter](../integrations/nautobot.mdx):
-  settings and limits of each adapter.
+- [NetBox adapter](../integrations/netbox.mdx) and [Nautobot adapter](../integrations/nautobot.mdx): settings and limits of each adapter.
 - [Schema mapping reference](../reference/schema-mapping.mdx): identifiers, filters and transforms.
