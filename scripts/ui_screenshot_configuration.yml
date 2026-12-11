@@ -1,5 +1,6 @@
 # Illustrative sync configuration that the screenshot capture drops on the configuration drop area.
 # It names stored credentials only; it holds no secret value.
+---
 format_version: 1
 configuration:
   name: NetBox sites
