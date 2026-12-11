@@ -20,7 +20,7 @@ from infrahub_sync.plan.last_changes import LastChangeCollector
 from infrahub_sync.plan.models import PlanLineageRecord
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from infrahub_sync.plan.last_changes import LastChange
     from infrahub_sync.plan.models import PlanManifest, PlannedOperation
@@ -109,8 +109,15 @@ class LastChangeReadingDestination(Protocol):
     Its full read then needs no metadata. The `isinstance` check is presence-only.
     """
 
-    def read_last_changes(self, operations: Sequence[PlannedOperation]) -> None:
-        """Read who last changed each field the updates of `operations` change, into `last_changes`."""
+    def read_last_changes(
+        self,
+        operations: Sequence[PlannedOperation],
+        changed: Mapping[str, Collection[str]] | None = None,
+    ) -> None:
+        """Read who last changed each field the updates of `operations` change, into `last_changes`.
+
+        `changed` maps an update's operation id to the fields the comparison found different.
+        """
 
 
 def read_destination_last_changes(
@@ -118,11 +125,13 @@ def read_destination_last_changes(
 ) -> None:
     """Have the destination read the last changes of the plan's updates, when it reads them after the comparison.
 
-    Nothing is read when the plan records no last changes or the destination did not ask for them.
+    The destination reads only the fields the collector records for each update, not every
+    field of the update's payload. Nothing is read when the plan records no last changes or
+    the destination did not ask for them.
     """
     if collector is None or not collector.metadata_read or not isinstance(destination, LastChangeReadingDestination):
         return
-    destination.read_last_changes(operations)
+    destination.read_last_changes(operations, collector.fields_by_operation())
 
 
 @runtime_checkable

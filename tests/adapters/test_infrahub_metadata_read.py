@@ -385,6 +385,20 @@ def test_on_1_7_0_or_later_the_full_reads_ask_for_no_metadata_and_the_updates_ar
     assert not [name for name, _ in without_metadata.calls if name == "filters"], "no metadata, no read"
 
 
+def test_the_last_change_read_selects_only_the_changed_fields() -> None:
+    """With the changed fields of each update, the read selects them, and skips an update with none."""
+    client = MetadataClient(version="1.11.9", rows=_person_changed_rows())
+    destination = _plan(client)
+    first, second = UPDATES
+
+    destination.read_last_changes(UPDATES, {first.operation_id: {"description"}, second.operation_id: set()})
+
+    (last_change_read,) = [kwargs for name, kwargs in client.calls if name == "filters"]
+    assert last_change_read["ids"] == ["device-1"]
+    assert last_change_read["only"] == ["description"]
+    assert {field for _, field in destination.last_changes} == {"description"}
+
+
 def test_a_plan_with_no_update_reads_no_last_change() -> None:
     client = MetadataClient(rows=_person_changed_rows())
 

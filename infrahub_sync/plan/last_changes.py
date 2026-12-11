@@ -77,6 +77,13 @@ class LastChangeCollector:
             )
         return records
 
+    def fields_by_operation(self) -> dict[str, set[str]]:
+        """The fields each update changes, by operation id: the fields `records` looks up."""
+        fields: dict[str, set[str]] = {}
+        for operation, field, _field_type, _held in self._pending:
+            fields.setdefault(operation.operation_id, set()).add(field)
+        return fields
+
     def add(
         self,
         operation: PlannedOperation,

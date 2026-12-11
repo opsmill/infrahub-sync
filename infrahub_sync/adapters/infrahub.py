@@ -2095,12 +2095,18 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         """
         return self.metadata_read and self.target == "destination" and kind in INFRAHUB_BUILTIN_NODE_KINDS
 
-    def read_last_changes(self, operations: Sequence[PlannedOperation]) -> None:
+    def read_last_changes(
+        self,
+        operations: Sequence[PlannedOperation],
+        changed: Mapping[str, Collection[str]] | None = None,
+    ) -> None:
         """Read who last changed each field the plan's updates change, and when (spec 007 FR-007).
 
         One read by kind, one page of ids per request, of the nodes the updates name by their
-        recorded destination id, selecting only the fields those updates write, with the
-        metadata. A plan that changes nothing reads nothing. Without metadata support
+        recorded destination id, with the metadata. `changed` maps an update's operation id to
+        the fields the comparison found different; only those fields are selected, and an
+        update with none is not read. Without `changed`, every field the update writes is
+        selected. A plan that changes nothing reads nothing. Without metadata support
         (`metadata_read` is false) nothing is read.
         """
         if not self.metadata_read:
@@ -2109,8 +2115,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         for operation in operations:
             if operation.action != "update" or not operation.destination_id:
                 continue
-            fields = set(operation.payload or {})
-            fields.update(reference.field for reference in operation.relationships or ())
+            if changed is not None:
+                fields = set(changed.get(operation.operation_id, ()))
+            else:
+                fields = set(operation.payload or {})
+                fields.update(reference.field for reference in operation.relationships or ())
+            if not fields:
+                continue
             fields_by_kind.setdefault(operation.kind, {}).setdefault(operation.destination_id, set()).update(fields)
         page_size = self.client.pagination_size
         for kind, fields_by_id in fields_by_kind.items():

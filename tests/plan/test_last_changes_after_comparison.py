@@ -39,12 +39,14 @@ class AfterComparison:
         self.last_changes: dict[tuple[str, str], LastChange] = {}
         self.metadata_read = True
         self.asked: list[list[str]] = []
+        self.changed: list[Any] = []
 
     def resolve_metadata_read(self) -> None:
         """Nothing to decide in this stand-in."""
 
-    def read_last_changes(self, operations: Any) -> None:  # noqa: ANN401
+    def read_last_changes(self, operations: Any, changed: Any = None) -> None:  # noqa: ANN401
         self.asked.append([operation.operation_id for operation in operations])
+        self.changed.append(changed)
         for operation in operations:
             self.last_changes[operation.destination_id, "description"] = CHANGE
 
@@ -59,6 +61,8 @@ def test_records_added_before_the_read_show_the_values_read_after_it() -> None:
     read_destination_last_changes(destination, [update], collector)
 
     assert destination.asked == [[update.operation_id]]
+    # Only the changed field, not the identity field `name` the payload also carries.
+    assert destination.changed == [{update.operation_id: {"description"}}]
     (record,) = collector.records
     assert (record.updated_by, record.updated_at) == (CHANGE.updated_by, CHANGE.updated_at)
 
