@@ -107,6 +107,25 @@ def test_a_renamed_node_keeps_one_record_under_its_new_identity() -> None:
     assert _stored(adapter) == {"device-a2": "L1", "device-b": "L2"}
 
 
+class _IndexedChangedRows(DiffSyncMixin, _ChangedRows):
+    """A read-loop adapter that serves a fixed list of changed rows and keeps a peer index."""
+
+    def list_changed_since(self, _model_name: str, _cursor: CursorState) -> list[dict[str, Any]]:
+        return list(self.rows)
+
+
+def test_a_rename_drops_the_peer_index_entry_of_the_old_identity() -> None:
+    """After a rename, the peer lookup of the node finds its record under the new unique id."""
+    adapter = _IndexedChangedRows(rows=[{"name": "device-a2", "local_id": "L1"}])
+    adapter.add(_Device(name="device-a", local_id="L1"))
+    adapter._read_state.peer_index["InfraDevice", "L1"] = "device-a"  # pylint: disable=protected-access
+
+    renamed = apply_changed_rows(adapter, "InfraDevice", _Device, SAFE_CURSOR, destination=True)
+
+    assert renamed is True
+    assert adapter.stored_peer_unique_id("InfraDevice", "L1") == "device-a2"
+
+
 def test_two_renames_in_one_read_are_both_handled() -> None:
     """The `local_id` map follows each row, so a node renamed twice in one read keeps one record."""
     adapter = _ChangedRows(

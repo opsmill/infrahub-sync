@@ -443,7 +443,9 @@ def _replace_old_identity(  # pylint: disable=too-many-arguments,too-many-positi
     """Check a changed destination row against the stored identities, and remove its old record.
 
     Raises `WarmReadCollision` when another node's record holds the row's unique id. Returns
-    whether the node's record under its old unique id was removed.
+    whether the node's record under its old unique id was removed. The peer index of a
+    `DiffSyncMixin` adapter then no longer names the old unique id: its lookup finds the
+    renamed record in the store again.
     """
     unique_id = item.get_unique_id()
     held = adapter.get_or_none(model_cls, unique_id)
@@ -457,6 +459,9 @@ def _replace_old_identity(  # pylint: disable=too-many-arguments,too-many-positi
     old = adapter.get_or_none(model_cls, old_unique_id)
     if old is not None:
         adapter.remove(old)
+    read_state = getattr(adapter, "_read_state", None)
+    if read_state is not None:
+        read_state.peer_index.pop((resource, local_id), None)
     return True
 
 
