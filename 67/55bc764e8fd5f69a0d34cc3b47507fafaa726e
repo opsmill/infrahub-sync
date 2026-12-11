@@ -1,0 +1,51 @@
+dev/specs/038-infrahub-incremental-read/contracts/warm-destination-read.md
+  s_0b3a9f5f0fed9f::t_80ec772ed22c62 7,12-18
+  s_0b3a9f5f0fed9f::t_eee22d7e35c5a9 41-42
+dev/specs/038-infrahub-incremental-read/plan.md
+  s_0b3a9f5f0fed9f::t_87947fec935545 111-113
+  s_0b3a9f5f0fed9f::t_f235de8ec6e7eb 30-33
+  s_0b3a9f5f0fed9f::t_afe385eb602e3c 55
+  s_0b3a9f5f0fed9f::t_205de2b3849253 83-84
+  s_0b3a9f5f0fed9f::t_b3ba511b84be63 92-103
+dev/specs/038-infrahub-incremental-read/data-model.md
+  s_0b3a9f5f0fed9f::t_8913ee0ff07752 33-37
+  s_0b3a9f5f0fed9f::t_9a917d7c1ceda6 53-54,56-57
+dev/specs/038-infrahub-incremental-read/research.md
+  s_0b3a9f5f0fed9f::t_5621045663dbb2 62-63,65,68-70,73-74
+  s_0b3a9f5f0fed9f::t_1c6683dc5f4c74 166-169
+  s_0b3a9f5f0fed9f::t_f9dc5928c90023 115-143
+  s_0b3a9f5f0fed9f::t_1c528a9bd5a789 81-90
+dev/specs/038-infrahub-incremental-read/critiques/critique-20261211.md
+  s_0b3a9f5f0fed9f::t_a0e2bf2905ca5f 1-204
+dev/specs/038-infrahub-incremental-read/spec.md
+  s_0b3a9f5f0fed9f::t_0fa8d9d0de9501 181-184
+  s_0b3a9f5f0fed9f::t_9fa833b26ca91e 149-150
+  s_0b3a9f5f0fed9f::t_feffcbfd27f951 214-215
+  s_0b3a9f5f0fed9f::t_e2cbcd4b795610 170
+  s_0b3a9f5f0fed9f::t_5e68efab43af22 179
+  s_0b3a9f5f0fed9f::t_dfc561253befe5 178
+  s_0b3a9f5f0fed9f::t_7d245dd43719de 242-246
+  s_0b3a9f5f0fed9f::t_7613ef06ea5bae 74-75
+  s_0b3a9f5f0fed9f::t_7be79b08f1035d 83-84
+  s_0b3a9f5f0fed9f::t_c0755fe50d598f 199-207
+  s_0b3a9f5f0fed9f::t_cb6fed76202fae 88-89
+  s_0b3a9f5f0fed9f::t_e09a6b0771547c 175
+  s_0b3a9f5f0fed9f::t_4f0de3052902ca 119-123
+  s_0b3a9f5f0fed9f::t_1db6fe00b880e1 225-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6755bc764e8fd5f69a0d34cc3b47507fafaa726e",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
