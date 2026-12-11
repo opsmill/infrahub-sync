@@ -103,9 +103,9 @@ shows the last change of each updated value; applying it writes what a full plan
 
 ## Phase 8: Polish — knowledge, changelog, checkpoint
 
-- [ ] T026 [P] Update `dev/knowledge/incremental-and-cache.md`: the metadata reason in "Cursor safety and current reachability" (NONE only for built-in kinds, last changes read after the comparison), `list_existing_local_ids` in "What an adapter implements", the destination identity mark, renames and peers that changed identity, the `Kind read` log line and its reasons, and that the service plans in a scratch folder deleted after each stage, so it cannot read warm (research R1). Keep the file's style; lint with `uv run rumdl check dev/knowledge/incremental-and-cache.md`.
-- [ ] T027 [P] Add `changelog/+infrahub-warm-read.housekeeping.md` with `uv run --extra dev towncrier create -c "Prepare the Infrahub destination's incremental read: renamed, deleted and ambiguous nodes are handled, and only built-in kinds need a full read. Plans still read Infrahub in full." +infrahub-warm-read.housekeeping.md`.
-- [ ] T028 Checkpoint: `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run ty check .`, `uv run invoke tests.tests-unit`, `uv run infrahub-sync --help`, `uv run infrahub-sync list --directory examples/`. All pass; fix what fails.
+- [X] T026 [P] Update `dev/knowledge/incremental-and-cache.md`: the metadata reason in "Cursor safety and current reachability" (NONE only for built-in kinds, last changes read after the comparison), `list_existing_local_ids` in "What an adapter implements", the destination identity mark, renames and peers that changed identity, the `Kind read` log line and its reasons, and that the service plans in a scratch folder deleted after each stage, so it cannot read warm (research R1). Keep the file's style; lint with `uv run rumdl check dev/knowledge/incremental-and-cache.md`.
+- [X] T027 [P] Add `changelog/+infrahub-warm-read.housekeeping.md` with `uv run --extra dev towncrier create -c "Prepare the Infrahub destination's incremental read: renamed, deleted and ambiguous nodes are handled, and only built-in kinds need a full read. Plans still read Infrahub in full." +infrahub-warm-read.housekeeping.md`.
+- [X] T028 Checkpoint: `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run ty check .`, `uv run invoke tests.tests-unit`, `uv run infrahub-sync --help`, `uv run infrahub-sync list --directory examples/`. All pass; fix what fails.
 
 ## Dependencies
 
