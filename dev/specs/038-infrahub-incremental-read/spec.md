@@ -43,11 +43,36 @@ Not decided by this spec:
 - which Infrahub version will provide the safe bound, and in what form. The request has not been
   sent; the answer is not known.
 
+## Clarifications
+
+### Session 2026-12-11
+
+These answers are agent defaults, checked by a reviewer model on the product owner's request. They
+are not product-owner decisions.
+
+- Q: How does a warm plan drop nodes deleted in Infrahub? → A: on each warm plan, read only the
+  node ids of each kind read warm, and drop the stored records whose Infrahub node id
+  (`local_id`) is not among them. The comparison uses the node id, so a renamed node is kept.
+  This read drops stale records only; it does not decide delete proposals.
+- Q: What happens when a changed node's identity matches another node in the store, or the kind
+  had two nodes with one identity at its last full read? → A: the plan reads that kind in full,
+  so the full read reports the ambiguity. A kind whose last full read recorded an ambiguity is
+  not eligible for a warm read.
+- Q: Where does a run say whether each kind read warm or in full? → A: in the run's log, one
+  structured line per kind and side with the reason. The saved plan gains no field.
+- Q: Does the service's plan read warm in this spec? → A: no. The service saves cursors after a
+  successful plan, but reads warm only under US5, once the product decisions on deletes are
+  made. Only the tests reach the warm path before then, so no adapter's plans stop proposing
+  deletes.
+- Q: Does this spec send the request to the Infrahub team? → A: no. It drafts the request in
+  this folder (`infrahub-request.md`); the product owner sends it.
+
 ## User scenarios and testing
 
 Every scenario below that reads warm needs a safe cursor. No Infrahub server can provide one
 today, so the tests use a test Infrahub adapter whose `safe_cursor_before_load` returns a safe
-cursor (FR-012). US5 is the only story that depends on the Infrahub team's answer.
+cursor (FR-012), and they call the engine's warm path directly. US5 is the only story that
+depends on the Infrahub team's answer and on the product decisions on deletes.
 
 ### US1 — A second plan reads only the changed nodes (P1)
 
@@ -86,7 +111,8 @@ deletes it, between two plans.
    The record under the old identity is gone, so the plan does not propose to create the old
    identity again as if it were missing, or update it.
 2. Given a node deleted in Infrahub, the warm plan does not hold the node's record from the
-   snapshot. A plan that would create or update that node acts as a full plan would.
+   snapshot, because the node's id is missing from the id-only read of its kind. A plan that
+   would create or update that node acts as a full plan would.
 3. Given a source record that maps to the deleted node, the plan proposes the same create as a
    full plan.
 
@@ -104,8 +130,8 @@ An operator applies a plan whose destination was read warm.
 The Infrahub team ships a query that gives the guarantee described in FR-011. The Infrahub
 adapter uses it in `safe_cursor_before_load`.
 
-1. Given an Infrahub version with that query, the service saves the cursors of a successful plan
-   and the next plan of the same configuration reads warm.
+1. Given an Infrahub version with that query, and the product decisions on deletes made, the
+   service's next plan of the same configuration reads warm.
 2. Given an earlier Infrahub version, or a server where the query fails, the adapter returns no
    safe cursor and the plan reads in full.
 
@@ -116,8 +142,12 @@ adapter uses it in `safe_cursor_before_load`.
   adding a member to a `CoreStandardGroup` changed `updated_at` on both the group and the member.
   Removing a peer, and other relationship kinds, were not checked.
 - **Two nodes with one mapped identity.** A full destination read records them as a destination
-  identity ambiguity (`destination_identity_ambiguities`), and the plan reports it. A warm read
-  does not record it today. See FR-009.
+  identity ambiguity (`destination_identity_ambiguities`), keeps one record, and the plan reports
+  it. A warm read does not record it today, and a snapshot of that read holds only one of the
+  two nodes. See FR-009.
+- **A node deleted and created again with the same identity.** The new node has a new node id.
+  The id-only read drops the old record, and the changed-node read adds the new one; the plan
+  reads the kind in full if both are held at once (FR-009).
 - **A node changed during the plan's read.** The safe cursor is taken before the first kind is
   read. A change that commits during the read is returned again by the next plan's read.
 - **The first plan after an upgrade.** A snapshot written by an earlier build may lack the
@@ -130,16 +160,16 @@ adapter uses it in `safe_cursor_before_load`.
 | ID | Required behavior |
 | --- | --- |
 | FR-001 | With no safe cursor, every plan into Infrahub reads every kind in full and computes delete proposals (`delete_operations_computed=true`), with the same plan as before this spec. |
-| FR-002 | The service's plan (`_plan` in `service/flow.py`) reads warm when, for a kind, the destination returns a safe cursor, a previous successful run of the same configuration and schema hash saved a cursor, and its snapshot of the kind is complete. Otherwise it reads that kind in full. |
-| FR-003 | After a successful plan, the service saves each side's cursors (`Potenda.persist_cursors_for_run`) with the run, so the next plan of the same configuration finds them. A failed plan saves no cursor. |
+| FR-002 | The engine's warm path (`full_extract=False`) reads a kind of an Infrahub destination warm when the destination returns a safe cursor, a previous successful run of the same configuration and schema hash saved a cursor, and its snapshot of the kind is complete. Otherwise it reads that kind in full. The service's plan (`_plan` in `service/flow.py`) keeps `full_extract=True` until US5. |
+| FR-003 | After a successful plan, the service saves each side's safe cursors (`Potenda.persist_cursors_for_run`) with the run, so a later warm plan of the same configuration finds them. A failed plan saves no cursor. With no safe cursor, nothing is saved. |
 | FR-004 | `InfrahubAdapter.cursor_tier_for` returns `NONE` for a kind whose full read marks built-in nodes (`_reads_metadata`), and `TIMESTAMP` for any other kind in the schema, whether or not the plan reads metadata. Its docstring and the knowledge file describe this reason. |
 | FR-005 | A warm plan shows who last changed each value it updates and when, read after the comparison (`read_last_changes`), as a full plan does. |
 | FR-006 | When a changed node is read warm under a new identity with the same destination node id, the store keeps one record, under the new identity. The record that holds the same destination node id under the old identity is removed. |
-| FR-007 | A node deleted in Infrahub since the previous plan is not kept in the warm plan's store. How the plan finds deleted nodes (an id-only read such as `list_existing_ids`, or a full read) is chosen in the plan's `research.md`. |
+| FR-007 | On each warm plan, the destination reads only the node ids of each kind read warm, and the store drops each record whose Infrahub node id (`local_id`) is not among them. This read asks for node ids only, not attribute values (`list_existing_ids` reads identifier and attribute fields today, so it does not qualify as is). It drops stale records only; it does not make the plan compute delete proposals. |
 | FR-008 | Apply after a warm plan resolves each peer to the same Infrahub node id as after a full plan. A test applies both and compares the writes. |
-| FR-009 | A warm plan reports a destination identity ambiguity that involves a changed node, or the plan reads that kind in full. The plan's `research.md` chooses which. |
-| FR-010 | The plan states, for each kind and side, whether it read warm or in full, and why it read in full (no safe cursor, no snapshot, schema changed, built-in kind, first run). |
-| FR-011 | A written request to the Infrahub team asks for a query whose answer is a safe lower bound for `node_metadata__updated_at__after`. The bound comes from the same clock that writes `updated_at`, accounts for its resolution, accounts for the exclusive `__after` boundary, and covers a change stamped before the bound that commits after it. The request records the Infrahub versions it applies to once known. |
+| FR-009 | When a node read warm has the same mapped identity as another node in the store, the plan discards the kind's warm records and reads the kind in full, so the full read records the destination identity ambiguity. A kind whose last full read recorded an ambiguity is marked in its snapshot and is not eligible for a warm read. |
+| FR-010 | The run's log states, in one structured line per kind and side, whether the kind read warm or in full, and why it read in full (no safe cursor, no snapshot, schema changed, built-in kind, identity ambiguity, first run). The saved plan gains no field. |
+| FR-011 | A drafted request to the Infrahub team, saved as `infrahub-request.md` in this spec folder, asks for a query whose answer is a safe lower bound for `node_metadata__updated_at__after`. The bound comes from the same clock that writes `updated_at`, accounts for its resolution, accounts for the exclusive `__after` boundary, and covers a change stamped before the bound that commits after it. The request records the Infrahub versions it applies to once known. |
 | FR-012 | A test Infrahub adapter returns a safe cursor, so the tests of US1 to US4 run without the Infrahub query. The product Infrahub adapter returns no safe cursor until the query of FR-011 exists. |
 | FR-013 | A warm read of a changed node with many peers reads its peers in pages, as a full read does, and does not send one request per peer. |
 
@@ -151,7 +181,8 @@ US5, but they must be made before US5.
 - **Delete proposals on a warm plan.** Today, when either side reads any kind warm, the plan does
   not propose deletes (`delete_operations_computed=false`). The options are:
   - keep this, and rely on a periodic full plan for deletes;
-  - read only the ids of each kind on every warm plan (`list_existing_ids`) to propose deletes.
+  - use the id-only read of FR-007, with a full source read, to propose deletes on a warm
+    plan.
 - **How often a full plan runs.** `incremental.full_resync_every` (default `10`) is accepted in a
   configuration but governs nothing today (knowledge file, "Full re-extraction cadence"). The
   decision is whether it counts plans of the configuration and forces a full read every Nth plan.
@@ -161,7 +192,8 @@ US5, but they must be made before US5.
 - **Cursor.** The starting point of the next "changed since" read of one kind on one side: a tier
   (`TIMESTAMP` for Infrahub), a value, and a `safe` flag. Saved with a successful run.
 - **Snapshot.** The records of one kind as a plan read them, saved with the run, with the
-  destination node id of each record (`local_id`) and a mark that the read was complete.
+  destination node id of each record (`local_id`), a mark that the read was complete, and a
+  mark that the read recorded a destination identity ambiguity.
 - **Last change.** Who last changed a value in Infrahub and when, read for the values a plan
   updates.
 - **Safe bound request.** The request to the Infrahub team of FR-011, with its status.
@@ -171,13 +203,15 @@ US5, but they must be made before US5.
 - **SC-001** With no safe cursor, the plans of the existing plan, apply and lineage tests are
   unchanged, and every plan computes delete proposals.
 - **SC-002** With the test adapter of FR-012, a second plan of 11,000 devices after 10 changed
-  devices reads from Infrahub fewer than 1 % of the nodes that the full plan reads, and proposes
-  the same creates and updates as a full plan.
+  devices reads with their values fewer than 1 % of the nodes that the full plan reads (the
+  id-only read of FR-007 is not counted), and proposes the same creates and updates as a full
+  plan. The size of the id-only read is measured and recorded.
 - **SC-003** In the warm-read tests, a renamed node and a deleted node leave no stale record, and
   every updated value shows its last change.
 - **SC-004** Applying a warm plan and a full plan with the same operations sends the same writes
   to Infrahub, in 100 % of the tests that FR-008 adds.
-- **SC-005** The request of FR-011 is written and sent to the Infrahub team.
+- **SC-005** The request of FR-011 is drafted in this spec folder, ready for the product owner to
+  send.
 
 ## Assumptions
 
