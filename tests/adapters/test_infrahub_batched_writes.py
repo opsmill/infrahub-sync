@@ -417,6 +417,35 @@ def test_a_failed_sync_still_sends_the_writes_queued_before_the_failure(monkeypa
     assert len(server.mutations) == 1
 
 
+@pytest.mark.parametrize("unreachable", [True, False], ids=["sdk-error", "other-error"])
+def test_a_failed_last_flush_does_not_replace_the_error_of_the_sync(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, *, unreachable: bool
+) -> None:
+    server = FakeInfrahub()
+    server.unreachable = unreachable
+    adapter = _adapter(server, batch_size=20, concurrency=2)
+    if not unreachable:
+        # An error that the SDK does not raise, such as a bug, raised by the request.
+        adapter.client.execute_graphql = _raise_type_error  # ty: ignore[invalid-assignment]
+
+    def _fail_after_one_create(self: InfrahubAdapter, *_: Any, **__: Any) -> None:  # noqa: ANN401
+        InfraSite.create(adapter=self, ids={"name": "site0"}, attrs={})
+        msg = "the engine failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(Adapter, "sync_from", _fail_after_one_create)
+
+    with caplog.at_level(logging.ERROR, logger=infrahub_adapter.__name__), pytest.raises(RuntimeError, match="engine"):
+        adapter.sync_from(_Source())
+
+    assert "could not all be sent" in caplog.text
+
+
+def _raise_type_error(*_: Any, **__: Any) -> dict[str, Any]:  # noqa: ANN401
+    msg = "a bug in the request"
+    raise TypeError(msg)
+
+
 def test_the_requests_of_a_flush_are_sent_from_worker_threads() -> None:
     server = FakeInfrahub()
     adapter = _adapter(server, batch_size=1, concurrency=4)

@@ -54,8 +54,9 @@ _SDK_SUPPORTS_PARALLEL = "parallel" in signature(InfrahubClientSync.all).paramet
 # Nodes per page of a read. The SDK default is 50; larger pages need fewer requests.
 DEFAULT_PAGINATION_SIZE = 500
 
-# Mutations per write request. With 16 requests in flight, groups of 20 wrote about 450 creates
-# and 690 updates per second on a local Infrahub 1.12, against about 60 and 50 one by one.
+# Mutations per write request. On a local Infrahub 1.12, groups of 20 with 5 requests in flight
+# wrote about 290 creates and 140 updates per second, and with 16 in flight about 440 and 300,
+# against about 60 and 45 saved one by one. Each update still reads its node first.
 DEFAULT_WRITE_BATCH_SIZE = 20
 
 if TYPE_CHECKING:
@@ -363,7 +364,7 @@ class _WriteQueue:
     @staticmethod
     def _needs_own_request(item: _PendingWrite) -> bool:
         node = cast("InfrahubNodeSync", item.node)
-        return bool(node._file_object_support and node._file_content is not None)
+        return bool(node._file_object_support)
 
     def _send(self, chunk: list[_PendingWrite]) -> dict[str, Any]:
         """Send the writes of `chunk` in one request, and return the response data."""
@@ -904,7 +905,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         except Exception:
             try:
                 self.flush_writes()
-            except SdkError:
+            except Exception:  # pylint: disable=broad-exception-caught  # the sync's error is raised below
                 logger.exception("Infrahub: the writes queued before the sync failed could not all be sent")
             raise
         self.flush_writes()
@@ -1449,6 +1450,8 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         )
         node = adapter.client.create(kind=cls.__name__, data=create_data)
         if queue.enabled:
+            # The check that `save(allow_upsert=True)` runs before it sends the mutation.
+            node._validate_upsert(allow_upsert=True)
             model = super().create(adapter=adapter, ids=ids, attrs=attrs)
             # The flush gives the node's id to the model and puts the node in the SDK store.
             queue.add(_PendingWrite(kind=cls.__name__, unique_id=unique_id, action="create", node=node, model=model))
