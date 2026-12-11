@@ -1,0 +1,23 @@
+tests/cache/test_destination_warm_read.py
+  s_0b3a9f5f0fed9f::t_75778744d50663 474,476,483,493,706-719
+  s_0b3a9f5f0fed9f::t_5538f78bed8959 720-721
+tests/plan/test_warm_read_problems.py
+  s_0b3a9f5f0fed9f::t_75778744d50663 21,337-359
+  s_0b3a9f5f0fed9f::t_c0ac488a883fe0 360-361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6504db5e94828e423d2af7c76a6bea75aebc7809",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
