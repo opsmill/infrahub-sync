@@ -36,7 +36,9 @@ ConfigurationValidator = Callable[[ConfigurationPackage, AdapterRole], Sequence[
 # snapshot, mapping each kind name to its ordered "human_friendly_id" and
 # "uniqueness_constraints" component paths, its attributes
 # (name -> {"kind", "optional", "default_value", "unique", "read_only"}), and its relationships
-# (name -> {"peer", "cardinality", "optional", "kind", "read_only"}). Raises DestinationSchemaReadError
+# (name -> {"peer", "cardinality", "optional", "kind", "read_only"}). An attribute's "kind" is one of
+# `ATTRIBUTE_TYPE_DOMAIN` (`infrahub_sync/runtime_schema/models.py`); "Float", a decimal value, is
+# declared only by a destination outside Sync, never by Infrahub. Raises DestinationSchemaReadError
 # and nothing else for a read that fails; performs I/O only when called, never at import.
 # A destination that names a stored credential reads with the token of `destination_token`.
 # The branch is `None` for a destination without branches (spec 036, FR-003).

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ipaddress
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from infrahub_sync.plan.canonical import canonical_value
@@ -96,6 +97,41 @@ def comparable_value(value: Any) -> Any:
         return str(value)
 
 
+def _decimal_value(value: Any) -> Decimal | None:
+    """Return a number read in any form as an exact `Decimal`, or `None` when it is not a finite number.
+
+    A float is taken by its shortest representation, so a planned 1.1 equals a `Decimal("1.1")`
+    read from the destination. A boolean is not a number here.
+    """
+    if isinstance(value, bool):
+        return None
+    try:
+        if isinstance(value, float):
+            number = Decimal(repr(value))
+        elif isinstance(value, (int, Decimal)):
+            number = Decimal(value)
+        elif isinstance(value, str):
+            number = Decimal(value.strip())
+        else:
+            return None
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
+def _attribute_holds(planned: Any, read: Any) -> bool:
+    """Whether the destination's value of one attribute equals the planned value.
+
+    A planned float is the value of a `Float` attribute, which a destination can return as an
+    int, a float, a `Decimal` or a decimal string: it matches when the two are the same number,
+    so 42 matches 42.0 and "1.50" matches 1.5. Any other value compares by `comparable_value`.
+    """
+    if isinstance(planned, float):
+        expected = _decimal_value(planned)
+        return expected is not None and _decimal_value(read) == expected
+    return comparable_value(read) == comparable_value(planned)
+
+
 def compare_planned_operation(operation: PlannedOperation, read: PlannedNodeRead) -> DestinationState:
     """Return whether the destination node matches the planned create or update.
 
@@ -119,7 +155,7 @@ def _node_holds_the_plan(
     """Whether every field the operation writes holds the planned value in `node`."""
     for name, planned in (operation.payload or {}).items():
         if name in node.attributes:
-            if comparable_value(node.attributes[name]) != comparable_value(planned):
+            if not _attribute_holds(planned, node.attributes[name]):
                 return False
         elif name in node.peers:
             # A null cardinality-one relationship a hand-built payload carries.

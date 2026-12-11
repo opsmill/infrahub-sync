@@ -8,6 +8,14 @@ inclusion and identity come from the generator's own helpers, so the two mechani
 cannot drift apart; only the materialization differs — ``type(...)`` instead of rendered
 text.
 
+One kind sits outside that parity: ``Float``, a decimal value. Infrahub has no decimal
+attribute kind, so the generator never renders one; only a destination outside Sync declares
+it in its schema snapshot. A ``Float`` field holds a finite Python ``float``: a value read as
+an int, a decimal string or a ``Decimal`` becomes that float, so 42 and 42.0 are one value,
+-0.0 is stored as 0.0, and NaN and the infinities are refused at load, because the plan's
+canonical JSON cannot hold them. A ``Float`` attribute cannot identify a record: two tools
+can round the same decimal differently, and the same record would then be read as two.
+
 No ``_children`` mapping is emitted, matching the generator: saved-plan derivation
 refuses nested child diffs, so runtime construction must not activate them.
 """
@@ -15,7 +23,9 @@ refuses nested child diffs, so runtime construction must not activate them.
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
+
+from pydantic import AfterValidator, AllowInfNan, BeforeValidator, TypeAdapter, ValidationError
 
 from infrahub_sync.generator import get_attributes, get_identifiers, has_field, has_node
 
@@ -23,7 +33,7 @@ from .domain import NormalizedAttribute, NormalizedKind, NormalizedRelationship
 from .errors import UnsupportedSchemaSemanticsError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
     from diffsync import DiffSyncModel
     from infrahub_sdk.schema import NodeSchema
@@ -31,6 +41,30 @@ if TYPE_CHECKING:
     from infrahub_sync import SyncConfig
 
     from .domain import DestinationSchemaSnapshot
+
+
+def _refuse_boolean(value: Any) -> Any:
+    """Refuse a boolean, which pydantic would otherwise read as 1.0 or 0.0."""
+    if isinstance(value, bool):
+        msg = "a boolean is not a decimal value"
+        raise ValueError(msg)  # noqa: TRY004 - pydantic reports a ValueError as a validation error
+    return value
+
+
+def _positive_zero(value: float) -> float:
+    """Store -0.0 as 0.0: the two compare equal, so they must encode to the same plan bytes."""
+    return value + 0.0
+
+
+# A finite float that is not a boolean. `AllowInfNan(allow_inf_nan=False)` refuses NaN and the
+# infinities, also as strings.
+FLOAT_VALUE = Annotated[
+    float, BeforeValidator(_refuse_boolean), AllowInfNan(allow_inf_nan=False), AfterValidator(_positive_zero)
+]
+
+# The kinds an Infrahub schema never declares: only a destination outside Sync declares them,
+# so the generator has no rendering of them.
+NON_INFRAHUB_ATTRIBUTE_KINDS = frozenset({"Float"})
 
 # String-like kinds handled by the generator's fallback are listed explicitly here.
 ATTRIBUTE_TYPE_DOMAIN: Mapping[str, Any] = MappingProxyType(
@@ -47,6 +81,7 @@ ATTRIBUTE_TYPE_DOMAIN: Mapping[str, Any] = MappingProxyType(
         "IPHost": str,
         "IPNetwork": str,
         "Number": int,
+        "Float": FLOAT_VALUE,
         "Boolean": bool,
         "Checkbox": bool,
         "List": list[Any],
@@ -70,7 +105,55 @@ def _attribute_field(attribute: NormalizedAttribute, *, kind: str) -> tuple[Any,
         return python_type, _REQUIRED
     # The snapshot holds the default immutably; a model field's default has to be the
     # mutable value the generated file would have written.
-    return python_type | None, attribute.mutable_default()
+    default = attribute.mutable_default()
+    if attribute.kind == "Float" and default is not None:
+        # Pydantic does not validate a default, so a declared 2 would stay an int and encode
+        # as `2` where a loaded 2 encodes as `2.0`.
+        default = _float_default(attribute, kind=kind, default=default)
+    return python_type | None, default
+
+
+def _float_default(attribute: NormalizedAttribute, *, kind: str, default: Any) -> float:
+    """Return the declared default of a ``Float`` attribute as the float a loaded value would be."""
+    try:
+        converted = TypeAdapter(FLOAT_VALUE).validate_python(default)
+    except ValidationError:
+        converted = None
+    if converted is None:
+        msg = (
+            f"destination kind {kind!r} declares attribute {attribute.name!r} of kind 'Float' "
+            f"with a default that is not a finite number"
+        )
+        raise UnsupportedSchemaSemanticsError(msg)
+    return converted
+
+
+def float_identifiers(node: NormalizedKind, identifiers: Iterable[str]) -> list[str]:
+    """Return the ``Float`` attributes among the identifiers of a kind, sorted by name.
+
+    A decimal value cannot identify a record: two tools can report the same decimal with a
+    different binary rounding, and the same record would then be read as two records.
+    """
+    selected = set(identifiers)
+    return sorted(
+        attribute.name for attribute in node.attributes if attribute.kind == "Float" and attribute.name in selected
+    )
+
+
+def float_identifiers_reason(kind: str, floats: list[str]) -> str:
+    """Explain why the ``Float`` identifiers of a kind are refused, and what to change."""
+    return (
+        f"destination kind {kind!r} identifies its records by the attribute(s) {floats!r} of kind 'Float', "
+        "and a decimal value cannot identify a record; set the identifiers of this kind in the schema "
+        "mapping to attributes of another kind"
+    )
+
+
+def _refuse_float_identifiers(node: NormalizedKind, identifiers: list[str]) -> None:
+    """Refuse a ``Float`` attribute among the identifiers of a kind."""
+    floats = float_identifiers(node, identifiers)
+    if floats:
+        raise UnsupportedSchemaSemanticsError(float_identifiers_reason(node.kind, floats))
 
 
 def _relationship_field(relationship: NormalizedRelationship) -> tuple[Any, Any]:
@@ -109,7 +192,8 @@ def build_runtime_models(
 
     Raises:
         UnsupportedSchemaSemanticsError: a mapped attribute declares a kind outside
-            :data:`ATTRIBUTE_TYPE_DOMAIN`.
+            :data:`ATTRIBUTE_TYPE_DOMAIN`, a ``Float`` attribute declares a default that is
+            not a finite number, or a ``Float`` attribute is one of a kind's identifiers.
     """
     intermediate = _intermediate_base(model_base)
     models: dict[str, type[DiffSyncModel]] = {}
@@ -120,6 +204,7 @@ def build_runtime_models(
         identifiers = get_identifiers(node=view, config=configuration)
         if not identifiers or not has_node(config=configuration, name=kind):
             continue
+        _refuse_float_identifiers(node, identifiers)
         annotations: dict[str, Any] = {}
         namespace: dict[str, Any] = {
             "_modelname": kind,
@@ -152,4 +237,13 @@ def mapped_attribute_kinds(snapshot: DestinationSchemaSnapshot, configuration: S
     }
 
 
-__all__ = ["ATTRIBUTE_TYPE_DOMAIN", "NormalizedKind", "build_runtime_models", "mapped_attribute_kinds"]
+__all__ = [
+    "ATTRIBUTE_TYPE_DOMAIN",
+    "FLOAT_VALUE",
+    "NON_INFRAHUB_ATTRIBUTE_KINDS",
+    "NormalizedKind",
+    "build_runtime_models",
+    "float_identifiers",
+    "float_identifiers_reason",
+    "mapped_attribute_kinds",
+]

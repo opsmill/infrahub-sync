@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -128,6 +129,54 @@ def test_an_ip_value_read_as_an_ipaddress_object_matches_its_planned_string() ->
     node = DestinationNode(attributes={"name": "site-a", "description": ipaddress.ip_interface("10.0.0.1/32")})
 
     assert compare_planned_operation(operation, PlannedNodeRead(node)) == "matches"
+
+
+def _weight_update(weight: Any) -> Any:  # noqa: ANN401
+    """An update that writes a planned decimal value, as a `Float` attribute's payload holds one."""
+    return make_operation(
+        kind=SITE_KIND, action="update", identity={"name": "site-a"}, payload={"name": "site-a", "weight": weight}
+    )
+
+
+@pytest.mark.parametrize(
+    ("planned", "read"),
+    [
+        pytest.param(1.5, 1.5, id="float"),
+        pytest.param(42.0, 42, id="int"),
+        pytest.param(1.5, Decimal("1.50"), id="decimal"),
+        pytest.param(1.1, Decimal("1.1"), id="decimal-without-binary-rounding"),
+        pytest.param(1.5, "1.50", id="decimal-string"),
+        pytest.param(0.0, -0.0, id="negative-zero"),
+    ],
+)
+def test_a_planned_decimal_matches_the_same_number_read_in_another_form(planned: float, read: Any) -> None:  # noqa: ANN401
+    node = DestinationNode(attributes={"name": "site-a", "weight": read})
+
+    assert compare_planned_operation(_weight_update(planned), PlannedNodeRead(node)) == "matches"
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(2.5, id="float"),
+        pytest.param(Decimal("1.51"), id="decimal"),
+        pytest.param("1.5 kg", id="not-a-number"),
+        pytest.param(True, id="boolean"),
+        pytest.param(None, id="null"),
+    ],
+)
+def test_a_planned_decimal_differs_from_another_value(read: Any) -> None:  # noqa: ANN401
+    node = DestinationNode(attributes={"name": "site-a", "weight": read})
+
+    assert compare_planned_operation(_weight_update(1.5), PlannedNodeRead(node)) == "differs"
+
+
+def test_a_planned_string_still_matches_a_decimal_read_by_its_string() -> None:
+    # Only a planned float is compared as a number: a `Text` value keeps the comparison it had.
+    node = DestinationNode(attributes={"name": "site-a", "description": Decimal("1.50")})
+
+    assert compare_planned_operation(_site_update("1.50"), PlannedNodeRead(node)) == "matches"
+    assert compare_planned_operation(_site_update("1.5"), PlannedNodeRead(node)) == "differs"
 
 
 def test_cardinality_many_peers_compare_as_a_set() -> None:
