@@ -4,6 +4,7 @@ import copy
 import ipaddress
 import logging
 import os
+from dataclasses import dataclass, field
 from inspect import signature
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from infrahub_sdk import (
     InfrahubClientSync,
 )
 from infrahub_sdk.exceptions import FieldNotLoadedError, NodeNotFoundError
+from infrahub_sdk.graphql import Mutation
 from infrahub_sdk.node.property import NodeProperty
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
 from infrahub_sdk.utils import compare_lists
@@ -263,6 +265,58 @@ def _relationship_input_data(peer_id: str | None, source: str | None, owner: str
     return data
 
 
+@dataclass
+class ManyRelationshipChange:
+    """The peers to remove from and to add to one cardinality-many relationship of a node.
+
+    `add` holds the input of each added peer as `_relationship_input_data` builds it.
+    """
+
+    name: str
+    remove: list[str] = field(default_factory=list)
+    add: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _relationship_add_input(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert a peer input of `_relationship_input_data` to a `RelatedNodeInput` of a mutation."""
+    node_input: dict[str, Any] = {"id": data["id"]}
+    if data.get("source"):
+        node_input["_relation__source"] = data["source"]
+    if data.get("owner"):
+        node_input["_relation__owner"] = data["owner"]
+    return node_input
+
+
+def send_many_relationship_changes(
+    client: InfrahubClientSync, node: InfrahubNodeSync, changes: Iterable[ManyRelationshipChange]
+) -> None:
+    """Send each change as a `RelationshipRemove`, then a `RelationshipAdd`, skipping an empty list.
+
+    Only the changed peers are sent, not the full list of peers of the relationship.
+    `RelationshipAdd` keeps the source and owner of each added peer.
+    """
+    for change in changes:
+        if change.remove:
+            node.remove_relationships(relation_to_update=change.name, related_nodes=change.remove)
+        if change.add:
+            mutation = Mutation(
+                mutation="RelationshipAdd",
+                input_data={
+                    "data": {
+                        "id": node.id,
+                        "name": change.name,
+                        "nodes": [_relationship_add_input(data) for data in change.add],
+                    }
+                },
+                query={"ok": None},
+            )
+            client.execute_graphql(
+                query=mutation.render(),
+                branch_name=node.get_branch(),
+                tracker=f"mutation-{node.get_kind().lower()}-relationshipadd-{change.name}",
+            )
+
+
 def update_node(
     node: InfrahubNodeSync,
     attrs: Mapping[str, Any],
@@ -273,12 +327,14 @@ def update_node(
     owner: str | None = None,
     *,
     peer_id_lookup: PeerIdLookup | None = None,
-) -> InfrahubNodeSync:
+) -> list[ManyRelationshipChange]:
     """
     Update the given node using the provided attributes and relationship values.
 
-    For relationship attributes, the function uses `resolve_peer_node` or `resolve_peer_nodes`
-    to update one-to-one and one-to-many relationships, respectively.
+    Attributes and cardinality-one relationships are set on `node`. A cardinality-many
+    relationship is not changed on `node`: its peers to remove and to add are returned, to be
+    sent with `send_many_relationship_changes`, and the relationship is left out of the node
+    mutation. When a desired peer cannot be resolved, no peer is removed.
 
     Args:
         node: The node to update.
@@ -291,7 +347,11 @@ def update_node(
         owner: Optional owner ID to set on updated attributes and relationships.
         peer_id_lookup: Optional lookup of a peer's Infrahub id by its DiffSync unique id, for
             the peers that the SDK store does not hold, such as on a warm incremental run.
+
+    Returns:
+        The change of each cardinality-many relationship in `attrs`.
     """
+    changes: list[ManyRelationshipChange] = []
     for attr_name, attr_value in attrs.items():
         if attr_name in node_schema.attribute_names:
             attr = getattr(node, attr_name)
@@ -360,15 +420,19 @@ def update_node(
                             unresolved_peer = True
 
                     _, existing_only, new_only = compare_lists(existing_peer_ids, new_peer_ids)
+                    changes.append(
+                        ManyRelationshipChange(
+                            name=attr_name,
+                            remove=[] if unresolved_peer else list(existing_only),
+                            add=[_relationship_input_data(new_id, source, owner) for new_id in new_only],
+                        )
+                    )
+                    # The SDK puts every initialized relationship in the node mutation with its
+                    # full list of peers. The change is sent on its own, so the relationship is
+                    # left out of the node mutation.
+                    attr_manager.initialized = False
 
-                    if not unresolved_peer:
-                        for existing_id in existing_only:
-                            attr_manager.remove(existing_id)
-
-                    for new_id in new_only:
-                        attr_manager.add(_relationship_input_data(new_id, source, owner))
-
-    return node
+    return changes
 
 
 def diffsync_to_infrahub(
@@ -1098,7 +1162,7 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         source_id = adapter.source_node.id if adapter.source_node else None
         owner_id = adapter.owner_node.id if adapter.owner_node else None
         node_schema = adapter.schema[node.get_kind()]
-        node = update_node(
+        changes = update_node(
             node=node,
             attrs=attrs,
             client=adapter.client,
@@ -1108,6 +1172,10 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             owner=owner_id,
             peer_id_lookup=adapter.peer_id_from_records,
         )
-        node.save(allow_upsert=True)
+        # A cardinality-many relationship is sent as its changed peers only, with the id the
+        # node was read with. The node mutation is sent only when another field changes.
+        send_many_relationship_changes(adapter.client, node, changes)
+        if set(attrs) - {change.name for change in changes}:
+            node.save(allow_upsert=True)
 
         return super().update(attrs=attrs)
