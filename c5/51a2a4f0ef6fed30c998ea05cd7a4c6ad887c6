@@ -1,0 +1,19 @@
+dev/specs/038-infrahub-incremental-read/checks/updated_at_main_and_branch.py
+  s_0b3a9f5f0fed9f::t_73e301a4423d7c 23,59-62,142-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c551a2a4f0ef6fed30c998ea05cd7a4c6ad887c6",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
