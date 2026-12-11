@@ -74,13 +74,21 @@ def record_read_modes(run_dir: Path, full_by_side: Mapping[str, bool]) -> None:
 
 
 def _read_both_sides_in_full(run_dir: Path) -> bool | None:
-    """Whether the run read both sides in full; None when its read modes are not recorded."""
+    """Whether the run read both sides in full.
+
+    None when its read modes are not recorded, or when the record does not name each side
+    with `full` or `incremental`.
+    """
     path = run_dir / READ_MODES_FILE
     try:
         modes = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    if not isinstance(modes, dict) or not {"A", "B"} <= modes.keys():
+    if (
+        not isinstance(modes, dict)
+        or not {"A", "B"} <= modes.keys()
+        or any(modes[side] not in {"full", "incremental"} for side in ("A", "B"))
+    ):
         return None
     return modes["A"] == "full" and modes["B"] == "full"
 

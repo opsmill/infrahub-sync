@@ -63,6 +63,8 @@ def test_a_run_that_did_not_succeed_is_not_counted(tmp_path: Path) -> None:
         pytest.param(None, id="no-file"),
         pytest.param({"A": "full"}, id="one-side"),
         pytest.param([], id="not-a-mapping"),
+        pytest.param({"A": "full", "B": "warm"}, id="unknown-mode"),
+        pytest.param({"A": "full", "B": None}, id="null-mode"),
     ],
 )
 def test_a_newer_run_without_both_read_modes_makes_the_count_unknown(tmp_path: Path, modes: object) -> None:
