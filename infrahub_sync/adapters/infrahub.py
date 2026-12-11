@@ -767,17 +767,24 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         A peer is left out when its kind is not known, when its kind has no DiffSync model,
         when the store already holds it with its required attributes, or when it is in
         `seen`. Every peer checked is added to `seen`, so each is checked once.
+
+        For a peer that the store already holds, the peers of its identifier relationships are
+        checked the same way, because the conversion reads their identifiers too. A
+        relationship that the stored peer was read without is left to the conversion.
         """
         missing: dict[str, list[str]] = {}
+        stored_by_kind: dict[str, list[InfrahubNodeSync]] = {}
         for node in nodes:
             for rel_schema, _ in relationships:
-                if rel_schema.cardinality == "one":
-                    references = [getattr(node, rel_schema.name)]
-                else:
-                    manager: RelationshipManagerSync = getattr(node, rel_schema.name)
-                    if not manager.initialized:
-                        continue
-                    references = manager.peers
+                try:
+                    if rel_schema.cardinality == "one":
+                        reference = getattr(node, rel_schema.name)
+                        references = [reference] if reference.id else []
+                    else:
+                        manager: RelationshipManagerSync = getattr(node, rel_schema.name)
+                        references = manager.peers if manager.initialized else []
+                except FieldNotLoadedError:
+                    continue
                 for reference in references:
                     peer_id, kind = reference.id, reference.typename
                     if not peer_id or not kind or peer_id in seen:
@@ -793,8 +800,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                     if stored is not None and (
                         kind_schema is None or _node_has_complete_attributes(stored, kind_schema)
                     ):
+                        if kind_schema is not None:
+                            stored_by_kind.setdefault(kind, []).append(stored)
                         continue
                     missing.setdefault(kind, []).append(peer_id)
+        for kind, stored_nodes in stored_by_kind.items():
+            model = getattr(self, kind)
+            _, identifier_relationships = self._mapped_fields(kind, set(model._identifiers))
+            for peer_kind, ids in self._missing_peer_ids(stored_nodes, identifier_relationships, seen).items():
+                missing.setdefault(peer_kind, []).extend(ids)
         return missing
 
     def _read_peers_by_id(self, kind: str, ids: list[str]) -> list[InfrahubNodeSync]:

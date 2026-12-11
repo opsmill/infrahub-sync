@@ -361,6 +361,37 @@ def test_peers_of_an_identifier_relationship_are_read_in_pages_too() -> None:
     assert len(_id_reads(server, "InfraSite")) == 1
 
 
+def test_peers_of_an_identifier_relationship_of_a_stored_peer_are_read_in_pages_too() -> None:
+    """A member already in the store is not read again, but the peers of its identifier relationship are."""
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server, device_model=InfraDeviceBySite)
+    # The devices are in the store with their attributes, and each site only as a reference.
+    adapter.client.filters(kind="InfraDevice", populate_store=True, only=["name", "serial", "site"])
+    before = len(server.queries)
+
+    adapter.model_loader("InfraDeviceGroup", InfraDeviceGroup)
+
+    members = adapter.get("InfraDeviceGroup", "g1").get_attrs()["members"]
+    assert members == sorted(f"leaf{index}__site{index % 2}" for index in range(DEVICE_COUNT))
+    assert not _id_reads(server, "InfraDevice")
+    # Two distinct sites: one page.
+    assert len(_id_reads(server, "InfraSite")) == 1
+    # One read of the group and one page of sites.
+    assert len(server.queries) == before + 2
+
+
+def test_an_identifier_relationship_a_stored_peer_was_read_without_is_left_to_the_conversion() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server, device_model=InfraDeviceBySite, single_reads=True)
+    # The devices are in the store without their site relationship.
+    adapter.client.filters(kind="InfraDevice", populate_store=True, only=["name", "serial"])
+
+    adapter.model_loader("InfraDeviceGroup", InfraDeviceGroup)
+
+    members = adapter.get("InfraDeviceGroup", "g1").get_attrs()["members"]
+    assert members == sorted(f"leaf{index}__site{index % 2}" for index in range(DEVICE_COUNT))
+
+
 def test_the_error_fields_of_a_peer_read_with_its_identifiers_only_skip_the_fields_not_read() -> None:
     """A peer read by ids holds its identifiers only: building the error message does not read its other fields."""
     server = FakeInfrahub(_dataset())
