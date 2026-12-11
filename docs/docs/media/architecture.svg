@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" role="img" aria-label="The clients send requests to the Sync API. The Sync API and the worker share the Prefect server, PostgreSQL and object storage. The Sync API connects to Infrahub to validate against a branch and to the Git server and package indexes to install adapters. The worker reads the source system, reads and writes Infrahub, installs adapters, and asks the Sync API for credential values." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" role="img" aria-label="The clients send requests to the Sync API. The Sync API and the worker share the Prefect server, PostgreSQL and object storage. The Sync API connects to Infrahub to validate against a branch, and to the Git server and the package indexes to install adapters. The worker reads the source system, reads and writes Infrahub, installs adapters from the package indexes, and asks the Sync API for credential values. The worker never connects to the Git server." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
   <defs>
     <marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
@@ -30,7 +30,8 @@
     <rect x="305" y="255" width="200" height="55" rx="8"/>
     <rect x="525" y="255" width="150" height="55" rx="8"/>
     <rect x="330" y="410" width="200" height="60" rx="8"/>
-    <rect x="780" y="90" width="170" height="60" rx="8"/>
+    <rect x="780" y="82" width="170" height="40" rx="8"/>
+    <rect x="780" y="140" width="170" height="40" rx="8"/>
     <rect x="780" y="255" width="170" height="55" rx="8"/>
     <rect x="780" y="410" width="170" height="60" rx="8"/>
   </g>
@@ -40,8 +41,8 @@
     <text x="405" y="278">PostgreSQL</text>
     <text x="600" y="278">Object storage</text>
     <text x="430" y="436">Worker</text>
-    <text x="865" y="116">Git server and</text>
-    <text x="865" y="134">package indexes</text>
+    <text x="865" y="107">Git server</text>
+    <text x="865" y="165">Package indexes</text>
     <text x="865" y="287">Infrahub</text>
     <text x="865" y="436">Source system</text>
   </g>
@@ -60,11 +61,12 @@
     <path d="M430,150 V223"/>
     <path d="M430,410 V332"/>
     <path d="M330,450 H75 V208 H360 V152"/>
-    <path d="M530,120 H778"/>
+    <path d="M530,102 H778"/>
+    <path d="M530,125 H755 V160 H778"/>
     <path d="M530,140 H730 V282 H778"/>
     <path d="M530,430 H740 V295 H778"/>
     <path d="M530,455 H778"/>
-    <path d="M430,470 V515 H985 V120 H952"/>
+    <path d="M430,470 V515 H985 V160 H952"/>
   </g>
   <g fill="currentColor" font-size="11.5">
     <text x="275" y="112" text-anchor="middle">HTTP requests</text>
@@ -72,7 +74,7 @@
     <text x="440" y="368">polls for stages,</text>
     <text x="440" y="383">stores the state of a sync</text>
     <text x="215" y="202" text-anchor="middle">asks for credential values</text>
-    <text x="650" y="112" text-anchor="middle">installs adapters</text>
+    <text x="650" y="96" text-anchor="middle">installs adapters</text>
     <text x="630" y="157" text-anchor="middle">validates against a branch</text>
     <text x="630" y="424" text-anchor="middle">reads and writes</text>
     <text x="650" y="449" text-anchor="middle">reads</text>
