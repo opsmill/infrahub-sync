@@ -60,8 +60,8 @@ The extraction methods are layered on top of the full read, which `list_records`
 - `confirm_missing_local_ids(model_name, local_ids)` — optional. Return, among the given
   destination record IDs, those whose node does not exist now. The engine passes the IDs of the
   stored records that `list_existing_local_ids` did not return, and removes only the records of
-  the IDs this method returns. The default on `DiffSyncMixin` returns every given ID: it trusts
-  the ID read. The Infrahub adapter reads the given IDs again with the kind's `ids` filter,
+  the IDs this method returns. The default on `DiffSyncMixin` returns every given ID, so every
+  record missing from the ID read is removed. The Infrahub adapter reads the given IDs again with the kind's `ids` filter,
   asking only for each node's `id`, in pages of the page size of its full read, and returns the
   IDs it did not find.
 - `list_existing_ids(model_name)` — optional. Yield the current `unique_id` strings present
@@ -146,8 +146,10 @@ adapter may return integer IDs. The Infrahub adapter reads the IDs one page at a
 A node deleted between two pages moves every later node one place back, so the next page starts
 one node further on and one existing ID is not returned. The confirmation read finds that node,
 and its record is kept. The ID read does not pass `at`: a time taken on the host running the sync
-is not a time of the Infrahub server (see [Cursor safety and current reachability](#cursor-safety-and-current-reachability)), and a node created or changed just
-before the read would be missing from a read at a time behind the server's.
+is not a time of the Infrahub server (see
+[Cursor safety and current reachability](#cursor-safety-and-current-reachability)), and a node
+created or changed just before the read would be missing from a read at a time behind the
+server's.
 
 Before a kind that started warm reads in full, its records and its entries in the peer index are
 removed (`_discard_destination_kind`).

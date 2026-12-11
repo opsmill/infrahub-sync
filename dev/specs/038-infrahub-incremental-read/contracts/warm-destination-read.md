@@ -35,8 +35,9 @@ change.
 - The engine calls it with the ids, as text, of the stored records that `list_existing_local_ids`
   did not return, and only when there is at least one. It removes only the records whose id
   the method returns, compared as text. An id it returns that was not passed is ignored.
-- The default on `DiffSyncMixin` returns every given id: it trusts the id-only read. An adapter
-  that does not define the method at all is treated the same way.
+- The default on `DiffSyncMixin` returns every given id, so every record missing from the
+  id-only read is removed. An adapter that does not define the method at all is treated the
+  same way.
 - A failure makes the engine read the kind in full (reason `id-only read failed`).
 - Infrahub: reads the given ids with the kind's `ids` filter, asking for `id` only. The ids are
   sorted and sent in pages of `client.pagination_size`, each request with `limit` set to the

@@ -457,8 +457,8 @@ def _missing_local_ids_not_confirmed(
 
     The ids of the stored records that `existing` does not hold go to the adapter's
     `confirm_missing_local_ids`, which returns those whose node does not exist now. An adapter
-    without the hook is trusted: every missing id is confirmed. Ids are compared as text. No
-    call is made when no id is missing. Raises what the hook raises.
+    without the hook is not asked: every missing id counts as confirmed. Ids are compared as
+    text. No call is made when no id is missing. Raises what the hook raises.
     """
     from infrahub_sync.cache.incremental import stored_local_ids
 
