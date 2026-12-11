@@ -1,0 +1,21 @@
+infrahub_sync/potenda/__init__.py
+  s_31c9a31680a410::t_dffee0a476a26d 18,22,52-57,89-90,92-94,320-336
+tests/cache/test_incremental_warm_runs.py
+  s_31c9a31680a410::t_9a27e052a4681c 192-221,225-226,229-233,235-239,241-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f26d90a2cae28b82cf9dea0611fc476e9ea66289",
+  "prompts": {},
+  "sessions": {
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
