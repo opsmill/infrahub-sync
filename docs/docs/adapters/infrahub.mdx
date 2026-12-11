@@ -167,15 +167,15 @@ destination:
   name: infrahub
   settings:
     url: "http://localhost:8000"
-    write_batch_size: 20
-    write_concurrency: 5
+    write_batch_size: 1
+    write_concurrency: 1
 ```
 
 ### Requests that Infrahub rejects under load
 
 When the Infrahub server is overloaded, its API backpressure rejects some requests with HTTP 429 and a `Retry-After` header that gives the number of seconds to wait. Infrahub rejects such a request before it does any work, so the sync sends the request again after the wait, for reads and for writes. When the response has no `Retry-After` header, the wait doubles after each retry, with a random part, from `rate_limit_backoff_base` up to `rate_limit_backoff_max` seconds. The sync logs a warning with the URL and the retry number for each retry.
 
-After `rate_limit_max_retries` retries, the request fails with a rate limit error. A request waits at most `rate_limit_max_retries` times `rate_limit_backoff_max` seconds in total. Infrahub advises waits of 1 to 30 seconds, so with the default of 30 retries a request waits at most 15 minutes.
+After `rate_limit_max_retries` retries, the request fails with a rate limit error. A request waits at most `rate_limit_max_retries` times `rate_limit_backoff_max` seconds in total: 30 minutes with the default of 30 retries and the default `rate_limit_backoff_max` of 60 seconds. Infrahub advises waits of 1 to 30 seconds, so when every rejection carries a `Retry-After` header, a request waits at most 15 minutes.
 
 `rate_limit_max_retries` takes precedence over the environment variable `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, which takes precedence over the default of 30.
 
