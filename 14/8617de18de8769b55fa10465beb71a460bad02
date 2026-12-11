@@ -1,0 +1,44 @@
+dev/specs/038-infrahub-incremental-read/checks/updated_at_main_and_branch.py
+  s_0b3a9f5f0fed9f::t_31853a052ec989 7,9-11
+  s_0b3a9f5f0fed9f::t_7d365f5652b0ed 6,8,12-80,82-93,95-114,116-151
+  s_0b3a9f5f0fed9f::t_287f33a056fc93 1-5
+  s_0b3a9f5f0fed9f::t_8e574c38250d9a 81
+  s_0b3a9f5f0fed9f::t_53550cfd37391b 94
+  s_0b3a9f5f0fed9f::t_33845fca071dc6 115
+dev/specs/038-infrahub-incremental-read/spec.md
+  s_0b3a9f5f0fed9f::t_150c66dfd7a482 155-163
+  s_0b3a9f5f0fed9f::t_1d588cc6886372 145-150
+  s_0b3a9f5f0fed9f::t_9f5dfd5ff21446 218-221
+  s_0b3a9f5f0fed9f::t_22ee8b236b2b4b 256-257
+dev/specs/038-infrahub-incremental-read/opsmill-implement-report.md
+  s_0b3a9f5f0fed9f::t_99b6f399215fd2 5-7
+  s_0b3a9f5f0fed9f::t_82829ef3339a04 145
+  s_0b3a9f5f0fed9f::t_829591ed179dac 42
+  s_0b3a9f5f0fed9f::t_4f77cb74faf26c 76
+dev/specs/038-infrahub-incremental-read/infrahub-request.md
+  s_0b3a9f5f0fed9f::t_1bbe44d3bf7c02 161-162
+  s_0b3a9f5f0fed9f::t_3e5124b14675a3 105
+  s_0b3a9f5f0fed9f::t_ba871e0afc4953 122-151
+dev/knowledge/incremental-and-cache.md
+  s_0b3a9f5f0fed9f::t_33515bb52f50a8 340-342
+tests/integration/test_infrahub_updated_at_relationships.py
+  s_0b3a9f5f0fed9f::t_93ae4040257180 279,305,324
+  s_0b3a9f5f0fed9f::t_048672730de488 260
+  s_0b3a9f5f0fed9f::t_795c2eb6983a68 25-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "148617de18de8769b55fa10465beb71a460bad02",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
