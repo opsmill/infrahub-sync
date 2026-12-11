@@ -1,0 +1,25 @@
+changelog/+infrahub-retry-429.changed.md
+  s_8d2ce1ac4cb025::t_5a6faa5986c2bf 1
+docs/docs/adapters/infrahub.mdx
+  s_8d2ce1ac4cb025::t_3341edcc602ae3 101
+infrahub_sync/adapters/infrahub_rate_limit.py
+  s_8d2ce1ac4cb025::t_1459886db41b16 93,106
+tests/adapters/test_infrahub_rate_limit.py
+  s_8d2ce1ac4cb025::t_7fcc45017f2e4c 10,34-39,44-45,118,136,162-178,218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "568d7a3a19087a052e8934e5faac173946f97e27",
+  "prompts": {},
+  "sessions": {
+    "s_8d2ce1ac4cb025": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b990c825-d615-4907-9506-9bde8c16433a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
