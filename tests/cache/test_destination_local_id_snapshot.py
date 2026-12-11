@@ -78,6 +78,10 @@ class _StubAdapter(Adapter):
         self.calls.append(("delta", cursor))
         return list(self.deltas)
 
+    def list_existing_local_ids(self, model_name: str) -> list[str]:
+        """The id-only read: every stored node still exists, so a warm read drops nothing."""
+        return [item.local_id for item in self.get_all(model_name) if item.local_id]  # ty: ignore[unresolved-attribute]
+
 
 def run_directory(potenda: Potenda) -> Path:
     """`Potenda.run_dir` narrowed: these fixtures always set one."""

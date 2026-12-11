@@ -245,16 +245,106 @@ def hydrate_from_parquet(
     return rows_loaded, max_ts
 
 
-def apply_changed_rows(adapter: Adapter, resource: str, model_cls: type[DiffSyncModel], cursor: CursorState) -> None:
+class WarmReadCollision(Exception):  # noqa: N818  # the name of the spec's contract
+    """A changed destination node holds a unique id that a stored record of another node holds.
+
+    The warm read cannot tell which node owns the identity; the engine reads the kind in full,
+    which records the ambiguity.
+    """
+
+    def __init__(self, resource: str, unique_id: str) -> None:
+        super().__init__(f"{resource}: the unique id {unique_id!r} is held by two destination nodes")
+        self.resource = resource
+        self.unique_id = unique_id
+
+
+def _local_id_of(record: DiffSyncModel) -> str | None:
+    """The destination node id a record carries, or None."""
+    value = getattr(record, "local_id", None)
+    return value if isinstance(value, str) and value else None
+
+
+def apply_changed_rows(
+    adapter: Adapter,
+    resource: str,
+    model_cls: type[DiffSyncModel],
+    cursor: CursorState,
+    *,
+    destination: bool = False,
+) -> bool:
     """Apply changed rows to the hydrated store without writing to the system.
 
     Overlap can return cached identifiers repeatedly. The stored object is persisted
     after each change because a store may hand back a detached copy.
+
+    With `destination=True` (side B), each row's `local_id` is matched against the stored
+    records of `resource`: a record holding that `local_id` under another unique id is the
+    node's old identity and is removed (a rename); a record holding the row's unique id with
+    another `local_id` raises `WarmReadCollision` before the store changes. Returns whether a
+    record was renamed; always False for a source.
     """
+    unique_id_of: dict[str, str] = {}
+    if destination:
+        for record in adapter.get_all(model_cls):
+            local_id = _local_id_of(record)
+            if local_id is not None:
+                unique_id_of[local_id] = record.get_unique_id()
+    renamed = False
     for row in adapter.list_changed_since(resource, cursor):  # ty: ignore[unresolved-attribute]
         item = model_cls(**row)
+        row_local_id = _local_id_of(item) if destination else None
+        if row_local_id is not None:
+            renamed = _replace_old_identity(adapter, resource, model_cls, item, row_local_id, unique_id_of) or renamed
         stored, _ = adapter.update_or_add_model_instance(item)
         if "local_id" in row and hasattr(stored, "local_id"):
             # TODO: type mapped models with their declared local_id field.
             setattr(stored, "local_id", item.local_id)  # noqa: B010  # ty: ignore[unresolved-attribute]
         adapter.update(stored)
+        if row_local_id is not None:
+            unique_id_of[row_local_id] = item.get_unique_id()
+    return renamed
+
+
+def _replace_old_identity(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    adapter: Adapter,
+    resource: str,
+    model_cls: type[DiffSyncModel],
+    item: DiffSyncModel,
+    local_id: str,
+    unique_id_of: dict[str, str],
+) -> bool:
+    """Check a changed destination row against the stored identities, and remove its old record.
+
+    Raises `WarmReadCollision` when another node's record holds the row's unique id. Returns
+    whether the node's record under its old unique id was removed.
+    """
+    unique_id = item.get_unique_id()
+    held = adapter.get_or_none(model_cls, unique_id)
+    if held is not None:
+        held_local_id = _local_id_of(held)
+        if held_local_id is not None and held_local_id != local_id:
+            raise WarmReadCollision(resource, unique_id)
+    old_unique_id = unique_id_of.get(local_id)
+    if old_unique_id is None or old_unique_id == unique_id:
+        return False
+    old = adapter.get_or_none(model_cls, old_unique_id)
+    if old is not None:
+        adapter.remove(old)
+    return True
+
+
+def drop_missing_local_ids(
+    adapter: Adapter,
+    resource: str,  # noqa: ARG001  # pylint: disable=unused-argument  # named for the caller's log and symmetry
+    model_cls: type[DiffSyncModel],
+    existing: set[str],
+) -> int:
+    """Remove the stored records of a destination kind whose `local_id` is not in `existing`.
+
+    `existing` holds the node ids the id-only read returned; a record whose node is not among
+    them was deleted since the previous plan. Returns the number of records removed.
+    """
+    missing = [record for record in adapter.get_all(model_cls) if _local_id_of(record) not in existing]
+    for record in missing:
+        adapter.remove(record)
+    return len(missing)

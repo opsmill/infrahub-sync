@@ -240,6 +240,113 @@ def _admits_records(adapter: Adapter) -> bool:
     return isinstance(adapter, DiffSyncMixin)
 
 
+# Why a destination kind that passed the cursor checks is read in full after all (spec 038,
+# data-model.md "Decision per kind and side").
+_REASON_NO_LOCAL_ID = "no local_id"
+_REASON_NO_ID_ONLY_READ = "no id-only read"
+_REASON_IDENTITY_COLLISION = "identity collision"
+_REASON_ID_ONLY_READ_FAILED = "id-only read failed"
+
+
+def _destination_full_read_reason(adapter: Adapter, prev_run: Path, resource: str) -> str | None:
+    """Side B: the reason a kind with a safe cursor and a snapshot must still be read in full, or None.
+
+    Checked before the snapshot is hydrated; the reason is logged here.
+    """
+    from infrahub_sync.cache.incremental import snapshot_carries_local_id
+
+    # Pre-format-3 destination snapshots lack the local_id required to key updates.
+    if not snapshot_carries_local_id(run_dir=prev_run, side="B", resource=resource):
+        logger.info(
+            "Incremental: the previous run's destination snapshot for %s carries no local_id column, "
+            "so it cannot key updates; extracting this resource in full instead",
+            resource,
+        )
+        return _REASON_NO_LOCAL_ID
+    # The id-only read finds the deleted nodes; without it, a warm kind would keep them.
+    if not _reads_existing_local_ids(adapter):
+        logger.info("Incremental: %s has no id-only read of %s; loading in full", adapter, resource)
+        return _REASON_NO_ID_ONLY_READ
+    return None
+
+
+def _reads_existing_local_ids(adapter: Adapter) -> bool:
+    """Tell whether a destination adapter reads the node ids of a kind (`list_existing_local_ids`).
+
+    A `DiffSyncMixin` adapter answers through `implements_list_existing_local_ids`; any other
+    adapter does when it defines the method.
+    """
+    if isinstance(adapter, DiffSyncMixin):
+        return adapter.implements_list_existing_local_ids()
+    return callable(getattr(adapter, "list_existing_local_ids", None))
+
+
+@dataclass(frozen=True)
+class _DestinationKindRead:
+    """The outcome of the warm read of one destination kind.
+
+    `full_read_reason` is set when the kind was read in full instead; `identity_changed` is
+    true when the warm read renamed or dropped a record.
+    """
+
+    full_read_reason: str | None = None
+    identity_changed: bool = False
+
+
+def _discard_destination_kind(adapter: Adapter, resource: str) -> None:
+    """Remove the stored records of a destination kind and their peer index, before a full read.
+
+    Modelled on `discard_kind` of the read loop, for an adapter of any class. The adapter's own
+    caches (the Infrahub SDK store) are kept: the full read stores its nodes again.
+    """
+    for item in list(adapter.get_all(resource)):
+        adapter.remove(item)
+    if isinstance(adapter, DiffSyncMixin):
+        peer_index = adapter._read_state.peer_index  # pylint: disable=protected-access
+        for key in [key for key in peer_index if key[0] == resource]:
+            del peer_index[key]
+
+
+def _read_destination_kind_in_full(
+    adapter: Adapter, resource: str, model_cls: type[DiffSyncModel], reason: str
+) -> _DestinationKindRead:
+    """Discard what the warm read stored for a destination kind and read the kind in full."""
+    logger.info("Incremental: reading destination kind %s in full (%s)", resource, reason)
+    _discard_destination_kind(adapter, resource)
+    adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+    return _DestinationKindRead(full_read_reason=reason)
+
+
+def _read_destination_kind_warm(
+    *,
+    adapter: Adapter,
+    resource: str,
+    model_cls: type[DiffSyncModel],
+    cursor: CursorState,
+    snapshot_rows: int,
+) -> _DestinationKindRead:
+    """Merge the changed nodes of a hydrated destination kind, then drop its deleted nodes.
+
+    Falls back to a full read of the kind on an identity collision, when the id-only read
+    fails, or when it returns no id while the snapshot held records (research R4, R5).
+    """
+    from infrahub_sync.cache.incremental import WarmReadCollision, apply_changed_rows, drop_missing_local_ids
+
+    try:
+        renamed = apply_changed_rows(adapter, resource, model_cls, cursor, destination=True)
+    except WarmReadCollision:
+        return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_IDENTITY_COLLISION)
+    try:
+        # The ids are consumed here: a paged read fails while it is iterated, not when it is called.
+        existing = set(adapter.list_existing_local_ids(resource))  # ty: ignore[unresolved-attribute]
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # each adapter raises its own errors; the full read reports a real outage
+        return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_ID_ONLY_READ_FAILED)
+    if not existing and snapshot_rows:
+        return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_ID_ONLY_READ_FAILED)
+    dropped = drop_missing_local_ids(adapter, resource, model_cls, existing)
+    return _DestinationKindRead(identity_changed=renamed or dropped > 0)
+
+
 def _side_adapter_name(config: SyncInstance | None, role: Side, adapter: Adapter) -> str:
     """The adapter name of one side: the configured name, else the adapter's type or class name."""
     declared = getattr(config, role, None) if config is not None else None
@@ -605,6 +712,10 @@ class Potenda:
         # full. Absent side means "did not load".
         self._side_full_extract: dict[str, bool] = {}
         self._side_cursors: dict[str, dict[str, CursorState]] = {}
+        # The destination kinds whose warm read renamed or dropped a record in the last
+        # side-B load (spec 038, research R12): a kind that references one as a peer cannot
+        # keep the peer identities of its snapshot.
+        self._destination_identity_changed: set[str] = set()
         self._prev_run_resolved: bool = False
         self._prev_run_cached: Path | None = None
         # Runtime toggle set per-command by the CLI just before load.
@@ -730,13 +841,14 @@ class Potenda:
             load_cursors,
             required_resource_models,
             should_use_incremental,
-            snapshot_carries_local_id,
         )
 
         # Capture every resource before the first query, including empty resources.
         # Clear earlier candidates so a failed repeated load cannot advance a cursor.
         self._side_cursors.pop(side, None)
         self._side_full_extract[side] = False
+        if side == "B":
+            self._destination_identity_changed = set()
         next_cursors = {} if self.force_full_extract else capture_safe_cursors(adapter, adapter.top_level)
 
         prev_run = self._previous_run()
@@ -794,24 +906,27 @@ class Potenda:
                 full_resources.add(resource)
                 continue
 
-            # Pre-format-3 destination snapshots lack the local_id required to key updates.
-            if side == "B" and not snapshot_carries_local_id(run_dir=prev_run, side=side, resource=resource):
-                logger.info(
-                    "Incremental: the previous run's destination snapshot for %s carries no local_id column, "
-                    "so it cannot key updates; extracting this resource in full instead",
-                    resource,
-                )
+            if side == "B" and _destination_full_read_reason(adapter, prev_run, resource) is not None:
                 adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
                 full_resources.add(resource)
                 continue
 
-            hydrate_from_parquet(
+            snapshot_rows, _ = hydrate_from_parquet(
                 run_dir=prev_run,
                 side=side,
                 resource=resource,
                 add_row=_add,
             )
-            apply_changed_rows(adapter, resource, model_cls, cursor)
+            if side != "B":
+                apply_changed_rows(adapter, resource, model_cls, cursor)
+                continue
+            kind_read = _read_destination_kind_warm(
+                adapter=adapter, resource=resource, model_cls=model_cls, cursor=cursor, snapshot_rows=snapshot_rows
+            )
+            if kind_read.full_read_reason is not None:
+                full_resources.add(resource)
+            elif kind_read.identity_changed:
+                self._destination_identity_changed.add(resource)
         # Only successful full resource loads establish a complete side.
         self._side_full_extract[side] = full_resources == set(adapter.top_level)
         self._did_full_extract = self._did_full_extract or self._side_full_extract[side]

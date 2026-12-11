@@ -15,6 +15,7 @@ class _Device(DiffSyncModel):
 
     name: str
     description: str | None = None
+    local_id: str | None = None
 
 
 class _StubAdapter(Adapter):
@@ -44,6 +45,10 @@ class _StubAdapter(Adapter):
     def list_changed_since(self, _model_name: str, cursor: CursorState) -> list[dict]:
         self.calls.append(("delta", cursor))
         return list(self.deltas)
+
+    def list_existing_local_ids(self, model_name: str) -> list[str]:
+        """The id-only read: every stored node still exists, so a warm read drops nothing."""
+        return [item.local_id for item in self.get_all(model_name) if item.local_id]  # ty: ignore[unresolved-attribute]
 
 
 def _make_potenda(tmp_path: Path):

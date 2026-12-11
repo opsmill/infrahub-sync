@@ -73,7 +73,7 @@ class _TimestampSource(Adapter):
         if self.mutate and model_name == self.top_level[-1]:
             self.rows["Device"][0]["description"] = "new"
             if "Empty" in self.top_level:
-                self.rows["Empty"] = [{"name": "appeared", "description": "new"}]
+                self.rows["Empty"] = [{"name": "appeared", "description": "new", "local_id": "appeared-id"}]
 
     def load(self) -> None:
         """Load every configured synthetic resource in order."""
@@ -89,6 +89,10 @@ class _TimestampSource(Adapter):
         # Deliberate overlap and repeated rows must update cached objects in memory.
         rows = [dict(row) for row in self.rows[model_name]] if include else []
         return rows + rows
+
+    def list_existing_local_ids(self, model_name: str) -> list[str]:
+        """Return the destination ids of the current rows: the id-only read of a warm destination kind."""
+        return [row["local_id"] for row in self.rows[model_name] if row.get("local_id")]
 
 
 def _engine(root: Path, run: str, source: _TimestampSource, side: str) -> Potenda:
@@ -346,7 +350,12 @@ def test_legacy_watermark_is_not_used_even_with_a_safe_source(tmp_path: Path) ->
 
 @pytest.mark.parametrize("delta_id", [None, "replacement-id"])
 def test_overlap_updates_are_in_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta_id: str | None) -> None:
-    """Last yielded attributes win; missing destination ids retain the cached id."""
+    """Last yielded attributes win; missing destination ids retain the cached id.
+
+    A changed row that carries another destination id under the cached identity is a node
+    deleted and created again: the warm read cannot tell which node owns the identity, so the
+    kind is read in full (spec 038, research R4) and the full read's id is kept.
+    """
     rows = {"Device": [{"name": "device", "description": "cached", "local_id": "cached-id"}]}
     first_source = _TimestampSource(rows, safe=True, exclusive=False, mutate=False)
     first = _engine(tmp_path, "run-1", first_source, "B")
@@ -375,9 +384,14 @@ def test_overlap_updates_are_in_memory(tmp_path: Path, monkeypatch: pytest.Monke
     second.destination_load()
     device = source.get("Device", "device")
     assert isinstance(device, _Device)
-    assert not device.description
-    assert device.local_id == (delta_id or "cached-id")
     assert len(source.get_all("Device")) == 1
+    assert device.local_id == "cached-id"
+    if delta_id is None:
+        assert not device.description
+        assert ("full", "Device") not in source.calls
+    else:
+        assert device.description == "cached"
+        assert ("full", "Device") in source.calls
 
 
 def _plan_engine(root: Path, run: str, source: _TimestampSource, destination: _TimestampSource) -> Potenda:
@@ -437,7 +451,13 @@ def test_complete_fallback_records_delete_proposals_only_when_both_sides_are_ful
 
     both_full = not safe_source and not safe_destination
     source_rows = {"Device": [{"name": "device", "description": "unchanged"}]}
-    destination_rows = {"Device": [*source_rows["Device"], {"name": "orphan", "description": "destination-only"}]}
+    # Destination rows carry their node id, which the id-only read of a warm destination kind returns.
+    destination_rows = {
+        "Device": [
+            {"name": "device", "description": "unchanged", "local_id": "device-id"},
+            {"name": "orphan", "description": "destination-only", "local_id": "orphan-id"},
+        ]
+    }
     first = _plan_engine(
         tmp_path,
         "run-1",
