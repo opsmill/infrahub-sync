@@ -39,8 +39,8 @@ read, and a relationship with an edge allocated from a resource pool.
 
 - **Same result.** The relationship ends with exactly the planned peers, and an empty planned list
   still removes every peer. The live test checks the final peer set and the source of each edge.
-- **Fewer bytes.** Measured against the simulated server, a group update that replaces 100 of 11,000
-  members takes 3 requests. Before the batching and the read, it took 11,001 requests. The peers the
+- **Fewer bytes.** Measured on Infrahub 1.12.5, a group update that replaces 100 of 11,000 members
+  takes 5 requests. Before the batching and the read, it took 11,001 requests. The peers the
   node keeps are no longer sent.
 - **Several mutations per operation.** A failure after the upsert can leave part of the delta
   unwritten. Applying the plan again reads the current peers again and writes what is missing.

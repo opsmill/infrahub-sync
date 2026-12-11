@@ -192,6 +192,8 @@ When the whole side reads in full, one line per kind of `adapter.top_level` is l
 
 - `forced full read`: the run forces a full read (`force_full_extract`).
 - `no previous run`: no previous successful run exists.
+- `full plan due`: `incremental.full_resync_every` plans were reached since the last plan that
+  read both sides in full, or a previous run does not record how it read.
 - `schema changed`: the schema sub-hash differs from the previous run's, or the previous run
   recorded none.
 
@@ -313,8 +315,10 @@ current entry points already extract every resource in full. From Infrahub 1.7.0
 records who last changed each value its updates change, and when. The full read does not ask
 for this metadata. After the comparison, `read_destination_last_changes`
 (`plan/write_surface.py`) calls `InfrahubAdapter.read_last_changes` with the plan's
-operations. It reads the nodes that the updates name by destination node ID, one page of IDs per
-request, with only the fields those updates write, and with the metadata. A node taken from
+operations and, from the `LastChangeCollector`, the fields each update changes. It reads the
+nodes that the updates name by destination node ID, one page of IDs per request, with only the
+fields the comparison found different, and with the metadata. An update that changes no field
+is not read. A node taken from
 the previous snapshot therefore shows its last changes as a node read in full does, and not
 `not recorded`.
 

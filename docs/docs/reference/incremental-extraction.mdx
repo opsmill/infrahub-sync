@@ -33,6 +33,10 @@ sides in full, so every Nth plan reads both sides in full. `1` makes every plan 
 `0` or a negative value turns the count off. When an earlier run does not record how it read,
 for example a run from an earlier version, the next plan reads in full once.
 
+The count applies to the incremental read. Today no product code writes the cursors that
+this read starts from (see [Direct execution](#direct-execution)), so every plan still reads
+each resource in full, whatever the value of `full_resync_every`.
+
 ```yaml
 incremental:
   full_resync_every: 10
