@@ -48,7 +48,7 @@ with `uv run --no-sync`.
 
 | Test id | Type | Run command | Passed at (ISO 8601) | Environment context | Verbatim pass line |
 | --- | --- | --- | --- | --- | --- |
-| `tests/integration/test_infrahub_updated_at_relationships.py` (6 tests) | integration | `INFRAHUB_ADDRESS=http://127.0.0.1:8000 INFRAHUB_API_TOKEN=<dev token> uv run pytest -m integration tests/integration/test_infrahub_updated_at_relationships.py` | deferred — no Infrahub server running | needs the development Infrahub stack | collection only: `6 tests collected in 0.39s`; without a server: `6 skipped in 2.69s` |
+| `tests/integration/test_infrahub_updated_at_relationships.py` (6 tests) | integration | `INFRAHUB_ADDRESS=http://127.0.0.1:8000 INFRAHUB_API_TOKEN=<dev token> uv run pytest -m integration tests/integration/test_infrahub_updated_at_relationships.py` | MISSING — see chunk 1 (no Infrahub server was running; a NetBox stack was up, and both must not run at once) | needs the development Infrahub stack | collection only: `6 tests collected in 0.39s`; without a server: `6 skipped in 2.69s` |
 | `tests/cache/test_destination_warm_read.py` (default hook, `implements_…`) and `tests/plan/test_infrahub_warm_fixtures.py` (chunk 2, 16 tests) | unit | `uv run pytest -v tests/cache/test_destination_warm_read.py tests/plan/test_infrahub_warm_fixtures.py` | 2026-12-11T10:15:44Z | n/a | `16 passed in 0.21s` |
 | `tests/adapters/test_infrahub_incremental.py` and `test_infrahub_metadata_read.py`: cursor tier (3), no product safe cursor, field selection, missing peers in pages `[1, 100, 1000]`, exclusive bound, two renamed metadata tests, `test_list_changed_since_uses_updated_at_filter` (chunk 3) | unit | `uv run pytest -q tests/adapters/test_infrahub_incremental.py tests/adapters/test_infrahub_metadata_read.py` | 2026-12-11T10:23:11Z | n/a | `47 passed in 0.49s` |
 | `tests/adapters/test_infrahub_incremental.py -k existing_local_ids` (chunk 4, 8 cases) | unit | `uv run pytest -q tests/adapters/test_infrahub_incremental.py -k existing_local_ids` | 2026-12-11T10:25:41Z | n/a | `8 passed, 17 deselected in 0.26s` |
@@ -59,7 +59,8 @@ with `uv run --no-sync`.
 | `tests/test_potenda_read_progress.py` (filter narrowed, chunk 8) | unit | `uv run --no-sync pytest -q tests/test_potenda_read_progress.py` | 2026-12-11T11:08Z | n/a | `17 passed in 0.23s` |
 | Review fixes, round 1 (15 new tests: unknown ids, integer ids, no `local_id`, `peer_kinds_of`, ambiguous snapshot, renamed peer without `reference`; renamed `test_an_unkeyable_destination_overlap_reads_the_kind_in_full`) | unit | `uv run --no-sync pytest -q -n auto tests/cache tests/plan tests/adapters tests/test_potenda_plan_artifact.py tests/test_potenda_read_progress.py` | 2026-12-11T11:45:02Z | n/a | `1732 passed, 2 xfailed, 18 warnings in 4.92s` |
 | Review fixes, round 2 (confirmation read: 13 new tests, including `test_a_node_skipped_by_a_deletion_between_two_pages_keeps_its_record`) | unit | `uv run --no-sync pytest -q -n auto tests/cache tests/plan tests/adapters tests/test_potenda_plan_artifact.py tests/test_potenda_read_progress.py` | 2026-12-11T12:03:41Z | n/a | `1745 passed, 2 xfailed, 18 warnings in 5.25s` |
-| Unit tier | unit | `uv run --no-sync invoke tests.tests-unit` | 2026-12-11T11:57:41Z (on `0caec9fbd`; `4ca5a2250` changes wording only) | n/a | `16705 passed, 7 skipped, 6 xfailed, 168 warnings in 143.54s (0:02:23)` |
+| Unit tier | unit | `uv run --no-sync invoke tests.tests-unit` | 2026-12-11T11:57:41Z (on `0caec9fbd`; `4ca5a2250` changes docstrings and docs only) | n/a | `16705 passed, 7 skipped, 6 xfailed, 168 warnings in 143.54s (0:02:23)` |
+| Lint and the warm-read tests at the final head | unit | `uv run --no-sync invoke lint`; `uv run --no-sync pytest -q -n auto tests/cache tests/plan tests/adapters tests/test_potenda_plan_artifact.py tests/test_potenda_read_progress.py` | 2026-12-11T12:08:05Z | n/a | lint exit 0 (`All linters have been executed!`, the 37 existing `ty` warnings); `1745 passed, 2 xfailed, 18 warnings in 13.76s` |
 
 ## 5. Review findings
 
@@ -74,7 +75,9 @@ Review mode: command (/code-review), at the `xhigh` level it reused.
 | important | `infrahub_sync/potenda/__init__.py` | Referrers were found only through `reference`, but the Infrahub conversion stores peer ids for every mapped relationship. | Fixed in `fea89e0b3`: new hook `peer_kinds_of`, implemented on `InfrahubAdapter` from the destination schema, including generics. |
 | important | `infrahub_sync/potenda/__init__.py` | A rename of the node hidden by an ambiguous snapshot was not seen. | Fixed in `fea89e0b3`: a kind read in full whose snapshot is not marked `unique` counts as changed in identity. |
 
-No finding was deferred.
+No finding was deferred. The review covered `b60ccae80..c191501e4`. The three fix commits
+(`fea89e0b3`, `0caec9fbd`, `4ca5a2250`) add two hooks (`peer_kinds_of`,
+`confirm_missing_local_ids`) and several rules, and no review has covered them yet.
 
 ## 6. Autonomous decisions
 
@@ -85,12 +88,19 @@ No finding was deferred.
 - Review findings were all fixed rather than deferred, because each one could drop or keep a record wrongly on a warm read.
 - Kinds that may now read in full on every warm plan: a kind whose full read stores fewer records than the destination has nodes (unknown ids), and every referrer of a kind that stays ambiguous.
 - `peer_kinds_of`: configuration validation accepts a mapped relationship field without `reference` (read from the code, not run).
-- The confirmation read writes the ids into the query text, not as a GraphQL variable. No real Infrahub server ran the id-only read or the confirmation read.
+- The confirmation read writes the ids into the query text, not as a GraphQL variable. No real Infrahub server ran the id-only read or the confirmation read; the fake client accepts any query text, so their syntax is not tested.
+- Existing tests whose expected result changed:
+  - `test_overlap_updates_are_in_memory` in `tests/cache/test_safe_watermarks.py`, both cases, now `test_an_unkeyable_destination_overlap_reads_the_kind_in_full`: a changed row without `local_id`, or with a new `local_id` under the same unique id, now reads the kind in full instead of staying warm;
+  - the stubs in `test_safe_watermarks.py`, `test_incremental_engine.py` and `test_destination_local_id_snapshot.py`, which gained `list_existing_local_ids`, ids on their rows, or the `unique` mark;
+  - the two metadata-read tests in `tests/adapters/test_infrahub_metadata_read.py`, renamed: a mapped kind now has the `TIMESTAMP` tier;
+  - the log filter of `tests/test_potenda_read_progress.py`, narrowed to messages that start with `Load: `.
+- The project requires Python 3.11 or later (`pyproject.toml`), so no run on 3.10 was needed.
 
 ## 7. Suggested next steps
 
-1. Start the development Infrahub stack (no v2 stack at the same time), run the integration test of FR-015, and copy its results into `infrahub-request.md`.
-2. Review and send `infrahub-request.md` to the Infrahub team.
-3. Decide the open product questions in spec.md: delete proposals on a warm plan, the `full_resync_every` cadence, how the operator learns that a warm plan proposed no delete, and the agent defaults of 2026-12-11.
-4. Replace the "preview stack" in spec.md, plan.md and quickstart.md with the development stack, and remove `infrahub-sync list` from AGENTS.md (separate change).
-5. When ready, open a pull request into `feature/v3-develop` with a `changes/*` label; the changelog fragment `changelog/+infrahub-warm-read.housekeeping.md` is in place.
+1. Produce local-pass evidence for the listed tests: start the development Infrahub stack (stop the NetBox stack first; no v2 stack at the same time), run the integration test of FR-015, and copy its results into `infrahub-request.md`. On the same stack, run the id-only read and the confirmation read once against a real kind, to check their query text.
+2. Run `/code-review` over `c191501e4..HEAD`, the review fixes no review has covered.
+3. Review and send `infrahub-request.md` to the Infrahub team.
+4. Decide the open product questions in spec.md: delete proposals on a warm plan, the `full_resync_every` cadence, how the operator learns that a warm plan proposed no delete, and the agent defaults of 2026-12-11.
+5. Replace the "preview stack" in spec.md, plan.md and quickstart.md with the development stack, and remove `infrahub-sync list` from AGENTS.md (separate change).
+6. When ready, open a pull request into `feature/v3-develop` with a `changes/*` label; the changelog fragment `changelog/+infrahub-warm-read.housekeeping.md` is in place.
