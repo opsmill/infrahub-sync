@@ -1,0 +1,31 @@
+dev/specs/038-infrahub-incremental-read/tasks.md
+  s_0b3a9f5f0fed9f::t_cce061d63050ee 106-108
+dev/knowledge/incremental-and-cache.md
+  s_0b3a9f5f0fed9f::t_528fbdc51d0557 91-188
+  s_0b3a9f5f0fed9f::t_ae303ace896f8e 52-59,61
+  s_0b3a9f5f0fed9f::t_6cb42658feca11 225-229
+  s_0b3a9f5f0fed9f::t_3a70b72daf399a 261-285
+  s_0b3a9f5f0fed9f::t_dcfc0ec3bc12f4 49-51
+  s_0b3a9f5f0fed9f::t_882842f7c80590 312-315
+  s_0b3a9f5f0fed9f::t_f5485f67842005 25
+changelog/+infrahub-warm-read.housekeeping.md
+  s_0b3a9f5f0fed9f::t_398f3aab677ff4 1
+tests/test_potenda_read_progress.py
+  s_0b3a9f5f0fed9f::t_37308068fd8a0d 274-277
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c191501e4269321d7190abcb3fe0bb24ef3af60f",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
