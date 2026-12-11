@@ -1561,9 +1561,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         if changed_after is None:
             nodes = self._read_all(kind, populate_store=True, include_metadata=self._reads_metadata(kind), **selection)
         else:
-            nodes = self._read_all(
-                kind, populate_store=True, filters={_TIMESTAMP_FILTER_KW: changed_after}, **selection
-            )
+            filters = {_TIMESTAMP_FILTER_KW: changed_after}
+            nodes = self._read_all(kind, populate_store=True, **filters, **selection)
         if relationships:
             self._load_missing_peers(nodes, relationships)
         return nodes
@@ -1573,14 +1572,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         """Whether a full read fetches its pages in parallel: `max_concurrent_execution` above 1."""
         return _SDK_SUPPORTS_PARALLEL and self.client.max_concurrent_execution > 1
 
-    def _read_all(self, kind: str, *, filters: dict[str, Any] | None = None, **kwargs: Any) -> list[InfrahubNodeSync]:
+    def _read_all(self, kind: str, **kwargs: Any) -> list[InfrahubNodeSync]:
         """Read every node of `kind`, with its pages in parallel when `parallel_reads` is set.
 
         The one full read of the adapter, on both sides. The SDK yields the pages in their order, so
         a parallel read returns the nodes in the same order as a sequential one. A parallel read
         ignores `limit` and `offset` and fetches every page (opsmill/infrahub-sdk-python#1583), so
-        this method refuses them. With `filters`, the read goes through `client.filters`, which
-        pages the same way: `client.all` accepts no filter.
+        this method refuses them. With the `node_metadata__updated_at__after` filter
+        (`_TIMESTAMP_FILTER_KW`), the read goes through `client.filters`, which pages the same
+        way: `client.all` accepts no filter.
 
         Raises:
             ValueError: `limit` or `offset` was given for a parallel read.
@@ -1591,8 +1591,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 msg = "A parallel read of Infrahub nodes cannot use limit or offset"
                 raise ValueError(msg)
             parallel = {"parallel": True}
-        if filters:
-            return self.client.filters(kind=kind, **kwargs, **filters, **parallel)
+        if _TIMESTAMP_FILTER_KW in kwargs:
+            return self.client.filters(kind=kind, **kwargs, **parallel)
         return self.client.all(kind=kind, **kwargs, **parallel)
 
     def _load_missing_peers(
