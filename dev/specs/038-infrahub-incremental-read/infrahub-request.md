@@ -85,7 +85,7 @@ warm plan keeps its old peers. The only live evidence so far is one check on Inf
 `RelationshipAdd` on a `CoreStandardGroup` changed `updated_at` on both the group and the added
 member.
 
-These cases were not checked:
+The integration test below checked these cases on Infrahub 1.11.9:
 
 - a peer removed from a relationship of cardinality many;
 - a relationship of cardinality one changed to another peer (the node, the old peer and the new
@@ -94,7 +94,7 @@ These cases were not checked:
 - a peer renamed (the node that holds it);
 - a relationship changed on a branch, then the branch merged into main.
 
-Please tell us which of these changes move `updated_at`, on which nodes, and whether this is
+Please confirm which of these changes move `updated_at`, on which nodes, and whether this is
 intended to stay the same in later versions.
 
 ### Results of the integration test
