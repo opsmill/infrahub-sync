@@ -1,0 +1,34 @@
+infrahub_sync/adapters/infrahub.py
+  s_31c9a31680a410::t_b7a2449441298c 2716
+  s_31c9a31680a410::t_d0cce0d646fbc3 2169-2172,2176-2182,2345,2382-2383,2387-2403,2700-2715,2717-2749
+dev/adr/0074-a-large-relationship-update-is-written-as-a-delta.md
+  s_31c9a31680a410::t_9acdbc6d429405 1-55
+changelog/+infrahub-large-relationships.changed.md
+  s_31c9a31680a410::t_effa7063018ad2 1
+dev/adr/README.md
+  s_31c9a31680a410::t_a7ed0a262458c9 41,263-266
+tests/adapters/test_infrahub_large_relationships.py
+  s_31c9a31680a410::t_fb4c5ced093dc6 128-136,213-254
+tests/adapters/test_infrahub_planned_write.py
+  s_31c9a31680a410::t_616ea6e28ab3f4 20,347-358,1369-1370,1372,2262,2310-2317
+tests/adapters/test_infrahub_write_payload_guard.py
+  s_31c9a31680a410::t_7ea43693457b97 93-96
+tests/integration/test_infrahub_large_relationship_integration.py
+  s_31c9a31680a410::t_223d62c105ccee 196-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6b19274e2ab5d696966df20e521da4c41c7596d8",
+  "prompts": {},
+  "sessions": {
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

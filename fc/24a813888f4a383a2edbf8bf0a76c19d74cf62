@@ -1,0 +1,35 @@
+tests/integration/test_infrahub_large_relationship_integration.py
+  s_31c9a31680a410::t_f5a774b8ce21b4 1-197
+tests/adapters/test_infrahub_large_relationships.py
+  s_31c9a31680a410::t_c21d620c9e3709 1-206
+changelog/+infrahub-large-relationships.changed.md
+  s_31c9a31680a410::t_dac4251fb76cf1 1
+infrahub_sync/adapters/infrahub.py
+  s_31c9a31680a410::t_526a9e4d0d22c3 506-552,586-698,702-703,2265-2274,2336,2378,2384-2423,2425-2440,2442-2454,2459-2478,2508-2509,2526-2531,2609,2618-2620
+tests/adapters/test_infrahub_planned_write.py
+  s_30a2af98a9cf57::t_b4e7035b9e93e0 310-311,367-381,2302,2330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc24a813888f4a383a2edbf8bf0a76c19d74cf62",
+  "prompts": {},
+  "sessions": {
+    "s_30a2af98a9cf57": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aaeed3ff6b13c36e1",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

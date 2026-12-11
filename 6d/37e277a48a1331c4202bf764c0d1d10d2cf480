@@ -1,0 +1,42 @@
+tests/plan/test_last_changes_after_comparison.py
+  s_31c9a31680a410::t_35787d712b39b0 1-81
+changelog/+infrahub-large-relationships.changed.md
+  s_31c9a31680a410::t_22b64aeacf218f 1-2
+  s_31c9a31680a410::t_a92648a8257f45 3
+tests/adapters/test_infrahub_metadata_read.py
+  s_31c9a31680a410::t_d2ad1f334ea845 323-324
+  s_31c9a31680a410::t_c91ff6cecb0b77 316,560-565
+  s_31c9a31680a410::t_cad72e4a422d36 313-315
+  s_31c9a31680a410::t_a20efd37a4446a 317-322
+  s_31c9a31680a410::t_0800cbfc3f4fba 325-327
+  s_31c9a31680a410::t_1d85b638629581 557-559
+  s_31c9a31680a410::t_721f01107c7048 38,40-45,306-312,328-339,367-368,372-373,377,379-394,410,486,505,548,555-556,581,583-586
+infrahub_sync/adapters/infrahub.py
+  s_31c9a31680a410::t_257e3807f4dfc9 1515,1517,1549,1960-2016,2023-2024,2029-2032
+infrahub_sync/plan/last_changes.py
+  s_31c9a31680a410::t_8650b8d6e0dbcc 58-78,97
+infrahub_sync/plan/write_surface.py
+  s_31c9a31680a410::t_fc86967e992509 23-24,105-127
+infrahub_sync/potenda/__init__.py
+  s_31c9a31680a410::t_9a1ddfb5dd5dca 50,1191-1194
+tests/adapters/test_infrahub_builtin_nodes.py
+  s_31c9a31680a410::t_baaaab6a74c88a 221,226-227
+tests/adapters/test_infrahub_peer_dataset.py
+  s_31c9a31680a410::t_e451df4e968834 146-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6d37e277a48a1331c4202bf764c0d1d10d2cf480",
+  "prompts": {},
+  "sessions": {
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
