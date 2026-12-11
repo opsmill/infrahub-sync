@@ -8,6 +8,7 @@ from inspect import signature
 from typing import TYPE_CHECKING, Any
 
 from diffsync import Adapter, DiffSyncModel
+from diffsync.exceptions import ObjectNotFound
 from infrahub_sdk import (
     Config,
     InfrahubClientSync,
@@ -47,13 +48,15 @@ _SDK_SUPPORTS_PARALLEL = "parallel" in signature(InfrahubClientSync.all).paramet
 DEFAULT_PAGINATION_SIZE = 500
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, MutableMapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 
     from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.schema import MainSchemaTypesAPI
     from infrahub_sdk.store import NodeStoreSync
 
     _NodeRecordPair = tuple[InfrahubNodeSync, dict[str, Any]]
+    # Finds a peer's Infrahub id by its DiffSync unique id, its relationship and its peer schema.
+    PeerIdLookup = Callable[[str, RelationshipSchemaAPI, MainSchemaTypesAPI], str | None]
 
 
 def _node_has_complete_attributes(node: InfrahubNodeSync, node_schema: MainSchemaTypesAPI) -> bool:
@@ -173,28 +176,6 @@ def _find_loaded_node(
     return next(node for node, obj in pairs_by_local_id.get(local_id, []) if obj == record)
 
 
-def _peers_in_store(
-    relationships: Iterable[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]], kinds_read: set[str]
-) -> bool:
-    """Return whether the SDK store already holds every peer of `relationships`.
-
-    A peer kind is held when it was read in full, with `populate_store`, earlier in the
-    load. For a generic peer kind, `resolve_peer_node` looks the peer up under each kind
-    that implements it, so the generic itself or every implementing kind must have been read.
-    """
-    for rel_schema, peer_schema in relationships:
-        if rel_schema.peer in kinds_read:
-            continue
-        if (
-            isinstance(peer_schema, GenericSchemaAPI)
-            and peer_schema.used_by
-            and kinds_read.issuperset(peer_schema.used_by)
-        ):
-            continue
-        return False
-    return True
-
-
 def resolve_peer_node(
     key: str,
     rel_schema: RelationshipSchemaAPI,
@@ -223,10 +204,18 @@ def resolve_peer_node(
     if not isinstance(peer_schema, GenericSchemaAPI):
         peer_node = store.get(key=key, kind=rel_schema.peer, raise_when_missing=False)
     else:
-        for used_by in peer_schema.used_by:
-            peer_node = store.get(key=key, kind=used_by, raise_when_missing=False)
-            if peer_node and peer_node.get_kind() == used_by:
-                break
+        # One lookup without a kind finds the peer under its own kind. Each lookup that
+        # misses builds and catches SDK exceptions, so trying every kind that implements the
+        # generic, as the loop below does, costs much more per peer for a generic such as
+        # CoreNode. The loop runs only when this lookup finds no implementing kind.
+        peer_node = store.get(key=key, raise_when_missing=False)
+        if peer_node is not None and peer_node.get_kind() not in peer_schema.used_by:
+            peer_node = None
+        if peer_node is None:
+            for used_by in peer_schema.used_by:
+                peer_node = store.get(key=key, kind=used_by, raise_when_missing=False)
+                if peer_node and peer_node.get_kind() == used_by:
+                    break
 
     # Check if the node from store has incomplete attributes and needs re-fetching
     if peer_node and fallback and client and schemas is not None:
@@ -240,6 +229,28 @@ def resolve_peer_node(
         if not peer_node:
             logger.warning("Unable to find %s [%s] - Ignored", rel_schema.peer, key)
     return peer_node
+
+
+def _lookup_peer_id(
+    key: str,
+    rel_schema: RelationshipSchemaAPI,
+    peer_schema: MainSchemaTypesAPI,
+    store: NodeStoreSync,
+    *,
+    peer_id_lookup: PeerIdLookup | None,
+) -> str | None:
+    """Return the Infrahub id of the peer whose DiffSync unique id is `key`.
+
+    `peer_id_lookup` is tried first: it reads the loaded DiffSync records, which hold the id of
+    every peer, also on a warm incremental run, where the SDK store holds none. A miss in the
+    SDK store costs more, most of all for a generic peer. The SDK store is the fallback.
+    """
+    if peer_id_lookup is not None:
+        peer_id = peer_id_lookup(key, rel_schema, peer_schema)
+        if peer_id:
+            return peer_id
+    peer_node = resolve_peer_node(key=key, rel_schema=rel_schema, peer_schema=peer_schema, store=store)
+    return peer_node.id if peer_node else None
 
 
 def _relationship_input_data(peer_id: str | None, source: str | None, owner: str | None) -> dict[str, Any]:
@@ -260,6 +271,8 @@ def update_node(
     schemas: Mapping[str, MainSchemaTypesAPI],
     source: str | None = None,
     owner: str | None = None,
+    *,
+    peer_id_lookup: PeerIdLookup | None = None,
 ) -> InfrahubNodeSync:
     """
     Update the given node using the provided attributes and relationship values.
@@ -276,6 +289,8 @@ def update_node(
             without a schema request.
         source: Optional source ID to set on updated attributes and relationships.
         owner: Optional owner ID to set on updated attributes and relationships.
+        peer_id_lookup: Optional lookup of a peer's Infrahub id by its DiffSync unique id, for
+            the peers that the SDK store does not hold, such as on a warm incremental run.
     """
     for attr_name, attr_value in attrs.items():
         if attr_name in node_schema.attribute_names:
@@ -303,12 +318,15 @@ def update_node(
                             fallback=False,
                             schemas=schemas,
                         )
-                        if not peer_node:
-                            logger.warning("Unable to find %s [%s] in the Store - Ignored", rel_schema.peer, attr_value)
-                            continue
                         # Keep the peer object so the SDK can detect resource pools
                         # and generate a ``from_pool`` allocation when required.
-                        setattr(node, attr_name, peer_node)
+                        peer: InfrahubNodeSync | str | None = peer_node
+                        if not peer and peer_id_lookup is not None:
+                            peer = peer_id_lookup(attr_value, rel_schema, peer_schema)
+                        if not peer:
+                            logger.warning("Unable to find %s [%s] in the Store - Ignored", rel_schema.peer, attr_value)
+                            continue
+                        setattr(node, attr_name, peer)
                         relationship: RelatedNodeSync = getattr(node, attr_name)
                         if source:
                             relationship.source = source
@@ -327,17 +345,11 @@ def update_node(
                     unresolved_peer = False
 
                     for value in list(attr_value):
-                        peer_node = resolve_peer_node(
-                            key=value,
-                            rel_schema=rel_schema,
-                            peer_schema=peer_schema,
-                            store=client.store,
-                            client=client,
-                            fallback=False,
-                            schemas=schemas,
+                        peer_id = _lookup_peer_id(
+                            value, rel_schema, peer_schema, client.store, peer_id_lookup=peer_id_lookup
                         )
-                        if peer_node:
-                            new_peer_ids.append(peer_node.id)
+                        if peer_id:
+                            new_peer_ids.append(peer_id)
                         else:
                             logger.warning("Unable to find %s [%s] in the Store - Ignored", rel_schema.peer, value)
                             unresolved_peer = True
@@ -360,11 +372,14 @@ def diffsync_to_infrahub(
     store: NodeStoreSync,
     node_schema: NodeSchemaAPI,
     schemas: Mapping[str, MainSchemaTypesAPI],
+    *,
+    peer_id_lookup: PeerIdLookup | None = None,
 ) -> dict[Any, Any]:
     """
     Convert DiffSync IDs and attributes into a format suitable for Infrahub.
 
-    Resolves relationship fields using peer node lookup logic.
+    Resolves relationship fields using peer node lookup logic. `peer_id_lookup`, when set,
+    finds a peer's Infrahub id by its DiffSync unique id before the SDK store is searched.
     """
     data: dict[Any, Any] = copy.deepcopy(dict(ids))
     data.update(dict(attrs))
@@ -380,16 +395,11 @@ def diffsync_to_infrahub(
                     if data[key] is None:
                         del data[key]
                         continue
-                    peer_node = resolve_peer_node(
-                        key=data[key],
-                        rel_schema=rel_schema,
-                        peer_schema=peer_schema,
-                        store=store,
-                    )
-                    if not peer_node:
+                    peer_id = _lookup_peer_id(data[key], rel_schema, peer_schema, store, peer_id_lookup=peer_id_lookup)
+                    if not peer_id:
                         logger.warning("Unable to find %s [%s] in the Store - Ignored", rel_schema.peer, data[key])
                         continue
-                    data[key] = peer_node.id
+                    data[key] = peer_id
 
                 elif rel_schema.cardinality == "many":
                     if data[key] is None:
@@ -397,16 +407,11 @@ def diffsync_to_infrahub(
                         continue
                     new_values = []
                     for value in list(data[key]):
-                        peer_node = resolve_peer_node(
-                            key=value,
-                            rel_schema=rel_schema,
-                            peer_schema=peer_schema,
-                            store=store,
-                        )
-                        if not peer_node:
+                        peer_id = _lookup_peer_id(value, rel_schema, peer_schema, store, peer_id_lookup=peer_id_lookup)
+                        if not peer_id:
                             logger.warning("Unable to find %s [%s] in the Store - Ignored", rel_schema.peer, value)
                             continue
-                        new_values.append(peer_node.id)
+                        new_values.append(peer_id)
                     data[key] = new_values
     return data
 
@@ -551,12 +556,19 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             raise NotImplementedError(msg)
 
         filter_kwargs = {_TIMESTAMP_FILTER_KW: cursor.value}
+        model_cls = getattr(self, model_name, None)
+        selection = self._model_field_selection(model_name, model_cls) if model_cls is not None else {}
+        if "only" not in selection:
+            # Without `only`, the peers come with all their default fields, as before.
+            selection = {"prefetch_relationships": True}
         nodes = self.client.filters(  # ty: ignore[no-matching-overload]
             kind=model_name,
             populate_store=True,
-            prefetch_relationships=True,
+            **selection,
             **filter_kwargs,
         )
+        if "only" in selection:
+            self._load_missing_peers(nodes, self._mapped_fields(model_name)[1])
         for node in nodes:
             yield self.infrahub_node_to_diffsync(node=node)
 
@@ -588,6 +600,28 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             payload = self.infrahub_node_to_diffsync(node=node)
             yield model_cls(**payload).get_unique_id()
 
+    def peer_id_from_records(
+        self, key: str, rel_schema: RelationshipSchemaAPI, peer_schema: MainSchemaTypesAPI
+    ) -> str | None:
+        """Return the Infrahub id of the loaded record whose DiffSync unique id is `key`.
+
+        The record is searched under the relationship's peer kind or, for a generic peer, under
+        each kind that implements it and has a DiffSync model. A record without an id, or
+        none, gives None.
+        """
+        kinds = peer_schema.used_by if isinstance(peer_schema, GenericSchemaAPI) else [rel_schema.peer]
+        for kind in kinds:
+            if getattr(self, kind, None) is None:
+                continue
+            try:
+                record = self.get(kind, key)
+            except ObjectNotFound:
+                continue
+            local_id = getattr(record, "local_id", None)
+            if local_id:
+                return str(local_id)
+        return None
+
     def model_loader(self, model_name: str, model: type[InfrahubModel]) -> None:
         """
         Load and process models using schema mapping filters and transformations.
@@ -600,7 +634,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             # Retrieve all nodes corresponding to model_name (list of InfrahubNodeSync)
             selection = self._model_field_selection(model_name, model)
             nodes = self._read_all(kind=model_name, populate_store=True, **selection)
-            self._record_full_read(model_name, selection)
+            if "only" in selection:
+                self._load_missing_peers(nodes, self._mapped_fields(model_name)[1])
 
             # Transform the list of InfrahubNodeSync into a list of (node, dict) tuples
             node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node)) for node in nodes]
@@ -661,15 +696,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         On the source and on the destination, the read fetches only the fields the sync
         reads: the model's identifiers and attributes, and every mapped attribute and
-        relationship that `infrahub_node_to_diffsync` converts, with the peers of those
-        relationships. Filters and transforms read the converted record, not the node, so
-        they need no other field. When `only` cannot be used, the read keeps the additive
-        `include`.
+        relationship that `infrahub_node_to_diffsync` converts. Filters and transforms read
+        the converted record, not the node, so they need no other field. When `only` cannot
+        be used, the read keeps the additive `include`.
 
-        With `only`, the read prefetches the peers of the selected relationships only when
-        the store does not hold them yet: a peer kind read in full earlier in the load is
-        resolved from the store, and prefetching it again would build a second full node
-        for each peer.
+        With `only`, the read does not prefetch peers: each peer comes as a reference (id,
+        hfid, display label and kind). `_load_missing_peers` then reads the identifiers of
+        the peers that the SDK store does not hold, in pages of ids.
         """
         schema = self.schema.get(model_name)
         if schema is not None:
@@ -686,73 +719,104 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             )
             selection = _field_selection(schema, fields)
             if "only" in selection:
-                if _peers_in_store(relationships, self._kinds_read_in_full()):
-                    return selection
-                # `include` brings the peers of the relationships it names into the SDK store;
-                # with `only`, the SDK does so only when asked to prefetch them. Without them,
-                # the conversion would fetch each peer missing from the store with one request.
-                return {**selection, "prefetch_relationships": True}
+                return selection
         return {"include": list(model._attributes)}
 
-    def _record_full_read(self, model_name: str, selection: Mapping[str, Any]) -> None:
-        """Record that every node of `model_name` is in the SDK store, after its read.
+    def _load_missing_peers(
+        self,
+        nodes: Iterable[InfrahubNodeSync],
+        relationships: list[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]],
+    ) -> None:
+        """Read into the SDK store the identifiers of the peers of `nodes` that it does not hold.
 
-        A read that stores peers can replace the stored nodes of other kinds read in full
-        earlier: a prefetch stores peer copies with the default fields of the peer kind, and
-        an `include` read that names a relationship stores a peer for every relationship of
-        the node, as a reference without attributes for those it does not name. So after such
-        a read, the peer kinds of every relationship of `model_name` no longer count as read
-        in full. A read with `only` and without prefetch stores no peer.
+        A read with `only` returns each peer as a reference. The conversion needs the
+        identifiers of every peer whose kind has a DiffSync model, so the peers missing from
+        the store are read by kind, with one request per page of ids, instead of one request
+        per peer. When an identifier of a peer kind is itself a relationship, the peers of
+        that relationship are read the same way.
 
-        A generic counts as read in full only while the store holds what its read stored for
-        the kinds implementing it, so it stops counting once a read stores nodes of one of
-        those kinds again, `model_name` included.
+        A peer whose kind has no DiffSync model is not read: the conversion skips it. A peer
+        whose identifiers `only` cannot select is left to the conversion, which reads it alone.
         """
-        kinds = self._kinds_read_in_full()
-        stores_peers = not ("only" in selection and not selection.get("prefetch_relationships"))
-        schema = self.schema.get(model_name)
-        if stores_peers and schema is None:
-            kinds.clear()
-            return
-        replaced = self._peer_kinds(schema) if stores_peers and schema is not None else set()
-        kinds.difference_update(replaced)
-        stored_again = {model_name, *replaced}
-        for kind in list(kinds):
-            kind_schema = self.schema.get(kind)
-            if isinstance(kind_schema, GenericSchemaAPI) and not stored_again.isdisjoint(kind_schema.used_by):
-                kinds.discard(kind)
-        if model_name not in replaced:
-            kinds.add(model_name)
+        seen: set[str] = set()
+        missing = self._missing_peer_ids(nodes, relationships, seen)
+        while missing:
+            loaded: dict[str, list[InfrahubNodeSync]] = {}
+            for kind, ids in missing.items():
+                loaded[kind] = self._read_peers_by_id(kind, ids)
+            missing = {}
+            for kind, kind_nodes in loaded.items():
+                model = getattr(self, kind)
+                _, identifier_relationships = self._mapped_fields(kind, set(model._identifiers))
+                for peer_kind, ids in self._missing_peer_ids(kind_nodes, identifier_relationships, seen).items():
+                    missing.setdefault(peer_kind, []).extend(ids)
 
-    def _peer_kinds(self, schema: MainSchemaTypesAPI) -> set[str]:
-        """Return the kinds whose nodes a read of `schema` that stores peers can store.
+    def _missing_peer_ids(
+        self,
+        nodes: Iterable[InfrahubNodeSync],
+        relationships: list[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]],
+        seen: set[str],
+    ) -> dict[str, list[str]]:
+        """Return, by kind, the ids of the peers of `nodes` to read into the SDK store.
 
-        For a generic, the relationships of every kind implementing it count, and a generic
-        peer kind comes with the kinds implementing it.
+        A peer is left out when its kind is not known, when its kind has no DiffSync model,
+        when the store already holds it with its required attributes, or when it is in
+        `seen`. Every peer checked is added to `seen`, so each is checked once.
         """
-        schemas = [schema]
-        if isinstance(schema, GenericSchemaAPI):
-            schemas.extend(self.schema[kind] for kind in schema.used_by if kind in self.schema)
-        peer_kinds: set[str] = set()
-        for node_schema in schemas:
-            for rel_schema in node_schema.relationships:
-                peer_kinds.add(rel_schema.peer)
-                peer_schema = self.schema.get(rel_schema.peer)
-                if isinstance(peer_schema, GenericSchemaAPI):
-                    peer_kinds.update(peer_schema.used_by)
-        return peer_kinds
+        missing: dict[str, list[str]] = {}
+        for node in nodes:
+            for rel_schema, _ in relationships:
+                if rel_schema.cardinality == "one":
+                    references = [getattr(node, rel_schema.name)]
+                else:
+                    manager: RelationshipManagerSync = getattr(node, rel_schema.name)
+                    if not manager.initialized:
+                        continue
+                    references = manager.peers
+                for reference in references:
+                    peer_id, kind = reference.id, reference.typename
+                    if not peer_id or not kind or peer_id in seen:
+                        continue
+                    # Each peer is checked once, however many nodes refer to it.
+                    seen.add(peer_id)
+                    if getattr(self, kind, None) is None:
+                        continue
+                    stored = self.client.store.get(key=peer_id, kind=kind, raise_when_missing=False)
+                    kind_schema = self.schema.get(kind)
+                    # An `include` read stores a reference without attributes for every peer of the
+                    # nodes it reads; the conversion would read such a peer again, one by one.
+                    if stored is not None and (
+                        kind_schema is None or _node_has_complete_attributes(stored, kind_schema)
+                    ):
+                        continue
+                    missing.setdefault(kind, []).append(peer_id)
+        return missing
 
-    def _kinds_read_in_full(self) -> set[str]:
-        """Return the kinds whose every node `model_loader` read into the SDK store.
+    def _read_peers_by_id(self, kind: str, ids: list[str]) -> list[InfrahubNodeSync]:
+        """Read the identifiers of the nodes of `kind` whose id is in `ids` into the SDK store.
 
-        An incremental read stores only the changed nodes of a kind, so it is not recorded.
-        The set is created on first use, per adapter instance.
+        Each request reads one page of ids. It sets `limit` to the number of ids, so the SDK
+        sends no second request to count the nodes, and it does not use the SDK parallel
+        mode, which ignores `limit` (opsmill/infrahub-sdk-python#1583).
+
+        When `only` cannot select the identifiers, nothing is read: an `include` read would
+        store a reference without attributes for every peer of the nodes it reads, in place of
+        the fuller nodes the store may hold.
         """
-        kinds: set[str] | None = self.__dict__.get("_kinds_in_store")
-        if kinds is None:
-            kinds = set()
-            self.__dict__["_kinds_in_store"] = kinds
-        return kinds
+        model = getattr(self, kind)
+        identifiers = list(model._identifiers)
+        selection = _field_selection(self.schema.get(kind), identifiers)
+        if "only" not in selection:
+            logger.debug("Cannot select the identifiers of %s with `only`; its peers are read one by one", kind)
+            return []
+        page_size = self.client.pagination_size
+        nodes: list[InfrahubNodeSync] = []
+        for start in range(0, len(ids), page_size):
+            chunk = ids[start : start + page_size]
+            nodes.extend(
+                self.client.filters(kind=kind, ids=chunk, limit=len(chunk), populate_store=True, only=identifiers)
+            )
+        return nodes
 
     def _resolve_peer_unique_id(
         self,
@@ -855,6 +919,18 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         ]
         return [*attr_names, *rel_names]
 
+    def _skip_unmapped_peer(self, reference: RelatedNodeSync) -> bool:
+        """Return whether a peer reference names a kind that has no DiffSync model, after a warning.
+
+        Such a peer cannot be converted, so it is skipped without being read. A reference
+        without a kind is resolved as before.
+        """
+        kind = reference.typename
+        if kind and getattr(self, kind, None) is None:
+            logger.warning("Unable to map '%s' with kind '%s' - Ignored", reference.id, kind)
+            return True
+        return False
+
     def infrahub_node_to_diffsync(self, node: InfrahubNodeSync, fields: Iterable[str] | None = None) -> dict[str, Any]:
         """
         Convert an Infrahub node into a dictionary suitable for creating a DiffSyncModel.
@@ -888,7 +964,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         for rel_schema, peer_schema in relationships:
             if rel_schema.cardinality == "one":
                 rel: RelatedNodeSync = getattr(node, rel_schema.name)
-                if not rel.id:
+                if not rel.id or self._skip_unmapped_peer(rel):
                     continue
                 peer_node = resolve_peer_node(
                     key=rel.id,
@@ -914,6 +990,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 if not rel_manager.initialized:
                     rel_manager.fetch()
                 for peer in rel_manager.peers:
+                    if self._skip_unmapped_peer(peer):
+                        continue
                     peer_node = resolve_peer_node(
                         key=peer.id,
                         rel_schema=rel_schema,
@@ -953,7 +1031,12 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             msg = f"Expected NodeSchemaAPI for {cls.__name__}, got {type(node_schema).__name__}"
             raise TypeError(msg)
         data = diffsync_to_infrahub(
-            ids=ids, attrs=attrs, node_schema=node_schema, store=adapter.client.store, schemas=adapter.schema
+            ids=ids,
+            attrs=attrs,
+            node_schema=node_schema,
+            store=adapter.client.store,
+            schemas=adapter.schema,
+            peer_id_lookup=adapter.peer_id_from_records,
         )
         unique_id = cls(**ids, **attrs).get_unique_id()
         source_id = adapter.source_node.id if adapter.source_node else None
@@ -965,14 +1048,27 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         node.save(allow_upsert=True)
         adapter.client.store.set(key=unique_id, node=node)
 
-        return super().create(adapter=adapter, ids=ids, attrs=attrs)
+        model = super().create(adapter=adapter, ids=ids, attrs=attrs)
+        if model is not None:
+            # The snapshot taken after the sync carries this id, so a warm run can update the
+            # node and refer to it as a peer without reading it again.
+            model.local_id = str(node.id)
+        return model
 
     def update(self, attrs: dict) -> Self | None:
         adapter = self.adapter
         if not isinstance(adapter, InfrahubAdapter):
             msg = f"{self.__class__.__name__}.update expected an InfrahubAdapter, got {type(adapter).__name__}"
             raise TypeError(msg)
-        node = adapter.client.get(id=self.local_id, kind=self.__class__.__name__)
+        kind = self.__class__.__name__
+        # Read only the fields that change: the upsert then sends only those fields and the
+        # id, and a cardinality-many relationship comes with its peers as references, so its
+        # peers are not read again. Other fields keep their value in Infrahub.
+        selection = _field_selection(adapter.schema.get(kind), list(attrs))
+        if "only" in selection:
+            node = adapter.client.get(id=self.local_id, kind=kind, populate_store=False, **selection)
+        else:
+            node = adapter.client.get(id=self.local_id, kind=kind)
         source_id = adapter.source_node.id if adapter.source_node else None
         owner_id = adapter.owner_node.id if adapter.owner_node else None
         node_schema = adapter.schema[node.get_kind()]
@@ -984,6 +1080,7 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             schemas=adapter.schema,
             source=source_id,
             owner=owner_id,
+            peer_id_lookup=adapter.peer_id_from_records,
         )
         node.save(allow_upsert=True)
 

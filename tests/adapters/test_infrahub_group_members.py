@@ -1,0 +1,509 @@
+"""Request counts for reading and updating Infrahub groups and other nodes with many peers.
+
+A fake GraphQL server answers the queries a real `InfrahubClientSync` renders, with only
+the fields each query selects, and records every request. The tests check that a group's
+members are read as references and that the members missing from the SDK store are read
+in pages of ids, not one by one, and that an update reads only the fields it changes.
+"""
+
+from __future__ import annotations
+
+import re
+from itertools import starmap
+from typing import TYPE_CHECKING, Any, ClassVar
+
+from diffsync import Adapter
+from infrahub_sdk import Config, InfrahubClientSync
+from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, MainSchemaTypesAPI, NodeSchemaAPI
+
+from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
+from infrahub_sync.adapters import infrahub as infrahub_adapter
+from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel
+from infrahub_sync.cache.cursors import CursorState, CursorTier
+
+if TYPE_CHECKING:
+    import pytest
+
+SITE = NodeSchemaAPI.model_validate(
+    {"name": "Site", "namespace": "Infra", "attributes": [{"name": "name", "kind": "Text"}]}
+)
+DEVICE = NodeSchemaAPI.model_validate(
+    {
+        "name": "Device",
+        "namespace": "Infra",
+        "inherit_from": ["InfraGenericThing"],
+        "attributes": [
+            {"name": "name", "kind": "Text"},
+            {"name": "serial", "kind": "Text", "optional": True},
+            # Required, but not mapped by the sync.
+            {"name": "role", "kind": "Text", "optional": False},
+        ],
+        "relationships": [{"name": "site", "peer": "InfraSite", "cardinality": "one", "optional": True}],
+    }
+)
+CABLE = NodeSchemaAPI.model_validate(
+    {
+        "name": "Cable",
+        "namespace": "Infra",
+        "inherit_from": ["InfraGenericThing"],
+        "attributes": [{"name": "name", "kind": "Text"}],
+    }
+)
+GENERIC_THING = GenericSchemaAPI.model_validate(
+    {
+        "name": "GenericThing",
+        "namespace": "Infra",
+        "attributes": [{"name": "name", "kind": "Text"}],
+        "used_by": ["InfraDevice", "InfraCable"],
+    }
+)
+DEVICE_GROUP = NodeSchemaAPI.model_validate(
+    {
+        "name": "DeviceGroup",
+        "namespace": "Infra",
+        "attributes": [
+            {"name": "name", "kind": "Text"},
+            {"name": "description", "kind": "Text", "optional": True},
+        ],
+        "relationships": [{"name": "members", "peer": "InfraDevice", "cardinality": "many", "optional": True}],
+    }
+)
+GENERIC_GROUP = NodeSchemaAPI.model_validate(
+    {
+        "name": "GenericGroup",
+        "namespace": "Infra",
+        "attributes": [{"name": "name", "kind": "Text"}],
+        "relationships": [{"name": "members", "peer": "InfraGenericThing", "cardinality": "many", "optional": True}],
+    }
+)
+SCHEMAS: dict[str, MainSchemaTypesAPI] = {
+    "InfraSite": SITE,
+    "InfraDevice": DEVICE,
+    "InfraCable": CABLE,
+    "InfraGenericThing": GENERIC_THING,
+    "InfraDeviceGroup": DEVICE_GROUP,
+    "InfraGenericGroup": GENERIC_GROUP,
+}
+
+
+class InfraSite(InfrahubModel):
+    """DiffSync model of a site, keyed on its name."""
+
+    _modelname = "InfraSite"
+    _identifiers = ("name",)
+    _attributes = ()
+
+    name: str
+
+
+class InfraDevice(InfrahubModel):
+    """DiffSync model of a device, keyed on its name, with a serial number and a site."""
+
+    _modelname = "InfraDevice"
+    _identifiers = ("name",)
+    _attributes = ("serial", "site")
+
+    name: str
+    serial: str | None = None
+    site: str | None = None
+
+
+class InfraDeviceBySite(InfraDevice):
+    """DiffSync model of a device keyed on its name and its site: an identifier is a relationship."""
+
+    _identifiers = ("name", "site")
+    _attributes: ClassVar[tuple[str, ...]] = ("serial",)
+
+
+class InfraDeviceGroup(InfrahubModel):
+    """DiffSync model of a group of devices."""
+
+    _modelname = "InfraDeviceGroup"
+    _identifiers = ("name",)
+    _attributes = ("description", "members")
+
+    name: str
+    description: str | None = None
+    members: list[str] = []  # noqa: RUF012  # a pydantic field, copied per instance
+
+
+class InfraGenericGroup(InfrahubModel):
+    """DiffSync model of a group whose members relationship points to a generic."""
+
+    _modelname = "InfraGenericGroup"
+    _identifiers = ("name",)
+    _attributes = ("members",)
+
+    name: str
+    members: list[str] = []  # noqa: RUF012  # a pydantic field, copied per instance
+
+
+def _reference(node_id: str, kind: str) -> dict[str, Any]:
+    return {"node": {"id": node_id, "hfid": None, "display_label": None, "__typename": kind}}
+
+
+class FakeInfrahub:
+    """Answer the GraphQL queries and mutations of the SDK from an in-memory dataset, and record them.
+
+    A query returns, for each node, only the attributes and relationships it selects.
+    Relationships are returned as references.
+    """
+
+    def __init__(self, nodes: dict[str, list[dict[str, Any]]]) -> None:
+        self.nodes = nodes
+        self.queries: list[str] = []
+        self.mutations: list[str] = []
+
+    def __call__(self, query: str, variables: dict[str, Any] | None = None, **_: Any) -> dict[str, Any]:  # noqa: ANN401
+        text = " ".join(query.split())
+        if text.startswith("mutation"):
+            self.mutations.append(text)
+            operation = re.search(r"mutation \{ (\w+)\(", text)
+            assert operation is not None
+            return {operation.group(1): {"ok": True, "object": {"id": "saved"}}}
+        self.queries.append(text)
+        match = re.search(r"\{ (\w+)(?:\((.*?)\))? \{ count edges", text)
+        assert match is not None, text
+        kind, arguments = match.group(1), match.group(2) or ""
+        records = self.nodes.get(kind, [])
+        ids = re.search(r"ids: \[(.*?)\]", arguments)
+        if ids:
+            wanted = re.findall(r'"([^"]+)"', ids.group(1))
+            records = [record for record in records if record["id"] in wanted]
+        variables = variables or {}
+        offset, limit = variables.get("offset", 0), variables.get("limit", len(records))
+        page = records[offset : offset + limit]
+        return {kind: {"count": len(records), "edges": [{"node": self._select(record, text)} for record in page]}}
+
+    @staticmethod
+    def _select(record: dict[str, Any], text: str) -> dict[str, Any]:
+        node: dict[str, Any] = {"id": record["id"], "__typename": record["kind"], "display_label": record["id"]}
+        for name, value in record.get("attributes", {}).items():
+            if re.search(rf"\b{name} {{ value", text):
+                node[name] = {"value": value}
+        for name, peer in record.get("one", {}).items():
+            if re.search(rf"\b{name} {{ node", text):
+                node[name] = _reference(*peer) if peer else {"node": None}
+        for name, peers in record.get("many", {}).items():
+            if re.search(rf"\b{name} {{ edges", text):
+                node[name] = {"edges": list(starmap(_reference, peers))}
+        return node
+
+
+def _site(index: int) -> dict[str, Any]:
+    return {"id": f"site-{index}", "kind": "InfraSite", "attributes": {"name": f"site{index}"}}
+
+
+def _device(index: int) -> dict[str, Any]:
+    return {
+        "id": f"device-{index}",
+        "kind": "InfraDevice",
+        "attributes": {"name": f"leaf{index}", "serial": f"SN{index}", "role": "leaf"},
+        "one": {"site": (f"site-{index % 2}", "InfraSite")},
+    }
+
+
+DEVICE_COUNT = 5
+
+
+def _dataset() -> dict[str, list[dict[str, Any]]]:
+    devices = [_device(index) for index in range(DEVICE_COUNT)]
+    members = [(device["id"], "InfraDevice") for device in devices]
+    return {
+        "InfraSite": [_site(0), _site(1)],
+        "InfraDevice": devices,
+        "InfraCable": [{"id": "cable-1", "kind": "InfraCable", "attributes": {"name": "c1"}}],
+        "InfraDeviceGroup": [
+            {
+                "id": "group-1",
+                "kind": "InfraDeviceGroup",
+                "attributes": {"name": "g1", "description": None},
+                "many": {"members": members},
+            }
+        ],
+        "InfraGenericGroup": [
+            {
+                "id": "group-2",
+                "kind": "InfraGenericGroup",
+                "attributes": {"name": "g2"},
+                "many": {"members": [*members, ("cable-1", "InfraCable")]},
+            }
+        ],
+    }
+
+
+def _mapping(name: str, fields: list[str], references: dict[str, str] | None = None) -> SchemaMappingModel:
+    references = references or {}
+    return SchemaMappingModel(
+        name=name,
+        mapping=name.lower(),
+        identifiers=["name"],
+        fields=[SchemaMappingField(name=field, mapping=field, reference=references.get(field)) for field in fields],
+    )
+
+
+def _adapter(
+    server: FakeInfrahub,
+    device_model: type[InfraDevice] = InfraDevice,
+    page_size: int = 2,
+    *,
+    single_reads: bool = False,
+) -> InfrahubAdapter:
+    """Build a destination adapter on a real SDK client whose GraphQL requests go to `server`.
+
+    Unless `single_reads` is set, a read of a single node with `client.get` fails the test.
+    """
+    client = InfrahubClientSync(
+        config=Config(address="http://infrahub.invalid", default_branch="main", pagination_size=page_size)
+    )
+    client.schema.set_cache(BranchSchema(hash="test", nodes=SCHEMAS), branch="main")
+    client.execute_graphql = server  # ty: ignore[invalid-assignment]
+    adapter = InfrahubAdapter.__new__(InfrahubAdapter)
+    Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
+    adapter.target = "destination"
+    adapter.config = SyncConfig(
+        name="t",
+        source=SyncAdapter(name="netbox"),
+        destination=SyncAdapter(name="infrahub"),
+        schema_mapping=[
+            _mapping("InfraSite", ["name"]),
+            _mapping("InfraDevice", ["name", "serial", "site"], {"site": "InfraSite"}),
+            _mapping("InfraDeviceGroup", ["name", "description", "members"], {"members": "InfraDevice"}),
+            _mapping("InfraGenericGroup", ["name", "members"], {"members": "InfraDevice"}),
+        ],
+    )
+    adapter.client = client
+    adapter.schema = dict(SCHEMAS)
+    adapter.source_node = None
+    adapter.owner_node = None
+    adapter.continue_on_error = False
+    adapter.InfraSite = InfraSite
+    adapter.InfraDevice = device_model
+    adapter.InfraDeviceGroup = InfraDeviceGroup
+    adapter.InfraGenericGroup = InfraGenericGroup
+
+    def _no_single_read(**kwargs: Any) -> None:  # noqa: ANN401
+        msg = f"unexpected read of a single node: {kwargs}"
+        raise AssertionError(msg)
+
+    if not single_reads:
+        client.get = _no_single_read  # ty: ignore[invalid-assignment]
+    return adapter
+
+
+EXPECTED_MEMBERS = sorted(f"leaf{index}" for index in range(DEVICE_COUNT))
+
+
+def _id_reads(server: FakeInfrahub, kind: str) -> list[str]:
+    return [query for query in server.queries if f"{kind}(ids:" in query]
+
+
+def test_group_read_before_its_members_reads_them_in_pages_of_ids() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server)
+
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDeviceGroup", InfraDeviceGroup)
+
+    assert adapter.get("InfraDeviceGroup", "g1").get_attrs()["members"] == EXPECTED_MEMBERS
+    device_reads = _id_reads(server, "InfraDevice")
+    # Five members in pages of two: three requests, each limited to its page.
+    assert len(device_reads) == 3
+    assert all("name { value }" in query and "serial" not in query for query in device_reads)
+    # The group read selects members as references, without their attributes.
+    group_query = next(query for query in server.queries if "InfraDeviceGroup" in query)
+    assert "members { edges { node { id hfid display_label __typename } } }" in group_query
+    # After the sites: one read of the group and three pages of members.
+    assert len([query for query in server.queries if "InfraSite" not in query]) == 1 + 3
+
+
+def test_group_read_after_its_members_sends_no_other_request() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server)
+
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDevice", InfraDevice)
+    before = len(server.queries)
+    adapter.model_loader("InfraDeviceGroup", InfraDeviceGroup)
+
+    assert adapter.get("InfraDeviceGroup", "g1").get_attrs()["members"] == EXPECTED_MEMBERS
+    assert len(server.queries) == before + 1
+
+
+def test_generic_members_are_read_by_their_kind_and_unmapped_members_are_skipped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server)
+
+    adapter.model_loader("InfraGenericGroup", InfraGenericGroup)
+
+    assert adapter.get("InfraGenericGroup", "g2").get_attrs()["members"] == EXPECTED_MEMBERS
+    assert len(_id_reads(server, "InfraDevice")) == 3
+    # InfraCable has no DiffSync model: its member is skipped, not read.
+    assert not _id_reads(server, "InfraCable")
+    assert "Unable to map 'cable-1' with kind 'InfraCable' - Ignored" in caplog.text
+
+
+def test_peers_of_an_identifier_relationship_are_read_in_pages_too() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server, device_model=InfraDeviceBySite)
+
+    adapter.model_loader("InfraDeviceGroup", InfraDeviceGroup)
+
+    members = adapter.get("InfraDeviceGroup", "g1").get_attrs()["members"]
+    assert members == sorted(f"leaf{index}__site{index % 2}" for index in range(DEVICE_COUNT))
+    device_reads = _id_reads(server, "InfraDevice")
+    assert all("site { node { id hfid display_label __typename } }" in query for query in device_reads)
+    # Two distinct sites: one page.
+    assert len(_id_reads(server, "InfraSite")) == 1
+
+
+def _loaded_group(server: FakeInfrahub) -> tuple[InfrahubAdapter, InfraDeviceGroup]:
+    adapter = _adapter(server, single_reads=True)
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDevice", InfraDevice)
+    adapter.model_loader("InfraDeviceGroup", InfraDeviceGroup)
+    group = adapter.get("InfraDeviceGroup", "g1")
+    assert isinstance(group, InfraDeviceGroup)
+    server.queries.clear()
+    return adapter, group
+
+
+def test_update_of_group_members_reads_only_the_members_and_sends_only_them() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    _, group = _loaded_group(server)
+
+    group.update(attrs={"members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
+
+    # One read of the group's members as references, no read of any member.
+    assert len(server.queries) == 1
+    assert 'InfraDeviceGroup(ids: ["group-1"]' in server.queries[0]
+    assert "members { edges { node { id hfid display_label __typename } } }" in server.queries[0]
+    assert "name { value }" not in server.queries[0]
+    assert len(server.mutations) == 1
+    upsert = server.mutations[0]
+    assert upsert.startswith("mutation { InfraDeviceGroupUpsert( data: { members: [")
+    assert '{ id: "device-0" }' not in upsert
+    assert f'{{ id: "device-{DEVICE_COUNT}" }}' in upsert
+    # Fields that did not change are not sent.
+    assert "name" not in upsert
+    assert "description" not in upsert
+
+
+def test_update_of_an_attribute_reads_and_sends_only_that_attribute() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter, _ = _loaded_group(server)
+    device = adapter.get("InfraDevice", "leaf1")
+    stored = adapter.client.store.get(key="device-1", kind="InfraDevice")
+
+    device.update(attrs={"serial": "NEW"})
+
+    assert len(server.queries) == 1
+    assert "serial { value }" in server.queries[0]
+    assert "role" not in server.queries[0]
+    assert server.mutations == [
+        'mutation { InfraDeviceUpsert( data: { serial: { value: "NEW" } id: "device-1" } ){ ok object { id } } }'
+    ]
+    # The partial node read for the update does not replace the node the load stored.
+    assert adapter.client.store.get(key="device-1", kind="InfraDevice") is stored
+
+
+def test_update_reads_the_whole_node_when_the_sdk_lacks_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = FakeInfrahub(_dataset())
+    adapter, _ = _loaded_group(server)
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", False)
+    calls: list[dict[str, Any]] = []
+    real_get = adapter.client.get
+
+    def _get(**kwargs: Any) -> Any:  # noqa: ANN401
+        calls.append(kwargs)
+        return real_get(**kwargs)
+
+    adapter.client.get = _get  # ty: ignore[invalid-assignment]
+    device = adapter.get("InfraDevice", "leaf1")
+
+    device.update(attrs={"serial": "NEW"})
+
+    assert calls == [{"id": "device-1", "kind": "InfraDevice"}]
+
+
+def test_incremental_read_reads_members_as_references_and_missing_members_in_pages() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server)
+
+    rows = list(
+        adapter.list_changed_since(
+            "InfraDeviceGroup", CursorState(tier=CursorTier.TIMESTAMP, value="2026-01-01T00:00:00Z")
+        )
+    )
+
+    assert [row["members"] for row in rows] == [EXPECTED_MEMBERS]
+    group_query = server.queries[0]
+    assert 'node_metadata__updated_at__after: "2026-01-01T00:00:00Z"' in group_query
+    assert "members { edges { node { id hfid display_label __typename } } }" in group_query
+    assert len(_id_reads(server, "InfraDevice")) == 3
+
+
+def _warm_adapter(server: FakeInfrahub) -> InfrahubAdapter:
+    """Build an adapter as a warm incremental run leaves it: records restored, the SDK store empty."""
+    adapter = _adapter(server, single_reads=True)
+    for index in range(2):
+        adapter.add(InfraSite.model_validate({"name": f"site{index}", "local_id": f"site-{index}"}))
+    for record in server.nodes["InfraDevice"]:
+        attributes = record["attributes"]
+        site_id = record["one"]["site"][0]
+        adapter.add(
+            InfraDevice.model_validate(
+                {
+                    "name": attributes["name"],
+                    "serial": attributes["serial"],
+                    "site": f"site{site_id.removeprefix('site-')}",
+                    "local_id": record["id"],
+                }
+            )
+        )
+    adapter.add(InfraDeviceGroup.model_validate({"name": "g1", "members": EXPECTED_MEMBERS, "local_id": "group-1"}))
+    return adapter
+
+
+def test_a_warm_update_resolves_the_members_from_the_records() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    adapter = _warm_adapter(server)
+    group = adapter.get("InfraDeviceGroup", "g1")
+
+    group.update(attrs={"members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
+
+    # The group is read once; no member is read: their ids come from the restored records.
+    assert len(server.queries) == 1
+    upsert = server.mutations[0]
+    assert f'{{ id: "device-{DEVICE_COUNT}" }}' in upsert
+    # The removal is not blocked by a member that the SDK store does not hold.
+    assert '{ id: "device-0" }' not in upsert
+
+
+def test_a_warm_update_of_a_cardinality_one_peer_sends_the_peer_id_from_the_records() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _warm_adapter(server)
+    device = adapter.get("InfraDevice", "leaf0")
+
+    device.update(attrs={"site": "site1"})
+
+    assert len(server.queries) == 1
+    assert '"site-1"' in server.mutations[0]
+
+
+def test_a_warm_create_resolves_its_peer_from_the_records_and_records_its_id() -> None:
+    server = FakeInfrahub(_dataset())
+    adapter = _warm_adapter(server)
+
+    created = InfraDevice.create(adapter=adapter, ids={"name": "leaf9"}, attrs={"serial": "SN9", "site": "site1"})
+
+    assert created is not None
+    assert created.local_id == "saved"
+    assert '"site-1"' in server.mutations[0]
+    assert not server.queries

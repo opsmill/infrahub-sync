@@ -279,6 +279,7 @@ def sync_cmd(
                 else:
                     logger.info("No difference found. Nothing to sync")
                 ptd.persist_baseline_counts()
+                ptd.record_run_state(wrote=mydiff.has_diffs())
                 run_file.summary = {"resources": len(ptd.top_level), "mode": "serial"}
 
             run_file.status = "applied"

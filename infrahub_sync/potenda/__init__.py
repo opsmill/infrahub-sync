@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 import sys
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from diffsync.enum import DiffSyncFlags
+from diffsync.exceptions import ObjectNotFound
 from tqdm import tqdm
 
 from infrahub_sync import IncrementalConfig
@@ -12,6 +14,7 @@ from infrahub_sync import IncrementalConfig
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from datetime import datetime
     from pathlib import Path
 
@@ -19,6 +22,63 @@ if TYPE_CHECKING:
     from diffsync.diff import Diff
 
     from infrahub_sync import SyncInstance
+
+
+def _has_local_id(model_cls: type) -> bool:
+    """Return whether a DiffSync model class declares a `local_id` field."""
+    return "local_id" in (getattr(model_cls, "model_fields", None) or {})
+
+
+def _snapshot_has_local_ids(parquet_path: Path, model_cls: type) -> bool:
+    """Return whether a destination snapshot holds the destination id of each of its records.
+
+    A snapshot written before the snapshot carried `local_id` has no such column. Its records
+    could not be updated, and their peers not resolved, without reading them again, so the
+    kind is then read in full once. A model without a `local_id` field needs no id.
+    """
+    if not _has_local_id(model_cls) or not parquet_path.exists():
+        return True
+    from infrahub_sync.cache.parquet_io import read_table
+
+    table = read_table(str(parquet_path))
+    if table.num_rows == 0:
+        return True
+    if "local_id" not in table.column_names:
+        return False
+    return table.column("local_id").null_count == 0
+
+
+def _merge_changed_records(adapter: Adapter, resource: str, records: Iterable[Any]) -> None:
+    """Put the records that changed since the cursor in place of those the snapshot loaded.
+
+    A changed record replaces the snapshot's record with the same unique id whole, `local_id`
+    included: merging only its attributes would keep the id of a node that was deleted and
+    created again with the same identifiers. When the change edited an identifier, the
+    snapshot's record has another unique id but the same `local_id`: it is removed too, so one
+    node does not become two records.
+    """
+    by_local_id: dict[str, Any] | None = None
+    for record in records:
+        stale = []
+        with suppress(ObjectNotFound):
+            stale.append(adapter.get(resource, record.get_unique_id()))
+        local_id = getattr(record, "local_id", None)
+        if local_id:
+            if by_local_id is None:
+                by_local_id = {
+                    existing.local_id: existing  # ty: ignore[unresolved-attribute]
+                    for existing in adapter.get_all(resource)
+                    if getattr(existing, "local_id", None)
+                }
+            renamed = by_local_id.get(local_id)
+            if renamed is not None and renamed.get_unique_id() != record.get_unique_id():
+                stale.append(renamed)
+            by_local_id[local_id] = record
+        for existing in stale:
+            # A record may already be gone, replaced by an earlier changed record.
+            with suppress(ObjectNotFound):
+                adapter.remove(existing)
+        adapter.add(record)
 
 
 class Potenda:
@@ -145,6 +205,9 @@ class Potenda:
                 {
                     **(r.get_identifiers() if hasattr(r, "get_identifiers") else {}),
                     **r.get_attrs(),
+                    # The destination id of the record: a warm run updates a node and resolves
+                    # its peers by this id, without reading them again.
+                    **({"local_id": getattr(r, "local_id", None)} if _has_local_id(type(r)) else {}),
                 }
                 for r in records
             ]
@@ -220,14 +283,23 @@ class Potenda:
                 adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
                 continue
 
+            if side == "B" and not _snapshot_has_local_ids(prev_run / side / f"{resource}.parquet", model_cls):
+                logger.info(
+                    "Incremental disabled: prior snapshot has no destination ids (side=%s, resource=%s)",
+                    side,
+                    resource,
+                )
+                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+                continue
+
             hydrate_from_parquet(
                 run_dir=prev_run,
                 side=side,
                 resource=resource,
                 add_row=_add,
             )
-            for row in adapter.list_changed_since(resource, cursor):  # ty: ignore[unresolved-attribute]
-                adapter.add(model_cls(**row))
+            changed = adapter.list_changed_since(resource, cursor)  # ty: ignore[unresolved-attribute]
+            _merge_changed_records(adapter, resource, (model_cls(**row) for row in changed))
 
     def source_load(self):
         try:
@@ -410,6 +482,18 @@ class Potenda:
         if cursors:
             persist_cursors(self.run_dir / "cursors.json", side=side, cursors=cursors)
 
+    def record_run_state(self, *, wrote: bool) -> None:
+        """Record what the next warm run starts from, after a successful sync.
+
+        When the sync wrote, the destination is snapshotted again, so the next warm run
+        starts from the state after the writes and not from the state before them. The
+        source was final when it was loaded. Then the cursors of both sides are persisted.
+        """
+        if wrote:
+            self._write_side_snapshot("B", self.destination)
+        self.persist_cursors_for_run(side="A")
+        self.persist_cursors_for_run(side="B")
+
     def persist_baseline_counts(self) -> None:
         """Write the source-side row counts to the canonical baseline file.
 
@@ -462,15 +546,11 @@ class Potenda:
             self.check_rowcount_guardrail(allow_drop=allow_rowcount_drop)
             diff = self.diff()
             self.write_plan(diff)
-            if diff.has_diffs():
+            wrote = diff.has_diffs()
+            if wrote:
                 self.sync(diff=diff)
-                # Re-snapshot destination AFTER writes so the next warm run
-                # hydrates from real post-sync state rather than the pre-sync
-                # (often empty) snapshot. Source state was already final.
-                self._write_side_snapshot("B", self.destination)
             self.persist_baseline_counts()
-            self.persist_cursors_for_run(side="A")
-            self.persist_cursors_for_run(side="B")
+            self.record_run_state(wrote=wrote)
             return
 
         self.load_both_sides()
@@ -491,15 +571,10 @@ class Potenda:
         finally:
             self.destination.top_level = saved_top  # ty: ignore[invalid-attribute-access]
 
-        if any_writes:
-            # Same reasoning as the no-tiers branch — capture post-sync
-            # destination state for the next warm run's hydrate path.
-            self._write_side_snapshot("B", self.destination)
         if self.run_dir:
             from infrahub_sync.cache.parquet_io import write_plan as _write_plan_file
 
             _write_plan_file(run_dir=self.run_dir, rows=aggregated_rows)
         self.persist_baseline_counts()
-        self.persist_cursors_for_run(side="A")
-        self.persist_cursors_for_run(side="B")
+        self.record_run_state(wrote=any_writes)
         _ = parallel  # reserved for diffsync v3 thread fan-out; see backport doc

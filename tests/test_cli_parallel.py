@@ -107,3 +107,19 @@ def test_parallel_flag_warns_when_order_explicit(
     fake_ptd.diff.assert_called_once()
     msgs = [r.getMessage() for r in caplog.records]
     assert any("--parallel ignored" in m for m in msgs), msgs
+
+
+def test_the_serial_path_records_the_state_for_the_next_warm_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With `order:` set, the serial path snapshots the destination and persists the cursors."""
+    monkeypatch.setenv("INFRAHUB_SYNC_CACHE_DIR", str(tmp_path))
+    run_dir = tmp_path / "from-netbox" / "test-run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    fake_ptd = _make_fake_potenda(tiers=None, run_dir=run_dir)
+    fake_ptd.diff.return_value.has_diffs.return_value = True
+    runner = CliRunner()
+    with patch("infrahub_sync.cli.get_potenda_from_instance", return_value=fake_ptd):
+        result = runner.invoke(app, ["sync", "--name", "from-netbox", "--directory", str(EXAMPLES_DIR)])
+    assert result.exit_code == 0, result.output
+    fake_ptd.record_run_state.assert_called_once_with(wrote=True)
