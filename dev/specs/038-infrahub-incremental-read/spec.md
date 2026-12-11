@@ -142,20 +142,25 @@ adapter uses it in `safe_cursor_before_load`.
 2. Given an earlier Infrahub version, or a server where the query fails, the adapter returns no
    safe cursor and the plan reads in full.
 3. Given the relationship results of FR-015, a kind whose relationship changes do not move
-   `updated_at` reads in full, unless Infrahub changes that behavior first. On Infrahub 1.11.9
-   and 1.12.5, removing a peer moves `updated_at` on neither node, so a warm read keeps the
-   removed peer: SC-002's "same creates and updates as a full plan" does not hold for a kind with
-   a relationship of cardinality many until this condition is met.
+   `updated_at` on the branch the plan reads reads in full, unless Infrahub changes that behavior
+   first. On a branch of Infrahub 1.11.9 and 1.12.5, removing a peer moves `updated_at` on
+   neither node, so a warm read of a branch keeps the removed peer: SC-002's "same creates and
+   updates as a full plan" does not hold there for a kind with a relationship of cardinality many
+   until this condition is met. On main of Infrahub 1.12.5, removing a peer moves `updated_at` on
+   both nodes.
 
 ### Edge cases
 
 - **A relationship change.** A node whose only change is a relationship (a peer added or removed)
-  must be returned by the "changed since" read. The test of FR-015 ran on Infrahub 1.11.9 and
-  1.12.5 with the same result: adding a peer and a branch merge move `updated_at`; removing a
-  peer, the old peer of a changed one-peer relationship, and the node holding a deleted or
-  renamed peer do not. A removed edge also moves `updated_at` back in time
-  ([infrahub-request.md](infrahub-request.md)). A renamed or deleted peer is covered by FR-014;
-  a removed peer is not, hence US5's third condition.
+  must be returned by the "changed since" read. The test of FR-015 made its changes on a branch
+  and ran on Infrahub 1.11.9 and 1.12.5 with the same result: adding a peer and a branch merge
+  move `updated_at`; removing a peer, the old peer of a changed one-peer relationship, and the
+  node holding a deleted or renamed peer do not. On a branch, a removed edge also moves
+  `updated_at` back in time. A second check on Infrahub 1.12.5 with built-in kinds found that on
+  main every change of an edge moves `updated_at` on both ends, and only a renamed peer leaves
+  the node that holds it unchanged ([infrahub-request.md](infrahub-request.md)). A renamed or
+  deleted peer is covered by FR-014; a removed peer on a branch is not, hence US5's third
+  condition.
 - **Two nodes with one mapped identity.** A full destination read records them as a destination
   identity ambiguity (`destination_identity_ambiguities`), keeps one record, and the plan reports
   it. A warm read does not record it today, and a snapshot of that read holds only one of the
@@ -210,8 +215,10 @@ changed.
 - **The agent defaults of 2026-12-11.** Confirmed: an id-only read on every warm plan, a full read
   after an identity ambiguity, one log line per kind, the service on full reads until US5, and
   the request sent by the product owner.
-- **Relationship changes that do not move `updated_at`.** Wait for the Infrahub team's answer; if
-  Infrahub keeps the behavior, read the affected kinds in full (US5, condition 3).
+- **Relationship changes that do not move `updated_at`.** Wait for the Infrahub team's answer to
+  [opsmill/infrahub#11988](https://github.com/opsmill/infrahub/issues/11988); if Infrahub keeps
+  the behavior on branches, read the affected kinds in full when a plan reads a branch (US5,
+  condition 3).
 
 ## Key entities
 
@@ -246,7 +253,8 @@ changed.
   Spec 031 moves it to `opsmill/infrahub-sync-adapters`; if that move lands first, the adapter
   changes of this spec go there.
 - Every relationship change updates `updated_at` on the nodes whose relationship changed. Only
-  adding a group member on Infrahub 1.12.5 was checked live; FR-015 checks the rest. A case that
+  adding a group member on Infrahub 1.12.5 was checked live; FR-015 checks the rest on a branch,
+  and `checks/updated_at_main_and_branch.py` checks them on main and on a branch. A case that
   fails is recorded in `infrahub-request.md` and keeps the affected kinds on full reads.
 - How long the full destination read takes on a real Infrahub is not measured. On a simulated
   server (which answers at once), a plan of 11,000 devices received 51.4 MB before the

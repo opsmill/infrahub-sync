@@ -337,8 +337,9 @@ resource read warm also ran the id-only read, which removes the records of delet
 adds none (spec 038, FR-017). A destination resource without an id-only read is read in full.
 A resource read warm whose identifiers include a relationship (a mapping field with `reference`,
 or a relationship of the adapter's schema) makes the store not exact: Infrahub does not move
-`updated_at` for every relationship change (FR-015), so a snapshot record can keep an old
-identity. The read modes of a run are written once, after both sides loaded
+`updated_at` for every relationship change (FR-015). On a branch, removing a peer moves it on
+neither node; on main and on a branch, renaming a peer does not move the node that holds it. So
+a snapshot record can keep an old identity. The read modes of a run are written once, after both sides loaded
 (`record_read_modes`), because the two loads run on two threads. If the source uses a delta for any resource, delete
 proposals are not computed: a source hydrated from a prior snapshot still holds objects
 deleted at the source. Apply continues to skip all delete operations and records them as

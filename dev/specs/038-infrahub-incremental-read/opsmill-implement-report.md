@@ -2,8 +2,9 @@
 
 **Status**: DONE. All 31 tasks are done (28 planned, 3 added for the product decisions of
 2026-12-11). The integration test of FR-015 ran on 2026-12-11 against Infrahub 1.11.9 and 1.12.5:
-2 passed and 4 are expected failures that record changes which do not move `updated_at` (see §4
-and `infrahub-request.md`).
+2 passed and 4 are expected failures that record changes which do not move `updated_at` on a
+branch (see §4 and `infrahub-request.md`). On main of Infrahub 1.12.5, only a renamed peer does
+not move `updated_at` on the node that holds it.
 
 - Feature: spec 038, `038-infrahub-incremental-read`
 - Spec folder: `dev/specs/038-infrahub-incremental-read`
@@ -38,7 +39,7 @@ On a warm plan, where earlier runs are kept (direct execution and the tests):
 | 7 | Phase 7: US1 and US4, end to end | 5 | 5 / 0 / 0 | `d3b00a1f1` | No defect found; the tests were shown to fail when two key lines were removed. Second plan of 11,000 devices: 2 nodes read with values (11,006 on the first plan), 4 peers, 11,005 ids. |
 | 8 | Phase 8: Polish | 3 | 2 / 1 / 0 | `c191501e4` | `infrahub-sync list` does not exist in the v3 CLI (AGENTS.md is out of date); every other checkpoint command passed. A log-filter test was narrowed because of the new `Kind read` line. |
 | — | Review fixes | — | — | `fea89e0b3`, `0caec9fbd`, `4ca5a2250`, `0475f236e` | See §5. |
-| — | Live checks on Infrahub 1.11.9 and 1.12.5 | — | — | `f896cab64`, `1ff3d1594`, `6262fb1bf` | Four relationship changes do not move `updated_at`, on both versions; strict `xfail` marks. |
+| — | Live checks on Infrahub 1.11.9 and 1.12.5 | — | — | `f896cab64`, `1ff3d1594`, `6262fb1bf` | Four relationship changes made on a branch do not move `updated_at`, on both versions; strict `xfail` marks. A later check on main with built-in kinds: only a renamed peer does not move it. |
 | 9 | Phase 9: decisions of 2026-12-11 (T029–T031) | 3 | 3 / 0 / 0 | `6d91c930f`, `aa1d489c7`, `96e122a47` | Done in this session, not by a chunk subagent. Hand-built previous runs in 12 tests gained a `read-modes.json`. |
 | — | Timing on Infrahub 1.12.5 | — | — | `c92602829`, `96e122a47` | `timing/README.md`: a large-group plan and apply take 18.1 s instead of 146.6 s. |
 
@@ -72,6 +73,7 @@ with `uv run --no-sync`.
 | Phase 9 and its review fixes: `tests/cache/test_plans_since_full_read.py` (9), the delete, cadence, concurrent-load and relationship-identity tests of `tests/plan/test_infrahub_warm_destination.py`, the changed `test_complete_fallback_records_delete_proposals_only_when_the_source_is_full` | unit | `uv run --no-sync invoke tests.tests-unit` | 2026-12-11T15:23:08Z (on `96e122a47`) | n/a | `16725 passed, 7 skipped, 6 xfailed, 168 warnings in 136.75s (0:02:16)` |
 | Timing of a large-group plan and apply (`timing/bench.py`, 3 runs per version) | live measurement | `timing/series.py http://127.0.0.1:8000` | 2026-12-11T14:41:17Z | Infrahub 1.12.5, 11,100 devices, one group of 11,000 members | every run: `"members_correct": true` |
 | Lint and the warm-read tests at the head of the first implementation (`4ca5a2250`) | unit | `uv run --no-sync invoke lint`; `uv run --no-sync pytest -q -n auto tests/cache tests/plan tests/adapters tests/test_potenda_plan_artifact.py tests/test_potenda_read_progress.py` | 2026-12-11T12:08:05Z | n/a | lint exit 0 (`All linters have been executed!`, the 37 existing `ty` warnings); `1745 passed, 2 xfailed, 18 warnings in 13.76s` |
+| Relationship changes on main and on a branch, built-in kinds (`checks/updated_at_main_and_branch.py`) | live check | `checks/updated_at_main_and_branch.py http://127.0.0.1:8000 infrahub-sync-dev-infrahub-server-1 [ua-branch-check]` | 2026-12-11T18:15:33Z (main), 2026-12-11T18:15:58Z (branch) | Infrahub 1.12.5, development stack | main: every edge change moves `updated_at` on both ends, rename does not; branch: remove and the old parent go back in time, rename does not |
 
 ## 5. Review findings
 
@@ -140,7 +142,7 @@ findings, all fixed in `96e122a47`:
 
 1. Done on 2026-12-11: the integration test of FR-015 ran (results in `infrahub-request.md`), and the id-only read and the confirmation read ran once against `BuiltinTag` on a branch of the development Infrahub, with a page size of 2: 5 of 5 ids listed with no duplicate; of 7 ids asked (5 real, 2 unknown), the 2 unknown ones were reported missing; after one node was deleted, its id was reported missing.
 2. Done on 2026-12-11: `/code-review` over `c191501e4..f896cab64`; its one finding is fixed.
-3. Review and send `infrahub-request.md` to the Infrahub team (the product owner sends it).
+3. Review and send `infrahub-request.md` to the Infrahub team (the product owner sends it). The relationship question is filed as [opsmill/infrahub#11988](https://github.com/opsmill/infrahub/issues/11988).
 4. Done on 2026-12-11: the open product questions are decided (spec.md, "Decisions made"), and FR-017 and FR-018 are built.
 5. Replace the "preview stack" in plan.md and quickstart.md with the development stack, and remove `infrahub-sync list` from AGENTS.md (separate change).
 6. Reduce the last-change read of a large relationship: on Infrahub 1.12.5 it reads the last change of all 11,000 member edges of a group when 200 change (`timing/README.md`).

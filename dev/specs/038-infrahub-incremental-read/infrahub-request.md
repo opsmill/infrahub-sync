@@ -102,7 +102,7 @@ intended to stay the same in later versions.
 The opt-in test `tests/integration/test_infrahub_updated_at_relationships.py` (FR-015) ran on
 2026-12-11 against Infrahub 1.11.9 and against Infrahub 1.12.5 (the development stack of
 infrahub-sync, on fresh data for each version), on test kinds
-loaded on a branch, except the merge case, which uses `BuiltinTag` and `CoreStandardGroup` on
+loaded on a branch, with every change made on that branch, except the merge case, which uses `BuiltinTag` and `CoreStandardGroup` on
 main. Each case waits 1.1 seconds before the change, so a one-second resolution cannot hide a
 move. Both versions gave the same result in every case.
 
@@ -119,9 +119,36 @@ The values that go back in time suggest that `updated_at` is the latest time amo
 current attributes and edges: removing an edge removes its time. We did not find this in the
 documentation. Please confirm whether this is intended.
 
-For a read of the nodes changed since a cursor, this means that a node whose only change is the
-removal of a peer, the deletion of a peer, or the rename of a peer is not returned. A peer that
-loses a relationship is not returned either.
+### Results on main and on a branch, with built-in kinds
+
+The test above made its four failing changes on a branch. A second check,
+[`checks/updated_at_main_and_branch.py`](checks/updated_at_main_and_branch.py), made the same
+changes with `CoreStandardGroup` and `BuiltinTag`, once on main and once on a new branch, on
+2026-12-11 against Infrahub 1.12.5. The relationship of cardinality one is the `parent` of a
+`CoreStandardGroup`.
+
+| Change | On main | On a branch |
+|--------|---------|-------------|
+| Member added to a group | group and member move | group and member move |
+| Member removed from a group | group and member move | group and member go back in time |
+| Parent of a group changed to another group | child, old parent and new parent move | child and new parent move; old parent goes back in time |
+| Member deleted | group moves | group moves |
+| Member renamed | group does not move | group does not move |
+
+On main, every change of an edge moved `updated_at` on both ends. On a branch, a removed edge
+moves `updated_at` back in time. Deleting a member moved the group on the branch with built-in
+kinds, but not the node that held the deleted peer in the test above, which uses test kinds and
+relationships of kind `Generic`. The cause of that difference is not known. Renaming a peer did
+not move the node that holds it, on main or on a branch.
+
+For a read of the nodes changed since a cursor, this means:
+
+- on main, only a node whose only change is the rename of a peer is not returned;
+- on a branch, a node whose only change is the removal of a peer is not returned either, and
+  neither is a peer that loses a relationship.
+
+The issue [opsmill/infrahub#11988](https://github.com/opsmill/infrahub/issues/11988) asks the
+Infrahub team about this behavior.
 
 ## How the adapter would use the answer
 
@@ -131,7 +158,8 @@ Once Infrahub provides the query, the Infrahub adapter of infrahub-sync would:
   value as the cursor of each kind;
 - return no cursor on an Infrahub version without the query or when the query fails, so the plan
   reads in full;
-- read every kind whose relationship changes do not move `updated_at` in full;
+- read in full every kind whose relationship changes do not move `updated_at` on the branch the
+  plan reads;
 - use the list of deleted nodes, if Infrahub can provide it, in place of the read of every node
   id.
 
