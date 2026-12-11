@@ -1,0 +1,26 @@
+docs/docs/adapters/local-adapters.mdx
+  s_8d2ce1ac4cb025::t_de3ad746c8e7b5 77-78
+docs/docs/adapters/infrahub.mdx
+  s_8d2ce1ac4cb025::t_8c69457a8df341 178
+  s_8d2ce1ac4cb025::t_62241d11353d15 170-171
+changelog/+infrahub-member-deltas.changed.md
+  s_8d2ce1ac4cb025::t_9021631476c55b 1
+changelog/+infrahub-retry-429.changed.md
+  s_8d2ce1ac4cb025::t_1cca9ed8f356dd 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a2e6d0256ce3b12b644ed2137d1451e1668d2d73",
+  "prompts": {},
+  "sessions": {
+    "s_8d2ce1ac4cb025": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b990c825-d615-4907-9506-9bde8c16433a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
