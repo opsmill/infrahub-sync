@@ -18,6 +18,12 @@ moved on every node whose relationship changed:
 A test that fails names every node whose `updated_at` did not move. Record the results in
 `dev/specs/038-infrahub-incremental-read/infrahub-request.md`.
 
+On Infrahub 1.11.9 (2026-12-11), four cases do not move `updated_at` on every node, and are
+marked `xfail(strict=True)` with what was seen: an Infrahub version that starts moving it turns
+the mark into a failure, which says to update the request and the warm read. `updated_at` is
+the latest time among the node's current attributes and edges, so removing an edge can move it
+back in time.
+
 The first five tests write to a branch each test creates and deletes. The merge test cannot: it
 creates a `BuiltinTag` and a `CoreStandardGroup` on main, merges a branch into main, and deletes
 the nodes it created on main at teardown. It uses built-in kinds so that no test schema reaches
@@ -146,6 +152,27 @@ def _await_schema_kinds(address: str, token: str, kinds: tuple[str, ...], branch
         time.sleep(1.0)
 
 
+def _await_sdk_schema(client: InfrahubClientSync, kinds: tuple[str, ...], branch: str, timeout: float = 90.0) -> None:
+    """Block until the SDK client's schema of `branch` holds every one of `kinds`.
+
+    The REST schema can list a kind before every Infrahub process serves it, so the first test
+    could fail with `SchemaNotFoundError`.
+    """
+    from infrahub_sdk.exceptions import SchemaNotFoundError
+
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            for kind in kinds:
+                client.schema.get(kind=kind, branch=branch, refresh=True)
+        except SchemaNotFoundError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1.0)
+        else:
+            return
+
+
 def _make_client(address: str, token: str, branch: str | None = None) -> InfrahubClientSync:
     from infrahub_sdk import Config, InfrahubClientSync
 
@@ -203,7 +230,9 @@ def live_branch() -> Iterator[tuple[InfrahubClientSync, str]]:
         )
         response.raise_for_status()
         _await_schema_kinds(address, token, (TAG_KIND, RACK_KIND, SITE_KIND), branch=branch)
-        yield _make_client(address, token, branch=branch), prefix
+        client = _make_client(address, token, branch=branch)
+        _await_sdk_schema(client, (TAG_KIND, RACK_KIND, SITE_KIND), branch=branch)
+        yield client, prefix
     finally:
         lifecycle_client.branch.delete(branch)
 
@@ -223,6 +252,10 @@ def test_adding_a_peer_moves_updated_at_on_the_node_and_the_peer(
     assert _not_moved(client, nodes, before) == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Infrahub 1.11.9: neither the node nor the removed peer moves; the peer's updated_at moves back to its own last change",
+)
 def test_removing_a_peer_moves_updated_at_on_the_node_and_the_peer(
     live_branch: tuple[InfrahubClientSync, str],
 ) -> None:
@@ -238,6 +271,10 @@ def test_removing_a_peer_moves_updated_at_on_the_node_and_the_peer(
     assert _not_moved(client, nodes, before) == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Infrahub 1.11.9: the node and the new peer move; the old peer does not, and its updated_at moves back",
+)
 def test_changing_a_one_peer_relationship_moves_updated_at_on_the_node_and_both_peers(
     live_branch: tuple[InfrahubClientSync, str],
 ) -> None:
@@ -260,6 +297,10 @@ def test_changing_a_one_peer_relationship_moves_updated_at_on_the_node_and_both_
     assert _not_moved(client, nodes, before) == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Infrahub 1.11.9: the node that held the deleted peer does not move",
+)
 def test_deleting_a_peer_moves_updated_at_on_the_node_that_held_it(
     live_branch: tuple[InfrahubClientSync, str],
 ) -> None:
@@ -275,6 +316,10 @@ def test_deleting_a_peer_moves_updated_at_on_the_node_that_held_it(
     assert _not_moved(client, nodes, before) == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Infrahub 1.11.9: the node that holds the renamed peer does not move",
+)
 def test_renaming_a_peer_moves_updated_at_on_the_node_that_holds_it(
     live_branch: tuple[InfrahubClientSync, str],
 ) -> None:

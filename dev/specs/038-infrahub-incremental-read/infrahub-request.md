@@ -99,9 +99,28 @@ intended to stay the same in later versions.
 
 ### Results of the integration test
 
-Not run yet. The opt-in test
-`tests/integration/test_infrahub_updated_at_relationships.py` (FR-015) checks each case above
-against a running Infrahub. Its results will be added here once it runs.
+The opt-in test `tests/integration/test_infrahub_updated_at_relationships.py` (FR-015) ran on
+2026-12-11 against Infrahub 1.11.9 (the development stack of infrahub-sync), on test kinds
+loaded on a branch, except the merge case, which uses `BuiltinTag` and `CoreStandardGroup` on
+main. Each case waits 1.1 seconds before the change, so a one-second resolution cannot hide a
+move.
+
+| Change | Node that holds the relationship | Peer(s) |
+|--------|----------------------------------|---------|
+| Peer added to a relationship of cardinality many | moves | moves |
+| Peer removed from a relationship of cardinality many | does not move | does not move; its `updated_at` goes back to its own last change |
+| Relationship of cardinality one changed to another peer | moves | new peer moves; old peer does not move, and its `updated_at` goes back |
+| Peer deleted | does not move | (deleted) |
+| Peer renamed | does not move | (the peer moves) |
+| Relationship added on a branch, then the branch merged into main | moves on main after a later change on main | moves |
+
+The values that go back in time suggest that `updated_at` is the latest time among the node's
+current attributes and edges: removing an edge removes its time. We did not find this in the
+documentation. Please confirm whether this is intended.
+
+For a read of the nodes changed since a cursor, this means that a node whose only change is the
+removal of a peer, the deletion of a peer, or the rename of a peer is not returned. A peer that
+loses a relationship is not returned either.
 
 ## How the adapter would use the answer
 

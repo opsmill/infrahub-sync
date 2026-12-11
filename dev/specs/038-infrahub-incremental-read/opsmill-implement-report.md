@@ -1,7 +1,8 @@
 # Implementation report: read only the changed nodes of an Infrahub destination
 
-**Status**: INCOMPLETE. All 28 tasks are done, but the opt-in integration test of FR-015 has not
-run, because no Infrahub server was running (see §3 and §4).
+**Status**: DONE. All 28 tasks are done. The integration test of FR-015 ran on 2026-12-11 against
+the development Infrahub (1.11.9): 2 passed and 4 are expected failures that record changes which
+do not move `updated_at` (see §4 and `infrahub-request.md`).
 
 - Feature: spec 038, `038-infrahub-incremental-read`
 - Spec folder: `dev/specs/038-infrahub-incremental-read`
@@ -32,11 +33,8 @@ behind a test adapter that supplies a safe cursor.
 
 ## 3. Tasks not completed
 
-All 28 boxes are ticked. Two tasks are partial:
+All 28 boxes are ticked. One task is partial:
 
-- **T002**: the six tests of `tests/integration/test_infrahub_updated_at_relationships.py` are
-  written and collected, but have not run against Infrahub. `infrahub-request.md` therefore still
-  says "Not run yet" for the relationship results.
 - **T028**: `uv run infrahub-sync list --directory examples/` fails with "No such command 'list'",
   on the base commit as well; the command is not part of the v3 CLI.
 
@@ -48,7 +46,7 @@ with `uv run --no-sync`.
 
 | Test id | Type | Run command | Passed at (ISO 8601) | Environment context | Verbatim pass line |
 | --- | --- | --- | --- | --- | --- |
-| `tests/integration/test_infrahub_updated_at_relationships.py` (6 tests) | integration | `INFRAHUB_ADDRESS=http://127.0.0.1:8000 INFRAHUB_API_TOKEN=<dev token> uv run pytest -m integration tests/integration/test_infrahub_updated_at_relationships.py` | MISSING — see chunk 1 (no Infrahub server was running; a NetBox stack was up, and both must not run at once) | needs the development Infrahub stack | collection only: `6 tests collected in 0.39s`; without a server: `6 skipped in 2.69s` |
+| `tests/integration/test_infrahub_updated_at_relationships.py` (6 tests) | integration | `INFRAHUB_ADDRESS=http://127.0.0.1:8000 INFRAHUB_API_TOKEN=<dev token> uv run --no-sync pytest -m integration tests/integration/test_infrahub_updated_at_relationships.py -rA -p no:randomly` | 2026-12-11T13:20:43Z | development stack, Infrahub 1.11.9, started from this worktree | `2 passed, 4 xfailed in 55.05s`. The first run failed the first test with `SchemaNotFoundError` before the SDK saw the new schema; the fixture now waits for it. The 4 cases that do not move `updated_at` are marked `xfail(strict=True)` |
 | `tests/cache/test_destination_warm_read.py` (default hook, `implements_…`) and `tests/plan/test_infrahub_warm_fixtures.py` (chunk 2, 16 tests) | unit | `uv run pytest -v tests/cache/test_destination_warm_read.py tests/plan/test_infrahub_warm_fixtures.py` | 2026-12-11T10:15:44Z | n/a | `16 passed in 0.21s` |
 | `tests/adapters/test_infrahub_incremental.py` and `test_infrahub_metadata_read.py`: cursor tier (3), no product safe cursor, field selection, missing peers in pages `[1, 100, 1000]`, exclusive bound, two renamed metadata tests, `test_list_changed_since_uses_updated_at_filter` (chunk 3) | unit | `uv run pytest -q tests/adapters/test_infrahub_incremental.py tests/adapters/test_infrahub_metadata_read.py` | 2026-12-11T10:23:11Z | n/a | `47 passed in 0.49s` |
 | `tests/adapters/test_infrahub_incremental.py -k existing_local_ids` (chunk 4, 8 cases) | unit | `uv run pytest -q tests/adapters/test_infrahub_incremental.py -k existing_local_ids` | 2026-12-11T10:25:41Z | n/a | `8 passed, 17 deselected in 0.26s` |
@@ -98,7 +96,7 @@ No finding was deferred. The review covered `b60ccae80..c191501e4`. The three fi
 
 ## 7. Suggested next steps
 
-1. Produce local-pass evidence for the listed tests: start the development Infrahub stack (stop the NetBox stack first; no v2 stack at the same time), run the integration test of FR-015, and copy its results into `infrahub-request.md`. On the same stack, run the id-only read and the confirmation read once against a real kind, to check their query text.
+1. Done on 2026-12-11: the integration test of FR-015 ran (results in `infrahub-request.md`), and the id-only read and the confirmation read ran once against `BuiltinTag` on a branch of the development Infrahub, with a page size of 2: 5 of 5 ids listed with no duplicate; of 7 ids asked (5 real, 2 unknown), the 2 unknown ones were reported missing; after one node was deleted, its id was reported missing.
 2. Run `/code-review` over `c191501e4..HEAD`, the review fixes no review has covered.
 3. Review and send `infrahub-request.md` to the Infrahub team.
 4. Decide the open product questions in spec.md: delete proposals on a warm plan, the `full_resync_every` cadence, how the operator learns that a warm plan proposed no delete, and the agent defaults of 2026-12-11.
