@@ -3,22 +3,16 @@ title: Architecture
 description: Find which Infrahub Sync service connects to the source system, to Infrahub and to the Git server, where Infrahub Sync keeps its data, and which service needs to trust a private certificate authority.
 ---
 
+import ArchitectureDiagram from '../media/architecture.svg';
+
 Infrahub Sync runs as a set of services. The Sync API, the worker, the Prefect server, the bootstrap jobs and the CLI run from one container image, and PostgreSQL and S3-compatible object storage hold the data that survives a restart. When you plan an installation, use this page to find which container opens connections to the source system and to Infrahub, and which container needs to trust a private certificate authority.
 
 ## The services
 
-```text
-web interface / CLI / Python client --> Sync API --> PostgreSQL (product and Prefect databases)
-                                           |   \---> object storage (plans, artifacts)
-                                           |   \---> Infrahub (validation against a branch)
-                                           |   \---> Git server, package indexes (adapter install)
-                                           v
-                                     Prefect server <--- worker ---> source system
-                                                           |  \----> Infrahub (read and write)
-                                                           |  \----> package indexes (adapter install)
-                                                           \-------> PostgreSQL, object storage,
-                                                                     Sync API (credentials)
-```
+<figure>
+  <ArchitectureDiagram style={{width: '100%', height: 'auto'}} />
+  <figcaption>The Sync API and the worker share the Prefect server, PostgreSQL and object storage. Only the worker reads the source system and writes to Infrahub.</figcaption>
+</figure>
 
 **Sync API.** The Sync API accepts sync configurations and requests to start a sync, and returns plans and results. The Docker Compose file publishes one port, the Sync API port: `8001` on the loopback address `127.0.0.1` by default, over plain HTTP. On that port, the Sync API serves the web interface at the root and its own routes under `/api` ([Open the web interface](./web-interface.mdx#open-the-web-interface)). The Sync API also connects to Infrahub: `configs validate` with `--branch` reads that branch with the stored credential of the destination block ([Register and validate a sync configuration](../mapping/register-and-validate.mdx)).
 

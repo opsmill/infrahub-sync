@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" role="img" aria-label="The clients send requests to the Sync API. The Sync API and the worker share the Prefect server, PostgreSQL and object storage. The Sync API connects to Infrahub to validate against a branch and to the Git server and package indexes to install adapters. The worker reads the source system, reads and writes Infrahub, installs adapters, and asks the Sync API for credential values." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
+  <defs>
+    <marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+
+  <!-- Groups -->
+  <g stroke="currentColor" stroke-opacity="0.45" stroke-dasharray="5 4">
+    <rect x="30" y="50" width="190" height="130" rx="10"/>
+    <rect x="105" y="225" width="590" height="105" rx="10"/>
+    <rect x="760" y="50" width="210" height="440" rx="10"/>
+  </g>
+  <g fill="currentColor" font-weight="600" font-size="12">
+    <text x="125" y="72" text-anchor="middle">Clients</text>
+    <text x="120" y="244">Shared state</text>
+    <text x="775" y="72">Outside Infrahub Sync</text>
+  </g>
+  <g fill="currentColor" text-anchor="middle">
+    <text x="125" y="98">web interface</text>
+    <text x="125" y="120">CLI</text>
+    <text x="125" y="142">Python client</text>
+    <text x="125" y="164">HTTP API calls</text>
+  </g>
+
+  <!-- Components -->
+  <g stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.06">
+    <rect x="330" y="90" width="200" height="60" rx="8"/>
+    <rect x="125" y="255" width="160" height="55" rx="8"/>
+    <rect x="305" y="255" width="200" height="55" rx="8"/>
+    <rect x="525" y="255" width="150" height="55" rx="8"/>
+    <rect x="330" y="410" width="200" height="60" rx="8"/>
+    <rect x="780" y="90" width="170" height="60" rx="8"/>
+    <rect x="780" y="255" width="170" height="55" rx="8"/>
+    <rect x="780" y="410" width="170" height="60" rx="8"/>
+  </g>
+  <g fill="currentColor" text-anchor="middle" font-weight="600">
+    <text x="430" y="116">Sync API</text>
+    <text x="205" y="278">Prefect server</text>
+    <text x="405" y="278">PostgreSQL</text>
+    <text x="600" y="278">Object storage</text>
+    <text x="430" y="436">Worker</text>
+    <text x="865" y="116">Git server and</text>
+    <text x="865" y="134">package indexes</text>
+    <text x="865" y="287">Infrahub</text>
+    <text x="865" y="436">Source system</text>
+  </g>
+  <g fill="currentColor" fill-opacity="0.75" text-anchor="middle" font-size="11">
+    <text x="430" y="136">serves the web interface and /api</text>
+    <text x="205" y="296">schedules the stages</text>
+    <text x="405" y="296">product and Prefect databases</text>
+    <text x="600" y="296">plans and artifacts</text>
+    <text x="430" y="456">runs each stage of a sync</text>
+    <text x="865" y="456">NetBox, Nautobot, ACI, ...</text>
+  </g>
+
+  <!-- Connections -->
+  <g stroke="currentColor" stroke-width="1.5" marker-end="url(#arch-arrow)">
+    <path d="M220,120 H328"/>
+    <path d="M430,150 V223"/>
+    <path d="M430,410 V332"/>
+    <path d="M330,450 H75 V208 H360 V152"/>
+    <path d="M530,120 H778"/>
+    <path d="M530,140 H730 V282 H778"/>
+    <path d="M530,430 H740 V295 H778"/>
+    <path d="M530,455 H778"/>
+    <path d="M430,470 V515 H985 V120 H952"/>
+  </g>
+  <g fill="currentColor" font-size="11.5">
+    <text x="275" y="112" text-anchor="middle">HTTP requests</text>
+    <text x="440" y="195">stores and reads</text>
+    <text x="440" y="368">polls for stages,</text>
+    <text x="440" y="383">stores the state of a sync</text>
+    <text x="215" y="202" text-anchor="middle">asks for credential values</text>
+    <text x="650" y="112" text-anchor="middle">installs adapters</text>
+    <text x="630" y="157" text-anchor="middle">validates against a branch</text>
+    <text x="630" y="424" text-anchor="middle">reads and writes</text>
+    <text x="650" y="449" text-anchor="middle">reads</text>
+    <text x="700" y="509" text-anchor="middle">installs adapters</text>
+  </g>
+</svg>
