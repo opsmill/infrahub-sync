@@ -1,0 +1,54 @@
+tests/adapters/test_infrahub_batched_writes.py
+  s_8d2ce1ac4cb025::t_eae0f17ab2503c 1-13,15-213,215-219,221-235,237-267,269-282,284-286,288-307,309-316,319-349,351-387,389-396,398-425
+  s_8d2ce1ac4cb025::t_e39751cdb68cb8 287
+  s_8d2ce1ac4cb025::t_687b48331b66cf 14
+  s_8d2ce1ac4cb025::t_fad65dcd44fde2 214
+  s_8d2ce1ac4cb025::t_d967e4884595f0 220
+  s_8d2ce1ac4cb025::t_242b116d919ba1 236
+  s_8d2ce1ac4cb025::t_c7eb34593c8048 268
+  s_8d2ce1ac4cb025::t_9d0a25e8999cac 283
+  s_8d2ce1ac4cb025::t_dbb310f75bff11 308
+  s_8d2ce1ac4cb025::t_63da312466fa2f 317-318
+  s_8d2ce1ac4cb025::t_a706e954f40c66 350
+  s_8d2ce1ac4cb025::t_9f7e95a939c6d3 388
+  s_8d2ce1ac4cb025::t_63169c1a5da99f 397
+  s_8d2ce1ac4cb025::t_0f48379e6d8a89 426-428
+infrahub_sync/adapters/infrahub.py
+  s_8d2ce1ac4cb025::t_a02483ceeff23c 1451-1455
+  s_8d2ce1ac4cb025::t_1591aafae5e132 872-887,896-902,904-912
+  s_8d2ce1ac4cb025::t_f9205a99d2e9ca 888-895,903
+  s_8d2ce1ac4cb025::t_11562b918b8c6e 240-265
+  s_8d2ce1ac4cb025::t_28ce4c322308fd 147-239,266-374,377-408,410-412,414-416,418-441,443-460
+  s_8d2ce1ac4cb025::t_7ed82e891f95e4 796-800
+  s_8d2ce1ac4cb025::t_d31b3a21e11baf 57-60,63
+  s_8d2ce1ac4cb025::t_d0e337cc38d541 442
+  s_8d2ce1ac4cb025::t_61417968a418c0 1471-1490
+  s_8d2ce1ac4cb025::t_1eb327a06dc7da 375-376
+  s_8d2ce1ac4cb025::t_391b8e0329c045 1432-1435
+  s_8d2ce1ac4cb025::t_f83287856e1f14 1513
+  s_8d2ce1ac4cb025::t_1689b670a7ece3 7-8,10,20-23
+  s_8d2ce1ac4cb025::t_87b5c94579823a 13-14
+  s_8d2ce1ac4cb025::t_3c641f4989d1bb 409,413,417
+  s_8d2ce1ac4cb025::t_c6fbe99eb1fd0c 836
+docs/docs/adapters/infrahub.mdx
+  s_8d2ce1ac4cb025::t_677752ed659f4d 125-143
+  s_8d2ce1ac4cb025::t_c2f6580d1e08c8 101-102
+changelog/+infrahub-grouped-writes.changed.md
+  s_8d2ce1ac4cb025::t_116e38a15815c8 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fda948981849dd388148a9304401d10253a150b4",
+  "prompts": {},
+  "sessions": {
+    "s_8d2ce1ac4cb025": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b990c825-d615-4907-9506-9bde8c16433a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
