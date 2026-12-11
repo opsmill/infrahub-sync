@@ -10,20 +10,22 @@ from __future__ import annotations
 
 import re
 from itertools import starmap
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+import pytest
 from diffsync import Adapter
 from infrahub_sdk import Config, InfrahubClientSync
+from infrahub_sdk.exceptions import GraphQLError
 from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, MainSchemaTypesAPI, NodeSchemaAPI
 
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
 from infrahub_sync.adapters import infrahub as infrahub_adapter
-from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel
+from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel, InfrahubWriteError
 from infrahub_sync.cache.cursors import CursorState, CursorTier
 
 if TYPE_CHECKING:
-    import pytest
     from infrahub_sdk.node import RelatedNodeSync
 
 SITE = NodeSchemaAPI.model_validate(
@@ -155,13 +157,21 @@ class FakeInfrahub:
         self.nodes = nodes
         self.queries: list[str] = []
         self.mutations: list[str] = []
+        # The mutations, such as `RelationshipRemove`, that fail with a GraphQL error.
+        self.refuse: set[str] = set()
 
     def __call__(self, query: str, variables: dict[str, Any] | None = None, **_: Any) -> dict[str, Any]:  # noqa: ANN401
         text = " ".join(query.split())
         if text.startswith("mutation"):
             self.mutations.append(text)
+            aliases = re.findall(r"\b(m\d+): (\w+)\( data: \{.*? id: \"([^\"]+)\" \}", text)
+            if aliases:
+                # A group of aliased Upserts of existing nodes: each returns the id it was sent.
+                return {alias: {"ok": True, "object": {"id": node_id}} for alias, _, node_id in aliases}
             operation = re.search(r"mutation \{ (\w+)\(", text)
             assert operation is not None
+            if operation.group(1) in self.refuse:
+                raise GraphQLError(errors=[{"message": f"{operation.group(1)} refused"}], query=query)
             return {operation.group(1): {"ok": True, "object": {"id": "saved"}}}
         self.queries.append(text)
         match = re.search(r"\{ (\w+)(?:\((.*?)\))? \{ count edges", text)
@@ -450,7 +460,17 @@ def _loaded_group(server: FakeInfrahub) -> tuple[InfrahubAdapter, InfraDeviceGro
     return adapter, group
 
 
-def test_update_of_group_members_reads_only_the_members_and_sends_only_them() -> None:
+REMOVE_DEVICE_0 = (
+    'mutation { RelationshipRemove( data: { id: "group-1", name: "members", nodes: [{ id: "device-0" }] } ) { ok } }'
+)
+
+
+def _add(*device_ids: str, properties: str = "") -> str:
+    nodes = " ".join(f'{{ id: "{device_id}"{properties} }},' for device_id in device_ids)
+    return f'mutation {{ RelationshipAdd( data: {{ id: "group-1" name: "members" nodes: [ {nodes} ] }} ){{ ok }} }}'
+
+
+def test_update_of_group_members_reads_only_the_members_and_sends_only_the_changed_members() -> None:
     dataset = _dataset()
     dataset["InfraDevice"].append(_device(DEVICE_COUNT))
     server = FakeInfrahub(dataset)
@@ -463,14 +483,81 @@ def test_update_of_group_members_reads_only_the_members_and_sends_only_them() ->
     assert 'InfraDeviceGroup(ids: ["group-1"]' in server.queries[0]
     assert "members { edges { node { id hfid display_label __typename } } }" in server.queries[0]
     assert "name { value }" not in server.queries[0]
-    assert len(server.mutations) == 1
-    upsert = server.mutations[0]
-    assert upsert.startswith("mutation { InfraDeviceGroupUpsert( data: { members: [")
-    assert '{ id: "device-0" }' not in upsert
-    assert f'{{ id: "device-{DEVICE_COUNT}" }}' in upsert
-    # Fields that did not change are not sent.
-    assert "name" not in upsert
-    assert "description" not in upsert
+    # Only the members change: no node mutation, one removal, then one addition.
+    assert server.mutations == [_add(f"device-{DEVICE_COUNT}"), REMOVE_DEVICE_0]
+
+
+def test_update_that_only_removes_members_sends_only_a_removal() -> None:
+    server = FakeInfrahub(_dataset())
+    _, group = _loaded_group(server)
+
+    group.update(attrs={"members": EXPECTED_MEMBERS[1:]})
+
+    assert server.mutations == [REMOVE_DEVICE_0]
+
+
+def test_update_that_only_adds_members_sends_only_an_addition() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    _, group = _loaded_group(server)
+
+    group.update(attrs={"members": [*EXPECTED_MEMBERS, f"leaf{DEVICE_COUNT}"]})
+
+    assert server.mutations == [_add(f"device-{DEVICE_COUNT}")]
+
+
+def test_update_with_an_unresolved_member_adds_the_resolved_members_and_removes_none(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    _, group = _loaded_group(server)
+
+    group.update(attrs={"members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}", "unknown"]})
+
+    assert server.mutations == [_add(f"device-{DEVICE_COUNT}")]
+    assert "Unable to find InfraDevice [unknown] in the Store - Ignored" in caplog.text
+
+
+def test_update_of_an_attribute_and_the_members_sends_the_members_out_of_the_node_mutation() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    _, group = _loaded_group(server)
+
+    group.update(attrs={"description": "new", "members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
+
+    assert server.mutations == [
+        _add(f"device-{DEVICE_COUNT}"),
+        REMOVE_DEVICE_0,
+        'mutation { InfraDeviceGroupUpsert( data: { description: { value: "new" } id: "group-1" } )'
+        "{ ok object { id } } }",
+    ]
+
+
+def test_update_of_the_members_keeps_the_source_and_owner_of_the_added_members() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    adapter, group = _loaded_group(server)
+    adapter.source_node = SimpleNamespace(id="source-1")  # ty: ignore[invalid-assignment]
+    adapter.owner_node = SimpleNamespace(id="owner-1")  # ty: ignore[invalid-assignment]
+
+    group.update(attrs={"members": [*EXPECTED_MEMBERS, f"leaf{DEVICE_COUNT}"]})
+
+    properties = ' _relation__source: "source-1" _relation__owner: "owner-1"'
+    assert server.mutations == [_add(f"device-{DEVICE_COUNT}", properties=properties)]
+
+
+def test_update_with_unchanged_members_sends_no_mutation() -> None:
+    server = FakeInfrahub(_dataset())
+    _, group = _loaded_group(server)
+
+    group.update(attrs={"members": EXPECTED_MEMBERS})
+
+    assert server.mutations == []
 
 
 def test_update_of_an_attribute_reads_and_sends_only_that_attribute() -> None:
@@ -560,10 +647,8 @@ def test_a_warm_update_resolves_the_members_from_the_records() -> None:
 
     # The group is read once; no member is read: their ids come from the restored records.
     assert len(server.queries) == 1
-    upsert = server.mutations[0]
-    assert f'{{ id: "device-{DEVICE_COUNT}" }}' in upsert
     # The removal is not blocked by a member that the SDK store does not hold.
-    assert '{ id: "device-0" }' not in upsert
+    assert server.mutations == [_add(f"device-{DEVICE_COUNT}"), REMOVE_DEVICE_0]
 
 
 def test_a_warm_update_of_a_cardinality_one_peer_sends_the_peer_id_from_the_records() -> None:
@@ -587,3 +672,58 @@ def test_a_warm_create_resolves_its_peer_from_the_records_and_records_its_id() -
     assert created.local_id == "saved"
     assert '"site-1"' in server.mutations[0]
     assert not server.queries
+
+
+def _queued_group(server: FakeInfrahub) -> tuple[InfrahubAdapter, InfraDeviceGroup]:
+    """Load the group on an adapter that sends its writes in groups of aliased Upserts."""
+    adapter, group = _loaded_group(server)
+    adapter.write_batch_size = 20
+    adapter.write_concurrency = 2
+    return adapter, group
+
+
+def test_a_queued_update_of_only_the_members_sends_the_changed_members_and_no_upsert() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    adapter, group = _queued_group(server)
+
+    group.update(attrs={"members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
+    assert not server.mutations
+    adapter.flush_writes()
+
+    assert server.mutations == [_add(f"device-{DEVICE_COUNT}"), REMOVE_DEVICE_0]
+
+
+def test_a_queued_update_of_an_attribute_and_the_members_sends_the_members_out_of_the_group() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    adapter, group = _queued_group(server)
+
+    group.update(attrs={"description": "new", "members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
+    adapter.flush_writes()
+
+    assert server.mutations[:2] == [_add(f"device-{DEVICE_COUNT}"), REMOVE_DEVICE_0]
+    (upserts,) = server.mutations[2:]
+    assert upserts.startswith("mutation { m0: InfraDeviceGroupUpsert(")
+    assert 'description: { value: "new" }' in upserts
+    assert "members" not in upserts
+
+
+def test_a_queued_update_whose_member_change_fails_is_a_failure_of_unknown_outcome() -> None:
+    dataset = _dataset()
+    dataset["InfraDevice"].append(_device(DEVICE_COUNT))
+    server = FakeInfrahub(dataset)
+    server.refuse = {"RelationshipRemove"}
+    adapter, group = _queued_group(server)
+
+    group.update(attrs={"description": "new", "members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
+    with pytest.raises(InfrahubWriteError) as info:
+        adapter.flush_writes()
+
+    # The addition was applied before the removal failed, and the Upsert is not sent.
+    assert server.mutations == [_add(f"device-{DEVICE_COUNT}"), REMOVE_DEVICE_0]
+    assert [(f.kind, f.unique_id, f.action, f.applied) for f in info.value.failures] == [
+        ("InfraDeviceGroup", "g1", "update", None)
+    ]

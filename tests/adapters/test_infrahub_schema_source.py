@@ -186,9 +186,10 @@ def test_update_of_an_uncached_node_issues_no_request(client: InfrahubClientSync
         client=client, schema=schema, branch="main", data={"id": "w1", "name": {"value": "widget-a"}}
     )
 
-    updated = update_node(
+    changes = update_node(
         node=node, attrs={"name": "widget-b"}, client=client, node_schema=schema, schemas={KIND: schema}
     )
 
-    assert cast("Attribute", updated.name).value == "widget-b"
+    assert not changes
+    assert cast("Attribute", node.name).value == "widget-b"
     assert not client.schema.cache
