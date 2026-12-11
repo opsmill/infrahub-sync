@@ -30,8 +30,11 @@ For an Infrahub destination, kinds of built-in nodes never get a cursor, because
    - a record with the same unique id and another `local_id` raises `WarmReadCollision`; the
      kind's records are discarded and the kind reads in full.
 3. The node ids of the kind are read (`list_existing_local_ids`); every record whose `local_id`
-   is not among them is removed.
-4. The kind's records equal those of a full read, except that a full read would also record a
+   is not among them is removed. A failed read, or no id while the snapshot held records, sends
+   the kind to a full read.
+4. A kind in which rule 2 or 3 renamed or removed a record is recorded; every kind that
+   references it as a peer and read warm is then read in full, until no kind is added.
+5. The kind's records equal those of a full read, except that a full read would also record a
    destination identity ambiguity, which rule 2 and the snapshot mark route to a full read.
 
 ## Decision per kind and side
@@ -47,5 +50,8 @@ For an Infrahub destination, kinds of built-in nodes never get a cursor, because
 | 7 | Side B: the snapshot's identity mark is `unique`. | `identity ambiguity` |
 | 8 | Side B: the adapter implements `list_existing_local_ids`. | `no id-only read` |
 | 9 | Side B: no collision while merging. | `identity collision` |
+| 10 | Side B: the id-only read succeeds and returns ids when the snapshot held records. | `id-only read failed` |
+| 11 | Side B: no peer kind changed identity in this read. | `peer changed identity` |
 
-All pass: `mode="warm"`.
+All pass: `mode="warm"`, reason `changed nodes only`. These strings are the only reasons; the
+code, the tests and the knowledge file use them as written here (FR-010).

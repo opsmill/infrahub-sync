@@ -4,15 +4,18 @@ Internal contract between the sync engine (`Potenda`) and a destination adapter.
 optional method and changes what the Infrahub adapter answers. No CLI, API or configuration
 change.
 
-## `list_existing_local_ids(model_name: str) -> Iterable[str] | None` (new, optional)
+## `list_existing_local_ids(model_name: str) -> Iterable[str]` (new, optional)
 
 - Returns the destination record id (`local_id`) of every record of `model_name` that exists now
   in the destination.
 - Reads ids only: no attribute value, no relationship.
-- The default on `DiffSyncMixin` returns `None`: the adapter does not support it, and a
-  destination kind then reads in full with the reason `no id-only read`.
-- Raises the adapter's usual errors on a failed query; the engine lets the read fail as a full
-  read would.
+- The default on `DiffSyncMixin` raises `NotImplementedError`, like `list_changed_since`.
+  `implements_list_existing_local_ids()` tells the engine whether an adapter overrides it; a
+  destination kind of an adapter that does not reads in full with the reason `no id-only read`.
+- A failed query, or no id while the snapshot held records, makes the engine read the kind in
+  full (reason `id-only read failed`).
+- `list_existing_ids` (unique ids, identifier and attribute fields, no caller) stays as it is;
+  this spec neither uses nor removes it.
 - Infrahub: one GraphQL query per page asking for `id` only, with the page size of `_read_all`.
 
 ## `cursor_tier_for(model_name: str) -> CursorTier` (Infrahub, changed)
@@ -35,7 +38,8 @@ change.
 ## `safe_cursor_before_load(model_name) -> CursorState | None` (Infrahub)
 
 - Not defined by the product Infrahub adapter in this spec, so no safe cursor exists and every
-  plan reads in full. US5 defines it once Infrahub provides the query of FR-011.
+  plan reads in full. A test checks that it stays undefined (FR-016). US5 defines it once
+  Infrahub provides the query of FR-011.
 
 ## `apply_changed_rows(adapter, resource, model_cls, cursor)` (engine, changed)
 

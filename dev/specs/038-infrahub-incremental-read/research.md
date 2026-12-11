@@ -59,26 +59,35 @@ All line numbers refer to branch `038-infrahub-incremental-read` at `5e0aeda3d`.
 ## R4 — Renamed nodes and identity collisions are found in `apply_changed_rows` (FR-006, FR-009)
 
 - **Decision**: on side B, `apply_changed_rows` first builds a map from `local_id` to unique id
-  of the hydrated records of the kind. For each changed row:
+  of the hydrated records of the kind, and updates it after each merged row. For each changed
+  row:
   - if another record holds the row's `local_id` under another unique id, that record is
-    removed (a rename);
+    removed (a rename), and the kind is recorded as changed in identity (R12);
   - if a record holds the row's unique id with another `local_id`, the kind has an identity
     collision: the function raises `WarmReadCollision`, and `load_one_side` discards the kind's
-    records and reads it in full, which records the ambiguity through `_store_node`.
+    records with a side-B helper modelled on `discard_kind` (`warm_read.py:103`), and reads it in
+    full, which records the ambiguity through `_store_node`. The SDK store is not touched: the
+    full read stores its nodes again.
 - **Rationale**: the check is generic (it needs only `local_id`), sits where the rows are merged,
   and reuses the full read's ambiguity detection instead of duplicating it. A node deleted and
-  created again with the same identity looks like a collision until the id-only read of R5
-  drops the old record; reading in full is correct in both cases and rare.
+  created again with the same identity is a collision here, because the id-only read of R5 runs
+  after the merge; the kind then reads in full, which is correct and rare.
 - **Alternatives**: record the ambiguity from the warm read (duplicates `_store_node` logic);
   index `local_id` during hydration through `_index` (changes the hydration of every adapter).
 
 ## R5 — Deleted nodes are dropped after an id-only read (FR-007)
 
 - **Decision**: a new optional adapter method, `list_existing_local_ids(model_name) -> Iterable[str]`,
-  returns the destination node id of every node of a kind. On side B, a kind reads warm only when
-  the adapter implements it; otherwise it reads in full with the reason "no id-only read". After
-  `apply_changed_rows`, the engine reads the ids and removes every record of the kind whose
-  `local_id` is not among them.
+  returns the destination node id of every node of a kind. Its default on `DiffSyncMixin` raises
+  `NotImplementedError`, like `list_changed_since`; `implements_list_existing_local_ids()`
+  answers whether an adapter overrides it, as `implements_list_changed_records()` does. On side
+  B, a kind reads warm only when the adapter implements it; otherwise it reads in full with the
+  reason `no id-only read`. After `apply_changed_rows`, the engine reads the ids and removes
+  every record of the kind whose `local_id` is not among them, and records the kind as changed
+  in identity when it removed any (R12).
+- **Safeguard**: when the read fails, or returns no id while the snapshot holds records of the
+  kind, the engine discards the kind's records and reads it in full (reason `id-only read
+  failed`). Tests cover several pages, an empty page and a refused query (403).
 - **Order**: the id-only read runs after the changed-node read. A node deleted in between is
   dropped; a node created in between is absent from both reads and is picked up by the next
   plan, as with any change after the cursor.
@@ -103,11 +112,35 @@ All line numbers refer to branch `038-infrahub-incremental-read` at `5e0aeda3d`.
 
 ## R7 — One log line per kind and side (FR-010)
 
-- **Decision**: `load_one_side` logs one line per kind with structlog keys:
-  `logger.info("Destination read", side=..., kind=..., mode="warm"|"full", reason=...)`. Reasons:
-  `forced full read`, `no previous run`, `schema changed`, `no snapshot`, `no safe cursor`,
-  `built-in kind`, `no local_id`, `identity ambiguity`, `no id-only read`, `identity collision`.
-  The existing `%`-style messages stay; the new line is added where the decision is made.
+- **Decision**: `load_one_side` logs, at `info`, one line per kind and side with structlog keys:
+  `logger.info("Kind read", side=..., kind=..., mode="warm"|"full", reason=...)`. The reasons are
+  the constants listed in `data-model.md` ("Decision per kind and side"), the same strings in the
+  code, the tests and the knowledge file. The side-wide full-read branch
+  (`potenda/__init__.py:750-755`) has no loop over kinds; it logs one line for each kind of
+  `adapter.top_level` with the side-wide reason before it calls `adapter.load()`. The existing
+  `%`-style messages stay.
+
+## R12 — Kinds that reference a renamed or dropped node read in full (FR-014)
+
+- **Decision**: `load_one_side` keeps, for side B, the set of kinds in which the warm read
+  renamed or dropped a record. After all kinds are read, every kind whose mapping references one
+  of them as a peer (the `reference` of its mapping fields, as `referenced_kinds` uses on the
+  source side) and that read warm is discarded and read in full (reason `peer changed identity`).
+  The loop repeats until no new kind is added, because a full read cannot rename records.
+- **Rationale**: records hold a peer as its unique id (`infrahub.py:1874-1920`). A record taken
+  from the snapshot keeps the old unique id of a renamed or deleted peer, which can be part of
+  its own identity. Reading those kinds in full is simple and rare.
+- **Alternatives**: rewrite peer references in the hydrated records (duplicates the full read's
+  peer conversion).
+
+## R13 — Request counts and test sizes (FR-013, SC-002)
+
+- The test of FR-013 counts the requests for a changed node with N peers absent from the store
+  (N = 1, 100, 1,000): one node page, then one request per page of peer ids.
+- The SC-002 test is parametrized: 200 devices in the unit tier, 11,000 opt-in
+  (`-m integration`), so the parallel unit tier keeps its time limit.
+- A boundary test checks that a node stamped exactly at the cursor value is not returned (the
+  `__after` filter is exclusive), and that one stamped after it is.
 
 ## R8 — Tests use a test Infrahub adapter and a filtering fake client (FR-012)
 
@@ -130,8 +163,10 @@ All line numbers refer to branch `038-infrahub-incremental-read` at `5e0aeda3d`.
 ## R10 — The request to the Infrahub team (FR-011)
 
 - **Decision**: `infrahub-request.md` in the spec folder states the guarantee needed (FR-011),
-  why the alternatives fail, and how the adapter would use the answer. The product owner sends
-  it.
+  why the alternatives fail, how the adapter would use the answer, whether Infrahub can list
+  nodes deleted since a bound, and which relationship changes move `updated_at`. It is drafted
+  in the first step, so the product owner can send it before the rest of the work; the results
+  of FR-015 are added when the integration test runs.
 
 ## R11 — Documentation and changelog
 
