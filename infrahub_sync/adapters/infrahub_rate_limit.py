@@ -90,7 +90,7 @@ def rate_limit_config(settings: Mapping[str, Any]) -> dict[str, Any]:
     A setting takes precedence over the SDK's environment variable, which takes precedence over
     the adapter's default. The settings, in the adapter settings of a source or a destination:
 
-    - `rate_limit_retry` (bool, default true): retry a request that receives HTTP 429.
+    - `rate_limit_retry_enabled` (bool, default true): retry a request that receives HTTP 429.
     - `rate_limit_max_retries` (int, default 30): retries after the first attempt; the
       environment variable is `INFRAHUB_RATE_LIMIT_MAX_RETRIES`.
     - `rate_limit_backoff_base` (seconds, SDK default 0.5): base of the exponential backoff used
@@ -103,7 +103,7 @@ def rate_limit_config(settings: Mapping[str, Any]) -> dict[str, Any]:
     """
     config: dict[str, Any] = {}
 
-    enabled = _bool_setting(settings, "rate_limit_retry")
+    enabled = _bool_setting(settings, "rate_limit_retry_enabled")
     if enabled is not None:
         config["rate_limit_retry_enabled"] = enabled
 

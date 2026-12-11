@@ -7,6 +7,7 @@ check the behavior of the SDK version the sync pins with the configuration the a
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -30,11 +31,18 @@ SHED_BODY = {
     "data": None,
     "errors": [{"message": "Server is shedding load; retry later.", "extensions": {"code": 429}}],
 }
+RATE_LIMIT_ENV = (
+    "INFRAHUB_RATE_LIMIT_RETRY_ENABLED",
+    "INFRAHUB_RATE_LIMIT_MAX_RETRIES",
+    "INFRAHUB_RATE_LIMIT_BACKOFF_BASE",
+    "INFRAHUB_RATE_LIMIT_BACKOFF_MAX",
+)
 
 
 @pytest.fixture(autouse=True)
 def _no_rate_limit_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("INFRAHUB_RATE_LIMIT_MAX_RETRIES", raising=False)
+    for name in RATE_LIMIT_ENV:
+        monkeypatch.delenv(name, raising=False)
 
 
 class _Requester:
@@ -107,7 +115,7 @@ def test_setting_takes_precedence_over_environment_variable(monkeypatch: pytest.
 def test_settings_map_to_sdk_fields() -> None:
     config = rate_limit_config(
         {
-            "rate_limit_retry": False,
+            "rate_limit_retry_enabled": False,
             "rate_limit_max_retries": 0,
             "rate_limit_backoff_base": 2,
             "rate_limit_backoff_max": 12.5,
@@ -125,7 +133,7 @@ def test_settings_map_to_sdk_fields() -> None:
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("rate_limit_retry", "yes"),
+        ("rate_limit_retry_enabled", "yes"),
         ("rate_limit_max_retries", -1),
         ("rate_limit_max_retries", True),
         ("rate_limit_max_retries", 1.5),
@@ -149,6 +157,23 @@ def test_shed_request_is_sent_again(query: str, sleeps: list[float]) -> None:
     assert data == {"InfraSite": {"count": 1}}
     assert len(requester.sent) == 2
     assert len(sleeps) == 1
+
+
+def test_each_retry_logs_a_warning_with_the_url_and_no_token(
+    sleeps: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    requester = _Requester([_shed(), _shed(), OK])
+
+    with caplog.at_level(logging.WARNING, logger="infrahub_sdk"):
+        _client(requester).execute_graphql(query=QUERY)
+
+    messages = [record.getMessage() for record in caplog.records if record.name == "infrahub_sdk"]
+    assert len(messages) == 2
+    assert all(ADDRESS in message and "HTTP 429" in message for message in messages)
+    assert "retry 1 " in messages[0]
+    assert "retry 2 " in messages[1]
+    assert not any("test-token" in message for message in messages)
+    assert len(sleeps) == 2
 
 
 def test_retry_after_is_honoured(sleeps: list[float]) -> None:
@@ -190,7 +215,7 @@ def test_disabled_retry_fails_on_the_first_429(sleeps: list[float]) -> None:
     requester = _Requester([_shed(), OK])
 
     with pytest.raises(GraphQLError):
-        _client(requester, {"rate_limit_retry": False}).execute_graphql(query=QUERY)
+        _client(requester, {"rate_limit_retry_enabled": False}).execute_graphql(query=QUERY)
 
     assert len(requester.sent) == 1
     assert sleeps == []

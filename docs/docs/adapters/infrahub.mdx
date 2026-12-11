@@ -98,7 +98,7 @@ The adapter reads connection settings from the synchronization configuration and
 | `owner` | string | No | - | CoreAccountGroup name to use as lineage owner |
 | `pagination_size` | integer | No | 500 | Number of nodes in each page of a read |
 | `max_concurrent_execution` | integer | No | 5 | Maximum number of pages read at the same time; `1` reads the pages one after another |
-| `rate_limit_retry` | boolean | No | true | Send a request again when Infrahub answers it with HTTP 429 |
+| `rate_limit_retry_enabled` | boolean | No | true | Send a request again when Infrahub answers it with HTTP 429 |
 | `rate_limit_max_retries` | integer | No | 30 | Number of times a request answered with HTTP 429 is sent again before the sync fails |
 | `rate_limit_backoff_base` | number | No | 0.5 | Base wait in seconds before a retry when the response has no `Retry-After` header |
 | `rate_limit_backoff_max` | number | No | 60 | Longest wait in seconds before one retry; it also limits the `Retry-After` wait |
