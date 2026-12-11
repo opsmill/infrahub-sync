@@ -61,7 +61,7 @@ def _resource(*executions: dict[str, object], phase: str = "accepted", outcome: 
             "configuration_reference": "cfg@1",
             "config_id": "cfg",
             "registry_version": 1,
-            "package_checksum": "a" * 64,
+            "configuration_checksum": "a" * 64,
             "actor": "operator",
             "audit_links": [],
             "started_at": NOW,

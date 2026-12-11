@@ -3,10 +3,10 @@
 One deployment of the operator file, every credential set to a distinct value of 24 characters
 or more: the deployment's own passwords and tokens, both object store keys, the key of stored
 credentials and the token of the `worker` account. The Infrahub token is stored through the
-Sync API as the credential `infrahub-token`, with a second stored credential that no package
+Sync API as the credential `infrahub-token`, with a second stored credential that no sync configuration
 names and whose value is generated. The Infrahub token is not generated: a plan needs the
 token the Infrahub fixture accepts, which is 36 characters. The fixture runs one plan of the
-smoke package before any search, so the API has released the credential, the worker has
+smoke sync configuration before any search, so the API has released the credential, the worker has
 used it to read the destination, and both have written to the object store. Three surfaces are
 searched for those values, and only the names found are reported:
 
@@ -44,7 +44,7 @@ from tests.compose.lifecycle import (
     idempotency,
     operator_environment,
     register,
-    smoke_package,
+    smoke_configuration,
     wait_for,
     worker_state,
 )
@@ -93,11 +93,11 @@ def _environment_values(container: str) -> list[str]:
 
 
 def _run_one_plan(deployment: Deployment) -> None:
-    """Register the smoke package and plan it, so the Sync API releases its credential before any search."""
+    """Register the smoke sync configuration and plan it, so the Sync API releases its credential before any search."""
     principal = deployment.setting("INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN")
     with api_client(deployment, principal) as client:
         config_id, registry_version = register(
-            client, smoke_package(deployment.destination), "compose suite: leak check configuration"
+            client, smoke_configuration(deployment.destination), "compose suite: leak check configuration"
         )
         created = client.post(
             "/runs",
@@ -134,7 +134,7 @@ def leak_deployment(
         "INFRAHUB_SYNC_WORKER_TOKEN": planted["worker"],
         # The token the Infrahub fixture accepts, so the plan can read the destination.
         STORED_DESTINATION: infrahub_fixture["token"],
-        # A stored credential that no package names: the Sync API never releases it.
+        # A stored credential that no sync configuration names: the Sync API never releases it.
         STORED_UNUSED: canary("stored-unused-token"),
     }
     assert all(len(value) >= 24 for value in values.values())
@@ -158,7 +158,7 @@ def leak_deployment(
         assert launched.returncode == 0, launched.stderr[-3000:]
         wait_for("the deployment reporting a live worker", lambda: worker_state(deployment) in {"ready", "busy"})
         assert SECRETS.leaked(launched.unredacted(), values) == []
-        # Both credentials are stored before the package that names one of them is registered.
+        # Both credentials are stored before the sync configuration that names one of them is registered.
         deployment.store_credentials(
             {
                 SMOKE_CREDENTIAL: {"token": values[STORED_DESTINATION]},

@@ -28,7 +28,7 @@ pytest.importorskip("cryptography")
 from infrahub_sync.product_store import ScheduleRecord
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.orchestration import Submission
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
 from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, T0, AccountApi, bearer, build_account_api
@@ -47,9 +47,9 @@ DELETED_EVENT = "infrahub_sync.credential.deleted"
 REFUSED_EVENT = "infrahub_sync.credential.refused"
 
 
-def _package(name: str, *, source: str | None) -> dict[str, Any]:
-    """Return a package with this configuration name, whose source names this credential or none."""
-    data = package_data()
+def _configuration(name: str, *, source: str | None) -> dict[str, Any]:
+    """Return a sync configuration with this configuration name, whose source names this credential or none."""
+    data = configuration_data()
     data["configuration"]["name"] = name
     if source is not None:
         data["configuration"]["source"]["credential"] = source
@@ -100,7 +100,9 @@ class Deletion:
     def register(self, name: str = "from-netbox", *, source: str | None = CREDENTIAL) -> dict[str, Any]:
         """Register a configuration and return its first version."""
         response = self.api.client.post(
-            "/configs", headers=self.headers(), json={"package": _package(name, source=source), "reason": "register"}
+            "/configs",
+            headers=self.headers(),
+            json={"configuration": _configuration(name, source=source), "reason": "register"},
         )
         assert response.status_code == 201, response.json()["error"]["code"]
         return response.json()["version"]
@@ -110,7 +112,7 @@ class Deletion:
         response = self.api.client.post(
             f"/configs/{version['config_id']}/versions",
             headers=self.headers(),
-            json={"package": _package(name, source=None), "reason": "use another credential"},
+            json={"configuration": _configuration(name, source=None), "reason": "use another credential"},
         )
         assert response.status_code == 201, response.json()["error"]["code"]
         assert response.json()["version"]["registry_version"] == 2

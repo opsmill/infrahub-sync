@@ -1,36 +1,36 @@
 # NetBox to Infrahub example
 
-The package maps the public NetBox demo into the Infrahub schema library. Before running
+The sync configuration maps the public NetBox demo into the Infrahub schema library. Before running
 it, follow the [NetBox demo tutorial](../../docs/docs/tutorials/netbox-demo-to-infrahub.mdx)
-through **Register the configuration package**. The tutorial is the setup authority for
+through **Register the sync configuration**. The tutorial is the setup authority for
 the schema-library source revision and a current `nbt_...` token. The Sync API must hold an
 active version of the NetBox adapter, whose lock names `pynetbox`: see
-[NetBox adapter](../../docs/docs/adapters/netbox.mdx#requirements).
+[NetBox adapter](../../docs/docs/integrations/netbox.mdx#requirements).
 
 Use a fresh Infrahub instance for the tutorial schema. Loading the schema library over an
 incompatible schema can fail when existing kinds define different relationships.
 
 To run it against a local NetBox with the official demo data, follow
 [Run from source](../../docs/docs/development-stack.mdx#run-from-source) instead. That
-path writes a copy of this package with the addresses the local worker container uses.
-[Import NetBox demo data in one command](../../docs/docs/tutorials/try-the-netbox-demo.mdx)
+path writes a copy of this sync configuration with the addresses the local worker container uses.
+[Import NetBox demo data in one command](../../docs/docs/get-started/demo.mdx)
 prepares the same local path with `uv run invoke dev.demo`, and prepares a Sync service you
 already run with `infrahub-sync demo prepare netbox`.
 
-The worker uses the two URLs in this package, `https://demo.netbox.dev` and
+The worker uses the two URLs in this sync configuration, `https://demo.netbox.dev` and
 `http://localhost:8000`. Environment variables such as `NETBOX_URL` and
 `INFRAHUB_ADDRESS` do not change them. To use other addresses, edit the URLs in a copy
-of the package before you register it, or register a new version of it with
-`configs version`. The package holds no token: it names the stored credentials
+of the sync configuration before you register it, or register a new version of it with
+`configs version`. The sync configuration holds no token: it names the stored credentials
 `netbox-token` and `infrahub-token`. An administrator creates them with
 `infrahub-sync credentials create netbox-token` and
-`infrahub-sync credentials create infrahub-token` before registering the package.
+`infrahub-sync credentials create infrahub-token` before registering the sync configuration.
 
-Connect to a Sync service that holds an [active version of the NetBox adapter](../../docs/docs/adapters/netbox.mdx#requirements), then
+Connect to a Sync service that holds an [active version of the NetBox adapter](../../docs/docs/integrations/netbox.mdx#requirements), then
 register, plan, review, and apply:
 
 ```bash
-uv run infrahub-sync configs register examples/netbox_to_infrahub/package.yml \
+uv run infrahub-sync configs register examples/netbox_to_infrahub/sync-configuration.yml \
   --reason "register NetBox demo import"
 uv run infrahub-sync plan --config-id <config-id> --version <version> \
   --branch netbox-import --reason "review NetBox demo import"
@@ -44,7 +44,7 @@ uv run infrahub-sync apply <run-id> \
 
 NetBox has seven device statuses. The `DcimDevice.status` attribute of the schema library has
 five choices: `active`, `reserved`, `provisioning`, `maintenance` and `deprecated`. A
-`device_status` transform in both `DcimDevice` entries of `package.yml` (racked and unracked
+`device_status` transform in both `DcimDevice` entries of `sync-configuration.yml` (racked and unracked
 devices) translates each NetBox status to one of these choices:
 
 | NetBox status | Infrahub status |
@@ -61,7 +61,7 @@ A status that is not in this table is kept as it is. The plan then lists the dev
 `dropdown_value_not_in_choices` problem and leaves it out, and the plan still finishes.
 
 These pairs are one reading of the statuses. Before you import devices, change them in the
-`device_status` transform of `package.yml` to what each status means for your team. The
+`device_status` transform of `sync-configuration.yml` to what each status means for your team. The
 transform is written once and reused by the second `DcimDevice` entry, and `config.yml` holds
 the same configuration.
 

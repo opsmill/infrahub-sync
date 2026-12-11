@@ -13,7 +13,7 @@ when it is missing or names another version or pool (`start_check`). A repeated
 run for the same version and pool leaves the record as it is.
 
 The configuration registry is not one of those objects. A deployment converges
-infrastructure and starts empty; which package it runs is a decision an operator
+infrastructure and starts empty; which sync configuration it runs is a decision an operator
 makes through the API, and one nothing here may make for them.
 
 The Sync image carries no adapter, so bootstrap installs no adapter version (spec 031,

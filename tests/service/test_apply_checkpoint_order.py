@@ -25,7 +25,7 @@ from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.plan.checksum import source_snapshot_records
 from infrahub_sync.plan.config_version import resolve_config_version
@@ -40,7 +40,11 @@ from infrahub_sync.runtime_schema import RuntimeModelPlan, RuntimeSideModels
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.checkpoints import FINAL_RUN_FILE_MEMBER, publish_plan_checkpoint
 from infrahub_sync.service.flow import service_sync_run
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, credential_package
+from tests.configuration.validation_configurations import (
+    DESTINATION_CREDENTIAL,
+    SOURCE_CREDENTIAL,
+    credential_configuration,
+)
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.plan.artifact_fixtures import operation_record
 from tests.service.execution_fixtures import append_execution, serve_released_credentials
@@ -48,7 +52,7 @@ from tests.service.execution_fixtures import append_execution, serve_released_cr
 if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
 
-# The fields that the Sync API releases for each block of the registered package.
+# The fields that the Sync API releases for each block of the registered sync configuration.
 RELEASED = {"source": {"token": "apply-source-canary"}, "destination": {"token": "apply-destination-canary"}}
 FLOW_RUN_ID = "b41d5f3c-9a52-4a1b-8c77-1f0e6d2b8a45"
 WORKER_ID = "5a9c8d71-3e2b-4f06-9d18-7c4b0a3e5f62"
@@ -162,8 +166,8 @@ def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Harness:
     inner = local_product_projection(tmp_path / "product")
     create_stored_credential_names(inner, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     serve_released_credentials(monkeypatch, service_flow, RELEASED, projection=inner)
-    registered = inner.create_configuration(credential_package())
-    binding = (registered.config_id, registered.registry_version, registered.package_checksum)
+    registered = inner.create_configuration(credential_configuration())
+    binding = (registered.config_id, registered.registry_version, registered.configuration_checksum)
     inner.create_run(
         ProductRun(
             run_id=run_id,
@@ -171,7 +175,7 @@ def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Harness:
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="planned",
@@ -187,7 +191,7 @@ def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Harness:
     stored = inner.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content),
+        SyncConfiguration.model_validate(stored.declared_content),
         directory=str(tmp_path),
         released=RELEASED,
         declarations=PACKAGED_DECLARATIONS,
@@ -359,7 +363,7 @@ def test_a_missing_plan_checkpoint_refuses_before_the_destination_is_constructed
             configuration_reference=f"{harness.binding[0]}@{harness.binding[1]}",
             config_id=harness.binding[0],
             registry_version=harness.binding[1],
-            package_checksum=harness.binding[2],
+            configuration_checksum=harness.binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="planned",

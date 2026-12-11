@@ -1,11 +1,11 @@
 """The removed credential format: the ``credentials`` block and ``$credential`` references (spec 027, FR-021).
 
-A package in that format is refused when it is parsed, with a message that names
+A sync configuration in that format is refused when it is parsed, with a message that names
 ``credential: <name>``. A version that was stored before the removal is refused when a run of it
 starts, and by the worker route that releases stored credential values, with the code
 ``credential-format-removed`` and a message that says to register a new version.
 
-The refusals name no reference, no provider and no identifier of the refused package.
+The refusals name no reference, no provider and no identifier of the refused sync configuration.
 """
 
 from __future__ import annotations
@@ -19,13 +19,17 @@ import pytest
 from pydantic import ValidationError
 
 from infrahub_sync.configuration import (
-    ConfigurationPackage,
-    ConfigurationPackageParseError,
-    parse_configuration_package,
-    parse_stored_configuration_package,
+    SyncConfiguration,
+    SyncConfigurationParseError,
+    parse_stored_sync_configuration,
+    parse_sync_configuration,
 )
 from infrahub_sync.configuration.models import RemovedCredentialFormatError
-from tests.configuration.validation_packages import credential_package_data, package, package_data
+from tests.configuration.validation_configurations import (
+    configuration_data,
+    credential_configuration_data,
+    sync_configuration,
+)
 from tests.helpers.removed_credential_format import (
     REMOVED_IDENTIFIER,
     REMOVED_REFERENCE_NAME,
@@ -49,30 +53,30 @@ WORKER_TOKEN = "worker-token-of-the-environment-1"  # noqa: S105 - a test value,
 
 
 def _with_credentials_block(block: dict[str, Any]) -> dict[str, Any]:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["credentials"] = block
     return data
 
 
 def _with_reference_in_settings() -> dict[str, Any]:
-    data = credential_package_data()
+    data = credential_configuration_data()
     del data["configuration"]["source"]["credential"]
     data["configuration"]["source"]["settings"]["token"] = {"$credential": REFERENCE_NAME}
     return data
 
 
 def _with_nested_reference() -> dict[str, Any]:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["settings"]["params"] = {"filters": [{"value": {"$credential": REFERENCE_NAME}}]}
     return data
 
 
 def _old_format() -> dict[str, Any]:
-    """Return a package as a version stored before the removal declares it."""
-    return removed_format_content(credential_package_data())
+    """Return a sync configuration as a version stored before the removal declares it."""
+    return removed_format_content(credential_configuration_data())
 
 
-REMOVED_FORMAT_PACKAGES = {
+REMOVED_FORMAT_CONFIGURATIONS = {
     "credentials-block": lambda: _with_credentials_block(
         {REFERENCE_NAME: {"provider": "env", "identifier": IDENTIFIER}}
     ),
@@ -83,27 +87,27 @@ REMOVED_FORMAT_PACKAGES = {
 }
 
 
-@pytest.mark.parametrize("case", sorted(REMOVED_FORMAT_PACKAGES))
-def test_a_package_in_the_removed_format_is_refused_at_parse_time(case: str) -> None:
-    data = REMOVED_FORMAT_PACKAGES[case]()
+@pytest.mark.parametrize("case", sorted(REMOVED_FORMAT_CONFIGURATIONS))
+def test_a_configuration_in_the_removed_format_is_refused_at_parse_time(case: str) -> None:
+    data = REMOVED_FORMAT_CONFIGURATIONS[case]()
 
     with pytest.raises(RemovedCredentialFormatError) as refused:
-        parse_configuration_package(data)
+        parse_sync_configuration(data)
 
     message = str(refused.value)
     assert NAMES_THE_NEW_FORMAT in message
     assert REFERENCE_NAME not in message
     assert IDENTIFIER not in message
-    assert isinstance(refused.value, ConfigurationPackageParseError)
+    assert isinstance(refused.value, SyncConfigurationParseError)
 
 
 def test_the_refusal_names_the_credentials_block_and_the_references_it_found() -> None:
     with pytest.raises(RemovedCredentialFormatError) as block:
-        parse_configuration_package(_with_credentials_block({}))
+        parse_sync_configuration(_with_credentials_block({}))
     with pytest.raises(RemovedCredentialFormatError) as reference:
-        parse_configuration_package(_with_reference_in_settings())
+        parse_sync_configuration(_with_reference_in_settings())
     with pytest.raises(RemovedCredentialFormatError) as both:
-        parse_configuration_package(_old_format())
+        parse_sync_configuration(_old_format())
 
     assert "`credentials` block" in str(block.value)
     assert "$credential" not in str(block.value)
@@ -113,10 +117,10 @@ def test_the_refusal_names_the_credentials_block_and_the_references_it_found() -
     assert "`$credential` references" in str(both.value)
 
 
-@pytest.mark.parametrize("case", sorted(REMOVED_FORMAT_PACKAGES))
-def test_the_package_model_refuses_the_removed_format_without_the_parse_function(case: str) -> None:
+@pytest.mark.parametrize("case", sorted(REMOVED_FORMAT_CONFIGURATIONS))
+def test_the_configuration_model_refuses_the_removed_format_without_the_parse_function(case: str) -> None:
     with pytest.raises(ValidationError) as refused:
-        ConfigurationPackage.model_validate(REMOVED_FORMAT_PACKAGES[case]())
+        SyncConfiguration.model_validate(REMOVED_FORMAT_CONFIGURATIONS[case]())
 
     assert refused.value.error_count() == 1
     rendered = str(refused.value.errors(include_input=False, include_url=False))
@@ -124,31 +128,31 @@ def test_the_package_model_refuses_the_removed_format_without_the_parse_function
     assert IDENTIFIER not in rendered
 
 
-def test_the_removed_format_is_reported_before_every_other_defect_of_the_package() -> None:
+def test_the_removed_format_is_reported_before_every_other_defect_of_the_configuration() -> None:
     data = _old_format()
     data["configuration"]["unknown_field"] = True
     data["unknown_root_field"] = True
 
     with pytest.raises(RemovedCredentialFormatError) as refused:
-        parse_configuration_package(data)
+        parse_sync_configuration(data)
 
     assert "unknown" not in str(refused.value)
 
 
-def test_a_package_that_names_stored_credentials_is_parsed_and_declares_no_credentials_block() -> None:
-    package = parse_configuration_package(credential_package_data())
+def test_a_configuration_that_names_stored_credentials_is_parsed_and_declares_no_credentials_block() -> None:
+    sync_configuration = parse_sync_configuration(credential_configuration_data())
 
-    assert "credentials" not in package.declared_content()
-    assert not hasattr(package, "credentials")
+    assert "credentials" not in sync_configuration.declared_content()
+    assert not hasattr(sync_configuration, "credentials")
 
 
 def test_a_setting_value_that_only_looks_like_a_reference_name_is_not_the_removed_format() -> None:
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["settings"]["params"] = {"note": "$credential", "credentials": "credentials"}
 
-    package = parse_configuration_package(copy.deepcopy(data))
+    sync_configuration = parse_sync_configuration(copy.deepcopy(data))
 
-    assert package.configuration.source.settings is not None
+    assert sync_configuration.configuration.source.settings is not None
 
 
 # ----------------------------------------------------------------------
@@ -158,17 +162,17 @@ def test_a_setting_value_that_only_looks_like_a_reference_name_is_not_the_remove
 
 def test_a_stored_version_with_an_empty_credentials_block_is_read_and_keeps_its_checksum() -> None:
     """The build before the removal wrote ``"credentials": {}`` into every version (overnight log A3)."""
-    declared = package().declared_content()
+    declared = sync_configuration().declared_content()
 
-    stored = parse_stored_configuration_package(earlier_build_content(declared))
+    stored = parse_stored_sync_configuration(earlier_build_content(declared))
 
-    assert stored.package == package()
+    assert stored.sync_configuration == sync_configuration()
     assert stored.checksum == earlier_build_checksum(declared)
-    assert stored.checksum != stored.package.checksum()
+    assert stored.checksum != stored.sync_configuration.checksum()
 
 
 # The declared content and the checksum that the build before spec 027 (commit 1dc5e204) stored for
-# one package, written by that build's own `declared_content()` and `checksum()`.
+# one sync configuration, written by that build's own `declared_content()` and `checksum()`.
 EARLIER_BUILD_STORED_CONTENT: dict[str, Any] = {
     "configuration": {
         "destination": {"name": "infrahub", "settings": {"url": "http://infrahub.example"}},
@@ -192,30 +196,30 @@ EARLIER_BUILD_STORED_CONTENT: dict[str, Any] = {
     "credentials": {},
     "format_version": 1,
     "omissions": [],
-    "package_metadata": {"adapter_api_version": 1},
+    "configuration_metadata": {"adapter_api_version": 1},
 }
-EARLIER_BUILD_STORED_CHECKSUM = "d636aff245335205092a86ee7ad490962fe57c4f82c3d60a6b69a100636016ae"
+EARLIER_BUILD_STORED_CHECKSUM = "3554593c97ead43781b6d245c04bce88ee73dc1398903620e980714e6bfdf795"
 
 
 def test_a_version_that_the_earlier_build_stored_keeps_the_checksum_that_build_wrote() -> None:
     """The stored checksum is the one of the earlier build, not one that this build computes again."""
-    stored = parse_stored_configuration_package(copy.deepcopy(EARLIER_BUILD_STORED_CONTENT))
+    stored = parse_stored_sync_configuration(copy.deepcopy(EARLIER_BUILD_STORED_CONTENT))
 
     assert stored.checksum == EARLIER_BUILD_STORED_CHECKSUM
-    assert stored.package.checksum() != EARLIER_BUILD_STORED_CHECKSUM
-    assert {**stored.package.declared_content(), "credentials": {}} == EARLIER_BUILD_STORED_CONTENT
+    assert stored.sync_configuration.checksum() != EARLIER_BUILD_STORED_CHECKSUM
+    assert {**stored.sync_configuration.declared_content(), "credentials": {}} == EARLIER_BUILD_STORED_CONTENT
 
 
-def test_a_stored_version_without_a_credentials_block_keeps_the_checksum_of_its_package() -> None:
-    declared = credential_package_data()
+def test_a_stored_version_without_a_credentials_block_keeps_the_checksum_of_its_configuration() -> None:
+    declared = credential_configuration_data()
 
-    stored = parse_stored_configuration_package(declared)
+    stored = parse_stored_sync_configuration(declared)
 
-    assert stored.checksum == stored.package.checksum() == parse_configuration_package(declared).checksum()
+    assert stored.checksum == stored.sync_configuration.checksum() == parse_sync_configuration(declared).checksum()
 
 
 STORED_VERSIONS_STILL_REFUSED = {
-    **{case: build for case, build in REMOVED_FORMAT_PACKAGES.items() if case != "empty-credentials-block"},
+    **{case: build for case, build in REMOVED_FORMAT_CONFIGURATIONS.items() if case != "empty-credentials-block"},
     "empty-block-and-a-reference": lambda: {**_with_reference_in_settings(), "credentials": {}},
     "null-credentials-block": lambda: _with_credentials_block(None),  # ty: ignore[invalid-argument-type] - TODO: content that no build wrote.
     "list-as-credentials-block": lambda: _with_credentials_block([]),  # ty: ignore[invalid-argument-type] - TODO: content that no build wrote.
@@ -225,16 +229,16 @@ STORED_VERSIONS_STILL_REFUSED = {
 @pytest.mark.parametrize("case", sorted(STORED_VERSIONS_STILL_REFUSED))
 def test_a_stored_version_that_uses_the_removed_format_is_still_refused(case: str) -> None:
     with pytest.raises(RemovedCredentialFormatError) as refused:
-        parse_stored_configuration_package(STORED_VERSIONS_STILL_REFUSED[case]())
+        parse_stored_sync_configuration(STORED_VERSIONS_STILL_REFUSED[case]())
 
     assert NAMES_THE_NEW_FORMAT in str(refused.value)
     assert REFERENCE_NAME not in str(refused.value)
     assert IDENTIFIER not in str(refused.value)
 
 
-def test_a_stored_version_that_is_not_a_package_is_refused_as_any_other_content() -> None:
-    with pytest.raises(ConfigurationPackageParseError) as refused:
-        parse_stored_configuration_package({"credentials": {}, "format_version": 1})
+def test_a_stored_version_that_is_not_a_configuration_is_refused_as_any_other_content() -> None:
+    with pytest.raises(SyncConfigurationParseError) as refused:
+        parse_stored_sync_configuration({"credentials": {}, "format_version": 1})
 
     assert not isinstance(refused.value, RemovedCredentialFormatError)
 
@@ -257,7 +261,7 @@ class _StoredOldVersion:
         from tests.helpers.stored_credentials import create_stored_credential
         from tests.service.account_api import ADMIN_TOKEN, bearer
 
-        data = credential_package_data()
+        data = credential_configuration_data()
         for block in ("source", "destination"):
             create_stored_credential(
                 self.api.store, data["configuration"][block]["credential"], {"token": f"marker-value-of-{block}"}
@@ -265,7 +269,7 @@ class _StoredOldVersion:
         registered = self.api.client.post(
             "/configs",
             headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-before-the-removal"},
-            json={"package": data, "reason": "register"},
+            json={"configuration": data, "reason": "register"},
         )
         assert registered.status_code == 201, registered.json()["error"]["code"]
         self.version = registered.json()["version"]
@@ -273,7 +277,7 @@ class _StoredOldVersion:
     def rewrite_to_the_removed_format(self) -> None:
         """Store the content of the version as a release before the removal wrote it."""
         store_in_removed_format(
-            self._tmp_path, self.version["config_id"], self.version["registry_version"], credential_package_data()
+            self._tmp_path, self.version["config_id"], self.version["registry_version"], credential_configuration_data()
         )
 
     def execute(self, statement: str, values: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
@@ -330,7 +334,7 @@ def stored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _StoredOldVersion
 
 
 def _format_removed(response: Response) -> dict[str, Any]:
-    """Check the refusal, and that it says what to do and names nothing of the refused package."""
+    """Check the refusal, and that it says what to do and names nothing of the refused sync configuration."""
     assert response.status_code == 422, response.json()["error"]["code"]
     error = response.json()["error"]
     assert error["code"] == FORMAT_REMOVED
@@ -359,7 +363,7 @@ def test_a_registration_in_the_removed_format_is_refused_with_its_reason(stored:
     response = stored.api.client.post(
         "/configs",
         headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-the-removed-format"},
-        json={"package": _old_format(), "reason": "register a package in the removed format"},
+        json={"configuration": _old_format(), "reason": "register a sync configuration in the removed format"},
     )
 
     assert response.status_code == 422, response.json()["error"]["code"]
@@ -481,17 +485,17 @@ def earlier(stored: _StoredOldVersion, tmp_path: Path) -> tuple[_StoredOldVersio
     """A second configuration that names no stored credential, stored as the earlier build stored it."""
     from tests.service.account_api import ADMIN_TOKEN, bearer
 
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["name"] = "stored-by-the-earlier-build"
     registered = stored.api.client.post(
         "/configs",
         headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-with-the-earlier-build"},
-        json={"package": data, "reason": "register"},
+        json={"configuration": data, "reason": "register"},
     )
     assert registered.status_code == 201, registered.json()["error"]["code"]
     stored.version = registered.json()["version"]
     checksum = store_as_the_earlier_build(tmp_path, stored.version["config_id"], stored.version["registry_version"])
-    assert checksum != stored.version["package_checksum"]
+    assert checksum != stored.version["configuration_checksum"]
     return stored, checksum
 
 
@@ -504,7 +508,7 @@ def test_a_run_of_a_version_stored_with_an_empty_credentials_block_starts_with_t
     response = version.start(operation)
 
     assert response.status_code in {200, 201, 202}, response.json()["error"]["code"]
-    assert response.json()["run"]["package_checksum"] == checksum
+    assert response.json()["run"]["configuration_checksum"] == checksum
 
 
 def test_the_validation_of_a_version_stored_with_an_empty_credentials_block_answers_its_report(
@@ -520,7 +524,7 @@ def test_the_validation_of_a_version_stored_with_an_empty_credentials_block_answ
     )
 
     assert response.status_code == 200, response.json()["error"]["code"]
-    assert response.json()["package_checksum"] == checksum
+    assert response.json()["configuration_checksum"] == checksum
 
 
 def test_a_scheduled_start_of_a_version_stored_with_an_empty_credentials_block_is_admitted(

@@ -284,7 +284,7 @@ class CellStack:
     def start_sync(self) -> None:
         """Build the current checkout, start the existing API/worker tasks quietly, store the credentials.
 
-        The shipped package names the stored credentials `netbox-token` and `infrahub-token`.
+        The shipped sync configuration names the stored credentials `netbox-token` and `infrahub-token`.
         Once the Sync API runs, both are stored through it with the tokens of the benchmark's
         NetBox and Infrahub. No Sync service is given either token in a variable.
         """
@@ -321,8 +321,8 @@ class CellStack:
             f"docker network connect {shlex.quote(self.destination_project + '_default')} {shlex.quote(self.worker)}"
         )
 
-    def package(self, *, worker: bool) -> dict:
-        """Copy the shipped package, replacing only local connection URLs."""
+    def sync_configuration(self, *, worker: bool) -> dict:
+        """Copy the shipped sync configuration, replacing only local connection URLs."""
         destination = self.infrahub_url
         if worker:
             # Resolve the server's network alias from the existing Compose service name.
@@ -332,8 +332,8 @@ class CellStack:
                 name for name, service in services.items() if "api/config" in str(service.get("healthcheck", ""))
             )
             destination = netbox.SHIPPED_INFRAHUB_URL.replace("localhost", server)
-        text = netbox.local_package_text(
-            netbox.SHIPPED_PACKAGE.read_text(encoding="utf-8"),
+        text = netbox.local_configuration_text(
+            netbox.SHIPPED_CONFIGURATION.read_text(encoding="utf-8"),
             netbox.WORKER_NETBOX_URL if worker else netbox.netbox_url(self.netbox_env),
             destination,
         )
@@ -407,9 +407,9 @@ def v2_inputs(stack: CellStack, directory: Path) -> tuple[Path, dict[str, str]]:
     """Write unchanged mapping entries and supply local credentials only in the environment."""
     config_dir = directory / ".benchmark-mapping"
     config_dir.mkdir(exist_ok=True)
-    config = stack.package(worker=False)["configuration"]
+    config = stack.sync_configuration(worker=False)["configuration"]
     # Only transport/credential settings are runtime-specific; mapping entries are copied unchanged.
-    # The shipped package names a stored credential in each block; a v2 release has no such key.
+    # The shipped sync configuration names a stored credential in each block; a v2 release has no such key.
     config["source"].pop("credential")
     config["destination"].pop("credential")
     (config_dir / "config.yml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
@@ -619,7 +619,7 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
             + ("-dirty" if output(["git", "status", "--porcelain"], cwd=ROOT) else ""),
         )
         harness_commit = commit
-        configuration = yaml.safe_load(netbox.SHIPPED_PACKAGE.read_text(encoding="utf-8"))["configuration"]
+        configuration = yaml.safe_load(netbox.SHIPPED_CONFIGURATION.read_text(encoding="utf-8"))["configuration"]
         mapping_sha256 = hashlib.sha256(
             json.dumps(configuration["schema_mapping"], sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -647,7 +647,7 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
                 record.infrahub_version, record.infrahub_image_id, record.infrahub_image_digest = (
                     stack.destination_identity()
                 )
-                mapping = mapped_kinds(stack.package(worker=False)["configuration"])
+                mapping = mapped_kinds(stack.sync_configuration(worker=False)["configuration"])
                 if line == "v2":
                     prepare_v2(stack, directory)
                 registered = ("", 0)
@@ -656,7 +656,8 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
                     with SyncClient(dev.API_URL, os.environ["INFRAHUB_SYNC_API_TOKEN"]) as client:
                         resource = client.register_config(
                             ConfigMutationRequest(
-                                package=stack.package(worker=True), reason="manual benchmark package"
+                                configuration=stack.sync_configuration(worker=True),
+                                reason="manual benchmark sync configuration",
                             ),
                             uuid4().hex,
                         )

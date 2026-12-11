@@ -1,0 +1,108 @@
+---
+title: Use Infrahub Sync with an AI agent
+description: Install the Infrahub Sync agent skills, have an AI assistant draft a sync configuration, and check the draft before you register it.
+---
+
+An AI assistant can draft a sync configuration from a description of your source system and your Infrahub schema. You review the draft, check it, and run every command yourself.
+
+Writing a mapping needs knowledge of both sides: what the source system holds, and your own Infrahub schema, which differs for every team. No ready-made mapping applies to every schema, so the assistant asks you about both and drafts from your answers. To write the same file without an assistant, see [Write a sync configuration](../mapping/write-a-configuration.mdx).
+
+## The two agent skills
+
+An agent skill is a set of text instruction files that an AI assistant reads. Infrahub Sync has two:
+
+| Skill | Use it to | You get |
+| --- | --- | --- |
+| `infrahub-sync-configuration` | Draft a sync configuration for installed adapters, or explain validation findings | A local draft of a sync configuration, the checks the assistant ran, and a list of assumptions |
+| `infrahub-sync-deployment` | Interpret the status, refusals, logs or a saved plan of a Docker Compose installation | An explanation of the output you supplied and the next command for you to run |
+
+## What the assistant does not do
+
+The assistant writes only a local draft file. It receives no credential value, and it runs no deployment, registration, plan or sync command. The draft is not a checked sync configuration: nothing has tested it against your credentials, your connections or your Infrahub schema.
+
+## The skills predate version 3.0
+
+Releases do not include the skills. The only copy is the revision `50a37242007956f91553a2c9ecaee501b7a08022` of 2 October 2026 in the `opsmill/infrahub-sync` repository, in `deploy/compose/skills`. The skills there describe an earlier design of Infrahub Sync, and some of their instructions no longer apply:
+
+- The `infrahub-sync-configuration` skill tells the assistant to write a top-level `credentials` block and `$credential` references. Infrahub Sync refuses both. A block names a stored credential with `credential: <name>`.
+- The same skill says that only a registered version can be validated. `configs check` validates a file that is not registered; see [Check the draft](#check-the-draft).
+- The `infrahub-sync-deployment` skill is written for the removed Compose bundle. It names the `infrahub-sync-compose` wrapper and its `READY`, `DEGRADED` and `STOPPED` states. The [wrapper equivalents](../deploy/maintain/v2-to-v3.mdx#wrapper-equivalents) give the `docker compose` form of each wrapper command.
+- Both skills call the sync configuration a "configuration package".
+
+Until updated skills exist, state the 3.0 format in your prompt, as the prompt below does, and treat what a skill says about commands as unconfirmed.
+
+{/* TODO: Where do the skills for 3.0 live, and who updates them? A maintainer of Infrahub Sync can supply this. The skills in the repository at the pinned revision were written for the removed wrapper. */}
+
+## Install the skills
+
+To copy the skills from that revision into the folder where your assistant finds project skills:
+
+1. Fetch the revision. Confirm that `git rev-parse HEAD` prints the revision above.
+
+   ```sh
+   git init source
+   git -C source fetch --depth 1 https://github.com/opsmill/infrahub-sync.git 50a37242007956f91553a2c9ecaee501b7a08022
+   git -C source checkout --detach FETCH_HEAD
+   git -C source rev-parse HEAD
+   ```
+
+2. Copy each whole skill directory, `infrahub-sync-configuration` and `infrahub-sync-deployment`, from `source/deploy/compose/skills` into your assistant's project skill folder. Copy the directories, not only the `SKILL.md` files. The [skills README](https://github.com/opsmill/infrahub-sync/blob/50a37242007956f91553a2c9ecaee501b7a08022/deploy/compose/skills/README.md#install) has a shell recipe that stops when a skill is already installed.
+
+3. Ask the assistant to list its skills, and confirm that it lists both names. A file that you view in your editor is not evidence that the assistant found the skill. Codex reads project skills from `.agents/skills` in the repository root and detects new skills by itself; restart it when a skill does not appear. See its [skill documentation](https://developers.openai.com/codex/skills/). For another assistant, use the skill folder that assistant documents.
+
+Copying the skills does not change or upgrade an Infrahub Sync installation.
+
+## Draft a sync configuration
+
+Give the assistant:
+
+- the source and destination adapters and the address of each system;
+- the fields of your Infrahub schema that the mapping sets, which of them identify a node, and the cardinality of each relationship;
+- the names of the stored credentials, never their values;
+- a path for the draft that you own, and permission to create only that file.
+
+This prompt names the skill the way Codex does; name it the way your assistant does. It states the 3.0 credential format, which the skill does not:
+
+```text
+Use $infrahub-sync-configuration to draft a YAML sync configuration.
+You may create only DRAFT_PATH/sync-configuration.yml. If it exists, stop and ask.
+Source adapter: netbox, address https://netbox.example.invalid.
+Destination adapter: infrahub, address https://infrahub.example.invalid.
+Stored credential names: netbox-token (source), infrahub-token (destination).
+Write `credential: <name>` in each adapter block. Write no token value,
+no `credentials` block and no `$credential` reference.
+Destination kinds: LocationSite (identifier: name) and DcimDevice
+(identifier: name; relationship location to LocationSite, cardinality one).
+Map dcim.sites to LocationSite and dcim.devices to DcimDevice.
+Do not read .env, contact any system, register the file or run a sync.
+Finish with the checks you ran and the assumptions I must review.
+```
+
+To have the assistant explain deployment output, give the `infrahub-sync-deployment` skill your release version, your goal, the command you ran, and its output with every secret removed. Run the next step it names yourself.
+
+## Check the draft
+
+1. Compare the draft with your schema.
+   - `format_version`, when present, is `1`, and `configuration` contains the sync.
+   - No `credentials` key and no `$credential` reference appears, and each adapter block that authenticates names its stored credential with `credential`.
+   - Each `schema_mapping` entry has a `name` for the Infrahub kind, a `mapping`, its `fields` and a `reference` for each relationship. `identifiers` is optional; without it, the unique mapped attributes identify the node.
+   - Each address in `settings` is one you intend. With a branch, a sync worker connects to the destination address in the file and sends it the token of the stored credential.
+
+   The [Sync configuration reference](../reference/config.mdx) lists every key.
+2. Read the assistant's report. It names the sources it used and the assumptions it made, for example that names are unique and that a nested field is present on every record. Ask for corrections in the draft file.
+3. Check the file. The check stores nothing and needs a Configuration Manager or an administrator. Without a branch it checks the declared content and that each stored credential exists. With a branch, or with `--destination` for a destination without branches, a sync worker also reads the destination schema, and the check compares the mapping with it.
+
+   ```sh
+   infrahub-sync configs check sync-configuration.yml --branch BRANCH_NAME
+   ```
+
+   The command prints one `finding:` line for each finding, and exits with code 1 when any page of findings has an error finding.
+
+[Register and validate a sync configuration](../mapping/register-and-validate.mdx#check-register-and-validate) shows what each check covers, the same check in the web interface, and where the Python client and the HTTP API are described.
+
+## Next steps
+
+- [Register and validate a sync configuration](../mapping/register-and-validate.mdx) registers the reviewed file and validates the stored version.
+- [Run your first sync](../get-started/first-sync.mdx) gives the order of a first sync after the draft exists.
+- [Validation messages](../reference/validation-messages.mdx) explains each finding that a check reports.
+- [Map fields, identifiers and relationships](../mapping/map-data.mdx) explains how to choose identifiers and map relationships when you edit the draft by hand.

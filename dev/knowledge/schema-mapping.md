@@ -184,7 +184,7 @@ transforms:
     expression: "{{ tags + ['synced'] }}"
 ```
 
-Expressions come from registered configuration packages and render inside the Sync worker,
+Expressions come from registered sync configurations and render inside the Sync worker,
 so the sandbox is the control that keeps them from running arbitrary code there. It refuses
 private and underscore-prefixed attributes, unsafe callables, and methods that change a
 value in place, such as `list.append` or `dict.update`; build a new value instead, as the

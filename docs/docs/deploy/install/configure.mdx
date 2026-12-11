@@ -1,0 +1,442 @@
+---
+title: Configure Infrahub Sync
+description: Set the values that an Infrahub Sync installation needs before it holds real data, and apply a changed setting on Docker Compose or Kubernetes.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+An Infrahub Sync installation starts from one file with defaults, and some defaults are suitable only for a trial. The internal passwords of PostgreSQL, Prefect and the object storage are written in a public file, and automatic resume is off. If the installation will hold real data, change these values before the first start: the database script sets the password of a role only when it creates the role, so a changed password is not applied to an existing role.
+
+[Service settings](../../reference/service-settings.mdx) lists every setting with its default and accepted values.
+
+## Where each installation reads its settings
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Docker Compose reads settings from the `.env` file in the directory of `docker-compose.yml`.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+{/* TODO: the Kubernetes tabs on this page describe the chart of opsmill/infrahub-helm pull request 129, which is not published. The chart on that branch has an `appVersion` that names an earlier pre-release. Decide whether the tabs stay until the chart is published. Who can supply it: the product owner. */}
+
+You set credentials in the Secret that you name in `credentials.existingSecret`, and the other
+settings in the values file of the Helm chart. Each key of the Secret is the variable name of the
+Compose `.env` file, so `kubectl create secret generic <name> --from-env-file=.env` creates it.
+
+  </TabItem>
+</Tabs>
+
+## Set the three required values
+
+Three values have no default, and Docker Compose does not start without them:
+
+- `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`, the password of the `admin` account. It has 12 to 1,024
+  characters of valid UTF-8 text.
+- `INFRAHUB_SYNC_ENCRYPTION_KEY`, the key that encrypts stored credentials. It is 32 bytes,
+  base64-encoded. Changing it is not supported, and without it an administrator must enter every stored
+  credential again. Keep a copy outside the installation.
+- `INFRAHUB_SYNC_WORKER_TOKEN`, the token of the `worker` account, which reads the values of stored
+  credentials for a run. It has at least 16 printable ASCII characters and must differ from the `admin` token.
+
+The tokens and passwords of the systems that a sync reads from and writes to are not settings. An
+administrator stores them in Infrahub Sync; see [Store source credentials](../../integrations/credentials.mdx).
+[Protect stored credentials and secrets](../security/secrets.mdx) describes what happens when the
+key or the token is lost or changed.
+
+## Replace the internal passwords
+
+For an installation that holds real data, set a random value for each of the six internal credentials
+before the first start. [Internal credentials and their defaults](#internal-credentials-and-their-defaults)
+lists them.
+
+A password that is part of a database connection string must be URL-safe, and hexadecimal output is.
+To use another password, set the whole connection string; see
+[Connect to your PostgreSQL server](#connect-to-your-postgresql-server). On Docker Compose,
+[An example `.env`](#an-example-env) shows these variables and a script that generates them.
+
+Handle `.env` as a secret: keep it readable by its owner only, keep it out of version control, and
+never load it into a shell with `source`.
+
+If you change one of the PostgreSQL passwords after the first start, the role keeps its earlier
+password and the services that use the new value cannot connect.
+
+{/* TODO: no procedure to change the password of a PostgreSQL role after the first start is tested, on Docker Compose or Kubernetes. The earlier Kubernetes page ran `ALTER ROLE <role> PASSWORD '<new password>'` as the administrator role, then changed the Secret and restarted the pods; the day-2 page says this release has no tested rotation procedure. Who can supply it: a maintainer. */}
+
+This release has no tested procedure for rotating the database and object store credentials.
+
+## The `.env` file of a Docker Compose installation {#configuration-prerequisites}
+
+This section is for Docker Compose. On Kubernetes, the credentials Secret holds the same values.
+
+When one of the three required values is missing, Compose stops before any container starts and
+names each missing variable, for example:
+
+```text
+required variable INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is missing a value: INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required
+```
+
+### Internal credentials and their defaults
+
+The services of the file use these credentials between themselves, on the network of the deployment.
+None of these services publishes a port. Each credential has a fixed default, so a test deployment
+starts with only the three required values set. An empty value counts as unset, so Compose uses the
+default.
+
+| Variable | Default | Used by |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | `infrahub-sync-postgres-admin` | `postgres`, `db-bootstrap` |
+| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | `infrahub-sync-product` | `db-bootstrap` and the Sync services: the product database role |
+| `INFRAHUB_SYNC_PREFECT_PASSWORD` | `infrahub-sync-prefect` | `db-bootstrap`, `prefect-server`: the Prefect database role |
+| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `infrahub-sync-prefect-api` | `prefect-server` and the Sync services: the Prefect API credential |
+| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `infrahub-sync` | `object-store` and the Sync services |
+| `INFRAHUB_SYNC_S3_SECRET_KEY` | `infrahub-sync-object-store` | `object-store` and the Sync services |
+
+### An example `.env`
+
+Every value below is a placeholder. Replace each one with a random value of your own:
+
+```dotenv
+# Required credentials
+INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD=<admin password, at least 12 characters>
+INFRAHUB_SYNC_ENCRYPTION_KEY=<32 random bytes, base64-encoded>
+INFRAHUB_SYNC_WORKER_TOKEN=<worker token, at least 16 characters, not the admin token>
+
+# Internal credentials: replace the defaults for any deployment that holds real data
+INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD=<random hex>
+INFRAHUB_SYNC_PRODUCT_PASSWORD=<random hex>
+INFRAHUB_SYNC_PREFECT_PASSWORD=<random hex>
+INFRAHUB_SYNC_PREFECT_AUTH_STRING=<random hex>
+INFRAHUB_SYNC_S3_ACCESS_KEY=<random hex>
+INFRAHUB_SYNC_S3_SECRET_KEY=<random hex>
+
+# An API token of admin, and the same value for the cli service to present
+INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN=<admin token, at least 16 characters>
+INFRAHUB_SYNC_API_TOKEN=<admin token, at least 16 characters>
+
+# Optional: another release, or a mirror of the image
+# VERSION=<version>
+# INFRAHUB_SYNC_DOCKER_IMAGE=registry.opsmill.io/opsmill/infrahub-sync
+```
+
+To generate the credentials instead, run this once, in the directory of
+`docker-compose.yml`. It reads `/dev/urandom` and needs no Python:
+
+```bash
+rand() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
+admin_token=$(rand 24)
+# mktemp creates the file readable by you alone, whatever an existing .env allowed.
+env_file=$(mktemp .env.XXXXXX)
+cat > "$env_file" <<EOF
+INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_PRODUCT_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_PREFECT_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_PREFECT_AUTH_STRING=$(rand 24)
+INFRAHUB_SYNC_S3_ACCESS_KEY=$(rand 12)
+INFRAHUB_SYNC_S3_SECRET_KEY=$(rand 24)
+INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64)
+INFRAHUB_SYNC_WORKER_TOKEN=$(rand 24)
+INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN=$admin_token
+INFRAHUB_SYNC_API_TOKEN=$admin_token
+EOF
+mv -f "$env_file" .env
+```
+
+The `cli` service keeps no file between calls, so it cannot keep a sign-in session. It presents
+`INFRAHUB_SYNC_API_TOKEN` instead. On a new deployment the only API token that exists is the `admin`
+token, so the script gives `INFRAHUB_SYNC_API_TOKEN` the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`.
+If you change the `admin` token, change both lines to the same value. To give the `cli` service a
+token of another account, see [Give a script an API token](../security/accounts.mdx#give-a-script-an-api-token).
+
+The `admin` password is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`. You need it to sign in as
+`admin` with `infrahub-sync login`.
+
+:::warning
+A variable exported in your shell overrides the same name in `.env`. An exported `VERSION`, a common
+name, silently changes the Sync image. Check `env` before you start, or unset it.
+:::
+
+## Recover or rotate the `admin` account
+
+The `admin` account is the first administrator, and the installation creates it from the environment.
+You change its password and token only in the environment: the CLI and the Sync API refuse to change
+them, and the refusal names the variable to edit. They also refuse to disable or delete `admin`, or to
+change its level. The Sync API applies the password at each start and then removes it from its own
+process environment.
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Edit `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` or `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` in `.env`. When
+`INFRAHUB_SYNC_API_TOKEN` holds the `admin` token, give it the same new value. Then recreate
+`sync-api` alone:
+
+```bash
+docker compose up -d --wait --no-deps sync-api
+```
+
+`docker compose restart` does not apply the change, because the container keeps the environment it
+already had.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+With a Secret that you created, change the key in the Secret, then restart the Sync API alone. The
+command below is for a release named `infrahub-sync`:
+
+```bash
+kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-api
+```
+
+With chart values, change `credentials.adminAccountPassword` or `credentials.adminAccountToken` and
+run `helm upgrade`. The upgrade replaces every pod that reads the chart's Secret, the worker
+included.
+
+  </TabItem>
+</Tabs>
+
+At its next start, the Sync API stores the new password and ends every sign-in session of `admin`
+when the password changed. It replaces the `admin` token, or removes it when the variable is empty,
+and it ends a refusal after repeated failed sign-ins for `admin`. No other account changes. You change
+other accounts through the CLI or the Sync API; see [Manage accounts](../security/accounts.mdx).
+
+`sync-api` does not start when `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` is shorter than 12 or longer than
+1,024 characters, or when `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` is shorter than 16 characters, holds a
+character that is not printable ASCII, starts or ends with a space, or starts with `ifs_pat_` or
+`ifs_ses_`. Its log names the variable and never shows the value.
+
+## Connect to your PostgreSQL server
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Set the whole connection string of each database in `INFRAHUB_SYNC_DATABASE_URL` and
+`INFRAHUB_SYNC_PREFECT_DATABASE_URL`. Without them, Compose composes the strings from
+`INFRAHUB_SYNC_PRODUCT_ROLE`, `INFRAHUB_SYNC_PRODUCT_DATABASE`, `INFRAHUB_SYNC_PREFECT_ROLE`,
+`INFRAHUB_SYNC_PREFECT_DATABASE` and the two passwords, for the bundled `postgres` service, whose
+administrator role is `INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE`.
+
+{/* TODO: the Compose file has no switch that leaves out the bundled `postgres` service, and no page states which roles and databases the team's server needs on Docker Compose. Who can supply it: a maintainer. Source: docker-compose.yml, services `postgres` and `db-bootstrap`. */}
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+Set `postgresql.enabled: false`. The chart then creates no PostgreSQL StatefulSet, Service, ConfigMap
+or volume claim, and the Prefect server does not wait for PostgreSQL. Create two roles and two
+databases yourself first, each database owned by its role:
+
+```sql
+CREATE ROLE infrahub_sync LOGIN PASSWORD '<product password>';
+CREATE DATABASE infrahub_sync OWNER infrahub_sync;
+CREATE ROLE prefect LOGIN PASSWORD '<prefect password>';
+CREATE DATABASE prefect OWNER prefect;
+```
+
+Then add the two connection strings to the credentials Secret. The Prefect string uses the
+`postgresql+asyncpg` scheme:
+
+```dotenv
+INFRAHUB_SYNC_DATABASE_URL=postgresql://infrahub_sync:<product password>@<host>:5432/infrahub_sync
+INFRAHUB_SYNC_PREFECT_DATABASE_URL=postgresql+asyncpg://prefect:<prefect password>@<host>:5432/prefect
+```
+
+With `credentials.existingSecret` empty, the chart refuses to render when `credentials.databaseUrl` or
+`credentials.prefectDatabaseUrl` is empty. With an existing Secret, a missing key stops the pod that
+needs it. `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`, `INFRAHUB_SYNC_PRODUCT_PASSWORD` and
+`INFRAHUB_SYNC_PREFECT_PASSWORD` are not read.
+
+  </TabItem>
+</Tabs>
+
+## Use your own S3-compatible store {#use-your-own-s3-compatible-store-with-compose}
+
+A team that already runs an S3-compatible store can keep plans and run files there. The store must
+refuse a second write of an existing key when the request sends `If-None-Match: *`, because Infrahub
+Sync relies on that refusal to never replace a stored artifact. OpsMill tests this setup with a Silo
+instance outside the installation and names no other product as supported. Moving from the bundled
+store to your own does not copy earlier plans and run files: `runs plan` and `runs artifacts` cannot
+read the files of runs made before the move.
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Create a bucket and a credential for Sync in that store, then set these values in `.env` together:
+
+```dotenv
+INFRAHUB_SYNC_S3_ENDPOINT_URL=https://s3.example.com
+INFRAHUB_SYNC_S3_BUCKET=<bucket>
+INFRAHUB_SYNC_S3_PREFIX=infrahub-sync
+INFRAHUB_SYNC_S3_REGION=<region>
+INFRAHUB_SYNC_S3_ACCESS_KEY=<access key for that bucket>
+INFRAHUB_SYNC_S3_SECRET_KEY=<secret key for that bucket>
+INFRAHUB_SYNC_S3_ADDRESSING_STYLE=path
+INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0
+```
+
+With `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`, Compose creates no `object-store-init` or `object-store`
+container, so the bundled store never receives the credential of your store. The old bundled store
+data stays in the `object-store-data` volume.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+Turn the bundled store off and name your endpoint in the values file:
+
+```yaml
+objectStore:
+  enabled: false
+s3:
+  endpointUrl: https://s3.example.com
+  bucket: <bucket>
+  prefix: infrahub-sync
+  region: <region>
+  addressingStyle: path
+```
+
+Put the access key and the secret key in the credentials Secret as `INFRAHUB_SYNC_S3_ACCESS_KEY` and
+`INFRAHUB_SYNC_S3_SECRET_KEY`. `s3.addressingStyle` is `path` or `virtual`; empty means `path`. The
+chart refuses to render when `s3.endpointUrl` is set while `objectStore.enabled` is true, because the
+bundled store would receive your store's keys as its own root credential, and when `s3.endpointUrl` is
+empty while `objectStore.enabled` is false.
+
+  </TabItem>
+</Tabs>
+
+Use `https` for your store. Over `http`, object content is sent in plain text.
+
+### What Sync needs from the store
+
+Before the Sync API starts, the start-up job (`sync-bootstrap` on Compose, the bootstrap Job on
+Kubernetes) checks the store and stops with a `refused:` line that names one of these reasons:
+
+| Reason | Cause |
+| --- | --- |
+| `bundled-object-store-not-left-out` | The endpoint names your store while the bundled store runs. Set `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`, then run `docker compose up -d --wait --remove-orphans`. |
+| `object-store-endpoint-not-set` | The bundled store is left out but the endpoint still names it. |
+| `object-store-endpoint-invalid` | The endpoint carries a user name or a password, or is not a valid address. |
+| `object-store-setting-invalid` | An addressing style, key prefix, region or other client setting is refused, such as a key pair with one half missing. |
+| `object-store-access-refused` | The store answers 403 to the check for the bucket, to the creation of the bucket, to the check write or to its deletion. |
+| `object-store-unsupported` | The store answers 501, accepts a second write of the same key, or refuses the first write of a key that did not exist. |
+
+The job checks for the bucket with `HeadBucket` and creates it only when the store answers that it is
+absent, so a credential that may not create buckets works with a bucket you created. It then writes one
+empty check object under `<prefix>/.infrahub-sync/bootstrap-check/` twice with `If-None-Match: *`, and
+deletes it. The job also stops when the store refuses the delete, because Sync deletes objects it no longer
+needs.
+
+## Turn on automatic resume
+
+Automatic resume of an interrupted write is off by default. When it is on and a write ends as
+interrupted, the Sync API checks the run and resumes it without a person, in the cases that
+[Automatic resume of an interrupted write](../../history-and-recovery/recover.mdx#check-whether-automatic-resume-is-handling-the-sync)
+lists. Read that section before you turn it on.
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Set `INFRAHUB_SYNC_AUTOMATIC_RESUME=true` in `.env`, then apply the change as described in
+[Apply a change and check it](#apply-a-change-and-check-it). [Turn automatic resume on](../../history-and-recovery/recover.mdx#turn-automatic-resume-on)
+lists the accepted values.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+The chart has no `settings` value for it yet. Set the variable on the Sync API through
+`api.extraEnv`. The worker does not read it.
+
+```yaml
+api:
+  extraEnv:
+    - name: INFRAHUB_SYNC_AUTOMATIC_RESUME
+      value: "true"
+```
+
+  </TabItem>
+</Tabs>
+
+## Find a setting {#every-setting-by-installation}
+
+[Service settings](../../reference/service-settings.mdx) lists every environment variable with its
+default, its accepted values and the container that reads it. A value outside the accepted values stops
+`sync-api` at start, and the message names the variable and never shows the value.
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Each variable is a line of `.env`. A change applies after you recreate the containers that read it;
+see [Apply a change and check it](#apply-a-change-and-check-it).
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+### Values and the variables they set {#settings}
+
+Each value of the chart sets the variable of the same meaning:
+
+| Value | Default | Variable |
+| --- | --- | --- |
+| `settings.runAdmissionTtlSeconds` | `300` | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` |
+| `settings.workPool` | `infrahub-sync` | `INFRAHUB_SYNC_SERVICE_WORK_POOL` and the worker's `--pool` |
+| `settings.workerQuerySeconds` | `10` | `PREFECT_WORKER_QUERY_SECONDS` |
+| `settings.workerHeartbeatSeconds` | `10` | `PREFECT_WORKER_HEARTBEAT_SECONDS` |
+| `settings.prefectUiUrl` | empty | `INFRAHUB_SYNC_PREFECT_UI_URL` |
+| `settings.sessionIdleSeconds` | empty, so the Sync API's 28800 seconds (8 hours) apply | `INFRAHUB_SYNC_SESSION_IDLE_SECONDS`, set only when given |
+| `image.tag` | the chart's `appVersion` | The tag of the Sync image, for every Sync pod |
+
+The Compose variable for the work pool is `INFRAHUB_SYNC_WORK_POOL`. When you run `helm upgrade`, it
+replaces the pods that read a changed value. The chart refuses to render a
+`settings.sessionIdleSeconds` that is not a whole number of at least 60.
+
+The chart has no `settings` value for the settings of adapter installs. Set one through
+`api.extraEnv` and `worker.extraEnv`, on each process that reads it, as
+[Install and manage adapters](./adapters.mdx#settings-of-the-deployment-for-adapter-files) describes.
+
+The chart restarts the pods that read a Secret or ConfigMap only when the chart creates that Secret or
+ConfigMap. When you change a key of a Secret or ConfigMap that you created yourself, no pod restarts and
+no bootstrap Job runs. A container reads its variables when it starts, so restart the pods that read
+the key; see [Apply a change and check it](#apply-a-change-and-check-it).
+
+  </TabItem>
+</Tabs>
+
+## Credentials in a sync configuration {#credentials-in-a-sync-configuration}
+
+A sync configuration holds no token and no password. Each adapter block names a stored credential with
+`credential: <name>`, and an administrator creates the credential before the sync configuration is
+registered. The value does not go in `.env`, and no service is recreated when a credential is created or
+changed. [Store source credentials](../../integrations/credentials.mdx) describes every command, the
+fields each adapter needs and the refusals.
+
+## Apply a change and check it
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+After a change to `.env`, run `docker compose up -d --wait` from the directory of `docker-compose.yml`.
+`docker compose restart` does not read a changed `.env`.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+Run `helm upgrade` with the same values file as for the install. After a change to a Secret that you
+created yourself, no pod restarts and no bootstrap Job runs: restart the pods that read the key, for
+example the Sync API and worker Deployments of a release named `infrahub-sync`:
+
+```bash
+kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-api deployment/infrahub-sync-worker
+```
+
+  </TabItem>
+</Tabs>
+
+Then check the result on the [Check health](../observe/health.mdx) page.
+
+## Related pages
+
+- [Install Infrahub Sync](../../get-started/install.mdx): the first start.
+- [Protect stored credentials and secrets](../security/secrets.mdx): the encryption key and the worker token.
+- [Trust a private certificate authority](./private-ca.mdx): a source, Infrahub or a store that uses a private certificate.
+- [Review changes in a Proposed Change](../../plan-and-apply/proposed-change.mdx): the Infrahub permissions that a scheduled sync needs.

@@ -666,7 +666,7 @@ const ACTION_ERRORS: Record<string, { title: string; detail?: string }> = {
     detail: "Change the branch name or the reason, then try again.",
   },
   "configuration-version-invalid": {
-    title: "The registered package for this version cannot be read",
+    title: "The registered sync configuration for this version cannot be read",
     detail: "Register a new version of the configuration.",
   },
   "request-invalid": { title: "The Sync service refused the values in this form" },

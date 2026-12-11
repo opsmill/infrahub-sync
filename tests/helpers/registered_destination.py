@@ -4,10 +4,10 @@ A run fills `registered_destination` from the destination adapter version that i
 T281). A test that does not install the adapter passes the destination classes to
 `build_runtime_model_plan` directly::
 
-    package = peeringmanager_package()
-    instance = peeringmanager_instance(package, tmp_path)
+    sync_configuration = peeringmanager_configuration()
+    instance = peeringmanager_instance(sync_configuration, tmp_path)
     plan = build_runtime_model_plan(
-        package=package,
+        sync_configuration=sync_configuration,
         instance=instance,
         run_branch=None,
         scope="destination",
@@ -27,10 +27,10 @@ from typing import TYPE_CHECKING, Any
 from diffsync import DiffSyncModel
 
 from infrahub_sync import DiffSyncModelMixin
-from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_sync_configuration
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.runtime_schema.worker import RegisteredDestinationClasses
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.declaration_sources import InMemoryDeclarationSource, packaged_declaration, project_declaration
 from tests.helpers.external_destination import ADAPTER_NAME, DESTINATION_URL, PeeringmanagerAdapter
 from tests.helpers.installed_destination import parsed_destination_declaration
@@ -66,9 +66,9 @@ class PeeringmanagerModel(DiffSyncModelMixin, DiffSyncModel):
     """The model base of the test destination, as the declaration's `entry.model` names one."""
 
 
-def peeringmanager_package_data() -> dict[str, Any]:
-    """Return a package whose destination is `peeringmanager`, with no stored credential, as mutable content."""
-    data = package_data()
+def peeringmanager_configuration_data() -> dict[str, Any]:
+    """Return a sync configuration whose destination is `peeringmanager`, with no stored credential, as mutable content."""
+    data = configuration_data()
     data["configuration"]["name"] = "to-peering-manager"
     data["configuration"]["destination"] = {
         "name": ADAPTER_NAME,
@@ -79,9 +79,9 @@ def peeringmanager_package_data() -> dict[str, Any]:
     return data
 
 
-def peeringmanager_package() -> ConfigurationPackage:
-    """Parse :func:`peeringmanager_package_data`."""
-    return parse_configuration_package(peeringmanager_package_data())
+def peeringmanager_configuration() -> SyncConfiguration:
+    """Parse :func:`peeringmanager_configuration_data`."""
+    return parse_sync_configuration(peeringmanager_configuration_data())
 
 
 def peeringmanager_declarations() -> InMemoryDeclarationSource:
@@ -91,9 +91,11 @@ def peeringmanager_declarations() -> InMemoryDeclarationSource:
     )
 
 
-def peeringmanager_instance(package: ConfigurationPackage, directory: Path) -> SyncInstance:
-    """The run's configuration instance of ``package``; no block names a stored credential."""
-    return resolve_runtime_instance(package, directory=str(directory), declarations=peeringmanager_declarations())
+def peeringmanager_instance(sync_configuration: SyncConfiguration, directory: Path) -> SyncInstance:
+    """The run's configuration instance of ``sync_configuration``; no block names a stored credential."""
+    return resolve_runtime_instance(
+        sync_configuration, directory=str(directory), declarations=peeringmanager_declarations()
+    )
 
 
 def registered_destination(adapter_class: type[Any] = PeeringmanagerAdapter) -> RegisteredDestinationClasses:

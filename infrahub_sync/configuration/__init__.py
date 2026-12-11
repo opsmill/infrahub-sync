@@ -15,37 +15,37 @@ from .credentials import (
     CredentialConfigurationError,
 )
 from .models import (
-    ConfigurationPackage,
-    ConfigurationPackageMetadata,
-    ConfigurationPackageParseError,
     RemovedCredentialFormatError,
+    SyncConfiguration,
+    SyncConfigurationMetadata,
+    SyncConfigurationParseError,
     ValidationFinding,
-    parse_configuration_package,
+    parse_sync_configuration,
     sort_findings,
 )
-from .stored_package import StoredConfigurationPackage, parse_stored_configuration_package
-from .validation import collect_findings, validate_package_credentials
+from .stored_configuration import StoredSyncConfiguration, parse_stored_sync_configuration
+from .validation import collect_findings, validate_configuration_credentials
 
 __all__ = [
     "PACKAGED_DECLARATIONS",
     "AdapterConfigurationCapabilities",
     "AdapterRole",
-    "ConfigurationPackage",
-    "ConfigurationPackageMetadata",
-    "ConfigurationPackageParseError",
     "ConfigurationValidator",
     "CredentialConfigurationError",
     "DeclarationSource",
     "PackagedDeclarationSource",
     "RemovedCredentialFormatError",
-    "StoredConfigurationPackage",
+    "StoredSyncConfiguration",
+    "SyncConfiguration",
+    "SyncConfigurationMetadata",
+    "SyncConfigurationParseError",
     "UnknownAdapterCapabilitiesError",
     "ValidationFinding",
     "WriteOperation",
     "collect_findings",
     "get_adapter_capabilities",
-    "parse_configuration_package",
-    "parse_stored_configuration_package",
+    "parse_stored_sync_configuration",
+    "parse_sync_configuration",
     "sort_findings",
-    "validate_package_credentials",
+    "validate_configuration_credentials",
 ]

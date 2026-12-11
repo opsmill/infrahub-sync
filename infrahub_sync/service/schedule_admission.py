@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 from infrahub_sync.account_roles import schedule_permission
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
-    ConfigurationPackageParseError,
     RemovedCredentialFormatError,
-    parse_stored_configuration_package,
+    SyncConfigurationParseError,
+    parse_stored_sync_configuration,
 )
 from infrahub_sync.configuration.removed_credential_format import CREDENTIAL_FORMAT_REMOVED_REASON
 from infrahub_sync.configuration.runtime import destination_branch, destination_has_branches
@@ -307,7 +307,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
     if isinstance(version, str):
         event = _start_event(schedule, SCHEDULE_START_FAILED, "failed", start, now, cause=version)
         return not_run("failed", event)
-    package_checksum, sync_name, settings, destination_name = version
+    configuration_checksum, sync_name, settings, destination_name = version
     in_progress = projection.run_in_progress(schedule.config_id, now, receipt_age_limit)
     if schedule.waiting_start_at is not None and not waiting:
         event = _start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-start-waiting", start, now, run_id=in_progress)
@@ -354,7 +354,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         configuration_reference=f"{schedule.config_id}@{schedule.registry_version}",
         config_id=schedule.config_id,
         registry_version=schedule.registry_version,
-        package_checksum=package_checksum,
+        configuration_checksum=configuration_checksum,
         actor=schedule.owner,
         started_at=now,
         phase="accepted",
@@ -460,15 +460,15 @@ def _runnable_version(
     if stored is None:
         return _VERSION_NOT_FOUND
     try:
-        package, stored_checksum = parse_stored_configuration_package(stored.declared_content)
-    except ConfigurationPackageParseError as exc:
+        sync_configuration, stored_checksum = parse_stored_sync_configuration(stored.declared_content)
+    except SyncConfigurationParseError as exc:
         # A version stored before the removal of the `credentials` block has its own code (spec 027, FR-021).
         return CREDENTIAL_FORMAT_REMOVED_REASON if isinstance(exc, RemovedCredentialFormatError) else _VERSION_INVALID
-    if stored_checksum != stored.package_checksum:
+    if stored_checksum != stored.configuration_checksum:
         return _VERSION_INVALID
-    if package.configuration.store is not None:
+    if sync_configuration.configuration.store is not None:
         return UNSUPPORTED_STORE_REASON
-    destination = package.configuration.destination
+    destination = sync_configuration.configuration.destination
     refused = (
         _branch_review_refusal(destination.name, destination.settings)
         if schedule.write_target == "branch-review"
@@ -476,7 +476,7 @@ def _runnable_version(
     )
     if refused is not None:
         return refused
-    return stored.package_checksum, package.configuration.name, destination.settings, destination.name
+    return stored.configuration_checksum, sync_configuration.configuration.name, destination.settings, destination.name
 
 
 def _branch_review_refusal(destination_name: str, settings: Mapping[str, Any] | None) -> str | None:

@@ -644,7 +644,7 @@ def _scheduled(run: ProductRun) -> ProductRun:
             "scheduled_start_at": _NOW,
             "config_id": _CONFIG_ID,
             "registry_version": 3,
-            "package_checksum": "a" * 64,
+            "configuration_checksum": "a" * 64,
             "destination_branch": "main",
         }
     )

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .models import ConfigurationPackage, ValidationFinding
+from .models import SyncConfiguration, ValidationFinding
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -265,7 +265,7 @@ def write_needs(
 
 
 def validate_infrahub_lineage_settings(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     role: AdapterRole,
 ) -> tuple[ValidationFinding, ...]:
     """Refuse the destination's `source`, `owner` and `protect` settings the lineage parser refuses.
@@ -275,4 +275,4 @@ def validate_infrahub_lineage_settings(
     """
     if role != "destination":
         return ()
-    return parse_infrahub_lineage_settings(package.configuration.destination.settings).findings
+    return parse_infrahub_lineage_settings(sync_configuration.configuration.destination.settings).findings

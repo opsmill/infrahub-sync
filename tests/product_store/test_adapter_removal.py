@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import (
     AdapterVersionActiveError,
     AdapterVersionExistsError,
@@ -45,7 +45,7 @@ from tests.product_store.sample_adapters import (
     T0,
     install_sample,
     new_sample_version,
-    sample_package_data,
+    sample_configuration_data,
     sample_stored_source,
 )
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
@@ -301,7 +301,7 @@ def test_a_run_of_another_version_keeps_nothing(projection: ProductProjection) -
 def test_the_version_row_the_history_and_the_run_records_stay(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", now=T0)
     config_id = projection.create_configuration(
-        ConfigurationPackage.model_validate(sample_package_data()), registered_by=ADMIN
+        SyncConfiguration.model_validate(sample_configuration_data()), registered_by=ADMIN
     ).config_id
     _run_using(projection, "run-earlier", "1.0.0")
     used = projection.read_run_adapter_use("run-earlier")

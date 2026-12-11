@@ -1,0 +1,284 @@
+---
+title: Infrahub adapter
+description: Write the Infrahub block of a sync configuration, choose the Infrahub account and permissions a sync writes with, set who owns the values it writes, and find why Infrahub refused a plan or an apply.
+---
+
+The Infrahub adapter connects a sync to one Infrahub instance and one branch. As the destination, it writes the nodes that a reviewed plan lists; as the source, it reads the mapped kinds of another Infrahub instance or branch.
+
+To write to Infrahub, name this adapter in the destination block of the sync configuration. The sections below cover the Infrahub account and token that a sync writes with, who owns the values a sync writes, and the reasons Infrahub refuses a plan or an apply.
+
+A sync configuration can also write from Infrahub to Peering Manager, when the installed version of the Peering Manager adapter declares the role `destination`; see [Write to Peering Manager](./peering-manager.mdx#write-to-peering-manager).
+
+## Direction
+
+The adapter can be the source or the destination of a sync configuration. Registration refuses any other role.
+
+- **Destination.** The adapter reads the Infrahub schema of the branch the sync writes to, so validation can report each mapped kind, attribute or relationship that the branch does not hold. It then writes the plan's creates and updates.
+- **Source.** The destination is another Infrahub instance, another branch of the same instance, or an installed adapter that declares the role `destination`, such as Peering Manager. As a source, the adapter reads the kind named in each `schema_mapping` entry and writes no lineage.
+
+One sync configuration syncs in one direction, from its source to its destination.
+
+As a source, the adapter does not read the `mapping` key of a `schema_mapping` entry, nor the `mapping` or `static` of a field: it reads the kind named in `name`, and each field by its name. When Infrahub is both the source and the destination, the kind that a sync reads and the kind that it writes therefore have the same name.
+
+## Requirements
+
+The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. A sync uses the adapter included in the installed Infrahub Sync release. The Sync API refuses to install another adapter named `infrahub`, with `adapter-name-reserved`. The adapter uses the [Infrahub SDK](https://pypi.org/project/infrahub-sdk), a dependency of Infrahub Sync.
+
+{/* TODO(spec 031): the Infrahub adapter is expected to move to opsmill/infrahub-sync-adapters. When it does, this section describes installing a version from Git, as on the other adapter pages. */}
+
+The sync also needs an Infrahub account with the [permissions listed below](#permissions-of-the-infrahub-account) and an API token for that account.
+
+The nightly end-to-end suite runs the adapter against Infrahub 1.11.9. Other versions are not tested, and not excluded either; see [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
+
+## The stored credential
+
+The adapter needs one stored credential with one field, `token`: an API token of the Infrahub account the sync writes with. The `infrahub` block of the sync configuration, source or destination, names the credential with the `credential` key and never holds the token. The worker gets the token from the Sync API for each sync, and reads no token from its environment. To create the credential, change its value, or delete it, see [Store source credentials](./credentials.mdx).
+
+Create one Infrahub account for each sync, for example `netbox`, and give its token only to that sync. Infrahub Sync records the account behind the token as the source of every value the sync writes, unless the sync configuration names another source. With an administrator token, Infrahub Sync records the administrator as the source of every value. Two syncs that share a token write with the same account, so Infrahub cannot tell their changes apart.
+
+{/* TODO(Q13): whether to recommend one Infrahub account for each sync. The code records one import account for each plan and does not require a separate account (infrahub_sync/adapters/infrahub.py, `resolve_lineage`). Raised in the open questions of the documentation plan; the Sync maintainers decide. */}
+
+## Example sync configuration
+
+This destination block is from the NetBox example, [`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml), with the optional settings added as comments:
+
+```yaml
+format_version: 1
+configuration:
+  name: from-netbox
+  source:
+    name: netbox
+    credential: netbox-token
+    settings:
+      url: "https://netbox.example.com"
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "https://infrahub.example.com"
+      # branch: "netbox-import"
+      # owner:
+      #   kind: CoreAccountGroup
+      #   name: network-team
+  schema_mapping: []
+```
+
+With Infrahub as the source, the source block has the same shape:
+
+```yaml
+  source:
+    name: infrahub
+    credential: source-infrahub-token
+    settings:
+      url: "https://infrahub-a.example.com"
+      branch: "main"
+```
+
+{/* TODO(Q5): no 3.0 example in examples/ uses Infrahub as the source. Link one here when it exists. */}
+
+The worker connects to the `url` written in the registered sync configuration. To change the URL or the branch, edit the file and register it as a new version with `infrahub-sync configs version`, then create a new plan with that version.
+
+## Settings
+
+| Setting | Type | Default | What it sets |
+| --- | --- | --- | --- |
+| `url` | string | Required | The Infrahub address, as the worker reaches it |
+| `branch` | string | The `--branch` option, then `main` | The branch to read or write |
+| `verify_ssl` | boolean | `true` | Whether the adapter checks the TLS certificate of Infrahub |
+| `source` | `{kind, name}` | The import account | The node recorded as the source of every value the sync writes |
+| `owner` | `{kind, name}` | None | The node set as the owner of the values the sync creates |
+| `protect` | boolean | `false` | Whether the sync marks the values it creates or changes as protected |
+| `pagination_size` | integer, at least 1 | 500 | The number of nodes in each page of a read |
+| `max_concurrent_execution` | integer, at least 1 | 5 | The number of pages read at the same time |
+| `parallel_read_kinds` | list of kinds | None | Deprecated, has no effect |
+
+Validation refuses a setting that is not in this table, with `undeclared-setting`, and a `token` written in `settings` of a block that names no credential, with `inline-credential-value`: the stored credential supplies the token. When the block names a credential and also writes `token`, Infrahub Sync refuses the file when it reads it, before validation. It also refuses `pagination_size` or `max_concurrent_execution` when the value is not an integer of at least 1, with `invalid-pagination-size` or `invalid-max-concurrent-execution`. `source`, `owner` and `protect` are described in [Where each value came from](#where-each-value-came-from).
+
+### Branch
+
+A `branch` in the sync configuration takes precedence over the `--branch` option of `plan`, `sync` and `apply`. The option applies only when the sync configuration names no branch, and `main` applies when neither is set. `INFRAHUB_DEFAULT_BRANCH` does not change this choice. The branch must exist in Infrahub before the first plan.
+
+Only the destination named `infrahub` has branches. The destination branch, the write target `branch-review`, the branch that a run creates for review and the proposed change of that branch apply to an Infrahub destination only. For a sync configuration whose destination is another adapter, the Sync API refuses a run request that names a branch, and a schedule with the write target `branch-review`, with `422 destination-has-no-branches`. Registration and `configs validate` report `destination.settings.branch` with the error finding `destination-branch-unsupported`. The run passes no branch to the destination and stores no destination branch.
+
+### Page size and parallel reads
+
+A plan reads every node of each mapped kind. The adapter reads a kind in pages of `pagination_size` nodes and requests up to `max_concurrent_execution` pages at the same time. With a larger page, a read sends fewer requests and each response is larger. Reading more pages at the same time adds load on the Infrahub server. A plan reads the source system and the destination at the same time, so an Infrahub source and an Infrahub destination can each send `max_concurrent_execution` requests at once. To read the pages one after another, set `max_concurrent_execution: 1`.
+
+Each setting takes precedence over the worker's `INFRAHUB_PAGINATION_SIZE` or `INFRAHUB_MAX_CONCURRENT_EXECUTION` variable. When neither is set, the page size is 500 and the adapter reads 5 pages at the same time.
+
+`parallel_read_kinds` listed the kinds whose pages were read in parallel. The adapter now reads the pages of every kind in parallel when `max_concurrent_execution` is above 1, so the list has no effect. A sync configuration that sets it to a list of kinds named in `schema_mapping` still registers and syncs; remove it when you next change the file. Registration refuses it with `invalid-parallel-read-kinds` when the value is not such a list, or when the block is the source.
+
+### Connection
+
+- Each request times out after 60 seconds. `INFRAHUB_TIMEOUT` does not change it.
+- `verify_ssl: false` turns off certificate checks. To trust a private certificate authority instead, see [Trust a private certificate authority](../deploy/install/private-ca.mdx).
+- In a registered sync configuration, the `url` and the stored token are the only address and token the adapter uses. `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN` and the other address and token variables of the worker do not replace them.
+
+The Infrahub SDK variables that the worker still reads, such as `INFRAHUB_PAGINATION_SIZE`, are listed in [Service settings](../reference/service-settings.mdx#infrahub-variables-on-the-worker).
+
+## Where each value came from
+
+Infrahub records a source, an owner and a protection flag on each attribute and each relationship edge; see [Data lineage and metadata](https://docs.infrahub.app/objects/metadata) in the Infrahub documentation. You set what a sync records with the `source`, `owner` and `protect` settings, so you can find which values a sync wrote and which team is responsible for them.
+
+### The import account
+
+The import account is the Infrahub account behind the token the sync uses. Infrahub Sync reads it at the start of each plan and each apply.
+
+- When the sync configuration names no `source`, the import account is recorded as the source of every attribute and relationship edge the sync writes.
+- A plan records its import account. Apply refuses a saved plan when it runs with a different account, and the message names both accounts. Apply also refuses a plan that records no import account. In both cases nothing is written; create a new plan.
+
+### Name a source or an owner
+
+`source` and `owner` each name one node by `kind` and `name`:
+
+```yaml
+    settings:
+      url: "https://infrahub.example.com"
+      source:
+        kind: CoreAccountGroup
+        name: data-sync
+      owner:
+        kind: CoreAccountGroup
+        name: network-team
+```
+
+- The kind is `CoreAccount`, `CoreAccountGroup`, `CoreRepository` or `CoreReadOnlyRepository`. Registration refuses another kind, and a bare name such as `owner: network-team`, with `invalid-lineage-setting`.
+- At the start of a plan, before it reads the source system, Infrahub Sync looks up each named node on the branch the sync uses. When the node does not exist, the plan stops and names the setting, the kind and the name. Apply makes the same check before its first write. There is no fallback node.
+- These four kinds are branch-agnostic in Infrahub. When you rename or delete the node on any branch, the change applies on every branch, and after a deletion the next plan or apply of each sync that names the node stops.
+
+A V2 file named a group as `source: data-sync`. When you convert a V2 file as [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) describes, that name becomes `{kind: CoreAccountGroup, name: data-sync}`.
+
+{/* TODO(Q2): the sentence that the four kinds are branch-agnostic, and the previous page's description of a lookup by an earlier name after a rename on an older branch, were measured on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.11.9: check both on that version, then name it and restore the rename case. */}
+
+### Owner
+
+There is no default owner. Name the team that is responsible for the data.
+
+- The owner is set on the attributes of each node the sync creates, and on each relationship edge the sync adds, also when it adds an edge to a node that exists.
+- An update does not change the owner of a value that exists, including a value with no owner. When the sync configuration names an owner, `runs plan` shows "The owner setting applies only to values this run creates."
+- To change the owner of data that is already in Infrahub, change it in Infrahub. Running the sync again does not change it.
+
+### Protection
+
+`protect` is off by default.
+
+- With `protect: true`, the sync marks every attribute and relationship edge it creates or changes as protected.
+- With `protect: false`, the sync sends no protection flag, so a value that is already protected stays protected. Syncs run with earlier releases protected every value they wrote.
+- What the flag changes in Infrahub is described in [Protected fields](https://docs.infrahub.app/objects/metadata#protected-fields) in the Infrahub documentation.
+
+{/* TODO(Q3): the previous page said the Infrahub web interface disables the edit field of a protected value for accounts other than its owner; the current Infrahub documentation says the edit form does not read the flag. Confirm with the Infrahub team which versions behave which way before stating either. */}
+
+The values that an earlier release wrote keep their owner and protection flag. The next time a sync writes such a value, it records the current source.
+
+### Who last changed a value
+
+For each field that a proposed update changes, `infrahub-sync runs plan <run-id> --detail` shows the account that last changed the value and when. Use it to find a value a person edited in Infrahub before you apply a plan that replaces it.
+
+- Infrahub records this from version 1.7.0. On an earlier version, or when the plan cannot read the Infrahub version, the plan shows `not recorded` for every field.
+- For a field with no record in Infrahub, the plan shows `not recorded`. A proposed create has no last-change line.
+- For a relationship to several peers, the line shows the edge that changed most recently.
+- The plan only displays this record. It does not stop a change.
+
+## Permissions of the Infrahub account
+
+Give the import account only the permissions in this table. On the default branch, object permissions use the decision `allow_default`; on any other branch, `allow_other`.
+
+| Permission | Needed for |
+| --- | --- |
+| Global `edit_default_branch` | Every create and update on the default branch. Not needed on other branches. |
+| Object `view` on each mapped kind, on the peer kind of each mapped relationship, and on the peer kind of every relationship to one peer of a mapped kind | The plan's read of the destination, the lookup of each related node, and the read of a node's current peers during apply |
+| Object `create` and `update` on each kind the sync writes | Every create and every update, because the sync writes both as one upsert |
+| Object `view` on the kind of a named `source` or `owner` | The lookup of the named node, only when the sync configuration names one |
+
+When a peer kind is a generic, the account also needs `view` on each kind that uses the generic. For example, with the NetBox example and the schema library, the account needs `view` on `DcimDevice`, `ComputePhysicalServer` and `VirtualizationVirtualMachine`, because the peer kind `DcimGenericDevice` is a generic.
+
+The account needs no permission to delete, because apply does not delete; to read its own account, the Infrahub version or the schema; or to set the source, the owner or the protection flag.
+
+When Infrahub refuses a request with HTTP 403, the run reports the permission Infrahub named, so you can add permissions one refusal at a time. A scheduled sync that writes to a review branch needs more permissions to open the Proposed Change; they are listed under [What the Infrahub token needs](../plan-and-apply/proposed-change.mdx#what-the-infrahub-token-needs).
+
+{/* TODO(Q2): the previous page measured these permissions on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.11.9: check the permissions on that version, then name it here. */}
+
+## What the adapter writes
+
+The adapter writes each planned create and update as one upsert. It never deletes: a plan lists the nodes whose source records are gone, and apply skips those deletes.
+
+Each node the sync writes needs a key that Infrahub can find it by: the kind's human-friendly ID, or one of its uniqueness constraints. List every field of one such key in `identifiers` and map it in `fields`. The key cannot contain a value that Infrahub allocates or computes. Before it reads the source, Infrahub Sync checks each mapped kind against the destination schema and refuses a kind that has no such key; [The destination key](../mapping/map-data.mdx#the-destination-key) has the rules, and [Destination key for Infrahub writes](../reference/schema-mapping.mdx#destination-key-for-infrahub-writes) has an example.
+
+## Example mapping
+
+On the destination, the `name` of each `schema_mapping` entry is an Infrahub kind, and each field `name` is an attribute or relationship of that kind. The `mapping` values come from the source system; this example uses NetBox field names:
+
+```yaml
+schema_mapping:
+  - name: InfraDevice
+    mapping: dcim.devices
+    identifiers: ["name"]
+    fields:
+      - name: name
+        mapping: name
+      - name: status
+        mapping: status.value
+  - name: InfraInterface
+    mapping: dcim.interfaces
+    identifiers: ["device", "name"]
+    fields:
+      - name: name
+        mapping: name
+      - name: device
+        mapping: device.name
+        reference: InfraDevice
+```
+
+`reference` names the mapped kind of the peer, so each referenced kind needs its own `schema_mapping` entry. [Map fields, identifiers and relationships](../mapping/map-data.mdx) describes the rules for fields, identifiers and relationships, and the [schema mapping reference](../reference/schema-mapping.mdx) lists every key.
+
+## Limits
+
+- A sync never deletes nodes in Infrahub.
+- A plan reads every node of each mapped kind, on the source and on the destination.
+- Infrahub Sync does not load or change the Infrahub schema. Load the schema that the mapping writes to before the first plan; see [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch).
+
+## Troubleshooting
+
+### Infrahub refuses the token
+
+- Check that the stored credential holds the current token: `infrahub-sync credentials show <name>` shows its fields and revision, never the value. An administrator replaces the value with `infrahub-sync credentials set <name>`; no worker restart is needed.
+- Check the `url` of the registered version with `infrahub-sync configs show <config-id> --version <version>`. The worker does not read `INFRAHUB_ADDRESS`.
+
+### A kind, attribute or relationship is missing
+
+Validation and the plan report each mapped kind, attribute or relationship that the branch schema does not hold. Check that the name in `schema_mapping` matches the Infrahub schema, and load the schema into the branch the sync uses.
+
+### The run reports a missing permission
+
+`plan`, `sync` and `apply` print the cause on a `cause:` line, and `infrahub-sync runs results <run-id>` shows it under `cause` and `infrahub_error`. Add the permission Infrahub named; see [Permissions of the Infrahub account](#permissions-of-the-infrahub-account). When Infrahub refuses only the version query, the plan continues and shows `not recorded` for who last changed each value.
+
+### A named source or owner does not exist
+
+The plan stops before it reads the source system, with a message such as:
+
+```text
+The setting `owner` names `CoreAccountGroup` `network-team`, which does not exist.
+```
+
+Create the node in Infrahub, or correct the `kind` and `name` and register a new version.
+
+### Apply refuses the saved plan
+
+- The message names two import accounts: the token changed between the plan and the apply. Create a new plan.
+- The plan records no import account, or was saved by an earlier release: create a new plan.
+
+### No writable destination identity
+
+An error that contains `no complete writable destination convergence identity` names the key fields that cannot be used. See [The destination key](../mapping/map-data.mdx#the-destination-key).
+
+### A peer cannot be found
+
+Check that each kind named in `reference` has its own `schema_mapping` entry, and that the identifier values match the peer. Infrahub Sync writes referenced kinds first, unless an `order` list in the sync configuration sets another order. When a peer cannot be identified, the plan stops.
+
+### The branch does not exist
+
+List the branches with `infrahubctl branch list` and create the branch with `infrahubctl branch create <name>`.
+
+### Certificate errors
+
+Trust the certificate authority as [Trust a private certificate authority](../deploy/install/private-ca.mdx) describes. Use `verify_ssl: false` only on a development instance.

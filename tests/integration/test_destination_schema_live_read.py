@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from infrahub_sync.configuration import capabilities as capabilities_module
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.runtime_schema import CARDINALITIES, normalize_destination_schema
 
 INFRAHUB_ADDRESS = os.environ.get("INFRAHUB_ADDRESS")
@@ -33,7 +33,7 @@ pytestmark = [
 ]
 
 
-def _live_package_data() -> dict[str, Any]:
+def _live_configuration_data() -> dict[str, Any]:
     return {
         "format_version": 1,
         "configuration": {
@@ -50,9 +50,9 @@ def _live_package_data() -> dict[str, Any]:
 
 def _live_snapshot() -> Any:  # noqa: ANN401 - the snapshot of the accessor.
     """Read the schema with the exported token, given as the code that holds a stored value gives it."""
-    package = parse_configuration_package(_live_package_data())
+    sync_configuration = parse_sync_configuration(_live_configuration_data())
     with capabilities_module.destination_token(INFRAHUB_API_TOKEN):
-        return capabilities_module._read_infrahub_destination_schema(package, "main")
+        return capabilities_module._read_infrahub_destination_schema(sync_configuration, "main")
 
 
 def test_the_live_accessor_returns_a_judgeable_snapshot() -> None:

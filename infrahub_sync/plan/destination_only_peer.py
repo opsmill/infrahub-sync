@@ -109,7 +109,7 @@ def _sole_direct_identifier(config: SyncConfig | None, kind: str) -> str | None:
             return None
         identifier = declared_identifiers[0]
         # Every declaration of that name, not the first: `SchemaMappingModel` accepts a
-        # `fields` list that names one field twice, and package validation does not reject
+        # `fields` list that names one field twice, and sync configuration validation does not reject
         # it. Taking the first would let declaration order decide whether the identifier is
         # a direct value or a reference to another peer.
         declared = [candidate for candidate in entry.fields if candidate.name == identifier]

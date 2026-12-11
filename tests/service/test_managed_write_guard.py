@@ -31,7 +31,7 @@ psycopg: Any = pytest.importorskip("psycopg")
 from pathlib import Path  # noqa: E402
 
 from infrahub_sync import execution  # noqa: E402
-from infrahub_sync.configuration import ConfigurationPackage  # noqa: E402
+from infrahub_sync.configuration import SyncConfiguration  # noqa: E402
 from infrahub_sync.configuration.runtime import resolve_runtime_instance  # noqa: E402
 from infrahub_sync.execution import RunResult, RunValidationError, execute_run  # noqa: E402
 from infrahub_sync.plan.config_version import resolve_config_version  # noqa: E402
@@ -48,10 +48,10 @@ from infrahub_sync.product_store import (  # noqa: E402
 from infrahub_sync.runtime_schema import RuntimeModelPlan, RuntimeSideModels  # noqa: E402
 from infrahub_sync.service import flow as service_flow  # noqa: E402
 from infrahub_sync.service.flow import service_sync_run  # noqa: E402
-from tests.configuration.validation_packages import (  # noqa: E402
+from tests.configuration.validation_configurations import (  # noqa: E402
     DESTINATION_CREDENTIAL,
     SOURCE_CREDENTIAL,
-    credential_package,
+    credential_configuration,
 )
 from tests.helpers.stored_credentials import create_stored_credential_names  # noqa: E402
 from tests.service.execution_fixtures import (  # noqa: E402
@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
-# The fields that the Sync API releases for each block of the registered package.
+# The fields that the Sync API releases for each block of the registered sync configuration.
 RELEASED = {"source": {"token": "managed-netbox-canary"}, "destination": {"token": "managed-infrahub-canary"}}
 FLOW_RUN_ID = "b0c0a2d4-6f31-4a58-9b0e-2d4e6f318a55"
 WORKER_ID = "4d9a1c77-2f8e-4d3b-9c11-6a0e7b2f9d40"
@@ -177,8 +177,8 @@ def _prepare(  # noqa: PLR0913, PLR0915 - one harness knob per collaborator a ca
     projection = local_product_projection(tmp_path / "product")
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     serve_released_credentials(monkeypatch, service_flow, RELEASED, projection=projection)
-    registered = projection.create_configuration(credential_package())
-    binding = (registered.config_id, registered.registry_version, registered.package_checksum)
+    registered = projection.create_configuration(credential_configuration())
+    binding = (registered.config_id, registered.registry_version, registered.configuration_checksum)
     run_id = f"managed-{stage}"
     projection.create_run(
         ProductRun(
@@ -187,7 +187,7 @@ def _prepare(  # noqa: PLR0913, PLR0915 - one harness knob per collaborator a ca
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="planned",
@@ -204,7 +204,7 @@ def _prepare(  # noqa: PLR0913, PLR0915 - one harness knob per collaborator a ca
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content),
+        SyncConfiguration.model_validate(stored.declared_content),
         directory=str(tmp_path),
         released=RELEASED,
         declarations=PACKAGED_DECLARATIONS,
@@ -379,7 +379,7 @@ def _open_write_of_another_run(
 ) -> None:
     """Record another run whose `sync` execution has not ended, of `binding` or this stage's configuration."""
     projection = prepared.projection
-    config_id, registry_version, package_checksum = prepared.binding if binding is None else binding
+    config_id, registry_version, configuration_checksum = prepared.binding if binding is None else binding
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -387,7 +387,7 @@ def _open_write_of_another_run(
             configuration_reference=f"{config_id}@{registry_version}",
             config_id=config_id,
             registry_version=registry_version,
-            package_checksum=package_checksum,
+            configuration_checksum=configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -556,7 +556,7 @@ def test_a_holder_with_no_open_write_and_no_write_end_time_is_reported_as_writin
     prepared = _prepare(
         tmp_path, monkeypatch, acquire_failure=_lock_timeout(), holder_label="infrahub-sync-guard:managed-holder"
     )
-    config_id, registry_version, package_checksum = prepared.binding
+    config_id, registry_version, configuration_checksum = prepared.binding
     prepared.projection.create_run(
         ProductRun(
             run_id="managed-holder",
@@ -564,7 +564,7 @@ def test_a_holder_with_no_open_write_and_no_write_end_time_is_reported_as_writin
             configuration_reference=f"{config_id}@{registry_version}",
             config_id=config_id,
             registry_version=registry_version,
-            package_checksum=package_checksum,
+            configuration_checksum=configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -656,10 +656,10 @@ def test_a_candidate_the_run_records_do_not_confirm_is_recorded_as_not_known(
     )
     assert prepared.run_id == "managed-apply"
     if candidate == "other-configuration":
-        other = prepared.projection.create_configuration(credential_package(name="other-configuration"))
+        other = prepared.projection.create_configuration(credential_configuration(name="other-configuration"))
         assert other.config_id != prepared.binding[0]
         _open_write_of_another_run(
-            prepared, label_run_id, (other.config_id, other.registry_version, other.package_checksum)
+            prepared, label_run_id, (other.config_id, other.registry_version, other.configuration_checksum)
         )
     original = prepared.projection.write_holder_state
     answers: list[object] = []

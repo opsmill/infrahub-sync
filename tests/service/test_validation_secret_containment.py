@@ -38,7 +38,7 @@ from infrahub_sync.service.config_routes import ConfigurationRoutes
 from infrahub_sync.service.orchestration import Submission
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.settings import ADMIN_ACCOUNT_PASSWORD_ENV, ADMIN_ACCOUNT_TOKEN_ENV
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.declaration_sources import (
     InMemoryDeclarationSource,
     changed_declaration,
@@ -94,8 +94,8 @@ SHAPED_SECRETS = {
 }
 
 
-def _package(*, undeclared: str | None = None) -> dict[str, Any]:
-    """One valid package whose blocks each name a stored credential.
+def _configuration(*, undeclared: str | None = None) -> dict[str, Any]:
+    """One valid sync configuration whose blocks each name a stored credential.
 
     With `undeclared`, the source declares one more setting under that name.
     """
@@ -117,21 +117,21 @@ def _package(*, undeclared: str | None = None) -> dict[str, Any]:
 
 
 def _projection(tmp_path: Path) -> ProductProjection:
-    """A store that holds the two credentials the package names, so registration accepts it."""
+    """A store that holds the two credentials the sync configuration names, so registration accepts it."""
     projection = local_product_projection(tmp_path)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     return projection
 
 
-def _nested_package() -> dict[str, Any]:
-    """A valid package carrying a plain value at the deep path, so registration accepts it."""
-    package = _package()
-    settings = package["configuration"]["source"]["settings"]
+def _nested_configuration() -> dict[str, Any]:
+    """A valid sync configuration carrying a plain value at the deep path, so registration accepts it."""
+    sync_configuration = _configuration()
+    settings = sync_configuration["configuration"]["source"]["settings"]
     leaf: dict[str, Any] = {NESTED_SECRET: "declared at registration"}
     for branch in reversed(NESTED_BRANCHES[1:]):
         leaf = {branch: leaf}
     settings[NESTED_BRANCHES[0]] = leaf
-    return package
+    return sync_configuration
 
 
 def _renderings(secret: str) -> set[str]:
@@ -149,7 +149,7 @@ def _injected_report(secret: str) -> ValidationReport:
     return ValidationReport(
         config_id="injected",
         registry_version=1,
-        package_checksum="c" * 64,
+        configuration_checksum="c" * 64,
         findings=(
             ValidationFinding(
                 code="undeclared-setting",
@@ -235,23 +235,23 @@ def _capabilities(*, allowed: tuple[str, ...], credential_paths: tuple[str, ...]
     return _Facts(packaged_with(widened))
 
 
-def _named_source_package(adapter_name: str) -> dict[str, Any]:
-    """A valid package whose source role names `adapter_name`.
+def _named_source_configuration(adapter_name: str) -> dict[str, Any]:
+    """A valid sync configuration whose source role names `adapter_name`.
 
     No stored credential has fields for an adapter that has no declaration, so the source
     names no credential.
     """
-    package = _package()
-    del package["configuration"]["source"]["credential"]
-    package["configuration"]["source"]["name"] = adapter_name
-    return package
+    sync_configuration = _configuration()
+    del sync_configuration["configuration"]["source"]["credential"]
+    sync_configuration["configuration"]["source"]["name"] = adapter_name
+    return sync_configuration
 
 
 def _with_source_adapter(adapter_name: str, overrides: Mapping[str, Any] | None = None) -> _Facts:
     """The packaged declarations plus a source adapter declared under `adapter_name`.
 
     `overrides` re-declare that adapter's surface, which is how each drift case below is
-    produced: the package registers against the declaration, then the declaration changes.
+    produced: the sync configuration registers against the declaration, then the declaration changes.
     A `validator` is code, which a declaration does not carry, so it becomes the code that
     Sync selects for the adapter name.
     """
@@ -264,7 +264,7 @@ def _with_source_adapter(adapter_name: str, overrides: Mapping[str, Any] | None 
     return _Facts(packaged_with(declaration), code)
 
 
-def _raising_validator(_package: Any, _role: Any) -> Any:  # noqa: ANN401 — adapter validator contract
+def _raising_validator(_configuration: Any, _role: Any) -> Any:  # noqa: ANN401 — adapter validator contract
     """An adapter-owned validator that fails, so its containment finding names the adapter."""
     msg = "validator exploded"
     raise RuntimeError(msg)
@@ -285,10 +285,12 @@ def _install(monkeypatch: pytest.MonkeyPatch, facts: _Facts) -> None:
     monkeypatch.setattr(capabilities_module, "ADAPTER_CODE", facts.code)
 
 
-def _register(projection: ProductProjection, package: dict[str, Any]) -> configs.RegisteredConfiguration:
-    """Register a package with the declarations that `_install` gave the configuration routes."""
+def _register(projection: ProductProjection, sync_configuration: dict[str, Any]) -> configs.RegisteredConfiguration:
+    """Register a sync configuration with the declarations that `_install` gave the configuration routes."""
     return configs.register(
-        package=package, projection=projection, declarations=config_routes_module.PACKAGED_DECLARATIONS
+        sync_configuration=sync_configuration,
+        projection=projection,
+        declarations=config_routes_module.PACKAGED_DECLARATIONS,
     )
 
 
@@ -302,20 +304,20 @@ def _register_then_narrow(
     """Register while the declaration accepts the settings, then withdraw them from it.
 
     Revalidating a persisted version against the *current* declaration is the product's own
-    contract, and it is the only way a registered package reports these families. With
-    `credential_path`, the package holds a plain value at that setting, and the declaration
+    contract, and it is the only way a registered sync configuration reports these families. With
+    `credential_path`, the sync configuration holds a plain value at that setting, and the declaration
     first accepts the setting as a plain one, then declares it as a credential setting: the
     value is then reported as `inline-credential-value`, in a message that holds its pointer.
     """
     if credential_path is None:
         _install(monkeypatch, _capabilities(allowed=(undeclared,), credential_paths=()))
-        registered = _register(projection, _package(undeclared=undeclared))
+        registered = _register(projection, _configuration(undeclared=undeclared))
         _install(monkeypatch, _capabilities(allowed=(), credential_paths=()))
         return registered.version
     _install(monkeypatch, _capabilities(allowed=(undeclared, credential_path), credential_paths=()))
-    package = _package(undeclared=undeclared)
-    package["configuration"]["source"]["settings"][credential_path] = "declared at registration"
-    registered = _register(projection, package)
+    sync_configuration = _configuration(undeclared=undeclared)
+    sync_configuration["configuration"]["source"]["settings"][credential_path] = "declared at registration"
+    registered = _register(projection, sync_configuration)
     _install(monkeypatch, _capabilities(allowed=(credential_path,), credential_paths=(credential_path,)))
     return registered.version
 
@@ -356,7 +358,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
     [("shorter than the bound", SHORT_SECRET), ("exactly the bound", BOUND_SECRET), ("longer than it", LONG_SECRET)],
 )
 @pytest.mark.parametrize("path", ["/configs", "/configs/validate"])
-def test_a_secret_named_setting_is_absent_from_the_findings_of_a_refused_package(  # noqa: PLR0913, PLR0917 - parametrized
+def test_a_secret_named_setting_is_absent_from_the_findings_of_a_refused_configuration(  # noqa: PLR0913, PLR0917 - parametrized
     description: str,
     secret: str,
     path: str,
@@ -373,8 +375,8 @@ def test_a_secret_named_setting_is_absent_from_the_findings_of_a_refused_package
 
     response = TestClient(app).post(
         path,
-        headers={"Authorization": f"Bearer {BEARER}", "Idempotency-Key": "refused-package-findings"},
-        json={"package": _package(undeclared=secret)},
+        headers={"Authorization": f"Bearer {BEARER}", "Idempotency-Key": "refused-configuration-findings"},
+        json={"configuration": _configuration(undeclared=secret)},
     )
 
     assert response.status_code == 422, response.text
@@ -448,9 +450,9 @@ def test_a_collected_value_of_any_shape_is_removed_from_the_serialized_findings(
     assert secret in collect_secret_values(), f"{secret!r} is not collected, so nothing would redact it"
 
     projection = _projection(tmp_path)
-    package = _package()
-    package["omissions"] = [{"kind": "BuiltinTag", "reason": f"Q-002 {secret}"}]
-    registered = _register(projection, package)
+    sync_configuration = _configuration()
+    sync_configuration["omissions"] = [{"kind": "BuiltinTag", "reason": f"Q-002 {secret}"}]
+    registered = _register(projection, sync_configuration)
 
     # What the producer emits with no secrets supplied — the leak this boundary must remove.
     pre_redaction = configs.validate(
@@ -501,7 +503,7 @@ def test_the_stable_machine_fields_survive_redaction_byte_for_byte(tmp_path: Pat
 
     assert report["config_id"] == pre_redaction.config_id
     assert report["registry_version"] == pre_redaction.registry_version
-    assert report["package_checksum"] == pre_redaction.package_checksum
+    assert report["configuration_checksum"] == pre_redaction.configuration_checksum
     assert report["destination_schema_fingerprint"] == pre_redaction.destination_schema_fingerprint
     assert [finding["code"] for finding in report["findings"]] == [finding.code for finding in pre_redaction.findings]
     assert [finding["severity"] for finding in report["findings"]] == [
@@ -521,7 +523,7 @@ def test_a_withdrawn_adapter_declaration_never_exposes_an_adapter_name_prefix(
     _ = environment
     projection = _projection(tmp_path)
     _install(monkeypatch, _with_source_adapter(ADAPTER_NAME_SECRET))
-    registered = _register(projection, _named_source_package(ADAPTER_NAME_SECRET))
+    registered = _register(projection, _named_source_configuration(ADAPTER_NAME_SECRET))
     _install(monkeypatch, _Facts(packaged_with()))
 
     report = _validate(monkeypatch, projection, registered.version)
@@ -542,14 +544,14 @@ def test_a_registered_adapter_name_never_reaches_a_finding_message_unredacted(
 ) -> None:
     """A declared adapter name is caller content wherever a finding quotes it.
 
-    Once a package registers against a declaration, the capability's own `adapter_name` *is*
+    Once a sync configuration registers against a declaration, the capability's own `adapter_name` *is*
     the caller's string — the table is keyed by it. Every producer that quotes it therefore
     quotes caller content, and a name longer than the finding text bound leaves a prefix.
     """
     _ = environment
     projection = _projection(tmp_path)
     _install(monkeypatch, _with_source_adapter(ADAPTER_NAME_SECRET))
-    registered = _register(projection, _named_source_package(ADAPTER_NAME_SECRET))
+    registered = _register(projection, _named_source_configuration(ADAPTER_NAME_SECRET))
     _install(monkeypatch, _with_source_adapter(ADAPTER_NAME_SECRET, ADAPTER_NAME_DRIFT[code]))
 
     report = _validate(monkeypatch, projection, registered.version)
@@ -577,9 +579,9 @@ def test_an_omission_reason_ending_in_whitespace_never_exposes_a_secret_prefix(
     )
 
     projection = _projection(tmp_path)
-    package = _package()
-    package["omissions"] = [{"kind": "BuiltinTag", "reason": TRAILING_SPACE_SECRET}]
-    registered = _register(projection, package)
+    sync_configuration = _configuration()
+    sync_configuration["omissions"] = [{"kind": "BuiltinTag", "reason": TRAILING_SPACE_SECRET}]
+    registered = _register(projection, sync_configuration)
 
     report = _validate(monkeypatch, projection, registered.version)
     body = json.dumps(report)
@@ -595,14 +597,14 @@ def test_a_deep_declared_credential_path_never_exposes_a_secret_component_prefix
 ) -> None:
     """The pointer bound must never cut through an unredacted declared component.
 
-    The path is declared by the adapter capability rather than by the package, so it does not
+    The path is declared by the adapter capability rather than by the sync configuration, so it does not
     reach the finding through the declared-content walk. It is bounded all the same, and a cut
     through a secret component leaves a prefix no whole-value match can remove.
     """
     _ = environment
     projection = _projection(tmp_path)
     _install(monkeypatch, _capabilities(allowed=(NESTED_BRANCHES[0],), credential_paths=()))
-    registered = _register(projection, _nested_package())
+    registered = _register(projection, _nested_configuration())
     _install(
         monkeypatch,
         _capabilities(allowed=(NESTED_BRANCHES[0],), credential_paths=(NESTED_CREDENTIAL_PATH,)),

@@ -43,7 +43,7 @@ from infrahub_sync.plan.models import DestinationBindingRecord
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
 
 ADAPTER_NAME = "peeringmanager"
@@ -223,9 +223,9 @@ class PeeringmanagerAdapter:
         self.write_attempts = 0
 
     @classmethod
-    def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
+    def read_destination_schema(cls, sync_configuration: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
         """Return the fixed schema snapshot. A destination without branches is read with `branch=None`."""
-        del package, branch
+        del sync_configuration, branch
         return copy.deepcopy(SCHEMA_SNAPSHOT)
 
     def fail_writes_with(

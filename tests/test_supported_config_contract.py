@@ -3,8 +3,8 @@
 Two admission behaviors that the rest of the suite only reaches indirectly:
 `SyncConfig` coercing declared `diffsync_flags` into `DiffSyncFlags` members,
 and `DiffSyncModelMixin.is_list` reading a field's default off a Pydantic-v2
-model. The configuration-package boundary in `tests/configuration/` covers the
-non-list refusal and the redacted package-level diagnostics; these pin the
+model. The sync configuration boundary in `tests/configuration/` covers the
+non-list refusal and the redacted configuration-level diagnostics; these pin the
 model layer those tests call legacy behavior.
 """
 

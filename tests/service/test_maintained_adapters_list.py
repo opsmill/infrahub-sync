@@ -39,7 +39,7 @@ def _document(*entries: Mapping[str, Any]) -> bytes:
     return json.dumps({"adapters": list(entries)}).encode()
 
 
-def test_the_list_of_the_package_ships_empty() -> None:
+def test_the_list_of_the_configuration_ships_empty() -> None:
     """Decision of T265: no entry until the cut-over of the adapters."""
     assert MAINTAINED_ADAPTERS_FILE_NAME == "maintained_adapters.json"
     assert packaged_maintained_adapters() == ()

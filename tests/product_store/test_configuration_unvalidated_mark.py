@@ -16,7 +16,7 @@ import pytest
 
 from infrahub_sync.product_store import ProductProjection
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
-from tests.configuration.validation_packages import package, package_data
+from tests.configuration.validation_configurations import configuration_data, sync_configuration
 from tests.product_store import postgresql_isolation
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from infrahub_sync.configuration.models import ConfigurationPackage
+    from infrahub_sync.configuration.models import SyncConfiguration
 
 _MARK_TABLE = "configuration_versions_unvalidated"
 
@@ -60,11 +60,11 @@ def configuration_name() -> str:
     return f"configuration-{uuid4().hex[:8]}"
 
 
-def _second_package(name: str | None = None) -> ConfigurationPackage:
-    """Return a valid package whose checksum differs from the default one, named ``name`` if given."""
-    data = package_data(name)
+def _second_configuration(name: str | None = None) -> SyncConfiguration:
+    """Return a valid sync configuration whose checksum differs from the default one, named ``name`` if given."""
+    data = configuration_data(name)
     data["omissions"] = [{"kind": "InfraDevice"}]
-    return package(data)
+    return sync_configuration(data)
 
 
 def _marks(projection: ProductProjection, config_id: str) -> dict[str, dict[int, bool]]:
@@ -86,7 +86,9 @@ def _marks(projection: ProductProjection, config_id: str) -> dict[str, dict[int,
 def test_a_marked_first_version_reads_back_marked_everywhere(
     projection: ProductProjection, configuration_name: str
 ) -> None:
-    created = projection.create_configuration(package(name=configuration_name), registered_without_validation=True)
+    created = projection.create_configuration(
+        sync_configuration(name=configuration_name), registered_without_validation=True
+    )
 
     assert created.registered_without_validation is True
     assert _marks(projection, created.config_id) == {"lookup": {1: True}, "list": {1: True}, "page": {1: True}}
@@ -95,9 +97,9 @@ def test_a_marked_first_version_reads_back_marked_everywhere(
 def test_a_version_registered_without_the_mark_reads_false(
     projection: ProductProjection, configuration_name: str
 ) -> None:
-    created = projection.create_configuration(package(name=configuration_name))
+    created = projection.create_configuration(sync_configuration(name=configuration_name))
     added, was_created = projection.add_configuration_version(
-        created.config_id, _second_package(configuration_name), registered_without_validation=False
+        created.config_id, _second_configuration(configuration_name), registered_without_validation=False
     )
 
     assert was_created
@@ -113,9 +115,9 @@ def test_a_version_registered_without_the_mark_reads_false(
 def test_a_marked_added_version_is_marked_and_its_predecessor_is_not(
     projection: ProductProjection, configuration_name: str
 ) -> None:
-    created = projection.create_configuration(package(name=configuration_name))
+    created = projection.create_configuration(sync_configuration(name=configuration_name))
     added, was_created = projection.add_configuration_version(
-        created.config_id, _second_package(configuration_name), registered_without_validation=True
+        created.config_id, _second_configuration(configuration_name), registered_without_validation=True
     )
 
     assert was_created
@@ -128,16 +130,16 @@ def test_a_marked_added_version_is_marked_and_its_predecessor_is_not(
 
 
 @pytest.mark.parametrize("existing_mark", [False, True], ids=["unmarked-existing", "marked-existing"])
-def test_an_identical_package_does_not_change_the_existing_mark(
+def test_an_identical_configuration_does_not_change_the_existing_mark(
     projection: ProductProjection, configuration_name: str, *, existing_mark: bool
 ) -> None:
-    created = projection.create_configuration(package(name=configuration_name))
+    created = projection.create_configuration(sync_configuration(name=configuration_name))
     first, _ = projection.add_configuration_version(
-        created.config_id, _second_package(configuration_name), registered_without_validation=existing_mark
+        created.config_id, _second_configuration(configuration_name), registered_without_validation=existing_mark
     )
 
     again, was_created = projection.add_configuration_version(
-        created.config_id, _second_package(configuration_name), registered_without_validation=not existing_mark
+        created.config_id, _second_configuration(configuration_name), registered_without_validation=not existing_mark
     )
 
     assert not was_created
@@ -154,7 +156,7 @@ def _sqlite_tables(database: Path) -> set[str]:
 def test_a_sqlite_store_created_before_the_mark_gains_the_table_at_start_up(tmp_path: Path) -> None:
     database = tmp_path / "records.sqlite3"
     artifacts = FileArtifactStore(tmp_path / "objects")
-    created = ProductProjection(SQLiteRunStore(database), artifacts).create_configuration(package())
+    created = ProductProjection(SQLiteRunStore(database), artifacts).create_configuration(sync_configuration())
     with sqlite3.connect(database) as connection:
         connection.execute(f"DROP TABLE {_MARK_TABLE}")
     assert _MARK_TABLE not in _sqlite_tables(database)
@@ -186,7 +188,7 @@ def test_a_postgresql_store_created_before_the_mark_gains_the_table_at_start_up(
     artifacts = FileArtifactStore(tmp_path / "objects")
     schema.create()
     try:
-        created = ProductProjection(_postgresql_store(schema.dsn), artifacts).create_configuration(package())
+        created = ProductProjection(_postgresql_store(schema.dsn), artifacts).create_configuration(sync_configuration())
         with psycopg.connect(schema.dsn) as connection:
             connection.execute(f"DROP TABLE {_MARK_TABLE}")
             connection.commit()
@@ -204,14 +206,16 @@ def test_a_failed_mark_insert_leaves_no_version(tmp_path: Path) -> None:
     """The mark row is written in the version's transaction, so a failed mark stores no version."""
     database = tmp_path / "records.sqlite3"
     projection = ProductProjection(SQLiteRunStore(database), FileArtifactStore(tmp_path / "objects"))
-    created = projection.create_configuration(package())
+    created = projection.create_configuration(sync_configuration())
     with sqlite3.connect(database) as connection:
         connection.execute(
             f"CREATE TRIGGER refuse_mark BEFORE INSERT ON {_MARK_TABLE} BEGIN SELECT RAISE(ABORT, 'mark refused'); END"
         )
 
     with pytest.raises(sqlite3.DatabaseError, match="mark refused"):
-        projection.add_configuration_version(created.config_id, _second_package(), registered_without_validation=True)
+        projection.add_configuration_version(
+            created.config_id, _second_configuration(), registered_without_validation=True
+        )
 
     assert [version.registry_version for version in projection.list_configuration_versions(created.config_id)] == [1]
     assert _marks(projection, created.config_id)["lookup"] == {1: False}

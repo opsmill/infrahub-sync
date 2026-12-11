@@ -37,7 +37,7 @@ if TYPE_CHECKING:
         DestinationAccessAccessor,
         DestinationSchemaAccessor,
     )
-    from infrahub_sync.configuration.models import ConfigurationPackage, ValidationFinding
+    from infrahub_sync.configuration.models import SyncConfiguration, ValidationFinding
 
 DECLARATION_FILE_NAME: Final = "infrahub-sync-adapter.json"
 SUPPORTED_FORMAT_VERSIONS: Final = frozenset({1})
@@ -95,7 +95,9 @@ def _is_relative_request_path(endpoint: str) -> bool:
     return not (parts.scheme or parts.netloc or parts.query or parts.fragment)
 
 
-def relative_mapping_endpoints(package: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
+def relative_mapping_endpoints(
+    sync_configuration: SyncConfiguration, role: AdapterRole
+) -> tuple[ValidationFinding, ...]:
     """Refuse each schema mapping endpoint that is not a relative request path.
 
     The rule ``relative-mapping-endpoints``. An endpoint with a scheme, an authority, a query or a
@@ -106,7 +108,9 @@ def relative_mapping_endpoints(package: ConfigurationPackage, role: AdapterRole)
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.configuration.models import ValidationFinding
 
-    block = package.configuration.source if role == "source" else package.configuration.destination
+    block = (
+        sync_configuration.configuration.source if role == "source" else sync_configuration.configuration.destination
+    )
     message = (
         f"{block.name} schema mapping endpoints must be a relative request path without authority, "
         "user information, query parameters, or fragments"
@@ -118,28 +122,28 @@ def relative_mapping_endpoints(package: ConfigurationPackage, role: AdapterRole)
             location=f"/configuration/schema_mapping/{index}/mapping",
             message=message,
         )
-        for index, mapping in enumerate(package.configuration.schema_mapping)
+        for index, mapping in enumerate(sync_configuration.configuration.schema_mapping)
         if mapping.mapping and not _is_relative_request_path(mapping.mapping)
     )
 
 
-KNOWN_RULES: Final[Mapping[str, Callable[[ConfigurationPackage, AdapterRole], tuple[ValidationFinding, ...]]]] = (
+KNOWN_RULES: Final[Mapping[str, Callable[[SyncConfiguration, AdapterRole], tuple[ValidationFinding, ...]]]] = (
     MappingProxyType({RELATIVE_MAPPING_ENDPOINTS: relative_mapping_endpoints})
 )
 """The rules that a declaration of format 1 may name, and the code of each."""
 
 
 def apply_rules(
-    rules: Sequence[str], package: ConfigurationPackage, role: AdapterRole
+    rules: Sequence[str], sync_configuration: SyncConfiguration, role: AdapterRole
 ) -> tuple[ValidationFinding, ...]:
-    """Apply each named rule to ``package`` in the order given, and return the findings.
+    """Apply each named rule to ``sync_configuration`` in the order given, and return the findings.
 
     Raises:
         KeyError: a name is not a rule this release knows. A parsed declaration never holds one.
     """
     findings: list[ValidationFinding] = []
     for name in rules:
-        findings.extend(KNOWN_RULES[name](package, role))
+        findings.extend(KNOWN_RULES[name](sync_configuration, role))
     return tuple(findings)
 
 

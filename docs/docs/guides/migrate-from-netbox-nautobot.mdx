@@ -1,0 +1,107 @@
+---
+title: Migrate from NetBox or Nautobot
+description: Move your data from NetBox or Nautobot into Infrahub one model at a time, check each model, and move the scripts and pipelines that read it before you retire the old system.
+---
+
+A gradual migration moves your data from NetBox or Nautobot into Infrahub one model at a time, while the old system stays in production. A team that has years of data and special cases in NetBox or Nautobot, and scripts, pipelines and dashboards that read from it, takes a risk when it switches everything at one time. The main risk is a partial migration that drops data without anyone noticing, for example because another system depends on a field that you did not map. With a gradual migration, you check each model before you move the workflows that use it, and the old system stays in production until every script, pipeline and dashboard reads Infrahub.
+
+The phases are:
+
+1. [Prepare the Infrahub schema](#phase-1-prepare-the-infrahub-schema).
+2. [Write the sync configuration](#phase-2-write-the-sync-configuration).
+3. [Load the first copy of the data](#phase-3-load-the-first-copy-of-the-data), one model at a time.
+4. [Run both systems side by side](#phase-4-run-both-systems-side-by-side).
+5. [Move each workflow to Infrahub](#phase-5-move-each-workflow-to-infrahub).
+6. [Retire the old system, or keep it for some workflows](#phase-6-retire-the-old-system-or-keep-it-for-some-workflows).
+
+If you keep both systems for the long term, read [Run Infrahub alongside NetBox or Nautobot](./netbox-nautobot-side-by-side.mdx) instead.
+
+## Before you start
+
+The phases need these, from different people:
+
+- A Configuration Manager or an administrator registers the sync configuration.
+- An Adapter Manager or an administrator installs the [NetBox adapter](../integrations/netbox.mdx) or the [Nautobot adapter](../integrations/nautobot.mdx). The Sync image does not include them.
+- A Credential Manager or an administrator stores the credentials for the old system and for Infrahub. See [Store source credentials](../integrations/credentials.mdx).
+- Every other account can create a plan and apply it.
+
+The adapter pages give the tested versions of NetBox and Nautobot. The Nautobot adapter reads Nautobot 2.x only.
+
+## Phase 1: Prepare the Infrahub schema
+
+You load the data into an Infrahub schema that you design for the long term, not into a copy of the NetBox or Nautobot data model. Start from a schema that exists: the `infrahub/traditional-infrastructure-sot` collection for NetBox, or the example schema for Nautobot 2.x. [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx) lists them and describes how to load one into a branch. For NetBox, the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) provisions an Infrahub, loads the matching schema, creates the credentials and registers the `from-netbox` sync configuration.
+
+## Phase 2: Write the sync configuration
+
+Start from [`examples/netbox_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/netbox_to_infrahub/sync-configuration.yml) for NetBox, or [`examples/nautobot_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/nautobot_to_infrahub/sync-configuration.yml) for Nautobot 2.x, and replace the kinds and fields with those of your schema. [Write a sync configuration](../mapping/write-a-configuration.mdx) describes each part of the file. [Map NetBox and Nautobot data](./map-netbox-nautobot-data.mdx) describes the mapping model by model, the custom fields and the IP namespaces.
+
+For every kind that the sync creates, the fields that identify a node must cover one key of the kind in Infrahub: its human-friendly ID or one of its uniqueness constraints. The fields are the `identifiers` of the mapping or, when the mapping has none, its unique mapped attributes. The plan refuses to create a node of a kind that lacks a complete key; see [Destination key for Infrahub writes](../reference/schema-mapping.mdx#destination-key-for-infrahub-writes).
+
+## Phase 3: Load the first copy of the data
+
+Load one model at a time, beginning with the models that do not reference others, such as tags and locations. Add the next layer, such as racks and devices, after you check the previous one. Infrahub Sync writes the kinds in the order that the `reference` fields of the mapping set; see [Automatic write order](../reference/config.mdx#automatic-write-order).
+
+1. Create the branch for the first copy in Infrahub. A plan for a branch that does not exist fails.
+2. [Register the sync configuration](../mapping/register-and-validate.mdx), and [create a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan) for the branch. If the sync configuration declares `destination.settings.branch`, every run writes to that branch and ignores the branch that you give; see [Choose the destination branch](../mapping/register-and-validate.mdx#choose-the-destination-branch).
+3. Review the plan, model by model:
+   - Does the plan list creates for the right kinds of node?
+   - Does each field hold the value that you expect?
+   - Does each relationship resolve to the right node?
+   - Which records does the plan leave out, and for which problem? The apply needs your confirmation that you reviewed them.
+   - Does the plan list creates, updates or deletions that you did not expect? The plan lists a deletion for a node that has no record in the source, and an apply does not run it.
+4. [Apply the plan](../plan-and-apply/create-review-apply.mdx#apply-the-plan) to the same branch. The apply refuses a different branch, and it writes exactly the plan that you reviewed.
+5. Create a second plan. For an unchanged mapping, treat any create, update or deletion it lists as a change to investigate.
+
+The nodes are on the branch, and the default branch does not change until you merge the branch in Infrahub, for example with a Proposed Change, as the [NetBox demo tutorial](../tutorials/netbox-demo-to-infrahub.mdx) shows.
+
+[Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx) describes the review, the records that a plan leaves out, and the apply. The `sync` command is the one-step alternative: it creates and applies a new plan in one run with no review, after it asks you to confirm the destination and the branch; see [Sync without a review step](../plan-and-apply/sync-without-review.mdx).
+
+### Adopt namespaces in an Infrahub that already holds imported data
+
+Change the namespace of a prefix or an address after an earlier sync wrote data only when you must. Changing a mapping or its `identifiers` changes what later syncs create and match. It does not move nodes that an earlier sync wrote. A prefix or address that now resolves to a different namespace is created as a new node beside the old one. The old node stays, with its relationships, and the plan lists it as a deletion that an apply does not run.
+
+Create the plan on a branch and read it before you apply: the plan names every create, so you can see which prefixes and addresses appear under a new namespace. Afterwards, audit the old nodes and everything that points to them, such as interfaces and devices, and retire or re-point them deliberately in Infrahub. Infrahub Sync does not move or delete them.
+
+## Phase 4: Run both systems side by side
+
+After the first copy, start the sync on a schedule so that the changes made in the old system are written to Infrahub. [Run Infrahub alongside NetBox or Nautobot](./netbox-nautobot-side-by-side.mdx) describes how to decide which system owns which data, and [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx) describes the schedule.
+
+## Phase 5: Move each workflow to Infrahub
+
+This is the longest phase. Move one workflow at a time:
+
+1. Find each script, pipeline or dashboard that reads from the old system.
+2. Change it to read from Infrahub, with the Python SDK, `infrahubctl` or GraphQL.
+3. Check that Infrahub holds what the workflow reads:
+   - Every field that the workflow reads is named in the mapping. The sync compares and writes only the fields that the mapping names, and a plan cannot show a field that the mapping leaves out.
+   - The number of nodes of each kind that the run read matches the old system; see [Follow the stages of a plan](../plan-and-apply/create-review-apply.mdx#follow-the-stages-of-a-plan).
+   - A new plan lists no records left out, and no create or update that you did not expect.
+
+   {/* TODO: the product owner to confirm these three checks. They are reasoned from the plan and the run's read state; no source names the check that nothing was dropped. */}
+4. Make Infrahub the system that owns the model. At every sync, a node that matches a source record is overwritten with the source values of the mapped fields, so a person who edits a synced model in Infrahub loses the edit at the next sync. Remove the model from the mapping and register the file as the next version with `infrahub-sync configs version`. A schedule keeps running the version that it names, so [change the schedule to the new version](../automated-syncs/manage-schedules.mdx#change-a-schedule-to-a-newer-version). Then stop editing that data in NetBox or Nautobot.
+
+   {/* TODO: whether a model can leave the mapping while another entry still has a `reference` to it is not known. A Sync maintainer can confirm. */}
+
+If the destination sets `protect: true`, the values that the sync wrote stay protected after you remove the model from the mapping; see [Protection](../integrations/infrahub.mdx#protection).
+
+## Phase 6: Retire the old system, or keep it for some workflows
+
+When every workflow reads from Infrahub and the old system owns no data, you can decommission it. You can also keep it for the workflows where it remains the better tool, such as rack elevation, and sync a model into Infrahub only while a workflow in Infrahub reads it. A workflow that runs only in the old system needs no sync. [NetBox features and their Infrahub equivalents](./netbox-feature-equivalents.mdx) lists the features that Infrahub does not have.
+
+{/* TODO: the capabilities page and the messaging brief list "migrate completely and retire the old tool" as a capability after 3.0. The product owner confirms what this phase says about retirement. */}
+
+## What differs between NetBox and Nautobot
+
+The phases are the same for both systems. Use the [NetBox adapter](../integrations/netbox.mdx) or the [Nautobot adapter](../integrations/nautobot.mdx), and the matching example file. Nautobot 2.x has no site model: sites are records of `dcim.locations` with a location type.
+
+## Problems you can meet
+
+- **The first apply takes a long time.** Every node is a create in the first apply of a large installation. A later sync writes only the differences, but each plan reads the source and the destination in full. When the wait of the command ends first, the run continues on the Sync service. Raise `--wait-timeout` for a long apply; see [Wait for a command and read its output](../plan-and-apply/create-review-apply.mdx#wait-for-a-command-and-read-its-output).
+- **Custom fields do not appear in Infrahub.** NetBox and Nautobot custom fields are not synced until the mapping names them; see [Map NetBox and Nautobot data](./map-netbox-nautobot-data.mdx).
+
+## Related pages
+
+- [Run Infrahub alongside NetBox or Nautobot](./netbox-nautobot-side-by-side.mdx): keep both systems, and decide which owns which data.
+- [NetBox features and their Infrahub equivalents](./netbox-feature-equivalents.mdx): check a feature before you retire the old system.
+- [Schema mapping reference](../reference/schema-mapping.mdx): every key of the mapping.
+- [Schedule syncs](../automated-syncs/overview.mdx): start the sync at fixed times.

@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from infrahub_sync.cli import app
 from infrahub_sync.client import SyncClient
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = CliRunner()
@@ -88,14 +88,14 @@ def _without_current_options(text: str) -> str:
 # One row for every CLI consumer in envelope section 12. The HTTP details stay owned by
 # tests/client/test_client.py; this matrix closes the command-to-client side of the boundary.
 CLI_CLIENT_PARITY = (
-    ("configs register PACKAGE", "register_config", "POST /configs"),
-    ("configs version CONFIG_ID PACKAGE", "create_config_version", "POST /configs/{config_id}/versions"),
+    ("configs register CONFIGURATION", "register_config", "POST /configs"),
+    ("configs version CONFIG_ID CONFIGURATION", "create_config_version", "POST /configs/{config_id}/versions"),
     ("configs list", "list_configs", "GET /configs"),
     ("configs show CONFIG_ID", "get_config", "GET /configs/{config_id}"),
     ("configs show CONFIG_ID --version VERSION", "get_config_version", "GET /configs/{config_id}/versions/{version}"),
     ("configs versions CONFIG_ID", "list_config_versions", "GET /configs/{config_id}/versions"),
     ("configs validate CONFIG_ID VERSION", "validate_config", "POST /configs/{config_id}/versions/{version}/validate"),
-    ("configs check PACKAGE", "check_package", "POST /configs/validate"),
+    ("configs check CONFIGURATION", "check_configuration", "POST /configs/validate"),
     ("plan", "plan", "POST /runs"),
     ("sync", "sync", "POST /runs"),
     ("verify RUN_ID", "verify", "POST /runs/{run_id}/verify"),
@@ -172,7 +172,7 @@ def test_parity_matrix_is_exactly_the_accepted_cli_surface() -> None:
         "get_config_version",
         "list_config_versions",
         "validate_config",
-        "check_package",
+        "check_configuration",
         "plan",
         "sync",
         "verify",
@@ -480,7 +480,7 @@ def test_documented_example_packages_use_and_parse_the_registry_envelope() -> No
     )
     assert bare_registration.search(text) is None
 
-    package_paths = sorted((ROOT / "examples").glob("*/package.yml"))
+    package_paths = sorted((ROOT / "examples").glob("*/sync-configuration.yml"))
     assert package_paths
     for package_path in package_paths:
         relative_path = package_path.relative_to(ROOT).as_posix()
@@ -488,19 +488,21 @@ def test_documented_example_packages_use_and_parse_the_registry_envelope() -> No
         package_document = yaml.safe_load(package_path.read_text(encoding="utf-8"))
         config_document = yaml.safe_load(package_path.with_name("config.yml").read_text(encoding="utf-8"))
         assert package_document["configuration"] == config_document
-        ConfigurationPackage.model_validate(package_document)
+        SyncConfiguration.model_validate(package_document)
 
 
 def test_configuration_docs_describe_registered_worker_execution() -> None:
     config = " ".join((ROOT / "docs/docs/reference/config.mdx").read_text(encoding="utf-8").split())
-    migration = " ".join((ROOT / "docs/docs/migrating-from-netbox-or-nautobot.mdx").read_text(encoding="utf-8").split())
+    migration = " ".join(
+        (ROOT / "docs/docs/guides/migrate-from-netbox-nautobot.mdx").read_text(encoding="utf-8").split()
+    )
 
     assert "register it with `infrahub-sync configs register`" in config
     assert "service worker resolves the registered configuration" in config
-    assert "loads installed or pre-rendered adapter classes" in config
+    assert "loads the installed version of each adapter" in config
     assert "builds runtime models from the registered package" not in config
     assert "generated in the same folder" not in config
-    assert "registers the `from-netbox` configuration package" in migration
+    assert "registers the `from-netbox` sync configuration" in migration
     assert "generates the `from-netbox` sync code" not in migration
 
 

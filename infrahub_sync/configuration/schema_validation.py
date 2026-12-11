@@ -74,7 +74,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync.runtime_schema import DestinationSchemaSnapshot
 
-    from .models import ConfigurationPackage
+    from .models import SyncConfiguration
 
 _CODE_DESTINATION_SCHEMA_MISMATCH = "destination-schema-mismatch"
 _CODE_DESTINATION_SCHEMA_READ_FAILED = "destination-schema-read-failed"
@@ -100,7 +100,7 @@ class DestinationSchemaOptions:
 
     Presence is the opt-in: ``None`` on the operation keeps today's declared-content-only
     behavior byte-identical, with zero schema reads. ``branch`` is the Infrahub branch the
-    team names (`configs validate --branch`, spec 007 FR-034); ``None`` reads the package's
+    team names (`configs validate --branch`, spec 007 FR-034); ``None`` reads the sync configuration's
     declared destination branch.
 
     ``credential_values`` reads the fields of a stored credential by its name, for a
@@ -124,7 +124,7 @@ class DestinationSchemaOptions:
 
 @dataclass(frozen=True, slots=True)
 class DestinationSchemaValidation:
-    """Every schema-path finding for one package, with the judged snapshot's identity.
+    """Every schema-path finding for one sync configuration, with the judged snapshot's identity.
 
     ``schema_fingerprint`` is the consumed-semantics identity of the snapshot the content
     checks actually judged — ``None`` whenever no snapshot was read: a non-declaring
@@ -159,14 +159,14 @@ class DestinationSchemaValidation:
     not_read_reason: str | None = None
 
 
-def resolve_declared_destination_branch(package: ConfigurationPackage) -> str | None:
+def resolve_declared_destination_branch(sync_configuration: SyncConfiguration) -> str | None:
     """Resolve the destination branch validation reads, through the shared rule.
 
     Validation judges declared content and has no run request, so it passes no run
     branch: the result is the declared branch or ``"main"``, and ``None`` for a destination
     without branches (spec 036, FR-012). Execution calls the same resolver with the run's branch.
     """
-    destination = package.configuration.destination
+    destination = sync_configuration.configuration.destination
     return destination_branch(destination.settings, destination.name, None)
 
 
@@ -180,7 +180,7 @@ def _finding(*, code: str, location: str, message: str) -> ValidationFinding:
 
 
 def _schema_content_findings(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     snapshot: Mapping[str, Any],
 ) -> list[ValidationFinding]:
     """Judge every declared schema mapping against the snapshot, accumulating.
@@ -190,7 +190,7 @@ def _schema_content_findings(
     snapshot shape is not a mapping are treated as undeclared, never crashed on.
     """
     findings: list[ValidationFinding] = []
-    for index, mapping in enumerate(package.configuration.schema_mapping):
+    for index, mapping in enumerate(sync_configuration.configuration.schema_mapping):
         entry = snapshot.get(mapping.name)
         if not isinstance(entry, Mapping):
             findings.append(
@@ -250,7 +250,9 @@ def _schema_content_findings(
     return findings
 
 
-def _identity_findings(package: ConfigurationPackage, normalized: DestinationSchemaSnapshot) -> list[ValidationFinding]:
+def _identity_findings(
+    sync_configuration: SyncConfiguration, normalized: DestinationSchemaSnapshot
+) -> list[ValidationFinding]:
     """Report each mapped kind whose selected identity cannot key a create (spec 007 FR-037).
 
     The plan keys each create on the fields the generator selects as identifiers
@@ -260,15 +262,15 @@ def _identity_findings(package: ConfigurationPackage, normalized: DestinationSch
     """
     references = {
         mapping.name: {field.name: field.reference for field in mapping.fields or () if field.reference is not None}
-        for mapping in package.configuration.schema_mapping
+        for mapping in sync_configuration.configuration.schema_mapping
     }
     findings: list[ValidationFinding] = []
-    for index, mapping in enumerate(package.configuration.schema_mapping):
+    for index, mapping in enumerate(sync_configuration.configuration.schema_mapping):
         node = normalized.kinds.get(mapping.name)
         if node is None:
             continue
         mapped_fields = {field.name for field in mapping.fields or ()}
-        identifiers = get_identifiers(node=cast("NodeSchema", node), config=package.configuration) or ()
+        identifiers = get_identifiers(node=cast("NodeSchema", node), config=sync_configuration.configuration) or ()
         reason = writable_convergence_reason(
             node=node,
             identity_fields={field for field in identifiers if field in mapped_fields},
@@ -287,7 +289,9 @@ def _identity_findings(package: ConfigurationPackage, normalized: DestinationSch
     return findings
 
 
-def _dropdown_findings(package: ConfigurationPackage, normalized: DestinationSchemaSnapshot) -> list[ValidationFinding]:
+def _dropdown_findings(
+    sync_configuration: SyncConfiguration, normalized: DestinationSchemaSnapshot
+) -> list[ValidationFinding]:
     """Report each literal ``static`` value of a mapped Dropdown attribute that is not a choice.
 
     A value mapped from the source is checked by the plan, record by record (spec 007
@@ -295,7 +299,7 @@ def _dropdown_findings(package: ConfigurationPackage, normalized: DestinationSch
     or field the snapshot does not declare is reported by the mismatch checks instead.
     """
     findings: list[ValidationFinding] = []
-    for index, mapping in enumerate(package.configuration.schema_mapping):
+    for index, mapping in enumerate(sync_configuration.configuration.schema_mapping):
         node = normalized.kinds.get(mapping.name)
         if node is None:
             continue
@@ -318,7 +322,7 @@ def _dropdown_findings(package: ConfigurationPackage, normalized: DestinationSch
 
 
 def _access_findings(
-    package: ConfigurationPackage, accessor: DestinationAccessAccessor | None, branch: str | None
+    sync_configuration: SyncConfiguration, accessor: DestinationAccessAccessor | None, branch: str | None
 ) -> tuple[list[ValidationFinding], str | None]:
     """Report the permissions the import account lacks on `branch` and the lineage names it cannot use.
 
@@ -331,7 +335,7 @@ def _access_findings(
     if accessor is None or branch is None:
         return [], None
     try:
-        access = accessor(package, branch)
+        access = accessor(sync_configuration, branch)
     except DestinationSchemaReadError as exc:
         return [
             _finding(
@@ -349,7 +353,7 @@ def _access_findings(
                 f"{branch!r}, which writing kind {mapping.name!r} needs"
             ),
         )
-        for index, mapping in enumerate(package.configuration.schema_mapping)
+        for index, mapping in enumerate(sync_configuration.configuration.schema_mapping)
         if mapping.name in access.missing_by_kind
     ]
     for check in access.lineage:
@@ -380,7 +384,7 @@ def _given(token: str | None) -> AbstractContextManager[None]:
 
 
 def _stored_destination_token(
-    package: ConfigurationPackage, options: DestinationSchemaOptions | None, declarations: DeclarationSource
+    sync_configuration: SyncConfiguration, options: DestinationSchemaOptions | None, declarations: DeclarationSource
 ) -> str | None:
     """Return the token of the stored credential that the destination names, or ``None`` when it names none.
 
@@ -392,7 +396,7 @@ def _stored_destination_token(
         DestinationSchemaReadError: reason ``credentials``. No function reads stored
             credentials here, the credential cannot be read, or it holds no token field.
     """
-    destination = package.configuration.destination
+    destination = sync_configuration.configuration.destination
     if destination.credential is None:
         return None
     reader = None if options is None else options.credential_values
@@ -418,7 +422,7 @@ def _branch_phrase(branch: str | None) -> str:
 
 
 def collect_destination_schema_findings(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     options: DestinationSchemaOptions | None = None,
     *,
     declarations: DeclarationSource,
@@ -431,16 +435,16 @@ def collect_destination_schema_findings(
     that defect and its subtree is unevaluable — and checks independent of a failed read
     still report. Findings return in the stable ``sort_findings`` order.
 
-    The branch read is ``options.branch`` when given (spec 007 FR-034), else the package's
+    The branch read is ``options.branch`` when given (spec 007 FR-034), else the sync configuration's
     declared destination branch. ``declarations`` gives the declaration of the destination
     adapter.
     """
-    destination = package.configuration.destination
+    destination = sync_configuration.configuration.destination
     capabilities = find_adapter_capabilities(destination.name, declarations=declarations)
     if capabilities is None:
         return DestinationSchemaValidation(findings=(), schema_fingerprint=None)
     findings: list[ValidationFinding] = []
-    requested = requested_destination_write_operations(package.configuration.diffsync_flags)
+    requested = requested_destination_write_operations(sync_configuration.configuration.diffsync_flags)
     unsupported = requested - capabilities.supported_destination_write_operations
     if unsupported:
         rendered = ", ".join(sorted(unsupported))
@@ -477,12 +481,12 @@ def collect_destination_schema_findings(
         branch = (
             options.branch
             if options is not None and options.branch and destination_has_branches(destination.name)
-            else resolve_declared_destination_branch(package)
+            else resolve_declared_destination_branch(sync_configuration)
         )
         try:
-            token = _stored_destination_token(package, options, declarations)
+            token = _stored_destination_token(sync_configuration, options, declarations)
             with _given(token):
-                snapshot = accessor(package, branch)
+                snapshot = accessor(sync_configuration, branch)
         except DestinationSchemaReadError as exc:
             read_failure_reason = exc.reason
             findings.append(
@@ -497,10 +501,10 @@ def collect_destination_schema_findings(
             try:
                 normalized = normalize_destination_schema(snapshot)
                 fingerprint = compute_consumed_schema_fingerprint(
-                    configuration=package.configuration, snapshot=normalized
+                    configuration=sync_configuration.configuration, snapshot=normalized
                 )
-                findings.extend(_identity_findings(package, normalized))
-                findings.extend(_dropdown_findings(package, normalized))
+                findings.extend(_identity_findings(sync_configuration, normalized))
+                findings.extend(_dropdown_findings(sync_configuration, normalized))
             except UnsupportedSchemaSemanticsError:
                 # The worker refuses this snapshot too, so validation names the same
                 # defect rather than reporting only a missing fingerprint.
@@ -514,10 +518,10 @@ def collect_destination_schema_findings(
                         ),
                     )
                 )
-            findings.extend(_schema_content_findings(package, snapshot))
+            findings.extend(_schema_content_findings(sync_configuration, snapshot))
             with _given(token):
                 access_findings, read_failure_reason = _access_findings(
-                    package, capabilities.destination_access_accessor, branch
+                    sync_configuration, capabilities.destination_access_accessor, branch
                 )
             findings.extend(access_findings)
     return DestinationSchemaValidation(

@@ -147,12 +147,12 @@ def _terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: True)
 
 
-def test_yes_writes_the_package_next_to_the_input_after_the_report(config_file: Path) -> None:
+def test_yes_writes_the_configuration_next_to_the_input_after_the_report(config_file: Path) -> None:
     code, stdout, stderr = _convert(str(config_file), "--yes")
 
     assert code == 0, stderr
-    package = config_file.parent / "package.yml"
-    written = yaml.safe_load(package.read_text(encoding="utf-8"))
+    sync_configuration = config_file.parent / "sync-configuration.yml"
+    written = yaml.safe_load(sync_configuration.read_text(encoding="utf-8"))
     assert written["format_version"] == 1
     assert written["configuration"]["name"] == "from-netbox"
     assert "credentials" not in written
@@ -168,40 +168,40 @@ def test_yes_writes_the_package_next_to_the_input_after_the_report(config_file: 
     assert positions == sorted(positions)
     assert "  1. infrahub-sync credentials create netbox-token" in stdout
     assert "  2. infrahub-sync credentials create infrahub-token" in stdout
-    assert f"  3. infrahub-sync configs register {package}" in stdout
-    assert set(config_file.parent.iterdir()) == {config_file, package}
+    assert f"  3. infrahub-sync configs register {sync_configuration}" in stdout
+    assert set(config_file.parent.iterdir()) == {config_file, sync_configuration}
 
 
 def test_report_is_printed_before_the_question_and_nothing_is_written_before_it(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _terminal(monkeypatch)
-    package = config_file.parent / "package.yml"
+    sync_configuration = config_file.parent / "sync-configuration.yml"
 
     def _confirm(text: str, **_: object) -> bool:
-        assert not package.exists()
-        assert text == f"Write {package}?"
+        assert not sync_configuration.exists()
+        assert text == f"Write {sync_configuration}?"
         return True
 
     monkeypatch.setattr(cli.typer, "confirm", _confirm)
     code, stdout, stderr = _convert(str(config_file))
 
     assert code == 0, stderr
-    assert "Credentials (create each stored credential before you register the package):" in stdout
+    assert "Credentials (create each stored credential before you register the sync configuration):" in stdout
     assert "netbox-token (token)" in stdout
     assert "infrahub-token (token)" in stdout
-    assert package.exists()
+    assert sync_configuration.exists()
 
 
 def test_answer_y_at_a_terminal_writes(config_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _terminal(monkeypatch)
-    package = config_file.parent / "package.yml"
+    sync_configuration = config_file.parent / "sync-configuration.yml"
 
     code, stdout, stderr = _convert(str(config_file), stdin="y\n")
 
     assert code == 0, stderr
-    assert f"Write {package}? [y/N]" in stdout
-    assert package.exists()
+    assert f"Write {sync_configuration}? [y/N]" in stdout
+    assert sync_configuration.exists()
     assert "Next steps:" in stdout
 
 
@@ -216,7 +216,7 @@ def test_answer_n_or_empty_writes_nothing_and_exits_0(
     assert code == 0
     assert "nothing written" in stdout
     assert "Next steps:" not in stdout
-    assert not (config_file.parent / "package.yml").exists()
+    assert not (config_file.parent / "sync-configuration.yml").exists()
 
 
 def test_no_terminal_and_no_yes_writes_nothing_and_exits_1(config_file: Path) -> None:
@@ -225,30 +225,30 @@ def test_no_terminal_and_no_yes_writes_nothing_and_exits_1(config_file: Path) ->
     assert code == 1
     assert "Credentials (" in stdout
     assert "nothing written; run again with --yes" in stdout + stderr
-    assert not (config_file.parent / "package.yml").exists()
+    assert not (config_file.parent / "sync-configuration.yml").exists()
 
 
 def test_existing_output_without_force_exits_1_before_the_report(config_file: Path) -> None:
-    package = config_file.parent / "package.yml"
-    package.write_text("kept\n", encoding="utf-8")
+    sync_configuration = config_file.parent / "sync-configuration.yml"
+    sync_configuration.write_text("kept\n", encoding="utf-8")
 
     code, stdout, stderr = _convert(str(config_file), "--yes")
 
     assert code == 1
-    assert f"{package} exists; pass --force to replace it" in stderr
+    assert f"{sync_configuration} exists; pass --force to replace it" in stderr
     assert "Credentials (" not in stdout
-    assert package.read_text(encoding="utf-8") == "kept\n"
+    assert sync_configuration.read_text(encoding="utf-8") == "kept\n"
 
 
 def test_force_replaces_an_existing_output(config_file: Path) -> None:
-    package = config_file.parent / "package.yml"
-    package.write_text("kept\n", encoding="utf-8")
+    sync_configuration = config_file.parent / "sync-configuration.yml"
+    sync_configuration.write_text("kept\n", encoding="utf-8")
 
     code, _, stderr = _convert(str(config_file), "--yes", "--force")
 
     assert code == 0, stderr
-    assert yaml.safe_load(package.read_text(encoding="utf-8"))["format_version"] == 1
-    assert sorted(path.name for path in config_file.parent.iterdir()) == ["config.yml", "package.yml"]
+    assert yaml.safe_load(sync_configuration.read_text(encoding="utf-8"))["format_version"] == 1
+    assert sorted(path.name for path in config_file.parent.iterdir()) == ["config.yml", "sync-configuration.yml"]
 
 
 def test_output_sets_the_path(config_file: Path, tmp_path: Path) -> None:
@@ -259,7 +259,7 @@ def test_output_sets_the_path(config_file: Path, tmp_path: Path) -> None:
 
     assert code == 0, stderr
     assert yaml.safe_load(target.read_text(encoding="utf-8"))["format_version"] == 1
-    assert not (config_file.parent / "package.yml").exists()
+    assert not (config_file.parent / "sync-configuration.yml").exists()
     assert f"infrahub-sync configs register {target}" in stdout
 
 
@@ -281,19 +281,19 @@ def test_output_created_while_the_question_waits_is_not_replaced(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _terminal(monkeypatch)
-    package = config_file.parent / "package.yml"
+    sync_configuration = config_file.parent / "sync-configuration.yml"
 
     def _confirm(*_: object, **__: object) -> bool:
-        package.write_text("written meanwhile\n", encoding="utf-8")
+        sync_configuration.write_text("written meanwhile\n", encoding="utf-8")
         return True
 
     monkeypatch.setattr(cli.typer, "confirm", _confirm)
     code, _, stderr = _convert(str(config_file))
 
     assert code == 1
-    assert f"{package} exists; pass --force to replace it" in stderr
-    assert package.read_text(encoding="utf-8") == "written meanwhile\n"
-    assert sorted(path.name for path in config_file.parent.iterdir()) == ["config.yml", "package.yml"]
+    assert f"{sync_configuration} exists; pass --force to replace it" in stderr
+    assert sync_configuration.read_text(encoding="utf-8") == "written meanwhile\n"
+    assert sorted(path.name for path in config_file.parent.iterdir()) == ["config.yml", "sync-configuration.yml"]
 
 
 def test_write_failure_names_the_target_and_the_system_error(
@@ -305,14 +305,14 @@ def test_write_failure_names_the_target_and_the_system_error(
     monkeypatch.setattr(cli.tempfile, "NamedTemporaryFile", _refuse)
     code, _, stderr = _convert(str(config_file), "--yes")
 
-    package = config_file.parent / "package.yml"
+    sync_configuration = config_file.parent / "sync-configuration.yml"
     assert code == 1
-    assert f"error: cannot write {package}: Permission denied" in stderr
+    assert f"error: cannot write {sync_configuration}: Permission denied" in stderr
     assert "/a/path/that/is/not/printed" not in stderr
-    assert not package.exists()
+    assert not sync_configuration.exists()
 
 
-def test_file_system_without_hard_links_still_writes_the_package(
+def test_file_system_without_hard_links_still_writes_the_configuration(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def _no_hard_links(*_: object) -> None:
@@ -321,10 +321,10 @@ def test_file_system_without_hard_links_still_writes_the_package(
     monkeypatch.setattr(cli.os, "link", _no_hard_links)
     code, _, stderr = _convert(str(config_file), "--yes")
 
-    package = config_file.parent / "package.yml"
+    sync_configuration = config_file.parent / "sync-configuration.yml"
     assert code == 0, stderr
-    assert yaml.safe_load(package.read_text(encoding="utf-8"))["format_version"] == 1
-    assert sorted(path.name for path in config_file.parent.iterdir()) == ["config.yml", "package.yml"]
+    assert yaml.safe_load(sync_configuration.read_text(encoding="utf-8"))["format_version"] == 1
+    assert sorted(path.name for path in config_file.parent.iterdir()) == ["config.yml", "sync-configuration.yml"]
 
 
 def test_yaml_anchors_in_the_input_are_written_out_in_full(tmp_path: Path) -> None:
@@ -342,13 +342,13 @@ def test_yaml_anchors_in_the_input_are_written_out_in_full(tmp_path: Path) -> No
     code, _, stderr = _convert(str(config), "--yes")
 
     assert code == 0, stderr
-    text = (tmp_path / "package.yml").read_text(encoding="utf-8")
+    text = (tmp_path / "sync-configuration.yml").read_text(encoding="utf-8")
     assert "&id" not in text
     assert "*id" not in text
 
 
 def test_default_output_that_is_the_input_file_names_the_option(tmp_path: Path) -> None:
-    config = tmp_path / "package.yml"
+    config = tmp_path / "sync-configuration.yml"
     shutil.copyfile(NETBOX_EXAMPLE, config)
 
     code, _, stderr = _convert(str(config), "--yes")
@@ -369,7 +369,7 @@ def test_unreadable_file_exits_2(tmp_path: Path) -> None:
 
     assert code == 2
     assert "error: cannot read" in stderr
-    assert not (tmp_path / "package.yml").exists()
+    assert not (tmp_path / "sync-configuration.yml").exists()
 
 
 def test_invalid_yaml_reports_only_line_and_column(tmp_path: Path) -> None:
@@ -381,18 +381,18 @@ def test_invalid_yaml_reports_only_line_and_column(tmp_path: Path) -> None:
     assert code == 2
     assert "error: config.yml is not valid YAML at line 3, column" in stderr
     assert "canary-secret-value" not in stdout + stderr
-    assert not (tmp_path / "package.yml").exists()
+    assert not (tmp_path / "sync-configuration.yml").exists()
 
 
-def test_v3_package_input_exits_2(tmp_path: Path) -> None:
+def test_v3_configuration_input_exits_2(tmp_path: Path) -> None:
     source = tmp_path / "config.yml"
     source.write_text(yaml.safe_dump({"format_version": 1, "configuration": {}}), encoding="utf-8")
 
     code, _, stderr = _convert(str(source), "--yes")
 
     assert code == 2
-    assert "format_version: the file is already a V3 configuration package" in stderr
-    assert not (tmp_path / "package.yml").exists()
+    assert "format_version: the file is already a V3 sync configuration" in stderr
+    assert not (tmp_path / "sync-configuration.yml").exists()
 
 
 @pytest.mark.parametrize(
@@ -408,7 +408,7 @@ def test_input_that_is_not_a_v2_mapping_exits_2(tmp_path: Path, content: str) ->
 
     assert code == 2
     assert "error: config.yml cannot be converted" in stderr
-    assert not (tmp_path / "package.yml").exists()
+    assert not (tmp_path / "sync-configuration.yml").exists()
 
 
 # --- where the declaration of the source adapter comes from (spec 031, research R18) -------
@@ -422,7 +422,7 @@ def test_declaration_is_read_from_the_active_version(config_file: Path, sync_api
     assert code == 0, stderr
     assert sync_api.routes == [LIST_ROUTE, "GET /adapters/netbox/versions/1.10.0"]
     assert sync_api.bearers == [f"Bearer {API_TOKEN}"] * 2
-    written = yaml.safe_load((config_file.parent / "package.yml").read_text(encoding="utf-8"))
+    written = yaml.safe_load((config_file.parent / "sync-configuration.yml").read_text(encoding="utf-8"))
     assert written["configuration"]["source"]["credential"] == "netbox-token"
 
 
@@ -443,7 +443,7 @@ def test_declaration_of_the_active_version_decides_the_accepted_settings(
     assert "the netbox adapter does not accept this setting" in stderr
 
 
-def test_an_active_version_that_does_not_support_the_sync_api_is_refused_without_the_sync_package(
+def test_an_active_version_that_does_not_support_the_sync_api_is_refused_without_the_sync_configuration(
     config_file: Path, sync_api: FakeSyncAPI
 ) -> None:
     _register_versions(sync_api, _adapter_version(version="2.0.0", supported=False))
@@ -456,7 +456,7 @@ def test_an_active_version_that_does_not_support_the_sync_api_is_refused_without
         "(active: 2.0.0); an Adapter Manager installs a version that supports it"
     ]
     assert sync_api.routes == [LIST_ROUTE]
-    assert not (config_file.parent / "package.yml").exists()
+    assert not (config_file.parent / "sync-configuration.yml").exists()
 
 
 def test_adapter_the_sync_api_has_not_registered_is_refused_without_infp_654(
@@ -470,7 +470,7 @@ def test_adapter_the_sync_api_has_not_registered_is_refused_without_infp_654(
     assert "netbox is not a registered adapter; the known adapters are " in stderr
     assert "other" in stderr
     assert "INFP-654" not in stderr
-    assert not (config_file.parent / "package.yml").exists()
+    assert not (config_file.parent / "sync-configuration.yml").exists()
 
 
 def test_without_a_sync_api_address_the_error_names_both_sources(
@@ -485,7 +485,7 @@ def test_without_a_sync_api_address_the_error_names_both_sources(
     assert lines[:2] == ["error: client-input", "argument: service_url"]
     assert any("INFRAHUB_SYNC_API_URL" in line and "--api-url" in line for line in lines)
     assert lines[-1] == "hint: configs convert reads the declaration of the netbox adapter from the Sync API"
-    assert not (config_file.parent / "package.yml").exists()
+    assert not (config_file.parent / "sync-configuration.yml").exists()
 
 
 def test_a_sync_api_that_refuses_the_request_names_the_sync_api(config_file: Path, sync_api: FakeSyncAPI) -> None:
@@ -527,7 +527,7 @@ def test_the_adapter_file_option_is_removed(config_file: Path, tmp_path: Path, s
     assert code == 2
     assert "No such option: --adapter-file" in _ANSI.sub("", stderr)
     assert sync_api.routes == []
-    assert not (config_file.parent / "package.yml").exists()
+    assert not (config_file.parent / "sync-configuration.yml").exists()
 
 
 def test_infrahub_source_needs_neither_the_sync_api_nor_a_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -563,7 +563,7 @@ def test_visible_v2_address_variable_is_reported_and_written(
     assert code == 0, stderr
     assert "from NETBOX_ADDRESS (config.yml had https://demo.netbox.dev)" in stdout
     assert "v2 variables visible here: NETBOX_ADDRESS" in stdout
-    written = yaml.safe_load((config_file.parent / "package.yml").read_text(encoding="utf-8"))
+    written = yaml.safe_load((config_file.parent / "sync-configuration.yml").read_text(encoding="utf-8"))
     assert written["configuration"]["source"]["settings"]["url"] == "https://netbox.example.com"
 
 
@@ -572,7 +572,7 @@ def test_source_url_flag_overrides_the_file(config_file: Path) -> None:
 
     assert code == 0, stderr
     assert "from --source-url" in stdout
-    written = yaml.safe_load((config_file.parent / "package.yml").read_text(encoding="utf-8"))
+    written = yaml.safe_load((config_file.parent / "sync-configuration.yml").read_text(encoding="utf-8"))
     assert written["configuration"]["source"]["settings"]["url"] == "https://nb.internal"
 
 
@@ -621,7 +621,7 @@ def test_refusal_prints_every_reason_to_stderr_in_the_contract_layout(tmp_path: 
     assert stderr.splitlines() == [
         "error: config.yml cannot be converted (2 reasons)",
         "  source.adapter          ./custom_adapter.py:MockdbAdapter   "
-        "custom adapters are not available in this release (INFP-654, planned for 3.0)",
+        "an adapter value other than the v2 module of the named adapter is not supported; install the adapter from Git as an adapter version",
         "  destination.name        peeringmanager                      "
         "the peeringmanager adapter does not declare the role destination",
     ]
@@ -685,7 +685,7 @@ def test_a_peering_manager_destination_converts_without_a_schema_read(
     assert code == 0, stderr
     assert sync_api.routes == [LIST_ROUTE, "GET /adapters/peeringmanager/versions/2.0.0"]
     assert "--live-schema reads only the schema of an Infrahub destination" in stdout
-    written = yaml.safe_load((tmp_path / "package.yml").read_text(encoding="utf-8"))
+    written = yaml.safe_load((tmp_path / "sync-configuration.yml").read_text(encoding="utf-8"))
     assert written["configuration"]["destination"]["name"] == "peeringmanager"
     assert written["configuration"]["destination"]["credential"] == "peeringmanager-token"
 
@@ -731,8 +731,8 @@ def test_an_infrahub_destination_still_gets_the_live_schema_fill(
     filled: list[str] = []
 
     def _fill(result: ConversionResult, **_declarations: object) -> ConversionResult:
-        assert result.package is not None
-        filled.append(result.package["configuration"]["destination"]["name"])
+        assert result.sync_configuration is not None
+        filled.append(result.sync_configuration["configuration"]["destination"]["name"])
         return result
 
     monkeypatch.setattr(conversion_live_schema, "with_live_schema", _fill)
@@ -765,7 +765,7 @@ def test_refusal_without_a_printable_value_has_an_empty_value_column(tmp_path: P
         "the address from config.yml holds a user name or password; remove it from the address and pass it as a credential"
     )
     assert _CANARY not in stderr
-    assert not (tmp_path / "package.yml").exists()
+    assert not (tmp_path / "sync-configuration.yml").exists()
 
 
 # --- the stored credentials to create (spec 027, User Story 3) ----------------------------
@@ -842,19 +842,19 @@ def test_report_lists_each_credential_with_its_fields_and_its_command(account_co
     assert steps == [
         "  1. infrahub-sync credentials create infrahub-token",
         "  2. infrahub-sync credentials create aci-account --username <username>",
-        f"  3. infrahub-sync configs register {account_config_file.parent / 'package.yml'}",
+        f"  3. infrahub-sync configs register {account_config_file.parent / 'sync-configuration.yml'}",
     ]
 
 
-def test_report_and_package_never_hold_a_literal_credential_value(account_config_file: Path) -> None:
+def test_report_and_configuration_never_hold_a_literal_credential_value(account_config_file: Path) -> None:
     code, stdout, stderr = _convert(str(account_config_file), "--yes")
 
     assert code == 0
-    package = (account_config_file.parent / "package.yml").read_text(encoding="utf-8")
+    sync_configuration = (account_config_file.parent / "sync-configuration.yml").read_text(encoding="utf-8")
     assert not _holds_literal(stdout)
     assert not _holds_literal(stderr)
-    assert not _holds_literal(package)
-    written = yaml.safe_load(package)["configuration"]
+    assert not _holds_literal(sync_configuration)
+    written = yaml.safe_load(sync_configuration)["configuration"]
     assert written["source"]["credential"] == "aci-account"
     assert not {"username", "password"} & set(written["source"]["settings"])
     assert "token" not in written["destination"]["settings"]
@@ -888,10 +888,10 @@ def _refused_registration(*credentials: dict[str, Any], reason: str = "credentia
     return httpx.Response(422, json={"error": error})
 
 
-def _register(package: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[int, str, str]:
+def _register(sync_configuration: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[int, str, str]:
     monkeypatch.setenv("INFRAHUB_SYNC_API_URL", "http://127.0.0.1:8001")
     monkeypatch.setenv("INFRAHUB_SYNC_API_TOKEN", "ifs_convert_test_token")
-    result = RUNNER.invoke(app, ["configs", "register", str(package)])
+    result = RUNNER.invoke(app, ["configs", "register", str(sync_configuration)])
     return result.exit_code, result.stdout, result.stderr
 
 
@@ -900,16 +900,16 @@ def test_registration_before_the_credentials_exist_names_each_missing_credential
 ) -> None:
     code, _, stderr = _convert(str(account_config_file), "--yes")
     assert code == 0, stderr
-    package = account_config_file.parent / "package.yml"
+    sync_configuration = account_config_file.parent / "sync-configuration.yml"
     sync_api.answers["POST /configs"] = _refused_registration(
         {"block": "source", "name": "aci-account", "code": "credential-not-found", "fields": ["password", "username"]},
         {"block": "destination", "name": "infrahub-token", "code": "credential-not-found", "fields": ["token"]},
     )
 
-    code, _, stderr = _register(package, monkeypatch)
+    code, _, stderr = _register(sync_configuration, monkeypatch)
 
     assert code == 1
-    sent = cast("dict[str, Any]", sync_api.body())["package"]["configuration"]
+    sent = cast("dict[str, Any]", sync_api.body())["configuration"]["configuration"]
     assert sent["source"]["credential"] == "aci-account"
     assert sent["destination"]["credential"] == "infrahub-token"
     lines = stderr.splitlines()
@@ -957,7 +957,7 @@ def test_registration_names_the_fields_that_a_stored_credential_does_not_hold(
         reason="credential-field-missing",
     )
 
-    code, _, stderr = _register(config_file.parent / "package.yml", monkeypatch)
+    code, _, stderr = _register(config_file.parent / "sync-configuration.yml", monkeypatch)
 
     assert code == 1
     assert f"credential: source names netbox-token, {line}" in stderr.splitlines()
@@ -971,7 +971,7 @@ def test_registration_refused_by_a_sync_api_that_sends_no_details_prints_the_rea
     del answer["error"]["details"]
     sync_api.answers["POST /configs"] = httpx.Response(422, json=answer)
 
-    code, _, stderr = _register(config_file.parent / "package.yml", monkeypatch)
+    code, _, stderr = _register(config_file.parent / "sync-configuration.yml", monkeypatch)
 
     assert code == 1
     assert "reason: credential-not-found" in stderr.splitlines()
@@ -1001,7 +1001,7 @@ def test_registration_refusal_with_malformed_details_is_a_protocol_error(
     answer["error"]["details"] = details
     sync_api.answers["POST /configs"] = httpx.Response(422, json=answer)
 
-    code, _, stderr = _register(config_file.parent / "package.yml", monkeypatch)
+    code, _, stderr = _register(config_file.parent / "sync-configuration.yml", monkeypatch)
 
     assert code == 1
     assert stderr.splitlines()[0] == "error: protocol"

@@ -17,7 +17,7 @@ The Compose deployment runs five long-running services on one host:
 
 | Component | Responsibility |
 | --- | --- |
-| Sync API | Accepts configuration packages and run requests; returns product records, plans and results. |
+| Sync API | Accepts sync configurations and run requests; returns product records, plans and results. |
 | Prefect server | Schedules flow runs and records their execution state and logs. |
 | Sync worker | Polls a Prefect work pool and starts a process to execute each service flow run. Its adapters read the source and read or write the destination. |
 | PostgreSQL | Stores Sync product records and Prefect execution records in separate databases. |
@@ -43,8 +43,8 @@ Sync worker ──polls──> Prefect server
 
 The CLI accesses the Sync API; it does not run adapters or read the worker's filesystem.
 Bootstrap jobs create the databases, artifact bucket, work pool and service deployment
-before the API and worker start. Configuration packages are registered separately.
-See [Compose deployment](../../docs/docs/compose-deployment.mdx) for the operating procedure.
+before the API and worker start. Sync configurations are registered separately.
+See [Install & configure](../../docs/docs/deploy/install/overview.mdx) for the operating procedure.
 
 ### One registered run
 
@@ -53,10 +53,10 @@ is one execution associated with it; planning, verification and apply can have s
 Prefect execution IDs for the same product run.
 
 1. **Submit.** The API reads the selected registered configuration version and binds the
-   product run to its configuration ID, version and package checksum. It reserves the run
+   product run to its configuration ID, version and sync configuration checksum. It reserves the run
    before submitting the requested stage to Prefect, then stores the Prefect execution link.
-2. **Execute.** The worker claims that execution, reads the registered package and asks the
-   Sync API for the values of the stored credentials that the package names. For planning, it reads the destination schema and builds
+2. **Execute.** The worker claims that execution, reads the registered sync configuration and asks the
+   Sync API for the values of the stored credentials that the sync configuration names. For planning, it reads the destination schema and builds
    runtime models before loading the source and destination data.
 3. **Save the plan.** The engine compares the two datasets and records the proposed
    operations. The worker publishes an internal plan checkpoint and then the review
@@ -80,7 +80,7 @@ while they work. For `sync`, the lock covers planning, verification and apply. T
 writes for that configuration; it is not a lock on every destination object that other
 configurations or external tools might change.
 
-For command examples, follow the [reviewed-run procedure](../../docs/docs/compose-deployment.mdx#the-operator-sequence).
+For command examples, follow the [reviewed-run procedure](../../docs/docs/plan-and-apply/create-review-apply.mdx#the-operator-sequence).
 For the stage entrypoints, see [Prefect orchestration](orchestration-prefect.md#registered-service-integration).
 
 ### Read state of each side of a plan
@@ -302,14 +302,14 @@ its plan from object storage, not from a shared cache directory.
 Replacing an API or worker process preserves the database and object-store volumes.
 Retained records do not guarantee that an interrupted write resumes. If the outcome of a write
 is uncertain, inspect its evidence and the destination before creating a fresh plan;
-follow the [uncertain-write procedure](../../docs/docs/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
-Follow the [stop, restart and reset procedure](../../docs/docs/compose-deployment.mdx#stop-restart-and-reset)
+follow the [uncertain-write procedure](../../docs/docs/history-and-recovery/recover.mdx#reconcile-a-write-with-an-unknown-outcome).
+Follow the [stop, restart and reset procedure](../../docs/docs/deploy/maintain/upgrade.mdx#stop-restart-and-reset)
 to choose between replacing processes and deleting durable state.
 
 The qualified deployment is one Linux amd64 host. Process workers and separate storage
 services do not establish support for multi-host deployment or high availability.
 There is no verified backup, restore or in-place migration procedure.
-See [supported platforms and limits](../../docs/docs/operations/supported-platforms-and-limits.mdx)
+See [supported platforms and limits](../../docs/docs/deploy/install/platforms-and-limits.mdx)
 for the qualification boundary, and [durable product records](../../docs/docs/reference/durable-product-records.mdx)
 for storage settings and retained data.
 
@@ -332,7 +332,7 @@ the source is read-only, and writes target the destination. An adapter can serve
 role only if it implements that role's operations.
 
 The worker resolves registered adapters from installed code and checks their declared
-capabilities. See [configuration foundation](configuration-foundation.md) for package
+capabilities. See [configuration foundation](configuration-foundation.md) for sync configuration
 validation and stored credential names, and [schema mapping](schema-mapping.md) for resource
 and field comparisons.
 
@@ -352,7 +352,7 @@ Registered runs build DiffSync models in memory from the destination schema thro
 For adapter development and the direct configuration-directory path,
 `infrahub_sync/generator/` renders models from Jinja2 templates and `plugin_loader.py`
 resolves adapter classes. Filesystem adapter paths belong to that development route;
-a registered package cannot declare one. See [local adapters](../../docs/docs/adapters/local-adapters.mdx).
+a registered sync configuration cannot declare one. See [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx).
 
 ### See also
 

@@ -6,7 +6,7 @@ response models, its compatibility handshake, its bearer plumbing, and its bound
 module drives the documented cycle — register, validate, plan, wait, apply, wait,
 `get_results` — through the shipped client against the running stack.
 
-It shares the Sync API smoke's setup and package, so the two converge on the same
+It shares the Sync API smoke's setup and sync configuration, so the two converge on the same
 branch in either order: the source is mirrored from the destination first and only the
 shared device is left differing, leaving exactly one update to plan.
 """
@@ -26,7 +26,7 @@ from tests.dev_stack.smoke.test_service_api import (
     device_types,
     infrahub_client,
     seed_source_branch,
-    smoke_package,
+    smoke_configuration,
     unwritten_plan_reasons,
 )
 
@@ -49,7 +49,7 @@ def test_sync_client_registers_plans_and_applies_against_the_service(smoke_env: 
     with SyncClient(smoke_env["urls"]["sync_api"], smoke_env["bearer_token"], timeout=30.0) as client:
         registered = client.register_config(
             ConfigMutationRequest(
-                package=smoke_package(smoke_env["urls"]["infrahub"]),
+                configuration=smoke_configuration(smoke_env["urls"]["infrahub"]),
                 reason="Python client smoke: register the smoke configuration",
             ),
             _key(),

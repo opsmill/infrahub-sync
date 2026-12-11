@@ -31,7 +31,7 @@ from infrahub_sync.adapter_files.declaration import (
     parse_packaged_declaration,
     relative_mapping_endpoints,
 )
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
     UnknownCredentialMethodError,
@@ -152,7 +152,7 @@ def test_there_is_one_declaration_for_each_adapter_of_the_table() -> None:
     assert list(PACKAGED_DECLARATIONS.names()) == ["infrahub"]
 
 
-def test_the_sync_package_has_no_declarations_directory() -> None:
+def test_the_sync_configuration_has_no_declarations_directory() -> None:
     """The IP Fabric declaration was the last one in `declarations/` (T072); the reading is gone (T073)."""
     assert not (ADAPTERS / "declarations").exists()
 
@@ -312,12 +312,12 @@ _ENDPOINTS: tuple[str | None, ...] = (
 )
 
 
-def _package(source: str, destination: str) -> ConfigurationPackage:
+def _configuration(source: str, destination: str) -> SyncConfiguration:
     mappings = [
         {"name": f"InfraKind{index}"} if endpoint is None else {"name": f"InfraKind{index}", "mapping": endpoint}
         for index, endpoint in enumerate(_ENDPOINTS)
     ]
-    return ConfigurationPackage.model_validate(
+    return SyncConfiguration.model_validate(
         {
             "format_version": 1,
             "configuration": {
@@ -338,31 +338,31 @@ _REFUSED_ENDPOINTS = (4, 5, 6, 7, 8, 9, 10)
 @pytest.mark.parametrize("role", ["source", "destination"])
 @pytest.mark.parametrize("source", ["genericrestapi", "peeringmanager", "netbox"])
 def test_the_rule_gives_the_findings_of_the_check_it_replaces(source: str, role: AdapterRole) -> None:
-    package = _package(source, "infrahub")
+    sync_configuration = _configuration(source, "infrahub")
     block = source if role == "source" else "infrahub"
     message = (
         f"{block} schema mapping endpoints must be a relative request path without authority, "
         "user information, query parameters, or fragments"
     )
 
-    findings = relative_mapping_endpoints(package, role)
+    findings = relative_mapping_endpoints(sync_configuration, role)
 
     assert [(item.code, item.severity, item.location, item.message) for item in findings] == [
         ("unsafe-rest-request-endpoint", "error", f"/configuration/schema_mapping/{index}/mapping", message)
         for index in _REFUSED_ENDPOINTS
     ]
-    assert apply_rules([RELATIVE_MAPPING_ENDPOINTS], package, role) == findings
+    assert apply_rules([RELATIVE_MAPPING_ENDPOINTS], sync_configuration, role) == findings
 
 
 @pytest.mark.parametrize("name", ["genericrestapi", "peeringmanager"])
 def test_the_check_of_a_declaration_with_the_rule_gives_the_findings_of_the_rule(name: str) -> None:
     """The declaration is the one of the Sync package, or of the project of the adapter (`adapters/<name>/`)."""
-    package = _package(name, "infrahub")
+    sync_configuration = _configuration(name, "infrahub")
     validator = adapter_validator(_maintained_declaration(name))
 
     assert validator is not None
-    assert validator(package, "source") == relative_mapping_endpoints(package, "source")
-    assert len(validator(package, "source")) == len(_REFUSED_ENDPOINTS)
+    assert validator(sync_configuration, "source") == relative_mapping_endpoints(sync_configuration, "source")
+    assert len(validator(sync_configuration, "source")) == len(_REFUSED_ENDPOINTS)
 
 
 @pytest.mark.parametrize("name", [name for name in NAMES if name not in {"genericrestapi", "peeringmanager"}])

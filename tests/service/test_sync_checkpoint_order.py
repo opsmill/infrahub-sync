@@ -23,7 +23,7 @@ from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import RunResult
 from infrahub_sync.plan.checksum import source_snapshot_records
@@ -41,7 +41,11 @@ from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.checkpoints import FINAL_RUN_FILE_MEMBER
 from infrahub_sync.service.flow import service_sync_run
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, credential_package
+from tests.configuration.validation_configurations import (
+    DESTINATION_CREDENTIAL,
+    SOURCE_CREDENTIAL,
+    credential_configuration,
+)
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.plan.artifact_fixtures import operation_record
 from tests.service.execution_fixtures import (
@@ -57,7 +61,7 @@ if TYPE_CHECKING:
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
-# The fields that the Sync API releases for each block of the registered package.
+# The fields that the Sync API releases for each block of the registered sync configuration.
 RELEASED = {"source": {"token": "sync-source-canary"}, "destination": {"token": "sync-destination-canary"}}
 FLOW_RUN_ID = "c73e1a4d-8b26-4f19-9e35-0a2c7d41b8f6"
 WORKER_ID = "9e1f2a08-6c74-4b3d-8a51-2f7e0c9b46d3"
@@ -141,8 +145,8 @@ def stage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _SyncStage:
     inner = local_product_projection(tmp_path / "product")
     create_stored_credential_names(inner, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     serve_released_credentials(monkeypatch, service_flow, RELEASED, projection=inner)
-    registered = inner.create_configuration(credential_package())
-    binding = (registered.config_id, registered.registry_version, registered.package_checksum)
+    registered = inner.create_configuration(credential_configuration())
+    binding = (registered.config_id, registered.registry_version, registered.configuration_checksum)
     inner.create_run(
         ProductRun(
             run_id=RUN_ID,
@@ -150,7 +154,7 @@ def stage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _SyncStage:
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -167,7 +171,7 @@ def stage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _SyncStage:
     stored = inner.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content),
+        SyncConfiguration.model_validate(stored.declared_content),
         directory=str(tmp_path),
         released=RELEASED,
         declarations=PACKAGED_DECLARATIONS,

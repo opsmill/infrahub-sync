@@ -446,16 +446,16 @@ class FakeCli:
             else:
                 self.read["adapters"] = sorted(path.name for path in directory.iterdir() if path.is_dir())
         if "convert" in command:
-            # The gate rewrites the package the conversion wrote to the worker's addresses.
+            # The gate rewrites the sync configuration the conversion wrote to the worker's addresses.
             source = Path(command[command.index("convert") + 1])
-            package = {
+            sync_configuration = {
                 "format_version": 1,
                 "configuration": {
                     "source": {"name": "netbox", "settings": {"url": "http://localhost:8001"}},
                     "destination": {"name": "infrahub", "settings": {"url": "http://localhost:8080"}},
                 },
             }
-            (source.parent / "package.yml").write_text(yaml.safe_dump(package), encoding="utf-8")
+            (source.parent / "sync-configuration.yml").write_text(yaml.safe_dump(sync_configuration), encoding="utf-8")
         if "register" in command:
             registered = Path(command[command.index("register") + 1])
             self.read["registered"] = yaml.safe_load(registered.read_text(encoding="utf-8"))
@@ -516,7 +516,7 @@ def test_v2_gate_runs_v2_from_pypi_on_the_gate_branch(runner: ModuleType, monkey
     assert cli.read["adapters"] == ["infrahub", "netbox"]
 
 
-def test_v2_gate_plans_the_converted_package_and_keeps_the_result(
+def test_v2_gate_plans_the_converted_configuration_and_keeps_the_result(
     runner: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     destination: list[tuple[dict[str, str], dict[str, str]]],
@@ -531,7 +531,7 @@ def test_v2_gate_plans_the_converted_package_and_keeps_the_result(
     assert convert[-2:] == ("--live-schema", "--yes")
     assert convert_env["NETBOX_ADDRESS"] == CONTEXT["netbox_address"]
     assert convert_env["INFRAHUB_ADDRESS"] == CONTEXT["infrahub_address"]
-    # The NetBox declaration comes from the Sync API that the package is registered with (spec 031, R18).
+    # The NetBox declaration comes from the Sync API that the sync configuration is registered with (spec 031, R18).
     assert "--adapter-file" not in convert
     assert convert_env["INFRAHUB_SYNC_API_URL"] == GATE_ENV["INFRAHUB_SYNC_API_URL"]
     settings = cli.read["registered"]["configuration"]
@@ -539,7 +539,7 @@ def test_v2_gate_plans_the_converted_package_and_keeps_the_result(
     assert settings["destination"]["settings"]["url"] == "http://infrahub-server:8000"
     register, plan = cli.commands[4], cli.commands[5]
     assert register[4:6] == ("configs", "register")
-    assert register[6].endswith("package.yml")
+    assert register[6].endswith("sync-configuration.yml")
     assert plan[plan.index("--branch") + 1] == "v2-gate"
     assert [command[4:] for command in cli.commands[-3:]] == [
         ("runs", "plan", "gate-1", "--detail"),

@@ -35,7 +35,7 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 from structlog.testing import capture_logs
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import ScheduleRecord, local_product_projection
 from infrahub_sync.service import branch_review, credential_client
 from infrahub_sync.service import flow as service_flow
@@ -46,7 +46,7 @@ from infrahub_sync.service.credential_crypto import CredentialCipher
 from infrahub_sync.service.schedule_admission import admit_scheduled_start
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.settings import WorkerSettings
-from tests.configuration.validation_packages import SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import SOURCE_CREDENTIAL
 from tests.helpers.removed_credential_format import store_in_removed_format
 from tests.helpers.stored_credentials import (
     TEST_ENCRYPTION_KEY,
@@ -61,7 +61,7 @@ from tests.service.schedule_fixtures import (
     WORKER_ID,
     FakeOrchestration,
     ScheduleApi,
-    package,
+    sync_configuration,
 )
 
 if TYPE_CHECKING:
@@ -93,14 +93,14 @@ def _holds_a_value(text: str) -> bool:
     return any(marker in text for marker in MARKERS)
 
 
-def _package(name: str = "from-netbox", *, stored: bool = True) -> ConfigurationPackage:
-    """Return a package whose destination names the stored credential, or no credential at all."""
-    data = package(name).model_dump(mode="json")
+def _configuration(name: str = "from-netbox", *, stored: bool = True) -> SyncConfiguration:
+    """Return a sync configuration whose destination names the stored credential, or no credential at all."""
+    data = sync_configuration(name).model_dump(mode="json")
     if stored:
         data["configuration"]["destination"]["credential"] = DESTINATION_CREDENTIAL
     else:
         data["configuration"]["destination"].pop("credential")
-    return ConfigurationPackage.model_validate(data)
+    return SyncConfiguration.model_validate(data)
 
 
 @dataclass
@@ -218,9 +218,9 @@ def _build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, key: bytes | None
     seed_accounts(store, ACCOUNTS, environment_token=True)
     apply_worker_account(store, WORKER_TOKEN)
     create_stored_credential(store, DESTINATION_CREDENTIAL, {"token": DESTINATION_TOKEN})
-    # The source of the shared package names a credential too; no test of this file reads its value.
+    # The source of the shared sync configuration names a credential too; no test of this file reads its value.
     create_stored_credential_names(store, SOURCE_CREDENTIAL)
-    config_id = store.create_configuration(_package()).config_id
+    config_id = store.create_configuration(_configuration()).config_id
     resolver = StoreAccountResolver(
         store, idle_seconds=IDLE_SECONDS, admin_token=ADMIN_TOKEN, worker_token=WORKER_TOKEN
     )
@@ -305,7 +305,7 @@ def test_a_branch_row_without_a_proposed_change_or_in_a_final_state_is_not_read(
 
 def test_the_rows_of_another_schedule_are_not_read(states: States) -> None:
     # A configuration has one schedule, so the other schedule has its own configuration.
-    other = states.store.create_configuration(_package("from-netbox-other")).config_id
+    other = states.store.create_configuration(_configuration("from-netbox-other")).config_id
     states.schedule(OTHER_SCHEDULE_ID, config_id=other)
     mine = states.earlier_run("pc-1")
     states.earlier_run("pc-9", day=1, schedule_id=OTHER_SCHEDULE_ID)
@@ -357,7 +357,7 @@ def test_a_destination_that_names_no_stored_credential_is_refused_before_any_rea
     states: States, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("INFRAHUB_API_TOKEN", API_PROCESS_TOKEN)
-    config_id = states.store.create_configuration(_package("from-netbox-other", stored=False)).config_id
+    config_id = states.store.create_configuration(_configuration("from-netbox-other", stored=False)).config_id
     states.schedule(OTHER_SCHEDULE_ID, config_id=config_id)
     states.earlier_run("pc-1", schedule_id=OTHER_SCHEDULE_ID)
 
@@ -404,7 +404,7 @@ def test_an_unknown_schedule_is_not_found(states: States) -> None:
 
 def test_a_version_stored_in_the_removed_credential_format_is_refused_before_any_read(states: States) -> None:
     states.earlier_run("pc-open-1")
-    store_in_removed_format(states.tmp_path, states.api.config_id, 1, _package().declared_content())
+    store_in_removed_format(states.tmp_path, states.api.config_id, 1, _configuration().declared_content())
 
     error = _refused(states.read(), 422, "credential-format-removed")
 

@@ -1,0 +1,148 @@
+---
+title: Choose Docker Compose or Kubernetes
+description: Compare installing Infrahub Sync with Docker Compose on one server and with a Helm chart in a Kubernetes cluster, and look up what a Kubernetes release creates.
+---
+
+Infrahub Sync installs from one container image, which runs as a set of services. You install the set on one server with Docker Compose, or into one namespace of a Kubernetes cluster with the `infrahub-sync` Helm chart. Choose Docker Compose to evaluate Infrahub Sync, or to run it for a team on one host, with no source checkout and no Python environment on the host. Choose Kubernetes when your team already runs its services in a cluster and wants Infrahub Sync there.
+
+{/* TODO: the situation that makes a team choose one installation over the other is reasoned from the plan, not sourced. The product owner can confirm it. Source: plan line 2712. */}
+
+## What every installation runs
+
+Every installation runs the Sync API, the worker, a Prefect server, PostgreSQL and S3-compatible object storage. The Sync API, the worker, the Prefect server and the start-up job run the Sync image. PostgreSQL and the object store run their own images. You connect to the Sync API with the `infrahub-sync` CLI or the web interface.
+
+On the first start, a start-up job creates the databases and their roles, the product schema, the bucket, the group of workers and the Prefect deployment. The Sync API and the worker start after it. [What the Compose file runs](../../get-started/install.mdx#get-the-file) lists the services of the Compose installation.
+
+## Compare the two installations
+
+| | Docker Compose | Kubernetes |
+| --- | --- | --- |
+| Where it runs | One server. | One namespace of a cluster. |
+| What the host needs | Linux on `amd64` or `arm64`, Docker, and Docker Compose 2.24 or later. No source checkout and no Python. | A cluster where you can create a namespace, and a default storage class or one you name. Kubernetes 1.36 or 1.37, Helm 4 and `kubectl`. |
+| Reaching the Sync API | Port 8001 on `127.0.0.1` by default, over plain HTTP. The installation has no TLS. | A `ClusterIP` Service on port 8000, reached through a port forward. An Ingress or a Gateway API route can expose it, with TLS ending there. |
+| What was tested | `amd64` only, on a server with nothing else installed. | One Sync API and one worker. An Ingress or Gateway API route with TLS was not tested on a cluster. OpenShift was not tested. |
+| Where the file comes from | `docker-compose.yml` in the tag of each release. | The chart in [opsmill/infrahub-helm](https://github.com/opsmill/infrahub-helm), at `charts/infrahub-sync`. The chart is not in the registry yet, so you install it from a checkout of that repository. |
+| Where the steps are | The Docker Compose tab of [Start the service](../../get-started/install.mdx#start-the-service). | The Kubernetes tab of [Start the service](../../get-started/install.mdx#start-the-service). |
+
+[Supported platforms and limits](./platforms-and-limits.mdx) lists the tested versions. [Service settings](../../reference/service-settings.mdx) lists the settings of each installation.
+
+{/* TODO: the plan rule says overview pages describe only what is built, and the chart is not published (opsmill/infrahub-helm#129 is open). This page describes Kubernetes because the install page already has a Kubernetes tab. The product owner can confirm. Source: plan line 2745. */}
+
+## What neither installation includes
+
+Neither installation has an upgrade that keeps past syncs, a backup and restore procedure, or an in-place migration of stored records. Both keep their data in a PostgreSQL volume and an object storage volume. To move to a new release today, you replace the installation, which deletes the data in those volumes (see [Upgrade Infrahub Sync](../maintain/upgrade.mdx)). These limits apply to both installations, so they do not decide between them.
+
+## What a Kubernetes release contains
+
+Every resource name starts with the release's full name. For a release named `infrahub-sync`,
+the full name is `infrahub-sync`, so the Sync API Service is `infrahub-sync-api`. The examples on
+this page use that release name, in the namespace `infrahub-sync`.
+
+| Resource | Kind | What it does |
+| --- | --- | --- |
+| `infrahub-sync-api` | Deployment, Service | The Sync API. The CLI sends its requests here. |
+| `infrahub-sync-worker` | Deployment | The Sync worker, which runs plans and applies. |
+| `infrahub-sync-prefect-server` | Deployment, Service | The Prefect API, from the Sync image. It hands runs to the worker and serves no UI. |
+| `infrahub-sync-bootstrap-<hash>` | Job | Creates the bucket, the Prefect work pool, the Prefect deployment and the product schema, then writes the bootstrap record: the Sync version and the work pool name it set up. |
+| `infrahub-sync-postgresql` | StatefulSet, Service | PostgreSQL, with the product database and the Prefect database. |
+| `infrahub-sync-postgresql-init` | ConfigMap | The script that creates both PostgreSQL databases and their roles when they are missing. PostgreSQL runs it on an empty volume, and the bootstrap Job runs it each time. |
+| `infrahub-sync-object-store` | StatefulSet, Service | The object store for plans and run files, on the Silo image. |
+| `infrahub-sync` | Secret | The credentials, when you set them as values instead of naming your own Secret. |
+| `infrahub-sync-ca` | ConfigMap | CA certificates set in `caCertificates.certificates`. |
+| `infrahub-sync` | ServiceAccount | The account of the pods. No pod mounts its token. |
+
+PostgreSQL and the object store each keep their data on a volume claim of 10Gi, with access mode
+`ReadWriteOnce`, from the cluster's default storage class unless you set
+`postgresql.persistence.storageClass` or `objectStore.persistence.storageClass`. The object store
+runs the same Silo image as the Compose deployment, pinned by digest; its licence and source are
+described in [The object store image and its licence](../../get-started/install.mdx#the-object-store-image-and-its-licence).
+
+### Start order and the bootstrap record
+
+The services start in this order. The waits of the Prefect server and the bootstrap Job are init
+containers, which fail after `waitTimeoutSeconds` (600 seconds by default):
+
+1. PostgreSQL runs its database script when it creates its data directory on an empty volume.
+2. The Prefect server waits until PostgreSQL accepts connections. It restarts until its role
+   exists.
+3. The bootstrap Job waits until PostgreSQL accepts connections and runs the database script
+   again, which creates any role or database that is missing, as the Compose `db-bootstrap`
+   service does. A renamed role or database is created new and empty: the script moves no data
+   and changes no ownership. It then waits until the object store and the Prefect server answer, and runs.
+   It retries on failure, up to `bootstrap.backoffLimit` times (6 by default). Its last step
+   writes the bootstrap record to the product database: the Sync version and the work pool name
+   it set up.
+4. The Sync API and the worker read the bootstrap record when they start. When the record is
+   missing, or names another Sync version or work pool, they log what they found and what they
+   expected, and exit. Kubernetes restarts them, with a longer delay after each failure, until the
+   Job has written the record.
+
+The Sync API and the worker have no init container, so they also exit when the product database
+cannot be reached yet. When a pod restarts, it only reads the record again. A restart does not
+run the bootstrap.
+
+A refused start logs a line such as:
+
+```text
+refusing to start: the bootstrap record names Sync version <previous version> and work pool infrahub-sync; expected Sync version <new version> and work pool infrahub-sync. Run the bootstrap for this version.
+```
+
+Read it in the log of the previous attempt:
+
+```bash
+kubectl -n infrahub-sync logs <pod name> --previous
+```
+
+The record covers the Sync version and the work pool name only. It does not cover the other
+settings the bootstrap reads, such as the bucket. A change to one of those still runs the
+bootstrap Job again, as [Run the upgrade](../maintain/upgrade.mdx#run-the-upgrade) describes.
+
+### Minimum Sync version
+
+The chart needs a Sync release whose image contains the bootstrap record, its start check and
+`tini`. The chart starts every Sync container with `/usr/bin/tini -g --`, because a Kubernetes
+`command` replaces the image's entrypoint. `tini` passes `SIGTERM` to the Sync process and to the
+process of each run, so a stopped pod ends within seconds instead of at the end of its grace
+period. A container from an earlier image fails to start, because the image has no
+`/usr/bin/tini`.
+
+The first release that contains the Prefect server, the start check, `tini` and the stored
+credentials is the pre-release that OpsMill published on GitHub on 26 November 2026. The `appVersion`
+of the chart in the open pull request names the pre-release before it, so a release installed with the
+default image tag starts containers that fail. Set `image.tag` to the Git tag of the pre-release of 26
+November 2026, or of a later release, as the
+[releases page of Infrahub Sync](https://github.com/opsmill/infrahub-sync/releases) lists it. The image tag
+is the same text as the Git tag ([Container image](./container-image.mdx)).
+
+### Stored credentials and the chart
+
+The chart passes the three variables that the Sync API and the worker need for stored credentials:
+
+- `INFRAHUB_SYNC_ENCRYPTION_KEY`, from `credentials.encryptionKey`, on the Sync API only: the key
+  that encrypts stored credentials, 32 bytes, base64-encoded.
+- `INFRAHUB_SYNC_WORKER_TOKEN`, from `credentials.workerToken`, on the Sync API and the worker: the
+  token of the `worker` account.
+- `INFRAHUB_SYNC_API_URL` on the worker: the address of the Sync API. By default it is the Sync API
+  Service of the release, `http://infrahub-sync-api:<api.service.port>`; `worker.apiUrl` replaces it.
+
+The chart passes no source or destination credential. An administrator stores the tokens and
+passwords of sources and destinations in the Sync API, and a sync configuration names them. See
+[Store source credentials](../../integrations/credentials.mdx).
+
+- Changing the encryption key is not supported in this version.
+- Losing the key means entering every credential again with `infrahub-sync credentials set`. Keep a
+  copy of the key outside the cluster, as [Keep a copy of the encryption key](../security/secrets.mdx#keep-a-copy-of-the-encryption-key) describes.
+- The worker's request to the Sync API holds the worker token, and the answer holds the values. With
+  the default address, that request is plain HTTP inside the cluster. To encrypt it, set
+  `worker.apiUrl` to an `https://` address, such as a TLS proxy in front of the Sync API; the worker
+  trusts the certificates of [a private certificate authority](./private-ca.mdx#trust-a-private-certificate-authority).
+
+These variables are in the `opsmill/infrahub-helm` pull request that adds the chart, which is not
+merged. The Sync API reads them from the pre-release of 26 November 2026 on; see [Minimum Sync version](#minimum-sync-version).
+
+## Next steps
+
+- Install Infrahub Sync with Docker Compose or Kubernetes: [Install Infrahub Sync](../../get-started/install.mdx).
+- Change the values that a team sets before it keeps real data in the installation: [Configure Infrahub Sync](./configure.mdx).
+- Check the platforms and versions that OpsMill tested: [Supported platforms and limits](./platforms-and-limits.mdx).
+- View Infrahub Sync with sample data before you install it for your team: [Try Infrahub Sync with the NetBox demo](../../get-started/demo.mdx).

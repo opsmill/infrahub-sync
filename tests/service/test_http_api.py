@@ -40,7 +40,7 @@ from infrahub_sync.account_roles import Permission, effective_permissions
 from infrahub_sync.adapters.infrahub import resolved_endpoint
 from infrahub_sync.client import PlanStepTimings
 from infrahub_sync.client.models import HealthResource
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.runtime import effective_destination_branch
 from infrahub_sync.plan.models import PlanManifest
 from infrahub_sync.plan.review import SavedPlan
@@ -82,7 +82,7 @@ from infrahub_sync.service.orchestration import (
 from infrahub_sync.service.plan_step import StorePlanStepObserver
 from infrahub_sync.service.read_progress import StoreSideReadObserver, record_waiting
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService, ServiceAPIError
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.removed_credential_format import (
     REMOVED_IDENTIFIER,
     REMOVED_REFERENCE_NAME,
@@ -132,8 +132,8 @@ def _json_timestamp(value: datetime | None) -> str | None:
     return None if value is None else value.isoformat().replace("+00:00", "Z")
 
 
-def _registered_package() -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(
+def _registered_configuration() -> SyncConfiguration:
+    return SyncConfiguration.model_validate(
         {
             "format_version": 1,
             "configuration": {
@@ -230,7 +230,7 @@ def build_run_api(projection: ProductProjection) -> tuple[TestClient, ProductPro
     ).resolver
     orchestration = _FakeOrchestration()
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_registered_package())
+    version = projection.create_configuration(_registered_configuration())
     service = RunService(projection, orchestration, secrets=resolver.secret_values)
     client = TestClient(create_app(service, resolver))
     client.app.state.run_binding = version
@@ -260,15 +260,15 @@ def _create(
 def test_admission_reads_registered_binding_before_allocating_run(
     service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
 ) -> None:
-    """Admission takes package identity and display name from the immutable registry row."""
+    """Admission takes sync configuration identity and display name from the immutable registry row."""
     _client, projection, orchestration = service_api
-    # The fixture registered the package's name already, and a name is unique.
-    version = projection.create_configuration(_package_variant(name="admitted-inventory"))
+    # The fixture registered the sync configuration's name already, and a name is unique.
+    version = projection.create_configuration(_configuration_variant(name="admitted-inventory"))
     request = CreateRunRequest(
         operation="plan",
         config_id=version.config_id,
         registry_version=version.registry_version,
-        reason="plan registered package",
+        reason="plan registered sync configuration",
     )
     service = RunService(projection, orchestration)
     principal = StoreAccountResolver(projection, idle_seconds=600).resolve(OWNER_TOKEN).principal
@@ -277,14 +277,14 @@ def test_admission_reads_registered_binding_before_allocating_run(
     _status, body = asyncio.run(service.create_run(request, principal, "registered-key"))
     run = projection.lookup_run(body["run"]["run_id"]).value
     assert run is not None
-    assert run.configuration_binding == (version.config_id, version.registry_version, version.package_checksum)
+    assert run.configuration_binding == (version.config_id, version.registry_version, version.configuration_checksum)
     assert run.summary["sync_name"] == "admitted-inventory"
     assert set(orchestration.submissions[0][0]) == {
         "run_id",
         "stage",
         "config_id",
         "registry_version",
-        "package_checksum",
+        "configuration_checksum",
         "branch",
         "expected_checksum",
         "confirm_writes",
@@ -312,7 +312,7 @@ def test_removed_format_receipts_replay_only_accepted_responses(
     client, projection, orchestration = service_api
     version = client.app.state.run_binding
     store_in_removed_format(
-        tmp_path.resolve(), version.config_id, version.registry_version, _registered_package().declared_content()
+        tmp_path.resolve(), version.config_id, version.registry_version, _registered_configuration().declared_content()
     )
     run = ProductRun(
         run_id="removed-format-receipt",
@@ -321,7 +321,7 @@ def test_removed_format_receipts_replay_only_accepted_responses(
         configuration_reference=f"{version.config_id}@{version.registry_version}",
         config_id=version.config_id,
         registry_version=version.registry_version,
-        package_checksum=version.package_checksum,
+        configuration_checksum=version.configuration_checksum,
         started_at=datetime.now(UTC),
         phase="planned",
     )
@@ -472,7 +472,7 @@ def test_worker_published_plan_is_retrievable_through_an_independent_api_project
     ).resolver
     worker_projection = local_product_projection(tmp_path.resolve())
     create_stored_credential_names(api_projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = api_projection.create_configuration(_registered_package())
+    version = api_projection.create_configuration(_registered_configuration())
     run_id = "run-worker-api-artifact"
     api_projection.create_run(
         ProductRun(
@@ -481,7 +481,7 @@ def test_worker_published_plan_is_retrievable_through_an_independent_api_project
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=account_identifier(api_projection, "owner"),
             started_at=datetime(2026, 8, 29, 12, tzinfo=UTC),
             phase="accepted",
@@ -561,7 +561,7 @@ def test_authentication_idempotency_and_secret_boundaries(
         "stage",
         "config_id",
         "registry_version",
-        "package_checksum",
+        "configuration_checksum",
         "branch",
         "expected_checksum",
         "confirm_writes",
@@ -2106,12 +2106,12 @@ READ = {"Authorization": f"Bearer {OWNER_TOKEN}"}
 _LIST_T0 = datetime(2026, 11, 4, 9, tzinfo=UTC)
 
 
-def _package_variant(*, name: str = "registered-inventory", branch: str | None = None) -> ConfigurationPackage:
-    declared = _registered_package().model_dump(mode="json")
+def _configuration_variant(*, name: str = "registered-inventory", branch: str | None = None) -> SyncConfiguration:
+    declared = _registered_configuration().model_dump(mode="json")
     declared["configuration"]["name"] = name
     if branch is not None:
         declared["configuration"]["destination"]["settings"]["branch"] = branch
-    return ConfigurationPackage.model_validate(declared)
+    return SyncConfiguration.model_validate(declared)
 
 
 def _create_for(
@@ -2137,7 +2137,7 @@ def _stored_run(run_id: str, minutes: int, *, version: ConfigurationVersion | No
             "configuration_reference": f"{version.config_id}@{version.registry_version}",
             "config_id": version.config_id,
             "registry_version": version.registry_version,
-            "package_checksum": version.package_checksum,
+            "configuration_checksum": version.configuration_checksum,
         }
     return ProductRun.model_validate(
         {
@@ -2173,11 +2173,13 @@ def test_the_run_list_filters_by_configuration_and_version_without_execution_det
     """Spec US1 scenarios 1-2: three runs of configuration C, two of its version 1."""
     client, projection, _orchestration = service_api
     version_1 = client.app.state.run_binding
-    version_2, _created = projection.add_configuration_version(version_1.config_id, _package_variant(name="renamed"))
+    version_2, _created = projection.add_configuration_version(
+        version_1.config_id, _configuration_variant(name="renamed")
+    )
     first = _create_for(client, version_1, key="list-key-1")
     second = _create_for(client, version_1, key="list-key-2")
     third = _create_for(client, version_2, key="list-key-3")
-    _create_for(client, projection.create_configuration(_package_variant(name="other")), key="list-key-4")
+    _create_for(client, projection.create_configuration(_configuration_variant(name="other")), key="list-key-4")
     projection.create_run(_stored_run("legacy-run-001", 0))
 
     by_configuration = _list(client, config_id=version_1.config_id)
@@ -2389,8 +2391,8 @@ def test_a_new_run_records_the_branch_its_worker_plans_against(
     destination binding; this checks the stored branch equals both resolutions.
     """
     client, projection, orchestration = service_api
-    package = _package_variant(name="branch-inventory", branch=declared)
-    version = projection.create_configuration(package)
+    sync_configuration = _configuration_variant(name="branch-inventory", branch=declared)
+    version = projection.create_configuration(sync_configuration)
 
     created = _create_for(client, version, key=f"branch-key-{declared}-{requested}", branch=requested)
 
@@ -2398,7 +2400,7 @@ def test_a_new_run_records_the_branch_its_worker_plans_against(
     (listed,) = _list(client, config_id=version.config_id).json()["items"]
     assert created["destination_branch"] == detail["destination_branch"] == listed["destination_branch"] == expected
     submitted, _key = orchestration.submissions[-1]
-    settings = package.configuration.destination.settings
+    settings = sync_configuration.configuration.destination.settings
     worker_branch = effective_destination_branch(settings, cast("str | None", submitted["branch"]))
     assert worker_branch == expected
     assert resolved_endpoint(settings or {}, worker_branch)[1] == expected
@@ -2411,7 +2413,7 @@ def test_verify_checks_the_destination_branch_the_run_was_created_for(
 ) -> None:
     """R4: the verify stage compares the plan with the branch the run stored, not a default."""
     client, projection, orchestration = service_api
-    version = projection.create_configuration(_package_variant(name="verify-branch-inventory", branch=None))
+    version = projection.create_configuration(_configuration_variant(name="verify-branch-inventory", branch=None))
     created = _create_for(client, version, key=f"verify-branch-{requested}", branch=requested)
     run_id = cast("str", created["run_id"])
     _publish_plan(projection, run_id)

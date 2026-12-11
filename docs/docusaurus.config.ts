@@ -34,23 +34,263 @@ const config: Config = {
         redirects: [
           {
             from: '/guides/installation',
-            to: '/installation',
+            to: '/get-started/install',
           },
           {
             from: '/guides/creation',
-            to: '/creating-a-sync-project',
+            to: '/mapping/write-a-configuration',
           },
           {
             from: '/guides/run',
-            to: '/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
           },
           {
             from: '/guides/custom-certificates',
-            to: '/custom-certificates',
+            to: '/deploy/install/private-ca',
           },
           {
             from: '/development',
             to: '/contributing',
+          },
+          {
+            from: '/guides/web-interface',
+            to: '/introduction/web-interface',
+          },
+          {
+            from: '/tutorials/try-the-netbox-demo',
+            to: '/get-started/demo',
+          },
+          {
+            from: '/installation',
+            to: '/get-started/install',
+          },
+          {
+            from: '/tutorials/nautobot-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/tutorials/netbox-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/quickstart-compose',
+            to: '/get-started/install',
+          },
+          {
+            from: '/adapters/aci',
+            to: '/integrations/aci',
+          },
+          {
+            from: '/adapters/authoring-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/guides/credentials',
+            to: '/integrations/credentials',
+          },
+          {
+            from: '/adapters/device42',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/adapters/genericrestapi',
+            to: '/integrations/genericrestapi',
+          },
+          {
+            from: '/adapters/git-runtime',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/adapters/infrahub',
+            to: '/integrations/infrahub',
+          },
+          {
+            from: '/adapters/ipfabric',
+            to: '/integrations/ipfabric',
+          },
+          {
+            from: '/adapters/librenms',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/adapters/local-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/adapters/managing-adapters',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/adapters/msgraphsync',
+            to: '/integrations/msgraph',
+          },
+          {
+            from: '/adapters/nautobot',
+            to: '/integrations/nautobot',
+          },
+          {
+            from: '/adapters/netbox',
+            to: '/integrations/netbox',
+          },
+          {
+            from: '/adapters/observium',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/adapters/choosing-an-adapter',
+            to: '/integrations/overview',
+          },
+          {
+            from: '/adapters/peering-manager',
+            to: '/integrations/peering-manager',
+          },
+          {
+            from: '/adapters/peeringdb',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/adapters/prometheus',
+            to: '/integrations/prometheus',
+          },
+          {
+            from: '/adapters/slurpit',
+            to: '/integrations/slurpit',
+          },
+          {
+            from: '/adapters/webex',
+            to: '/integrations/webex',
+          },
+          {
+            from: '/configuration-package',
+            to: '/mapping/register-and-validate',
+          },
+          {
+            from: '/creating-a-sync-project',
+            to: '/mapping/write-a-configuration',
+          },
+          {
+            from: '/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
+          },
+          {
+            from: '/orchestration',
+            to: '/automated-syncs/overview',
+          },
+          {
+            from: '/migrating-from-netbox-or-nautobot',
+            to: '/guides/migrate-from-netbox-nautobot',
+          },
+          {
+            from: '/using-netbox-or-nautobot-with-infrahub',
+            to: '/guides/netbox-nautobot-side-by-side',
+          },
+          {
+            from: '/compose-deployment',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/container-image',
+            to: '/deploy/install/container-image',
+          },
+          {
+            from: '/kubernetes-deployment',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/operations/supported-platforms-and-limits',
+            to: '/deploy/install/platforms-and-limits',
+          },
+          {
+            from: '/custom-certificates',
+            to: '/deploy/install/private-ca',
+          },
+          {
+            from: '/v2-to-v3',
+            to: '/deploy/maintain/v2-to-v3',
+          },
+          {
+            from: '/operations/day-2-operations',
+            to: '/deploy/observe/health',
+          },
+          {
+            from: '/guides/accounts',
+            to: '/deploy/security/accounts',
+          },
+          {
+            from: '/operations/compose-troubleshooting',
+            to: '/deploy/troubleshoot',
+          },
+          {
+            from: '/plan-and-apply/running-a-sync',
+            to: '/plan-and-apply/create-review-apply',
+          },
+          {
+            from: '/mapping/configuration-package',
+            to: '/mapping/register-and-validate',
+          },
+          {
+            from: '/automated-syncs/orchestration',
+            to: '/automated-syncs/overview',
+          },
+          {
+            from: '/deploy/observe/day-2-operations',
+            to: '/deploy/observe/health',
+          },
+          {
+            from: '/get-started/netbox-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/get-started/nautobot-to-existing-infrahub',
+            to: '/get-started/first-sync',
+          },
+          {
+            from: '/integrations/peeringdb',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/librenms',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/observium',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/device42',
+            to: '/integrations/rest-api-examples',
+          },
+          {
+            from: '/integrations/managing-adapters',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/integrations/git-runtime',
+            to: '/deploy/install/adapters',
+          },
+          {
+            from: '/integrations/local-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/integrations/authoring-adapters',
+            to: '/automate/build-an-adapter',
+          },
+          {
+            from: '/deploy/install/compose-deployment',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/deploy/install/kubernetes',
+            to: '/deploy/install/overview',
+          },
+          {
+            from: '/get-started/quickstart-compose',
+            to: '/get-started/install',
+          },
+          {
+            from: '/use-with-an-ai-agent',
+            to: '/automate/ai-agent',
           },
         ],
       },

@@ -35,7 +35,7 @@ from infrahub_sync.service.checkpoints import CheckpointUnavailableError, rehydr
 from infrahub_sync.service.flow import service_sync_run
 from infrahub_sync.service.scratch import stage_scratch
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID
-from tests.configuration.validation_packages import package
+from tests.configuration.validation_configurations import sync_configuration
 from tests.plan.artifact_fixtures import operation_record
 from tests.service.execution_fixtures import append_execution, stage_root
 
@@ -51,7 +51,7 @@ SYNC_NAME = "inventory"
 
 def _product_run(cache: Path, run_id: str, *, operation: str = "plan", phase: str = "accepted") -> Any:  # noqa: ANN401
     projection = local_product_projection(cache)
-    version = projection.create_configuration(package())
+    version = projection.create_configuration(sync_configuration())
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -59,7 +59,7 @@ def _product_run(cache: Path, run_id: str, *, operation: str = "plan", phase: st
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase=phase,
@@ -349,7 +349,7 @@ def test_rehydration_refuses_another_runs_checkpoint(tmp_path: Path) -> None:
             configuration_reference=version.configuration_reference,
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",

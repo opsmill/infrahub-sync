@@ -10,7 +10,7 @@ requires that "reading a stored plan MUST have exactly one supported entry point
 record types. Everything else under `infrahub_sync/plan/` — the writer, the low-level
 `load_plan_artifact`, the pre-apply verifier, the canonicalizer, the checksums — is
 internal to this outcome and imported from its own module by the engine and the CLI, so a
-second reading path cannot be reached through the package namespace by accident (AD029).
+second reading path cannot be reached through the sync configuration namespace by accident (AD029).
 """
 
 from infrahub_sync.plan.models import (

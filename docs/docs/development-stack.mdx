@@ -23,7 +23,7 @@ released image.
 Run from source builds the image for your host's own architecture, so it runs on any platform
 Docker supports, including Apple Silicon. A source build has passed the pull request checks,
 but not the release checks that each published image passes; see
-[Install Infrahub Sync](./installation.mdx#two-ways-to-run-v3).
+[Install Infrahub Sync](./get-started/install.mdx#two-ways-to-run-v3).
 
 ### Get the source
 
@@ -137,13 +137,13 @@ already uses port 8000, export another port before you start the stack, for exam
 `export INFRAHUB_PORT=8090`. Every task reads the port from the resolved Compose file, so
 `dev.smoke` and `dev.seed` use the same value.
 
-The Sync API of this stack and of the [Compose deployment](./compose-deployment.mdx) both
+The Sync API of this stack and of a Docker Compose installation ([Install Infrahub Sync](./get-started/install.mdx)) both
 default to host port 8001, which leaves port 8000 to Infrahub. To run that deployment and this
 stack at the same time, export another `SYNC_API_PORT` here or set `INFRAHUB_SYNC_API_PORT` in
 the deployment's `.env`.
 
 With a local Infrahub, the worker reaches it at `http://infrahub-server:8000` inside the stack.
-A package that the containerized worker runs names that address, not the host address.
+A sync configuration that the containerized worker runs names that address, not the host address.
 `dev.start` stores the stack's Infrahub admin token in the Sync API as the stored credential
 `infrahub-token`. When your shell exports `INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN`, that value is
 stored instead. See [Stored credentials of the stack](#stored-credentials-of-the-stack).
@@ -165,7 +165,7 @@ The `health` response reports `"status": "healthy"` when every component is up a
 `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` workers (default 1) are live, and `curl -f` fails when it
 answers `503`. The service
 starts with an empty configuration registry and connects to no source or destination until you
-register a package.
+register a sync configuration.
 
 The stack gives the `admin` account of the Sync API the password `infrahub-sync-dev-password`
 and the API token `infrahub-sync-dev-token`. Both values are public, so use them on your own
@@ -178,7 +178,7 @@ uv run infrahub-sync login --name admin
 uv run infrahub-sync whoami
 ```
 
-To add accounts and tokens, see [Manage accounts](./guides/accounts.mdx).
+To add accounts and tokens, see [Manage accounts](./deploy/security/accounts.mdx).
 
 Run the smoke suite:
 
@@ -273,7 +273,7 @@ uv run invoke dev.smoke
 When no `sync-api` container runs, `dev.smoke` first reads the `GET /api/health` route of the Sync API.
 If the Sync API does not answer, it fails and tells you to start `dev.api`. If the Sync API
 reports no available worker, it fails and tells you to start `dev.worker`. In this mode the
-worker runs on the host, so the smoke package names Infrahub by its host address,
+worker runs on the host, so the smoke sync configuration names Infrahub by its host address,
 `http://127.0.0.1:8000` with the default `INFRAHUB_PORT`.
 
 ## Run the web interface
@@ -305,11 +305,11 @@ image does.
 ## Use an Infrahub that already runs
 
 The `sync` preset, the default, starts no Infrahub. The worker then syncs into the Infrahub
-that a registered package names.
+that a registered sync configuration names.
 
 ### Stored credentials of the stack
 
-The shipped example packages name two stored credentials, `infrahub-token` and `netbox-token`.
+The shipped example sync configurations name two stored credentials, `infrahub-token` and `netbox-token`.
 After the containers start, `dev.start` creates each one through the Sync API as the `admin`
 account, or sets its value again when it exists. No Compose file of the stack passes a token of
 a source or a destination to a Sync service.
@@ -327,13 +327,13 @@ a source or a destination to a Sync service.
   worker presents a fixed development worker token. Both are in
   `development/docker-compose.yml`; the shell variables `ENCRYPTION_KEY` and `WORKER_TOKEN`
   replace them. Never use these defaults outside the stack.
-- To store any other credential that a package of yours names, run
+- To store any other credential that a sync configuration of yours names, run
   `uv run infrahub-sync credentials create <name>`.
 
 ### An Infrahub on your machine or on another server
 
 The worker container reaches your machine at `host.docker.internal`, so an Infrahub that
-publishes port 8000 on your machine is `http://host.docker.internal:8000` in a package that
+publishes port 8000 on your machine is `http://host.docker.internal:8000` in a sync configuration that
 the containerized worker runs. `dev.start` prints that address. For an Infrahub on another
 port or another server, export its address so that `dev.start` prints it:
 
@@ -453,7 +453,7 @@ To use an S3-compatible store you run instead of the bundled one, set these vari
 
 The development stack reads the credentials from `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY`, not
 from the `INFRAHUB_SYNC_S3_ACCESS_KEY` and `INFRAHUB_SYNC_S3_SECRET_KEY` of the
-[Compose deployment](./compose-deployment.mdx). When they are unset, the Sync processes use the
+Docker Compose installation ([Install Infrahub Sync](./get-started/install.mdx)). When they are unset, the Sync processes use the
 bundled store's development keys. `dev.deps` prints the endpoint as the object store. If
 `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` is set while the endpoint still names the bundled store,
 `dev.deps`, `dev.api` and `dev.worker` refuse to start and name both settings.
@@ -509,7 +509,7 @@ apply.
 
 `uv run invoke dev.demo` prepares the same import with one command, on the development stack's
 own Infrahub instead of the one that step 1 starts. To follow that path, read
-[Import NetBox demo data in one command](./tutorials/try-the-netbox-demo.mdx).
+[Import NetBox demo data in one command](./get-started/demo.mdx).
 
 1. Start a local Infrahub with Infrahub's own Compose file. Put it in a directory outside
    the checkout, because the checkout's root already holds a `docker-compose.yml`, the Sync
@@ -567,7 +567,7 @@ own Infrahub instead of the one that step 1 starts. To follow that path, read
 
 5. Export both tokens, then start the Sync stack on Infrahub's network. `dev.start` stores
    them in the Sync API as the stored credentials `netbox-token` and `infrahub-token`, which the
-   example package names. Keep the three exports in the shell that runs the `dev` tasks. If you
+   example sync configuration names. Keep the three exports in the shell that runs the `dev` tasks. If you
    use another shell, export all three again there:
 
     ```bash
@@ -584,21 +584,21 @@ own Infrahub instead of the one that step 1 starts. To follow that path, read
    the new value and run `uv run invoke dev.start` again, or run
    `uv run infrahub-sync credentials set <name>`. The worker is not recreated for it.
 
-6. Write a copy of the example package for this stack, and register it:
+6. Write a copy of the example sync configuration for this stack, and register it:
 
     ```bash
-    uv run invoke netbox.demo-package --dev-stack
+    uv run invoke netbox.demo-configuration --dev-stack
     export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
     export INFRAHUB_SYNC_API_TOKEN=infrahub-sync-dev-token
     uv run infrahub-sync configs register .netbox/from-netbox.local.yml \
       --reason "register local NetBox import"
     ```
 
-   The copy, `.netbox/from-netbox.local.yml`, is `examples/netbox_to_infrahub/package.yml`
+   The copy, `.netbox/from-netbox.local.yml`, is `examples/netbox_to_infrahub/sync-configuration.yml`
    with two URLs changed: the source is `http://netbox:8080`, and the destination is
    `http://infrahub-server:8000`. These are the service names on the two networks the
    worker joined in step 5. Inside the worker container, `localhost` is the container
-   itself. The worker uses the URLs in the registered package; environment variables such
+   itself. The worker uses the URLs in the registered sync configuration; environment variables such
    as `INFRAHUB_ADDRESS` do not change them.
 
    The output includes a `config_id` field. A synthetic example, in the format the command prints:
@@ -607,9 +607,9 @@ own Infrahub instead of the one that step 1 starts. To follow that path, read
    config_id: 20261005T1200-1234abcd
    ```
 
-   Your own command prints a different value, and it is not the package name. Use the value your command
-   printed in place of `<config-id>` in the commands below. If you change the package later, register
-   the change with `configs version <config-id> <package>`. `configs register` refuses a package
+   Your own command prints a different value, and it is not the sync configuration name. Use the value your command
+   printed in place of `<config-id>` in the commands below. If you change the sync configuration later, register
+   the change with `configs version <config-id> <sync-configuration.yml>`. `configs register` refuses a sync configuration
    whose name another configuration already has, and prints that `configs version` command.
 
 7. Create a destination branch and plan the import:
@@ -654,8 +654,8 @@ cd ~/infrahub-local && docker compose -p infrahub down --volumes
 
 Without `--volumes`, `docker compose -p infrahub down` stops Infrahub and keeps its data.
 
-To register your own package instead of the example, continue with
-[Create a sync project](./creating-a-sync-project.mdx) and [Run a sync](./running-a-sync.mdx).
+To register your own sync configuration instead of the example, continue with
+[Write a sync configuration](./mapping/write-a-configuration.mdx) and [Create, review and apply a plan](./plan-and-apply/create-review-apply.mdx).
 Use the addresses the worker container can reach, as in step 6.
 
 ## Task reference
@@ -677,3 +677,17 @@ Use the addresses the worker container can reach, as in step 6.
 | `dev.logs [-n SERVICE] [-l LINES]` | Shows the last lines of one service's logs, `sync-api` and 50 lines by default. |
 | `dev.stop` | Stops the containers and keeps the data volumes. |
 | `dev.destroy` | Removes the containers and the data volumes and keeps the image. |
+
+## Developing the deployment file
+
+The Compose suite brings up the real `docker-compose.yml` through a Docker
+daemon and tears it down. It runs against an image you build locally, selected
+through the same two settings an operator uses:
+
+```bash
+docker build -f development/Dockerfile -t infrahub-sync:compose-test .
+INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test uv run pytest -m compose tests/compose
+```
+
+The nightly workflow runs the same command. For the stack that builds from your
+checkout, see the sections above.

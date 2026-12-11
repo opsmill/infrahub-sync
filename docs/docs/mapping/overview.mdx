@@ -1,0 +1,48 @@
+---
+title: Overview of the Mapping section
+description: Find out what a sync configuration and its mapping contain, how versions work, and which page of the Mapping section to open for the step you are at.
+---
+
+A sync configuration says which records of a source system become which nodes in Infrahub, which attributes and relationships those nodes receive, and how Infrahub Sync matches a source record to a node that already exists. The mapping is the part of the sync configuration where you settle the differences between the two systems, in YAML, without writing code.
+
+## Why each team writes its own mapping
+
+Two systems rarely describe the same thing the same way. A "device" in one system is a "switch" in another, with other field names and other relationships. Each team defines its own Infrahub schema, so no ready-made mapping fits every team. To write the mapping, you need to know the data in the source system and your Infrahub schema.
+
+In version 2, a change of the Infrahub schema meant generating the adapter and model code again before the next run. Version 3 has no generation step ([Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx)). Each plan and each sync reads the schema of the destination once and builds the models of that run from it. When the mapping names a kind that the destination schema does not declare, the plan or the sync stops with an error and writes nothing. To find the other mismatches between the mapping and a schema before the first sync, validate the version against a branch; see [Register and validate a sync configuration](./register-and-validate.mdx).
+
+## What a sync configuration holds
+
+A sync configuration is a YAML or JSON file that describes one sync:
+
+- the source system and its settings;
+- the destination and its settings;
+- the mapping from source records to Infrahub kinds;
+- the names of the stored credentials that the source and the destination use, and never the credential values;
+- optionally, the order in which kinds are written.
+
+The destination is Infrahub, or another adapter whose installed version declares the role `destination`, such as Peering Manager. The other pages of this section describe Infrahub as the destination; [Write to Peering Manager](../integrations/peering-manager.mdx#write-to-peering-manager) lists what differs for Peering Manager.
+
+{/* TODO(release): name the release in which each adapter other than Infrahub can be the destination. The product owner can supply it. */}
+
+You register the file with Infrahub Sync, and every later sync uses the registered copy. A change to the file has no effect until you register it again. The **Configurations** page of the web interface lists the registered sync configurations.
+
+## Versions
+
+Each registration creates a version, and a version never changes. A plan or a sync names the version it runs, and a schedule names the version it starts, so you can trace each sync to the sync configuration it used. To change the mapping, register a new version; see [Update a sync configuration](./update.mdx).
+
+## Write order
+
+Infrahub Sync computes the order in which kinds are written from the `reference` entries of the mapping, so that a kind that another kind refers to is normally written first. Set `order` in the sync configuration to replace the computed order. See [Automatic write order](../reference/config.mdx#automatic-write-order).
+
+## In this section
+
+The pages follow the order of the work. Each step needs the one before it.
+
+1. [Prepare the Infrahub schema](./prepare-the-schema.mdx): load the kinds, attributes and relationships that the mapping writes to.
+2. [Write a sync configuration](./write-a-configuration.mdx): write the file for one sync, with its source, destination and stored credentials.
+3. [Map fields, identifiers and relationships](./map-data.mdx): choose how a source record is matched to a node, and map its fields and references.
+4. [Register and validate a sync configuration](./register-and-validate.mdx): store the file as a version and check it before the first sync.
+5. [Update a sync configuration](./update.mdx): change the mapping, or respond to a change of the Infrahub schema.
+
+If you sync from NetBox or Nautobot, [Map NetBox and Nautobot data](../guides/map-netbox-nautobot-data.mdx) shows worked mappings. To check a mapping by reading the nodes it produces, create a plan; see [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan). The [Schema mapping reference](../reference/schema-mapping.mdx) lists every key of the mapping, and the [Sync configuration reference](../reference/config.mdx) lists every other key of the file. The settings of each source are on its page under [Choose an adapter](../integrations/overview.mdx).

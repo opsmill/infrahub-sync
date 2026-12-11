@@ -327,16 +327,16 @@ def test_pinned_start_attaches_only_the_selected_project_worker(monkeypatch: pyt
     ],
     ids=["default-infrahub-network", "explicit-url"],
 )
-def test_demo_package_for_the_dev_stack_writes_the_worker_addresses(
+def test_demo_configuration_for_the_dev_stack_writes_the_worker_addresses(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, infrahub_url: str, expected: str
 ) -> None:
     """The worker reads NetBox and writes to Infrahub over the networks it joins at `invoke dev.start`."""
     destination = tmp_path / "from-netbox.local.yml"
     monkeypatch.setattr(netbox, "load_netbox_env", lambda: VALUES)
     monkeypatch.setattr(netbox, "STATE_DIR", destination.parent)
-    monkeypatch.setattr(netbox, "LOCAL_PACKAGE", destination)
+    monkeypatch.setattr(netbox, "LOCAL_CONFIGURATION", destination)
 
-    cast("Task", netbox.demo_package).body(Context(), infrahub_url=infrahub_url, dev_stack=True)
+    cast("Task", netbox.demo_configuration).body(Context(), infrahub_url=infrahub_url, dev_stack=True)
 
     written = yaml.safe_load(destination.read_text(encoding="utf-8"))
     assert written["configuration"]["source"]["settings"]["url"] == "http://netbox:8080"

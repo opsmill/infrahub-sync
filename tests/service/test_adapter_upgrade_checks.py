@@ -99,7 +99,7 @@ def test_a_start_under_the_later_release_reports_the_adapter_version_with_its_co
     flow_site: Site,
 ) -> None:
     _registered_under_the_first_release(flow_site)
-    flow_site.projection.create_configuration(flow_site.package("sample-lab"), registered_by=ADMIN)
+    flow_site.projection.create_configuration(flow_site.sync_configuration("sample-lab"), registered_by=ADMIN)
 
     with capture_logs() as logs:
         log_adapters_at_start(flow_site.projection, provided=LATER_RELEASE, machine=MACHINE)

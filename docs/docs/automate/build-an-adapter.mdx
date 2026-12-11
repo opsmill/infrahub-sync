@@ -1,0 +1,621 @@
+---
+title: Build an adapter
+description: Write an adapter project for a system that has no adapter, install it from a Git repository, and test it before a sync configuration depends on it.
+---
+
+import ReferenceLink from "../../src/components/Card";
+
+An adapter is a Python project that reads the records of one source system, or writes the records of a saved
+plan to one destination, for Infrahub Sync. Build one when the system you want to sync from has no adapter
+and its API fails a condition of the Generic REST API adapter, such as a list that is split into pages, or
+when you need to change how a maintained adapter reads its source. You commit the project to a Git repository
+that the Sync API reaches over HTTPS, and an Adapter Manager or an administrator installs one version of it
+from a tag or a full commit SHA.
+
+## When to build an adapter
+
+Check these in order before you write one:
+
+1. An adapter exists for your system. Write a sync configuration for it; the
+   [Integrations overview](../integrations/overview.mdx) lists them.
+2. Your system has a REST API with no adapter, and the API meets the three conditions of the
+   [Generic REST API adapter](../integrations/genericrestapi.mdx). Write a sync configuration for the Generic REST API adapter.
+   If you need more than a configuration can state, subclass the adapter class of `genericrestapi`, as the
+   `peeringmanager` project does.
+3. Neither applies. Build an adapter.
+
+## How an adapter reaches a deployment
+
+- During the install request, the Sync API reads the project from the repository, checks it as data,
+  reads the metadata of each locked wheel from its package index, and stores the files of the project
+  in its database as the stored source of the version.
+- Each sync worker installs the version from that stored source: it installs the wheels of the lock
+  with `uv`, each checked against the SHA-256 that the lock records, into a directory of its own.
+
+No code of your project runs during an install. The Sync API reads `pyproject.toml`, `uv.lock` and the
+declaration as data. The worker installs binary wheels only, runs no build backend and imports nothing.
+The first import of your adapter is in a run of a sync configuration that names it.
+
+## What you need
+
+- The `uv` program, to lock the project.
+- A Git repository that the Sync API reaches over HTTPS. If the repository is private, an access token that can read
+  it.
+- An account of the deployment with the Adapter Manager role, or an administrator account, for `adapters install`.
+  Recording the repository as an adapter source needs an administrator.
+- A package index that holds every library of your lock as a wheel for Linux, for both processor types
+  `x86_64` and `aarch64`, and for the Python version of the Sync image. The default is the public Python
+  Package Index.
+
+## The layout of a project
+
+```text
+netbox-acme/
+├── pyproject.toml               # the name, the version and the dependencies, as static values
+├── uv.lock                      # the versions and the SHA-256 of every library
+├── infrahub-sync-adapter.json   # the declaration of the adapter
+├── infrahub_sync_netbox_acme/   # the package of the adapter: the one directory that the install reads
+│   ├── __init__.py
+│   └── adapter.py
+└── tests/                       # your tests; the install does not read them
+```
+
+An install reads four things from the project, and nothing else: `pyproject.toml`, `uv.lock`,
+`infrahub-sync-adapter.json` and the package that the declaration names in `entry`. Tests, a changelog
+and other files of the directory are not read and not stored.
+
+### `pyproject.toml`
+
+```toml
+[project]
+name = "infrahub-sync-netbox-acme"
+version = "1.2.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "infrahub-sync>=3.0.0a1,<4",
+    "pynetbox>=7.6,<8",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+```
+
+- State `name`, `version` and `dependencies` as static values. An install refuses a value listed in
+  `dynamic`, because only a build backend could compute it, and no build backend runs.
+- Require `infrahub-sync` with the range of Sync versions that the adapter supports, and the client
+  library of the source system with its range. Sync treats a pre-release as a version like any other when it
+  checks the range, so `>=3.0.0a1,<4` accepts the 3.0 pre-releases from its lower bound on, and a range that starts at `3.0.0` refuses them. The
+  adapter projects of OpsMill state `>=3.0.0a1,<4`. An install refuses a project whose range does not include the
+  Sync version of the deployment with `adapter-sync-version-unsupported`.
+- The Sync image runs Python 3.13. The adapter projects of OpsMill declare
+  `requires-python = ">=3.11,<3.14"`.
+- `[build-system]` serves your own work with the project, such as `uv sync`. An install does not run
+  it.
+- An install reads no `[tool.uv]` table and no `uv.toml`. Keep them for your own development, for example
+  `[tool.uv.sources]` to take `infrahub-sync` from a local checkout.
+
+### The declaration, `infrahub-sync-adapter.json`
+
+Sync reads the declaration as data and never imports the adapter to learn its facts. It validates
+each sync configuration that names the adapter against it.
+
+```json
+{
+  "format_version": 1,
+  "name": "netbox-acme",
+  "version": "1.2.0",
+  "sync_versions": ">=3.0.0a1,<4",
+  "roles": ["source"],
+  "allowed_settings": ["token", "url", "verify_ssl"],
+  "credential_setting_paths": ["token"],
+  "credential_fields": {"fixed": {"token": "token"}, "by_setting": null},
+  "incremental_extraction": false,
+  "rules": [],
+  "entry": {
+    "adapter": "infrahub_sync_netbox_acme.adapter:NetboxAcmeAdapter",
+    "model": "infrahub_sync_netbox_acme.adapter:NetboxAcmeModel"
+  },
+  "request_error_modules": ["pynetbox."]
+}
+```
+
+- `name` is the name that a sync configuration states in `source.name`: lower-case letters, digits,
+  `-` and `_`, starting with a letter.
+- `version` equals the version of `pyproject.toml`, and `sync_versions` equals the range of
+  `infrahub-sync`.
+- Leave out `python_tag` and `platform`: each sync worker states both for the directory that it
+  installs.
+- `roles` is `["source"]` for a source adapter. A destination adapter states `["destination"]` or
+  `["source", "destination"]`, and the fields of [A destination adapter](#a-destination-adapter).
+- `allowed_settings` is the closed set of settings that a sync configuration may state, and
+  `credential_setting_paths` the settings that hold a credential. `credential_fields` says which field
+  of a stored credential (`token`, `username` or `password`) fills which setting.
+- `incremental_extraction` is `true` only when the adapter implements the cursor methods that let a sync read
+  only the records that changed since the previous sync. Leave it `false` otherwise.
+- `rules` lists checks that Sync applies to each sync configuration that names the adapter. The one rule that
+  Sync knows is `relative-mapping-endpoints`, which the Generic REST API and Peering Manager adapters state:
+  it refuses a mapping path that has a scheme, a host, a query or a fragment.
+- `request_error_modules` lists module name prefixes, such as `pynetbox.`, that mark an exception as a
+  request error of the client library of the source system.
+- `entry` names the adapter class and the model class as `module:Class`, inside the package of the
+  adapter.
+- `format_version` is `1`. A declaration with another value is refused with `adapter-format-unsupported`.
+
+The developer guide [Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md#step-5-write-the-declaration)
+describes each field.
+
+### The adapter classes
+
+The adapter class extends `diffsync.Adapter` with `DiffSyncMixin` of `infrahub_sync`, and implements
+`list_records` and `record_to_data`. The model class extends `diffsync.DiffSyncModel` with
+`DiffSyncModelMixin`. [Write an adapter class](#write-an-adapter-class) shows a minimal
+adapter, and the developer guide [Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md#step-2-write-the-adapter-classes)
+a complete one.
+
+Sync constructs the adapter class with three named arguments: `target` (`"source"`), `adapter` (the source
+block of the sync configuration) and `config` (the whole sync configuration). `adapter.settings` holds the
+settings of the source block, with the values of its stored credential filled in. `config.destination.settings`
+holds the destination settings as written in the sync configuration: the values released from the
+destination's stored credential are not in it, so a source adapter cannot read them. Both classes run in the interpreter of the worker stage.
+See [What an adapter can access during a run](../deploy/install/adapters.mdx#adapter-runtime-access).
+
+Read a credential with `select_runtime_credential(settings, "token", ("MYSYSTEM_TOKEN",))` of
+`infrahub_sync.configuration.credentials`. In a registered sync it returns the value in `settings` and reads no
+environment variable of the worker. The same holds for an address and for TLS verification: a registered
+sync configuration is the only source of an adapter's settings. Settings for transport, such as a CA file, a
+proxy and retries, still come from the environment. Outside a registered sync, for example in a test of your project, the call reads the environment variables that
+you name first, and `settings` when none of them has a value.
+
+### A destination adapter
+
+A destination adapter receives the writes of a saved plan in a tool other than Infrahub. Peering
+Manager is the first tool for which OpsMill writes one, in `opsmill/infrahub-sync-adapters`.
+
+The Sync API registers and checks a configuration whose destination is such an adapter, and
+`infrahub-sync configs convert` converts a v2 configuration with such a destination. The sync worker
+loads the installed destination adapter version for each stage of a run: `plan` and `sync` load the
+active version and record it, and `apply`, `verify` and resume load the version that the plan
+recorded.
+
+The declaration states three facts:
+
+```json
+{
+  "roles": ["source", "destination"],
+  "destination_write_operations": ["create", "update"],
+  "destination_schema_read": true
+}
+```
+
+- `roles` holds `destination`, alone or with `source`.
+- `destination_write_operations` lists the operations the adapter writes: distinct items of `create`,
+  `update` and `delete`. The default is an empty list. A configuration that requests an operation
+  that the declaration does not list gets the finding for an unsupported write.
+- `destination_schema_read` is `true`. An adapter with the role `destination` must state it.
+
+The adapter class provides:
+
+- the class method `read_destination_schema(sync_configuration, branch)`, with both parameters positional.
+  It returns the destination schema snapshot: kinds, attributes, relationships, `human_friendly_id` and `uniqueness_constraints`. It
+  raises `DestinationSchemaReadError` for a read that fails. Sync keeps only the `reason` of that
+  error: its message and its `detail` reach no finding and no failure record. `branch` is `None`,
+  because only an Infrahub destination has branches. Sync calls it without building an adapter instance, inside the
+  context manager `destination_token` of `infrahub_sync.configuration.capabilities`, which holds the
+  token of the destination's stored credential. Sync does not yet offer a public function that an
+  adapter outside Sync calls to read that token.
+- `new_peer_resolver()`, which returns an object with the methods of the Protocol `PeerResolver` of
+  `infrahub_sync.plan.peer_resolver`: `remember(kind, identity, node_id)` and
+  `resolve(*, peer_kind, identity, referring_operation_id)`. `resolve` raises `PeerNotFoundError` or
+  `PeerAmbiguousError` of `infrahub_sync.plan.errors` for a peer that it cannot resolve.
+- `apply_planned_operation(*, operation, peers)`, which writes one planned operation and returns the
+  node id.
+- the method `read_planned_nodes(operations)` of the Protocol `DestinationNodeReader` of
+  `infrahub_sync.plan.destination_check`, which `verify` and resume call to read the node of each planned
+  create and update without writing.
+- the attribute `destination_binding`, a `DestinationBindingRecord` with the destination address and
+  `branch=None`.
+
+A failed HTTP write raises an exception of `requests` or `httpx`: an HTTP status error that carries
+the response, a connection error or a timeout. The adapter may also raise a `PlanArtifactError`
+whose cause chain holds one of these exceptions. Sync records the write as a failed operation. For a
+status error, at any depth of the cause chain, it gives the run a failure type from the status code, as
+[When a destination other than Infrahub refuses a write](../history-and-recovery/recover.mdx#when-a-destination-other-than-infrahub-refuses-a-write) describes. Retry a 429 answer in the adapter, as its
+`Retry-After` header says: Sync does not retry a write.
+
+Branch review and proposed change review exist only for Infrahub. For any other destination, the
+Sync API refuses a run request that names a branch and a schedule with the write target
+`branch-review` (`destination-has-no-branches`), and refuses a sync configuration that sets
+`destination.settings.branch` (`destination-branch-unsupported`).
+
+The developer guide [Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md#a-destination-adapter)
+gives the full contract.
+
+## The libraries that Sync provides, and the lock
+
+The Sync image provides `infrahub-sync` and every library that it requires, such as `diffsync`,
+`structlog`, `httpx` and `requests`, each at one version. A sync worker does not install these
+libraries for an adapter: the adapter uses the versions of Sync. The worker installs every other
+library of the lock.
+
+Each Sync release attaches the list of the libraries that it provides, with their versions, as
+`provided_libraries.json` to its GitHub release. A library of your lock that requires a provided library
+must accept the version that Sync provides, or the install refuses the version with
+`adapter-library-version`. Lock the project with each provided library at that version:
+
+```bash
+uv lock --upgrade-package 'httpx==<version that Sync provides>' \
+  --upgrade-package 'pydantic==<version that Sync provides>'
+```
+
+Name each library of `provided_libraries.json` this way. The option sets the version for this run of
+`uv lock` only, so the project records no constraint.
+
+Commit `uv.lock`. Run `uv lock` again after each change of `dependencies`: an install refuses a project
+with no lock, and a lock that does not agree with `pyproject.toml`.
+
+Each library of the lock must be available as a wheel for Linux, for both processor types of the image
+(`x86_64` and `aarch64`) and for the Python version of the image, and the lock must record its SHA-256.
+The install reads the metadata of each locked wheel for both processor types, so it refuses a lock that
+lacks a wheel for one of them even when every worker of the deployment has the other type. No worker
+compiles a source distribution.
+
+## Install the adapter
+
+An Adapter Manager or an administrator installs the adapter from a Git repository. An administrator
+records the repository once as an adapter source: a name, an `https://` address with no user, no password,
+no query and no fragment, and an access token. The command asks for the token without echoing it, or reads it
+from standard input with `--token-stdin`. For a public repository, pass `--public` instead, and the adapter
+source has no token.
+
+```bash
+infrahub-sync adapters sources create acme --address https://git.example.com/network/sync-adapters
+infrahub-sync adapters install --source acme --ref v1.2.0 --directory netbox-acme --check \
+  --reason "check release 1.2.0"
+infrahub-sync adapters install --source acme --ref v1.2.0 --directory netbox-acme --yes \
+  --reason "release 1.2.0"
+```
+
+- `--ref` is a tag or a full commit SHA of 40 lower-case hexadecimal characters. A branch is never read.
+  A tag name starts with a letter or a digit and holds letters, digits and `._+/-` only.
+- The directory option names the directory of the repository that holds the project. It is
+  required.
+- The Sync API reads the repository with `git` at the stored address, and sends the token to that
+  address only. The history of the adapter records the adapter source, the reference, the directory
+  and the commit that the Sync API read.
+- `--check` fetches the project and runs every check of an install, and stores nothing. Without `--check`,
+  the command asks for confirmation before it installs; `--yes` skips the question.
+
+The install validates each configuration whose source names the adapter, makes the new version active
+for every configuration, and records it in the history of the adapter. The command waits for the answer
+of the one request; the fetch and the reads of the package index have a time limit of 600 seconds together.
+[Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) describes the answer, the
+exit codes and the configurations that are not valid.
+
+A version never changes: to change the adapter, give it a new version in `pyproject.toml` and in the
+declaration. To go back to an earlier version, an Adapter Manager or an administrator installs its tag or commit again.
+
+## Extend an adapter that OpsMill maintains
+
+The adapters that OpsMill maintains are not published to the Python Package Index, so a project of your
+own cannot require one of them as a library. A lock that takes a library from a Git repository, an
+editable local path or an address is refused with `adapter-source-local-path`. A project can depend on
+another adapter of the same repository through a path dependency that is not editable, which the lock
+records as a `directory` source; see [What an install refuses](#what-an-install-refuses).
+
+An adapter source is any Git repository that an administrator records with an `https://` address, a
+fork included. To change what a maintained adapter does, fork the repository that holds it, change the
+project in your fork, have an administrator record the fork as an adapter source, and install from a
+tag or a commit of the fork:
+
+- Give the adapter a name of its own in the declaration and in `pyproject.toml`, such as `netbox-acme`.
+  A sync configuration names your adapter in `source.name`, so its runs load your adapter, and the
+  configurations that name the maintained adapter are not changed.
+- An install of your fork under the name of the maintained adapter, such as `netbox`, makes your
+  version the active version of that adapter for every configuration that names it. Only the name
+  `infrahub` is refused, with `adapter-name-reserved`.
+
+The Generic REST API adapter is not part of the Sync package: it is the project `genericrestapi` of
+`opsmill/infrahub-sync-adapters`. The Peering Manager project subclasses `djangorestapi`, which subclasses
+`genericrestapi`, and names each by its directory in `[tool.uv.sources]`:
+
+```toml
+[tool.uv.sources]
+infrahub-sync-djangorestapi = { path = "../djangorestapi" }
+infrahub-sync-genericrestapi = { path = "../genericrestapi" }
+```
+
+The paths are not editable and the repository is not a uv workspace, because both would make the lock record
+an `editable` source, which an install refuses. A project in another repository cannot depend on a directory this way: it
+requires its libraries from a package index that the deployment reads, because an install refuses a library
+from a second repository or from Git.
+
+{/* TODO(release): The install of an adapter from Git, and the `directory` source, are in the code of
+`feature/v3-develop` and not in the latest pre-release, which has no `adapter_files` package. Which release first
+carries them is not stated in any source. The release manager can supply it. */}
+
+## What an install refuses
+
+An install refuses a project, stores nothing, and names the cause, when:
+
+- the package of the adapter holds compiled code (`.so`, `.pyd`, `.dylib`, `.dll`):
+  `adapter-source-compiled-code`. An adapter with compiled code of its own is not supported in Sync 3.0.
+  Compiled code in a library of the lock is accepted.
+- `pyproject.toml` states `installer-arguments` in `[tool.infrahub-sync.adapter-build]`:
+  `adapter-source-installer-arguments`. A project cannot name a package index or a file location. The
+  deployment names the indexes, in the settings of the Sync API and of each sync worker.
+- the lock takes a library from a local path, a Git repository or an address:
+  `adapter-source-local-path`, and the message names the library and the condition it fails. Publish
+  that library to a package index, require it with a version range, and lock the project again. The
+  path to `infrahub-sync` itself is accepted, because the worker does not install Sync. A `directory`
+  source is accepted when both conditions hold:
+    - its path, resolved from the adapter directory, is another directory of the fetched repository;
+    - it has no build step of its own: no `setup.py`, and `name`, `version` and `dependencies` stated
+      as static values in its `pyproject.toml`.
+
+  That directory must also hold an `infrahub-sync-adapter.json` whose `entry` names its package, and
+  its name, version and requirements must agree with the lock of the project. An `editable` source,
+  which a uv workspace member gets, is refused.
+- `pyproject.toml` lists `version` or `dependencies` in `dynamic`, or the project breaks another rule of
+  a source: `adapter-source-invalid`.
+- the project has no `uv.lock`, or the lock does not agree with `pyproject.toml`:
+  `adapter-source-lock-missing` or `adapter-source-lock-unreadable`.
+- the stored source would be larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, 16 MiB by default:
+  `adapter-source-too-large`.
+- a library of the lock has no wheel for one of the two processor types, or no SHA-256 in the lock:
+  `adapter-library-no-wheel` or `adapter-library-no-hash`. Choose a version of the library that has such
+  a wheel.
+- a wheel of the package index has another SHA-256 than the lock records, or its metadata cannot be
+  read: `adapter-library-hash-mismatch` or `adapter-library-metadata-unreadable`.
+- the declaration names `infrahub`: `adapter-name-reserved`.
+- the declaration states Sync versions that do not include the Sync version of the deployment:
+  `adapter-sync-version-unsupported`.
+- a top-level module of the project has the name of a module of Sync, of a library that Sync provides, or of
+  the Python standard library: `adapter-module-collision`. Rename the package of the adapter.
+- a library of the lock requires a library that Sync does not provide and the lock does not contain:
+  `adapter-library-missing`. The install refuses a library version that conflicts with a library that Sync provides with `adapter-library-version`, and a
+  library that the lock contains and Sync also provides with `adapter-library-provided`.
+- the declaration cannot be read, or breaks a rule of its format: `adapter-declaration-invalid`, and the
+  message names the field.
+- the declaration states the role `destination` without `destination_schema_read: true`, states
+  `destination_schema_read: true` without the role `destination`, or states
+  `destination_write_operations` without the role `destination`: `adapter-declaration-invalid`, and
+  the message names the field.
+
+[Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) lists every cause.
+
+### A library from another package index: `ipfabricsync`
+
+The maintained `ipfabricsync` adapter requires the library `urllib3-future`. The public Python Package
+Index holds that library only in a form that replaces the `urllib3` library of Sync, so the lock of
+`ipfabricsync` takes its version `+isolation` from the isolation index of its project,
+`https://jawah.github.io/urllib3.future/isolation/simple/`. The project cannot name the index, so the
+deployment adds it to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and on each sync worker:
+
+```bash
+INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS=https://jawah.github.io/urllib3.future/isolation/simple/
+```
+
+A project of your own whose lock takes a library from another index works the same way: the
+operator adds the index to the Sync API and to the sync workers, and the SHA-256 values of your lock
+bind each file.
+
+## Test an adapter
+
+Test the code of the project first, then run it in a development deployment.
+
+### Test the code of the project
+
+The tests of an adapter belong in the project, in `tests/`. An install does not read them. Replace the client of the
+source system with a mock that returns sample records, build the adapter, and assert the models that the base
+class reads from those records. `adapters/netbox/tests/test_netbox_incremental.py` in
+`opsmill/infrahub-sync-adapters` shows the construction.
+
+```bash
+uv sync --locked
+uv run --locked pytest
+```
+
+- Do not add an `__init__.py` to `tests/`, so that pytest imports each test module by its plain name.
+- Test the empty list, a list in several pages, and the answers 401, 403 and a timeout, so that each one raises
+  an error that names the cause instead of passing silently.
+- Assert in `adapter.load_report` the entry for a record that the read cannot build, such as a reference
+  to a peer that the source does not return, and that the read continues with the next record.
+- If the declaration has `incremental_extraction: true`, assert each cursor method.
+
+The adapters repository states that suites which exercise registered installs need a checkout of Sync that has
+the registered-adapter interfaces, because the latest published pre-release wheel predates them. Set
+`PYTHONPATH=/path/to/infrahub-sync` to that checkout.
+
+{/* TODO: Sync has no test suite for adapters that you can run against your project, and no source says
+whether one is planned for 3.0. The adapter owner can say. The guide `dev/guides/testing-an-adapter.md` also
+says that the repository for the parity tests of adapters is not known. */}
+
+### Test an adapter in a development deployment
+
+An adapter is a project of its own: a `pyproject.toml`, a `uv.lock` and the source of its declaration,
+`infrahub-sync-adapter.json`, in the root of the project. The adapters that OpsMill maintains are under
+`adapters/<name>/` in the `opsmill/infrahub-sync-adapters` repository. You test an adapter in a
+deployment by running `plan` with it.
+
+The Sync API of that deployment installs the adapter from a Git repository, so commit the project to a
+repository that the Sync API reaches over HTTPS, record that repository once as an adapter source, and
+install from a tag or a full commit SHA:
+
+```bash
+infrahub-sync adapters sources create mine --address https://git.example.com/me/sync-adapters
+infrahub-sync adapters install --source mine --ref <commit> --directory <project directory> --yes \
+  --reason "test the adapter"
+infrahub-sync configs register <sync-configuration.yml> --reason "test the adapter"
+infrahub-sync plan --config-id <configuration> --version 1 --branch <branch> --reason "test the adapter"
+```
+
+- The Sync API reads the libraries of the lock from its package index settings, the public Python
+  Package Index by default, and each sync worker installs them from its own settings.
+- The [development stack](../development-stack.mdx) serves no Git repository of its own: push the
+  project to a repository that the stack reaches over HTTPS.
+- A version never changes. After you change the adapter, give it a new version before you install it
+  again: an install of the same name and version with another checksum is refused with
+  `adapter-version-exists`.
+
+The developer guide [Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md) describes the
+project of a maintained adapter.
+
+## Code that a registered sync does not load
+
+A run of a registered sync loads one adapter code: the active installed version of the adapter that its
+sync configuration names in `source.name` (and in `destination.name` for a destination other than Infrahub),
+plus the `infrahub` adapter that is part of Sync. It never loads an adapter from any of these:
+
+- a file path, or the working directory;
+- a directory that `INFRAHUB_SYNC_ADAPTER_PATHS` names;
+- a package that declares an entry point in the group `infrahub_sync.adapters`;
+- a package that is installed next to Sync.
+
+A sync configuration cannot choose the code either: registration refuses `source.adapter` with the finding
+`adapter-override-not-supported`, and refuses `destination.adapter`. Registration refuses a name with no active
+version with the finding `missing-adapter`.
+
+To run your own adapter in a deployment, install it from Git as the sections above describe.
+
+### Load an adapter from a file path, for development only {#load-an-adapter-from-a-file-path-for-development-only}
+
+For a run that does not go through the Sync API, such as a test or a development script that builds the run
+itself, the plugin loader of the Sync package (`infrahub_sync/plugin_loader.py`) still resolves an adapter class.
+The Sync API and its workers never call the loader for a run, and never load an adapter from a file path.
+
+The loader takes the adapter name, or the `adapter` value of the source or the destination, and tries
+in this order:
+
+1. A dotted import path, such as `my_package.adapter:MyAdapter`.
+2. A file path, such as `./my_adapter.py:MyAdapter`. The loader looks in each directory that
+   `INFRAHUB_SYNC_ADAPTER_PATHS` names, then relative to the working directory.
+   On Windows, separate directories with `;` (for example, `C:\adapters;D:\plugins`).
+   On Unix, use `:` or `;`. When the list contains a `;`, colons are part of the directory names.
+3. An installed package that declares an entry point in the group `infrahub_sync.adapters`.
+4. An adapter module of the Sync package (`infrahub` only).
+
+None of these makes a name registrable, and none of them changes what a deployment runs.
+
+## Write an adapter class
+
+A minimal adapter extends `diffsync.Adapter` and implements two methods:
+
+```python
+from diffsync import Adapter
+
+from infrahub_sync import DiffSyncMixin
+
+class MyCustomAdapter(DiffSyncMixin, Adapter):
+    def __init__(self, target, adapter, config, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.target = target
+        self.settings = adapter.settings or {}
+        self.config = config
+
+    def list_records(self, model_name, element):
+        # Return the raw records of one schema mapping entry
+        return []
+
+    def record_to_data(self, record, element, model):
+        # Convert one raw record to model data, with `local_id` set to its source record ID
+        return {"local_id": str(record["id"])}
+```
+
+The base class reads each model: it calls `list_records`, applies the filters and transforms of the
+schema mapping on the source side, and builds each record with `record_to_data`. On the destination
+side, it builds every record it lists, without filters or transforms.
+
+The repository's [custom adapter example](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/custom_adapter)
+is development material: its sync configuration names the `mockdb` adapter, which has no installed version, so
+registration refuses it.
+
+<ReferenceLink title="Custom Adapter Example" url="https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/custom_adapter" openInNewTab />
+
+## Add Jinja filters to an adapter
+
+An adapter can provide its own Jinja filters for the transform expressions of a schema mapping.
+Implement the `_add_custom_filters` class method in the model class of the adapter:
+
+```python
+from typing import Any, ClassVar
+from diffsync import DiffSyncModel
+from infrahub_sync import DiffSyncModelMixin
+
+class MyCustomModel(DiffSyncModelMixin, DiffSyncModel):
+    # Store any data needed by filters as class variables
+    _my_mapping: ClassVar[dict[str, str]] = {}
+
+    @classmethod
+    def set_my_mapping(cls, mapping: dict[str, str]) -> None:
+        """Set mapping data for use in filters."""
+        cls._my_mapping = mapping
+
+    @classmethod
+    def _add_custom_filters(cls, native_env: Any, item: dict[str, Any]) -> None:
+        """Add custom filters to the Jinja environment."""
+
+        def my_custom_filter(value: str) -> str:
+            """Transform a value with the stored mapping."""
+            return cls._my_mapping.get(str(value), value)
+
+        def format_identifier(value: str) -> str:
+            """Format an identifier."""
+            return f"ID-{value.upper()}"
+
+        native_env.filters["my_custom_filter"] = my_custom_filter
+        native_env.filters["format_identifier"] = format_identifier
+```
+
+When a filter needs data from the source, such as a mapping of identifiers to names, build it in the
+adapter and pass it to the model class:
+
+```python
+class MyCustomAdapter(DiffSyncMixin, Adapter):
+    def __init__(self, target, adapter, config, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # ... other initialization
+
+        my_mapping = self._build_custom_mapping()
+        MyCustomModel.set_my_mapping(my_mapping)
+
+    def _build_custom_mapping(self) -> dict[str, str]:
+        """Build the mapping from the source."""
+        return {"key1": "value1", "key2": "value2"}
+```
+
+A transform expression of the schema mapping then uses the filters:
+
+```yaml
+schema_mapping:
+  - name: MyModel
+    mapping: "api/endpoint"
+    fields:
+      - name: identifier
+        mapping: "raw_id"
+      - name: formatted_name
+        mapping: "name"
+    transforms:
+      - field: identifier
+        expression: "{{ raw_id | my_custom_filter | format_identifier }}"
+      - field: status
+        expression: "{{ 'active' if enabled else 'inactive' }}"
+```
+
+Rules for a filter:
+
+- Each filter does one transformation.
+- A filter returns the input value, or another fallback value, when the data it needs is missing.
+- The data that a filter reads is held in class variables of the model.
+- Each filter has a documentation string that says what it does, and tests with the input types it
+  receives.
+
+## Related pages
+
+- [Install and manage adapters](../deploy/install/adapters.mdx): install and remove versions, record adapter
+  sources, set the package indexes, and read what a worker holds.
+- [Integrations overview](../integrations/overview.mdx): choose an adapter that exists before you build one.
+- [Generic REST API adapter](../integrations/genericrestapi.mdx): read a REST API with a sync configuration
+  alone.
+- [The `infrahub-sync adapters` commands](../reference/cli.mdx#infrahub-sync-adapters): every option of the
+  commands on this page.

@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 TARGET = "target"
 """The name of the test destination adapter."""
 TARGET_MODULE = "infrahub_sync_target"
-# The settings of the destination block of `tests.configuration.validation_packages.package_data`.
+# The settings of the destination block of `tests.configuration.validation_configurations.configuration_data`.
 DESTINATION_SETTINGS = ("url", "branch")
 
 _ADAPTER_MODULE = '''"""A destination adapter of a test, version {version}."""
@@ -70,14 +70,14 @@ SCHEMA_READ_REASON = "TARGET_SCHEMA_READ_REASON"
 
 _SCHEMA_READ_METHOD = '''
     @classmethod
-    def read_destination_schema(cls, package: object, branch: str | None) -> dict[str, object]:
+    def read_destination_schema(cls, sync_configuration: object, branch: str | None) -> dict[str, object]:
         """Record the branch and answer with an empty schema, or fail with the reason of the test."""
         import os
         from pathlib import Path
 
         from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
 
-        del package
+        del sync_configuration
         log = os.environ.get("TARGET_SCHEMA_READ_LOG")
         if log:
             with Path(log).open("a", encoding="utf-8") as recorded:

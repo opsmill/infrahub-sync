@@ -105,8 +105,8 @@ def _resolved_destination(monkeypatch) -> ResolvedDestination:
 
 @pytest.fixture
 def mapping() -> dict[str, list[str]]:
-    package = yaml.safe_load(bench.netbox.SHIPPED_PACKAGE.read_text(encoding="utf-8"))
-    return mapped_kinds(package["configuration"])
+    sync_configuration = yaml.safe_load(bench.netbox.SHIPPED_CONFIGURATION.read_text(encoding="utf-8"))
+    return mapped_kinds(sync_configuration["configuration"])
 
 
 @pytest.mark.parametrize(("tier", "devices"), [("S", 40), ("M", 800), ("L", 7000)])
@@ -367,7 +367,7 @@ def test_runner_repeats_from_fresh_state_and_cleans_up(  # noqa: PLR0913, PLR091
             events.append(("start",))
 
         @staticmethod
-        def package(*, worker) -> dict[str, Any]:  # noqa: ARG004 -- match the stack protocol
+        def sync_configuration(*, worker) -> dict[str, Any]:  # noqa: ARG004 -- match the stack protocol
             return {
                 "configuration": {
                     "schema_mapping": [
@@ -469,7 +469,7 @@ def test_runner_repeats_from_fresh_state_and_cleans_up(  # noqa: PLR0913, PLR091
     assert all(row["commit"] == ("release-sha" if line == "v2" else "harness-sha") for row in rows)
     import hashlib
 
-    configuration = yaml.safe_load(bench.netbox.SHIPPED_PACKAGE.read_text())["configuration"]
+    configuration = yaml.safe_load(bench.netbox.SHIPPED_CONFIGURATION.read_text())["configuration"]
     expected_hash = hashlib.sha256(
         json.dumps(configuration["schema_mapping"], sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -1081,7 +1081,7 @@ def test_v2_mapping_is_preserved_and_environment_targets_the_disposable_stacks(t
         monkeypatch.setenv(name, "caller-environment")
     directory, env = bench.v2_inputs(stack, tmp_path)
     copied = yaml.safe_load((directory / "config.yml").read_text())
-    shipped = yaml.safe_load(bench.netbox.SHIPPED_PACKAGE.read_text())["configuration"]
+    shipped = yaml.safe_load(bench.netbox.SHIPPED_CONFIGURATION.read_text())["configuration"]
     assert copied["schema_mapping"] == shipped["schema_mapping"]
     assert "token" not in copied["source"]["settings"]
     assert "token" not in copied["destination"]["settings"]
@@ -1339,7 +1339,7 @@ def test_sync_cleanup_only_owns_created_containers_and_pins_compose(monkeypatch,
             stack.start_sync()
     stack.close()
     assert stack.started_sync == (phase in {"start-created", "ready"})
-    # The credentials the shipped package names are stored through the Sync API once it runs.
+    # The credentials the shipped sync configuration names are stored through the Sync API once it runs.
     expected = {
         "netbox-token": hashlib.sha256(b"benchmark-netbox-token").hexdigest(),
         "infrahub-token": hashlib.sha256(b"benchmark-infrahub-token").hexdigest(),

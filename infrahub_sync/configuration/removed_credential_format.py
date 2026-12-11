@@ -1,14 +1,14 @@
 """The removed credential format: the ``credentials`` block and ``$credential`` references (spec 027, FR-021).
 
-Both were removed with no migration path. A package that uses either is refused when it is
+Both were removed with no migration path. A sync configuration that uses either is refused when it is
 parsed, and a version that was stored before the removal and uses either is refused when a run
 of it starts. Each text here is fixed: it names what replaces the removed format, and nothing
-of the refused package.
+of the refused sync configuration.
 
 The build before the removal wrote an empty ``credentials`` block into every version, also into
 one that declared no reference. Such a stored version uses nothing that was removed, so reading
 it ignores the empty block (:func:`without_empty_credentials_block`). New input gets no such
-allowance: a package sent for registration or validation is refused for any ``credentials``
+allowance: a sync configuration sent for registration or validation is refused for any ``credentials``
 key.
 """
 
@@ -17,10 +17,10 @@ from __future__ import annotations
 from typing import Any, Final, cast
 
 CREDENTIAL_FORMAT_REMOVED_REASON: Final = "credential-format-removed"
-"""The code of the refusal of a package or a stored version in the removed format."""
+"""The code of the refusal of a sync configuration or a stored version in the removed format."""
 
 CREDENTIAL_FORMAT_REMOVED_MESSAGE: Final = (
-    "the package uses the removed `credentials` block or `$credential` references; "
+    "the sync configuration uses the removed `credentials` block or `$credential` references; "
     "name a stored credential in each adapter block with `credential: <name>`"
 )
 """What the refusal of a registration says."""
@@ -74,7 +74,7 @@ def removed_credential_format_failures(value: object) -> tuple[tuple[str, str], 
 
 
 def without_empty_credentials_block(value: object) -> tuple[object, bool]:
-    """Return stored package content without its empty ``credentials`` block, and whether it held one.
+    """Return stored sync configuration content without its empty ``credentials`` block, and whether it held one.
 
     Only an exact empty JSON object at the root is ignored. A block that holds an entry, a block
     of another type and every ``$credential`` reference stay in the content, so the parse that

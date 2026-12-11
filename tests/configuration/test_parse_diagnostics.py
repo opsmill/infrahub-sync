@@ -13,18 +13,18 @@ import pytest
 from pydantic import ValidationError
 
 from infrahub_sync.configuration import (
-    ConfigurationPackage,
-    ConfigurationPackageParseError,
-    parse_configuration_package,
+    SyncConfiguration,
+    SyncConfigurationParseError,
+    parse_sync_configuration,
 )
 
-_PREFIX = "configuration package is invalid at "
+_PREFIX = "sync configuration is invalid at "
 _REJECTED_CANARY = "rejected-secret-canary"
 _DELETE = object()
 
 
-def _credential_package_data() -> dict[str, Any]:
-    """Return a valid package whose blocks each name a stored credential."""
+def _credential_configuration_data() -> dict[str, Any]:
+    """Return a valid sync configuration whose blocks each name a stored credential."""
     return {
         "format_version": 1,
         "configuration": {
@@ -36,13 +36,13 @@ def _credential_package_data() -> dict[str, Any]:
             "diffsync_flags": [],
             "incremental": None,
         },
-        "package_metadata": {"adapter_api_version": 1},
+        "configuration_metadata": {"adapter_api_version": 1},
     }
 
 
-def _caught_failure(data: dict[str, Any]) -> ConfigurationPackageParseError:
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+def _caught_failure(data: dict[str, Any]) -> SyncConfigurationParseError:
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
     return caught.value
 
 
@@ -67,7 +67,7 @@ def _parse_with_errors(
         return errors
 
     monkeypatch.setattr(ValidationError, "errors", injected_errors)
-    parse_data = data if data is not None else _credential_package_data()
+    parse_data = data if data is not None else _credential_configuration_data()
     del parse_data["configuration"]["name"]
     return _parse_failure(parse_data)
 
@@ -154,7 +154,7 @@ def _set_path(data: dict[str, Any], path: tuple[str, ...], value: object) -> Non
 def test_public_parse_maps_named_pydantic_families_without_values(
     path: tuple[str, ...], value: object, expected: str
 ) -> None:
-    data = _credential_package_data()
+    data = _credential_configuration_data()
     _set_path(data, path, value)
 
     message = _parse_failure(data)
@@ -164,11 +164,11 @@ def test_public_parse_maps_named_pydantic_families_without_values(
 
 
 def test_direct_model_caller_context_cannot_disable_credential_name_validation() -> None:
-    data = _credential_package_data()
+    data = _credential_configuration_data()
     data["configuration"]["source"]["credential"] = "bad/name"
 
     with pytest.raises(ValidationError):
-        ConfigurationPackage.model_validate(
+        SyncConfiguration.model_validate(
             data,
             context={"skip_credential_key_validation": True, "arbitrary-caller-value": _ExplodingObject()},
         )
@@ -176,7 +176,7 @@ def test_direct_model_caller_context_cannot_disable_credential_name_validation()
 
 @pytest.mark.parametrize("blocks", [("source", "destination"), ("destination", "source")], ids=["forward", "reverse"])
 def test_public_parse_orders_independent_credential_name_failures(blocks: tuple[str, str]) -> None:
-    data = _credential_package_data()
+    data = _credential_configuration_data()
     declared = data["configuration"]
     adapters = {block: {**declared.pop(block), "credential": "bad/name"} for block in blocks}
     data["configuration"] = {**adapters, **declared}
@@ -188,7 +188,7 @@ def test_public_parse_orders_independent_credential_name_failures(blocks: tuple[
 
 
 def test_public_parse_preserves_lone_surrogate_setting_key_diagnostic() -> None:
-    data = _credential_package_data()
+    data = _credential_configuration_data()
     data["configuration"]["source"]["settings"] = {"bad\ud800key": _REJECTED_CANARY}
 
     error = _caught_failure(data)
@@ -198,9 +198,9 @@ def test_public_parse_preserves_lone_surrogate_setting_key_diagnostic() -> None:
 
 
 def test_public_parse_rejects_hostile_root_key_without_callbacks() -> None:
-    data = _credential_package_data()
-    metadata = data.pop("package_metadata")
-    data[_ExplodingStr("package_metadata")] = metadata
+    data = _credential_configuration_data()
+    metadata = data.pop("configuration_metadata")
+    data[_ExplodingStr("configuration_metadata")] = metadata
 
     assert _parse_failure(data) == _PREFIX + "/: non-string mapping key"
 
@@ -280,10 +280,10 @@ class _ExplodingMapping(Mapping[str, object]):
     ],
 )
 def test_public_parse_rejects_hostile_containers_without_callbacks(container: object) -> None:
-    data = _credential_package_data()
-    data["package_metadata"] = container
+    data = _credential_configuration_data()
+    data["configuration_metadata"] = container
 
-    assert _parse_failure(data) == _PREFIX + "/package_metadata: non-JSON value"
+    assert _parse_failure(data) == _PREFIX + "/configuration_metadata: non-JSON value"
 
 
 @pytest.mark.parametrize(
@@ -303,7 +303,7 @@ def test_public_parse_rejects_malformed_error_collections(monkeypatch: pytest.Mo
 
 
 def test_public_parse_removes_rejected_values_from_exception_links() -> None:
-    data = _credential_package_data()
+    data = _credential_configuration_data()
     data["omissions"] = [{"kind": "DcimDevice", "reason": _REJECTED_CANARY * 30}]
 
     error = _caught_failure(data)
@@ -891,7 +891,7 @@ def test_public_parse_ignores_untrusted_metadata_and_keeps_mixed_records(monkeyp
             "url": _ExplodingStr(_REJECTED_CANARY),
             "ctx": {"ignored": _ExplodingIterable()},
         },
-        _ExplodingDict(type="missing", loc=("package_metadata",)),
+        _ExplodingDict(type="missing", loc=("configuration_metadata",)),
     ]
 
     message = _parse_with_errors(monkeypatch, errors)
@@ -938,9 +938,9 @@ def test_public_parse_is_deterministic_across_hash_seeds(hash_seed: str) -> None
     script = textwrap.dedent(
         f"""
         from pydantic import ValidationError
-        from infrahub_sync.configuration import ConfigurationPackageParseError, parse_configuration_package
+        from infrahub_sync.configuration import SyncConfigurationParseError, parse_sync_configuration
 
-        data = {_credential_package_data()!r}
+        data = {_credential_configuration_data()!r}
         del data["configuration"]["name"]
         fields = {{"source", "name"}}
         records = [
@@ -949,8 +949,8 @@ def test_public_parse_is_deterministic_across_hash_seeds(hash_seed: str) -> None
         ]
         ValidationError.errors = lambda self, **kwargs: records
         try:
-            parse_configuration_package(data)
-        except ConfigurationPackageParseError as error:
+            parse_sync_configuration(data)
+        except SyncConfigurationParseError as error:
             print(error)
         """
     )
@@ -1033,7 +1033,7 @@ def test_public_parse_bounds_total_findings_after_custom_field_expansion(
 
 @pytest.mark.parametrize("failure_count", [256, 257], ids=["exact-maximum", "overflow"])
 def test_public_parse_bounds_native_findings(failure_count: int) -> None:
-    data = _credential_package_data()
+    data = _credential_configuration_data()
     data["omissions"] = [{"kind": ""} for _ in range(failure_count)]
 
     message = _parse_failure(data)
@@ -1049,7 +1049,7 @@ def test_public_parse_bounds_native_findings(failure_count: int) -> None:
 def test_public_parse_checks_natural_error_count_before_materializing_records(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    data = _credential_package_data()
+    data = _credential_configuration_data()
     data["omissions"] = [{"kind": ""} for _ in range(257)]
     real_errors = ValidationError.errors
     errors_calls = 0
@@ -1137,8 +1137,8 @@ def test_public_parse_accepts_exact_metadata_resource_boundaries(
     assert _parse_with_errors(monkeypatch, errors) == _PREFIX + expected
 
 
-def _package_with_transform(expression: str) -> dict[str, Any]:
-    data = _credential_package_data()
+def _configuration_with_transform(expression: str) -> dict[str, Any]:
+    data = _credential_configuration_data()
     data["configuration"]["schema_mapping"] = [
         {
             "name": "DcimDevice",
@@ -1158,14 +1158,14 @@ def _package_with_transform(expression: str) -> dict[str, Any]:
     ],
 )
 def test_public_parse_accepts_a_parseable_transform_expression(expression: str) -> None:
-    package = parse_configuration_package(_package_with_transform(expression))
+    sync_configuration = parse_sync_configuration(_configuration_with_transform(expression))
 
-    assert package.configuration.schema_mapping[0].transforms is not None
-    assert package.configuration.schema_mapping[0].transforms[0].expression == expression
+    assert sync_configuration.configuration.schema_mapping[0].transforms is not None
+    assert sync_configuration.configuration.schema_mapping[0].transforms[0].expression == expression
 
 
 def test_public_parse_rejects_transform_expression_syntax_without_echoing_it() -> None:
-    message = _parse_failure(_package_with_transform("{{ " + _REJECTED_CANARY + " | }}"))
+    message = _parse_failure(_configuration_with_transform("{{ " + _REJECTED_CANARY + " | }}"))
 
     assert message == (
         _PREFIX + "/configuration/schema_mapping/0/transforms/0/expression: "

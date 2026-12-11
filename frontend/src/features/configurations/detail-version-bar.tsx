@@ -14,7 +14,7 @@ const TRIGGER = cn(FOCUS, "tabular-nums [&_[data-list-only]]:hidden");
 
 /**
  * One version in a list: its number, whether it was registered without validation, and why it
- * was registered when the package says so.
+ * was registered when the sync configuration says so.
  */
 function VersionOption({ detail, version }: { detail: ConfigurationDetail; version: number }) {
   const summary = detail.summaries.find((v) => v.registry_version === version);

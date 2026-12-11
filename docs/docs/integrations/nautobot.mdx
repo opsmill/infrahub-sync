@@ -1,0 +1,160 @@
+---
+title: Nautobot adapter
+description: Install the Nautobot adapter, store its API token, and map Nautobot 2.x endpoints to Infrahub nodes.
+---
+
+The `nautobot` adapter reads records from the REST API of Nautobot 2.x. From these records, Infrahub Sync plans the nodes to create and update in Infrahub, and writes them when you apply the plan. A mapping names each Nautobot list endpoint by its API path, such as `dcim.devices`, `dcim.locations` or `ipam.prefixes`, or the endpoint of a Nautobot app, such as `plugins.bgp.autonomous-systems`. The adapter reads every page of each endpoint that the mapping names.
+
+Sync from Nautobot when you [migrate to Infrahub one domain at a time](../guides/migrate-from-netbox-nautobot.mdx), or when you [keep Nautobot in use and keep Infrahub in sync with it](../guides/netbox-nautobot-side-by-side.mdx).
+
+## Direction
+
+In version 1.0.1, the adapter has the source role only: it reads from Nautobot and does not write to it. Registration refuses a sync configuration that names `nautobot` as its destination, with the finding `adapter-role-mismatch`.
+
+## Requirements
+
+Before the first sync, you need:
+
+- **An active version of the adapter.** The Sync image does not include the Nautobot adapter. An Adapter Manager or an administrator installs it from the `adapters/nautobot` directory of the [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. The installed version includes its own copy of `pynautobot`, the Nautobot client library. See [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version).
+- **Nautobot 2.x.** The adapter does not support Nautobot 1.x. When the Nautobot REST API reports a version earlier than 2.0, the adapter's client library refuses to connect, and the run fails. The version measured with Infrahub Sync is Nautobot 2.4.41, as [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions) describes.
+- **A Nautobot API token** whose user can read every endpoint that your mapping names.
+  {/* TODO: which Nautobot permissions the token's user needs (for example `view` on each mapped model). The adapter maintainer can supply this. */}
+- **Network access from the sync worker** to the Nautobot URL. In the `url`, `localhost` refers to the worker's own container.
+- **A `status` on every Nautobot location and device, and a `role` on every device**, also when your mapping does not read these fields. A record missing either fails the run.
+
+To install the adapter from the CLI, an administrator records the OpsMill repository as an adapter source once; then an Adapter Manager or an administrator installs the version. `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */} In the web interface, an administrator records the same source with "Add the OpsMill repository" on the "Adapters" page.
+
+{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+
+```bash
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
+infrahub-sync adapters install --source opsmill --ref nautobot/v1.0.1 --directory adapters/nautobot \
+  --reason "Install the Nautobot adapter"
+```
+
+Until a version is active, registration reports `missing-adapter` for a sync configuration whose source is `nautobot`, and a run of such a configuration fails with `adapter-not-installed`.
+
+## Stored credential
+
+The source block names a stored credential with one field, `token`: the Nautobot API token. The adapter sends it to Nautobot in the `Authorization: Token <value>` header. A Credential Manager or an administrator creates the credential before the sync configuration is registered. The command asks for the token and does not display it:
+
+```bash
+infrahub-sync credentials create nautobot-token
+```
+
+Do not write `token` in `settings`. When the block also names a credential, Infrahub Sync refuses the file when it reads it. When the block names no credential, validation reports `inline-credential-value`. [Store source credentials](./credentials.mdx) describes the web interface, how to change the value, and the destination credential.
+
+## Example sync configuration
+
+The [`examples/nautobot_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/nautobot_to_infrahub/sync-configuration.yml) file maps 27 Nautobot endpoints to the [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml). Load that schema into Infrahub first, as [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch) describes, and replace both URLs with addresses that the sync worker can reach. Its `InfraAutonomousSystem` entry reads `plugins.bgp.autonomous-systems`, which exists only when Nautobot has an app that serves `/api/plugins/bgp/`; remove that entry when your Nautobot has none.
+
+The source and destination blocks of a sync configuration look like this:
+
+```yaml
+format_version: 1
+configuration:
+  name: from-nautobot
+  source:
+    name: nautobot
+    credential: nautobot-token
+    settings:
+      url: "https://nautobot.example.com"
+      depth: 1
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "https://infrahub.example.com"
+  # schema_mapping: see "Example mapping" below
+```
+
+Then [register the sync configuration, create and review a plan, and apply it](../plan-and-apply/create-review-apply.mdx).
+
+## Settings
+
+| Setting | Required | Default | What it does |
+| --- | --- | --- | --- |
+| `url` | Yes | None | The address of the Nautobot server, as an absolute `http` or `https` URL with no user name, password, query or fragment. The adapter sends its requests to `<url>/api/`. |
+| `verify_ssl` | No | `true` | Whether the adapter checks the certificate of the Nautobot server. With `false`, the adapter skips the check, also when the deployment trusts its own certificate authorities. |
+| `depth` | No | Not sent | An integer from 0 to 10, sent as the `depth` query parameter on every list request. Nautobot expands nested records to that depth. |
+
+Registration refuses any other key in `settings`, with the finding `undeclared-setting`.
+
+Set `depth: 1` when a mapping reads a field of a nested record, such as `device_type.model` on a device. Without it, Nautobot 2.4.41 returns `device_type` as a reference with no `model` field. Each level of `depth` adds nested records to every response, which matters most on large endpoints such as `dcim.interfaces`, so set it no higher than your mapping needs. Registration checks only the name of the setting: with a `depth` outside 0 to 10, the run fails before its first request to Nautobot.
+
+The adapter reads the pages of an endpoint with up to five requests at the same time. It retries a request up to three times when Nautobot answers with HTTP status 429, 500, 502, 503 or 504. Neither number is a setting.
+
+To trust a private certificate authority instead of turning off the check, see [Trust a private certificate authority](../deploy/install/private-ca.mdx).
+
+## Example mapping
+
+Each `schema_mapping` entry names an Infrahub kind and the Nautobot endpoint to read for it. Fields use the names of the Nautobot API. This mapping reads locations and devices:
+
+```yaml
+  schema_mapping:
+    - name: LocationSite
+      mapping: dcim.locations
+      identifiers: [name]
+      fields:
+        - name: name
+          mapping: name
+    - name: DcimDevice
+      mapping: dcim.devices
+      identifiers: [name]
+      fields:
+        - name: name
+          mapping: name
+        - name: serial_number
+          mapping: serial
+        - name: location
+          mapping: location
+          reference: LocationSite
+```
+
+The kinds are those of the `infrahub/traditional-infrastructure-sot` schema that [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx) loads. The `location` field is a reference: the adapter reads the `id` of the location that Nautobot returns with the device, and links the device to the `LocationSite` node created from the location with that ID. When Nautobot does not return that location, the plan reports the problem `peer_not_found_in_source` if the relationship is mandatory. If it is optional, the adapter records a placeholder for the peer and adds an entry to the load report.
+
+Three names of the Nautobot 2.x API to know when you write a mapping:
+
+- Nautobot 2.x has no site model. Sites are records of `dcim.locations` with a `location_type` such as `Site`, and a device refers to its location with `location`.
+- Status fields are nested records: map `status.name`.
+- IP namespaces are records of `ipam.namespaces`.
+
+Nautobot lists its API endpoints and their fields at `/api/docs/` on your server. The [schema mapping reference](../reference/schema-mapping.mdx) describes identifiers, filters and transforms.
+
+## Limits
+
+- In version 1.0.1, the adapter reads from Nautobot and does not write to it. It does not read Nautobot 1.x.
+- To create each plan, the worker reads every record of each mapped endpoint, also when nothing changed in Nautobot since the previous sync.
+- A plan records as deletions the Infrahub nodes of a mapped kind that Nautobot does not return, and applying the plan does not delete them. See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#product-limits).
+- A list attribute, as opposed to a relationship, cannot have a plain `mapping`. The adapter refuses it, and the run fails with the failure type `record_load_failed`. `runs show` names the kind and the source ID of the record, and does not record the adapter's message.
+- The [Generic REST API adapter](./genericrestapi.mdx) can also read the Nautobot REST API, but it reads only the first page of each response. The Nautobot adapter reads every page.
+
+## Troubleshooting
+
+`infrahub-sync runs show <run-id>` reports the failure type of a run that failed.
+
+| What you view | Cause | What to do |
+| --- | --- | --- |
+| `missing-adapter` at registration, or `adapter-not-installed` on a run | No version of the adapter is active. | Ask an Adapter Manager to [install a version](../deploy/install/adapters.mdx#install-an-adapter-version). |
+| `adapter-role-mismatch` at registration | The sync configuration names `nautobot` as its destination. | Name `nautobot` as the source. |
+| `token_rejected` | Nautobot answered a request with HTTP status 401. | Check the token, and set a new value with `infrahub-sync credentials set nautobot-token`. |
+| `permission_missing` | Nautobot answered a request with HTTP status 403. | Check the permissions of the token's user on each mapped endpoint. |
+| `tls_certificate_rejected` | The worker does not trust the certificate of the Nautobot server. | [Trust the certificate authority](../deploy/install/private-ca.mdx) that signed it. |
+| `system_unreachable` or `system_timeout` | The worker cannot reach the Nautobot URL, or Nautobot did not answer in time. | Check `url` and the network path from the worker. |
+| `internal_error`, and the worker log shows `Invalid Nautobot mapping path` | A part of a `mapping` path is not a Nautobot endpoint. | Compare the path with `/api/docs/` on your server. |
+| `internal_error`, and the worker log shows `Nautobot version 1 detected` | The Nautobot server runs Nautobot 1.x. | The adapter does not support Nautobot 1.x. |
+| `internal_error`, and the worker log shows `Invalid Nautobot setting 'depth'` | `depth` is not an integer from 0 to 10. | Correct `depth` and register a new version of the sync configuration. |
+
+{/* TODO: which HTTP status Nautobot 2.x returns for a wrong token and for a missing permission. Infrahub Sync reports `token_rejected` for 401 and `permission_missing` for 403. The Nautobot maintainers can supply this. */}
+
+For an `internal_error`, the run records the error class and not its message. For the three rows that name a message, [read the logs of the sync worker](../deploy/observe/logs.mdx#read-the-logs-of-a-service).
+
+## Related pages
+
+- [Store source credentials](./credentials.mdx): create, change and delete the Nautobot and Infrahub credentials.
+- [Install and manage adapters](../deploy/install/adapters.mdx): install, update and remove adapter versions.
+- [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx): move data into Infrahub one domain at a time.
+- [Run Infrahub alongside NetBox or Nautobot](../guides/netbox-nautobot-side-by-side.mdx): keep Nautobot in use next to Infrahub.
+- [Schema mapping reference](../reference/schema-mapping.mdx): the syntax of a mapping, with Nautobot examples.
+- [Choose an adapter](./overview.mdx): the other adapters, and when to build your own.

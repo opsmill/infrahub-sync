@@ -4,7 +4,7 @@ title: "Testing an adapter"
 
 ## Testing an adapter
 
-> Part of: Develop > Guides | Related: [Testing adapters](../guidelines/testing-adapters.md), [Testing tiers](../guidelines/testing-tiers.md), [Adding an adapter](adding-an-adapter.md), [Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx)
+> Part of: Develop > Guides | Related: [Testing adapters](../guidelines/testing-adapters.md), [Testing tiers](../guidelines/testing-tiers.md), [Adding an adapter](adding-an-adapter.md), [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx)
 
 Step-by-step guide for writing and running the tests of a source adapter. It covers the mechanics:
 mocking, fixtures and commands. [Testing adapters](../guidelines/testing-adapters.md) defines what
@@ -21,7 +21,7 @@ are in that repository:
 
 The Infrahub adapter is part of the Sync package. Its tests stay in `tests/adapters/`. An adapter
 written outside OpsMill keeps its tests in its own project;
-[Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx) describes such a project.
+[Build an adapter](../../docs/docs/automate/build-an-adapter.mdx) describes such a project.
 
 ### When to test
 

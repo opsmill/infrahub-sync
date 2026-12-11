@@ -370,7 +370,7 @@ services:
       - source: runtime-netrc
         target: runtime-netrc
     # The only service that reaches a source or a destination. The root `docker-compose.yml`
-    # carries no host route on purpose; here it lets a package reach a service published
+    # carries no host route on purpose; here it lets a sync configuration reach a service published
     # on this machine that has no Compose network to join, and it costs nothing when unused.
     extra_hosts:
       - "host.docker.internal:host-gateway"

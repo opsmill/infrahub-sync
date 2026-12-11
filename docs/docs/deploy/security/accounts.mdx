@@ -1,0 +1,313 @@
+---
+title: Manage accounts
+description: Add an account for each person, grant roles, disable or delete an account when a person leaves, and end a sign-in refusal.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+Each person and each script that uses Infrahub Sync acts as an account. An account has a name, a
+password, the administrator level or not, and any of four roles. A person signs in with the name and the
+password. A script sends an API token that an account created. Infrahub Sync records each sync and each
+change with the name of the account that made it, so your team can see who started a sync and what it
+changed.
+
+An administrator, or an account with the Account Manager role, adds, changes and removes accounts. None
+of these changes edits `.env` or restarts a service. Only the `admin` account is defined by the
+environment of the installation.
+
+## Built-in roles {#built-in-roles}
+
+Every signed-in account, with or without a role, can view everything except the values of stored
+credentials, and can run syncs:
+
+- view configurations and their versions, runs, saved plans and their problems, results, logs,
+  artifacts, schedules, events, adapters with their versions and history, and the names and fields of
+  stored credentials;
+- create a plan, verify it, apply it, resume an interrupted run, and run `sync`, on the runs of every
+  account;
+- cancel the running stage of any account's run, and withdraw a finished plan;
+- create, change, pause, resume, delete and take over schedules;
+- sign in and out, change its own password, and manage its own API tokens.
+
+A role adds the management of one kind of resource, for the whole installation:
+
+| Role | Key in the CLI and the API | What the role adds |
+| --- | --- | --- |
+| Configuration Manager | `configuration-manager` | Check, validate and register sync configurations, and add versions to any configuration. |
+| Adapter Manager | `adapter-manager` | Install an adapter version. |
+| Credential Manager | `credential-manager` | Create a stored credential, replace its value, change its description and delete it. |
+| Account Manager | `account-manager` | Create and manage accounts that are not administrators, grant the roles that the Account Manager holds, and request other role changes from an administrator. |
+
+- An account can hold any combination of roles. There are no custom roles, no groups of accounts, and no
+  role limited to one configuration.
+- An administrator can do everything that a role allows.
+- These actions need an administrator, whatever roles the account holds: giving or removing the
+  administrator level, deciding a role request, completing a credential handoff, managing adapter
+  sources, and removing a kept adapter version.
+- The `worker` account holds no role and never receives one.
+
+A new account has no role. A refused request names the roles that allow it, for example `this operation
+requires Credential Manager or an administrator`. To view your own roles and permissions, run
+`infrahub-sync whoami`, or open **My account** in the web interface.
+
+## Sign in from a workstation {#sign-in-from-a-workstation}
+
+Sign in with the account name. Leave `INFRAHUB_SYNC_API_TOKEN` unset:
+
+```bash
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+infrahub-sync login --name alice
+infrahub-sync whoami
+```
+
+`login` asks for the password without showing it, and saves a session for that address in a file that
+only you can read. A session ends when you run `infrahub-sync logout`, after 8 hours without a request, when
+an administrator or an Account Manager sets a new password for the account or disables it, and at a
+credential handoff. When you change your own password, your other sessions end and the one you used
+stays. `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` sets the idle period. When
+`INFRAHUB_SYNC_API_TOKEN` is set, every command sends the token and not the saved session. See
+[Connect the CLI to the Sync API](../../get-started/install.mdx#connect-the-cli-to-the-sync-api).
+
+In the web interface, open the address of the Sync service, and enter the account name and the password.
+
+## The `admin` and `worker` accounts {#the-admin-account}
+
+The environment of the installation defines two accounts, and no person can change them.
+
+- `admin` is always an active administrator. Its password comes from
+  `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`, and its optional API token from
+  `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`. The CLI and the Sync API refuse to change its password, tokens or
+  level, and refuse to disable or delete it. To replace a lost password or rotate the token, see
+  [Recover or rotate the `admin` account](../install/configure.mdx#recover-or-rotate-the-admin-account).
+  An administrator can still end a refusal after repeated failed sign-ins for `admin` with
+  `infrahub-sync accounts unlock admin`.
+- `worker` is the account that the workers use. A worker receives the values of stored credentials for a
+  run in progress and for a destination check, and reads the states of the earlier Proposed Changes of a
+  schedule that uses branch review. It has no password, is not an administrator, and holds no role. No
+  role lets a person read a stored value. See [The `worker` account](./secrets.mdx#protect-the-worker-token).
+
+## Add a person
+
+Create the account with a first password of 12 to 1,024 characters. Infrahub Sync sets no rule on the kinds
+of characters and never asks for a periodic change. An account name has 1 to 64 characters among letters,
+digits, `.`, `_`, `@` and `-`, and starts with a letter or a digit. Names are not case-sensitive, and
+`admin`, `worker`, `unknown` and `unauthenticated` are reserved. Only an administrator creates an
+administrator account. Give the password to the person through a channel that
+you trust. The person then signs in and replaces it.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+    Open **Accounts** from the header. Select **Create an account**, enter the name and the initial password, and select
+    **Create account**. An administrator sees the **Administrator** option: select it only for a person
+    who registers sync configurations or manages accounts. The person
+    changes the password on **My account**.
+
+    ![The Create an account dialog](../../media/web-interface/account-create.png)
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+    ```bash
+    infrahub-sync accounts create alice
+    ```
+
+    The CLI asks for the password twice, without showing it. In a script, add `--password-stdin`. An
+    administrator adds `--administrator` to give the administrator level. The person replaces the
+    password:
+
+    ```bash
+    infrahub-sync login --name alice
+    infrahub-sync password
+    ```
+
+    `infrahub-sync accounts list` shows each account with its level, its state, and the time until which
+    its sign-ins are refused.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+    ```python
+    from infrahub_sync.client import SyncClient
+
+    with SyncClient.from_environment(timeout=30) as client:
+        account = client.create_account("alice", first_password)
+    ```
+
+    Pass `administrator=True` to give the administrator level. See the
+    [Python client reference](../../reference/python-api.mdx#accounts).
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+    Send `POST /accounts` with `{"name", "password", "administrator"?}` and an `Authorization: Bearer`
+    header. The route answers `201`. See the
+    [Sync HTTP API reference](../../reference/sync-http-api.mdx#accounts-and-api-tokens).
+
+  </TabItem>
+</Tabs>
+
+The new account has no role. Grant a role to a person who manages configurations, adapters, credentials
+or accounts.
+
+## Change what an account can do
+
+| Action | Web interface, **Accounts**, Actions menu of the account | CLI |
+| --- | --- | --- |
+| Grant or revoke a role | **Change a role** | `infrahub-sync accounts grant-role NAME ROLE`, `revoke-role NAME ROLE`, and `roles NAME` to list |
+| Give or remove the administrator level | **Make administrator**, **Remove administrator rights** | `infrahub-sync accounts set-level NAME --administrator` or `--no-administrator` |
+| Set a password | **Set password** | `infrahub-sync accounts set-password NAME` |
+| End a refusal of sign-in | **Allow sign-in again** | `infrahub-sync accounts unlock NAME` |
+| Disable or enable | **Disable**, **Enable** | `infrahub-sync accounts disable NAME`, `enable NAME` |
+| View or delete the API tokens of the account | **View API tokens** | `infrahub-sync accounts tokens NAME`, `delete-token NAME TOKEN_ID` |
+| Delete | **Delete** | `infrahub-sync accounts delete NAME` |
+
+A change of a role or of the level applies from the next request of the account, also through an existing
+session or API token. An administrator who removes the level from their own account cannot give it back.
+Another administrator must. Each command above, except `grant-role`, `revoke-role` and
+`decide-role-request`, accepts `--reason`, up to 512 characters, which Infrahub Sync records in the audit
+history. The web interface offers the same optional reason, except when you change a role or decide a role request.
+
+For the Python client methods and the HTTP routes of each action, see the
+[Python client reference](../../reference/python-api.mdx#accounts) and the
+[Sync HTTP API reference](../../reference/sync-http-api.mdx#accounts-and-api-tokens).
+
+### Grant a role and decide a role request
+
+An administrator grants or revokes a role at once, for an active account that is not an administrator. An
+Account Manager's grant or revocation also takes effect at once when the Account Manager holds that role
+and the account is not their own. In every other case, Infrahub Sync records a role request with the
+state `pending`, and changes nothing until an administrator decides it. This happens when an Account
+Manager asks for a role that they do not hold, or for any change to their own roles. The command prints
+the request ID.
+
+An administrator lists the requests of every account, and decides a pending request. In the web interface,
+the **Accounts** page lists role requests, and an administrator selects **Approve** or **Decline**. In the
+CLI:
+
+```bash
+infrahub-sync accounts role-requests
+infrahub-sync accounts decide-role-request REQUEST_ID approve
+infrahub-sync accounts decide-role-request REQUEST_ID decline
+```
+
+An administrator cannot decide a request that they made, or that changes their own account. An Account
+Manager lists their own requests. Infrahub Sync refuses a role change for `admin`, `worker`, an
+administrator, and a disabled or deleted account.
+
+### Complete a credential handoff
+
+When an Account Manager creates an account or sets its password, the Account Manager knows the password.
+Infrahub Sync records that, and refuses a grant that would give the account an operation that such an
+Account Manager cannot perform. It answers `409 account-handoff-required` and does not name the Account
+Managers. The same rule applies to an administrator's grant, to the decision of a role request, and to
+`set-level --administrator`.
+
+To lift the restriction, an administrator who is not that account sets a new password that only the person
+will know. In the web interface, select **Complete credential handoff**. In the CLI:
+
+```bash
+infrahub-sync accounts handoff alice
+```
+
+The command replaces the password, ends every session, deletes every API token of the account, and
+removes the record of who knew the earlier passwords. Give the new password to the person directly. The new
+password must differ from the current one. Then send the refused grant again. `infrahub-sync accounts roles
+NAME` shows, in `handoff_required_for`, which roles and administrator level are refused for the account
+until the handoff.
+
+### Accounts that an Account Manager can manage
+
+An Account Manager can set the password, end a sign-in refusal, disable, enable and delete an account, and
+view and delete its API tokens, when all of these conditions hold:
+
+- The account is not an administrator, `admin` or `worker`.
+- The account is not the Account Manager's own account.
+- Every operation of the account's roles is also an operation of the Account Manager's roles.
+
+For any other account, these actions need an administrator.
+
+## When a person cannot sign in
+
+A person who forgot the password cannot change it. An administrator or an Account Manager sets a new
+one, which ends every session of the account. Give the new password to the person, who signs in and
+changes it. When an administrator sets the password, the API tokens of the account keep working. When an
+Account Manager sets it, Infrahub Sync also deletes every API token of the account, and records the
+Account Manager as a person who knows the sign-in, as the credential handoff describes. For `admin`, edit
+the environment variable instead.
+
+### End a refusal after repeated failed sign-ins {#end-a-refusal-after-repeated-failed-sign-ins}
+
+After 5 failed sign-ins for one account name in 15 minutes, Infrahub Sync refuses every sign-in with that
+name for 15 minutes.
+
+- The refusal gives the same message as a wrong password, so it does not say whether the account exists.
+- A sign-in during the refusal does not extend it, and it does not disable the account. The API tokens of
+  the account keep working.
+- A wrong current password given to `infrahub-sync password` counts as a failed sign-in.
+
+An administrator or an Account Manager ends the refusal before the 15 minutes pass, from the account's
+actions in the web interface or with `infrahub-sync accounts unlock NAME`. For `admin`, recreating
+`sync-api` also ends it.
+{/* TODO: the defaults (5 failed sign-ins, a refusal of 15 minutes, and an idle session of 8 hours) were chosen during implementation. Whether they suit customer security policies is not known. The product owner can supply it. Only the idle time is a setting. */}
+
+## Disable an account {#disable-an-account}
+
+When a person leaves, or an API token may be known to someone else, disable the account. From the next
+request, Infrahub Sync refuses the password, every session and every API token of the account, and
+deletes its tokens and sessions. A sync that is in progress continues. Past records keep the account name,
+and the name stays taken. To let the person sign in again, enable the account. The person signs in with the
+password and creates new tokens, because the deleted tokens and sessions stay refused.
+
+## Delete an account
+
+Disable an account when a person leaves. Delete an account only when the name itself must be removed, for
+example when the person asks for it. A deletion cannot be reversed, and disabling can. The web interface
+asks you to type the account name. The CLI asks for a confirmation, and `--yes` skips it. Without a
+terminal and without `--yes`, the CLI refuses.
+
+A deletion removes the name, the password, the API tokens, the sessions and the record of failed
+sign-ins. It does not change these:
+
+- The past runs, role requests, role decisions, audit events and configuration versions of the account
+  stay. Each shows
+  `Deleted account` and a short identifier, the same on every record of that account.
+- A plan that the account created stays, and another account can apply it. A sync of the account that is in
+  progress continues, and another account can cancel its stage.
+- Text that a person typed, such as a reason, keeps the name if it contains it, and log lines are not
+  rewritten.
+- The session file of a CLI that signed in as the account keeps the name on that workstation, until
+  `infrahub-sync logout` or the next refused request removes the entry.
+
+After the deletion, a new account can use the name. The new account has no role, and none of the rights of
+the deleted account.
+
+## Give a script an API token {#give-a-script-an-api-token}
+
+A script sends an API token of an account in `INFRAHUB_SYNC_API_TOKEN`. When a person leaves, disabling
+the account deletes its tokens, so a script that must keep working needs an account of its own. See
+[Create API tokens](./api-tokens.mdx).
+
+## What someone who knows an account name can do
+
+Account names appear in run records, so they are not secret. A person who knows a name but not the
+password can fail 5 sign-ins, and Infrahub Sync then refuses sign-ins with that name for 15 minutes. The
+person can start a new refusal in each 15-minute period. What limits the effect:
+
+- The person learns nothing about the account. The same message answers a wrong password and a name that
+  has no account.
+- The API tokens of the account keep working, so scripts are not affected.
+- An administrator or an Account Manager ends the refusal at any time.
+
+Infrahub Sync does not limit sign-ins by client address, because behind a proxy, or on the loopback
+address of a Compose installation, it often receives every request from the same address. When there is a
+proxy in front of the Sync API, its access log shows where failed sign-ins come from.
+
+## Related pages
+
+- [Create API tokens](./api-tokens.mdx)
+- [Configure Infrahub Sync](../install/configure.mdx), for the `admin` variables in `.env`
+- [Store source credentials](../../integrations/credentials.mdx)
+- [Sync HTTP API](../../reference/sync-http-api.mdx#accounts-and-api-tokens)
+- [CLI reference](../../reference/cli.mdx), for every option of the account commands

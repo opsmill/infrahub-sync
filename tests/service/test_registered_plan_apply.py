@@ -15,7 +15,7 @@ from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import RunResult
 from infrahub_sync.plan.config_version import resolve_config_version
@@ -25,7 +25,11 @@ from infrahub_sync.product_store import PrefectExecutionLink, ProductProjection,
 from infrahub_sync.runtime_schema import RuntimeModelPlan, RuntimeSideModels
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.flow import service_sync_run
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, credential_package
+from tests.configuration.validation_configurations import (
+    DESTINATION_CREDENTIAL,
+    SOURCE_CREDENTIAL,
+    credential_configuration,
+)
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.plan.artifact_fixtures import manifest_path, operation_record, write_artifact
 from tests.service.execution_fixtures import (
@@ -54,8 +58,8 @@ def _registered_apply(
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     # The Sync API releases what the stage connects to: an apply gets the destination block only.
     serve_released_credentials(monkeypatch, service_flow, PLAN_TIME_VALUES, projection=projection)
-    registered = projection.create_configuration(credential_package())
-    binding = (registered.config_id, registered.registry_version, registered.package_checksum)
+    registered = projection.create_configuration(credential_configuration())
+    binding = (registered.config_id, registered.registry_version, registered.configuration_checksum)
     if manifest_binding == "exact":
         manifest_binding = binding
     run_id = "registered-plan-apply"
@@ -66,7 +70,7 @@ def _registered_apply(
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="planned",
@@ -80,7 +84,7 @@ def _registered_apply(
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content),
+        SyncConfiguration.model_validate(stored.declared_content),
         directory=str(tmp_path),
         released=PLAN_TIME_VALUES,
         declarations=PACKAGED_DECLARATIONS,
@@ -278,8 +282,8 @@ def test_a_registered_saved_apply_runs_without_the_source_credential(
 
     projection = local_product_projection(tmp_path / "product")
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    registered = projection.create_configuration(credential_package())
-    binding = (registered.config_id, registered.registry_version, registered.package_checksum)
+    registered = projection.create_configuration(credential_configuration())
+    binding = (registered.config_id, registered.registry_version, registered.configuration_checksum)
     run_id = "registered-no-source-apply"
     projection.create_run(
         ProductRun(
@@ -288,7 +292,7 @@ def test_a_registered_saved_apply_runs_without_the_source_credential(
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="planned",
@@ -303,7 +307,7 @@ def test_a_registered_saved_apply_runs_without_the_source_credential(
     assert stored is not None
     # The plan-time runtime: the host that computed the plan could resolve both sides.
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content),
+        SyncConfiguration.model_validate(stored.declared_content),
         directory=str(tmp_path),
         released=PLAN_TIME_VALUES,
         declarations=PACKAGED_DECLARATIONS,

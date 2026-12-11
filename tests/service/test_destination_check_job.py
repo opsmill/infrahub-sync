@@ -2,7 +2,7 @@
 
 A validation that asks for destination checks (``branch`` or ``destination=true``) answers ``202`` with a
 job; ``GET /configs/checks/{check_id}`` returns its state. The Sync API never reads a destination schema
-itself. A sync worker claims the job with a proof, receives the destination credential that the package
+itself. A sync worker claims the job with a proof, receives the destination credential that the sync configuration
 names through ``POST /worker/destination-checks/{check_id}/credentials``, runs the checks and records the
 result.
 
@@ -44,7 +44,7 @@ from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_client import CredentialUnavailableError, ReleasedBlock
 from infrahub_sync.service.destination_check_job import DestinationCheckFailedError, run_destination_check
 from infrahub_sync.service.orchestration import Submission
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.declaration_sources import use_adapter_code
 from tests.helpers.installed_destination import (
     PEERINGMANAGER,
@@ -53,7 +53,7 @@ from tests.helpers.installed_destination import (
     source_only_declaration,
 )
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
-from tests.product_store.sample_adapters import install_samples, sample_package_data
+from tests.product_store.sample_adapters import install_samples, sample_configuration_data
 from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, Clock, bearer, build_account_api
 
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
     from httpx import Response
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
 
 WORKER_TOKEN = "worker-token-of-the-check-environment"  # noqa: S105 - a test value, not a secret.
 DESTINATION_TOKEN = "check-marker-destination-token-71c4"  # noqa: S105 - a test value, not a secret.
@@ -91,9 +91,9 @@ def _digest(value: object) -> str:
     return hashlib.sha256(str(value).encode()).hexdigest()
 
 
-def _package() -> dict[str, Any]:
-    """Return an Infrahub package whose destination names a stored credential, and maps one unknown kind."""
-    data = package_data()
+def _sync_configuration() -> dict[str, Any]:
+    """Return an Infrahub sync configuration whose destination names a stored credential, and maps one unknown kind."""
+    data = configuration_data()
     data.pop("credentials", None)
     data["configuration"]["schema_mapping"] = MAPPING
     for block, name in (("source", SOURCE_CREDENTIAL), ("destination", DESTINATION_CREDENTIAL)):
@@ -108,9 +108,9 @@ class Reads:
     def __init__(self) -> None:
         self.calls: list[tuple[str | None, str]] = []
 
-    def accessor(self, package: ConfigurationPackage, branch: str | None, **_kwargs: object) -> dict[str, Any]:
+    def accessor(self, sync_configuration: SyncConfiguration, branch: str | None, **_kwargs: object) -> dict[str, Any]:
         token = capabilities_module._DESTINATION_TOKEN.get()
-        del package
+        del sync_configuration
         self.calls.append((branch, _digest(token)))
         return SNAPSHOT
 
@@ -139,20 +139,23 @@ class Checks:
             registered = self.api.client.post(
                 "/configs",
                 headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-check"},
-                json={"package": _package(), "reason": "register"},
+                json={"configuration": _sync_configuration(), "reason": "register"},
             )
             assert registered.status_code == 201, registered.json()["error"]["code"]
             self._version = registered.json()["version"]
         return self._version
 
-    def check_package(
-        self, params: dict[str, str] | None = None, token: str = ADMIN_TOKEN, package: dict[str, Any] | None = None
+    def check_configuration(
+        self,
+        params: dict[str, str] | None = None,
+        token: str = ADMIN_TOKEN,
+        sync_configuration: dict[str, Any] | None = None,
     ) -> Response:
         return self.api.client.post(
             "/configs/validate",
             headers=bearer(token),
             params=params or {},
-            json={"package": _package() if package is None else package},
+            json={"configuration": _sync_configuration() if sync_configuration is None else sync_configuration},
         )
 
     def validate_version(self, params: dict[str, str] | None = None, token: str = ADMIN_TOKEN) -> Response:
@@ -231,14 +234,14 @@ def _codes(findings: list[dict[str, Any]]) -> list[str]:
 # --- the routes that queue a job -------------------------------------------------------------
 
 
-def test_a_package_check_with_a_branch_queues_a_job_and_reads_nothing(checks: Checks, reads: Reads) -> None:
-    response = checks.check_package({"branch": "review"})
+def test_a_configuration_check_with_a_branch_queues_a_job_and_reads_nothing(checks: Checks, reads: Reads) -> None:
+    response = checks.check_configuration({"branch": "review"})
 
     assert response.status_code == 202, response.text
     body = response.json()
     assert body["state"] == "queued"
     assert body["check_id"].startswith("chk-")
-    assert len(body["package_checksum"]) == 64
+    assert len(body["configuration_checksum"]) == 64
     # The checks that read no destination ran; the unknown kind is a destination finding, not here.
     assert "destination-schema-mismatch" not in _codes(body["findings"])
     assert reads.calls == []
@@ -246,14 +249,14 @@ def test_a_package_check_with_a_branch_queues_a_job_and_reads_nothing(checks: Ch
         {
             "stage": "destination-check",
             "check_id": body["check_id"],
-            "configuration_name": _package()["configuration"]["name"],
+            "configuration_name": _sync_configuration()["configuration"]["name"],
             "idempotency_key": body["check_id"],
         }
     ]
     job = checks.api.store.read_destination_check(body["check_id"])
     assert job is not None
     assert (job.kind, job.branch, job.credential_name, job.state) == (
-        "package",
+        "configuration",
         "review",
         DESTINATION_CREDENTIAL,
         "queued",
@@ -261,7 +264,7 @@ def test_a_package_check_with_a_branch_queues_a_job_and_reads_nothing(checks: Ch
 
 
 def test_a_check_that_asks_for_no_destination_check_answers_at_once(checks: Checks, reads: Reads) -> None:
-    response = checks.check_package()
+    response = checks.check_configuration()
 
     assert response.status_code == 200
     assert response.json()["destination_read"] == "not_requested"
@@ -270,17 +273,17 @@ def test_a_check_that_asks_for_no_destination_check_answers_at_once(checks: Chec
 
 
 def test_destination_true_queues_a_job_and_false_does_not(checks: Checks) -> None:
-    assert checks.check_package({"destination": "true"}).status_code == 202
-    assert checks.check_package({"destination": "false"}).status_code == 200
-    refused = checks.check_package({"destination": "yes"})
+    assert checks.check_configuration({"destination": "true"}).status_code == 202
+    assert checks.check_configuration({"destination": "false"}).status_code == 200
+    refused = checks.check_configuration({"destination": "yes"})
     assert refused.status_code == 422
     assert refused.json()["error"]["code"] == "request-invalid"
 
 
-@pytest.mark.parametrize("route", ["package", "version"])
+@pytest.mark.parametrize("route", ["configuration", "version"])
 def test_a_destination_value_that_is_not_a_boolean_is_refused_with_a_branch(checks: Checks, route: str) -> None:
     params = {"branch": "main", "destination": "yes"}
-    refused = checks.check_package(params) if route == "package" else checks.validate_version(params)
+    refused = checks.check_configuration(params) if route == "configuration" else checks.validate_version(params)
 
     assert refused.status_code == 422
     assert refused.json()["error"]["code"] == "request-invalid"
@@ -293,7 +296,7 @@ def test_a_version_check_with_a_branch_queues_a_job(checks: Checks, reads: Reads
     assert response.status_code == 202, response.text
     job = checks.api.store.read_destination_check(response.json()["check_id"])
     assert job is not None
-    assert (job.kind, job.config_id, job.registry_version, job.package) == (
+    assert (job.kind, job.config_id, job.registry_version, job.sync_configuration) == (
         "version",
         checks.version()["config_id"],
         1,
@@ -325,15 +328,15 @@ def test_a_destination_check_of_a_version_needs_the_configuration_manager_role(c
 def test_a_branch_for_a_destination_without_branches_is_refused(checks: Checks) -> None:
     install_samples(checks.api.store, "1.1.0")
     install_peeringmanager(checks.api.store)
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
 
-    refused = checks.check_package({"branch": "main"}, package=data)
+    refused = checks.check_configuration({"branch": "main"}, sync_configuration=data)
 
     assert refused.status_code == 422
     assert refused.json()["error"]["code"] == "destination-has-no-branches"
     assert checks.submitted == []
-    assert checks.check_package({"destination": "true"}, package=data).status_code == 202
+    assert checks.check_configuration({"destination": "true"}, sync_configuration=data).status_code == 202
 
 
 def test_a_submission_that_fails_fails_the_job(checks: Checks, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -346,7 +349,7 @@ def test_a_submission_that_fails_fails_the_job(checks: Checks, monkeypatch: pyte
 
     monkeypatch.setattr(account_api.Orchestration, "submit", refuse)
 
-    response = checks.check_package({"branch": "main"})
+    response = checks.check_configuration({"branch": "main"})
 
     assert response.status_code == 503
     error = response.json()["error"]
@@ -357,7 +360,7 @@ def test_a_submission_that_fails_fails_the_job(checks: Checks, monkeypatch: pyte
 
 
 def test_a_submission_that_fails_leaves_the_earlier_check_open(checks: Checks, monkeypatch: pytest.MonkeyPatch) -> None:
-    earlier = checks.check_package({"branch": "main"}).json()["check_id"]
+    earlier = checks.check_configuration({"branch": "main"}).json()["check_id"]
 
     async def refuse(  # noqa: RUF029 - it replaces an asynchronous method.
         _self: object, parameters: dict[str, object], *, idempotency_key: str
@@ -368,7 +371,7 @@ def test_a_submission_that_fails_leaves_the_earlier_check_open(checks: Checks, m
 
     monkeypatch.setattr(account_api.Orchestration, "submit", refuse)
 
-    assert checks.check_package({"branch": "main"}).status_code == 503
+    assert checks.check_configuration({"branch": "main"}).status_code == 503
     assert checks.read(earlier).json()["state"] == "queued"
 
 
@@ -386,7 +389,7 @@ def test_an_error_that_is_not_one_of_the_orchestrator_is_not_reported_as_one(
 
     monkeypatch.setattr(account_api.Orchestration, "submit", defect)
 
-    response = checks.check_package({"branch": "main"})
+    response = checks.check_configuration({"branch": "main"})
 
     # The defect reaches the handler of unhandled errors, not the refusal of an unreachable orchestrator.
     assert response.json()["error"]["code"] == "service-unavailable"
@@ -396,7 +399,7 @@ def test_an_error_that_is_not_one_of_the_orchestrator_is_not_reported_as_one(
 
 
 def test_a_queued_check_says_whether_a_worker_was_seen(checks: Checks) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
 
     body = checks.read(check_id).json()
 
@@ -413,7 +416,7 @@ def test_an_unknown_check_is_not_found(checks: Checks) -> None:
 
 def test_only_the_starter_or_an_administrator_reads_a_check(checks: Checks) -> None:
     alice = checks.api.token("alice")
-    check_id = checks.check_package({"branch": "main"}, token=alice).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}, token=alice).json()["check_id"]
     checks.api.add("carol")
     for role in (Role.CONFIGURATION_MANAGER,):
         account = checks.api.store.lookup_account_by_name("carol")
@@ -428,7 +431,7 @@ def test_only_the_starter_or_an_administrator_reads_a_check(checks: Checks) -> N
 
 
 def test_a_running_check_says_when_a_worker_took_it(checks: Checks) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
     checks.claim(check_id, SecretStr("running-proof"))
 
     running = checks.read(check_id).json()
@@ -439,7 +442,7 @@ def test_a_running_check_says_when_a_worker_took_it(checks: Checks) -> None:
 
 
 def test_a_running_check_whose_claim_expired_reads_as_failed(checks: Checks) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
     long_ago = datetime.now(UTC) - timedelta(seconds=CHECK_CLAIM_SECONDS + 60)
     assert checks.api.store.claim_destination_check(
         check_id, worker_id=WORKER_ID, flow_run_id=FLOW_RUN_ID, proof=SecretStr("old-proof"), claimed_at=long_ago
@@ -455,7 +458,7 @@ def test_a_running_check_whose_claim_expired_reads_as_failed(checks: Checks) -> 
 
 
 def test_a_failed_check_holds_its_failure_type(checks: Checks) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
     proof = SecretStr("failing-proof")
     checks.claim(check_id, proof)
     assert checks.api.store.finish_destination_check(
@@ -465,7 +468,7 @@ def test_a_failed_check_holds_its_failure_type(checks: Checks) -> None:
     body = checks.read(check_id).json()
 
     assert (body["state"], body["failure"]) == ("failed", "adapter_unavailable")
-    assert "package_check" not in body or body["package_check"] is None
+    assert "configuration_check" not in body or body["configuration_check"] is None
 
 
 # --- the worker job and its result -----------------------------------------------------------
@@ -501,20 +504,20 @@ def test_a_done_version_check_shows_the_findings_of_the_synchronous_check(checks
     assert not leaked
 
 
-def test_a_done_package_check_holds_the_body_of_the_package_check(checks: Checks, reads: Reads) -> None:
-    check_id = checks.check_package({"branch": "review"}).json()["check_id"]
+def test_a_done_configuration_check_holds_the_body_of_the_configuration_check(checks: Checks, reads: Reads) -> None:
+    check_id = checks.check_configuration({"branch": "review"}).json()["check_id"]
 
-    checks.run_worker(check_id, SecretStr("package-proof"))
+    checks.run_worker(check_id, SecretStr("configuration-proof"))
     body = checks.read(check_id).json()
 
-    result = body["package_check"]
+    result = body["configuration_check"]
     assert body["state"] == "done"
     assert result["destination_read"] == "read"
-    assert result["declared_content"]["configuration"]["name"] == _package()["configuration"]["name"]
+    assert result["declared_content"]["configuration"]["name"] == _sync_configuration()["configuration"]["name"]
     assert reads.calls == [("review", _digest(DESTINATION_TOKEN))]
     job = checks.api.store.read_destination_check(check_id)
     assert job is not None
-    assert job.package is None
+    assert job.sync_configuration is None
 
 
 def test_a_destination_outside_sync_is_read_through_the_loaded_adapter(
@@ -522,14 +525,14 @@ def test_a_destination_outside_sync_is_read_through_the_loaded_adapter(
 ) -> None:
     install_samples(checks.api.store, "1.1.0")
     install_peeringmanager(checks.api.store)
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
     branches: list[str | None] = []
 
     class PeeringManagerAdapter:
         @classmethod
-        def read_destination_schema(cls, package: object, branch: str | None) -> dict[str, Any]:
-            del package
+        def read_destination_schema(cls, sync_configuration: object, branch: str | None) -> dict[str, Any]:
+            del sync_configuration
             branches.append(branch)
             return SNAPSHOT
 
@@ -544,7 +547,7 @@ def test_a_destination_outside_sync_is_read_through_the_loaded_adapter(
         )
 
     monkeypatch.setattr(destination_check_job, "load_destination_adapter", load)
-    response = checks.check_package({"destination": "true"}, package=data)
+    response = checks.check_configuration({"destination": "true"}, sync_configuration=data)
     assert response.status_code == 202, response.text
     check_id = response.json()["check_id"]
     assert branches == []
@@ -553,7 +556,7 @@ def test_a_destination_outside_sync_is_read_through_the_loaded_adapter(
     body = checks.read(check_id).json()
 
     assert body["state"] == "done"
-    assert body["package_check"]["destination_read"] == "read"
+    assert body["configuration_check"]["destination_read"] == "read"
     assert branches == [None]
     assert loads == [None]
 
@@ -561,7 +564,7 @@ def test_a_destination_outside_sync_is_read_through_the_loaded_adapter(
 def test_an_adapter_that_cannot_be_loaded_fails_the_job(checks: Checks, monkeypatch: pytest.MonkeyPatch) -> None:
     install_samples(checks.api.store, "1.1.0")
     install_peeringmanager(checks.api.store)
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
 
     def refuse(*_args: object, **_kwargs: object) -> object:
@@ -569,7 +572,7 @@ def test_an_adapter_that_cannot_be_loaded_fails_the_job(checks: Checks, monkeypa
         raise ValueError(msg)
 
     monkeypatch.setattr(destination_check_job, "load_destination_adapter", refuse)
-    check_id = checks.check_package({"destination": "true"}, package=data).json()["check_id"]
+    check_id = checks.check_configuration({"destination": "true"}, sync_configuration=data).json()["check_id"]
     job = checks.api.store.read_destination_check(check_id)
     assert job is not None
 
@@ -678,7 +681,7 @@ def test_the_release_is_refused_to_a_check_that_no_worker_claimed(checks: Checks
 
 def test_the_proof_of_one_check_releases_nothing_for_another(checks: Checks) -> None:
     first = checks.validate_version({"branch": "main"}).json()["check_id"]
-    second = checks.check_package({"branch": "main"}).json()["check_id"]
+    second = checks.check_configuration({"branch": "main"}).json()["check_id"]
     first_proof = SecretStr("first-proof")
     checks.claim(first, first_proof)
     checks.claim(second, SecretStr("second-proof"))
@@ -800,7 +803,7 @@ def flow_worker(checks: Checks, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 def test_the_stage_claims_the_job_and_records_its_result(
     checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
     seen: list[str | None] = []
 
     def run(projection: object, job: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -821,7 +824,7 @@ def test_the_stage_claims_the_job_and_records_its_result(
 
 @pytest.mark.parametrize(
     ("kind", "logged"),
-    [("package", "destination read not_read"), ("version", None)],
+    [("configuration", "destination read not_read"), ("version", None)],
 )
 def test_the_stage_logs_the_destination_read_only_when_the_result_has_it(  # noqa: PLR0913, PLR0917 - the fixtures and cases
     checks: Checks,
@@ -833,11 +836,13 @@ def test_the_stage_logs_the_destination_read_only_when_the_result_has_it(  # noq
 ) -> None:
     """A version check has no destination read outcome: its line does not invent one."""
     queued = (
-        checks.check_package({"branch": "main"}) if kind == "package" else checks.validate_version({"branch": "main"})
+        checks.check_configuration({"branch": "main"})
+        if kind == "configuration"
+        else checks.validate_version({"branch": "main"})
     )
     check_id = queued.json()["check_id"]
     result: dict[str, Any] = {"findings": [], "destination_schema_fingerprint": None}
-    if kind == "package":
+    if kind == "configuration":
         result["destination_read"] = "not_read"
     monkeypatch.setattr(flow_worker, "run_destination_check", lambda *_args, **_kwargs: result)
 
@@ -856,7 +861,7 @@ def test_the_stage_logs_the_destination_read_only_when_the_result_has_it(  # noq
 def test_the_stage_records_the_failure_type_of_a_check_that_cannot_give_a_result(
     checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
 
     def run(*_args: object, **_kwargs: object) -> dict[str, Any]:
         raise DestinationCheckFailedError(cast("Any", "adapter_unavailable"))
@@ -874,7 +879,7 @@ def test_the_stage_records_the_failure_type_of_a_check_that_cannot_give_a_result
 def test_an_unexpected_error_fails_the_job_without_its_text(
     checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
 
     def run(*_args: object, **_kwargs: object) -> dict[str, Any]:
         msg = f"the destination answered {DESTINATION_TOKEN}"
@@ -895,7 +900,7 @@ def test_an_unexpected_error_fails_the_job_without_its_text(
 def test_a_job_that_is_not_queued_is_not_checked_again(
     checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
     checks.claim(check_id, SecretStr("first-worker-proof"))
     called: list[object] = []
     monkeypatch.setattr(flow_worker, "run_destination_check", lambda *args, **_kwargs: called.append(args))
@@ -921,7 +926,7 @@ def test_the_stage_redacts_the_secrets_of_the_worker_environment(
     """A finding that repeats a secret of the worker's environment is stored redacted, as a run's would be."""
     environment_secret = "worker-environment-marker-token-5b2e"  # noqa: S105 - a test value, not a secret.
     monkeypatch.setenv("INFRAHUB_API_TOKEN", environment_secret)
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
 
     def run(projection: object, job: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
         del projection, job
@@ -962,7 +967,7 @@ def test_the_service_flow_runs_a_destination_check_from_its_parameters(
     checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The flow entry accepts the stage `destination-check` and `check_id`, as the Sync API submits them."""
-    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    check_id = checks.check_configuration({"branch": "main"}).json()["check_id"]
     monkeypatch.setattr(
         flow_worker,
         "run_destination_check",
@@ -1052,17 +1057,17 @@ def test_a_version_whose_destination_version_has_no_destination_role_ends_the_jo
 ) -> None:
     """The job reports `adapter-role-mismatch`, a finding of the answer `202`, not only `adapter_unavailable`.
 
-    An unregistered package with an error finding is refused before any job is queued; a registered
+    An unregistered sync configuration with an error finding is refused before any job is queued; a registered
     version is queued with its findings, and the active destination version can no longer be loaded.
     """
     install_samples(checks.api.store, "1.1.0")
     install_peeringmanager(checks.api.store)
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
     registered = checks.api.client.post(
         "/configs",
         headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-role-mismatch"},
-        json={"package": data, "reason": "register"},
+        json={"configuration": data, "reason": "register"},
     )
     assert registered.status_code == 201, registered.text
     version = registered.json()["version"]
@@ -1086,7 +1091,7 @@ def test_an_adapter_that_cannot_be_loaded_still_fails_a_job_without_an_error_fin
 ) -> None:
     install_samples(checks.api.store, "1.1.0")
     install_peeringmanager(checks.api.store)
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
 
     def refuse(*_args: object, **_kwargs: object) -> object:
@@ -1094,7 +1099,7 @@ def test_an_adapter_that_cannot_be_loaded_still_fails_a_job_without_an_error_fin
         raise ValueError(msg)
 
     monkeypatch.setattr(destination_check_job, "load_destination_adapter", refuse)
-    queued = checks.check_package({"destination": "true"}, package=data).json()
+    queued = checks.check_configuration({"destination": "true"}, sync_configuration=data).json()
     assert not [finding for finding in queued["findings"] if finding["severity"] == "error"]
     job = checks.api.store.read_destination_check(queued["check_id"])
     assert job is not None
@@ -1117,9 +1122,9 @@ def test_a_check_that_cannot_run_after_a_failed_load_keeps_the_failure_of_the_lo
 ) -> None:
     install_samples(checks.api.store, "1.1.0")
     install_peeringmanager(checks.api.store)
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
-    queued = checks.check_package({"destination": "true"}, package=data).json()
+    queued = checks.check_configuration({"destination": "true"}, sync_configuration=data).json()
     job = checks.api.store.read_destination_check(queued["check_id"])
     assert job is not None
 
@@ -1131,7 +1136,7 @@ def test_a_check_that_cannot_run_after_a_failed_load_keeps_the_failure_of_the_lo
         raise configs.ConfigsInternalError
 
     monkeypatch.setattr(destination_check_job, "load_destination_adapter", refuse_load)
-    monkeypatch.setattr(destination_check_job.configs, "check_package", refuse_check)
+    monkeypatch.setattr(destination_check_job.configs, "check_configuration", refuse_check)
 
     with pytest.raises(DestinationCheckFailedError) as failed:
         run_destination_check(

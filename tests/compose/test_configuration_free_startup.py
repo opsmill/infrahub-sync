@@ -8,9 +8,9 @@ an empty configuration registry until an operator registers something, and comes
 after `docker compose down --volumes`. The image carries no adapter, so a start registers no
 adapter version either (spec 031, FR-004, T222).
 
-The package registered here declares unreachable external addresses and
+The sync configuration registered here declares unreachable external addresses and
 credential references nothing resolves. Registration is content admission and
-reaches no network, so the package stays registered and is never planned,
+reaches no network, so the sync configuration stays registered and is never planned,
 applied or synced.
 
 This is an empty-startup and lifecycle proof. It is not the write-bearing
@@ -46,7 +46,7 @@ API_PORT = "8051"
 PREFECT_PORT = "4251"
 
 # Addresses that resolve to nothing and a credential nothing sets. A registration
-# admits declared content, so this package is registrable and unusable — which is
+# admits declared content, so this sync configuration is registrable and unusable — which is
 # what keeps a startup proof from acquiring a destination.
 UNREACHABLE_SOURCE = "http://sync-r2-source.invalid:8000"
 UNREACHABLE_DESTINATION = "http://sync-r2-destination.invalid:8000"
@@ -56,7 +56,7 @@ DECLARED_NAME = "configuration-free-startup"
 # holds it rather than from the API that serves it.
 REGISTRY = """
 import json
-from infrahub_sync.configuration.models import parse_configuration_package
+from infrahub_sync.configuration.models import parse_sync_configuration
 from infrahub_sync.product_store import configs
 from infrahub_sync.service.storage import service_product_projection
 projection = service_product_projection()
@@ -65,9 +65,9 @@ for summary in projection.list_configurations():
     for version in projection.list_configuration_versions(summary.config_id):
         registry.append(
             [
-                parse_configuration_package(version.declared_content).configuration.name,
+                parse_sync_configuration(version.declared_content).configuration.name,
                 version.registry_version,
-                version.package_checksum,
+                version.configuration_checksum,
             ]
         )
 print(json.dumps(sorted(registry)))
@@ -101,10 +101,10 @@ with psycopg.connect(os.environ["INFRAHUB_SYNC_DATABASE_URL"]) as connection:
 """
 
 
-def declared_package() -> dict[str, Any]:
-    """A valid declared package whose addresses resolve to nothing and whose blocks name no stored credential.
+def declared_configuration() -> dict[str, Any]:
+    """A valid declared sync configuration whose addresses resolve to nothing and whose blocks name no stored credential.
 
-    A package that names a stored credential is refused until that credential exists, and this
+    A sync configuration that names a stored credential is refused until that credential exists, and this
     module's deployment stores none. Without a `credential`, registration needs nothing but the content.
     """
     return {
@@ -184,7 +184,7 @@ def principal(started: Deployment) -> str:
 
 
 def test_a_deployment_with_no_configuration_reaches_ready(started: Deployment, principal: str) -> None:
-    """No package, no credentials, no destination — and a live worker anyway."""
+    """No sync configuration, no credentials, no destination — and a live worker anyway."""
     assert started.status() == "READY"
     assert worker_state(started) in {"ready", "busy"}
     with api_client(started, principal) as client:
@@ -213,13 +213,13 @@ def test_a_repeated_up_keeps_the_registry_empty(started: Deployment) -> None:
 def test_a_repeated_bootstrap_leaves_registered_content_exactly_as_it_was(started: Deployment, principal: str) -> None:
     """The registry is the operator's, and convergence passes over it untouched.
 
-    Registered through the API and never planned: the package declares addresses
+    Registered through the API and never planned: the sync configuration declares addresses
     that resolve to nothing, so admitting it proves registration is content
     admission rather than a connection.
     """
     with api_client(started, principal) as client:
         config_id, registry_version = register(
-            client, declared_package(), "startup gate: register a configuration bootstrap must preserve"
+            client, declared_configuration(), "startup gate: register a configuration bootstrap must preserve"
         )
     registered = probe_json(started, REGISTRY)
     audited = probe_json(started, AUDIT)
@@ -240,7 +240,7 @@ def test_a_repeated_bootstrap_leaves_registered_content_exactly_as_it_was(starte
     assert [event for event in census if event.startswith(f"{RETIRED_BOOTSTRAP_ACTOR}/")] == [], census
 
 
-def test_stop_and_up_preserve_the_registered_package(started: Deployment) -> None:
+def test_stop_and_up_preserve_the_registered_configuration(started: Deployment) -> None:
     """`docker compose stop` keeps data; `up` again converges without touching the registry."""
     before = probe_json(started, REGISTRY)
 

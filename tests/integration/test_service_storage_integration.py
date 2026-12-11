@@ -15,7 +15,7 @@ pytest.importorskip("psycopg")
 from infrahub_sync.product_store import ProductProjection, ProductRun, local_product_projection
 from infrahub_sync.product_store.bundle import PLAN_CHECKPOINT_ARTIFACT_ID, write_bundle
 from infrahub_sync.service.storage import service_product_projection
-from tests.configuration.validation_packages import package
+from tests.configuration.validation_configurations import sync_configuration
 
 pytestmark = pytest.mark.integration
 
@@ -46,7 +46,7 @@ def test_independent_service_projections_share_configurations_runs_and_artifacts
     api_projection = service_product_projection(environ=settings)
     worker_projection = service_product_projection(environ=settings)
     # A name is unique among configurations, and the PostgreSQL store outlives one test.
-    version = api_projection.create_configuration(package(name=f"service-storage-{uuid4().hex}"))
+    version = api_projection.create_configuration(sync_configuration(name=f"service-storage-{uuid4().hex}"))
     run_id = f"service-storage-integration-{version.config_id}"
     expected_run = ProductRun(
         run_id=run_id,
@@ -54,7 +54,7 @@ def test_independent_service_projections_share_configurations_runs_and_artifacts
         configuration_reference=f"{version.config_id}@{version.registry_version}",
         config_id=version.config_id,
         registry_version=version.registry_version,
-        package_checksum=version.package_checksum,
+        configuration_checksum=version.configuration_checksum,
         actor="integration",
         started_at=datetime.now(UTC),
         phase="accepted",
@@ -76,7 +76,7 @@ def test_independent_service_projections_share_configurations_runs_and_artifacts
 
 def _publish_bundle_run(projection: ProductProjection, run_id: str, data: bytes) -> None:
     """Create one run carrying a public review artifact and one internal plan bundle."""
-    version = projection.create_configuration(package(name=f"service-storage-{uuid4().hex}"))
+    version = projection.create_configuration(sync_configuration(name=f"service-storage-{uuid4().hex}"))
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -84,7 +84,7 @@ def _publish_bundle_run(projection: ProductProjection, run_id: str, data: bytes)
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="integration",
             started_at=datetime.now(UTC),
             phase="accepted",

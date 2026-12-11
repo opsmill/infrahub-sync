@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import ProductProjection
 from infrahub_sync.product_store.models import AdapterVersionRef
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
@@ -23,7 +23,7 @@ from tests.adapter_files.destination_adapters import (
     declare_destination_role,
     destination_adapter_file,
 )
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.product_store.sample_adapters import ADMIN, install_adapter_file
 
 if TYPE_CHECKING:
@@ -45,13 +45,13 @@ def _install(projection: ProductProjection, root: Path, version: str = "1.0.0", 
 
 
 def _configuration(projection: ProductProjection, **settings: Any) -> ConfigurationVersion:  # noqa: ANN401
-    data = package_data("to-target")
+    data = configuration_data("to-target")
     data["configuration"]["destination"] = {
         "name": TARGET,
         "settings": {"url": "https://target.example.com", **settings},
     }
     return projection.create_configuration(
-        ConfigurationPackage.model_validate(data),
+        SyncConfiguration.model_validate(data),
         registered_by=ADMIN,
         declarations=cast("Any", RegistrationDeclarations()),
     )
@@ -124,11 +124,11 @@ def test_a_configuration_whose_source_and_destination_name_the_same_adapter_is_v
 ) -> None:
     """The declaration of the destination version also answers for the source, which has the same name."""
     _install(projection, tmp_path)
-    data = package_data("to-target")
+    data = configuration_data("to-target")
     data["configuration"]["source"] = {"name": TARGET, "settings": {"url": "https://source.example.com"}}
     data["configuration"]["destination"] = {"name": TARGET, "settings": {"url": "https://target.example.com"}}
     version = projection.create_configuration(
-        ConfigurationPackage.model_validate(data),
+        SyncConfiguration.model_validate(data),
         registered_by=ADMIN,
         declarations=cast("Any", RegistrationDeclarations()),
     )

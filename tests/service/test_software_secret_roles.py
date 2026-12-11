@@ -10,7 +10,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
 from infrahub_sync.account_roles import Role
-from tests.configuration.validation_packages import credential_package_data
+from tests.configuration.validation_configurations import credential_configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential_names
 from tests.product_store.test_contract import _projection_profile
 from tests.service.account_api import build_account_api
@@ -55,8 +55,10 @@ def test_manager_creates_rotates_describes_and_deletes_without_receiving_values(
     assert api.client.post("/configs", headers={**session, "Idempotency-Key": "publish"}, json={}).status_code == 403
     create_stored_credential_names(api.store, "infrahub-token")
     root = api.token_headers("root")
-    package = credential_package_data()
-    created = api.client.post("/configs", headers={**root, "Idempotency-Key": "create"}, json={"package": package})
+    sync_configuration = credential_configuration_data()
+    created = api.client.post(
+        "/configs", headers={**root, "Idempotency-Key": "create"}, json={"configuration": sync_configuration}
+    )
     assert created.status_code == 201
     version = created.json()["version"]
     delete_headers = {**session, "Idempotency-Key": "delete"}
@@ -64,11 +66,11 @@ def test_manager_creates_rotates_describes_and_deletes_without_receiving_values(
     assert in_use.status_code == 409
     assert in_use.json()["error"]["details"]["configurations"] == [version["config_id"]]
     create_stored_credential_names(api.store, "replacement")
-    package["configuration"]["source"]["credential"] = "replacement"
+    sync_configuration["configuration"]["source"]["credential"] = "replacement"
     revised = api.client.post(
         f"/configs/{version['config_id']}/versions",
         headers={**root, "Idempotency-Key": "revise"},
-        json={"package": package, "reason": "replace credential"},
+        json={"configuration": sync_configuration, "reason": "replace credential"},
     )
     assert revised.status_code == 201
     assert api.client.delete(path, headers=delete_headers).status_code == 204

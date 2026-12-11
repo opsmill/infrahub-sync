@@ -1,0 +1,182 @@
+---
+title: Check health
+description: Check whether Infrahub Sync can take a sync, find which component is down, and connect the check to your monitoring.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+The health check of Infrahub Sync reports whether each component that it depends on answers, and
+whether enough workers have sent a heartbeat recently to take a sync. The answer is `healthy` (HTTP
+`200`) or `unhealthy` (HTTP `503`).
+
+Syncs run on schedules with nobody watching. When Infrahub Sync stops taking syncs, the check names
+the component that is down, so you do not inspect each container to find it, and you can connect your
+monitoring to the same check to learn about the failure before data stops arriving in Infrahub.
+
+## What the check covers
+
+The check reports the state of four components:
+
+| Component | What it is |
+| --- | --- |
+| `database` | The Sync product database. |
+| `object_store` | The bucket in the object storage. |
+| `task_manager` | The Prefect server. |
+| `task_manager_db` | The Prefect database. |
+
+It also reads the work pool from Prefect and reports `workers.live_workers`, the number of workers
+that sent a heartbeat recently, against `workers.minimum`. The answer is `unhealthy` when a component
+is `down`, when the work pool cannot be read, or when `workers.live_workers` is below
+`workers.minimum`.
+
+The check does not test the connection to a source system or to the system that a sync writes to. It
+also reports an `adapters` check, which does not change the answer: it counts adapter versions that
+cannot run with this release and configurations that are not valid with their adapter. See
+[the check `adapters`](../../reference/sync-http-api.mdx#the-check-adapters).
+
+## View the result
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+    In the header, select the state of the service (for example **Worker ready**), then select
+    **Open the Health page**. The page shows **Healthy** or **Unhealthy**, each component as **Up**
+    or **Down** with its error, the workers **Online** and **Required**, the **Executions waiting**
+    (syncs that no worker has claimed), and the live and stale workers of the last 24 hours. It reads
+    the report again every 15 seconds. Select **Check again** to read it at once.
+
+    ![The Health page with every component up and one live worker](../../media/web-interface/health.png)
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+    `get_health()` reads `GET /api/health` without a token. See the
+    [Python client reference](../../reference/python-api.mdx).
+
+    ```python
+    health = client.get_health()
+    ```
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+    Send a `GET` request to `/api/health`. It needs no sign-in. A `HEAD` request returns the same
+    status code without a body.
+
+    ```bash
+    curl -s http://127.0.0.1:8001/api/health
+    ```
+
+    The [Sync HTTP API reference](../../reference/sync-http-api.mdx#get-health) describes every field
+    of the response.
+
+  </TabItem>
+</Tabs>
+
+The CLI has no health command. On Docker Compose, `docker compose ps` also shows the state of each
+container.
+{/* TODO: how a reader checks health on Kubernetes. The Kubernetes chart (opsmill/infrahub-helm#129) is not published, and no page describes probes or `/api/health` for it. Who can supply it: a maintainer of the Helm chart. */}
+
+## Read the result on a Compose deployment {#read-the-result-on-a-compose-deployment}
+
+| Result | What it means | What to do |
+| --- | --- | --- |
+| A component is `down`, with an `error` | The component cannot be reached or cannot serve requests. | Read the logs of that service (see [Read the logs of a Compose deployment](./logs.mdx#read-the-logs-of-a-compose-deployment)), then run `docker compose up -d --wait`. |
+| `workers.live_workers` is below `workers.minimum` | No worker, or too few, sent a heartbeat recently. A stopped, paused or hung worker causes this. | Read the worker logs, then run `docker compose restart sync-api sync-worker`. |
+| `workers.state` is `unknown` | The Sync API could not read the work pool from Prefect within the time limit. | Check `task_manager` and `task_manager_db` first. |
+
+If no container is running, run `docker compose up -d --wait`. Each component reports an `error`, which
+is one of these:
+
+| Error | What it means |
+| --- | --- |
+| `none` | The component is up. |
+| `timeout` | No answer within `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` seconds (3 by default). A paused container gives this. |
+| `connection_refused` | The address was reached, but nothing listens on the port. |
+| `connection_closed` | The other side closed the connection after it opened. |
+| `name_resolution_failed` | The host name does not resolve. A stopped container gives this. |
+| `unavailable` | The component answered but cannot serve requests, for example a missing bucket or a refused login. |
+| `unknown_error` | Any other failure. |
+
+One PostgreSQL service holds both the product database and the Prefect database. When `postgres`
+stops or is paused, `database` and `task_manager_db` are both `down` and `workers.state` is
+`unknown`, because Prefect cannot read the work pool from its database. When `prefect-server` stops,
+`task_manager` and `task_manager_db` are `down` and `workers.state` is `unknown`.
+
+### A stale worker after a restart
+
+Each worker start registers under a new name, so after a restart the record of the previous worker
+stays in the list as `stale`. A stale record does not make the answer `unhealthy`. Only
+`workers.live_workers` below `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` (1 by default) does. A worker is
+`stale` when Prefect does not report it online or its last heartbeat is older than three heartbeat
+intervals or 30 seconds, whichever is longer. Submissions are accepted while no worker is live, and
+they wait unclaimed until a worker is live.
+
+| Worker state | What it means |
+| --- | --- |
+| `live` | The worker sends heartbeats and can take a sync. |
+| `stale` | Prefect does not report the worker online, or its last heartbeat is older than three heartbeat intervals or 30 seconds, whichever is longer. |
+
+## Check a Compose deployment from the command line {#the-status-procedure-of-a-compose-deployment}
+
+Run every command from the directory that holds `docker-compose.yml` and `.env`.
+
+```bash
+docker compose ps
+curl -s http://127.0.0.1:8001/api/health
+```
+
+`docker compose ps` shows each container and the health of `postgres`, `object-store`,
+`prefect-server`, `sync-api` and `sync-worker`. The published address is `127.0.0.1` and port `8001`
+unless you set `INFRAHUB_SYNC_BIND_ADDRESS` or `INFRAHUB_SYNC_API_PORT`. To read the health without
+the published port, ask from inside the network of the deployment:
+
+```bash
+docker compose run --rm --no-deps -T sync-bootstrap python -c "import httpx; print(httpx.get('http://sync-api:8000/api/health', timeout=10).json()['status'])"
+```
+
+The `sync-worker` container has its own health check. The worker writes a file every heartbeat
+interval (`PREFECT_WORKER_HEARTBEAT_SECONDS`, 10 seconds in this deployment), and the check fails when
+the file is older than three intervals or 30 seconds, whichever is longer. The timer calls no other
+service, so a hung worker process turns the container `unhealthy`, and an outage of PostgreSQL or
+Prefect leaves it `healthy`. The check runs every 10 seconds and reports `unhealthy` after three
+failures in a row. Docker runs no health check in a paused container, so a paused `sync-worker` shows
+as paused, not `unhealthy`, and `/api/health` reports its worker as `stale`.
+
+## Monitor with the check
+
+Configure your monitoring to call `/api/health`, and alert on `503`. Give the monitoring check a
+timeout longer than `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT`. Both health settings are in
+[Service settings](../../reference/service-settings.mdx#health).
+
+Do not use the check as a rule that restarts containers. Every Sync API process depends on the same
+components, so when one component is down, a restart rule would restart all of them. For the same
+reason the container health check of `sync-api` stays on `/api/version`.
+
+Infrahub Sync sends no alert itself.
+{/* TODO: notifications when a sync fails are not decided (INFP-777). Who can supply it: the product owner. */}
+
+### How quickly the answer changes
+
+These times were measured on one Docker Compose deployment with one worker, the default heartbeat
+interval of 10 seconds and the default check timeout of 3 seconds. Use them to set the interval and
+the delay of your alerts. A longer heartbeat interval lengthens the worker times in proportion.
+
+| Event | Result |
+| --- | --- |
+| The worker container is paused | `/api/health` answers `503` after 22 seconds, with the worker `stale` |
+| The paused worker container is resumed | `200` after 1 second |
+| The worker process hangs | The `sync-worker` container turns `unhealthy` after about 50 seconds |
+| The object storage or the Prefect server stops | `503` within 2 seconds |
+| PostgreSQL stops | `503` at the next request |
+| PostgreSQL is paused | `503` within 4 seconds, with the error `timeout` |
+| The object storage or the Prefect server starts again | `200` within 3 seconds |
+| PostgreSQL starts again | `200` within 9 seconds |
+| The worker container restarts | `200` once the new worker has sent its first heartbeat; the previous worker stays listed as `stale` |
+
+## Related pages
+
+- [Read logs](./logs.mdx): find why a component is down.
+- [Troubleshoot a deployment](../troubleshoot.mdx): the service does not start.
+- [Recover a failed sync](../../history-and-recovery/recover.mdx): the service is healthy and a sync failed.

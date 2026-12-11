@@ -1,7 +1,7 @@
-"""Registration and run start check the stored credentials that a package names (spec 027, FR-008).
+"""Registration and run start check the stored credentials that a sync configuration names (spec 027, FR-008).
 
-A package names one stored credential per block with ``credential: <name>``. Registration refuses
-a package when a named credential does not exist, or does not hold a field that the block's
+A sync configuration names one stored credential per block with ``credential: <name>``. Registration refuses
+a sync configuration when a named credential does not exist, or does not hold a field that the block's
 adapter and ``auth_method`` need. A run is refused before it starts when that became true after
 registration: the credential was deleted, or its fields changed.
 
@@ -23,7 +23,7 @@ import pytest
 
 from infrahub_sync.product_store import ProductProjection, configs
 from infrahub_sync.product_store.models import ExecutionFinishWriteback
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
@@ -62,9 +62,9 @@ def _store(projection: ProductProjection, name: str, fields: tuple[str, ...] = (
         projection.change_stored_credential_value(name=name, fields=fields, encrypt=_fake_encrypt, actor=_ADMIN)
 
 
-def _package(*, source: dict[str, Any] | None = None, url: str | None = None) -> dict[str, Any]:
-    """Return a package whose source and destination each name a stored credential."""
-    data = package_data()
+def _configuration(*, source: dict[str, Any] | None = None, url: str | None = None) -> dict[str, Any]:
+    """Return a sync configuration whose source and destination each name a stored credential."""
+    data = configuration_data()
     data.pop("credentials", None)
     for block, name in (("source", SOURCE_CREDENTIAL), ("destination", DESTINATION_CREDENTIAL)):
         data["configuration"][block]["settings"].pop("token", None)
@@ -112,7 +112,7 @@ def test_registration_refuses_a_credential_that_does_not_exist(projection: Produ
     _store(projection, DESTINATION_CREDENTIAL)
 
     with pytest.raises(configs.ConfigsValidationError) as refused:
-        configs.register(package=_package(), projection=projection)
+        configs.register(sync_configuration=_configuration(), projection=projection)
 
     finding = _finding(refused.value, "credential-not-found")
     assert finding.severity == "error"
@@ -132,7 +132,7 @@ def test_registration_refuses_a_credential_without_a_field_its_block_needs(proje
     _store(projection, DESTINATION_CREDENTIAL)
 
     with pytest.raises(configs.ConfigsValidationError) as refused:
-        configs.register(package=_package(source=_aci_source()), projection=projection)
+        configs.register(sync_configuration=_configuration(source=_aci_source()), projection=projection)
 
     finding = _finding(refused.value, "credential-field-missing")
     assert finding.severity == "error"
@@ -151,7 +151,7 @@ def test_registration_names_the_command_and_the_fields_of_a_username_and_passwor
     _store(projection, DESTINATION_CREDENTIAL)
 
     with pytest.raises(configs.ConfigsValidationError) as refused:
-        configs.register(package=_package(source=_aci_source()), projection=projection)
+        configs.register(sync_configuration=_configuration(source=_aci_source()), projection=projection)
 
     message = _finding(refused.value, "credential-not-found").message
     assert "it needs the fields username, password" in message
@@ -160,7 +160,7 @@ def test_registration_names_the_command_and_the_fields_of_a_username_and_passwor
 
 def test_registration_reports_every_block_whose_credential_fails(projection: ProductProjection) -> None:
     with pytest.raises(configs.ConfigsValidationError) as refused:
-        configs.register(package=_package(), projection=projection)
+        configs.register(sync_configuration=_configuration(), projection=projection)
 
     assert sorted(finding.location for finding in refused.value.findings if finding.code == "credential-not-found") == [
         "/configuration/destination/credential",
@@ -171,12 +171,14 @@ def test_registration_reports_every_block_whose_credential_fails(projection: Pro
 def test_a_new_version_is_refused_for_a_credential_that_does_not_exist(projection: ProductProjection) -> None:
     _store(projection, SOURCE_CREDENTIAL)
     _store(projection, DESTINATION_CREDENTIAL)
-    registered = configs.register(package=_package(), projection=projection)
-    changed = _package()
+    registered = configs.register(sync_configuration=_configuration(), projection=projection)
+    changed = _configuration()
     changed["configuration"]["source"]["credential"] = "netbox-other"
 
     with pytest.raises(configs.ConfigsValidationError) as refused:
-        configs.create_version(config_id=registered.configuration.config_id, package=changed, projection=projection)
+        configs.create_version(
+            config_id=registered.configuration.config_id, sync_configuration=changed, projection=projection
+        )
 
     assert _finding(refused.value, "credential-not-found").location == "/configuration/source/credential"
     versions = configs.list_versions(config_id=registered.configuration.config_id, projection=projection)
@@ -187,11 +189,11 @@ def test_registration_records_the_credential_each_block_names(projection: Produc
     _store(projection, SOURCE_CREDENTIAL)
     _store(projection, DESTINATION_CREDENTIAL)
 
-    registered = configs.register(package=_package(), projection=projection)
+    registered = configs.register(sync_configuration=_configuration(), projection=projection)
     config_id = registered.configuration.config_id
-    changed = _package()
+    changed = _configuration()
     changed["configuration"]["source"]["credential"] = DESTINATION_CREDENTIAL
-    second = configs.create_version(config_id=config_id, package=changed, projection=projection)
+    second = configs.create_version(config_id=config_id, sync_configuration=changed, projection=projection)
 
     assert projection.version_credentials(config_id, 1) == {
         "source": SOURCE_CREDENTIAL,
@@ -207,10 +209,10 @@ def test_registration_records_the_credential_each_block_names(projection: Produc
 def test_an_identical_version_keeps_its_recorded_credentials(projection: ProductProjection) -> None:
     _store(projection, SOURCE_CREDENTIAL)
     _store(projection, DESTINATION_CREDENTIAL)
-    registered = configs.register(package=_package(), projection=projection)
+    registered = configs.register(sync_configuration=_configuration(), projection=projection)
     config_id = registered.configuration.config_id
 
-    again = configs.create_version(config_id=config_id, package=_package(), projection=projection)
+    again = configs.create_version(config_id=config_id, sync_configuration=_configuration(), projection=projection)
 
     assert again.created is False
     assert projection.version_credentials(config_id, 1) == {
@@ -219,25 +221,27 @@ def test_an_identical_version_keeps_its_recorded_credentials(projection: Product
     }
 
 
-def test_a_package_that_names_no_credential_records_none(projection: ProductProjection, monkeypatch: Any) -> None:  # noqa: ANN401
+def test_a_configuration_that_names_no_credential_records_none(projection: ProductProjection, monkeypatch: Any) -> None:  # noqa: ANN401
     monkeypatch.setenv("INFRAHUB_SYNC_CREDENTIAL_NETBOX_TOKEN", "old-path-netbox-value")
     monkeypatch.setenv("INFRAHUB_SYNC_CREDENTIAL_INFRAHUB_API_TOKEN", "old-path-infrahub-value")
 
-    registered = configs.register(package=package_data(), projection=projection)
+    registered = configs.register(sync_configuration=configuration_data(), projection=projection)
 
     assert projection.version_credentials(registered.configuration.config_id, 1) == {}
 
 
-def test_one_credential_serves_packages_with_different_addresses(projection: ProductProjection) -> None:
+def test_one_credential_serves_configurations_with_different_addresses(projection: ProductProjection) -> None:
     # Spec assumption: a credential is not bound to an address.
     _store(projection, SOURCE_CREDENTIAL)
     _store(projection, DESTINATION_CREDENTIAL)
 
-    first = configs.register(package=_package(url="https://netbox-lab.example.com"), projection=projection)
-    # A name is unique among configurations, so the second package has its own.
-    other = _package(url="https://netbox-prod.example.com")
+    first = configs.register(
+        sync_configuration=_configuration(url="https://netbox-lab.example.com"), projection=projection
+    )
+    # A name is unique among configurations, so the second sync configuration has its own.
+    other = _configuration(url="https://netbox-prod.example.com")
     other["configuration"]["name"] = "from-netbox-prod"
-    second = configs.register(package=other, projection=projection)
+    second = configs.register(sync_configuration=other, projection=projection)
 
     assert first.configuration.config_id != second.configuration.config_id
     for registered in (first, second):
@@ -248,7 +252,7 @@ def test_validation_of_a_registered_version_reports_a_credential_deleted_since(t
     projection = next(_projection_profile("local", tmp_path, "unused"))
     _store(projection, SOURCE_CREDENTIAL)
     _store(projection, DESTINATION_CREDENTIAL)
-    registered = configs.register(package=_package(), projection=projection)
+    registered = configs.register(sync_configuration=_configuration(), projection=projection)
     _delete_credential(tmp_path, SOURCE_CREDENTIAL)
 
     report = configs.validate(config_id=registered.configuration.config_id, registry_version=1, projection=projection)
@@ -270,7 +274,7 @@ class Admission:
         self._keys = 0
         create_stored_credential(api.store, SOURCE_CREDENTIAL, {"token": SOURCE_VALUE})
         create_stored_credential(api.store, DESTINATION_CREDENTIAL, {"token": DESTINATION_VALUE})
-        registered = self.register(_package())
+        registered = self.register(_configuration())
         assert registered.status_code == 201, registered.json()["error"]["code"]
         self.version: dict[str, Any] = registered.json()["version"]
 
@@ -278,9 +282,9 @@ class Admission:
         self._keys += 1
         return {"Authorization": f"Bearer {token}", "Idempotency-Key": f"admission-{self._keys}"}
 
-    def register(self, package: dict[str, Any], token: str = ADMIN_TOKEN) -> Response:
+    def register(self, sync_configuration: dict[str, Any], token: str = ADMIN_TOKEN) -> Response:
         return self.api.client.post(
-            "/configs", headers=self.headers(token), json={"package": package, "reason": "register"}
+            "/configs", headers=self.headers(token), json={"configuration": sync_configuration, "reason": "register"}
         )
 
     def create_run(self, operation: str = "plan") -> Response:
@@ -360,10 +364,10 @@ def _refused(response: Response, code: str) -> dict[str, Any]:
 
 
 def test_the_registration_route_refuses_a_credential_that_does_not_exist(admission: Admission) -> None:
-    package = _package()
-    package["configuration"]["source"]["credential"] = "netbox-other"
+    sync_configuration = _configuration()
+    sync_configuration["configuration"]["source"]["credential"] = "netbox-other"
 
-    response = admission.register(package)
+    response = admission.register(sync_configuration)
 
     assert response.status_code == 422
     error = response.json()["error"]
@@ -373,10 +377,10 @@ def test_the_registration_route_refuses_a_credential_that_does_not_exist(admissi
 def test_the_registration_route_names_each_credential_that_fails_and_its_fields(admission: Admission) -> None:
     # The source credential holds only a token, and the ACI adapter needs a username and a
     # password. No credential has the name of the destination.
-    package = _package(source=_aci_source())
-    package["configuration"]["destination"]["credential"] = "infrahub-other"
+    sync_configuration = _configuration(source=_aci_source())
+    sync_configuration["configuration"]["destination"]["credential"] = "infrahub-other"
 
-    error = _refused(admission.register(package), "configs-validation")
+    error = _refused(admission.register(sync_configuration), "configs-validation")
 
     assert error["reason"] == "credential-field-missing"
     assert error["details"]["credentials"] == [
@@ -396,10 +400,10 @@ def test_the_registration_route_names_each_credential_that_fails_and_its_fields(
 
 
 def test_a_registration_refused_for_another_reason_names_no_credential_in_its_details(admission: Admission) -> None:
-    package = _package()
-    package["credentials"] = {}
+    sync_configuration = _configuration()
+    sync_configuration["credentials"] = {}
 
-    error = _refused(admission.register(package), "configs-validation")
+    error = _refused(admission.register(sync_configuration), "configs-validation")
 
     assert error["reason"] == "credential-format-removed"
     # The details hold the finding of the refusal, and no entry for a stored credential.
@@ -407,12 +411,12 @@ def test_a_registration_refused_for_another_reason_names_no_credential_in_its_de
     assert [finding["code"] for finding in error["details"]["findings"]] == ["credential-format-removed"]
 
 
-def test_an_account_that_is_not_an_administrator_cannot_register_a_package_that_names_a_credential(
+def test_an_account_that_is_not_an_administrator_cannot_register_a_configuration_that_names_a_credential(
     admission: Admission,
 ) -> None:
-    package = _package(url="https://netbox-second.example.com")
+    sync_configuration = _configuration(url="https://netbox-second.example.com")
 
-    response = admission.register(package, token=admission.api.token("alice"))
+    response = admission.register(sync_configuration, token=admission.api.token("alice"))
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "forbidden"

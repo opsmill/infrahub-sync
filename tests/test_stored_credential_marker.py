@@ -1,7 +1,7 @@
 """No output of the product holds the value of a stored credential (spec 027: SC-004, FR-002, FR-007).
 
 One test. An administrator creates two credentials whose values are marker texts, registers a
-package that names them, and a run plans and then applies. Every place a person or a tool reads
+sync configuration that names them, and a run plans and then applies. Every place a person or a tool reads
 is then searched for the two markers:
 
 - every answer of the Sync API, recorded on the API's own client, except the answer of the
@@ -78,7 +78,7 @@ from infrahub_sync.service.settings import WORKER_API_URL_ENV, WORKER_TOKEN_ENV
 from tests.adapter_files.archives import declaration_document
 from tests.adapter_files.git_server import GIT, GitServer, TestRepository
 from tests.adapter_files.package_index import TestAuthority
-from tests.configuration.validation_packages import credential_package_data
+from tests.configuration.validation_configurations import credential_configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
 from tests.runtime_schema.test_registered_execution import (
     MAPPING,
@@ -95,7 +95,7 @@ from tests.service.execution_fixtures import bind_granting_guard
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.product_store import ProductProjection
 
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
@@ -137,9 +137,9 @@ def _holds_a_marker(content: str | bytes) -> bool:
     return any(marker in content for marker in MARKERS)
 
 
-def _package() -> dict[str, Any]:
-    """Return a NetBox to Infrahub package whose two blocks each name one of the marker credentials."""
-    data = credential_package_data()
+def _configuration() -> dict[str, Any]:
+    """Return a NetBox to Infrahub sync configuration whose two blocks each name one of the marker credentials."""
+    data = credential_configuration_data()
     data["configuration"]["schema_mapping"] = MAPPING
     for block, name in (("source", SOURCE_CREDENTIAL), ("destination", DESTINATION_CREDENTIAL)):
         data["configuration"][block]["credential"] = name
@@ -472,7 +472,7 @@ def product(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Product
     _forget_netbox_adapter()
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", infrahub_client)
 
-    def read_schema(_package: ConfigurationPackage, _branch: str, **_declarations: object) -> dict[str, Any]:
+    def read_schema(_configuration: SyncConfiguration, _branch: str, **_declarations: object) -> dict[str, Any]:
         return SNAPSHOT
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read_schema)
@@ -572,7 +572,10 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
                 "--token-stdin", stdin=ADAPTER_SOURCE_MARKER + "\n",
             )  # fmt: skip
             version = product.request(
-                "POST", "/configs", key="marker-register", body={"package": _package(), "reason": "register"}
+                "POST",
+                "/configs",
+                key="marker-register",
+                body={"configuration": _configuration(), "reason": "register"},
             )["version"]
             # A destination check, queued for a sync worker (spec 036, FR-022): its answer and its
             # state are searched too.

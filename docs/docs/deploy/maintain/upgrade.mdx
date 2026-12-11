@@ -1,0 +1,295 @@
+---
+title: Upgrade Infrahub Sync
+description: Move an installation of Infrahub Sync on Docker Compose or Kubernetes to a new release, find out what an upgrade keeps and deletes, and replace the installation when a release needs a fresh start.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+:::danger
+Infrahub Sync does not migrate its stored records in place. When a release changes the stored records, you
+replace the installation with a fresh one, and replacing it deletes every registered sync configuration,
+run, saved plan and run file, together with the stored credentials, schedules, adapter versions and
+accounts that you created. Nothing asks for confirmation, and nothing can undo it. The notes of each release
+say whether it needs a fresh installation. No upgrade and no return to an earlier release is verified.
+:::
+
+{/* TODO: the plan removes wording written before release. Decide whether this page is written for the first 3.0 release only or also for the alpha. Who can supply it: the product owner. Source: plan lines 3158-3159. */}
+
+A team that runs Infrahub Sync for months needs the history of each sync, including who started it and
+what it changed. Today the only documented way to move to a release that changes the stored records is a
+fresh installation, and a fresh installation deletes that history. Read what an upgrade keeps and what it
+deletes before you start one.
+
+{/* TODO: this situation is reasoned from the plan's sources (capabilities page, messaging brief, roadmap INFP-663), not read from them for this page. The product owner can confirm it. Source: plan line 3111. */}
+
+An upgrade from one 3.x release to the next that keeps every past sync and saved plan is planned and
+is not available. A move from V2 starts a fresh installation (see [Move from V2 to V3](./v2-to-v3.mdx)).
+
+## What an upgrade keeps and what a fresh installation deletes
+
+An installation keeps its records in two places: the product database in PostgreSQL, and the run files in
+the object store. On Docker Compose they are the named volumes `<project>_postgres-data` and
+`<project>_object-store-data`. On Kubernetes they are the volume claims of PostgreSQL and the object store.
+An upgrade keeps these volumes. A fresh installation deletes them, and with them the sync configurations,
+runs, saved plans, run files, stored credentials, schedules, adapter versions and accounts that they hold.
+The same PostgreSQL server holds the Prefect database, so the Prefect flow run history is deleted too.
+
+Whether a new release can use the records of an earlier one depends on the release. The product database has
+no migration: a column that a release adds to an existing table is part of the statement that creates the
+table, so only a database that is created afterwards has it. When the product database was created by an earlier build and
+lacks a column that the new release stores, or holds a column that the release removed, the start-up job
+`sync-bootstrap` logs this message and exits with status 1, so the Sync API and the worker do not start:
+
+```text
+The product database was created by an earlier build of Infrahub Sync and cannot be used: table 'product_runs' holds the removed approved_by, approved_at, ... Infrahub Sync does not upgrade a product database in place. Replace it with a new, empty database, then start Infrahub Sync again.
+refused: product-database-from-earlier-build
+```
+
+The message names the tables and columns, and no value of the database. The start-up job writes nothing to the
+product database when it refuses it. The steps of the job that run before the refusal have already run, so the
+job has created the bucket and the work pool if they were missing, and has applied the Prefect deployment of
+the new release.
+
+The databases of every 3.0 alpha release have plan approval columns, which a later release removed, so a
+release after the latest pre-release (published on 26 November 2026) refuses a database that any alpha release created. A start also refuses a database in which
+several configurations share a name, because the new release requires each name to be unique, and the
+message names those configurations. Before you upgrade, register a new version with another name for all
+but one configuration of each name, or replace the database.
+
+{/* TODO: the number of the first release that refuses a database of an earlier alpha. The changelog fragments of the unreleased code describe the refusal, and the latest pre-release does not contain it. A maintainer can name the release when it is published, and say where its notes tell the reader. Source: changelog/+remove-plan-approval.removed.md. */}
+
+On Docker Compose, you can also leave the old installation untouched: start the new release in a new
+directory, with a new `.env` and empty state, and keep the old directory and its volumes. If both use the
+same ports, stop the old installation first. See
+[Moving from an older version](../../get-started/install.mdx#moving-from-an-older-version).
+
+### An earlier alpha with plan approval
+
+Plan approval is removed
+([ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)).
+The `approve` command, the route `POST /runs/{run_id}/approve`, the setting
+`INFRAHUB_SYNC_REQUIRE_APPROVAL` and the field `approval_required` of `whoami` are gone. To write a plan,
+review it, then apply it with its checksum, as `infrahub-sync apply RUN_ID --expected-checksum CHECKSUM`.
+When a second person must review a write, create a schedule with branch review: a scheduled run whose plan
+has changes opens a Proposed Change in Infrahub, and the default branch changes only when someone merges
+it. See [Review changes in a Proposed Change](../../plan-and-apply/proposed-change.mdx). Upgrade the
+CLI and the Sync API together.
+
+## Before you upgrade
+
+The order of these steps matters, because replacing the worker ends the run that it is executing.
+
+1. Read the release notes and check whether the release needs a fresh installation.
+2. Ask everyone who starts syncs to stop. Check each run you know of with
+   `infrahub-sync runs show RUN_ID`, and wait until its `execution_state` is `completed`, `failed`,
+   `cancelled`, `abandoned` or `interrupted`. The health response counts live workers and does not list
+   runs, so it does not show whether a run is still executing. If you do not know the state of every run,
+   postpone the upgrade.
+3. Keep a copy of anything that you need outside the installation: the sync configuration files, the
+   `.env` file or the values file of the chart, and the output of the `runs show`, `runs plan` and `runs
+   results` commands for records that you want to keep. `.env` holds `INFRAHUB_SYNC_ENCRYPTION_KEY`, and
+   stored credentials cannot be read without it. To check a configuration after the upgrade, save the
+   output of `infrahub-sync configs show CONFIG_ID --version VERSION`. Infrahub Sync has no backup or
+   restore procedure.
+4. If a write ended without a record of what reached the destination, resolve it first, as
+   [Find which case the sync is in](../../history-and-recovery/recover.mdx#find-which-case-the-sync-is-in)
+   describes.
+
+{/* TODO: "Back up and restore Infrahub Sync" is planned (plan line 3164) and has no page. Link it when it exists. Who can supply it: the product owner. */}
+
+## Choose and pin the release
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Set `VERSION` in `.env`, and fetch the `docker-compose.yml` of the same release, as
+[Get the file](../../get-started/install.mdx#get-the-file) describes. The file sets the default of
+`VERSION` to its own release. A variable exported in your shell overrides the same name in `.env`, so check
+that `VERSION` is not exported. See [Choose an image](../install/container-image.mdx#choose-an-image) for
+the details.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+{/* TODO: the Kubernetes tabs on this page rest on the Helm chart, which is not published (opsmill/infrahub-helm#129). Decide whether the tabs stay until the chart is published. Who can supply it: the product owner. Source: plan line 3162. */}
+
+A chart version and a Sync release are two version numbers. The chart's `appVersion` is the Sync
+release that the chart deploys by default. Read it before you upgrade:
+
+```bash
+helm show chart oci://registry.opsmill.io/opsmill/chart/infrahub-sync --version <chart version>
+```
+
+To run another Sync release with the same chart, set `image.tag`. Every Sync pod then runs that tag. The
+release must contain the start check; read
+[Minimum Sync version](../install/overview.mdx#minimum-sync-version).
+
+  </TabItem>
+</Tabs>
+
+Install the CLI of the same release on each workstation, as
+[Install the CLI](../../get-started/install.mdx#install-the-cli) describes. A CLI reports a `compatibility`
+finding when the Sync API does not offer the API version that it uses, and a `protocol` finding when a
+response does not have the shape that it expects. After a `protocol` finding from a command that writes, such
+as `configs register`, the Sync API may already have stored the change: read it with
+`infrahub-sync configs show CONFIG_ID --version VERSION`.
+
+## Run the upgrade
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+```bash
+docker compose up -d --wait --wait-timeout 420
+```
+
+Compose recreates only the services whose image changed. `--wait` has no time limit of its own, so
+`--wait-timeout 420` makes the command fail after 420 seconds when a service does not become healthy. When
+the image of `sync-bootstrap` changes, that job runs again and applies the Prefect deployment and writes the
+bootstrap record before `sync-api` and `sync-worker` start. A Sync API or worker that reads a bootstrap record of
+another version stops with a line that starts with `refusing to start:`.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+```bash
+helm upgrade infrahub-sync oci://registry.opsmill.io/opsmill/chart/infrahub-sync \
+  --version <chart version> \
+  -n infrahub-sync \
+  -f values.yaml \
+  --wait --wait-for-jobs --timeout 10m
+```
+
+Pass the same values file as for the install. With Helm 4, `--wait` alone does not wait for the bootstrap
+Job to complete, so keep `--wait-for-jobs`. The volume claims of PostgreSQL and the object store are kept,
+and the new pods use the same volumes. The worker uses the `Recreate` strategy, so its previous pod stops
+before the new one starts.
+
+- When the image, the chart version or another value that the bootstrap Job reads changes, the upgrade
+  creates a Job with a new name, because the name ends with a hash of those values, and Helm deletes the
+  Job of the previous release. The new Job runs the bootstrap again and applies the Prefect deployment
+  again. When none of them changes, the completed Job stays and the bootstrap does not run again.
+- On an upgrade to another Sync version, the new Sync API pod refuses to start until the new Job has
+  written the bootstrap record, and Kubernetes restarts it. The previous Sync API pod keeps answering
+  requests until the new pod is ready.
+- The bootstrap record holds only the Sync version and the work pool name. When an upgrade changes
+  another setting that the bootstrap reads and keeps the Sync version, the new Sync API and worker pods
+  can start before the new Job completes. Send no requests to the Sync API until `helm upgrade` returns.
+
+</TabItem>
+</Tabs>
+
+## Replace the installation with a fresh one {#reset-the-deployment}
+
+Replace the installation when a release needs a new state, or when you want to delete all data and begin
+again. The data in the volumes is deleted.
+
+<Tabs groupId="installation" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+Durable state is stored in three named volumes: `<project>_postgres-data` holds the product database and
+the Prefect database, `<project>_object-store-data` holds the run files, and `<project>_sync-worker-adapters`
+holds the adapter versions that the workers installed. A worker installs those versions again. Every other
+writable path is a `tmpfs` mount. This command removes the containers, the network and the volumes, and
+leaves `.env` in place:
+
+```bash
+docker compose down --volumes --remove-orphans
+docker compose up -d --wait --wait-timeout 420
+```
+
+The second command is a cold start: it creates the two databases, the product schema, the bucket, the work
+pool and the Prefect deployment, and the installation starts with no sync configuration, no run and no
+artifact.
+
+The project name prefixes the volumes and defaults to the name of the directory. Moving or renaming the
+directory starts a different, empty installation and does not delete the old volumes. Set
+`COMPOSE_PROJECT_NAME` in `.env`, or use `docker compose -p`, when the directory may change.
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+Uninstall the release, delete its volume claims, and install again. `helm uninstall` deletes every resource
+of the release except the two volume claims, which Kubernetes creates for the StatefulSets and Helm does not
+manage:
+
+```bash
+helm uninstall infrahub-sync -n infrahub-sync
+kubectl -n infrahub-sync get pvc -l app.kubernetes.io/instance=infrahub-sync
+```
+
+For the release `infrahub-sync`, the claims are `data-infrahub-sync-postgresql-0` and
+`data-infrahub-sync-object-store-0`. A new install with the same release name in the same namespace uses
+the claims that you did not delete again. PostgreSQL then does not run its database script, so the role
+passwords in the Secret must be the ones that the roles already have.
+
+:::danger
+Deleting the claims deletes every registered configuration, run, saved plan and run file of the
+installation. Nothing asks for confirmation, and you cannot undo it. Whether the volumes behind the claims
+are deleted too depends on the reclaim policy of the storage class.
+
+```bash
+kubectl -n infrahub-sync delete pvc -l app.kubernetes.io/instance=infrahub-sync
+```
+
+:::
+
+  </TabItem>
+</Tabs>
+
+The new installation holds only the `admin` and `worker` accounts that the environment defines. Create the
+other accounts and API tokens again, as [Manage accounts](../security/accounts.mdx) describes. Then set up
+the rest in this order, because each step needs the one before it:
+
+1. Install each adapter version that your sync configurations name, as
+   [Install an adapter version](../install/adapters.mdx#install-an-adapter-version) describes. The Infrahub
+   adapter needs no install. Registration refuses a configuration whose adapter has no installed version.
+2. Create each stored credential that your sync configurations name, as
+   [Store source credentials](../../integrations/credentials.mdx) describes. Registration refuses a
+   configuration that names a credential that does not exist.
+3. Register each sync configuration again, as
+   [Registering a sync configuration](../../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration)
+   describes, and review a fresh plan before you apply it.
+4. Create each schedule again, as [Manage schedules](../../automated-syncs/manage-schedules.mdx) describes.
+
+## After the upgrade
+
+Check the health of the installation, as [Check health](../observe/health.mdx) describes. When the upgrade
+kept the data, read the configuration that you saved before with
+`infrahub-sync configs show CONFIG_ID --version VERSION`, and compare it with the saved output:
+`config_id`, `registry_version`, `configuration_checksum` and `declared_content` must match. This checks
+that the version of the configuration is still available; a live worker checks only the health of the
+installation.
+
+## Stop, restart and reset a Compose deployment {#stop-restart-and-reset}
+
+This section applies to Docker Compose. Before planned maintenance, follow steps 2 and 4 of
+[Before you upgrade](#before-you-upgrade), so that no run is executing.
+
+`docker compose stop` stops every service and keeps the containers and the volumes:
+
+```bash
+docker compose stop
+docker compose ps
+```
+
+`docker compose ps` shows no running container. To start the deployment again:
+
+```bash
+docker compose up -d --wait --wait-timeout 420
+```
+
+`up` starts PostgreSQL, the object store and the Prefect server as well as the Sync API and the worker.
+Check the health of the deployment as in
+[Check health](../observe/health.mdx#the-status-procedure-of-a-compose-deployment) before you submit work.
+
+When the dependencies are running, restart only the Sync API and the worker:
+
+```bash
+docker compose restart sync-api sync-worker
+```
+
+A restart keeps the stored records. It does not start stopped dependencies, and it does not read a changed
+`.env`; use `docker compose up -d --wait --wait-timeout 420` for both. To delete the records, see
+[Replace the installation with a fresh one](#reset-the-deployment).

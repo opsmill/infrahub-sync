@@ -21,9 +21,9 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
-from infrahub_sync.configuration import PACKAGED_DECLARATIONS, ConfigurationPackage
+from infrahub_sync.configuration import PACKAGED_DECLARATIONS, SyncConfiguration
 from tests.helpers.installed_destination import PEERINGMANAGER, install_peeringmanager
-from tests.product_store.sample_adapters import ADMIN, install_samples, sample_package_data
+from tests.product_store.sample_adapters import ADMIN, install_samples, sample_configuration_data
 from tests.service.schedule_fixtures import OWNER_TOKEN, ScheduleApi, headers, schedule_api
 
 if TYPE_CHECKING:
@@ -41,8 +41,8 @@ def _api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScheduleApi:
     return schedule_api(monkeypatch, tmp_path)
 
 
-def _package(name: str, *, encoding: str | None = None) -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(sample_package_data(name, encoding=encoding))
+def _configuration(name: str, *, encoding: str | None = None) -> SyncConfiguration:
+    return SyncConfiguration.model_validate(sample_configuration_data(name, encoding=encoding))
 
 
 def _installed_configuration(api: ScheduleApi, *, first_version_sets_encoding: bool) -> str:
@@ -50,10 +50,10 @@ def _installed_configuration(api: ScheduleApi, *, first_version_sets_encoding: b
     install_samples(api.projection, "1.0.0")
     encoding = SETTING_VALUE if first_version_sets_encoding else None
     config_id = api.projection.create_configuration(
-        _package("sample-prod", encoding=encoding), registered_by=ADMIN
+        _configuration("sample-prod", encoding=encoding), registered_by=ADMIN
     ).config_id
     version, created = api.projection.add_configuration_version(
-        config_id, _package("sample-prod-second"), registered_by=ADMIN
+        config_id, _configuration("sample-prod-second"), registered_by=ADMIN
     )
     assert (created, version.registry_version) == (True, 2)
     install_samples(api.projection, "1.1.0")
@@ -118,9 +118,9 @@ def test_create_is_refused_when_an_install_commits_between_the_check_and_the_wri
     """The write validates again under the lock of the active version, and releases the receipt."""
     install_samples(api.projection, "1.0.0")
     config_id = api.projection.create_configuration(
-        _package("sample-prod", encoding=SETTING_VALUE), registered_by=ADMIN
+        _configuration("sample-prod", encoding=SETTING_VALUE), registered_by=ADMIN
     ).config_id
-    api.projection.add_configuration_version(config_id, _package("sample-prod-second"), registered_by=ADMIN)
+    api.projection.add_configuration_version(config_id, _configuration("sample-prod-second"), registered_by=ADMIN)
     check = api.projection.validate_version_for_adapter
 
     def check_then_install(*arguments: Any, **named: Any) -> Any:  # noqa: ANN401
@@ -152,9 +152,9 @@ def test_change_is_refused_when_an_install_commits_between_the_check_and_the_wri
 ) -> None:
     install_samples(api.projection, "1.0.0")
     config_id = api.projection.create_configuration(
-        _package("sample-prod", encoding=SETTING_VALUE), registered_by=ADMIN
+        _configuration("sample-prod", encoding=SETTING_VALUE), registered_by=ADMIN
     ).config_id
-    api.projection.add_configuration_version(config_id, _package("sample-prod-second"), registered_by=ADMIN)
+    api.projection.add_configuration_version(config_id, _configuration("sample-prod-second"), registered_by=ADMIN)
     schedule = api.create(config_id=config_id, registry_version=2)
     check = api.projection.validate_version_for_adapter
 
@@ -243,7 +243,7 @@ def test_a_change_that_names_no_configuration_version_validates_nothing(api: Sch
     """
     install_samples(api.projection, "1.0.0")
     config_id = api.projection.create_configuration(
-        _package("sample-prod", encoding=SETTING_VALUE), registered_by=ADMIN
+        _configuration("sample-prod", encoding=SETTING_VALUE), registered_by=ADMIN
     ).config_id
     schedule = api.create(config_id=config_id, registry_version=1)
     install_samples(api.projection, "1.1.0")
@@ -258,13 +258,13 @@ def test_a_change_that_names_no_configuration_version_validates_nothing(api: Sch
 # --- A destination adapter that is installed (spec 036, FR-010) ---------------------------------
 
 
-def _package_to_installed_destination(name: str) -> ConfigurationPackage:
-    data = sample_package_data(name)
+def _sync_configuration_to_installed_destination(name: str) -> SyncConfiguration:
+    data = sample_configuration_data(name)
     data["configuration"]["destination"] = {
         "name": PEERINGMANAGER,
         "settings": {"url": "https://peering-manager.example", "auth_method": "none"},
     }
-    return ConfigurationPackage.model_validate(data)
+    return SyncConfiguration.model_validate(data)
 
 
 def _configuration_to_installed_destination(api: ScheduleApi) -> str:
@@ -275,10 +275,10 @@ def _configuration_to_installed_destination(api: ScheduleApi) -> str:
     install_samples(api.projection, "1.0.0")
     install_peeringmanager(api.projection)
     config_id = api.projection.create_configuration(
-        _package_to_installed_destination("sample-to-peering"), registered_by=ADMIN
+        _sync_configuration_to_installed_destination("sample-to-peering"), registered_by=ADMIN
     ).config_id
     api.projection.add_configuration_version(
-        config_id, _package_to_installed_destination("sample-to-peering-second"), registered_by=ADMIN
+        config_id, _sync_configuration_to_installed_destination("sample-to-peering-second"), registered_by=ADMIN
     )
     install_samples(api.projection, "1.1.0")
     return config_id

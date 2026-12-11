@@ -62,7 +62,7 @@ _AUTHENTICATION_INTRO = (
     "of an account. When `INFRAHUB_SYNC_API_TOKEN` is set and not empty, every command other than\n"
     "`login` and `logout` presents it and not the saved session. The CLI reads the token from the\n"
     "environment and never accepts it as a flag.\n"
-    "See [Manage accounts](../guides/accounts.mdx) for accounts and tokens, and\n"
+    "See [Manage accounts](../deploy/security/accounts.mdx) for accounts and tokens, and\n"
     "[Sync HTTP API — Accounts and API tokens](./sync-http-api.mdx#accounts-and-api-tokens).\n"
     "\n"
     "When the Sync API address is missing or invalid, or the token is missing, a command prints\n"

@@ -4,14 +4,14 @@
 account can view, create and update each mapped kind, and whether each `source` or `owner`
 lineage setting names exactly one node the account can look up (spec 009 decision D-1 left
 this check to spec 007). The lineage settings are `{kind, name}` references (spec 009); there
-is no default owner, so a package that names neither `source` nor `owner` looks nothing up.
+is no default owner, so a sync configuration that names neither `source` nor `owner` looks nothing up.
 
 Every test goes through `collect_destination_schema_findings` with the bundled Infrahub
 accessor and a stand-in SDK client, so no server is contacted. The stand-in answers the SDK
 calls a permission and lineage read can make: the schema, the account's permission
 identifiers (`get_user_permissions`, grouped by account group as the SDK returns them), the
 branches, and a node lookup by kind and name (`get` raises `IndexError` for more than one
-node, as the SDK does; `filters` returns the list). The validated branch is the package's
+node, as the SDK does; `filters` returns the list). The validated branch is the sync configuration's
 declared destination branch: the named-branch option of `configs validate --branch` is tested
 by T061.
 
@@ -33,7 +33,7 @@ from infrahub_sync.configuration.schema_validation import (
     DestinationSchemaOptions,
     collect_destination_schema_findings,
 )
-from tests.configuration.validation_packages import credential_package, credential_package_data
+from tests.configuration.validation_configurations import credential_configuration, credential_configuration_data
 
 if TYPE_CHECKING:
     from infrahub_sync.configuration.models import ValidationFinding
@@ -168,7 +168,7 @@ def _validate(
     nodes: dict[str, list[str]] | None = None,
     lineage: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[ValidationFinding], _StandInClient]:
-    """Validate a one-kind package on `branch` against the stand-in client; return the new findings."""
+    """Validate a one-kind sync configuration on `branch` against the stand-in client; return the new findings."""
     client = _StandInClient(permissions, nodes or {})
 
     def _client(address: str, config: object) -> _StandInClient:
@@ -176,7 +176,7 @@ def _validate(
         return client
 
     monkeypatch.setattr("infrahub_sdk.InfrahubClientSync", _client)
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["settings"]["branch"] = branch
     data["configuration"]["destination"]["settings"].update(lineage or {})
     data["configuration"]["schema_mapping"] = [
@@ -190,7 +190,7 @@ def _validate(
     # The destination names a stored credential; the caller reads its fields for the validation.
     options = DestinationSchemaOptions(credential_values=lambda _name: {"token": _TOKEN})
     findings = collect_destination_schema_findings(
-        credential_package(data), options, declarations=PACKAGED_DECLARATIONS
+        credential_configuration(data), options, declarations=PACKAGED_DECLARATIONS
     ).findings
     # The stand-in schema read succeeds, so no finding here comes from a failed read.
     assert "destination-schema-read-failed" not in {finding.code for finding in findings}

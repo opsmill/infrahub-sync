@@ -32,16 +32,16 @@ import yaml
 from pydantic_core import PydanticCustomError
 
 from infrahub_sync.configuration import (
-    ConfigurationPackage,
-    ConfigurationPackageParseError,
     CredentialConfigurationError,
     RemovedCredentialFormatError,
+    SyncConfiguration,
+    SyncConfigurationParseError,
     ValidationFinding,
     collect_findings,
-    parse_configuration_package,
-    parse_stored_configuration_package,
+    parse_stored_sync_configuration,
+    parse_sync_configuration,
     sort_findings,
-    validate_package_credentials,
+    validate_configuration_credentials,
 )
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DeclarationSource
 from infrahub_sync.configuration.credential_admission import (
@@ -106,16 +106,16 @@ class ConfigsError(Exception):
 
     family: ClassVar[str] = "configs"
     # Declared on the base so a boundary reads findings off any refusal without naming a
-    # narrow type. A validation refusal carries them, and a request refusal for a package that the
-    # parser refused (`ConfigsRequestError` with `INVALID_PACKAGE_REASON`).
+    # narrow type. A validation refusal carries them, and a request refusal for a sync configuration that the
+    # parser refused (`ConfigsRequestError` with `INVALID_CONFIGURATION_REASON`).
     findings: tuple[ValidationFinding, ...] = ()
 
 
 class ConfigsRequestError(ConfigsError):
     """The caller's own input is unusable: a bad store location or unparseable content.
 
-    ``reason`` is set only on a refusal whose cause a boundary may name: `INVALID_PACKAGE_REASON`
-    for a package that the parser refused, with one ``findings`` entry for each place it names.
+    ``reason`` is set only on a refusal whose cause a boundary may name: `INVALID_CONFIGURATION_REASON`
+    for a sync configuration that the parser refused, with one ``findings`` entry for each place it names.
     Every other refusal keeps ``None`` and no findings, and a boundary names nothing of it.
     """
 
@@ -129,15 +129,15 @@ class ConfigsRequestError(ConfigsError):
         self.findings = findings
 
 
-# The refusal of a package that the parser refused (`ConfigsRequestError.reason`); the same code as
-# the refusal of a package document that is not a mapping.
-INVALID_PACKAGE_REASON = "invalid_package"
-# The finding code of each place where a package does not parse.
-_CODE_INVALID_PACKAGE = "invalid-package"
+# The refusal of a sync configuration that the parser refused (`ConfigsRequestError.reason`); the same code as
+# the refusal of a sync configuration document that is not a mapping.
+INVALID_CONFIGURATION_REASON = "invalid_configuration"
+# The finding code of each place where a sync configuration does not parse.
+_CODE_INVALID_CONFIGURATION = "invalid-configuration"
 
 
 class ConfigsValidationError(ConfigsError):
-    """A declared package was refused by validation and therefore was not persisted."""
+    """A declared sync configuration was refused by validation and therefore was not persisted."""
 
     family: ClassVar[str] = "validation"
 
@@ -180,9 +180,9 @@ class ConfigsNotFoundError(ConfigsError):
 
 
 class ConfigsNameInUseError(ConfigsError):
-    """Another configuration already has the name of the package, so nothing was stored.
+    """Another configuration already has the name of the sync configuration, so nothing was stored.
 
-    ``config_id`` and ``name`` identify that configuration, so the caller can add the package
+    ``config_id`` and ``name`` identify that configuration, so the caller can add the sync configuration
     as a new version of it instead.
     """
 
@@ -217,7 +217,7 @@ class ConfigsAdapterVersionError(ConfigsError):
 def _adapter_version_refusal(_error: ConfigurationAdapterChangedError) -> ConfigsAdapterVersionError:
     """Turn a refusal of the adapter registry into the error that both interfaces map."""
     return ConfigsAdapterVersionError(
-        "the active version of the adapter is not the one that the package was validated with: an install or a "
+        "the active version of the adapter is not the one that the sync configuration was validated with: an install or a "
         "start changed it meanwhile; send the request again",
         code=CONFIG_ADAPTER_CHANGED,
     )
@@ -276,7 +276,7 @@ def _service_boundary(operation: Callable[_P, _R]) -> Callable[_P, _R]:
     Classification is by ``except`` clause only, which matches the exception's actual type
     without touching the instance. ``isinstance`` is itself inspection — it consults the
     instance's ``__class__``, a read a hostile property executes on — and an exception no
-    arm named can have been constructed by a hostile caller argument (a declared package
+    arm named can have been constructed by a hostile caller argument (a declared sync configuration
     value whose ``__str__`` raises it), so a runtime classification table lets a hostile
     value escape this module as a raw untyped error. Nothing reaches
     the text from the exception either: one fixed message per operation.
@@ -642,13 +642,13 @@ class ValidationReport:
     ``destination_schema_fingerprint`` is the consumed-semantics identity of the
     destination schema snapshot the schema checks judged — ``None`` whenever no snapshot
     was read: the default path, a non-declaring destination, or a failed read. It is what
-    makes "same package, same schema snapshot, same report" auditable rather than
+    makes "same sync configuration, same schema snapshot, same report" auditable rather than
     asserted.
     """
 
     config_id: str
     registry_version: int
-    package_checksum: str
+    configuration_checksum: str
     findings: tuple[ValidationFinding, ...]
     destination_schema_fingerprint: str | None = None
 
@@ -716,7 +716,7 @@ def _require_registry_version(value: object) -> None:
         raise ConfigsRequestError(msg)
 
 
-def _require_json_native_package(package: object) -> None:
+def _require_json_native_configuration(sync_configuration: object) -> None:
     """Refuse anything but recursively exact JSON-native data, without invoking it.
 
     The closed acceptance property of the write boundary: exact ``dict``/``list``
@@ -727,26 +727,26 @@ def _require_json_native_package(package: object) -> None:
     otherwise invoke, so no subclass is in the domain. The refusal reads nothing either —
     not the class's ``__mro__`` or ``__name__``, both of which a metaclass executes on —
     so one fixed message covers every out-of-domain value, a prebuilt
-    :class:`ConfigurationPackage` instance included. The recursive walk is the model
+    :class:`SyncConfiguration` instance included. The recursive walk is the model
     layer's own :func:`_require_json_native`, so the service's structural acceptance and
     the parse boundary agree by construction; its refusals are value-free (location and
     reason only), so nothing here echoes the object either.
     """
-    if type(package) is not dict:  # pylint: disable=unidiomatic-typecheck  # Exact dict only; no subclass.
-        msg = "package must be a JSON-native dict of declared content"
+    if type(sync_configuration) is not dict:  # pylint: disable=unidiomatic-typecheck  # Exact dict only; no subclass.
+        msg = "sync configuration must be a JSON-native dict of declared content"
         raise ConfigsRequestError(msg)
     try:
-        _require_json_native(package)
+        _require_json_native(sync_configuration)
     except PydanticCustomError as exc:
-        msg = f"package must be recursively JSON-native declared content: {exc}"
+        msg = f"sync configuration must be recursively JSON-native declared content: {exc}"
         raise ConfigsRequestError(msg) from None
 
 
-def _parse(package: Mapping[str, Any], *, stored: bool = False) -> ConfigurationPackage:
+def _parse(sync_configuration: Mapping[str, Any], *, stored: bool = False) -> SyncConfiguration:
     """Parse declared JSON-native content, requiring exactly that shape before anything else.
 
-    Structural acceptance (:func:`_require_json_native_package`) runs first, so only a
-    recursively exact JSON-native ``dict`` ever reaches ``parse_configuration_package`` —
+    Structural acceptance (:func:`_require_json_native_configuration`) runs first, so only a
+    recursively exact JSON-native ``dict`` ever reaches ``parse_sync_configuration`` —
     what the store persists is exactly what the shared parser validated, and a hostile or
     merely non-native value is refused as the caller's own input without being invoked.
 
@@ -754,8 +754,8 @@ def _parse(package: Mapping[str, Any], *, stored: bool = False) -> Configuration
     block is not refused here, and an empty ``credentials`` block, which the build before the
     removal of that block wrote into every version, is ignored. New input is refused for both.
     """
-    _require_json_native_package(package)
-    configuration = package.get("configuration")
+    _require_json_native_configuration(sync_configuration)
+    configuration = sync_configuration.get("configuration")
     if not stored and isinstance(configuration, dict) and configuration.get("store") is not None:
         raise ConfigsValidationError(
             UNSUPPORTED_STORE_MESSAGE,
@@ -771,10 +771,10 @@ def _parse(package: Mapping[str, Any], *, stored: bool = False) -> Configuration
         )
     try:
         if stored:
-            return parse_stored_configuration_package(dict(package)).package
-        return parse_configuration_package(dict(package))
+            return parse_stored_sync_configuration(dict(sync_configuration)).sync_configuration
+        return parse_sync_configuration(dict(sync_configuration))
     except RemovedCredentialFormatError as exc:
-        # The message of the parse error is fixed text; it names nothing of the package.
+        # The message of the parse error is fixed text; it names nothing of the sync configuration.
         raise ConfigsValidationError(
             str(exc),
             reason=CREDENTIAL_FORMAT_REMOVED_REASON,
@@ -787,9 +787,9 @@ def _parse(package: Mapping[str, Any], *, stored: bool = False) -> Configuration
                 ),
             ),
         ) from None
-    except ConfigurationPackageParseError as exc:
+    except SyncConfigurationParseError as exc:
         raise ConfigsRequestError(
-            str(exc), reason=INVALID_PACKAGE_REASON, findings=_parse_failure_findings(exc.failures)
+            str(exc), reason=INVALID_CONFIGURATION_REASON, findings=_parse_failure_findings(exc.failures)
         ) from None
 
 
@@ -803,7 +803,7 @@ def _parse_failure_findings(failures: Sequence[tuple[str, str]]) -> tuple[Valida
     for location, reason in failures:
         try:
             findings.append(
-                ValidationFinding(code=_CODE_INVALID_PACKAGE, severity="error", location=location, message=reason)
+                ValidationFinding(code=_CODE_INVALID_CONFIGURATION, severity="error", location=location, message=reason)
             )
         except ValueError:
             continue
@@ -812,20 +812,20 @@ def _parse_failure_findings(failures: Sequence[tuple[str, str]]) -> tuple[Valida
 
 def _validation_refusal(
     exc: CredentialConfigurationError,
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     declarations: DeclarationSource,
     secrets: Sequence[str] = (),
 ) -> ConfigsValidationError:
     """Turn the store's single-message refusal into the full ordered finding set.
 
     The store raises on the first defect because registration must reject before it persists.
-    Collecting here is what makes the same package report N findings rather than one.
+    Collecting here is what makes the same sync configuration report N findings rather than one.
 
     ``secrets`` reach the producer of the findings, because an interface returns them to the
     caller (spec 031, FR-025): a declared key that holds a secret is replaced whole before the
     length bounds cut it, which a redaction of the finished finding cannot do.
     """
-    findings = collect_findings(package, secrets, declarations=declarations)
+    findings = collect_findings(sync_configuration, secrets, declarations=declarations)
     if isinstance(exc, StoredCredentialCheckError):
         # The declared content cannot show these: they come from the store, read inside the
         # registration's transaction. The reason is the code of the first one.
@@ -842,7 +842,7 @@ def _validation_refusal(
 @_service_boundary
 def register(
     *,
-    package: Mapping[str, Any],
+    sync_configuration: Mapping[str, Any],
     projection: ProductProjection,
     actor: str | None = None,
     reason: str | None = None,
@@ -854,9 +854,9 @@ def register(
 ) -> RegisteredConfiguration:
     """Register a brand-new declared configuration and return it with its first version.
 
-    ``package`` is declared JSON-native content; a prebuilt package instance is refused
+    ``sync_configuration`` is declared JSON-native content; a prebuilt sync configuration instance is refused
     (:func:`_parse`). Validation happens inside the store, before anything is persisted, so
-    an invalid package raises and is never registered. The findings surface is
+    an invalid sync configuration raises and is never registered. The findings surface is
     :func:`validate`. The caller supplies the durable-store :class:`ProductProjection`
     through ``projection``. ``actor`` and ``reason`` are recorded on the first version as
     who registered it and why, with every value in ``secrets`` redacted.
@@ -877,7 +877,7 @@ def register(
     Raises:
         ConfigsClaimLostError: ``answer`` is set and a newer attempt claimed its receipt.
     """
-    parsed = _parse(package)
+    parsed = _parse(sync_configuration)
     # Built once: the validation, the findings of a refusal and the transaction of the store
     # all read the same adapter version.
     source = projection.new_configuration_declarations(
@@ -927,7 +927,7 @@ def register(
 def create_version(
     *,
     config_id: str,
-    package: Mapping[str, Any],
+    sync_configuration: Mapping[str, Any],
     projection: ProductProjection,
     actor: str | None = None,
     reason: str | None = None,
@@ -939,7 +939,7 @@ def create_version(
 ) -> RegisteredVersion:
     """Add one version to an existing configuration, or return the identical stored one.
 
-    ``package`` is declared JSON-native content; a prebuilt package instance is refused
+    ``sync_configuration`` is declared JSON-native content; a prebuilt sync configuration instance is refused
     (:func:`_parse`). The caller supplies the durable-store :class:`ProductProjection`
     through ``projection``. ``actor`` and ``reason`` are recorded on a created version, with
     every value in ``secrets`` redacted, and ``registered_without_validation`` marks it; an
@@ -957,7 +957,7 @@ def create_version(
         ConfigsClaimLostError: ``answer`` is set and a newer attempt claimed its receipt.
     """
     _require_argument_type(config_id, name="config_id", expected=str)
-    parsed = _parse(package)
+    parsed = _parse(sync_configuration)
     if projection.lookup_configuration(config_id).value is None:
         msg = f"Cannot add a version to unavailable configuration ID {config_id!r}"
         raise ConfigsNotFoundError(msg)
@@ -1039,7 +1039,7 @@ def list_versions(
 ) -> ConfigurationVersionPage:
     """Return one page of a configuration's version summaries, newest version first.
 
-    Each summary carries the version's latest run and latest applied run, and no package.
+    Each summary carries the version's latest run and latest applied run, and no sync configuration.
     A missing configuration refuses — never a silent empty page, which would be
     indistinguishable from a real answer about a registered configuration. The order is the
     store's own ``ORDER BY registry_version DESC``, not a re-sort in this layer; ``after`` is
@@ -1079,12 +1079,12 @@ def get_version(
 
 
 def _validated(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     projection: ProductProjection,
     declarations: DeclarationSource,
     secrets: Sequence[str] = (),
 ) -> AdapterValidation:
-    """Validate a package with ``declarations`` and the stored credentials as the store holds them now.
+    """Validate a sync configuration with ``declarations`` and the stored credentials as the store holds them now.
 
     The result is the one of ``validate_for_adapter``, which defines "validated" for a
     configuration version and an adapter version (spec 031, research R12).
@@ -1095,8 +1095,8 @@ def _validated(
         return None if credential is None else tuple(credential.fields)
 
     return validate_for_adapter(
-        package,
-        declarations.get(package.configuration.source.name),
+        sync_configuration,
+        declarations.get(sync_configuration.configuration.source.name),
         declarations=declarations,
         stored_fields=stored_fields,
         secrets=secrets,
@@ -1120,8 +1120,8 @@ def _destination_read(schema_validation: DestinationSchemaValidation) -> str:
 
 
 @dataclass(frozen=True, slots=True)
-class _PackageChecks:
-    """The result of every validation check on one parsed package.
+class _ConfigurationChecks:
+    """The result of every validation check on one parsed sync configuration.
 
     ``destination_read`` is ``"not_requested"`` when the caller asked for no destination
     checks, ``"read"`` when the destination schema of the branch was read, ``"not_read"``
@@ -1136,28 +1136,28 @@ class _PackageChecks:
     destination_read: str
 
 
-def _check_parsed_package(
-    parsed: ConfigurationPackage,
+def _check_parsed_configuration(
+    parsed: SyncConfiguration,
     *,
     destination_schema: DestinationSchemaOptions | None,
     secrets: Sequence[str],
     projection: ProductProjection,
     declarations: DeclarationSource,
-) -> _PackageChecks:
-    """Run every validation check on one parsed package, registered or not.
+) -> _ConfigurationChecks:
+    """Run every validation check on one parsed sync configuration, registered or not.
 
-    Registered-version validation and the check of an unregistered package both call this
-    function, so the two report the same findings in the same order for the same package.
+    Registered-version validation and the check of an unregistered sync configuration both call this
+    function, so the two report the same findings in the same order for the same sync configuration.
     Every call reports each block whose named stored credential does not exist now, or lacks a
     field the block needs (spec 027, FR-008).
     """
     findings = _validated(parsed, projection, declarations, secrets).findings
     if destination_schema is None:
-        return _PackageChecks(
+        return _ConfigurationChecks(
             findings=findings, schema_fingerprint=None, destination_read=DESTINATION_READ_NOT_REQUESTED
         )
     schema_validation = collect_destination_schema_findings(parsed, destination_schema, declarations=declarations)
-    return _PackageChecks(
+    return _ConfigurationChecks(
         findings=sort_findings((*findings, *schema_validation.findings)),
         schema_fingerprint=schema_validation.schema_fingerprint,
         destination_read=_destination_read(schema_validation),
@@ -1177,7 +1177,7 @@ def validate(
     """Report every declared defect in one registered version, in contract order.
 
     The version is re-read from the registry and validated against the *current* adapter
-    declarations, which is why a package that was accepted at registration can report
+    declarations, which is why a sync configuration that was accepted at registration can report
     findings later. The source is validated with the active version of the adapter that it
     names (spec 031). ``declarations`` gives the declaration of the destination adapter. Without
     it, the declarations stored in the Sync package are used.
@@ -1208,7 +1208,7 @@ def validate(
         msg = f"configuration {config_id!r} has no registered version {registry_version} ({lookup.reason})"
         raise ConfigsNotFoundError(msg)
     parsed = _parse(stored.declared_content, stored=True)
-    checks = _check_parsed_package(
+    checks = _check_parsed_configuration(
         parsed,
         destination_schema=destination_schema,
         secrets=secrets,
@@ -1223,24 +1223,24 @@ def validate(
     return ValidationReport(
         config_id=stored.config_id,
         registry_version=stored.registry_version,
-        package_checksum=stored.package_checksum,
+        configuration_checksum=stored.configuration_checksum,
         findings=checks.findings,
         destination_schema_fingerprint=checks.schema_fingerprint,
     )
 
 
 @dataclass(frozen=True, slots=True)
-class PackageCheck:
-    """Every declared defect in one package that is not registered, in contract order.
+class ConfigurationCheck:
+    """Every declared defect in one sync configuration that is not registered, in contract order.
 
-    ``package_checksum`` and ``declared_content`` are what the registration of the same
-    package would store, so the package that is checked is the package that is registered.
-    ``name`` is the configuration name the package declares, or ``None``.
+    ``configuration_checksum`` and ``declared_content`` are what the registration of the same
+    sync configuration would store, so the sync configuration that is checked is the sync configuration that is registered.
+    ``name`` is the configuration name the sync configuration declares, or ``None``.
     ``destination_read`` is ``"not_requested"`` without a destination schema request,
     ``"read"`` when the destination was read, or the reason the read failed.
     """
 
-    package_checksum: str
+    configuration_checksum: str
     name: str | None
     declared_content: dict[str, Any]
     findings: tuple[ValidationFinding, ...]
@@ -1249,17 +1249,17 @@ class PackageCheck:
 
 
 @_service_boundary
-def check_package(
+def check_configuration(
     *,
-    package: Mapping[str, Any],
+    sync_configuration: Mapping[str, Any],
     projection: ProductProjection,
     destination_schema: DestinationSchemaOptions | None = None,
     secrets: Sequence[str] = (),
     declarations: DeclarationSource = PACKAGED_DECLARATIONS,
-) -> PackageCheck:
-    """Validate a package without registering it, with the checks of :func:`validate`.
+) -> ConfigurationCheck:
+    """Validate a sync configuration without registering it, with the checks of :func:`validate`.
 
-    The package first passes the checks the registration runs before it stores anything, and
+    The sync configuration first passes the checks the registration runs before it stores anything, and
     raises the same refusal: a store key, a structural error or a credential error. Then it
     goes through the checks a registered version goes through, so the findings equal those of
     validating the version the registration would create (spec 025 FR-002). Nothing is
@@ -1270,30 +1270,30 @@ def check_package(
     """
     if destination_schema is not None:
         _require_argument_type(destination_schema, name="destination_schema", expected=DestinationSchemaOptions)
-    parsed = _parse(package)
+    parsed = _parse(sync_configuration)
     source = projection.new_configuration_declarations(
         parsed.configuration.source.name,
         destination_name=parsed.configuration.destination.name,
         fallback=declarations,
     )
     try:
-        validate_package_credentials(parsed, declarations=source)
-        # Registration refuses a package whose named stored credential cannot serve its block
+        validate_configuration_credentials(parsed, declarations=source)
+        # Registration refuses a sync configuration whose named stored credential cannot serve its block
         # (spec 027, FR-007), so the check raises the same refusal.
         stored_items = _validated(parsed, projection, source).stored_credentials
         if stored_items:
             raise StoredCredentialCheckError(stored_items)
     except CredentialConfigurationError as exc:
         raise _validation_refusal(exc, parsed, source, secrets) from None
-    checks = _check_parsed_package(
+    checks = _check_parsed_configuration(
         parsed,
         destination_schema=destination_schema,
         secrets=secrets,
         projection=projection,
         declarations=source,
     )
-    return PackageCheck(
-        package_checksum=parsed.checksum(),
+    return ConfigurationCheck(
+        configuration_checksum=parsed.checksum(),
         name=parsed.configuration.name or None,
         declared_content=parsed.declared_content(),
         findings=checks.findings,

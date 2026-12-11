@@ -43,7 +43,7 @@ logger = structlog.get_logger(__name__)
 class SandboxedNativeEnvironment(ImmutableSandboxedEnvironment):
     """Jinja2 sandbox that returns native Python types, for schema_mapping transforms.
 
-    Transform expressions come from registered configuration packages and render inside the
+    Transform expressions come from registered sync configurations and render inside the
     Sync worker, so they must not reach private attributes, unsafe callables or mutating
     methods. The immutable sandbox refuses those with ``SecurityError``; the native code
     generator and concat keep the result's type (``list``, ``dict``, ``bool``, ``int``).

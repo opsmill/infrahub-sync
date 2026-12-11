@@ -94,7 +94,7 @@ def _claimed_apply(projection: ProductProjection, name: str) -> tuple[str, str]:
             configuration_reference="config-001@1",
             config_id="config-001",
             registry_version=1,
-            package_checksum="a" * 64,
+            configuration_checksum="a" * 64,
             actor="operator@example.com",
             started_at=_STARTED_AT,
             phase="accepted",

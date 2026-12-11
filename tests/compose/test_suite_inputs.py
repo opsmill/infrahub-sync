@@ -1,8 +1,8 @@
 """The inputs of the Docker-backed suites, checked without Docker (spec 027).
 
-The `compose` and `docker` cases need a daemon and a built image, so a mistake in a package
+The `compose` and `docker` cases need a daemon and a built image, so a mistake in a sync configuration
 they register or in the `.env` they write would show only where those suites run. These cases
-run in the unit tier: each package the suites register parses as a package that names stored
+run in the unit tier: each sync configuration the suites register parses as a sync configuration that names stored
 credentials, and the `.env` of a suite deployment holds settings of stored credentials that
 the Sync API and the worker accept.
 """
@@ -15,63 +15,63 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sync.configuration import parse_configuration_package
-from tests.compose.lifecycle import SMOKE_CREDENTIAL, Deployment, operator_environment, smoke_package
+from infrahub_sync.configuration import parse_sync_configuration
+from tests.compose.lifecycle import SMOKE_CREDENTIAL, Deployment, operator_environment, smoke_configuration
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
 REMOVED_PREFIX = "INFRAHUB_SYNC_CREDENTIAL_"
-# The text of the package format that spec 027 removed.
+# The text of the sync configuration format that spec 027 removed.
 REMOVED_FORMAT = ('"credentials"', '"provider"', "$credential", REMOVED_PREFIX)
 
 
-def _external_store_package() -> dict[str, Any]:
+def _external_store_configuration() -> dict[str, Any]:
     module = importlib.import_module("tests.compose.test_external_store")
-    return module.netbox_package("https://netbox.invalid:9443", "https://infrahub.invalid:9443")
+    return module.netbox_configuration("https://netbox.invalid:9443", "https://infrahub.invalid:9443")
 
 
-def _startup_package() -> dict[str, Any]:
-    return importlib.import_module("tests.compose.test_configuration_free_startup").declared_package()
+def _startup_configuration() -> dict[str, Any]:
+    return importlib.import_module("tests.compose.test_configuration_free_startup").declared_configuration()
 
 
-def _testcontainers_package() -> dict[str, Any]:
+def _testcontainers_configuration() -> dict[str, Any]:
     pytest.importorskip("infrahub_testcontainers", reason="needs the `testcontainers` extra")
-    return importlib.import_module("tests.compose.test_testcontainers_fixture").tag_package("suite-inputs")
+    return importlib.import_module("tests.compose.test_testcontainers_fixture").tag_configuration("suite-inputs")
 
 
-# Each package a Docker-backed suite registers, with the stored credentials its blocks name.
-SUITE_PACKAGES: dict[str, tuple[Callable[[], dict[str, Any]], dict[str, str | None]]] = {
+# Each sync configuration a Docker-backed suite registers, with the stored credentials its blocks name.
+SUITE_CONFIGURATIONS: dict[str, tuple[Callable[[], dict[str, Any]], dict[str, str | None]]] = {
     "smoke": (
-        lambda: smoke_package("http://infrahub.invalid:8000"),
+        lambda: smoke_configuration("http://infrahub.invalid:8000"),
         {"source": SMOKE_CREDENTIAL, "destination": SMOKE_CREDENTIAL},
     ),
-    "external-store": (_external_store_package, {"source": "netbox-token", "destination": SMOKE_CREDENTIAL}),
-    "configuration-free-startup": (_startup_package, {"source": None, "destination": None}),
-    "testcontainers": (_testcontainers_package, {"source": "infrahub-token", "destination": "infrahub-token"}),
+    "external-store": (_external_store_configuration, {"source": "netbox-token", "destination": SMOKE_CREDENTIAL}),
+    "configuration-free-startup": (_startup_configuration, {"source": None, "destination": None}),
+    "testcontainers": (_testcontainers_configuration, {"source": "infrahub-token", "destination": "infrahub-token"}),
 }
 
 
-@pytest.mark.parametrize("suite", sorted(SUITE_PACKAGES))
-def test_a_suite_package_parses_and_names_its_stored_credentials(suite: str) -> None:
-    """The Sync API of a suite deployment admits the package, once the named credentials are stored."""
-    build, expected = SUITE_PACKAGES[suite]
+@pytest.mark.parametrize("suite", sorted(SUITE_CONFIGURATIONS))
+def test_a_suite_configuration_parses_and_names_its_stored_credentials(suite: str) -> None:
+    """The Sync API of a suite deployment admits the sync configuration, once the named credentials are stored."""
+    build, expected = SUITE_CONFIGURATIONS[suite]
     content = build()
 
-    package = parse_configuration_package(content)
+    sync_configuration = parse_sync_configuration(content)
 
-    named = {block: getattr(package.configuration, block).credential for block in ("source", "destination")}
+    named = {block: getattr(sync_configuration.configuration, block).credential for block in ("source", "destination")}
     assert named == expected
     rendered = json.dumps(content)
     assert [text for text in REMOVED_FORMAT if text in rendered] == []
 
 
-@pytest.mark.parametrize("suite", sorted(SUITE_PACKAGES))
-def test_the_sync_api_registers_a_suite_package_once_its_credentials_are_stored(
+@pytest.mark.parametrize("suite", sorted(SUITE_CONFIGURATIONS))
+def test_the_sync_api_registers_a_suite_configuration_once_its_credentials_are_stored(
     suite: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The route the suites call admits the package: `POST /configs` answers 201 on the in-process Sync API."""
+    """The route the suites call admits the sync configuration: `POST /configs` answers 201 on the in-process Sync API."""
     pytest.importorskip("fastapi")
     pytest.importorskip("prefect")
     pytest.importorskip("cryptography")
@@ -79,7 +79,7 @@ def test_the_sync_api_registers_a_suite_package_once_its_credentials_are_stored(
     pytest.importorskip("psycopg")
     account_api = importlib.import_module("tests.service.account_api")
     stored = importlib.import_module("tests.helpers.stored_credentials")
-    build, expected = SUITE_PACKAGES[suite]
+    build, expected = SUITE_CONFIGURATIONS[suite]
     content = build()
     api = account_api.build_account_api(tmp_path, monkeypatch, credential_key=stored.TEST_ENCRYPTION_KEY)
     stored.create_stored_credential_names(api.store, *sorted({name for name in expected.values() if name}))
@@ -87,11 +87,13 @@ def test_the_sync_api_registers_a_suite_package_once_its_credentials_are_stored(
     answer = api.client.post(
         "/configs",
         headers={**account_api.bearer(account_api.ADMIN_TOKEN), "Idempotency-Key": f"suite-inputs-{suite}"},
-        json={"package": content, "reason": "suite inputs: register"},
+        json={"configuration": content, "reason": "suite inputs: register"},
     )
 
     code = answer.json().get("error", {}).get("code") if answer.status_code != 201 else None
-    assert answer.status_code == 201, f"the Sync API refused the package of {suite}: {answer.status_code} {code}"
+    assert answer.status_code == 201, (
+        f"the Sync API refused the sync configuration of {suite}: {answer.status_code} {code}"
+    )
 
 
 @pytest.fixture

@@ -1,0 +1,187 @@
+---
+title: Glossary
+description: Look up a term of Infrahub Sync, the names that the web interface, the CLI and the HTTP API show for it, and the page that explains it.
+---
+
+Look up a term when the documentation or the product uses a word that you do not know, or when the web interface, the CLI and the HTTP API show a name that the documentation writes differently. Each entry gives the meaning in one or two sentences, the other names that the product shows, and the page that explains the term. Terms are in alphabetical order.
+
+A record is one entry that the source system returns, for example one device in NetBox. A node is what a sync creates or updates in Infrahub for a record. Infrahub terms such as branch and kind are explained in the [Infrahub documentation](https://docs.infrahub.app).
+
+## Account
+
+An account is the identity that a person or a script uses to sign in to Infrahub Sync. An administrator is an account with administrator rights. The environment settings of the deployment define the `admin` account, and workers use the `worker` account.
+
+The API fields and the CLI output name the account that performed an action `actor`. The web interface shows a deleted account as `Deleted account <short identifier>`. See [Manage accounts](../deploy/security/accounts.mdx).
+
+## Adapter
+
+An adapter is the code that connects Infrahub Sync to one kind of system, for example NetBox, so that a sync can read data from that system or write data to it. See [Choose an adapter](../integrations/overview.mdx).
+
+## Adapter source
+
+An adapter source is a Git repository from which an adapter version is installed. It has a name, an `https://` address and an optional access token. An administrator records an adapter source, and an Adapter Manager or an administrator installs a version by naming it. See [Install and manage adapters](../deploy/install/adapters.mdx#record-an-adapter-source).
+
+## API token
+
+An API token is a token that belongs to an account. The CLI and scripts send it in the `Authorization: Bearer` header to act as that account, and the CLI reads it from `INFRAHUB_SYNC_API_TOKEN`. See [Create API tokens](../deploy/security/api-tokens.mdx).
+
+## Apply
+
+An apply writes the saved plan to the destination: it creates and updates the nodes and relationships that the plan lists. An apply does not read the source system again. A person reviews the plan and then applies it. The `apply` command and the `apply` route use the same name. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#apply-the-plan).
+
+## Cancel
+
+To cancel a sync is to stop it. When the sync has a finished plan that is not applied yet, cancelling the sync also means that the plan can no longer be applied.
+
+The page of a sync in the web interface shows the button **Cancel run**, and **Withdraw plan** for a finished plan that is not applied. The CLI command is `runs cancel`. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#withdraw-a-plan).
+
+## Checksum
+
+The checksum identifies a saved plan. An apply names the checksum of the plan that was reviewed, so the Sync API writes only that plan and refuses the apply when the checksum does not match. The `plan` command prints it as `plan_checksum`, the `apply` command takes it as `--expected-checksum`, and the HTTP API takes it as `expected_checksum`. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#apply-the-plan).
+
+## Deletion
+
+A deletion is a node in Infrahub that no longer has a record in the source system. The plan lists a deletion only when the sync read both the source system and the destination in full, and the plan lists the deletion and does not apply it.
+
+The product shows this as "Not deleted" on the page of a sync, "deletes listed, not applied" on the Runs page, "(not executed)" in the CLI output, and `deletes_not_executed` in the HTTP API. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
+
+## Destination
+
+The destination is the system that a sync writes data to. It is Infrahub, or an adapter whose declaration gives it the role `destination`, such as the Peering Manager adapter. Only Infrahub has branches. The sync configuration names it under the key `destination`. See [Write a sync configuration](../mapping/write-a-configuration.mdx).
+
+## Finding
+
+A finding is an error or a warning that validation reports about a sync configuration. Each finding has a code. The CLI prints one `finding:` line for each finding. A problem is a different term: it is the reason why a plan leaves out a record. See [Validation messages](./validation-messages.mdx).
+
+## Health page
+
+The Health page of the web interface shows whether each part that Infrahub Sync depends on answers, and whether enough workers reported recently to take a sync. See [Check health](../deploy/observe/health.mdx).
+
+## Human-friendly ID
+
+A human-friendly ID is the identifier of a node in Infrahub that is made of attribute values, for example the name of a device. The values can include attributes of a peer when the schema defines the human-friendly ID through a relationship. A sync uses it to find the node that matches a record from the source system. See [Schema mapping reference](./schema-mapping.mdx).
+
+## Idempotency key
+
+An idempotency key is a value that you send with a request that changes something. An exact retry of the request with the same key returns the first answer and does not start a second change. The HTTP API takes it in the `Idempotency-Key` header, and the Python client takes it as `idempotency_key`. See [Call the Sync HTTP API](../automate/http-api.mdx#retry-with-an-idempotency-key).
+
+## Kept
+
+A record is kept when its only problem is a missing peer on an optional relationship. The plan writes the record without that relationship. The HTTP API lists these records at `GET /runs/{run_id}/plan/kept`. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
+
+## Left out
+
+A record is left out when it has a problem. The plan does not write it and gives the reason. Records that depend on a left-out record through a required relationship are left out too. Before an apply of a plan that leaves out records, a person confirms that they reviewed them, with `--confirm-left-out` in the CLI.
+
+A `filters` rule in a sync configuration also removes records, but on purpose: the filter excludes those records, and the plan does not list them as left out. The HTTP API lists left-out records at `GET /runs/{run_id}/plan/left-out`. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
+
+## Log of a sync
+
+The log of a sync holds the lines that the worker wrote while it ran the stages of the sync. `runs logs` prints them, and the page of a sync in the web interface shows them. See [Read logs](../deploy/observe/logs.mdx).
+
+## Mapping
+
+The mapping is the part of a sync configuration that says which records of the source system become which nodes in Infrahub, field by field. The mappings are under the key `schema_mapping`, one entry for each Infrahub kind. See [Write a sync configuration](../mapping/write-a-configuration.mdx).
+
+## Plan
+
+A plan is the list of changes that a sync will write: every node that it will create or update, and every relationship that it will change. Infrahub Sync calculates and saves the plan before it writes anything. The plan also lists deletions and the records that the sync left out. Applying the plan writes the creates and updates of the saved plan without change. The `plan` command creates it. See [Plan and apply a sync](../plan-and-apply/overview.mdx).
+
+## Prefect
+
+Prefect is the software that Infrahub Sync uses internally to start syncs and track their progress. You meet it as the Prefect UI and as the flow run of a stage. See [Read logs](../deploy/observe/logs.mdx#open-the-prefect-ui).
+
+## Problem
+
+A problem is the reason why a plan leaves out a record, for example `duplicate_source_identity` for two records that have the same identity. The HTTP API returns problems in the fields `problems` and `problems_by_type`. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#review-the-problems-and-the-left-out-records).
+
+## Proposed Change
+
+A Proposed Change is an Infrahub workflow in which a team reviews the changes of a branch before they merge. A scheduled sync can open one for the review branch that it wrote. Infrahub Sync does not review or approve it: the team does that in Infrahub. See [Review changes in a Proposed Change](../plan-and-apply/proposed-change.mdx) and, for the workflow itself, [Proposed Changes](https://docs.infrahub.app/proposed-changes/overview) in the Infrahub documentation.
+
+## Resume
+
+To resume a sync is to apply the rest of a plan whose apply stopped before the end, continuing after the last saved position. A person resumes it after a verify that passes. When the setting `INFRAHUB_SYNC_AUTOMATIC_RESUME` is on, Infrahub Sync verifies and resumes by itself, but only when the worker stopped sending heartbeats or Prefect reported the flow run as crashed. See [Recover a failed sync](../history-and-recovery/recover.mdx#resume-the-sync).
+
+Resuming a schedule is a different action: it restarts a schedule that a person paused. The web interface shows **Resume the sync** for a sync that planned and applied in one step, and **Resume the apply** for an apply. The CLI command is `runs resume`.
+
+## Review branch
+
+A review branch is the new Infrahub branch to which a scheduled sync writes by default. The sync opens a Proposed Change for it, and the team reviews the changes there. See [Review changes in a Proposed Change](../plan-and-apply/proposed-change.mdx).
+
+The schedule form of the web interface offers two choices for where a scheduled sync writes, **Branch review** and **Default branch**, and the page of a schedule has the heading **Review branch**. The CLI options are `--write-to-branch-review` and `--write-to-default-branch`, and the HTTP API field `write_target` takes `branch-review` or `default-branch`.
+
+## Revision
+
+A revision is a version of the value of a stored credential. Each change of the value creates a revision, and a run records the revision that it used. Use "version" for a sync configuration, not "revision". See [Store source credentials](../integrations/credentials.mdx).
+
+## Role
+
+A role lets an account manage one part of Infrahub Sync. There are four roles, and an account can hold any of them:
+
+- Configuration Manager checks, validates and registers sync configurations, and adds versions to them.
+- Adapter Manager installs adapter versions.
+- Credential Manager creates, changes and deletes stored credentials.
+- Account Manager creates and manages accounts that are not administrators, and grants the roles that the Account Manager holds.
+
+An account without a role can view everything except the values of stored credentials, and can plan, verify, apply, resume and cancel syncs. The `worker` account has no role. Some actions need an administrator whatever the roles of the account. The CLI and the HTTP API write the roles as `configuration-manager`, `adapter-manager`, `credential-manager` and `account-manager`. See [Manage accounts](../deploy/security/accounts.mdx#built-in-roles).
+
+## Run
+
+Infrahub Sync records each sync as a run. The run holds the plan, the result and the history of the sync. The Runs page of the web interface, the `runs` commands and the `/runs` routes of the HTTP API use this name. See [View sync history](../history-and-recovery/history.mdx).
+
+## Schedule
+
+A schedule starts syncs of one version of a sync configuration at the times that a cron expression sets. A schedule can also save a plan only, and write nothing.
+
+The schedule form of the web interface has the section **Cadence** for the times. The CLI option is `--cron`, and the HTTP API field is `cron`. See [Schedule syncs](../automated-syncs/schedule.mdx).
+
+## Source system
+
+The source system is the system that a sync reads data from. The sync configuration names it under the key `source`. See [Write a sync configuration](../mapping/write-a-configuration.mdx).
+
+## Stage
+
+A stage is one step that a run starts: `plan`, `verify`, `apply`, `sync` or `resume`. Each stage runs as one Prefect flow run. See [Find the Prefect flow runs of a sync](../history-and-recovery/history.mdx#find-the-prefect-flow-runs-of-a-sync).
+
+## Stored credential
+
+A stored credential is a token, or a username and password, that Infrahub Sync stores under a name, so that a sync can sign in to the source system or the destination. The sync configuration names the stored credential with `credential: <name>` and never contains a value. After the first mention, "credential" is enough. A Credential Manager or an administrator creates and changes stored credentials. See [Store source credentials](../integrations/credentials.mdx).
+
+## Sync
+
+A sync reads data from the source system and creates a plan of the changes. When the plan is applied, the sync writes the changes to the destination. The `sync` command and the **Sync without review** option of the web interface create the plan and apply it in one step, with no review of the plan. See [Sync without a review step](../plan-and-apply/sync-without-review.mdx).
+
+## Sync API
+
+The Sync API is the HTTP API that the web interface, the CLI and the Python client use. On pages that show the steps for each interface in tabs, the tab for the API is named "HTTP API". See [HTTP API reference](./sync-http-api.mdx).
+
+## Sync configuration
+
+A sync configuration is the YAML or JSON file that describes one sync. It names the source system and the destination with their settings, the stored credentials that the sync uses, and the mapping. You write the file and register it with Infrahub Sync. After the first mention, "configuration" is enough. Infrahub Sync 2 called the file a sync project.
+
+The product shows these names: **Configurations**, the page of the web interface; `configs`, the group of CLI commands; `/configs`, the routes of the HTTP API; `configuration`, the CLI argument and the API field that hold the file; `configuration_checksum`, the checksum field; and `sync-configuration.yml`, the file name in the examples. See [Overview of the Mapping section](../mapping/overview.mdx) and [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx).
+
+## Sync service
+
+The Sync service is the running process that serves the web interface and the Sync API. Documentation writes "Sync service" where the subject is the process, for example its address or its settings. See [Service settings](./service-settings.mdx).
+
+## Validate
+
+To validate is to check a sync configuration for errors before a sync uses it. `configs check` checks a file that is not registered yet, and `configs validate` checks a version that is already registered. Verify is a different action: it checks a plan. See [Register and validate a sync configuration](../mapping/register-and-validate.mdx).
+
+## Verify
+
+To verify is to run every check that an apply runs before its first write, against the destination, without writing anything. A verify records no decision about the plan. The web interface shows it as the button **Check the plan**, and the CLI command is `verify`. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#verify-the-plan-against-infrahub).
+
+## Version
+
+A version is a copy of a sync configuration that Infrahub Sync stores when you register the file. A version cannot be changed: to change a sync, you register the changed file, and Infrahub Sync stores it as the next version. The HTTP API and the Python client name the version `registry_version`. See [Overview of the Mapping section](../mapping/overview.mdx#versions).
+
+## Web interface
+
+The web interface is the Infrahub Sync application that you open in a browser. The Sync service serves it. Where a page also mentions the web interface of Infrahub, it writes "the Infrahub Sync web interface" and "the Infrahub web interface". See [Use the web interface](../introduction/web-interface.mdx).
+
+## Worker
+
+A worker is the process that runs syncs. Each worker regularly reports that it is running, and the Health page shows these reports. See [Check health](../deploy/observe/health.mdx).

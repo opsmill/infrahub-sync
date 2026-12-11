@@ -260,7 +260,7 @@ class ProductRun(BaseModel):
     configuration_reference: str = Field(min_length=1)
     config_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
     registry_version: int | None = Field(default=None, ge=1, le=MAX_REGISTRY_VERSION)
-    package_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     actor: str | None = None
     audit_links: tuple[str, ...] = ()
     started_at: datetime
@@ -295,7 +295,7 @@ class ProductRun(BaseModel):
 
     @model_validator(mode="after")
     def _require_consistent_children(self) -> ProductRun:
-        binding = (self.config_id, self.registry_version, self.package_checksum)
+        binding = (self.config_id, self.registry_version, self.configuration_checksum)
         if any(value is None for value in binding) and any(value is not None for value in binding):
             msg = "configuration binding must be all absent or all present"
             raise ValueError(msg)
@@ -324,12 +324,12 @@ class ProductRun(BaseModel):
 
     @property
     def configuration_binding(self) -> tuple[str, int, str] | None:
-        """Return the complete registered package identity, never a partial tuple."""
+        """Return the complete registered sync configuration identity, never a partial tuple."""
         if self.config_id is None:
             return None
         assert self.registry_version is not None
-        assert self.package_checksum is not None
-        return self.config_id, self.registry_version, self.package_checksum
+        assert self.configuration_checksum is not None
+        return self.config_id, self.registry_version, self.configuration_checksum
 
 
 class BaselineWriteback(BaseModel):
@@ -518,8 +518,8 @@ class ConfigurationSummary(BaseModel):
 
     config_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     created_at: datetime
-    # ``configuration.name`` of the latest version's package. Not unique; ``None`` when that
-    # package declares no name.
+    # ``configuration.name`` of the latest version's sync configuration. Not unique; ``None`` when that
+    # sync configuration declares no name.
     name: str | None = None
     # The highest registered ``registry_version``. ``None`` only for a summary built without
     # reading the versions.
@@ -577,19 +577,19 @@ class RunReference(BaseModel):
 
 
 class ConfigurationVersionSummary(BaseModel):
-    """One configuration version without its package, with its latest run and most recently applied run."""
+    """One configuration version without its sync configuration, with its latest run and most recently applied run."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     config_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     registry_version: int = Field(ge=1)
-    package_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     created_at: datetime
     # The actor and reason of the registration request; ``None`` for versions registered
     # before the store recorded them.
     registered_by: str | None = None
     registration_reason: str | None = None
-    # ``True`` when the registration request said the package was not validated (spec 025).
+    # ``True`` when the registration request said the sync configuration was not validated (spec 025).
     registered_without_validation: bool = False
     # Each adapter version that this configuration version was validated with (spec 031, FR-022a).
     validated_with: tuple[AdapterVersionRef, ...] = ()
@@ -616,10 +616,10 @@ class ConfigurationVersion(BaseModel):
 
     config_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     registry_version: int = Field(ge=1)
-    package_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    configuration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     declared_content: dict[str, Any]
     created_at: datetime
-    # ``True`` when the registration request said the package was not validated (spec 025).
+    # ``True`` when the registration request said the sync configuration was not validated (spec 025).
     registered_without_validation: bool = False
     # Each adapter version that this configuration version was validated with (spec 031, FR-022a).
     validated_with: tuple[AdapterVersionRef, ...] = ()
@@ -1041,7 +1041,7 @@ class ResolvedCredential(BaseModel):
 
 CREDENTIAL_ID_PATTERN = r"^cred_[0-9a-f]{32}$"
 # The name of a stored credential: lower case, a letter first, at most 63 characters. It cannot change.
-# The pattern a package block uses to name one, so the two cannot drift apart.
+# The pattern a sync configuration block uses to name one, so the two cannot drift apart.
 STORED_CREDENTIAL_NAME_PATTERN = CREDENTIAL_NAME_PATTERN
 STORED_CREDENTIAL_DESCRIPTION_MAX_LENGTH = 500
 _CREDENTIAL_KEY_ID_PATTERN = r"^[0-9a-f]{16}$"

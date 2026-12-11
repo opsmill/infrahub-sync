@@ -12,7 +12,7 @@ pytest.importorskip("prefect")
 
 from infrahub_sync.account_roles import Role
 from tests.adapter_files.archives import adapter_members, zip_bytes
-from tests.configuration.validation_packages import credential_package_data, package
+from tests.configuration.validation_configurations import credential_configuration_data, sync_configuration
 from tests.declaration_sources import project_declaration, use_adapter_code
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.product_store.sample_adapters import install_adapter_file, install_samples
@@ -33,7 +33,7 @@ def role_api(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest
 
 
 @pytest.mark.registered_declarations_only
-def test_manager_publishes_two_packages_and_an_account_without_a_role_reads_their_attribution(
+def test_manager_publishes_two_configurations_and_an_account_without_a_role_reads_their_attribution(
     role_api: AccountApi,
 ) -> None:
     api = role_api
@@ -43,17 +43,17 @@ def test_manager_publishes_two_packages_and_an_account_without_a_role_reads_thei
     for adapter in ("netbox", "nautobot"):
         declaration = project_declaration(adapter)
         install_adapter_file(api.store, zip_bytes(adapter_members(**declaration.model_dump(mode="json"))))
-        data = credential_package_data(f"from-{adapter}")
+        data = credential_configuration_data(f"from-{adapter}")
         source = data["configuration"]["source"]
         source.update(name=adapter, credential=f"{adapter}-read")
         source["settings"]["url"] = f"https://{adapter}.example.test"
         create_stored_credential_names(api.store, source["credential"], "infrahub-token")
-        check = api.client.post("/configs/validate", headers=alice, json={"package": data})
+        check = api.client.post("/configs/validate", headers=alice, json={"configuration": data})
         assert check.status_code == 200
-        assert check.json()["package_checksum"] == package(data).checksum()
-        assert check.json()["declared_content"] == package(data).declared_content()
+        assert check.json()["configuration_checksum"] == sync_configuration(data).checksum()
+        assert check.json()["declared_content"] == sync_configuration(data).declared_content()
         headers = {**alice, "Idempotency-Key": f"register-{adapter}"}
-        body = {"package": data, "reason": "first import"}
+        body = {"configuration": data, "reason": "first import"}
         published = api.client.post("/configs", headers=headers, json=body)
         assert published.status_code == 201
         assert published.json()["version"]["validated_with"] == [{"name": adapter, "version": declaration.version}]
@@ -65,7 +65,7 @@ def test_manager_publishes_two_packages_and_an_account_without_a_role_reads_thei
         assert api.client.post(f"{versions}/2/validate", headers=alice).status_code == 200
         assert (
             api.client.get(f"{versions}/2", headers=viewer).json()["declared_content"]
-            == package(data).declared_content()
+            == sync_configuration(data).declared_content()
         )
         summaries = api.client.get(versions, headers=viewer).json()["items"]
         assert [(item["registry_version"], item["registered_by"]) for item in summaries] == [(2, "alice"), (1, "alice")]
@@ -115,9 +115,9 @@ def test_revocation_precedes_validation_and_idempotent_replay(
     schema_read = Mock()
     use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=schema_read, destination_access_accessor=None)
     session, token = api.session_headers("alice"), api.token_headers("alice")
-    data = credential_package_data()
+    data = credential_configuration_data()
     create_stored_credential_names(api.store, "netbox-token", "infrahub-token")
-    body = {"package": data, "reason": "publish"}
+    body = {"configuration": data, "reason": "publish"}
     key = {"Idempotency-Key": "stale-session"}
     published = api.client.post("/configs", headers={**session, **key}, json=body)
     assert published.status_code == 201

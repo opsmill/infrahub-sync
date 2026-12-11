@@ -28,7 +28,7 @@ pytest.importorskip("psycopg")
 
 from infrahub_sdk.exceptions import GraphQLError, ServerNotReachableError
 
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import RunResult
 from infrahub_sync.plan.config_version import resolve_config_version
@@ -43,7 +43,14 @@ from infrahub_sync.service.credential_client import ProposedChangeStatesUnreadab
 from infrahub_sync.service.failure_cause import failure_class
 from infrahub_sync.service.schedule_admission import branch_review_branch, decide_start
 from tests.service.execution_fixtures import serve_released_credentials, stage_root, write_applied_sidecar
-from tests.service.schedule_fixtures import OWNER_TOKEN, WORKER_ID, ScheduleApi, headers, package, schedule_api
+from tests.service.schedule_fixtures import (
+    OWNER_TOKEN,
+    WORKER_ID,
+    ScheduleApi,
+    headers,
+    schedule_api,
+    sync_configuration,
+)
 from tests.service.test_managed_write_guard import SCHEMA_FINGERPRINT, _FakeGuardSession
 
 if TYPE_CHECKING:
@@ -56,7 +63,7 @@ pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 T0 = datetime(2026, 3, 2, 2, tzinfo=UTC)
 SCHEDULE_ID = "s-0123456789abcdef0123456789abcdef"
 CHECKSUM = "a" * 64
-# The fields that the Sync API releases for each block of the registered package.
+# The fields that the Sync API releases for each block of the registered sync configuration.
 RELEASED = {
     "source": {"token": "branch-review-source-canary"},
     "destination": {"token": "branch-review-token-canary"},
@@ -147,7 +154,9 @@ def _start(monkeypatch: pytest.MonkeyPatch, api: ScheduleApi, start: datetime) -
 
 def test_branch_review_is_refused_for_a_version_that_declares_a_destination_branch(api: ScheduleApi) -> None:
     """Scenario 16: the run would write to the declared branch with no review."""
-    declared = api.projection.create_configuration(package("declared-branch", branch="sync-target")).config_id
+    declared = api.projection.create_configuration(
+        sync_configuration("declared-branch", branch="sync-target")
+    ).config_id
 
     response = api.client.post(
         "/schedules",
@@ -163,7 +172,9 @@ def test_a_start_of_branch_review_on_a_version_that_declares_a_branch_records_a_
     monkeypatch: pytest.MonkeyPatch, api: ScheduleApi
 ) -> None:
     """A stored schedule that the API would refuse today creates no run either."""
-    declared = api.projection.create_configuration(package("declared-branch", branch="sync-target")).config_id
+    declared = api.projection.create_configuration(
+        sync_configuration("declared-branch", branch="sync-target")
+    ).config_id
     _schedule(api, declared)
 
     _start(monkeypatch, api, T0)
@@ -522,7 +533,7 @@ def test_the_client_of_the_branch_steps_is_built_from_the_resolved_destination_s
 
     # The settings of a stage of the run: the destination of the version, with the released token.
     instance = resolve_runtime_instance(
-        parse_configuration_package(stored.declared_content),
+        parse_sync_configuration(stored.declared_content),
         directory="",
         resolve_source_credentials=False,
         released={"destination": RELEASED["destination"]},

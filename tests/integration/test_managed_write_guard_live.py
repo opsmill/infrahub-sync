@@ -97,7 +97,7 @@ class LiveStack:
     """The reachable development stack endpoints one leg drives."""
 
     sync_api: str
-    # Where the worker, in its container, reaches Infrahub: the URL a package names.
+    # Where the worker, in its container, reaches Infrahub: the URL a sync configuration names.
     infrahub: str
     # Where this test, on the host, reaches the same Infrahub.
     infrahub_host: str
@@ -168,7 +168,7 @@ def _register_configuration(api: httpx.Client, live_stack: LiveStack, name: str)
     sharing one with another leg or with leftover probe state would let unrelated work
     contend for the key this leg is measuring.
     """
-    package = {
+    sync_configuration = {
         "format_version": 1,
         "configuration": {
             "name": name,
@@ -195,7 +195,7 @@ def _register_configuration(api: httpx.Client, live_stack: LiveStack, name: str)
     registered = api.post(
         "/configs",
         headers=_idempotency_headers(),
-        json={"package": package, "reason": f"live write-guard leg: register {name}"},
+        json={"configuration": sync_configuration, "reason": f"live write-guard leg: register {name}"},
     )
     assert registered.status_code == 201, registered.text
     version = registered.json()["version"]

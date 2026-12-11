@@ -24,11 +24,11 @@ from infrahub_sync.configuration.validation import collect_findings
 from infrahub_sync.product_store import configs as configs_service
 from infrahub_sync.product_store import local_product_projection
 from infrahub_sync.runtime_schema import compute_consumed_schema_fingerprint, normalize_destination_schema
-from tests.configuration.validation_packages import (
+from tests.configuration.validation_configurations import (
     DESTINATION_CREDENTIAL,
     SOURCE_CREDENTIAL,
-    credential_package_data,
-    package,
+    credential_configuration_data,
+    sync_configuration,
 )
 from tests.declaration_sources import changed_declaration, packaged_with, use_adapter_code
 from tests.helpers.stored_credentials import create_stored_credential_names
@@ -36,7 +36,7 @@ from tests.helpers.stored_credentials import create_stored_credential_names
 if TYPE_CHECKING:
     from collections.abc import ItemsView, Iterator
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.configuration.capabilities import DeclarationSource
     from infrahub_sync.product_store import ProductProjection
 
@@ -58,8 +58,8 @@ class _SpiedAccessor:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def __call__(self, package_: ConfigurationPackage, branch: str) -> Mapping[str, Any]:
-        del package_
+    def __call__(self, sync_configuration_: SyncConfiguration, branch: str) -> Mapping[str, Any]:
+        del sync_configuration_
         self.calls.append(branch)
         return _SNAPSHOT
 
@@ -74,10 +74,10 @@ def _registered(tmp_path: Path, data: dict[str, Any] | None = None) -> tuple[str
     root = tmp_path / "product-cache"
     root.mkdir()
     projection = local_product_projection(root)
-    # The store holds the two credentials that the package names, so registration accepts it.
+    # The store holds the two credentials that the sync configuration names, so registration accepts it.
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     registered = configs_service.register(
-        package=credential_package_data() if data is None else data,
+        sync_configuration=credential_configuration_data() if data is None else data,
         projection=projection,
     )
     return registered.version.config_id, projection
@@ -109,8 +109,8 @@ def _validate(
     )
 
 
-def _mapping_package_data(kind: str) -> dict[str, Any]:
-    data = credential_package_data()
+def _mapping_configuration_data(kind: str) -> dict[str, Any]:
+    data = credential_configuration_data()
     data["configuration"]["schema_mapping"] = [{"name": kind, "mapping": "dcim.devices"}]
     return data
 
@@ -196,13 +196,14 @@ def test_the_opt_in_records_the_snapshot_fingerprint(tmp_path: Path, monkeypatch
     report = _validate(config_id, projection, destination_schema=_opt_in())
 
     assert report.destination_schema_fingerprint == compute_consumed_schema_fingerprint(
-        configuration=package(credential_package_data()).configuration, snapshot=normalize_destination_schema(_SNAPSHOT)
+        configuration=sync_configuration(credential_configuration_data()).configuration,
+        snapshot=normalize_destination_schema(_SNAPSHOT),
     )
 
 
 def test_the_opt_in_report_is_identical_across_invocations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _inject_accessor(monkeypatch)
-    config_id, projection = _registered(tmp_path, _mapping_package_data("NopeKind"))
+    config_id, projection = _registered(tmp_path, _mapping_configuration_data("NopeKind"))
 
     first = _validate(config_id, projection, destination_schema=_opt_in())
     second = _validate(config_id, projection, destination_schema=_opt_in())
@@ -222,7 +223,7 @@ def test_core_and_schema_findings_merge_in_the_stable_sort_order(
     # so the core reports missing-adapter while the schema checks judge the snapshot.
     accessor = _SpiedAccessor()
     use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
-    data = _mapping_package_data("NopeKind")
+    data = _mapping_configuration_data("NopeKind")
     config_id, projection = _registered(tmp_path, data)
 
     without_netbox = packaged_with(without=["netbox"])
@@ -235,7 +236,7 @@ def test_core_and_schema_findings_merge_in_the_stable_sort_order(
     ]
     # The non-schema portion is exactly what the core reports for the same stored bytes.
     core = [finding for finding in report.findings if finding.code == "missing-adapter"]
-    assert tuple(core) == collect_findings(package(data), declarations=without_netbox)
+    assert tuple(core) == collect_findings(sync_configuration(data), declarations=without_netbox)
 
 
 # --- AR9 at the boundary: a failed read is a finding, never a service refusal -----------
@@ -246,8 +247,8 @@ def test_a_failed_schema_read_returns_a_report_rather_than_a_refusal(
 ) -> None:
     from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
 
-    def _raising(package_: ConfigurationPackage, branch: str) -> Mapping[str, Any]:
-        del package_
+    def _raising(sync_configuration_: SyncConfiguration, branch: str) -> Mapping[str, Any]:
+        del sync_configuration_
         msg = f"schema read failed for branch {branch!r}"
         raise DestinationSchemaReadError(msg, reason="unreachable")
 
@@ -283,7 +284,7 @@ def test_the_opt_in_against_a_non_declaring_destination_reports_both_gate_findin
     # writes, so the destination is a patched declaration of infrahub that declares neither.
     use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=None)
     without_writes = packaged_with(changed_declaration("infrahub", destination_write_operations=()))
-    data = credential_package_data()
+    data = credential_configuration_data()
     config_id, projection = _registered(tmp_path, data)
 
     report = _validate(config_id, projection, destination_schema=_opt_in(), declarations=without_writes)

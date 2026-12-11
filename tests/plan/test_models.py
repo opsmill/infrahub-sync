@@ -118,7 +118,7 @@ def test_the_two_masks_are_deliberately_different() -> None:
             {
                 "config_id": "config-001",
                 "registry_version": 1,
-                "package_checksum": "a" * 64,
+                "configuration_checksum": "a" * 64,
                 "schema_fingerprint": "b" * 64,
             },
             id="complete",
@@ -136,11 +136,15 @@ def test_manifest_configuration_binding_is_all_absent_or_all_present(binding: di
     [
         pytest.param({"config_id": "config-001"}, id="id-only"),
         pytest.param({"registry_version": 1}, id="version-only"),
-        pytest.param({"package_checksum": "a" * 64}, id="checksum-only"),
-        pytest.param({"config_id": "config-001", "registry_version": True, "package_checksum": "a" * 64}, id="bool"),
-        pytest.param({"config_id": "config-001", "registry_version": "1", "package_checksum": "a" * 64}, id="string"),
+        pytest.param({"configuration_checksum": "a" * 64}, id="checksum-only"),
         pytest.param(
-            {"config_id": "config-001", "registry_version": 1, "package_checksum": "not-a-digest"}, id="digest"
+            {"config_id": "config-001", "registry_version": True, "configuration_checksum": "a" * 64}, id="bool"
+        ),
+        pytest.param(
+            {"config_id": "config-001", "registry_version": "1", "configuration_checksum": "a" * 64}, id="string"
+        ),
+        pytest.param(
+            {"config_id": "config-001", "registry_version": 1, "configuration_checksum": "not-a-digest"}, id="digest"
         ),
     ],
 )
@@ -704,7 +708,7 @@ PLAN_MANIFEST_FIELDS = {
     "plan_checksum",
     "config_id",
     "registry_version",
-    "package_checksum",
+    "configuration_checksum",
     # Additive: the effective destination the plan is bound to. An
     # identity to compare at apply time, not a grouping of operations into write units.
     "destination_binding",
@@ -823,7 +827,7 @@ def test_plan_manifest_still_requires_its_declared_fields() -> None:
         "destination_binding",
         "config_id",
         "registry_version",
-        "package_checksum",
+        "configuration_checksum",
         "schema_fingerprint",
         "lineage",
         "last_changes",

@@ -11,7 +11,7 @@ from infrahub_sync import SyncInstance, utils
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UnsupportedSyncStoreError
 from infrahub_sync.execution import RunValidationError, execute_run, run_remote_request
 from infrahub_sync.product_store import configs, local_product_projection
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,12 +29,12 @@ if TYPE_CHECKING:
 )
 def test_registration_refuses_every_store_block_without_persisting(tmp_path: Path, store: dict[str, Any]) -> None:
     """Registration refuses every store block without persisting."""
-    content = package_data()
+    content = configuration_data()
     content["configuration"]["store"] = store
     projection = local_product_projection(tmp_path)
 
     with pytest.raises(configs.ConfigsValidationError) as raised:
-        configs.register(package=content, projection=projection)
+        configs.register(sync_configuration=content, projection=projection)
 
     assert str(raised.value) == UNSUPPORTED_STORE_MESSAGE
     assert [(f.code, f.location, f.message) for f in raised.value.findings] == [
@@ -46,12 +46,14 @@ def test_registration_refuses_every_store_block_without_persisting(tmp_path: Pat
 def test_creating_a_version_refuses_a_store_block(tmp_path: Path) -> None:
     """Creating a version refuses a store block."""
     projection = local_product_projection(tmp_path)
-    content = package_data()
-    registered = configs.register(package=content, projection=projection)
+    content = configuration_data()
+    registered = configs.register(sync_configuration=content, projection=projection)
     content["configuration"]["store"] = {"type": "redis"}
 
     with pytest.raises(configs.ConfigsValidationError) as raised:
-        configs.create_version(config_id=registered.configuration.config_id, package=content, projection=projection)
+        configs.create_version(
+            config_id=registered.configuration.config_id, sync_configuration=content, projection=projection
+        )
 
     assert str(raised.value) == UNSUPPORTED_STORE_MESSAGE
     assert len(projection.list_configuration_versions(registered.configuration.config_id)) == 1

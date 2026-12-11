@@ -58,15 +58,15 @@ def _manager(projection: ProductProjection, name: str = "manager") -> str:
 def _job(
     actor: str, check_id: str = "chk-1", *, created_at: datetime = _NOW, checksum: str | None = None
 ) -> DestinationCheckJob:
-    """Return a queued check of a package; each check identifier checks its own package unless ``checksum`` is given."""
+    """Return a queued check of a sync configuration; each check identifier checks its own sync configuration unless ``checksum`` is given."""
     return DestinationCheckJob(
         check_id=check_id,
         actor=actor,
-        kind="package",
+        kind="configuration",
         config_id=None,
         registry_version=None,
-        package={"configuration": {"name": "edge"}},
-        package_checksum=checksum or hashlib.sha256(check_id.encode()).hexdigest(),
+        sync_configuration={"configuration": {"name": "edge"}},
+        configuration_checksum=checksum or hashlib.sha256(check_id.encode()).hexdigest(),
         destination_name="infrahub",
         credential_name="infrahub-token",
         branch="review",
@@ -211,7 +211,7 @@ def test_an_authorized_release_commits_its_event(projection: ProductProjection) 
     assert [event.operation for event in page.items] == ["release-destination-check-credentials"]
 
 
-def test_a_finished_check_keeps_its_result_and_drops_its_package(projection: ProductProjection) -> None:
+def test_a_finished_check_keeps_its_result_and_drops_its_configuration(projection: ProductProjection) -> None:
     actor = _manager(projection)
     projection.create_destination_check(_job(actor), now=_NOW)
     _claimed(projection)
@@ -226,7 +226,7 @@ def test_a_finished_check_keeps_its_result_and_drops_its_package(projection: Pro
 
     job = projection.read_destination_check("chk-1")
     assert job is not None
-    assert (job.state, job.result, job.package, job.ended_at) == ("done", result, None, _NOW)
+    assert (job.state, job.result, job.sync_configuration, job.ended_at) == ("done", result, None, _NOW)
 
 
 def test_a_failed_check_records_its_failure_type(projection: ProductProjection) -> None:
@@ -270,7 +270,7 @@ def test_old_ended_checks_are_removed_when_a_check_is_written(projection: Produc
 
 
 def test_a_check_that_no_worker_claimed_is_removed_after_the_retention(projection: ProductProjection) -> None:
-    """Decided 2026-12-08: an unclaimed job is removed after seven days, like an ended one, with its package."""
+    """Decided 2026-12-08: an unclaimed job is removed after seven days, like an ended one, with its sync configuration."""
     actor = _manager(projection)
     long_ago = _NOW - timedelta(seconds=CHECK_RETENTION_SECONDS + 60)
     recent = _NOW - timedelta(seconds=CHECK_RETENTION_SECONDS - 60)
@@ -291,7 +291,7 @@ def _version_job(
         kind="version",
         config_id="cfg-1",
         registry_version=registry_version,
-        package=None,
+        sync_configuration=None,
     )
 
 
@@ -354,7 +354,9 @@ def test_a_new_check_replaces_the_earlier_open_check_of_the_same_person_and_vers
     )
 
 
-def test_a_new_check_of_a_package_replaces_the_earlier_check_of_the_same_package(projection: ProductProjection) -> None:
+def test_a_new_check_of_a_configuration_replaces_the_earlier_check_of_the_same_configuration(
+    projection: ProductProjection,
+) -> None:
     actor = _manager(projection)
     _submitted(projection, _job(actor, "chk-first", checksum="a" * 64))
     _submitted(projection, _job(actor, "chk-other", checksum="b" * 64))
@@ -365,7 +367,7 @@ def test_a_new_check_of_a_package_replaces_the_earlier_check_of_the_same_package
     other = projection.read_destination_check("chk-other")
     assert first is not None
     assert other is not None
-    assert (first.state, first.failure, first.package) == ("failed", "replaced", None)
+    assert (first.state, first.failure, first.sync_configuration) == ("failed", "replaced", None)
     assert other.state == "queued"
 
 
@@ -379,19 +381,21 @@ def test_writing_a_check_replaces_nothing_before_its_submission(projection: Prod
     assert _state(projection, "chk-first") == ("queued", None)
 
 
-def test_a_version_check_does_not_replace_a_package_check_with_the_same_checksum(
+def test_a_version_check_does_not_replace_a_configuration_check_with_the_same_checksum(
     projection: ProductProjection,
 ) -> None:
     actor = _manager(projection)
-    _submitted(projection, _job(actor, "chk-package", checksum="a" * 64))
+    _submitted(projection, _job(actor, "chk-configuration", checksum="a" * 64))
 
     replaced = _submitted(
         projection,
-        replace(_version_job(actor, "chk-version", created_at=_NOW + timedelta(seconds=1)), package_checksum="a" * 64),
+        replace(
+            _version_job(actor, "chk-version", created_at=_NOW + timedelta(seconds=1)), configuration_checksum="a" * 64
+        ),
     )
 
     assert replaced == 0
-    assert _state(projection, "chk-package") == ("queued", None)
+    assert _state(projection, "chk-configuration") == ("queued", None)
 
 
 def test_an_earlier_check_does_not_replace_a_later_one(projection: ProductProjection) -> None:

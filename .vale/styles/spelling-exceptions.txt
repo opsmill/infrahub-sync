@@ -95,6 +95,7 @@ menu_placement
 min_max
 modeline
 modularization
+multicast
 namespace
 namespaces
 Nautobot
@@ -132,6 +133,7 @@ sandboxed
 schema_mapping
 sdk
 Slurp'it
+Streamlit
 Styrmin
 subcommand
 subnet

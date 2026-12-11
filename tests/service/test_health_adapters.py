@@ -30,7 +30,7 @@ from structlog.testing import capture_logs
 
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.client.models import AdaptersHealthResource, HealthResource
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import ProductProjection, local_product_projection
 from infrahub_sync.product_store.adapter_health import AdapterHealthSummary
 from infrahub_sync.product_store.pending_installs import PendingInstall
@@ -42,7 +42,7 @@ from infrahub_sync.service.app import create_app
 from infrahub_sync.service.health import DEPENDENCY_NAMES, DependencyCheck, HealthChecker, adapters_check
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.settings import ADMIN_ACCOUNT_PASSWORD_ENV
-from tests.configuration.validation_packages import name_source_adapter, package_data
+from tests.configuration.validation_configurations import configuration_data, name_source_adapter
 from tests.declaration_sources import PROJECT_ADAPTER_NAMES
 from tests.product_store.sample_adapters import (
     ADMIN,
@@ -52,7 +52,7 @@ from tests.product_store.sample_adapters import (
     install_samples,
     libraries_requiring,
     register_sample,
-    sample_package_data,
+    sample_configuration_data,
 )
 from tests.product_store.test_configuration_adapters import _sample_as_packaged
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
@@ -101,20 +101,20 @@ def _store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ProductPr
 
 
 def _configuration(store: ProductProjection, name: str = "sample-prod") -> str:
-    package = ConfigurationPackage.model_validate(sample_package_data(name))
-    return store.create_configuration(package, registered_by=ADMIN).config_id
+    sync_configuration = SyncConfiguration.model_validate(sample_configuration_data(name))
+    return store.create_configuration(sync_configuration, registered_by=ADMIN).config_id
 
 
 def _before_its_adapter_had_a_version(store: ProductProjection, name: str = "sample-before") -> str:
     """Store a configuration while the test adapter has no active version, with no validation."""
-    package = ConfigurationPackage.model_validate(sample_package_data(name))
-    return store.create_configuration(package, declarations=_sample_as_packaged()).config_id
+    sync_configuration = SyncConfiguration.model_validate(sample_configuration_data(name))
+    return store.create_configuration(sync_configuration, declarations=_sample_as_packaged()).config_id
 
 
 def _configuration_of_another_adapter(store: ProductProjection) -> str:
     """Register a configuration whose source names NetBox, which has no active version here."""
-    data = name_source_adapter(package_data("netbox-prod"), "netbox")
-    return store.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN).config_id
+    data = name_source_adapter(configuration_data("netbox-prod"), "netbox")
+    return store.create_configuration(SyncConfiguration.model_validate(data), registered_by=ADMIN).config_id
 
 
 def _health(
@@ -185,11 +185,11 @@ def test_the_summary_holds_an_active_version_that_no_configuration_names(store: 
     assert _summary(store) == [(SAMPLE, "1.0.0", 0, [])]
 
 
-def _infrahub_source_package(name: str) -> ConfigurationPackage:
-    """A package whose source names the Infrahub adapter, which is part of Sync and never has an adapter version."""
-    data = package_data(name)
+def _infrahub_source_configuration(name: str) -> SyncConfiguration:
+    """A sync configuration whose source names the Infrahub adapter, which is part of Sync and never has an adapter version."""
+    data = configuration_data(name)
     data["configuration"]["source"] = {"name": "infrahub", "settings": data["configuration"]["destination"]["settings"]}
-    return ConfigurationPackage.model_validate(data)
+    return SyncConfiguration.model_validate(data)
 
 
 def test_the_summary_counts_a_configuration_only_once_its_adapter_has_an_active_version(
@@ -198,7 +198,7 @@ def test_the_summary_counts_a_configuration_only_once_its_adapter_has_an_active_
     """A configuration whose adapter has no active version, or whose source is Infrahub, is not counted (T138)."""
     _before_its_adapter_had_a_version(store, "sample-before")
     _before_its_adapter_had_a_version(store, "sample-before-2")
-    store.create_configuration(_infrahub_source_package("infrahub-copy"))
+    store.create_configuration(_infrahub_source_configuration("infrahub-copy"))
 
     assert store.read_active_version(SAMPLE) is None
     assert store.adapter_health_summary() == AdapterHealthSummary()
@@ -217,8 +217,8 @@ def test_the_summary_does_not_count_a_configuration_whose_adapter_has_no_version
     store: ProductProjection, name: str
 ) -> None:
     """Every maintained source adapter left the Sync package; with no active version, nothing is counted (T138)."""
-    data = name_source_adapter(package_data(f"{name}-prod"), name)
-    store.create_configuration(ConfigurationPackage.model_validate(data))
+    data = name_source_adapter(configuration_data(f"{name}-prod"), name)
+    store.create_configuration(SyncConfiguration.model_validate(data))
 
     assert store.read_active_version(name) is None
     assert store.adapter_health_summary() == AdapterHealthSummary()
@@ -364,8 +364,10 @@ def test_the_configurations_that_are_not_valid_with_the_active_version_are_count
     """FR-034: 1.1.0 does not allow `encoding`, so the install listed the configuration as not valid."""
     install_samples(store, "1.0.0")
     _configuration(store, "sample-valid")
-    package = ConfigurationPackage.model_validate(sample_package_data("sample-encoding", encoding="utf-8"))
-    config_id = store.create_configuration(package, registered_by=ADMIN).config_id
+    sync_configuration = SyncConfiguration.model_validate(
+        sample_configuration_data("sample-encoding", encoding="utf-8")
+    )
+    config_id = store.create_configuration(sync_configuration, registered_by=ADMIN).config_id
     install_sample(store, "1.1.0")
 
     health = _health(store)
@@ -377,12 +379,14 @@ def test_the_configurations_that_are_not_valid_with_the_active_version_are_count
 def test_a_fixed_configuration_version_ends_the_count_of_its_configuration(store: ProductProjection) -> None:
     """The repair that the reference names: register a configuration version that the active version accepts."""
     install_samples(store, "1.0.0")
-    package = ConfigurationPackage.model_validate(sample_package_data("sample-encoding", encoding="utf-8"))
-    config_id = store.create_configuration(package, registered_by=ADMIN).config_id
+    sync_configuration = SyncConfiguration.model_validate(
+        sample_configuration_data("sample-encoding", encoding="utf-8")
+    )
+    config_id = store.create_configuration(sync_configuration, registered_by=ADMIN).config_id
     install_sample(store, "1.1.0")
     assert _counts(_health(store)) == ("degraded", 0, 1)
 
-    fixed = ConfigurationPackage.model_validate(sample_package_data("sample-encoding"))
+    fixed = SyncConfiguration.model_validate(sample_configuration_data("sample-encoding"))
     store.add_configuration_version(config_id, fixed, registered_by=ADMIN)
 
     assert _counts(_health(store)) == ("ok", 0, 0)
@@ -732,7 +736,7 @@ def test_a_start_writes_one_line_for_each_adapter_version(
     install_adapter_file(store, sample_adapter_files["1.0.0"], libraries=libraries)
     _configuration(store, "sample-prod")
     _configuration(store, "sample-lab")
-    store.create_configuration(_infrahub_source_package("infrahub-copy"))
+    store.create_configuration(_infrahub_source_configuration("infrahub-copy"))
     provided = dataclasses.replace(_another_httpx(), sync_version="99.0.0")
 
     with capture_logs() as logs:
@@ -777,8 +781,10 @@ def test_a_start_with_nothing_to_report_writes_no_line(store: ProductProjection)
 
 def test_a_start_writes_one_line_with_the_configurations_not_valid(store: ProductProjection) -> None:
     install_samples(store, "1.0.0")
-    package = ConfigurationPackage.model_validate(sample_package_data("sample-encoding", encoding="utf-8"))
-    config_id = store.create_configuration(package, registered_by=ADMIN).config_id
+    sync_configuration = SyncConfiguration.model_validate(
+        sample_configuration_data("sample-encoding", encoding="utf-8")
+    )
+    config_id = store.create_configuration(sync_configuration, registered_by=ADMIN).config_id
     install_sample(store, "1.1.0")
 
     with capture_logs() as logs:

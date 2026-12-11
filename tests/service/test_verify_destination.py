@@ -27,7 +27,7 @@ pytest.importorskip("opsmill_prefect_extras")
 from prefect.client.schemas.objects import State
 
 from infrahub_sync.adapters.infrahub import InfrahubAdapter
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import redaction_scope
 from infrahub_sync.plan.canonical import canonical_json_bytes
@@ -42,7 +42,11 @@ from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError, Runt
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.flow import service_sync_run
 from infrahub_sync.service.scratch import stage_scratch
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, credential_package
+from tests.configuration.validation_configurations import (
+    DESTINATION_CREDENTIAL,
+    SOURCE_CREDENTIAL,
+    credential_configuration,
+)
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.plan.artifact_fixtures import tamper_with_operations, tamperable_operation
 from tests.service.execution_fixtures import (
@@ -65,7 +69,7 @@ SCHEMA_FINGERPRINT = "d" * 64
 RECORDED_URL = "https://destination.invalid"
 NETBOX_CANARY = "verify-netbox-canary"
 INFRAHUB_CANARY = "verify-infrahub-canary"
-# The fields that the Sync API releases for each block of the registered package.
+# The fields that the Sync API releases for each block of the registered sync configuration.
 RELEASED = {"source": {"token": NETBOX_CANARY}, "destination": {"token": INFRAHUB_CANARY}}
 
 # Every check a registered verify reports on an Infrahub-like destination that records lineage
@@ -168,8 +172,8 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, purpose: str = 
     projection = local_product_projection(tmp_path / "product")
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     serve_released_credentials(monkeypatch, service_flow, RELEASED, projection=projection)
-    registered = projection.create_configuration(credential_package())
-    binding = (registered.config_id, registered.registry_version, registered.package_checksum)
+    registered = projection.create_configuration(credential_configuration())
+    binding = (registered.config_id, registered.registry_version, registered.configuration_checksum)
     projection.create_run(
         ProductRun(
             run_id=RUN_ID,
@@ -177,7 +181,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, purpose: str = 
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="planned",
@@ -191,7 +195,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, purpose: str = 
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content),
+        SyncConfiguration.model_validate(stored.declared_content),
         directory=str(tmp_path),
         released=RELEASED,
         declarations=PACKAGED_DECLARATIONS,

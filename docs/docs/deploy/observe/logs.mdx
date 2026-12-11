@@ -1,0 +1,345 @@
+---
+title: Read logs
+description: Read the log of one sync in the web interface, the CLI, the Python client or the HTTP API, read the logs of the services on Docker Compose or Kubernetes, and set how long Prefect keeps the log of a sync.
+---
+
+import prefectUiSnippet from '!!raw-loader!../../snippets/prefect-ui.override.yml';
+import CodeBlock from '@theme/CodeBlock';
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+Infrahub Sync has two kinds of log. The log of a sync holds the lines that Infrahub Sync wrote while it
+ran one sync, and you read it in the web interface, the CLI, the Python client or the HTTP API. The
+logs of the services show why a service stopped. They cover the Sync API, the workers, the Prefect
+server, PostgreSQL and the object store, and the container platform keeps them.
+
+Syncs often run on a schedule with nobody watching. After a sync fails, read the log of that sync. When
+a component shows `down` on the [Health page](./health.mdx), or when OpsMill support asks for logs,
+read the log of that service.
+{/* TODO: confirm the paragraph above with the page owner. It is reasoned from the Comprehensive Discovery Brief (https://app.notion.com/p/f73228b8302583f5b07d01653a5f5871), row "No durable history, audit, or clear failure state". */}
+
+## Read the log of one sync
+
+`plan`, `apply` and `sync` print the error class of a failure. The message of the failure is in the log
+of the sync. Find the run ID with `infrahub-sync runs list`, or in the error output of the command that
+failed.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+    Open the sync from the Runs page. The **Timeline** lists each step of the sync, and each step has a
+    **Log** control. A step that failed opens on its log, and a step in progress adds new lines every 2
+    seconds. In an open log, switch levels on or off, enter text in **Search the log**, or select **Copy
+    the log**. **Open in Prefect** opens the flow run in the Prefect UI when the Sync service has an
+    address for it; see [Open the Prefect UI](#open-the-prefect-ui).
+
+    ![The log of the Plan step of a sync, filtered by a search](../../media/web-interface/run-step-log.png)
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+    Print the log of a sync, oldest line first:
+
+    ```bash
+    infrahub-sync runs logs RUN_ID
+    ```
+
+    Each line holds the time, the stage, the level and the message, separated by tabs:
+
+    ```text
+    2026-11-06T10:15:01+00:00	plan	ERROR	Branch `demo-test` does not exist in Infrahub.
+    ```
+
+    Add `--follow` to print new lines every 2 seconds until the sync ends, and `--stage` to print only
+    the lines of one stage: `plan`, `verify`, `apply`, `sync` or `resume`.
+
+    List the events of the sync, which are each request that the Sync API accepted or refused and each
+    stage result:
+
+    ```bash
+    infrahub-sync events --run-id RUN_ID
+    ```
+
+    With Docker Compose, run these commands through the `cli` service, for example
+    `docker compose run --rm --no-deps -T cli runs logs RUN_ID`. The service sends the API token in
+    `INFRAHUB_SYNC_API_TOKEN`; see [Configure Infrahub Sync](../install/configure.mdx).
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+    ```python
+    from infrahub_sync.client import SyncClient
+
+    with SyncClient.from_environment() as client:
+        page = client.read_run_logs("RUN_ID")
+        for line in page.items:
+            print(line.timestamp, line.stage, line.level, line.message)
+
+        for event in client.iter_events(run_id="RUN_ID"):
+            print(event.occurred_at, event.event_type, event.actor, event.outcome)
+    ```
+
+    A page holds 200 lines by default. Pass `offset` with the number of lines you already read to get
+    only newer lines.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+    Send a `GET` request to `/runs/{run_id}/logs`. The response holds only the lines that Infrahub Sync
+    wrote, not those of Prefect. Send a `GET` request to `/events?run_id={run_id}` to list the events of
+    the sync. See [Read a run's log](../../reference/sync-http-api.mdx#read-a-runs-log) and
+    [List events](../../reference/sync-http-api.mdx#list-events).
+
+  </TabItem>
+</Tabs>
+
+Reading the log of a sync needs no access to the containers. Every account except `worker` can read it
+and the events.
+
+The log can be unavailable in two cases:
+
+- After Prefect deletes the flow runs of a sync, the Sync API refuses the request with `log-expired`
+  (HTTP 410). See [How long the log of a sync is kept](#how-long-run-logs-are-kept).
+- When the Sync API cannot reach Prefect, it refuses the request with `log-unavailable` (HTTP 503) and
+  you try again later. `runs show` and `runs results` keep answering.
+
+To read the lines that Prefect wrote for a flow run, which the log of a sync leaves out, open the flow
+run in the Prefect UI. `infrahub-sync runs show RUN_ID` prints its `flow_run_id` and, when the Sync API
+has a UI address, its `prefect_flow_run_url`.
+
+## Read the logs of a service
+
+Read the log of a service when a component shows `down` on the Health page or a service stopped. Each
+service writes its log to its container output, and the container platform keeps it. Infrahub Sync has
+no log forwarding.
+
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
+### Read the logs of a Compose deployment
+
+Print the last 200 lines of every service, or of one service:
+
+```bash
+docker compose logs --no-color --tail 200
+docker compose logs --no-color --tail 200 sync-worker
+```
+
+The services are `sync-api`, `sync-worker`, `prefect-server`, `postgres` and `object-store`.
+`object-store` exists only when `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE` is not `0`. The one-time start-up
+jobs `db-bootstrap` and `sync-bootstrap` have logs too. A start that Infrahub Sync refuses is logged by
+the service that refused it; for example, `sync-api` logs the message about an invalid
+`INFRAHUB_SYNC_PREFECT_UI_URL`.
+
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
+### Read the logs of a Kubernetes deployment
+
+Read the log of a Deployment, or of one pod. The Deployments of a release are `infrahub-sync-api`,
+`infrahub-sync-worker` and `infrahub-sync-prefect-server`, and
+[What a Kubernetes release contains](../install/overview.mdx#what-a-kubernetes-release-contains) lists
+the rest. A command on a Deployment reads one pod of it. After a restart, add `--previous` to read the
+log of the container that stopped:
+
+```bash
+kubectl -n infrahub-sync logs deployment/infrahub-sync-worker --tail 200
+kubectl -n infrahub-sync logs <pod name> --previous
+```
+
+{/* TODO: the Helm chart is not published (opsmill/infrahub-helm#129). Check the Deployment names and these commands against the published chart. The maintainer of the chart can supply it. */}
+
+</TabItem>
+</Tabs>
+
+### Format of the lines of Infrahub Sync
+
+Outside a sync, Infrahub Sync prints its lines as text on standard error, in this form, and not as
+JSON:
+
+```text
+LEVEL | infrahub-sync | event key=value
+```
+
+A line that Prefect handles, which includes the lines of a running sync, uses the format that Prefect
+configures. Check the format of the lines you read before you send them to another tool.
+{/* TODO: the exact format of the lines of a running sync in the container log of the worker is not documented. The maintainers of Infrahub Sync can supply it. */}
+
+## Credential values in logs
+
+Infrahub Sync replaces each credential value that a sync holds with `***` in the lines it writes to the
+log of the sync. A value shorter than six characters is not replaced and still appears. Check a log for
+such values before you share it with a colleague or with OpsMill support.
+{/* TODO: SYNC-82 (hiding values of any length) is planned. Say whether it ships before 3.0. Who can supply it: the product owner. */}
+
+## How long the log of a sync is kept {#how-long-run-logs-are-kept}
+
+The Sync API reads the log of a sync from the Prefect flow runs of that sync. Prefect keeps a flow run
+and its log until its vacuum service deletes them. The vacuum service deletes a flow run only when the
+setting `PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED` includes `flow_runs`, and only after the flow run
+ended and the retention period passed. The Docker Compose file sets neither setting below, so this
+deployment keeps every flow run. Infrahub Sync never deletes a flow run itself.
+
+To delete old flow runs, set both settings on the `prefect-server` service:
+
+| Setting | Prefect default | Effect |
+| --- | --- | --- |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED` | `events` | The kinds of record that the vacuum service deletes. The value replaces the default, so keep `events` in the list and add `flow_runs`. |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD` | 90 days | How long after a flow run ends it can be deleted, in seconds. The value must be more than 1 hour. |
+
+<Tabs groupId="installation" queryString>
+<TabItem value="compose" label="Docker Compose" default>
+
+For Docker Compose, add the settings to `docker-compose.override.yml`. This example keeps flow runs for
+30 days:
+
+```yaml
+services:
+  prefect-server:
+    environment:
+      PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED: "events,flow_runs"
+      PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD: "2592000"
+```
+
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
+The chart for Kubernetes sets neither setting either, so Prefect keeps every flow run there too. The
+chart passes extra environment variables to the Prefect server through `prefectServer.extraEnv` in the
+values file:
+
+```yaml
+prefectServer:
+  extraEnv:
+    - name: PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED
+      value: "events,flow_runs"
+    - name: PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD
+      value: "2592000"
+```
+
+{/* TODO: the Helm chart is not published (opsmill/infrahub-helm#129). The statements about the Kubernetes settings come from the chart in that pull request. Check them against the published chart. The maintainer of the chart can supply it. */}
+
+</TabItem>
+</Tabs>
+
+After Prefect deletes a flow run, `runs logs` for that sync fails with `log-expired`. The record of the
+sync, its results, its files and its events stay.
+
+## Clocks on separate hosts
+
+The Sync API records an event for each request it decides, and the worker records an event for each
+stage result. `GET /events` orders events by the time that each process recorded. Containers on one
+Docker host share its clock. When the Sync API and the workers run on different hosts, synchronize
+their clocks, for example with NTP. Otherwise the order of events is wrong: a stage result can be
+listed before the request that started it.
+
+## Open the Prefect UI
+
+The default deployment serves no Prefect UI and publishes no Prefect port. To view
+flow runs, work pools and their logs in the Prefect UI, for example during a
+support session, add the override snippet below for the time you need it, then
+remove it. The snippet makes three changes to the `prefect-server` service:
+
+- It turns the Prefect UI on.
+- It points the static files of the UI at `/tmp/infrahub-sync/prefect-ui`. The
+  container's root filesystem is read-only, and this directory is on the
+  container's in-memory `tmpfs` mount.
+- It publishes the Prefect port on `127.0.0.1` only, at
+  `INFRAHUB_SYNC_PREFECT_PORT` (default `4200`).
+
+<CodeBlock language="yaml" title="docker-compose.override.yml">{prefectUiSnippet}</CodeBlock>
+
+### Turn the Prefect UI on
+
+1. Save the snippet as `docker-compose.override.yml` in the directory that holds
+   `docker-compose.yml`. Docker Compose reads a file with this name automatically.
+   If the directory already has one, merge the snippet into it instead, as
+   described in the next section.
+2. Recreate the Prefect server:
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Browse to `http://127.0.0.1:4200`, or to the port set in
+   `INFRAHUB_SYNC_PREFECT_PORT`. On a remote host, forward that port over SSH,
+   for example with `ssh -L 4200:127.0.0.1:4200 <host>`: the snippet does not
+   publish the UI on any other address.
+4. The UI asks for a password once per browser. Enter the whole value of
+   `INFRAHUB_SYNC_PREFECT_AUTH_STRING`, which is the Prefect API credential. Read
+   it from `.env` in a text editor or with
+   `sed -n 's/^INFRAHUB_SYNC_PREFECT_AUTH_STRING=//p' .env`; never `source` the
+   file. Every Prefect API call, including the calls from the UI, is refused without it.
+5. Optional: to have `infrahub-sync runs show` and the run responses link each flow run
+   to its page in the UI, set `INFRAHUB_SYNC_PREFECT_UI_URL` in `.env` to the address you
+   browse to, for example `http://127.0.0.1:4200`, then run `docker compose up -d --wait`.
+   The Sync API adds `/runs/flow-run/<flow-run-id>` to that address, and keeps any path
+   in it, so a UI served under a path prefix also works. Leave it empty to turn the
+   link off; `runs show` then prints `prefect_flow_run_url: <none>`.
+
+The Prefect API answers on the same port, so anyone on the host who holds the
+credential can change the deployment the worker runs while the snippet is in
+place. See [Prefect API authentication](../install/container-image.mdx#prefect-api-authentication).
+
+### Valid values of `INFRAHUB_SYNC_PREFECT_UI_URL`
+
+The value must be empty, or an absolute `http` or `https` URL with a host. It must not
+hold a user name, a password, a query or a fragment. The Sync API reads the value when it
+starts. If the value is not valid, `sync-api` refuses to start, before it builds any other
+part of the service, and its log reads:
+
+```text
+INFRAHUB_SYNC_PREFECT_UI_URL must be an absolute http or https URL without credentials, query or fragment
+```
+
+The message does not repeat the value, because an address pasted from a browser can hold
+credentials. Correct the value in `.env`, then run `docker compose up -d --wait`.
+
+### Merge the snippet into an existing `docker-compose.override.yml`
+
+Docker Compose reads one `docker-compose.override.yml`, and merges it into
+`docker-compose.yml` key by key. If the file already exists, do not replace it:
+
+- If the file has no `prefect-server` entry under `services`, add the
+  `prefect-server` block of the snippet under the existing `services` key.
+- If the file already has a `prefect-server` entry, add the two `environment`
+  keys and the `ports` entry of the snippet to it. Keep the entries it already
+  has.
+- Check the result before you start it. The command prints the merged service without
+  filling in the values from `.env`, so it prints no credential. Look for
+  `PREFECT_UI_ENABLED: "true"` and one `prefect-server` port bound to `127.0.0.1`:
+
+  ```bash
+  docker compose config --no-interpolate prefect-server
+  ```
+
+  Without `--no-interpolate`, `docker compose config` prints every credential the service
+  receives. Do not run it that way, and do not share `docker inspect` output, which prints a
+  container's whole environment.
+
+To keep the snippet in its own file instead, save it under another name, for
+example `prefect-ui.override.yml`, and name every file on each command, starting
+with `-f docker-compose.yml -f docker-compose.override.yml` if you have one:
+`docker compose -f docker-compose.yml -f prefect-ui.override.yml up -d`. A command
+that omits the file runs the deployment without it.
+
+### Close the Prefect UI again
+
+Remove the snippet: delete `docker-compose.override.yml` if it holds nothing else,
+or remove the lines you merged into it. Then recreate the Prefect server:
+
+```bash
+docker compose up -d
+```
+
+If you set `INFRAHUB_SYNC_PREFECT_UI_URL`, empty it in `.env` before you run the command above, so that
+`runs show` no longer prints a link to a UI that is closed.
+
+The Prefect server restarts with the UI off and no published port. The Sync
+services reconnect to it on the deployment's network, and no data is lost:
+Prefect keeps its state in PostgreSQL.
+
+## Related pages
+
+- [Check health](./health.mdx): find which component is down first.
+- [Recover a failed sync](../../history-and-recovery/recover.mdx): act on a failed sync after you read its log.

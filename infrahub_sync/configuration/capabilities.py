@@ -27,12 +27,12 @@ from infrahub_sync.adapter_files.declaration import (
 )
 
 from .infrahub_lineage import validate_infrahub_lineage_settings
-from .models import _SETTING_NAME, ConfigurationPackage, ValidationFinding, is_renderable_setting_path
+from .models import _SETTING_NAME, SyncConfiguration, ValidationFinding, is_renderable_setting_path
 
 AdapterRole = Literal["source", "destination"]
 WriteOperation = Literal["create", "update", "delete"]
-ConfigurationValidator = Callable[[ConfigurationPackage, AdapterRole], Sequence[ValidationFinding]]
-# The destination-schema accessor contract: (package, branch) -> one JSON-native schema
+ConfigurationValidator = Callable[[SyncConfiguration, AdapterRole], Sequence[ValidationFinding]]
+# The destination-schema accessor contract: (sync configuration, branch) -> one JSON-native schema
 # snapshot, mapping each kind name to its ordered "human_friendly_id" and
 # "uniqueness_constraints" component paths, its attributes
 # (name -> {"kind", "optional", "default_value", "unique", "read_only"}), and its relationships
@@ -40,7 +40,7 @@ ConfigurationValidator = Callable[[ConfigurationPackage, AdapterRole], Sequence[
 # and nothing else for a read that fails; performs I/O only when called, never at import.
 # A destination that names a stored credential reads with the token of `destination_token`.
 # The branch is `None` for a destination without branches (spec 036, FR-003).
-DestinationSchemaAccessor = Callable[[ConfigurationPackage, str | None], Mapping[str, Any]]
+DestinationSchemaAccessor = Callable[[SyncConfiguration, str | None], Mapping[str, Any]]
 _SCHEMA_READ_REASON = re.compile(r"^[a-z]{1,32}$")
 _ADAPTER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
 _ADAPTER_ROLES: frozenset[AdapterRole] = frozenset({"source", "destination"})
@@ -92,7 +92,7 @@ class AdapterConfigurationCapabilities:
     # the explicit validation opt-in calls it, after a successful schema read.
     destination_access_accessor: DestinationAccessAccessor | None = None
     # Whether this adapter implements incremental extraction (the cursor_tier_for /
-    # list_changed_since overrides). A package declaring `incremental:` against a source
+    # list_changed_since overrides). A sync configuration declaring `incremental:` against a source
     # that does not is warned about the unqualified optional feature; the conformance
     # tests hold this flag to the runtime overrides so it cannot drift.
     incremental_extraction: bool = False
@@ -185,11 +185,17 @@ def infrahub_positive_int_setting(name: str, value: object) -> int | None:
     return value
 
 
-def _validate_infrahub_settings(package: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-    findings = list(validate_infrahub_lineage_settings(package, role))
-    settings = (package.configuration.destination if role == "destination" else package.configuration.source).settings
+def _validate_infrahub_settings(
+    sync_configuration: SyncConfiguration, role: AdapterRole
+) -> tuple[ValidationFinding, ...]:
+    findings = list(validate_infrahub_lineage_settings(sync_configuration, role))
+    settings = (
+        sync_configuration.configuration.destination
+        if role == "destination"
+        else sync_configuration.configuration.source
+    ).settings
     settings = settings or {}
-    mapped = (model.name for model in package.configuration.schema_mapping)
+    mapped = (model.name for model in sync_configuration.configuration.schema_mapping)
     checks: tuple[tuple[str, str, Callable[[], object]], ...] = (
         (
             "pagination_size",
@@ -248,7 +254,7 @@ def destination_token(token: str | None) -> Iterator[None]:
     credential is refused with the reason ``credentials``, before any request.
 
     The token applies to the current context only, so a read on another thread or task does
-    not receive it. A package that names no stored credential ignores it.
+    not receive it. A sync configuration that names no stored credential ignores it.
     """
     reset = _DESTINATION_TOKEN.set(token)
     try:
@@ -257,7 +263,7 @@ def destination_token(token: str | None) -> Iterator[None]:
         _DESTINATION_TOKEN.reset(reset)
 
 
-def _resolved_client_settings(package: ConfigurationPackage, branch: str) -> tuple[str, dict[str, Any]]:
+def _resolved_client_settings(sync_configuration: SyncConfiguration, branch: str) -> tuple[str, dict[str, Any]]:
     """Resolve the declared destination settings one schema read needs.
 
     Returns the declared url and the SDK configuration built from the declared settings,
@@ -268,7 +274,7 @@ def _resolved_client_settings(package: ConfigurationPackage, branch: str) -> tup
     # pylint: disable-next=import-outside-toplevel
     from .credentials import pin_infrahub_sdk_authority
 
-    settings = package.configuration.destination.settings or {}
+    settings = sync_configuration.configuration.destination.settings or {}
     url = settings.get("url")
     if not isinstance(url, str) or not url:
         msg = "destination setting 'url' is required to read the destination schema"
@@ -279,7 +285,7 @@ def _resolved_client_settings(package: ConfigurationPackage, branch: str) -> tup
         "default_branch": branch,
         "default_branch_from_git": False,
     }
-    if package.configuration.destination.credential is not None:
+    if sync_configuration.configuration.destination.credential is not None:
         given = _DESTINATION_TOKEN.get()
         if isinstance(given, _NoDestinationToken):
             msg = "the token of the destination's stored credential was not given to the read"
@@ -290,11 +296,11 @@ def _resolved_client_settings(package: ConfigurationPackage, branch: str) -> tup
     if verify_ssl is not None:
         sdk_config["tls_insecure"] = not verify_ssl
     # The SDK fills every field left out from `INFRAHUB_*`, which would hand the worker's
-    # own token to the declared URL when the package declares none.
+    # own token to the declared URL when the sync configuration declares none.
     return url, pin_infrahub_sdk_authority(sdk_config)
 
 
-def _read_infrahub_destination_schema(package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
+def _read_infrahub_destination_schema(sync_configuration: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
     """Read one destination schema snapshot from a live Infrahub server.
 
     The bundled accessor behind ``infrahub``'s schema-validation declaration. Only the
@@ -316,11 +322,11 @@ def _read_infrahub_destination_schema(package: ConfigurationPackage, branch: str
     if branch is None:
         msg = "the Infrahub destination schema is read on a branch, and no branch was given"
         raise DestinationSchemaReadError(msg, reason="nobranch")
-    schema = _infrahub_call(package, branch, "schema read", lambda client: client.schema.all(branch=branch))
+    schema = _infrahub_call(sync_configuration, branch, "schema read", lambda client: client.schema.all(branch=branch))
     return _normalized_schema_snapshot(schema)
 
 
-def _infrahub_call(package: ConfigurationPackage, branch: str, what: str, call: Callable[[Any], Any]) -> Any:
+def _infrahub_call(sync_configuration: SyncConfiguration, branch: str, what: str, call: Callable[[Any], Any]) -> Any:
     """Run `call` with a client built from the declared settings, classifying every failure.
 
     The failure arms every read of the validation opt-in shares: the schema read and the
@@ -345,7 +351,7 @@ def _infrahub_call(package: ConfigurationPackage, branch: str, what: str, call: 
     from infrahub_sync.infrahub_errors import classify_infrahub_error
 
     # pylint: enable=import-outside-toplevel
-    url, sdk_config = _resolved_client_settings(package, branch)
+    url, sdk_config = _resolved_client_settings(sync_configuration, branch)
     try:
         client = InfrahubClientSync(address=url, config=Config(**sdk_config))
         return call(client)
@@ -415,9 +421,9 @@ class DestinationAccess:
     lineage: tuple[LineageCheck, ...] = ()
 
 
-# The access-accessor contract: (package, branch) -> DestinationAccess. Raises
+# The access-accessor contract: (sync configuration, branch) -> DestinationAccess. Raises
 # DestinationSchemaReadError and nothing else for a read that fails.
-DestinationAccessAccessor = Callable[[ConfigurationPackage, str], DestinationAccess]
+DestinationAccessAccessor = Callable[[SyncConfiguration, str], DestinationAccess]
 _UNUSABLE_ACCESS_RESPONSE = "destination returned an unusable access response"
 
 
@@ -500,7 +506,7 @@ def _check_named_lineage(  # pylint: disable=too-many-arguments
     return None
 
 
-def _read_infrahub_destination_access(package: ConfigurationPackage, branch: str) -> DestinationAccess:
+def _read_infrahub_destination_access(sync_configuration: SyncConfiguration, branch: str) -> DestinationAccess:
     """Read what the import account may do on `branch`: its permissions and its named lineage.
 
     One client reads the account's permission identifiers, the default branch, the schema of
@@ -512,7 +518,7 @@ def _read_infrahub_destination_access(package: ConfigurationPackage, branch: str
     # pylint: disable-next=import-outside-toplevel
     from .infrahub_lineage import missing_permissions, parse_infrahub_lineage_settings, write_needs
 
-    lineage_settings = parse_infrahub_lineage_settings(package.configuration.destination.settings).settings
+    lineage_settings = parse_infrahub_lineage_settings(sync_configuration.configuration.destination.settings).settings
     named = (
         {}
         if lineage_settings is None
@@ -530,7 +536,7 @@ def _read_infrahub_destination_access(package: ConfigurationPackage, branch: str
         if not isinstance(schema, Mapping):
             raise TypeError(_UNUSABLE_ACCESS_RESPONSE)
         missing_by_kind: dict[str, tuple[str, ...]] = {}
-        for mapping in package.configuration.schema_mapping:
+        for mapping in sync_configuration.configuration.schema_mapping:
             parts = _kind_parts(schema, mapping.name)
             if parts is None:
                 continue
@@ -557,7 +563,7 @@ def _read_infrahub_destination_access(package: ConfigurationPackage, branch: str
         except (AttributeError, TypeError, KeyError):
             raise DestinationSchemaReadError(_UNUSABLE_ACCESS_RESPONSE, reason="rejected") from None
 
-    return _infrahub_call(package, branch, "access read", read)
+    return _infrahub_call(sync_configuration, branch, "access read", read)
 
 
 # The one message every normalization failure carries. Fixed, so a hostile response puts
@@ -899,7 +905,7 @@ def adapter_capabilities(declaration: AdapterDeclaration) -> AdapterConfiguratio
 
 
 def adapter_validator(declaration: AdapterDeclaration) -> ConfigurationValidator | None:
-    """Return the check of a package that ``declaration`` asks for, or ``None`` when it asks for none.
+    """Return the check of a sync configuration that ``declaration`` asks for, or ``None`` when it asks for none.
 
     The check applies the rules that the declaration names, then the check that Sync has for the
     adapter name.
@@ -911,8 +917,8 @@ def adapter_validator(declaration: AdapterDeclaration) -> ConfigurationValidator
     if code is None:
         return rules
 
-    def _rules_then_code(package: ConfigurationPackage, role: AdapterRole) -> Sequence[ValidationFinding]:
-        return (*rules(package, role), *code(package, role))
+    def _rules_then_code(sync_configuration: SyncConfiguration, role: AdapterRole) -> Sequence[ValidationFinding]:
+        return (*rules(sync_configuration, role), *code(sync_configuration, role))
 
     return _rules_then_code
 
@@ -930,7 +936,7 @@ def find_adapter_capabilities(name: str, *, declarations: DeclarationSource) -> 
 def _require_declaration(name: str, declarations: DeclarationSource) -> AdapterDeclaration:
     # Exact, not case-folded: every consumer resolves the name verbatim (module import,
     # PluginLoader camelization, the destination check in the CLI), and the declared name is
-    # hashed as written, so a folded match would admit names that split package identity.
+    # hashed as written, so a folded match would admit names that split sync configuration identity.
     declaration = declarations.get(name)
     if declaration is None:
         msg = f"adapter {name!r} has no configuration capability declaration"

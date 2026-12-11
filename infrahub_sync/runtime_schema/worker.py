@@ -6,7 +6,7 @@ both sides' model classes and the plan's schema fingerprint. There is no second 
 disagree with the first, and no generated Python on the path.
 
 The admitted profile is an Infrahub destination — it owns both V3 seams, schema
-discovery and saved-plan writes. A package outside it refuses here, before any schema
+discovery and saved-plan writes. A sync configuration outside it refuses here, before any schema
 I/O. The source is the adapter that the run loaded from its registered adapter file, or the
 Infrahub adapter of the Sync package. The destination is the Infrahub adapter of the Sync package,
 or the destination adapter version that the run loaded (spec 031, T281). No class of a run is
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from infrahub_sync import SyncAdapter, SyncConfig, SyncInstance
     from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.configuration.capabilities import DeclarationSource
-    from infrahub_sync.configuration.models import ConfigurationPackage
+    from infrahub_sync.configuration.models import SyncConfiguration
 
     from .domain import DestinationSchemaSnapshot
 
@@ -193,7 +193,7 @@ def planned_dropdown_choices(configuration: Any) -> Mapping[str, Mapping[str, tu
 
 
 def read_destination_schema_snapshot(
-    package: ConfigurationPackage, branch: str, *, declarations: DeclarationSource
+    sync_configuration: SyncConfiguration, branch: str, *, declarations: DeclarationSource
 ) -> Mapping[str, Any]:
     """Read one destination schema snapshot through the declared capability accessor.
 
@@ -205,11 +205,11 @@ def read_destination_schema_snapshot(
         UnsupportedDestinationProfileError: the destination declares no schema accessor.
         DestinationSchemaReadError: the accessor's own typed read failure.
     """
-    accessor = _require_admitted_destination(package.configuration, declarations).destination_schema_accessor
+    accessor = _require_admitted_destination(sync_configuration.configuration, declarations).destination_schema_accessor
     if accessor is None:  # pragma: no cover - the admission check already refused this
         msg = "destination declares no schema accessor"
         raise UnsupportedDestinationProfileError(msg)
-    return accessor(package, branch)
+    return accessor(sync_configuration, branch)
 
 
 def _require_admitted_destination(configuration: SyncConfig, declarations: DeclarationSource) -> Any:
@@ -256,14 +256,14 @@ def _destination_classes(
     (``registered``).
 
     Raises:
-        UnsupportedDestinationProfileError: the package sets ``destination.adapter``; the
+        UnsupportedDestinationProfileError: the sync configuration sets ``destination.adapter``; the
             destination is ``infrahub`` and the run was given loaded classes; or the destination
             is another adapter and the run loaded no version of it.
     """
     if adapter.adapter:
         msg = (
             f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
-            "the package must not set destination.adapter"
+            "the sync configuration must not set destination.adapter"
         )
         raise UnsupportedDestinationProfileError(msg)
     if adapter.name == REGISTERED_DESTINATION_NAME:
@@ -285,7 +285,7 @@ _EXTERNAL_READ_FAILED: Final = "the destination adapter could not read the desti
 
 def registered_destination_schema_read(
     adapter: SyncAdapter, registered: RegisteredDestinationClasses
-) -> Callable[[ConfigurationPackage, str | None], Mapping[str, Any]]:
+) -> Callable[[SyncConfiguration, str | None], Mapping[str, Any]]:
     """Return the schema read of a destination outside Sync, refusing one the run cannot read.
 
     A failed read that the returned function raises carries the reason of the adapter and no
@@ -317,11 +317,11 @@ def registered_destination_schema_read(
         )
         raise UnsupportedDestinationProfileError(msg)
 
-    def read_without_detail(package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
+    def read_without_detail(sync_configuration: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
         # The `detail` of a failed read is text of an adapter outside Sync: only its short reason
         # reaches a finding or the failure record of a run.
         try:
-            return read(package, branch)
+            return read(sync_configuration, branch)
         except DestinationSchemaReadError as exc:
             if exc.detail is None:
                 raise
@@ -338,7 +338,7 @@ def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]
 
     Raises:
         UnsupportedSourceAdapterError: the source is not an adapter of the Sync package, or the
-            package sets ``source.adapter``.
+            sync configuration sets ``source.adapter``.
     """
     names = _SYNC_SOURCE_CLASSES.get(adapter.name)
     if names is None or adapter.adapter:
@@ -353,7 +353,7 @@ def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]
 
 def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-locals
     *,
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     instance: SyncInstance,
     run_branch: str | None,
     scope: RuntimeModelScope,
@@ -408,14 +408,14 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
         branch = infrahub_branch
 
         def read_schema() -> Mapping[str, Any]:
-            return read_destination_schema_snapshot(package, infrahub_branch, declarations=declarations)
+            return read_destination_schema_snapshot(sync_configuration, infrahub_branch, declarations=declarations)
     else:
         schema_read = registered_destination_schema_read(instance.destination, registered_destination)
         destination_class, destination_base = _destination_classes(instance.destination, registered_destination)
         branch = destination_branch(instance.destination.settings, instance.destination.name, run_branch)
 
         def read_schema() -> Mapping[str, Any]:
-            return schema_read(package, branch)
+            return schema_read(sync_configuration, branch)
 
     source_classes: tuple[type[Any], type[Any]] | None = None
     if scope == "both":
@@ -425,7 +425,7 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
             else (registered_source.adapter_class, registered_source.model_base)
         )
     try:
-        if package.configuration.destination.credential is None:
+        if sync_configuration.configuration.destination.credential is None:
             raw = read_schema()
         else:
             # The destination names a stored credential: the read takes the token that

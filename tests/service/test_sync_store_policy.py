@@ -16,11 +16,11 @@ from infrahub_sync.service.app import create_app
 from infrahub_sync.service.config_routes import ConfigurationRoutes
 from infrahub_sync.service.models import ApplyRunRequest, CreateRunRequest, VerifyRunRequest
 from infrahub_sync.service.service import RunService
-from tests.configuration.validation_packages import (
+from tests.configuration.validation_configurations import (
     DESTINATION_CREDENTIAL,
     SOURCE_CREDENTIAL,
-    credential_package,
-    credential_package_data,
+    credential_configuration,
+    credential_configuration_data,
 )
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import account_identifier, seed_accounts
@@ -38,15 +38,16 @@ def test_worker_refuses_a_previously_registered_store_before_external_reads(
     """Refuse stores before external reads and expose the fixed diagnostic."""
     projection = local_product_projection(tmp_path)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["store"] = {"type": "redis"}
     # Model a version admitted before the V3 storage policy changed.
     with monkeypatch.context() as before_policy:
         before_policy.setattr(
-            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+            "infrahub_sync.product_store.store.validate_configuration_credentials",
+            lambda _configuration, **_declarations: None,
         )
-        version = projection.create_configuration(credential_package(content))
-    binding = (version.config_id, version.registry_version, version.package_checksum)
+        version = projection.create_configuration(credential_configuration(content))
+    binding = (version.config_id, version.registry_version, version.configuration_checksum)
     projection.create_run(
         ProductRun(
             run_id="legacy-store-run",
@@ -54,7 +55,7 @@ def test_worker_refuses_a_previously_registered_store_before_external_reads(
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor="test",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -91,7 +92,7 @@ def test_http_refusal_returns_the_store_message(
     """The HTTP route answers a previously registered store with the fixed refusal message."""
     projection = local_product_projection(tmp_path)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["store"] = {"type": "redis"}
     resolver = seed_accounts(
         projection, {"test": {"token": "store-policy-test-canary", "administrator": True}}
@@ -106,13 +107,14 @@ def test_http_refusal_returns_the_store_message(
     body: dict[str, Any]
     if operation == "register":
         path = "/configs"
-        body = {"package": content, "reason": "register inventory"}
+        body = {"configuration": content, "reason": "register inventory"}
     else:
         with monkeypatch.context() as before_policy:
             before_policy.setattr(
-                "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+                "infrahub_sync.product_store.store.validate_configuration_credentials",
+                lambda _configuration, **_declarations: None,
             )
-            version = projection.create_configuration(credential_package(content))
+            version = projection.create_configuration(credential_configuration(content))
         path = "/runs"
         body = {
             "operation": operation,
@@ -130,7 +132,7 @@ def test_http_refusal_returns_the_store_message(
                 configuration_reference=f"{version.config_id}@{version.registry_version}",
                 config_id=version.config_id,
                 registry_version=version.registry_version,
-                package_checksum=version.package_checksum,
+                configuration_checksum=version.configuration_checksum,
                 started_at=datetime.now(UTC),
                 phase="planned",
             )
@@ -155,13 +157,14 @@ def test_validation_reports_the_store_finding_for_a_previously_registered_versio
     """Validating a previously registered version reports the store finding."""
     projection = local_product_projection(tmp_path)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["store"] = {"type": "redis"}
     with monkeypatch.context() as before_policy:
         before_policy.setattr(
-            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+            "infrahub_sync.product_store.store.validate_configuration_credentials",
+            lambda _configuration, **_declarations: None,
         )
-        version = projection.create_configuration(credential_package(content))
+        version = projection.create_configuration(credential_configuration(content))
 
     report = configs.validate(
         config_id=version.config_id, registry_version=version.registry_version, projection=projection
@@ -184,13 +187,14 @@ def test_legacy_store_receipts_replay_only_completed_responses(
     """Replay accepted receipts and refuse unsubmitted receipts after upgrade."""
     projection = local_product_projection(tmp_path)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["store"] = {"type": "redis"}
     with monkeypatch.context() as before_policy:
         before_policy.setattr(
-            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+            "infrahub_sync.product_store.store.validate_configuration_credentials",
+            lambda _configuration, **_declarations: None,
         )
-        version = projection.create_configuration(credential_package(content))
+        version = projection.create_configuration(credential_configuration(content))
     resolver = seed_accounts(
         projection, {"test": {"token": "store-policy-test-canary", "administrator": True}}
     ).resolver
@@ -203,7 +207,7 @@ def test_legacy_store_receipts_replay_only_completed_responses(
         configuration_reference=f"{version.config_id}@{version.registry_version}",
         config_id=version.config_id,
         registry_version=version.registry_version,
-        package_checksum=version.package_checksum,
+        configuration_checksum=version.configuration_checksum,
         started_at=datetime.now(UTC),
         phase="planned",
     )

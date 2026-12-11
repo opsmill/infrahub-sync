@@ -32,10 +32,10 @@ needs no installed version.
   not load an adapter from a file path, from the plugin loader, from an entry point or from a package
   installed next to Sync
   ([ADR 0061](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0061-only-registered-code-runs-in-a-run.md)).
-- **A package names an adapter that has an active version.** Registration and validation of a
-  package whose source, or whose destination other than `infrahub`, names an adapter with no
-  active version give the finding `missing-adapter`. The source adapter is chosen by `source.name` only: a package that sets
-  `source.adapter` is refused with the finding `adapter-override-not-supported`, and a package that
+- **A sync configuration names an adapter that has an active version.** Registration and validation of a
+  sync configuration whose source, or whose destination other than `infrahub`, names an adapter with no
+  active version give the finding `missing-adapter`. The source adapter is chosen by `source.name` only: a sync configuration that sets
+  `source.adapter` is refused with the finding `adapter-override-not-supported`, and a sync configuration that
   sets `destination.adapter` is refused when it is read.
 - **A run loads the active version of its adapter.** A configuration names an adapter, not an adapter
   version. A run of a configuration whose adapter has no active version is refused before any read
@@ -49,10 +49,10 @@ needs no installed version.
   part of the Sync package, in `infrahub_sync/adapters/`, and has no adapter version.
 
 This guide is for an adapter that OpsMill maintains in `opsmill/infrahub-sync-adapters`. An author outside OpsMill
-follows the public guide [Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx): the same project
+follows the public guide [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx): the same project
 files, installed from a Git repository under a name of their own.
-[Local adapters](../../docs/docs/adapters/local-adapters.mdx) describes what a developer can still run from a
-file path, and [Manage adapter versions](../../docs/docs/adapters/managing-adapters.mdx) the commands of an
+[Build an adapter](../../docs/docs/automate/build-an-adapter.mdx#load-an-adapter-from-a-file-path-for-development-only) describes what a developer can still run from a
+file path, and [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx) the commands of an
 Adapter Manager and of an administrator.
 
 ### When to add an adapter
@@ -148,7 +148,7 @@ shared helpers that stay in the Sync package: `infrahub_sync.adapters.utils`,
 specification 031.
 
 Follow [Writing an adapter](../guidelines/writing-an-adapter.md): mixin first, `structlog`, and
-credentials read through `select_runtime_credential`, never from a value written in a package.
+credentials read through `select_runtime_credential`, never from a value written in a sync configuration.
 
 #### Step 3: Implement `list_records` and `record_to_data`
 
@@ -219,7 +219,7 @@ adapter implements that surface, as [A destination adapter](#a-destination-adapt
 #### Step 5: Write the declaration
 
 `infrahub-sync-adapter.json` in the root of the project is the declaration of the adapter. Sync reads it as data and never imports the adapter to learn its facts. Validation of
-a package uses the declaration of the active version of the adapter that its source names. The contract of
+a sync configuration uses the declaration of the active version of the adapter that its source names. The contract of
 format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file.md`.
 `adapters/netbox/infrahub-sync-adapter.json` is an example:
 
@@ -243,14 +243,14 @@ format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file
 }
 ```
 
-- `name` is the name that a package states in `source.name`. It is lowercase and is matched
+- `name` is the name that a sync configuration states in `source.name`. It is lowercase and is matched
   exactly.
 - `version` equals the version in `pyproject.toml`, and `sync_versions` equals the range of
   `infrahub-sync` in `pyproject.toml`.
 - Leave out `python_tag` and `platform`. Each sync worker states both for the directory it installs.
-- `allowed_settings` is the closed set of settings that a package may state. Registration refuses
+- `allowed_settings` is the closed set of settings that a sync configuration may state. Registration refuses
   any other setting.
-- `credential_setting_paths` names the settings that hold a credential. A package names a stored
+- `credential_setting_paths` names the settings that hold a credential. A sync configuration names a stored
   credential with `credential: <name>` and holds no value at these paths.
 - `credential_fields` says which field of a stored credential (`token`, `username` or `password`)
   fills which setting: `fixed` for an adapter that always needs the same fields, `by_setting` for an
@@ -258,7 +258,7 @@ format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file
   name, with no dot.
 - `incremental_extraction` is `true` only when the adapter implements the cursor methods of
   Step 6.
-- `rules` names checks that Sync applies to a package. Format 1 knows
+- `rules` names checks that Sync applies to a sync configuration. Format 1 knows
   `relative-mapping-endpoints`, which the generic REST and Peering Manager adapters state.
 - `entry` names the adapter class and the model class, as `module:Class`, inside the package of the
   adapter.
@@ -334,7 +334,7 @@ uv run infrahub-sync adapters install --source <adapter source> --ref <commit> -
 The check reads the project as data: `pyproject.toml`, `uv.lock`, the declaration and the package that
 `entry` names. No code of the project runs, and no build backend runs. It reads the metadata of each
 locked wheel for both processor types of the image, `linux/amd64` and `linux/arm64`, and stores nothing.
-The codes are in [What an install refuses](../../docs/docs/adapters/managing-adapters.mdx#files-that-sync-refuses-at-registration).
+The codes are in [What an install refuses](../../docs/docs/deploy/install/adapters.mdx#files-that-sync-refuses-at-registration).
 
 A project cannot name an index. The lock of `ipfabricsync` takes `urllib3-future` from
 `https://jawah.github.io/urllib3.future/isolation/simple/`, so a deployment that installs it sets that
@@ -368,8 +368,8 @@ Each refusal names the cause and what to do:
 
 #### Step 10: Add an example
 
-Put a directory under `examples/<system>_to_infrahub/` with a `config.yml` and a `package.yml`.
-A registered package is the envelope, with the configuration nested under `configuration:`. It
+Put a directory under `examples/<system>_to_infrahub/` with a `config.yml` and a `sync-configuration.yml`.
+A registered sync configuration is the envelope, with the configuration nested under `configuration:`. It
 names the adapter by `source.name` only, and names a stored credential instead of a value:
 
 ```yaml
@@ -396,20 +396,20 @@ configuration:
 
 Omit `order`: it is computed from `reference` edges by `infrahub_sync/dependency_graph.py`. See
 [schema mapping](../knowledge/schema-mapping.md) for fields, filters and transforms, and
-[Configuration package](../../docs/docs/configuration-package.mdx) for the envelope. A product test parses
-every `examples/*/package.yml` and asserts that its `configuration` block equals the sibling
-`config.yml`, and that the path of the `package.yml` appears in `README.md`, in a page of
+[Write a sync configuration](../../docs/docs/mapping/write-a-configuration.mdx) for the envelope. A product test parses
+every `examples/*/sync-configuration.yml` and asserts that its `configuration` block equals the sibling
+`config.yml`, and that the path of the `sync-configuration.yml` appears in `README.md`, in a page of
 `docs/docs/` or in a Markdown file of `examples/` (`tests/cli/test_parity_and_closure.py`). The
 documentation page of Step 11 is the place for it.
 
 #### Step 11: Add a documentation page
 
-Create a page under `docs/docs/adapters/` with the overview, the settings, the fields of the stored
+Create a page under `docs/docs/integrations/` with the overview, the settings, the fields of the stored
 credential, an example configuration and the common errors. State that a run needs an installed
 version of the adapter. Add the page to `docs/sidebars.ts`, and lint it:
 
 ```bash
-uv run rumdl check docs/docs/adapters/
+uv run rumdl check docs/docs/integrations/
 ```
 
 #### Step 12: Add the news fragments
@@ -435,7 +435,7 @@ destination class directly.
 
 The adapter class provides these members:
 
-- `read_destination_schema(package, branch)`, a class method. It returns the destination schema
+- `read_destination_schema(sync_configuration, branch)`, a class method. It returns the destination schema
   snapshot in the shape that `DestinationSchemaAccessor` documents in
   `infrahub_sync/configuration/capabilities.py`: kinds, attributes, relationships,
   `human_friendly_id` and `uniqueness_constraints`. It performs I/O only when called, and raises
@@ -475,7 +475,7 @@ says: Sync does not retry a write.
 
 The Sync API, the registration and the install never import the adapter. The configuration check
 that reads the destination schema (`configs validate` or `configs check` with `--destination`, or the
-package review step of the web interface) runs as a destination check job in a sync worker. The
+sync configuration review step of the web interface) runs as a destination check job in a sync worker. The
 worker loads the active version of the adapter with no run and calls `read_destination_schema`,
 with the stored credential that the destination names, which the Sync API releases to that job only
 (constitution 4.1.0, principle VI).
@@ -490,11 +490,11 @@ uv run invoke lint
 uv run invoke tests.tests-unit
 ```
 
-Then follow [Test an adapter in a development deployment](../../docs/docs/adapters/local-adapters.mdx#test-an-adapter-in-a-development-deployment)
+Then follow [Test an adapter in a development deployment](../../docs/docs/automate/build-an-adapter.mdx#test-an-adapter-in-a-development-deployment)
 and the [Local development stack](../../docs/docs/development-stack.mdx) page: start a stack that has a
 destination Infrahub, record the repository that holds the project as an adapter source, install the
 adapter at a commit with `infrahub-sync adapters install`, create the stored credential that the
-package names, register the package with `infrahub-sync configs register`, and create a plan with
+sync configuration names, register the sync configuration with `infrahub-sync configs register`, and create a plan with
 `infrahub-sync plan`. These steps were not run for this page.
 
 - `infrahub-sync adapters list --name <name>` shows the active version, its adapter source, whether it
@@ -503,14 +503,14 @@ package names, register the package with `infrahub-sync configs register`, and c
 - `infrahub-sync runs show RUN_ID` shows the adapter name, the version, the commit SHA and the SHA-256
   of the lock that the run loaded. When the run cannot load the adapter, it ends with the failure type
   `adapter_unavailable` and a cause code; see
-  [When a run cannot load its adapter](../../docs/docs/adapters/managing-adapters.mdx#when-a-run-cannot-load-its-adapter).
+  [When a run cannot load its adapter](../../docs/docs/deploy/install/adapters.mdx#when-a-run-cannot-load-its-adapter).
 - After you change the adapter, give it a new version in `pyproject.toml` and in the declaration,
   commit it, and install the new commit. An install of the same name and version with another checksum
   is refused with `adapter-version-exists`.
 
 `configs register`, `plan` and `runs plan` write nothing to the destination. `sync` plans and writes
 in one run, so run it only against a known-safe target. Run `apply` only after a person reviewed the
-plan, and only against a known-safe target. [Run a sync](../../docs/docs/running-a-sync.mdx)
+plan, and only against a known-safe target. [Create, review and apply a plan](../../docs/docs/plan-and-apply/create-review-apply.mdx)
 covers wait, idempotency, delete and failure behavior.
 
 ### How an adapter reaches a deployment
@@ -518,9 +518,9 @@ covers wait, idempotency, delete and failure behavior.
 - **The Sync image carries no adapter** other than Infrahub, which is part of the Sync package.
 - **From a Git repository.** An administrator records the repository as an adapter source, and an
   Adapter Manager or an administrator installs a version at a tag or a commit; see
-  [Manage adapter versions](../../docs/docs/adapters/managing-adapters.mdx#install-an-adapter-version). The same
+  [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx#install-an-adapter-version). The same
   applies to an adapter of an author outside OpsMill; see
-  [Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx).
+  [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx).
 - **From the list of maintained adapters of a Sync release.** A start of the Sync API installs each
   version that the list names, from `https://github.com/opsmill/infrahub-sync-adapters`. The list of
   this release is empty.
@@ -535,8 +535,8 @@ covers wait, idempotency, delete and failure behavior.
 - [ ] The project's tests, Ruff and ty pass from the project directory.
 - [ ] `infrahub-sync adapters install --check` against a development deployment accepts the project.
 - [ ] `configs register` and `plan` succeed for the example in a development deployment, and the plan reviews as expected against a known destination state.
-- [ ] Example added under `examples/` with both `config.yml` and `package.yml`.
-- [ ] Documentation page added under `docs/docs/adapters/` and listed in `docs/sidebars.ts`.
+- [ ] Example added under `examples/` with both `config.yml` and `sync-configuration.yml`.
+- [ ] Documentation page added under `docs/docs/integrations/` and listed in `docs/sidebars.ts`.
 - [ ] News fragment added as `opsmill/infrahub-sync-adapters` describes.
 
 ### Related resources
@@ -545,6 +545,6 @@ covers wait, idempotency, delete and failure behavior.
 - [Writing an adapter](../guidelines/writing-an-adapter.md): the rules.
 - [Testing an adapter](testing-an-adapter.md): the tests to add.
 - [Testing tiers](../guidelines/testing-tiers.md): which suite proves what.
-- [Manage adapter versions](../../docs/docs/adapters/managing-adapters.mdx): install adapter versions and record adapter sources.
-- [Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx): the public guide for authors outside OpsMill.
+- [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx): install adapter versions and record adapter sources.
+- [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx): the public guide for authors outside OpsMill.
 - [Repository tour](../knowledge/repository-tour.md): where each of these modules lives.

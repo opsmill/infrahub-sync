@@ -11,25 +11,27 @@ from infrahub_sync.configuration.schema_validation import (
 )
 from infrahub_sync.runtime_schema.errors import UnsupportedSchemaSemanticsError
 from tests.helpers.external_destination import SCHEMA_SNAPSHOT
-from tests.helpers.registered_destination import peeringmanager_declarations, peeringmanager_package
+from tests.helpers.registered_destination import peeringmanager_configuration, peeringmanager_declarations
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     import pytest
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
 
 
-def _failing_read(package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
-    del package, branch
+def _failing_read(sync_configuration: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+    del sync_configuration, branch
     msg = "the destination schema could not be read"
     raise DestinationSchemaReadError(msg, reason="timeout")
 
 
 def _messages(read: Any) -> list[str]:  # noqa: ANN401 - a schema read of the test
     validation = collect_destination_schema_findings(
-        peeringmanager_package(), DestinationSchemaOptions(schema_read=read), declarations=peeringmanager_declarations()
+        peeringmanager_configuration(),
+        DestinationSchemaOptions(schema_read=read),
+        declarations=peeringmanager_declarations(),
     )
     return [finding.message for finding in validation.findings]
 
@@ -49,7 +51,7 @@ def test_unsupported_semantics_of_a_destination_without_branches_names_no_branch
 
     monkeypatch.setattr("infrahub_sync.configuration.schema_validation.normalize_destination_schema", unsupported)
 
-    messages = _messages(lambda _package, _branch: SCHEMA_SNAPSHOT)
+    messages = _messages(lambda _sync_configuration, _branch: SCHEMA_SNAPSHOT)
 
     assert "destination schema declares semantics outside the supported schema domain" in messages
     assert not any("branch" in message for message in messages)

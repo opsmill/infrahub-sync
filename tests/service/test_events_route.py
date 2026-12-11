@@ -15,7 +15,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import (
     AuditEvent,
     ExecutionFinishWriteback,
@@ -31,7 +31,7 @@ from infrahub_sync.service.orchestration import CancellationResult, Observation,
 from infrahub_sync.service.schedule_admission import admit_scheduled_start
 from infrahub_sync.service.schedule_cadence import next_start
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
 from tests.service.schedule_fixtures import ADMIN_TOKEN as SCHEDULE_ADMIN_TOKEN
@@ -79,8 +79,8 @@ class _FakeOrchestration(NoDeploymentSchedules):
         return RunLogRead(expired=False)
 
 
-def _package() -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(
+def _configuration() -> SyncConfiguration:
+    return SyncConfiguration.model_validate(
         {
             "format_version": 1,
             "configuration": {
@@ -436,7 +436,7 @@ def test_a_planned_and_applied_run_reads_back_its_timeline(events_api: tuple[Tes
     """US1 independent test: plan accepted, planned, apply accepted, applied, each with its resources."""
     client, projection = events_api
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_package())
+    version = projection.create_configuration(_configuration())
     created = client.post(
         "/runs",
         headers={**READ, "Idempotency-Key": "events-plan"},

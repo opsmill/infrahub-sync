@@ -129,7 +129,7 @@ def _failed_run(
             configuration_reference="config-001@1",
             config_id="config-001",
             registry_version=1,
-            package_checksum="a" * 64,
+            configuration_checksum="a" * 64,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",

@@ -1,4 +1,4 @@
-"""Check the stored credentials that a package names (spec 027, FR-008, research R7).
+"""Check the stored credentials that a sync configuration names (spec 027, FR-008, research R7).
 
 A source or destination block names one stored credential with ``credential: <name>``. The
 credential must exist and hold the fields that the block's adapter and ``auth_method`` need.
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
 
     from .capabilities import DeclarationSource
-    from .models import ConfigurationPackage
+    from .models import SyncConfiguration
 
 CredentialBlock = Literal["source", "destination"]
 
@@ -96,19 +96,19 @@ class StoredCredentialFinding:
 
 
 def named_credentials(
-    package: ConfigurationPackage, blocks: Iterable[CredentialBlock] = CREDENTIAL_BLOCKS
+    sync_configuration: SyncConfiguration, blocks: Iterable[CredentialBlock] = CREDENTIAL_BLOCKS
 ) -> dict[CredentialBlock, str]:
     """Return the stored credential name of each of ``blocks`` that names one."""
     named: dict[CredentialBlock, str] = {}
     for block in blocks:
-        name = getattr(package.configuration, block).credential
+        name = getattr(sync_configuration.configuration, block).credential
         if name is not None:
             named[block] = name
     return named
 
 
 def stored_credential_findings(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     stored_fields: Callable[[str], Collection[str] | None],
     *,
     blocks: Iterable[CredentialBlock] = CREDENTIAL_BLOCKS,
@@ -132,8 +132,8 @@ def stored_credential_findings(
     the fields that the block needs.
     """
     findings: list[StoredCredentialFinding] = []
-    for block, name in named_credentials(package, blocks).items():
-        adapter = getattr(package.configuration, block)
+    for block, name in named_credentials(sync_configuration, blocks).items():
+        adapter = getattr(sync_configuration.configuration, block)
         declaration = declarations.get(adapter.name)
         if declaration is None:
             continue
@@ -177,7 +177,7 @@ class StoredCredentialCheckError(CredentialConfigurationError):
 
     ``findings`` holds every block that failed. The message is the message of the first one.
     It is a :class:`CredentialConfigurationError`, so registration refuses it as it refuses
-    every other credential defect of a package.
+    every other credential defect of a sync configuration.
     """
 
     def __init__(self, findings: tuple[StoredCredentialFinding, ...]) -> None:

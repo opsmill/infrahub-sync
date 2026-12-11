@@ -24,13 +24,12 @@ import { RunsTable, RunsTableSkeleton } from "#/features/runs/RunsTable";
 import { StartRunDialog, type StartRunTarget } from "#/features/runs/StartRunDialog";
 import { ConfigScheduleLine } from "#/features/schedules/ScheduleLine";
 import { useDocumentTitle } from "#/lib/title";
-
+import { ConfigurationRegistration } from "./ConfigurationReview";
 import { type ConfigurationDetail, useConfigurationDetail } from "./detail";
 import { MappingList } from "./detail-mapping";
 import { MappingPanel } from "./detail-mapping-panel";
 import { MAPPING_SECTION_ID, Systems } from "./detail-systems";
 import { VersionBar } from "./detail-version-bar";
-import { PackageRegistration } from "./PackageReview";
 
 /** The runs of the version shown before "Show all". */
 const RUNS_SHOWN = 5;
@@ -359,7 +358,7 @@ export function ConfigurationPage({
         />
       )}
 
-      <PackageRegistration action="Add a version" target={{ kind: "version", configId }} />
+      <ConfigurationRegistration action="Add a version" target={{ kind: "version", configId }} />
 
       {selected === undefined ? (
         versions.isPending ? (

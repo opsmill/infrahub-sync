@@ -251,7 +251,7 @@ def test_source_declaration_takes_precedence_over_the_sync_package() -> None:
     assert declarations.names() == tuple(sorted({*PACKAGED_DECLARATIONS.names(), "netbox"}))
 
 
-def test_a_source_declaration_named_infrahub_never_replaces_the_sync_package() -> None:
+def test_a_source_declaration_named_infrahub_never_replaces_the_sync_configuration() -> None:
     """The Infrahub declaration always comes from the Sync package (research R18, FR-022b)."""
     infrahub = project_declaration("netbox").model_copy(update={"name": "infrahub"})
 

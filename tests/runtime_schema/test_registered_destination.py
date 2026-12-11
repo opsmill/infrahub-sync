@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.runtime_schema import (
@@ -27,15 +27,15 @@ from infrahub_sync.runtime_schema import (
 )
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.runtime_schema.worker import RegisteredDestinationClasses, RegisteredSourceClasses
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.external_destination import SCHEMA_SNAPSHOT, PeeringmanagerAdapter
 from tests.helpers.installed_destination import parsed_destination_declaration
 from tests.helpers.registered_destination import (
     SCHEMA_MAPPING,
     PeeringmanagerModel,
+    peeringmanager_configuration,
     peeringmanager_declarations,
     peeringmanager_instance,
-    peeringmanager_package,
     registered_destination,
 )
 
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from infrahub_sync.adapter_files.declaration import AdapterDeclaration
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.runtime_schema import RuntimeModelPlan, RuntimeModelScope
 
 
@@ -55,8 +55,8 @@ class _RecordingDestination(PeeringmanagerAdapter):
     snapshot: ClassVar[Mapping[str, Any]] = SCHEMA_SNAPSHOT
 
     @classmethod
-    def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
-        del package
+    def read_destination_schema(cls, sync_configuration: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+        del sync_configuration
         cls.branches.append(branch)
         return copy.deepcopy(dict(cls.snapshot))
 
@@ -100,10 +100,10 @@ def _plan(
     run_branch: str | None = None,
     registered_source: RegisteredSourceClasses | None = None,
 ) -> RuntimeModelPlan:
-    package = peeringmanager_package()
+    sync_configuration = peeringmanager_configuration()
     return build_runtime_model_plan(
-        package=package,
-        instance=peeringmanager_instance(package, tmp_path),
+        sync_configuration=sync_configuration,
+        instance=peeringmanager_instance(sync_configuration, tmp_path),
         run_branch=run_branch,
         scope=scope,
         declarations=peeringmanager_declarations(),
@@ -188,8 +188,10 @@ def test_a_class_without_the_schema_read_is_refused_before_any_read(
 def test_a_failed_read_is_a_schema_unavailable_error_without_a_branch(tmp_path: Path, reason: str) -> None:
     class _FailingDestination(PeeringmanagerAdapter):
         @classmethod
-        def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
-            del package, branch
+        def read_destination_schema(
+            cls, sync_configuration: SyncConfiguration, branch: str | None
+        ) -> Mapping[str, Any]:
+            del sync_configuration, branch
             msg = "the destination schema could not be read"
             raise DestinationSchemaReadError(msg, reason=reason)
 
@@ -218,8 +220,10 @@ def test_a_refused_token_names_the_reason_and_not_what_the_destination_adapter_r
 
     class _RefusingDestination(PeeringmanagerAdapter):
         @classmethod
-        def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
-            del package, branch
+        def read_destination_schema(
+            cls, sync_configuration: SyncConfiguration, branch: str | None
+        ) -> Mapping[str, Any]:
+            del sync_configuration, branch
             msg = "the destination schema could not be read"
             raise DestinationSchemaReadError(msg, reason="unauthorized", detail="the token has expired")
 
@@ -234,10 +238,10 @@ def test_a_refused_token_names_the_reason_and_not_what_the_destination_adapter_r
 
 
 def _plan_with_declaration(tmp_path: Path, declaration: AdapterDeclaration) -> RuntimeModelPlan:
-    package = peeringmanager_package()
+    sync_configuration = peeringmanager_configuration()
     return build_runtime_model_plan(
-        package=package,
-        instance=peeringmanager_instance(package, tmp_path),
+        sync_configuration=sync_configuration,
+        instance=peeringmanager_instance(sync_configuration, tmp_path),
         run_branch=None,
         scope="destination",
         declarations=peeringmanager_declarations(),
@@ -280,19 +284,21 @@ def test_without_the_parameter_an_infrahub_run_reads_through_the_accessor_with_i
 
     branches: list[str] = []
 
-    def _read(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
-        del package
+    def _read(sync_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
+        del sync_configuration
         branches.append(branch)
         return copy.deepcopy(SCHEMA_SNAPSHOT)
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", _read)
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["schema_mapping"] = copy.deepcopy(SCHEMA_MAPPING)
-    package = parse_configuration_package(data)
+    sync_configuration = parse_sync_configuration(data)
 
     plan = build_runtime_model_plan(
-        package=package,
-        instance=resolve_runtime_instance(package, directory=str(tmp_path), declarations=PACKAGED_DECLARATIONS),
+        sync_configuration=sync_configuration,
+        instance=resolve_runtime_instance(
+            sync_configuration, directory=str(tmp_path), declarations=PACKAGED_DECLARATIONS
+        ),
         run_branch=None,
         scope="destination",
         declarations=PACKAGED_DECLARATIONS,
@@ -309,18 +315,20 @@ def test_the_schema_read_of_a_destination_outside_sync_drops_what_the_adapter_re
 
     class _RefusingDestination(PeeringmanagerAdapter):
         @classmethod
-        def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
-            del package, branch
+        def read_destination_schema(
+            cls, sync_configuration: SyncConfiguration, branch: str | None
+        ) -> Mapping[str, Any]:
+            del sync_configuration, branch
             msg = "the token of alice expired"
             raise DestinationSchemaReadError(msg, reason="unauthorized", detail="the token of alice expired")
 
-    package = peeringmanager_package()
+    sync_configuration = peeringmanager_configuration()
     read = worker_module.registered_destination_schema_read(
-        package.configuration.destination, registered_destination(_RefusingDestination)
+        sync_configuration.configuration.destination, registered_destination(_RefusingDestination)
     )
 
     with pytest.raises(DestinationSchemaReadError) as refused:
-        read(package, None)
+        read(sync_configuration, None)
 
     assert (refused.value.reason, refused.value.detail) == ("unauthorized", None)
     assert refused.value.describe() == "unauthorized"

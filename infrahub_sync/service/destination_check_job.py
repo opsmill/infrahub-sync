@@ -5,14 +5,14 @@ schema that a person asked for from the configuration page or with ``configs val
 ``--destination``. ``flow.py`` claims the job with the proof of the flow run and records the outcome;
 this module does the check in between:
 
-1. it reads the package that the job checks (the package of the job, or the stored version);
+1. it reads the sync configuration that the job checks (the sync configuration of the job, or the stored version);
 2. for a destination adapter outside Sync, it loads the active version of the installed adapter with
    no run (spec 031, T281), installing it from its stored source when this worker does not hold it,
    as a run does, and takes the class method ``read_destination_schema`` of its adapter class. The
    Infrahub destination keeps the schema read of Sync (FR-007);
 3. when the destination names a stored credential, it asks the Sync API for that credential, with the
    proof of the claim (constitution 4.1.0, Principle VI);
-4. it runs the checks that the Sync API ran before checks became jobs, through ``configs.check_package``
+4. it runs the checks that the Sync API ran before checks became jobs, through ``configs.check_configuration``
    or ``configs.validate`` with the destination checks, so the findings are the same;
 5. it returns the body of the result, its findings redacted with the redaction registry of the flow
    run, which holds the released values.
@@ -37,7 +37,7 @@ from infrahub_sync.adapter_files.loading import (
     load_destination_adapter,
     release_loaded_adapters,
 )
-from infrahub_sync.configuration import parse_stored_configuration_package
+from infrahub_sync.configuration import parse_stored_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
 from infrahub_sync.product_store import configs
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from infrahub_sync.adapter_files.loading import AdapterLoadSettings
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.configuration.capabilities import DestinationSchemaAccessor
     from infrahub_sync.product_store import ProductProjection
     from infrahub_sync.product_store.destination_checks import CheckFailure, DestinationCheckJob
@@ -88,23 +88,27 @@ class DestinationCheckFailedError(Exception):
         self.failure: CheckFailure = failure
 
 
-def _package(projection: ProductProjection, job: DestinationCheckJob) -> ConfigurationPackage:
-    """Return the package that the job checks.
+def _sync_configuration(projection: ProductProjection, job: DestinationCheckJob) -> SyncConfiguration:
+    """Return the sync configuration that the job checks.
 
     Raises:
-        DestinationCheckFailedError: ``internal_error`` when the stored version or package cannot be read.
+        DestinationCheckFailedError: ``internal_error`` when the stored version or sync configuration cannot be read.
     """
-    content: Mapping[str, Any] | None = job.package
+    content: Mapping[str, Any] | None = job.sync_configuration
     if content is None and job.config_id is not None and job.registry_version is not None:
         stored = projection.lookup_configuration_version(job.config_id, job.registry_version).value
         content = None if stored is None else stored.declared_content
     if content is None:
         raise DestinationCheckFailedError(_INTERNAL_ERROR)
-    return parse_stored_configuration_package(dict(content)).package
+    return parse_stored_sync_configuration(dict(content)).sync_configuration
 
 
 def _schema_read(
-    projection: ProductProjection, package: ConfigurationPackage, *, scratch: Path, settings: AdapterLoadSettings
+    projection: ProductProjection,
+    sync_configuration: SyncConfiguration,
+    *,
+    scratch: Path,
+    settings: AdapterLoadSettings,
 ) -> DestinationSchemaAccessor | None:
     """Return the schema read of a destination adapter outside Sync, loaded with no run; ``None`` for Infrahub.
 
@@ -112,14 +116,14 @@ def _schema_read(
         DestinationCheckFailedError: ``adapter_unavailable`` when the adapter cannot be loaded or has
             no schema read.
     """
-    destination = package.configuration.destination
+    destination = sync_configuration.configuration.destination
     if destination.name in SYNC_ADAPTER_NAMES:
         return None
     try:
         loaded = load_destination_adapter(
             projection,
             run_id=None,
-            package=package,
+            sync_configuration=sync_configuration,
             scratch=scratch,
             settings=settings,
             declarations=PACKAGED_DECLARATIONS,
@@ -207,12 +211,12 @@ def run_destination_check(  # pylint: disable=too-many-arguments
         DestinationCheckFailedError: the job cannot give a result.
     """
     try:
-        package = _package(projection, job)
+        sync_configuration = _sync_configuration(projection, job)
     except configs.ConfigsError:
         raise DestinationCheckFailedError(_INTERNAL_ERROR) from None
     try:
         try:
-            schema_read = _schema_read(projection, package, scratch=scratch, settings=settings)
+            schema_read = _schema_read(projection, sync_configuration, scratch=scratch, settings=settings)
         except DestinationCheckFailedError as failed:
             # No credential is asked for: nothing reads the destination. A check that cannot run
             # either keeps the failure of the load, the cause the person can act on.
@@ -242,17 +246,17 @@ def _checked(
         DestinationCheckFailedError: ``internal_error`` when the check is refused.
     """
     try:
-        if job.kind == "package":
-            assert job.package is not None
-            checked = configs.check_package(
-                package=dict(job.package),
+        if job.kind == "configuration":
+            assert job.sync_configuration is not None
+            checked = configs.check_configuration(
+                sync_configuration=dict(job.sync_configuration),
                 projection=projection,
                 destination_schema=options,
                 secrets=secrets,
                 declarations=PACKAGED_DECLARATIONS,
             )
             return {
-                "package_checksum": checked.package_checksum,
+                "configuration_checksum": checked.configuration_checksum,
                 "name": checked.name,
                 "declared_content": checked.declared_content,
                 "destination_read": checked.destination_read,
@@ -275,7 +279,7 @@ def _checked(
     return {
         "config_id": report.config_id,
         "registry_version": report.registry_version,
-        "package_checksum": report.package_checksum,
+        "configuration_checksum": report.configuration_checksum,
         "destination_schema_fingerprint": report.destination_schema_fingerprint,
         "findings": _findings(report.findings, secrets),
     }

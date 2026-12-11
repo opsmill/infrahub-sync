@@ -517,7 +517,7 @@ def test_bridge_ignores_records_from_outside_the_infrahub_sync_hierarchy(
     source_logger.addHandler(RunLoggerBridge(run_logger))
     source_logger.setLevel(BRIDGED_LEVEL)
 
-    logging.getLogger("some_other_package").error("not ours")
+    logging.getLogger("some_other_configuration").error("not ours")
 
     assert run_logger.calls == []
 

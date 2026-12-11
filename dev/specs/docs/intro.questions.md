@@ -1,0 +1,10 @@
+# Open questions: intro group
+
+- Does Infrahub Sync 3.0 write to destinations other than Infrahub and Peering Manager? Source: plan.txt line 528 (open question 25); TODO in `docs/docs/readme.mdx`.
+- What one Docker Compose command starts the demo from the container image, with a local Infrahub and a local NetBox with the demo dataset, and does the tutorial start the Sync service from the image? Source: plan.txt lines 769 and 933 (open question 14); TODOs in `get-started/demo.mdx` and `tutorials/netbox-demo-to-infrahub.mdx`. At this branch head `dev.demo` needs a source checkout.
+- Is `opsmill/infrahub-sync-adapters` public at release, and is `netbox/v1.0.1` the first released NetBox adapter tag? Source: `tasks/dev.py` lines 1387-1388; `docs/docs/integrations/netbox.mdx` line 27. The tutorial's step 6 uses that tag.
+- Where does the Kubernetes install procedure go? Plan.txt line 823 sends Kubernetes to the Install and configure overview, but that page holds no `helm install` steps and no other page does, so `get-started/install.mdx` keeps the Kubernetes tab (about 250 lines, over the 100 to 140 line target of plan.txt line 830).
+- Where do the tutorial's "When a run fails" and "Troubleshooting" sections go? Plan.txt lines 927 and 934: "Troubleshoot a deployment" and "Recover a failed sync", and the Prefect UI section is undecided. `deploy/troubleshoot.mdx` links to the tutorial's `#troubleshooting`, so both stay on the tutorial. Answered: both sections stay with the tutorial, user decision 10 December 2026.
+- Which Python versions does the published CLI support (3.11 to 3.13 or 3.10 to 3.13)? Source: plan.txt line 838; `AGENTS.md` setup section. `install.mdx` says 3.11 to 3.13.
+- Do the CLI command blocks removed from `introduction/web-interface.mdx` all appear on the CLI tabs of their task pages (`configs list/show/versions`, `runs artifacts`, `accounts enable/disable`, `tokens list`)? Not checked page by page.
+- The Schedules, Adapters and Health pages and the "Start a run" dialog have screenshot placeholders on `introduction/web-interface.mdx`; the screenshots do not exist yet.

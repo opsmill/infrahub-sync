@@ -4,18 +4,18 @@ A configuration check that reads the destination schema runs as a job of a sync 
 destination. The Sync API writes one row when a person asks for a destination check, submits a flow run of
 the stage ``destination-check``, and answers ``202`` with the identifier of the row. The worker claims the
 row with a fresh proof (the row keeps only its verifier, and the claim ends at ``claim_expires_at``), asks
-the Sync API for the stored credential that the destination of the checked package names, reads the
+the Sync API for the stored credential that the destination of the checked sync configuration names, reads the
 destination schema and writes the result on the row. ``GET /configs/checks/{check_id}`` reads the row.
 
-A row holds the package of a check of an unregistered package until the check ends, because the worker
-checks that package; a check of a registered version holds the configuration and the version instead. The
+A row holds the sync configuration of a check of an unregistered sync configuration until the check ends, because the worker
+checks that sync configuration; a check of a registered version holds the configuration and the version instead. The
 result holds the findings of the check, which the Sync API redacts again when it pages them. No row holds a
 credential value, a response body or the text of an exception.
 
 A row that ended, that no worker claimed, or whose claim ended, more than :data:`CHECK_RETENTION_SECONDS` ago is
-removed with its package when a new row is written. The product store removes no run record, so the check jobs have their own
+removed with its sync configuration when a new row is written. The product store removes no run record, so the check jobs have their own
 retention. A new check, once its flow run is submitted, replaces the open check of the same account and kind for the same
-configuration version or package: that check ends with the failure ``replaced``.
+configuration version or sync configuration: that check ends with the failure ``replaced``.
 
 ``store.py`` holds the transactions; this module holds what they execute with their cursor, as
 ``pending_installs.py`` does.
@@ -52,7 +52,7 @@ check reads as failed with ``check_expired``."""
 CHECK_RETENTION_SECONDS: Final = 7 * 24 * 3600
 """How long a row is kept after its check ended."""
 
-CheckKind = Literal["package", "version"]
+CheckKind = Literal["configuration", "version"]
 CheckState = Literal["queued", "running", "done", "failed"]
 CheckFailure = Literal[
     "replaced",
@@ -78,8 +78,8 @@ _FIELDS: Final = (
     "kind",
     "config_id",
     "registry_version",
-    "package",
-    "package_checksum",
+    "sync_configuration",
+    "configuration_checksum",
     "destination_name",
     "credential_name",
     "branch",
@@ -104,15 +104,15 @@ _DELETE_OLD: Final = (
     f"DELETE FROM {TABLE} WHERE (ended_at IS NOT NULL AND ended_at < ?) "  # noqa: S608 - module constants only.
     "OR (state = 'queued' AND created_at < ?) OR (state = 'running' AND claim_expires_at < ?)"
 )
-# The open checks of the same person, of the same kind, for the same configuration version or the same package,
+# The open checks of the same person, of the same kind, for the same configuration version or the same sync configuration,
 # that a new check replaces (decided by the product owner on 2026-12-08). Only a check created before the new one
 # is replaced, and only while the new one is open, so two checks submitted at the same time do not replace each
 # other: the later one, by its creation time and then its identifier, stays.
 _REPLACE: Final = (
-    f"UPDATE {TABLE} SET state = 'failed', failure = 'replaced', ended_at = ?, package = NULL "  # noqa: S608 - module constants only.
+    f"UPDATE {TABLE} SET state = 'failed', failure = 'replaced', ended_at = ?, sync_configuration = NULL "  # noqa: S608 - module constants only.
     "WHERE actor = ? AND state IN ('queued', 'running') AND check_id <> ? AND kind = ? "
     "AND (created_at < ? OR (created_at = ? AND check_id < ?)) AND ("
-    "(kind = 'version' AND config_id = ? AND registry_version = ?) OR (kind = 'package' AND package_checksum = ?)) "
+    "(kind = 'version' AND config_id = ? AND registry_version = ?) OR (kind = 'configuration' AND configuration_checksum = ?)) "
     # A newer check replaces unless its submission failed: a fast worker may already have ended it.
     f"AND EXISTS (SELECT 1 FROM {TABLE} AS newer WHERE newer.check_id = ? "
     "AND (newer.failure IS NULL OR newer.failure <> 'orchestration_unavailable'))"
@@ -124,11 +124,11 @@ _CLAIM: Final = (
 _CLAIMED: Final = "check_id = ? AND state = 'running' AND claiming_worker_id = ? AND flow_run_id = ? AND verifier = ?"
 # A claim that expired records no end: the Sync API reads that check as failed with `check_expired`.
 _FINISH: Final = (
-    f"UPDATE {TABLE} SET state = ?, ended_at = ?, result = ?, failure = ?, package = NULL "  # noqa: S608 - module constants only.
+    f"UPDATE {TABLE} SET state = ?, ended_at = ?, result = ?, failure = ?, sync_configuration = NULL "  # noqa: S608 - module constants only.
     f"WHERE {_CLAIMED} AND claim_expires_at > ?"
 )
 _FAIL_UNCLAIMED: Final = (
-    f"UPDATE {TABLE} SET state = 'failed', ended_at = ?, failure = ?, package = NULL "  # noqa: S608 - module constants only.
+    f"UPDATE {TABLE} SET state = 'failed', ended_at = ?, failure = ?, sync_configuration = NULL "  # noqa: S608 - module constants only.
     "WHERE check_id = ? AND state = ?"
 )
 _LOCK: Final = f"UPDATE {TABLE} SET state = state WHERE check_id = ?"  # noqa: S608 - module constants only.
@@ -137,9 +137,9 @@ SCHEMA: Final = f"""
 CREATE TABLE IF NOT EXISTS {TABLE} (
     check_id TEXT PRIMARY KEY,
     actor TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('package', 'version')),
-    config_id TEXT, registry_version INTEGER, package TEXT,
-    package_checksum TEXT NOT NULL, destination_name TEXT NOT NULL, credential_name TEXT, branch TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('configuration', 'version')),
+    config_id TEXT, registry_version INTEGER, sync_configuration TEXT,
+    configuration_checksum TEXT NOT NULL, destination_name TEXT NOT NULL, credential_name TEXT, branch TEXT,
     page_offset INTEGER NOT NULL, page_limit INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
     created_at TEXT NOT NULL, claimed_at TEXT, claim_expires_at TEXT, claiming_worker_id TEXT, flow_run_id TEXT,
@@ -152,10 +152,10 @@ CREATE TABLE IF NOT EXISTS {TABLE} (
 class DestinationCheckJob:  # pylint: disable=too-many-instance-attributes
     """One destination check job and its state.
 
-    ``kind`` is ``package`` for a check of a package that is not registered (``package`` holds it until the
+    ``kind`` is ``configuration`` for a check of a sync configuration that is not registered (``sync_configuration`` holds it until the
     check ends) and ``version`` for a check of a registered version (``config_id`` and
     ``registry_version``). ``credential_name`` is the stored credential that the destination of the checked
-    package names, or ``None``: the only credential the Sync API releases to the claim of the job.
+    sync configuration names, or ``None``: the only credential the Sync API releases to the claim of the job.
     ``branch`` is the Infrahub branch of the check, ``None`` for the declared branch or for a destination
     without branches. ``page_offset`` and ``page_limit`` page the findings of the result as the request that
     queued the check asked. ``actor`` is the account that started the check.
@@ -170,8 +170,8 @@ class DestinationCheckJob:  # pylint: disable=too-many-instance-attributes
     kind: CheckKind
     config_id: str | None
     registry_version: int | None
-    package: Mapping[str, Any] | None
-    package_checksum: str
+    sync_configuration: Mapping[str, Any] | None
+    configuration_checksum: str
     destination_name: str
     credential_name: str | None
     branch: str | None
@@ -206,8 +206,8 @@ def _from_row(row: Sequence[Any]) -> DestinationCheckJob:
         kind=cast("CheckKind", str(row[2])),
         config_id=None if row[3] is None else str(row[3]),
         registry_version=None if row[4] is None else int(row[4]),
-        package=_json(row[5]),
-        package_checksum=str(row[6]),
+        sync_configuration=_json(row[5]),
+        configuration_checksum=str(row[6]),
         destination_name=str(row[7]),
         credential_name=None if row[8] is None else str(row[8]),
         branch=None if row[9] is None else str(row[9]),
@@ -249,7 +249,7 @@ def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, remove_
     """Write a new queued row and remove the old rows.
 
     A row that ended, that no worker claimed, or whose claim ended, before ``remove_ended_before`` is
-    removed with its package. The earlier checks that the new one replaces stay open until
+    removed with its sync configuration. The earlier checks that the new one replaces stay open until
     :func:`replace_earlier_checks` runs, once the flow run of the new check is submitted.
     """
     cutoff = stored_time(remove_ended_before)
@@ -262,8 +262,8 @@ def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, remove_
             job.kind,
             job.config_id,
             job.registry_version,
-            _dumped(job.package),
-            job.package_checksum,
+            _dumped(job.sync_configuration),
+            job.configuration_checksum,
             job.destination_name,
             job.credential_name,
             job.branch,
@@ -287,7 +287,7 @@ def replace_earlier_checks(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, 
     """End the open checks that ``job`` supersedes with the failure ``replaced``, and return how many.
 
     An earlier queued or running check of the same account and the same kind, for the same
-    configuration version (or, for an unregistered package, the same package checksum), ends as
+    configuration version (or, for an unregistered sync configuration, the same sync configuration checksum), ends as
     ``failed``: a worker can no longer claim it, receive its credential or record its result. A
     ``job`` that a worker already finished still replaces them; nothing changes when ``job`` failed
     with ``orchestration_unavailable``, because its flow run was never submitted.
@@ -305,7 +305,7 @@ def replace_earlier_checks(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, 
             job.check_id,
             job.config_id,
             job.registry_version,
-            job.package_checksum,
+            job.configuration_checksum,
             job.check_id,
         ),
     )

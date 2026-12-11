@@ -1,8 +1,8 @@
 ---
-# from-slurpit — the same parsed configuration as package.yml, like every other V3
+# from-slurpit — the same parsed configuration as sync-configuration.yml, like every other V3
 # example (see examples/netbox_to_infrahub/config.yml for the same pattern): a test enforces
-# that this file and package.yml's `configuration` stay identical, so both name the same
-# stored credentials. Register package.yml with `infrahub-sync configs register`; the Sync
+# that this file and sync-configuration.yml's `configuration` stay identical, so both name the same
+# stored credentials. Register sync-configuration.yml with `infrahub-sync configs register`; the Sync
 # API releases the value of each named credential to the worker when a registered run
 # starts. This file is kept only for comparison and is not a standalone legacy config:
 # the legacy config.yml discovery path does not read a stored credential, so pointing it

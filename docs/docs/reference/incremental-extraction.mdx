@@ -1,52 +1,55 @@
 ---
 title: Incremental extraction
+description: Find what a plan and a sync read in 3.0, what the incremental setting in a sync configuration does, and what a plan records about deletes.
 ---
 
-Incremental extraction lets a run read only what changed since a previous run, instead of
-re-reading every source record. Today, whether a run extracts incrementally or in full is
-decided by the worker that runs it, not by the CLI: the CLI submits only a registered
-configuration version and does not select local extraction or cache controls.
+Each `plan` and `sync` stage in Infrahub Sync 3.0 reads every record of the source and of the destination. No setting in a sync configuration, no command option and no API field makes a run read only the records that changed since an earlier run. The `incremental` setting in a sync configuration is accepted and not used.
 
-A configuration package can declare the optional incremental capability. During
-validation, `optional-feature-unqualified` warns when the selected source adapter does not
-qualify that feature.
+## What a plan and a sync read
 
-## The supported service
+Each `plan` and `sync` stage starts in an empty directory that only that stage can use, and removes the directory when the stage ends. The stage has no copy of an earlier run's read to compare against, so it reads in full. The `verify` and `apply` stages use the saved plan and do not run an extraction.
 
-The managed `plan` and `sync` stages begin in a private empty directory they create for
-themselves and release when the stage ends. They inherit no side snapshot and no cursor from
-an earlier run, so each is an explicit cold start and extracts in full. The `verify` and
-`apply` stages do not extract: `verify` reads the saved plan back, and `apply` opens and
-applies it.
+To confirm this for a run, view it with `infrahub-sync runs show`, which prints the read `mode` `full` for each side that was read. See [Follow the stages of a plan](../plan-and-apply/create-review-apply.mdx#follow-the-stages-of-a-plan).
 
-`incremental.full_resync_every` remains schema-valid, and a package declaring it is still
-accepted, but it governs nothing on this path: with no earlier run's state to carry forward
-(no **predecessor state**) there is nothing for a cadence to count. Carrying that state
-across workers (**predecessor hydration**) and the cadence that would pace it are later
-work; until they exist, every managed extraction (`plan` and `sync`) is full.
+## The `incremental` setting
 
-## Direct execution
+`incremental` accepts `full_resync_every` (integer, default `10`). No code reads the value. A sync configuration that declares `incremental` is registered and runs, and every `plan` and `sync` stage reads in full.
 
-Direct non-service execution keeps the engine's own cache layout, where **cursors**
-(per-adapter bookmarks of what was already read), **side snapshots** (a saved copy of the
-prior extraction used to detect changes), and the **schema sub-hash** (a digest of the
-mapped schema, used to invalidate a cursor when the mapping changes) live under the run's
-cache root. The incremental path and the adapter cursor contract are implemented there.
-Every managed stage that extracts (`plan` and `sync`) requests a full extraction (`full_extract=True`), so incremental
-extraction is not reachable through the managed path. No supported entry point sets
-`full_extract=False`. A call that sets it and reuses a persistent cache root across runs
-reaches the per-resource incremental branch when a prior successful run exists there with a
-matching schema sub-hash. No product code writes the cursor sidecar there either, though, so
-every resource still falls back to a full extraction on that path too, one resource at a
-time, instead of reading only what changed.
+Validation reports the warning `optional-feature-unqualified` when the source adapter does not declare support for incremental extraction in its capability declaration (`incremental_extraction`). A warning does not prevent a sync. See [Validation messages](./validation-messages.mdx). The declarations of these adapters set `incremental_extraction` to `true`:
 
-## What a saved plan records about deletes
+- Infrahub, bundled with Infrahub Sync.
+- NetBox and Nautobot, in `opsmill/infrahub-sync-adapters` (checked on `origin/main`).
 
-Timestamp-based incremental extraction can miss deleted source rows, so a plan records
-whether its deletes were derived from a fully enumerated source and destination. When either
-side did not run a full extract, the saved plan reports `delete_operations_computed:
-false`, and `runs plan` discloses that the review may omit destination deletes. A run that
-extracted both sides in full records `true`.
+The other adapters in `opsmill/infrahub-sync-adapters` set it to `false`. When one of these is the source adapter and the sync configuration declares `incremental`, validation reports the warning. When the source adapter declares support, validation reports no warning, and the run still reads in full.
 
-Current timestamp-capable adapters include NetBox, Nautobot, and Infrahub. Other adapters
-use full extraction unless their capability contract says otherwise.
+{/* TODO(release): `opsmill/infrahub-sync-adapters` is private today and no adapter tag exists yet. State how a reader gets the adapter declarations once the first tag is published. Who can supply it: the maintainers. */}
+
+## Moving a 2.x configuration
+
+`infrahub-sync configs convert` keeps the `incremental` key only when the source adapter declares support for incremental extraction. Otherwise, it leaves the key out and lists it among the dropped keys with the reason `the <source> source does not support incremental extraction in V3`.
+
+The 2.x options that forced or stopped a full extraction do not exist in the 3.0 command line. The [release 2.0.0 notes](../release-notes/infrahub-sync/release-2_0_0.mdx) describe them for the 2.x release.
+
+## Deletes in a plan
+
+A plan records a delete operation for each destination node that has no matching source record, except the nodes that Infrahub created itself. `apply` does not execute delete operations: `plan` and `runs plan` print the number of recorded deletes and state that none will be executed.
+
+A plan derives deletes only when both sides were read in full. A read of only the changed records gives an incomplete list, and a comparison against it can produce deletes that do not exist or miss deletes that do. Every 3.0 read is full, so the plan summary field `delete_operations_computed` is `true`. `plan` and `runs plan` print `Delete operations were NOT computed for this plan; the review may omit destination deletes.` only when the field is `false`.
+
+## How incremental reads work in the engine
+
+{/* TODO: Move this section to `dev/knowledge/incremental-and-cache.md`, which already covers the cursor tiers, the adapter hooks and the cache layout, and then remove it from this page. The page then holds only the sections above. Who can do it: the maintainers, with the plan's contributor documentation move (plan line 275). */}
+
+The engine still has an incremental path, and no 3.0 stage uses it.
+
+Direct, non-service execution keeps the engine's cache layout under the run's cache root:
+
+- A cursor is a per-adapter bookmark of what a run already read, saved in `cursors.json`.
+- A side snapshot is a saved copy of the extraction of one side, one file per kind.
+- The schema sub-hash is a digest of the mapped schema, saved in `schema-sub-hash.txt`. An earlier run with a different schema sub-hash disables the incremental path.
+
+`execute_run` takes `full_extract`, which defaults to `True`, and the service passes no other value. The engine reads incrementally only when a caller sets `full_extract=False`, an earlier successful run exists in the cache root and its schema sub-hash matches. For each kind, the engine then needs a snapshot, a cursor marked safe and a cursor tier that matches the adapter. When one of them is missing, the engine reads that kind in full.
+
+No product code writes `cursors.json`: `Potenda.persist_cursors_for_run` has no caller. Every kind therefore also reads in full on this path. No adapter supplies a safe cursor either.
+
+The product store records `runs_since_full_extract` for each configuration after a successful write. The service always records a full extract, so the value stays `0`, and no code compares it with `full_resync_every`.

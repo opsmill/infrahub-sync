@@ -1,0 +1,69 @@
+---
+title: Ways to work with Infrahub Sync
+description: Compare the web interface, the CLI, the Python client and the HTTP API to choose which one each person and each tool uses to register configurations, start syncs and follow runs.
+---
+
+Infrahub Sync has four interfaces: the web interface, the CLI, the Python client and the HTTP API. All four call the same Sync API, so a sync that one of them starts is listed in the others, and you do not have to choose one interface for your whole team. Choose for each person and each tool according to what starts the work.
+
+Each person and each script acts as an account. A person signs in with an account name and a password, and a script presents an API token that an account created. The Sync API records each run and each change with the name of the account, whichever interface was used, and what an account can do depends on its roles, not on the interface ([Manage accounts](../deploy/security/accounts.mdx)).
+
+{/* TODO: the product owner confirms the "when to use" sentences below. They are recommendations from the documentation plan; their sources (roadmap INFP-646 and INFP-664) were not checked (dev/specs/docs/introduction-interfaces.md, question 1). */}
+
+## Web interface
+
+**When to use it.** Use the web interface to review plans and follow syncs without a terminal, for example to confirm that scheduled syncs ran or to find why one stopped.
+
+**What it can do.** Every task in the table below except the conversion of a V1 or V2 configuration file. Which pages and buttons you see depends on the roles of your account.
+
+**Reference.** [Use the web interface](./web-interface.mdx) describes each page and how to sign in.
+
+## CLI
+
+**When to use it.** Use the CLI for work that you do from a shell or that a shell script repeats. Some commands accept `--json` to print the answer of the Sync API as JSON, so a script does not parse text.
+
+**What it can do.** Every task in the table below. Two commands have no counterpart in the other interfaces: `configs convert` reads a V1 or V2 `config.yml` and writes a sync configuration, and `demo prepare` prepares the NetBox demonstration.
+
+**Reference.** [CLI reference](../reference/cli.mdx) lists every command and option.
+
+## Python client
+
+**When to use it.** Use the Python client from an orchestrator or a service written in Python.
+
+**What it can do.** Every task in the table below except the conversion of a configuration file. `SyncClient` sends typed requests to the Sync API and returns typed resources. It does not load an adapter or run a sync in your process.
+
+**Reference.** [Python client reference](../reference/python-api.mdx) lists the methods and request types. [Script syncs with the Python client](../automate/python-client.mdx) gives the order of calls in a sync.
+
+## HTTP API
+
+**When to use it.** Use the HTTP API from any system that cannot import the Python client. The CLI, the web interface and the Python client are clients of it.
+
+**What it can do.** Every task in the table below except the conversion of a configuration file.
+
+**Reference.** [HTTP API reference](../reference/sync-http-api.mdx) lists the routes. [Call the Sync HTTP API](../automate/http-api.mdx) shows how to start a sync over HTTP and follow it to its end.
+
+## Tasks by interface
+
+| Task | Web interface | CLI | Python client |
+|---|---|---|---|
+| Register a configuration or a new version | Yes | Yes | Yes |
+| Start a plan or a `sync` | Yes | Yes | Yes |
+| Read a plan and its results | Yes | Yes | Yes |
+| Read the logs of a run | Yes | Yes | Yes |
+| Verify, apply, resume | Yes | Yes | Yes |
+| Cancel a run or withdraw a plan | Yes | Yes | Yes |
+| Create and manage schedules | Yes | Yes | Yes |
+| List events | Yes, in the history of a schedule | Yes | Yes |
+| Manage stored credentials | Yes | Yes | Yes |
+| Install and view adapters | Yes | Yes | Yes |
+| Manage accounts and roles | Yes | Yes | Yes |
+| Create your own API tokens | Yes | Yes | Yes |
+| Convert a V1 or V2 configuration file | No | Yes | No |
+
+The table has no HTTP API column, because the HTTP API serves every task in it except the conversion of a configuration file, which only the CLI offers.
+
+## Where to go next
+
+- Read [How Infrahub Sync works](./how-it-works.mdx) for the stages that each interface starts and follows.
+- Read [Architecture](./architecture.mdx) for the services behind the Sync API.
+- Read [Start syncs from cron, CI or an orchestrator](../automated-syncs/external-schedulers.mdx) to start syncs from a scheduler outside Infrahub Sync.
+- Read [Manage accounts](../deploy/security/accounts.mdx) for accounts, roles and API tokens.

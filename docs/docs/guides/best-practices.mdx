@@ -1,0 +1,101 @@
+---
+title: Best practices for running syncs in production
+description: Choose which system owns which data, how often to sync, when a person reviews changes, how to split sync configurations and what to monitor, with a rule and the reason for each choice.
+---
+
+When a team relies on a sync, other automation reads the data that the sync writes, and nobody starts or watches each sync. Before a sync runs without a person, you decide which system owns which data, how often to sync, when a second person reviews the changes, how to split the work between sync configurations and what to monitor. Large syncs and a one-time migration add two more choices. Each practice below has a rule, the reason for it and a link to the page that describes how to carry it out.
+
+{/* TODO: the recommendations of the product owner and the solution architects are not available. Where a practice names a recommendation that no source gives, a comment marks it. Questions 17 and 27 of the best practices questions page come first. */}
+
+## 1. Decide which system owns which data
+
+Decide the owner of each kind of node, and of each attribute of a kind, before the first scheduled sync, and map only the data that the source owns. In the sync configuration, a kind is an entry of `schema_mapping`, an attribute is a field of that entry, and a subset of a kind is a filter on the source records. See [Schema mapping reference](../reference/schema-mapping.mdx) and [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx).
+
+The reason is what a sync does to a node that matches a source record:
+
+- It overwrites the mapped attributes with the values from the source, so an edit in Infrahub to a mapped attribute is replaced at the next sync.
+- It does not change an attribute that the mapping does not name (`infrahub_sync/plan/derive.py` lines 848 to 852 build the payload from the mapped fields, and `infrahub_sync/adapters/infrahub.py`, the `apply_planned_operation` docstring). An attribute that people maintain in Infrahub is safe when you leave it out of the mapping.
+- It sets a mapped relationship to the peers in the source, so a peer that someone added in Infrahub is removed.
+- It does not delete a node whose source record is gone. The plan lists the delete, and apply does not run it.
+
+To record which values a sync wrote, set the `protect` setting of the Infrahub adapter. It is off by default, and with `protect: true` the sync marks every value it creates or changes as protected. See [Protection](../integrations/infrahub.mdx#protection).
+
+A plan records the Infrahub account whose token the sync uses, and apply refuses a plan when it runs with a different account. Create the plan and apply it with the same account.
+
+{/* TODO: whether to use one Infrahub account for each sync configuration is a recommendation that no source gives. The code records one import account for each plan and does not require one account for each configuration. */}
+
+## 2. Sync no more often than the data changes
+
+Choose the interval from how old the data in Infrahub may be. Each sync reads every record of each mapped kind in the source and in Infrahub, and writes only the differences. With a shorter interval, each read is repeated more often, and a large source sets a lower limit on the interval because a sync must end before the next one starts.
+
+The shortest cadence of a schedule is one minute. When a start falls while another sync of the same sync configuration is in progress, whoever started it, the schedule skips the start by default and records it as skipped, which is not a failure. With the `queue` policy, one start waits. Check that each sync ends before the next start. [Overview of Automated syncs](../automated-syncs/overview.mdx#how-often-to-sync) lists the common intervals.
+
+## 3. Write to a review branch when a person must check the change
+
+A schedule writes to a review branch by default: each sync writes to a new Infrahub branch and opens a Proposed Change, so the merge is the review. A schedule that writes to the default branch applies each sync with nobody reviewing it. Choose a review branch for any data that a person must check before it reaches the default branch.
+
+Three behaviors affect this choice:
+
+- A sync that a person starts with the command line, the Python client or the HTTP API writes straight to the destination branch. Only a schedule has branch review.
+- Only an Infrahub destination has branches. A schedule with branch review is refused for another destination.
+- The next scheduled sync deletes an edit on the review branch, unless the Proposed Change is approved first or the edit is made on another branch.
+
+When the plan of a scheduled sync leaves out records, a sync that writes to the default branch stops after the plan unless you turn on the left-out setting. See [Schedule syncs](../automated-syncs/schedule.mdx#where-the-sync-writes) and [Review changes in a Proposed Change](../plan-and-apply/proposed-change.mdx).
+
+{/* TODO: when to choose the default branch instead of a review branch is not decided. Question 17 of the best practices questions page. */}
+
+## 4. Split work between sync configurations
+
+A sync configuration has one source and one destination, and at most one schedule that is not deleted. Split work by source system, and keep the kinds that refer to each other in the same sync configuration: a `reference` names a kind that the same sync configuration also maps, and no setting lets one sync configuration refer to another. See [References to other kinds](../reference/schema-mapping.mdx#references-to-other-kinds).
+
+The count of failed syncs in a row belongs to each schedule, so repeated failures of one sync configuration stop only its own schedule. A schedule holds the version that it names. After you register a newer version of the sync configuration, change the schedule to use it.
+
+Two sync configurations that map different attributes of the same kind do not overwrite each other's attributes, because a sync does not change an attribute that its mapping does not name. Two that map the same attribute overwrite each other, and the value is the one from the sync that wrote last.
+
+When two sync configurations map the same kind, the plan of each lists a deletion for every node of that kind that only the other sync configuration wrote. A plan reads every node of each mapped kind in Infrahub, and does not select the nodes by sync configuration, so a node with no record in this sync configuration's source system counts as a deletion. The plan lists these deletions only when Infrahub Sync read both the source system and the destination in full, and an apply never runs a deletion, so the nodes stay in Infrahub. See [What a plan lists and what it does not apply](../plan-and-apply/overview.mdx#what-a-plan-lists-and-what-it-does-not-apply).
+
+## 5. Monitor the schedule and choose a recovery
+
+Infrahub Sync sends no notification when a scheduled sync fails, when a start is skipped or missed, or when a schedule stops. Check the schedule in the web interface or with the `schedules` commands, or connect a monitoring tool to the same Sync API routes. A schedule stops after five syncs in a row that failed, were interrupted or ended with an unknown outcome, and when its owner's account is disabled or deleted. A schedule does not run a failed start again: the next start runs as usual.
+
+A worker asks the Sync API for the value of each stored credential at a scheduled start, so monitor the Sync API and the Prefect server as well as the schedule.
+
+The recovery depends on the outcome of the sync:
+
+- `failed`: the failed change is known not to have been written. Remove the cause and create a new plan.
+- `ambiguous`: a change may have been written. Check the destination, then resume the sync or create a new plan.
+
+See [Check a schedule](../automated-syncs/manage-schedules.mdx#check-a-schedule-in-every-interface), [A stopped schedule](../automated-syncs/manage-schedules.mdx#why-a-schedule-stopped-and-how-to-restart-it) and [Recover a failed sync](../history-and-recovery/recover.mdx#find-which-case-the-sync-is-in).
+
+{/* TODO: the monitoring that the team recommends is not decided (question 27). */}
+
+## 6. Review a large plan in samples
+
+Infrahub Sync stores each saved plan, with the source snapshots it covers, as one checkpoint of at most 64 MiB (`MAX_BUNDLE_BYTES` in `infrahub_sync/product_store/bundle.py`). A plan over that size is refused when it is stored, so the plan fails and nothing is written to the destination. The code has no setting to raise the limit. Keep each plan below it by giving each sync configuration fewer kinds or a filter on its records, as in practice 4. See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#size).
+
+To review a plan that is too large to read in full, start with the `--samples` option. See [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
+
+{/* TODO: the number of records at which a plan reaches 64 MiB depends on the size of each record and is not known. A plan of about 88,000 records was reported as 66.5 MiB, and the platforms page says such a sync stops. The error that a reader sees for an oversized plan is not known. A maintainer can name both (questions 36 to 39). Link the planned page "Run large syncs" when it exists. */}
+
+## 7. Treat a one-time migration and a continuous sync differently
+
+In a migration, you move the data one model at a time while the old system keeps running. A continuous sync from a system that another team owns has no end date, so the ownership decisions of practice 1 hold for as long as the sync runs.
+
+Two rules apply because of how a sync matches nodes:
+
+- Fix the [`identifiers`](../reference/schema-mapping.mdx#identifiers) of each kind before the first sync that you rely on. A sync matches a source record to a node by its identifiers, so a changed identifier value creates a new node beside the old one, and the plan lists the old one as a delete that apply does not run.
+- Create and apply the first plans on a branch with the `--branch` option, and read the plan of each model before you apply it. Only an Infrahub destination has branches.
+
+When a kind moves to Infrahub, remove it from the mapping before people start editing it there, because each sync overwrites the mapped attributes of a node that matches a source record.
+
+{/* TODO: the practices for a migration compared with a continuous sync are not decided by a source: when identifiers are final, whether to rehearse on a branch, and when ownership of a kind moves to Infrahub (questions 40 to 43). The two rules and the last paragraph are reasoned from the behavior described above and need confirmation from the product owner. */}
+
+See [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx) for the phases of a migration.
+
+## Related pages
+
+- [Overview of Automated syncs](../automated-syncs/overview.mdx): the ways to start syncs, the intervals and the commands to check a schedule.
+- [Schedule syncs](../automated-syncs/schedule.mdx): the write targets, the overlap policy, missed starts and the stop of a schedule.
+- [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx): create, review and apply a plan.
+- [Recover a failed sync](../history-and-recovery/recover.mdx): find the case a failed sync is in and resume it.
+- [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx): the limits of the product.
