@@ -163,5 +163,9 @@ Once Infrahub provides the query, the Infrahub adapter of infrahub-sync would:
 - use the list of deleted nodes, if Infrahub can provide it, in place of the read of every node
   id.
 
-Whether a warm plan may leave out proposals to delete nodes, and how often a full read runs to
-find them, is not decided yet.
+Two related decisions were made on 2026-12-11 ([spec.md](spec.md), FR-017 and FR-018):
+
+- a plan that reads only the changed destination nodes still proposes deletes, when the source was
+  read in full and the read of every node id kept the destination store exact;
+- the configuration key `incremental.full_resync_every` makes every Nth plan read both sides in full (10 by
+  default).
