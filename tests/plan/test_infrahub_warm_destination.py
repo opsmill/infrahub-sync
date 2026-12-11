@@ -255,6 +255,7 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
     retain: bool = False,
     schema_subhash: str = SCHEMA_SUBHASH,
     tags_reference: bool = True,
+    client_class: type[WarmClient] = WarmClient,
 ) -> Plan:
     """Plan the sync of `records` to a destination holding `nodes`, with a new client.
 
@@ -262,7 +263,7 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
     run is recorded as a successful dry run, so the next plan can read warm from it.
     """
     config = _config(tags_reference=tags_reference)
-    client = WarmClient(nodes)
+    client = client_class(nodes)
     destination = destination_class(client)
     destination.config = config
     destination.schema = dict(KEYED_SCHEMAS)
@@ -421,6 +422,40 @@ def test_an_added_node_is_read_and_planned_as_a_full_plan_plans_it() -> None:
     assert warm.creates_and_updates() == full.creates_and_updates()
     assert not [operation for operation in warm.creates_and_updates() if operation["action"] == "create"]
     assert warm.stored() == full.stored()
+
+
+class DeletingBetweenPagesClient(WarmClient):
+    """`WarmClient` with pages of 10 ids, which deletes `device-0` once the first page of device ids is read.
+
+    The later pages then start one node further on, so the id-only read skips `device-10`.
+    """
+
+    def __init__(self, nodes: WarmNodes) -> None:
+        super().__init__(nodes, pagination_size=10)
+        self.deleted = False
+
+    def execute_graphql(self, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
+        response = super().execute_graphql(*args, **kwargs)
+        is_id_page = self.calls and self.calls[-1][0] == "id_only" and self.calls[-1][1]["kind"] == DEVICE_KIND
+        if is_id_page and not self.deleted:
+            self.warm_nodes.delete(DEVICE_KIND, "device-0")
+            self.deleted = True
+        return response
+
+
+def test_a_node_skipped_by_a_deletion_between_two_pages_keeps_its_record() -> None:
+    """A deletion between two pages of the id-only read moves an existing node off the pages; the confirmation read finds it."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    run_plan(nodes, records, FIRST_RUN, retain=True)
+
+    warm = run_plan(nodes, records, SECOND_RUN, client_class=DeletingBetweenPagesClient)
+
+    assert warm.client.ids_returned == 29 + len(SITES) + len(TAGS)
+    confirmations = [kwargs for name, kwargs in warm.client.calls if name == "id_confirm"]
+    assert confirmations == [{"kind": DEVICE_KIND, "ids": ["device-10"], "limit": 1}]
+    assert (_device_name(10), "device-10") in warm.stored()[DEVICE_KIND]
+    assert sorted(warm.kind_reads) == [(kind, "warm", "changed nodes only") for kind in sorted(LOAD_ORDER)]
 
 
 def test_a_schema_hash_change_reads_the_destination_in_full() -> None:

@@ -311,6 +311,87 @@ def test_engine_reads_in_full_when_the_id_only_read_fails_or_returns_nothing(
     assert potenda._side_full_extract["B"] is True
 
 
+class _ConfirmingDestination(_IdOnlyDestination):
+    """A destination that also confirms, by a second read, which missing node ids have no node."""
+
+    def __init__(self, *, existing: list[str], still_missing: set[Any] | Exception) -> None:
+        super().__init__(existing=existing)
+        self.still_missing = still_missing
+        self.asked: list[set[str]] = []
+
+    def confirm_missing_local_ids(self, _model_name: str, local_ids: Iterable[str]) -> set[Any]:
+        self.calls.append("confirm")
+        self.asked.append(set(local_ids))
+        if isinstance(self.still_missing, Exception):
+            raise self.still_missing
+        return self.still_missing
+
+
+THREE_ROWS: list[dict[str, Any]] = [*SNAPSHOT_ROWS, {"name": "device-c", "description": "c", "local_id": "L3"}]
+
+
+def test_engine_keeps_a_record_whose_node_the_confirmation_read_finds(tmp_path: Path) -> None:
+    """A node the id-only read skipped, but that exists, keeps its record and the kind stays warm."""
+    destination = _ConfirmingDestination(existing=["L1"], still_missing=set())
+    potenda = _warm_potenda(tmp_path, destination)
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert _stored(destination) == {"device-a": "L1", "device-b": "L2"}
+    assert destination.calls == ["delta", "ids", "confirm"]
+    assert destination.asked == [{"L2"}]
+    assert _device_kind_reads(events) == [("warm", "changed nodes only")]
+
+
+@pytest.mark.parametrize(
+    "still_missing",
+    [
+        pytest.param({"3", "1"}, id="text-ids"),
+        pytest.param({3, 1}, id="integer-ids"),
+    ],
+)
+def test_engine_drops_only_the_confirmed_missing_nodes(tmp_path: Path, still_missing: set[Any]) -> None:
+    """Only a missing node the confirmation read also misses is dropped; an id it names that was not missing is kept."""
+    rows = [{**row, "local_id": row["local_id"].removeprefix("L")} for row in THREE_ROWS]
+    destination = _ConfirmingDestination(existing=["1"], still_missing=still_missing)
+    potenda = _warm_potenda(tmp_path, destination, rows)
+
+    potenda.load_one_side(side="B", adapter=destination)
+
+    assert _stored(destination) == {"device-a": "1", "device-b": "2"}
+    assert destination.asked == [{"2", "3"}]
+    assert "model_loader" not in destination.calls
+
+
+def test_engine_reads_in_full_when_the_confirmation_read_fails(tmp_path: Path) -> None:
+    """A failed confirmation read sends the kind to a full read, as a failed id-only read does."""
+    destination = _ConfirmingDestination(existing=["L1"], still_missing=RuntimeError("refused"))
+    potenda = _warm_potenda(tmp_path, destination)
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.calls == ["delta", "ids", "confirm", "model_loader"]
+    assert _stored(destination) == {"full-1": "F1", "full-2": "F2"}
+    assert _device_kind_reads(events) == [("full", "id-only read failed")]
+
+
+def test_engine_sends_no_confirmation_read_when_no_node_is_missing(tmp_path: Path) -> None:
+    destination = _ConfirmingDestination(existing=["L1", "L2"], still_missing=RuntimeError("not expected"))
+    potenda = _warm_potenda(tmp_path, destination)
+
+    potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.calls == ["delta", "ids"]
+    assert _stored(destination) == {"device-a": "L1", "device-b": "L2"}
+
+
+def test_default_confirm_missing_local_ids_returns_the_given_ids() -> None:
+    """The default hook trusts the id-only read: every missing id is confirmed."""
+    assert _BareAdapter().confirm_missing_local_ids("InfraDevice", ["id-1", "id-2"]) == {"id-1", "id-2"}
+
+
 def test_engine_reads_in_full_on_an_identity_collision(tmp_path: Path) -> None:
     """A collision discards the kind's records; the store then holds the full read's records only."""
     destination = _IdOnlyDestination(deltas=[{"name": "device-b", "local_id": "L3"}], existing=["L1", "L2", "L3"])

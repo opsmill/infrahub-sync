@@ -13,6 +13,7 @@ keeps every node it read, so each plan uses a new client over the same state. Th
 from __future__ import annotations
 
 import copy
+import json
 import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -179,7 +180,10 @@ class WarmClient(MetadataClient):
     - `execute_graphql` serves an id-only read: any query other than the account and version
       queries that names a kind of the schema. It reads `offset` and `limit` from the query
       text or from `variables`, and answers `{kind: {"count": <all nodes of the kind>,
-      "edges": [{"node": {"id": ...}}]}}`. Set `id_read_error` to make it raise instead.
+      "edges": [{"node": {"id": ...}}]}}`. A query that names `ids` in its text is a
+      confirmation read (`confirm_missing_local_ids`): it answers the ids of that list whose
+      node exists, at most `limit`, and records the call as `id_confirm`. Set `id_read_error`
+      to make either read raise instead.
 
     Counters, as plain attributes:
 
@@ -188,6 +192,7 @@ class WarmClient(MetadataClient):
     - `peers_read`: nodes returned by `filters` with `ids`, the request `_load_missing_peers`
       sends to read peers absent from the store.
     - `ids_returned`: ids returned by the id-only read.
+    - `ids_confirmed`: ids returned by the confirmation read.
 
     `calls` records every request, as in `MetadataClient`, with the name `id_only` for an
     id-only read.
@@ -202,6 +207,7 @@ class WarmClient(MetadataClient):
         self.nodes_with_values = 0
         self.peers_read = 0
         self.ids_returned = 0
+        self.ids_confirmed = 0
         self.id_read_error: Exception | None = None
 
     def execute_graphql(self, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -215,13 +221,25 @@ class WarmClient(MetadataClient):
         variables = kwargs.get("variables") or {}
         offset = _query_int(query, variables, "offset") or 0
         limit = _query_int(query, variables, "limit")
-        self.calls.append(("id_only", {"kind": kind, "offset": offset, "limit": limit, "at": kwargs.get("at")}))
+        asked = re.search(r"\bids\s*:\s*(\[[^\]]*\])", query)
+        if asked is not None:
+            return self._confirm_ids(kind, json.loads(asked.group(1)), limit)
+        self.calls.append(("id_only", {"kind": kind, "offset": offset, "limit": limit}))
         if self.id_read_error is not None:
             raise self.id_read_error
         ids = self.warm_nodes.ids(kind)
         page = ids[offset : offset + limit] if limit is not None else ids[offset:]
         self.ids_returned += len(page)
         return {kind: {"count": len(ids), "edges": [{"node": {"id": node_id}} for node_id in page]}}
+
+    def _confirm_ids(self, kind: str, ids: list[str], limit: int | None) -> dict[str, Any]:
+        """Answer a confirmation read: the ids of `ids` whose node exists, at most `limit` of them."""
+        self.calls.append(("id_confirm", {"kind": kind, "ids": ids, "limit": limit}))
+        if self.id_read_error is not None:
+            raise self.id_read_error
+        found = [node_id for node_id in self.warm_nodes.ids(kind) if node_id in set(ids)][:limit]
+        self.ids_confirmed += len(found)
+        return {kind: {"edges": [{"node": {"id": node_id}} for node_id in found]}}
 
     def _warm_read(self, **kwargs: Any) -> list[InfrahubNodeSync]:  # noqa: ANN401
         kind = kwargs["kind"]

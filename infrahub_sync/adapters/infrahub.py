@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 from collections.abc import Mapping
@@ -19,7 +20,6 @@ from infrahub_sdk import (
 )
 from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, NodeNotFoundError, SchemaNotFoundError
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
-from infrahub_sdk.timestamp import Timestamp
 from packaging.version import InvalidVersion, Version
 
 from infrahub_sync import (
@@ -154,6 +154,10 @@ _TIMESTAMP_FILTER_KW = "node_metadata__updated_at__after"
 # One page of the node ids of a kind: the id of each node and the number of nodes, nothing else
 # (`InfrahubAdapter.list_existing_local_ids`). The kind's GraphQL field has the kind's name.
 _NODE_IDS_QUERY = "query ($offset: Int, $limit: Int) {{ {kind}(offset: $offset, limit: $limit) {{ count edges {{ node {{ id }} }} }} }}"
+# The nodes of a kind among a page of ids, the id of each node only
+# (`InfrahubAdapter.confirm_missing_local_ids`). `ids` is a JSON list of strings, which is
+# also a GraphQL list of strings.
+_NODE_IDS_CONFIRM_QUERY = "query {{ {kind}(ids: {ids}, limit: {limit}) {{ edges {{ node {{ id }} }} }} }}"
 
 # The creator Infrahub records in the node metadata of a node it creates itself, such as the
 # `IpamNamespace` named `default` of every branch (spec 019 research R2, probe of T001).
@@ -174,7 +178,7 @@ new branch finds a node of that kind.
 """
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, MutableMapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, MutableMapping, Sequence
 
     from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.node.property import NodeProperty
@@ -1507,10 +1511,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         One GraphQL query per page asks for the id of each node and the number of nodes, with
         the page size the full read uses (`client.pagination_size`, as `_read_all` pages through
         the SDK). The pages are read in order until `count` ids are read or a page is empty.
-        Every page asks for the nodes at one time (`at`), taken on this host before the first
-        page: a node deleted between two pages then moves no other id off a page. A refused
-        query raises the SDK error, such as `AuthenticationError` for an HTTP 403; the engine
-        then reads the kind in full (research R5).
+        A node deleted between two pages moves the later nodes one place back, so one existing
+        id can be missing from the read; `confirm_missing_local_ids` reads the missing ids
+        again before the engine drops a record. A refused query raises the SDK error, such as
+        `AuthenticationError` for an HTTP 403; the engine then reads the kind in full
+        (research R5).
 
         Raises:
             NotImplementedError: the kind is not in the schema.
@@ -1521,14 +1526,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
 
         page_size = self.client.pagination_size
         query = _NODE_IDS_QUERY.format(kind=model_name)
-        read_at = Timestamp().to_string()
         offset = 0
         while True:
             response = self.client.execute_graphql(
                 query=query,
                 variables={"offset": offset, "limit": page_size},
                 branch_name=self.client.default_branch,
-                at=read_at,
                 tracker=f"query-{model_name.lower()}-ids-page{offset // page_size + 1}",
             )
             result = response[model_name]
@@ -1538,6 +1541,36 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             offset += page_size
             if not edges or offset >= result["count"]:
                 return
+
+    def confirm_missing_local_ids(self, model_name: str, local_ids: Collection[str]) -> set[str]:
+        """Return, among `local_ids`, the node ids of `model_name` that no node has now.
+
+        Reads the given ids again with the kind's `ids` filter, asking for the id of each node
+        only. The ids are sorted and sent in pages of `client.pagination_size`, each request
+        with `limit` set to the number of ids it names, as `_load_missing_peers` reads peers.
+        The ids are written into the query text as a JSON list, as the SDK writes a list of
+        text values. A refused
+        query raises the SDK error; the engine then reads the kind in full (research R5).
+
+        Raises:
+            NotImplementedError: the kind is not in the schema.
+        """
+        if model_name not in self.schema:
+            msg = f"Infrahub: model {model_name!r} not in schema; no confirmation read"
+            raise NotImplementedError(msg)
+
+        asked = sorted({str(local_id) for local_id in local_ids})
+        found: set[str] = set()
+        page_size = self.client.pagination_size
+        for start in range(0, len(asked), page_size):
+            chunk = asked[start : start + page_size]
+            response = self.client.execute_graphql(
+                query=_NODE_IDS_CONFIRM_QUERY.format(kind=model_name, ids=json.dumps(chunk), limit=len(chunk)),
+                branch_name=self.client.default_branch,
+                tracker=f"query-{model_name.lower()}-confirm-ids-page{start // page_size + 1}",
+            )
+            found.update(str(edge["node"]["id"]) for edge in response[model_name]["edges"])
+        return set(asked) - found
 
     def peer_kinds_of(self, model_name: str) -> set[str]:
         """Return the kinds whose unique ids the records of `model_name` hold as peers.

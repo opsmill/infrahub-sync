@@ -27,7 +27,7 @@ from infrahub_sync.plan.models import NOT_IN_SOURCE_VALUE_PREFIX, SourceRecordRe
 from infrahub_sync.warm_read import WarmSourceReadMixin
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Collection, Iterable, Sequence
 
     from diffsync.store import BaseStore
 
@@ -1087,6 +1087,17 @@ class DiffSyncMixin(WarmSourceReadMixin):  # pylint: disable=too-many-public-met
     def implements_list_existing_local_ids(self) -> bool:
         """Tell whether this adapter implements `list_existing_local_ids`."""
         return type(self).list_existing_local_ids is not DiffSyncMixin.list_existing_local_ids
+
+    def confirm_missing_local_ids(self, model_name: str, local_ids: Collection[str]) -> set[str]:  # noqa: ARG002  # pylint: disable=unused-argument  # hook
+        """Return, among `local_ids`, the destination record ids of `model_name` whose record does not exist now.
+
+        A warm read of a destination kind calls it with the ids of the stored records that the
+        id-only read did not return, and drops only the records of the ids it returns. An
+        adapter whose id-only read can miss an existing record, such as a read in pages while
+        records are deleted, overrides it with a second read of these ids. The default trusts
+        the id-only read and returns every given id. A failure sends the kind to a full read.
+        """
+        return {str(local_id) for local_id in local_ids}
 
     def peer_kinds_of(self, model_name: str) -> set[str]:
         """Return the kinds whose unique ids the records of `model_name` hold as peers.

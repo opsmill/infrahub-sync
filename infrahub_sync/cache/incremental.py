@@ -418,6 +418,11 @@ def unknown_local_ids(adapter: Adapter, model_cls: type[DiffSyncModel], existing
     return {str(local_id) for local_id in existing} - known
 
 
+def stored_local_ids(adapter: Adapter, model_cls: type[DiffSyncModel]) -> set[str]:
+    """The node ids, as text, of the stored records of a destination kind that carry one."""
+    return {local_id for record in adapter.get_all(model_cls) if (local_id := _local_id_of(record)) is not None}
+
+
 def drop_missing_local_ids(
     adapter: Adapter,
     resource: str,  # noqa: ARG001  # pylint: disable=unused-argument  # named for the caller's log and symmetry
@@ -426,9 +431,10 @@ def drop_missing_local_ids(
 ) -> int:
     """Remove the stored records of a destination kind whose `local_id` is not in `existing`.
 
-    `existing` holds the node ids the id-only read returned; a record whose node is not among
-    them was deleted since the previous plan. Both sides are compared as text. A record with
-    no `local_id` is never removed: the id-only read cannot tell whether its node exists.
+    `existing` holds the node ids to keep: the ids the id-only read returned, and the missing
+    ids whose node the confirmation read found. A record whose node is not among them was
+    deleted since the previous plan. Both sides are compared as text. A record with no
+    `local_id` is never removed: the id-only read cannot tell whether its node exists.
     Returns the number of records removed.
     """
     existing_ids = {str(local_id) for local_id in existing}

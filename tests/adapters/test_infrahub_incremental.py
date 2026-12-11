@@ -384,25 +384,89 @@ def test_existing_local_ids_reads_several_pages_with_the_page_size_of_the_full_r
     assert destination.client.ids_returned == 3  # ty: ignore[unresolved-attribute]
 
 
-def test_existing_local_ids_reads_every_page_at_one_time_taken_before_the_first_page() -> None:
-    """Every page asks for the nodes at one time, so a node deleted between pages moves no id off a page."""
-    from datetime import UTC, datetime
-
+def test_existing_local_ids_sends_no_read_time() -> None:
+    """No page names a time (`at`): the time of the sync host is not a time of the Infrahub server."""
     from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
 
     destination = _warm_destination(seeded_nodes(), page_size=1)
-    before = datetime.now(UTC)
+    client = destination.client
+    sent: list[dict[str, Any]] = []
+    execute = client.execute_graphql
 
-    ids = list(destination.list_existing_local_ids(DEVICE_KIND))
+    def recording_execute(*args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
+        sent.append(kwargs)
+        return execute(*args, **kwargs)
 
-    after = datetime.now(UTC)
-    assert ids == ["device-1", "device-2", "device-3"]
-    pages = _id_reads(destination)
-    assert len(pages) == 3
-    at = pages[0]["at"]
-    assert at is not None
-    assert all(page["at"] == at for page in pages)
-    assert before <= datetime.fromisoformat(str(at)) <= after
+    client.execute_graphql = recording_execute  # ty: ignore[invalid-assignment]
+
+    assert list(destination.list_existing_local_ids(DEVICE_KIND)) == ["device-1", "device-2", "device-3"]
+    assert len(sent) == 3
+    assert all(kwargs.get("at") is None for kwargs in sent)
+
+
+def _id_confirmations(destination: "WarmDestination") -> list[dict[str, Any]]:
+    """The confirmation reads the destination's client received: kind, ids and limit of each request."""
+    return [kwargs for name, kwargs in destination.client.calls if name == "id_confirm"]  # ty: ignore[unresolved-attribute]
+
+
+def test_confirm_missing_local_ids_returns_the_ids_whose_node_does_not_exist() -> None:
+    """Among the given ids, the hook returns those of no node, as text, and asks for the id of each node only."""
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    nodes = seeded_nodes()
+    nodes.delete(DEVICE_KIND, "device-2")
+    destination = _warm_destination(nodes)
+    queries = _id_queries(destination)
+
+    missing = destination.confirm_missing_local_ids(DEVICE_KIND, ["device-1", "device-2", "device-9"])
+
+    assert missing == {"device-2", "device-9"}
+    assert len(queries) == 1
+    compact = re.sub(r"\s+", "", queries[0])
+    assert f'{DEVICE_KIND}(ids:["device-1","device-2","device-9"],limit:3)' in compact
+    assert "edges{node{id}}" in compact
+    for field in ("name", "description", "site", "tags", "display_label", "__typename", "count", "offset"):
+        assert not re.search(rf"\b{field}\b", queries[0])
+    assert _reads(destination) == []
+    assert _id_reads(destination) == []
+
+
+@pytest.mark.parametrize(("page_size", "requests"), [(1, 5), (2, 3), (50, 1)])
+def test_confirm_missing_local_ids_reads_the_ids_in_pages_of_the_page_size(page_size: int, requests: int) -> None:
+    """Each request names at most one page of ids, sorted, with `limit` set to the number it names."""
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes(), page_size=page_size)
+    asked = ["device-3", "gone-2", "device-1", "gone-1", "device-2"]
+
+    missing = destination.confirm_missing_local_ids(DEVICE_KIND, asked)
+
+    assert missing == {"gone-1", "gone-2"}
+    confirmations = _id_confirmations(destination)
+    assert len(confirmations) == requests
+    assert [node_id for request in confirmations for node_id in request["ids"]] == sorted(asked)
+    assert all(request["limit"] == len(request["ids"]) <= page_size for request in confirmations)
+
+
+def test_confirm_missing_local_ids_of_no_id_sends_no_request() -> None:
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes())
+
+    assert destination.confirm_missing_local_ids(DEVICE_KIND, []) == set()
+    assert _id_confirmations(destination) == []
+
+
+def test_confirm_missing_local_ids_raises_the_sdk_error_of_a_refused_query() -> None:
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes())
+    error = AuthenticationError("forbidden")
+    destination.client.id_read_error = error  # ty: ignore[unresolved-attribute]
+
+    with pytest.raises(AuthenticationError) as raised:
+        destination.confirm_missing_local_ids(DEVICE_KIND, ["device-1"])
+    assert raised.value is error
 
 
 def test_existing_local_ids_of_an_empty_kind_yields_nothing() -> None:

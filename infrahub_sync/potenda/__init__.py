@@ -419,10 +419,12 @@ def _read_destination_kind_warm(
 ) -> _DestinationKindRead:
     """Merge the changed nodes of a hydrated destination kind, then drop its deleted nodes.
 
-    Falls back to a full read of the kind on an identity collision; when a changed node or a
-    stored record carries no `local_id`; when the id-only read fails, or returns no id while
-    the snapshot held records; and when it returns an id that no record carries after the
-    merge (research R4, R5). Node ids are compared as text.
+    A stored record whose node id the id-only read did not return is dropped only when the
+    adapter's `confirm_missing_local_ids` confirms that its node does not exist now. Falls back
+    to a full read of the kind on an identity collision; when a changed node or a stored record
+    carries no `local_id`; when the id-only read or the confirmation read fails, or the id-only
+    read returns no id while the snapshot held records; and when it returns an id that no
+    record carries after the merge (research R4, R5). Node ids are compared as text.
     """
     from infrahub_sync.cache.incremental import (
         WarmReadCollision,
@@ -440,8 +442,32 @@ def _read_destination_kind_warm(
     existing, reason = _existing_local_ids(adapter, resource, model_cls, snapshot_rows)
     if reason is not None:
         return _read_destination_kind_in_full(adapter, resource, model_cls, reason)
-    dropped = drop_missing_local_ids(adapter, resource, model_cls, existing)
+    try:
+        kept = _missing_local_ids_not_confirmed(adapter, resource, model_cls, existing)
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # each adapter raises its own errors; the full read reports a real outage
+        return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_ID_ONLY_READ_FAILED)
+    dropped = drop_missing_local_ids(adapter, resource, model_cls, existing | kept)
     return _DestinationKindRead(identity_changed=renamed or dropped > 0)
+
+
+def _missing_local_ids_not_confirmed(
+    adapter: Adapter, resource: str, model_cls: type[DiffSyncModel], existing: set[str]
+) -> set[str]:
+    """The node ids of stored records missing from the id-only read whose node the adapter still finds.
+
+    The ids of the stored records that `existing` does not hold go to the adapter's
+    `confirm_missing_local_ids`, which returns those whose node does not exist now. An adapter
+    without the hook is trusted: every missing id is confirmed. Ids are compared as text. No
+    call is made when no id is missing. Raises what the hook raises.
+    """
+    from infrahub_sync.cache.incremental import stored_local_ids
+
+    missing = stored_local_ids(adapter, model_cls) - existing
+    hook = getattr(adapter, "confirm_missing_local_ids", None)
+    if not missing or not callable(hook):
+        return set()
+    confirmed = {str(local_id) for local_id in hook(resource, missing)}
+    return missing - confirmed
 
 
 def _identities_moved(adapter: Adapter, prev_run: Path, resource: str) -> bool:

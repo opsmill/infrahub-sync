@@ -98,6 +98,18 @@ All line numbers refer to branch `038-infrahub-incremental-read` at `5e0aeda3d`.
   SC-002.
 - **Alternatives**: rely on a periodic full read (stale records in between); reuse
   `list_existing_ids` (reads values and returns the wrong id).
+- **Revision (2026-12-11)**: the Infrahub id-only read pages by offset. A node deleted between
+  two pages moves the later nodes one place back, so one existing id is not returned and its
+  record would be removed. A first fix passed every page the same `at`, a time taken on the host
+  running the sync. It was removed: the host's time is not a time of the Infrahub server, and
+  with a host clock behind the server, a node created or changed just before the read is missing
+  from the read and its record is removed. Instead, a new optional adapter method,
+  `confirm_missing_local_ids(model_name, local_ids) -> set[str]`, receives the ids of the stored
+  records that the id-only read did not return and returns those whose node does not exist now.
+  The engine removes only those records. The default on `DiffSyncMixin` returns every given id.
+  The Infrahub adapter reads the given ids again with the kind's `ids` filter, asking for `id`
+  only, in pages of `client.pagination_size`. A failed confirmation read sends the kind to a
+  full read (reason `id-only read failed`).
 
 ## R6 — An ambiguity mark in the destination snapshot (FR-009)
 

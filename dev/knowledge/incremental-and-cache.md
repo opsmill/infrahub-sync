@@ -57,6 +57,13 @@ The extraction methods are layered on top of the full read, which `list_records`
   adapter overrides it; a destination adapter without it reads every kind in full. The Infrahub
   adapter sends one GraphQL query per page that asks only for each node's `id` and the `count`
   of nodes, with the page size of its full read.
+- `confirm_missing_local_ids(model_name, local_ids)` — optional. Return, among the given
+  destination record IDs, those whose node does not exist now. The engine passes the IDs of the
+  stored records that `list_existing_local_ids` did not return, and removes only the records of
+  the IDs this method returns. The default on `DiffSyncMixin` returns every given ID: it trusts
+  the ID read. The Infrahub adapter reads the given IDs again with the kind's `ids` filter,
+  asking only for each node's `id`, in pages of the page size of its full read, and returns the
+  IDs it did not find.
 - `list_existing_ids(model_name)` — optional. Yield the current `unique_id` strings present
   in the source. No engine path calls it today.
 
@@ -127,14 +134,20 @@ A warm read of the kind then runs these steps:
 5. When the read returns an ID that no stored record carries, the kind reads in full
    (`id-only read found unknown ids`). The stored records then miss a node; without the full
    read, that node would stay missing on every later warm plan.
-6. Every record whose `local_id` is not among the IDs is removed (`drop_missing_local_ids`): the
-   node was deleted since the previous plan. A record without `local_id` is never removed.
+6. When stored records carry a `local_id` that the read did not return, those IDs go to the
+   adapter's `confirm_missing_local_ids`, which returns the IDs whose node does not exist now. An
+   adapter without the method is not asked, and every missing ID counts as confirmed. When the
+   confirmation read raises any exception, the kind reads in full (`id-only read failed`).
+7. Every record whose `local_id` is a confirmed missing ID is removed (`drop_missing_local_ids`):
+   the node was deleted since the previous plan. A record without `local_id` is never removed.
 
-The engine compares the IDs of the read and the `local_id` of the records as text (`str`), so an
-adapter may return integer IDs. The Infrahub adapter reads the IDs one page at a time and passes
-every page the same `at`: a time taken on the host running the sync before the first page. A node
-deleted between two pages then does not move another ID off a page, which would remove the
-record of a node that still exists.
+The engine compares the IDs of both reads and the `local_id` of the records as text (`str`), so an
+adapter may return integer IDs. The Infrahub adapter reads the IDs one page at a time, by offset.
+A node deleted between two pages moves every later node one place back, so the next page starts
+one node further on and one existing ID is not returned. The confirmation read finds that node,
+and its record is kept. The ID read does not pass `at`: a time taken on the host running the sync
+is not a time of the Infrahub server (see [Cursor safety and current reachability](#cursor-safety-and-current-reachability)), and a node created or changed just
+before the read would be missing from a read at a time behind the server's.
 
 Before a kind that started warm reads in full, its records and its entries in the peer index are
 removed (`_discard_destination_kind`).
@@ -192,7 +205,7 @@ decision is final:
 | `identity ambiguity` | the snapshot is marked `ambiguous`, or carries no mark |
 | `no id-only read` | the adapter does not implement `list_existing_local_ids` |
 | `identity collision` | a changed node holds a unique ID that another node's record holds |
-| `id-only read failed` | the ID read raised an exception, or returned no ID while the snapshot held records |
+| `id-only read failed` | the ID read or the confirmation read raised an exception, or the ID read returned no ID while the snapshot held records |
 | `id-only read found unknown ids` | the ID read returned an ID that no stored record carries |
 | `peer changed identity` | the kind read warm, but one of its peer kinds changed in identity |
 

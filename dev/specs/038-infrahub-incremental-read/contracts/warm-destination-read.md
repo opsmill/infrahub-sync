@@ -1,7 +1,7 @@
 # Contract: the warm read of a destination adapter
 
-Internal contract between the sync engine (`Potenda`) and a destination adapter. It adds one
-optional method and changes what the Infrahub adapter answers. No CLI, API or configuration
+Internal contract between the sync engine (`Potenda`) and a destination adapter. It adds
+optional methods and changes what the Infrahub adapter answers. No CLI, API or configuration
 change.
 
 ## `list_existing_local_ids(model_name: str) -> Iterable[str]` (new, optional)
@@ -25,8 +25,22 @@ change.
 - `list_existing_ids` (unique ids, identifier and attribute fields, no caller) stays as it is;
   this spec neither uses nor removes it.
 - Infrahub: one GraphQL query per page asking for `id` only, with the page size of `_read_all`.
-  Every page passes the same `at`, a time taken on the host running the sync before the first
-  page, so a node deleted between two pages does not move another id off a page.
+  The pages are read by offset and pass no `at`. A node deleted between two pages moves the later
+  nodes one place back, so one existing id can be missing from the read;
+  `confirm_missing_local_ids` reads such ids again before a record is removed.
+
+## `confirm_missing_local_ids(model_name: str, local_ids: Collection[str]) -> set[str]` (new, optional)
+
+- Returns, among `local_ids`, the ids whose node does not exist now in the destination.
+- The engine calls it with the ids, as text, of the stored records that `list_existing_local_ids`
+  did not return, and only when there is at least one. It removes only the records whose id
+  the method returns, compared as text. An id it returns that was not passed is ignored.
+- The default on `DiffSyncMixin` returns every given id: it trusts the id-only read. An adapter
+  that does not define the method at all is treated the same way.
+- A failure makes the engine read the kind in full (reason `id-only read failed`).
+- Infrahub: reads the given ids with the kind's `ids` filter, asking for `id` only. The ids are
+  sorted and sent in pages of `client.pagination_size`, each request with `limit` set to the
+  number of ids it names. It returns the ids no page returned.
 
 ## `peer_kinds_of(model_name: str) -> set[str]` (new, optional)
 
