@@ -60,10 +60,10 @@ are not product-owner decisions.
   not eligible for a warm read.
 - Q: Where does a run say whether each kind read warm or in full? → A: in the run's log, one
   structured line per kind and side with the reason. The saved plan gains no field.
-- Q: Does the service's plan read warm in this spec? → A: no. The service saves cursors after a
-  successful plan, but reads warm only under US5, once the product decisions on deletes are
-  made. Only the tests reach the warm path before then, so no adapter's plans stop proposing
-  deletes.
+- Q: Does the service's plan read warm, or save cursors, in this spec? → A: no. Both move to
+  US5. The service plans in a scratch folder that it deletes after each stage, so saved cursors
+  and snapshots would not reach its next plan. Only the tests reach the warm path before US5, so
+  no adapter's plans stop proposing deletes.
 - Q: Does this spec send the request to the Infrahub team? → A: no. It drafts the request in
   this folder (`infrahub-request.md`); the product owner sends it.
 
@@ -161,7 +161,7 @@ adapter uses it in `safe_cursor_before_load`.
 | --- | --- |
 | FR-001 | With no safe cursor, every plan into Infrahub reads every kind in full and computes delete proposals (`delete_operations_computed=true`), with the same plan as before this spec. |
 | FR-002 | The engine's warm path (`full_extract=False`) reads a kind of an Infrahub destination warm when the destination returns a safe cursor, a previous successful run of the same configuration and schema hash saved a cursor, and its snapshot of the kind is complete. Otherwise it reads that kind in full. The service's plan (`_plan` in `service/flow.py`) keeps `full_extract=True` until US5. |
-| FR-003 | After a successful plan, the service saves each side's safe cursors (`Potenda.persist_cursors_for_run`) with the run, so a later warm plan of the same configuration finds them. A failed plan saves no cursor. With no safe cursor, nothing is saved. |
+| FR-003 | Under US5 only: after a successful plan, the service keeps each side's snapshots and safe cursors (`Potenda.persist_cursors_for_run`) where its next plan of the same configuration finds them. A failed plan keeps none. Today the service plans in a scratch folder that it deletes after each stage (`service/scratch.py`), so it has no earlier run to read; this spec does not add that storage. |
 | FR-004 | `InfrahubAdapter.cursor_tier_for` returns `NONE` for a kind whose full read marks built-in nodes (`_reads_metadata`), and `TIMESTAMP` for any other kind in the schema, whether or not the plan reads metadata. Its docstring and the knowledge file describe this reason. |
 | FR-005 | A warm plan shows who last changed each value it updates and when, read after the comparison (`read_last_changes`), as a full plan does. |
 | FR-006 | When a changed node is read warm under a new identity with the same destination node id, the store keeps one record, under the new identity. The record that holds the same destination node id under the old identity is removed. |

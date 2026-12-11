@@ -1,0 +1,51 @@
+# Stored data: read only the changed nodes of an Infrahub destination
+
+No product store table changes. The run directory's files change as follows.
+
+## Destination snapshot `<run_dir>/B/<kind>.parquet`
+
+Unchanged columns: the identifiers, the attributes, `local_id` (the Infrahub node id), and the
+engine columns `_extract_ts`, `_source_id`, `_tombstone` (`cache/parquet_io.py`).
+
+New Parquet metadata key on side B:
+
+| Key | Values | Written when | Read when |
+| --- | --- | --- | --- |
+| `infrahub_sync.destination_identity` | `unique`, `ambiguous` | Every side B snapshot. `ambiguous` when the kind appears in `destination_identity_ambiguities` of this read. | The next plan decides whether the kind may read warm. A missing key or `ambiguous` means a full read. |
+
+A snapshot written before this change has no key: the kind reads in full once, and its next
+snapshot carries the key.
+
+## Cursors `<run_dir>/cursors.json`
+
+Unchanged (`CursorsFile`, `cache/sidecars.py:28-43`; packed value `safe-v1:<TIER>:<value>`).
+For an Infrahub destination, kinds of built-in nodes never get a cursor, because their tier is
+`NONE`.
+
+## In-memory rules of a warm destination kind
+
+1. The store is rebuilt from the snapshot; each record carries `local_id`.
+2. Each changed row is merged:
+   - another record with the same `local_id` and another unique id is removed (rename);
+   - a record with the same unique id and another `local_id` raises `WarmReadCollision`; the
+     kind's records are discarded and the kind reads in full.
+3. The node ids of the kind are read (`list_existing_local_ids`); every record whose `local_id`
+   is not among them is removed.
+4. The kind's records equal those of a full read, except that a full read would also record a
+   destination identity ambiguity, which rule 2 and the snapshot mark route to a full read.
+
+## Decision per kind and side
+
+| Order | Check | Reason logged when it fails |
+| --- | --- | --- |
+| 1 | The run does not force a full read. | `forced full read` |
+| 2 | A previous successful run exists. | `no previous run` |
+| 3 | Its schema sub-hash matches. | `schema changed` |
+| 4 | The kind's snapshot exists. | `no snapshot` |
+| 5 | A safe saved cursor of the kind's tier, and a new safe cursor. | `no safe cursor` (`built-in kind` when the tier is `NONE` because of `_reads_metadata`) |
+| 6 | Side B: the snapshot carries `local_id`. | `no local_id` |
+| 7 | Side B: the snapshot's identity mark is `unique`. | `identity ambiguity` |
+| 8 | Side B: the adapter implements `list_existing_local_ids`. | `no id-only read` |
+| 9 | Side B: no collision while merging. | `identity collision` |
+
+All pass: `mode="warm"`.
