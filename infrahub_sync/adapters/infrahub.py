@@ -1280,9 +1280,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         seen: set[str] = set()
         missing = self._missing_peer_ids(nodes, relationships, seen)
         while missing:
-            loaded: dict[str, list[InfrahubNodeSync]] = {}
-            for kind, ids in missing.items():
-                loaded[kind] = self._read_peers_by_id(kind, ids)
+            # The next round is computed from the store, so every page of this round is stored first.
+            loaded = self._read_peers_by_id(missing)
             missing = {}
             for kind, kind_nodes in loaded.items():
                 model = getattr(self, kind)
@@ -1345,31 +1344,64 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 missing.setdefault(peer_kind, []).extend(ids)
         return missing
 
-    def _read_peers_by_id(self, kind: str, ids: list[str]) -> list[InfrahubNodeSync]:
-        """Read the identifiers of the nodes of `kind` whose id is in `ids` into the SDK store.
+    def _read_peers_by_id(self, missing: Mapping[str, list[str]]) -> dict[str, list[InfrahubNodeSync]]:
+        """Read into the SDK store the identifiers of the nodes whose ids `missing` holds by kind.
 
-        Each request reads one page of ids. It sets `limit` to the number of ids, so the SDK
-        sends no second request to count the nodes, and it does not use the SDK parallel
-        mode, which ignores `limit` (opsmill/infrahub-sdk-python#1583).
+        Return the nodes read, by kind. Each request reads one page of ids of one kind. It sets
+        `limit` to the number of ids, so the SDK sends no second request to count the nodes,
+        and it does not use the SDK parallel mode, which ignores `limit`
+        (opsmill/infrahub-sdk-python#1583).
 
-        When `only` cannot select the identifiers, nothing is read: an `include` read would
-        store a reference without attributes for every peer of the nodes it reads, in place of
-        the fuller nodes the store may hold.
+        The pages of every kind are sent together, at most `max_concurrent_execution` at a
+        time. The workers only send the requests: the SDK store is not safe to write from
+        several threads, so this thread stores the nodes of each page, in the order of the
+        kinds and of the pages, as a read of one page after another does. When a page fails,
+        the pages not yet sent are cancelled and the error is raised; the pages before it in
+        that order are stored. With a concurrency of 1, the pages are read one after another
+        in this thread.
+
+        When `only` cannot select the identifiers of a kind, nothing of that kind is read: an
+        `include` read would store a reference without attributes for every peer of the nodes
+        it reads, in place of the fuller nodes the store may hold.
         """
-        model = getattr(self, kind)
-        identifiers = list(model._identifiers)
-        selection = _field_selection(self.schema.get(kind), identifiers)
-        if "only" not in selection:
-            logger.debug("Cannot select the identifiers of %s with `only`; its peers are read one by one", kind)
-            return []
+        pages: list[tuple[str, list[str], list[str]]] = []
+        loaded: dict[str, list[InfrahubNodeSync]] = {}
         page_size = self.client.pagination_size
-        nodes: list[InfrahubNodeSync] = []
-        for start in range(0, len(ids), page_size):
-            chunk = ids[start : start + page_size]
-            nodes.extend(
-                self.client.filters(kind=kind, ids=chunk, limit=len(chunk), populate_store=True, only=identifiers)
-            )
-        return nodes
+        for kind, ids in missing.items():
+            loaded[kind] = []
+            identifiers = list(getattr(self, kind)._identifiers)
+            if "only" not in _field_selection(self.schema.get(kind), identifiers):
+                logger.debug("Cannot select the identifiers of %s with `only`; its peers are read one by one", kind)
+                continue
+            pages.extend((kind, ids[start : start + page_size], identifiers) for start in range(0, len(ids), page_size))
+
+        def read_page(kind: str, chunk: list[str], identifiers: list[str]) -> list[InfrahubNodeSync]:
+            return self.client.filters(kind=kind, ids=chunk, limit=len(chunk), populate_store=False, only=identifiers)
+
+        def store_page(kind: str, nodes: list[InfrahubNodeSync]) -> None:
+            # What `filters(populate_store=True)` does; a read with `only` and without
+            # `prefetch_relationships` builds no related node to store.
+            for node in nodes:
+                if node.id:
+                    self.client.store.set(node=node)
+            loaded[kind].extend(nodes)
+
+        concurrency = min(self.client.max_concurrent_execution, len(pages))
+        if concurrency <= 1:
+            for kind, chunk, identifiers in pages:
+                store_page(kind, read_page(kind, chunk, identifiers))
+            return loaded
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            futures = [(kind, pool.submit(read_page, kind, chunk, identifiers)) for kind, chunk, identifiers in pages]
+            for index, (kind, future) in enumerate(futures):
+                try:
+                    nodes = future.result()
+                except BaseException:
+                    for _, pending in futures[index + 1 :]:
+                        pending.cancel()
+                    raise
+                store_page(kind, nodes)
+        return loaded
 
     def _resolve_peer_unique_id(
         self,

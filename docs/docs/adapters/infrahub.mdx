@@ -115,6 +115,8 @@ A larger page size needs fewer requests but makes each response larger. More con
 
 The page size also applies to the other reads that the adapter sends in pages, such as the read of the nodes changed since the last run, which reads its pages one after another.
 
+When the nodes of a kind refer to peers that the adapter has not read yet, such as the members of a group, the adapter reads the identifiers of those peers by their ids, in pages of `pagination_size` ids. It requests up to `max_concurrent_execution` of these pages at the same time, for all the peer kinds together. With `max_concurrent_execution: 1`, it reads them one after another.
+
 Each setting takes precedence over the Infrahub SDK environment variable of the same name (`INFRAHUB_PAGINATION_SIZE`, `INFRAHUB_MAX_CONCURRENT_EXECUTION`). This is the opposite of `url` and `token`, where the environment variable takes precedence over the setting. When neither the setting nor the environment variable is set, the page size is 500 and the concurrency is 5.
 
 ```yaml
