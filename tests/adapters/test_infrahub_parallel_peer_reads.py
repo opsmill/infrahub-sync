@@ -8,16 +8,22 @@ from __future__ import annotations
 
 import re
 import threading
-from typing import Any
+from concurrent.futures import Future
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from diffsync import Adapter
 from infrahub_sdk import Config, InfrahubClientSync
 from infrahub_sdk.exceptions import GraphQLError
 from infrahub_sdk.schema import BranchSchema, MainSchemaTypesAPI, NodeSchemaAPI
+from typing_extensions import Self
 
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
+from infrahub_sync.adapters import infrahub as infrahub_adapter
 from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 SITE = NodeSchemaAPI.model_validate(
     {"name": "Site", "namespace": "Infra", "attributes": [{"name": "name", "kind": "Text"}]}
@@ -258,15 +264,105 @@ def test_the_pages_of_several_kinds_are_read_at_the_same_time() -> None:
     assert threading.current_thread().name not in {thread for _, _, thread in server.reads}
 
 
-def test_no_more_pages_than_the_concurrency_are_read_at_the_same_time() -> None:
+class _HeldFuture(Future):
+    """A task that waits for a free worker: it runs, in this thread, when its result is asked for."""
+
+    def __init__(self, fn: Callable[..., Any], args: tuple[Any, ...]) -> None:
+        super().__init__()
+        self.fn = fn
+        self.args = args
+
+    def run(self) -> None:
+        """Run the task, unless it was cancelled."""
+        if not self.set_running_or_notify_cancel():
+            return
+        try:
+            self.set_result(self.fn(*self.args))
+        except GraphQLError as exc:
+            self.set_exception(exc)
+
+    def result(self, timeout: float | None = None) -> Any:  # noqa: ANN401
+        """Run the task first if no worker has run it yet."""
+        if not self.done():
+            self.run()
+        return super().result(timeout=timeout)
+
+
+class _ManualPool:
+    """Stand in for ThreadPoolExecutor: run the first `max_workers` tasks at once, in this thread.
+
+    The other tasks are held, as tasks wait for a free worker. Each runs when its result is
+    asked for, or when the pool closes, unless it was cancelled.
+    """
+
+    created: ClassVar[list[_ManualPool]] = []
+
+    def __init__(self, max_workers: int) -> None:
+        self.max_workers = max_workers
+        self.held: list[_HeldFuture] = []
+        self.started = 0
+        _ManualPool.created.append(self)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        for future in self.held:
+            if not future.done():
+                future.run()
+
+    def submit(self, fn: Callable[..., Any], *args: Any) -> Future:  # noqa: ANN401
+        future = _HeldFuture(fn, args)
+        if self.started < self.max_workers:
+            self.started += 1
+            future.run()
+        else:
+            self.held.append(future)
+        return future
+
+
+@pytest.fixture(name="manual_pool")
+def _manual_pool(monkeypatch: pytest.MonkeyPatch) -> type[_ManualPool]:
+    """Replace the adapter's thread pool with `_ManualPool`."""
+    _ManualPool.created = []
+    monkeypatch.setattr(infrahub_adapter, "ThreadPoolExecutor", _ManualPool)
+    return _ManualPool
+
+
+@pytest.mark.parametrize(("concurrency", "pages", "workers"), [(2, 4, 2), (8, 3, 3)])
+def test_no_more_pages_than_the_concurrency_are_read_at_the_same_time(
+    manual_pool: type[_ManualPool], concurrency: int, pages: int, workers: int
+) -> None:
+    server = FakeInfrahub()
+    adapter = _adapter(server, concurrency=concurrency, page_size=1)
+
+    loaded = adapter._read_peers_by_id({"InfraDevice": [f"device-{index}" for index in range(pages)]})
+
+    assert [pool.max_workers for pool in manual_pool.created] == [workers]
+    assert [node.id for node in loaded["InfraDevice"]] == [f"device-{index}" for index in range(pages)]
+
+
+def test_a_failed_page_cancels_the_pages_that_wait_for_a_worker(manual_pool: type[_ManualPool]) -> None:
+    server = FakeInfrahub()
+    server.fail_on = "device-0"
+    adapter = _adapter(server, concurrency=2, page_size=1)
+
+    with pytest.raises(GraphQLError):
+        adapter._read_peers_by_id({"InfraDevice": [f"device-{index}" for index in range(4)]})
+
+    # The two pages in flight were sent; the two waiting for a worker were not.
+    assert [ids for _, ids, _ in server.reads] == [["device-0"], ["device-1"]]
+    assert all(future.cancelled() for future in manual_pool.created[0].held)
+
+
+def test_the_nodes_come_back_in_page_order_whatever_order_the_pages_finish_in() -> None:
     server = FakeInfrahub()
     server.barrier = threading.Barrier(2)
     adapter = _adapter(server, concurrency=2, page_size=1)
 
     loaded = adapter._read_peers_by_id({"InfraDevice": [f"device-{index}" for index in range(4)]})
 
-    assert server.most_in_flight == 2
-    # The nodes come back in the order of the pages, whatever order the pages finished in.
+    assert server.most_in_flight <= 2
     assert [node.id for node in loaded["InfraDevice"]] == [f"device-{index}" for index in range(4)]
 
 
