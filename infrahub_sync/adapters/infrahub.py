@@ -150,6 +150,10 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
 # Adjust if the server renames this field.
 _TIMESTAMP_FILTER_KW = "node_metadata__updated_at__after"
 
+# One page of the node ids of a kind: the id of each node and the number of nodes, nothing else
+# (`InfrahubAdapter.list_existing_local_ids`). The kind's GraphQL field has the kind's name.
+_NODE_IDS_QUERY = "query ($offset: Int, $limit: Int) {{ {kind}(offset: $offset, limit: $limit) {{ count edges {{ node {{ id }} }} }} }}"
+
 # The creator Infrahub records in the node metadata of a node it creates itself, such as the
 # `IpamNamespace` named `default` of every branch (spec 019 research R2, probe of T001).
 INFRAHUB_SYSTEM_ACCOUNT_ID = "__system__"
@@ -1495,6 +1499,40 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         for node in nodes:
             payload = self.infrahub_node_to_diffsync(node=node)
             yield model_cls(**payload).get_unique_id()
+
+    def list_existing_local_ids(self, model_name: str) -> Iterator[str]:
+        """Yield the node id of every node of `model_name`, and read nothing else.
+
+        One GraphQL query per page asks for the id of each node and the number of nodes, with
+        the page size the full read uses (`client.pagination_size`, as `_read_all` pages through
+        the SDK). The pages are read in order until `count` ids are read or a page is empty. A
+        refused query raises the SDK error, such as `AuthenticationError` for an HTTP 403; the
+        engine then reads the kind in full (research R5).
+
+        Raises:
+            NotImplementedError: the kind is not in the schema.
+        """
+        if model_name not in self.schema:
+            msg = f"Infrahub: model {model_name!r} not in schema; no id-only read"
+            raise NotImplementedError(msg)
+
+        page_size = self.client.pagination_size
+        query = _NODE_IDS_QUERY.format(kind=model_name)
+        offset = 0
+        while True:
+            response = self.client.execute_graphql(
+                query=query,
+                variables={"offset": offset, "limit": page_size},
+                branch_name=self.client.default_branch,
+                tracker=f"query-{model_name.lower()}-ids-page{offset // page_size + 1}",
+            )
+            result = response[model_name]
+            edges = result["edges"]
+            for edge in edges:
+                yield str(edge["node"]["id"])
+            offset += page_size
+            if not edges or offset >= result["count"]:
+                return
 
     def model_loader(self, model_name: str, model: type[InfrahubModel]) -> None:
         """Read every node of `model_name` and admit each one through `load_record`.

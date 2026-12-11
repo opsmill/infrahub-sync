@@ -57,8 +57,8 @@ paging (FR-004, FR-005, FR-013, FR-016).
 
 **Independent test**: `uv run pytest -q tests/adapters/test_infrahub_incremental.py -k existing_local_ids`.
 
-- [ ] T010 [P] [US3] Tests in `tests/adapters/test_infrahub_incremental.py` for `InfrahubAdapter.list_existing_local_ids` with a fake client: the query asks for `id` only (no attribute, no relationship); several pages are read with the page size `_read_all` uses; an empty kind yields nothing; a refused query (403 from the SDK) raises the SDK error; `implements_list_existing_local_ids()` is true; a kind not in the schema raises `NotImplementedError`.
-- [ ] T011 [US3] Implement `list_existing_local_ids` in `infrahub_sync/adapters/infrahub.py`, next to `list_existing_ids` (leave `list_existing_ids` unchanged): one GraphQL query per page asking for `edges { node { id } }` and `count` for the kind, paged with the page size of `_read_all`; yields the ids as strings. T010 passes.
+- [X] T010 [P] [US3] Tests in `tests/adapters/test_infrahub_incremental.py` for `InfrahubAdapter.list_existing_local_ids` with a fake client: the query asks for `id` only (no attribute, no relationship); several pages are read with the page size `_read_all` uses; an empty kind yields nothing; a refused query (403 from the SDK) raises the SDK error; `implements_list_existing_local_ids()` is true; a kind not in the schema raises `NotImplementedError`.
+- [X] T011 [US3] Implement `list_existing_local_ids` in `infrahub_sync/adapters/infrahub.py`, next to `list_existing_ids` (leave `list_existing_ids` unchanged): one GraphQL query per page asking for `edges { node { id } }` and `count` for the kind, paged with the page size of `_read_all`; yields the ids as strings. T010 passes.
 
 ## Phase 5: User story 3 — renames, collisions and deleted nodes in the engine (P1)
 

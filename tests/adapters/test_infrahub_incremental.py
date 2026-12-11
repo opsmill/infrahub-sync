@@ -1,9 +1,12 @@
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from diffsync import Adapter
+from infrahub_sdk.exceptions import AuthenticationError
 
 from infrahub_sync.cache.cursors import CursorTier
 
@@ -321,3 +324,100 @@ def test_changed_node_read_bound_is_exclusive() -> None:
 
     assert [row["local_id"] for row in rows] == ["device-2"]
     assert rows[0]["description"] == "edge"
+
+
+# ---------------------------------------------------------------------------
+# The id-only read of a destination kind (spec 038 FR-007, research R5)
+# ---------------------------------------------------------------------------
+
+
+def _id_queries(destination: "WarmDestination") -> list[str]:
+    """Record the text of every GraphQL query the id-only read sends, and return the list."""
+    client = destination.client
+    queries: list[str] = []
+    execute = client.execute_graphql
+
+    def recording_execute(*args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
+        queries.append(kwargs["query"])
+        return execute(*args, **kwargs)
+
+    client.execute_graphql = recording_execute  # ty: ignore[invalid-assignment]
+    return queries
+
+
+def _id_reads(destination: "WarmDestination") -> list[dict[str, Any]]:
+    """The id-only reads the destination's client received: kind, offset and limit of each page."""
+    return [kwargs for name, kwargs in destination.client.calls if name == "id_only"]  # ty: ignore[unresolved-attribute]
+
+
+def test_existing_local_ids_query_asks_for_the_id_only() -> None:
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes())
+    queries = _id_queries(destination)
+
+    ids = list(destination.list_existing_local_ids(DEVICE_KIND))
+
+    assert ids == ["device-1", "device-2", "device-3"]
+    assert queries
+    for query in queries:
+        compact = re.sub(r"\s+", "", query)
+        assert f"{DEVICE_KIND}(" in compact
+        assert "edges{node{id}}" in compact
+        for field in ("name", "description", "site", "tags", "display_label", "__typename"):
+            assert not re.search(rf"\b{field}\b", query)
+    assert _reads(destination) == []
+
+
+@pytest.mark.parametrize("page_size", [1, 2, 3])
+def test_existing_local_ids_reads_several_pages_with_the_page_size_of_the_full_read(page_size: int) -> None:
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes(), page_size=page_size)
+
+    ids = list(destination.list_existing_local_ids(DEVICE_KIND))
+
+    assert ids == ["device-1", "device-2", "device-3"]
+    pages = _id_reads(destination)
+    assert [page["offset"] for page in pages] == list(range(0, 3, page_size))
+    assert all(page["kind"] == DEVICE_KIND and page["limit"] == page_size for page in pages)
+    assert destination.client.ids_returned == 3  # ty: ignore[unresolved-attribute]
+
+
+def test_existing_local_ids_of_an_empty_kind_yields_nothing() -> None:
+    from tests.plan.infrahub_warm_fixtures import SITE_KIND, seeded_nodes
+
+    nodes = seeded_nodes()
+    nodes.delete(SITE_KIND, "site-1")
+    destination = _warm_destination(nodes)
+
+    assert list(destination.list_existing_local_ids(SITE_KIND)) == []
+    assert len(_id_reads(destination)) == 1
+
+
+def test_existing_local_ids_raises_the_sdk_error_of_a_refused_query() -> None:
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes())
+    request = httpx.Request("POST", "http://infrahub.invalid/graphql")
+    response = httpx.Response(403, json={"errors": [{"message": "forbidden"}]}, request=request)
+    error = AuthenticationError("forbidden")
+    error.__cause__ = httpx.HTTPStatusError("forbidden", request=request, response=response)
+    destination.client.id_read_error = error  # ty: ignore[unresolved-attribute]
+
+    with pytest.raises(AuthenticationError) as raised:
+        list(destination.list_existing_local_ids(DEVICE_KIND))
+    assert raised.value is error
+
+
+def test_existing_local_ids_is_implemented_by_the_infrahub_adapter() -> None:
+    from tests.plan.infrahub_warm_fixtures import seeded_nodes
+
+    assert _warm_destination(seeded_nodes()).implements_list_existing_local_ids() is True
+    assert _make_adapter(["X"]).implements_list_existing_local_ids() is True
+
+
+def test_existing_local_ids_raises_for_a_kind_not_in_the_schema() -> None:
+    adapter = _make_adapter(["X"])
+    with pytest.raises(NotImplementedError):
+        list(adapter.list_existing_local_ids("Y"))
