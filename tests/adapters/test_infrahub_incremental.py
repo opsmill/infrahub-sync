@@ -520,8 +520,12 @@ def test_peer_kinds_of_names_the_peer_kind_of_each_mapped_relationship_without_r
     assert destination.peer_kinds_of(TAG_KIND) == set()
 
 
-def test_peer_kinds_of_a_generic_peer_names_every_mapped_kind_that_inherits_from_it() -> None:
-    """A relationship to a generic names the generic and each mapped kind that inherits from it."""
+def test_peer_kinds_of_a_generic_peer_names_every_mapped_kind_that_implements_it() -> None:
+    """A relationship to a generic names the generic and each mapped kind that implements it.
+
+    `LabColor` is listed in the generic's `used_by` without the generic in its `inherit_from`, as
+    Infrahub lists every node kind in `CoreNode.used_by`; `LabTag` has both.
+    """
     from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI
 
     from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
@@ -551,7 +555,7 @@ def test_peer_kinds_of_a_generic_peer_names_every_mapped_kind_that_inherits_from
             used_by=["LabTag", "LabColor", "LabUnmapped"],
         ),
         "LabTag": node("LabTag", inherit_from=["LabLabel"], relationships=[]),
-        "LabColor": node("LabColor", inherit_from=["LabLabel"], relationships=[]),
+        "LabColor": node("LabColor", inherit_from=[], relationships=[]),
         "LabUnmapped": node("LabUnmapped", inherit_from=["LabLabel"], relationships=[]),
         "LabDevice": node("LabDevice", inherit_from=[], relationships=[labels]),
     }

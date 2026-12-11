@@ -74,8 +74,12 @@ Review mode: command (/code-review), at the `xhigh` level it reused.
 | important | `infrahub_sync/potenda/__init__.py` | A rename of the node hidden by an ambiguous snapshot was not seen. | Fixed in `fea89e0b3`: a kind read in full whose snapshot is not marked `unique` counts as changed in identity. |
 
 No finding was deferred. The review covered `b60ccae80..c191501e4`. The three fix commits
-(`fea89e0b3`, `0caec9fbd`, `4ca5a2250`) add two hooks (`peer_kinds_of`,
-`confirm_missing_local_ids`) and several rules, and no review has covered them yet.
+(`fea89e0b3`, `0caec9fbd`, `4ca5a2250`) were reviewed on 2026-12-11 with `/code-review` (xhigh)
+over `c191501e4..f896cab64`. It found one important problem, fixed in the next commit:
+
+| Severity | File | Finding | Outcome |
+|----------|------|---------|---------|
+| important | `infrahub_sync/adapters/infrahub.py` | `peer_kinds_of` found the kinds of a generic peer only through their `inherit_from`. Infrahub lists every node kind in `CoreNode.used_by` without `CoreNode` in its `inherit_from`, so a group whose `members` held a renamed device stayed warm with the old unique id. | Fixed: a kind also counts when the generic's `used_by` lists it; the test now has a kind listed only in `used_by`. |
 
 ## 6. Autonomous decisions
 
@@ -97,7 +101,7 @@ No finding was deferred. The review covered `b60ccae80..c191501e4`. The three fi
 ## 7. Suggested next steps
 
 1. Done on 2026-12-11: the integration test of FR-015 ran (results in `infrahub-request.md`), and the id-only read and the confirmation read ran once against `BuiltinTag` on a branch of the development Infrahub, with a page size of 2: 5 of 5 ids listed with no duplicate; of 7 ids asked (5 real, 2 unknown), the 2 unknown ones were reported missing; after one node was deleted, its id was reported missing.
-2. Run `/code-review` over `c191501e4..HEAD`, the review fixes no review has covered.
+2. Done on 2026-12-11: `/code-review` over `c191501e4..f896cab64`; its one finding is fixed.
 3. Review and send `infrahub-request.md` to the Infrahub team.
 4. Decide the open product questions in spec.md: delete proposals on a warm plan, the `full_resync_every` cadence, how the operator learns that a warm plan proposed no delete, and the agent defaults of 2026-12-11.
 5. Replace the "preview stack" in spec.md, plan.md and quickstart.md with the development stack, and remove `infrahub-sync list` from AGENTS.md (separate change).

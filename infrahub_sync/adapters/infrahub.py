@@ -1578,7 +1578,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         The conversion of a node stores the peer unique ids of every mapped relationship,
         whether or not its mapping field sets `reference`. So, besides the referenced kinds,
         this names the peer kind of each mapped relationship of `model_name` in the destination
-        schema and, when that peer is a generic, each mapped kind that inherits from it.
+        schema and, when that peer is a generic, each mapped kind that implements it. A kind
+        implements a generic when the generic's `used_by` lists it or the kind's `inherit_from`
+        lists the generic: Infrahub lists every node kind in `CoreNode.used_by` without adding
+        `CoreNode` to its `inherit_from`, so a group's `members` reach every mapped kind.
         """
         kinds = super().peer_kinds_of(model_name)
         node_schema = self.schema.get(model_name)
@@ -1589,11 +1592,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             if not has_field(config=self.config, name=model_name, field=rel_schema.name):
                 continue
             kinds.add(rel_schema.peer)
-            if isinstance(self.schema.get(rel_schema.peer), GenericSchemaAPI):
+            peer_schema = self.schema.get(rel_schema.peer)
+            if isinstance(peer_schema, GenericSchemaAPI):
+                used_by = set(peer_schema.used_by or ())
                 kinds.update(
                     kind
                     for kind in mapped
-                    if rel_schema.peer in (getattr(self.schema.get(kind), "inherit_from", None) or ())
+                    if kind in used_by
+                    or rel_schema.peer in (getattr(self.schema.get(kind), "inherit_from", None) or ())
                 )
         return kinds
 
