@@ -1,0 +1,32 @@
+dev/specs/038-infrahub-incremental-read/data-model.md
+  s_0b3a9f5f0fed9f::t_0275c93c9ae49d 56-64
+tests/plan/test_infrahub_warm_destination.py
+  s_0b3a9f5f0fed9f::t_017e5566626de2 1-65,70-225,229-232,236-258,260-374,378-447,451-471,473-504,506-525
+  s_0b3a9f5f0fed9f::t_11c119ab0cd1ba 67-69,226-228,233-235,375-377,448-450
+  s_0b3a9f5f0fed9f::t_0a5e9777acc584 66,259,472,505
+dev/specs/038-infrahub-incremental-read/tasks.md
+  s_0b3a9f5f0fed9f::t_11c119ab0cd1ba 98-102
+  s_0b3a9f5f0fed9f::t_0275c93c9ae49d 22-24
+tests/plan/test_warm_read_problems.py
+  s_0b3a9f5f0fed9f::t_3a26398c636db7 181-187,190-193,283-284,287-289
+tests/cache/test_destination_warm_read.py
+  s_0b3a9f5f0fed9f::t_0275c93c9ae49d 359-361
+infrahub_sync/potenda/__init__.py
+  s_0b3a9f5f0fed9f::t_d1a71615ffaa68 258-261,1138-1139,1150,1168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d3b00a1f1639ebd0f8f16d9e2b6dfba9b1f9bd47",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
