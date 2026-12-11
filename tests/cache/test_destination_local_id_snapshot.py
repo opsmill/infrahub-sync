@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from diffsync import Adapter, DiffSyncModel
 
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.cache.incremental import hydrate_from_parquet
+from infrahub_sync.cache.incremental import destination_identity_metadata, hydrate_from_parquet
 from infrahub_sync.cache.parquet_io import write_resource_side
 from infrahub_sync.plan.derive import operations_from_diff
 from infrahub_sync.potenda import Potenda
@@ -141,6 +141,8 @@ def write_prior_run(
             rows=side_rows,
             source_ids=source_ids if side == "B" else [str(row["name"]) for row in side_rows],
             extract_ts=datetime(2026, 5, 17, 10, 0, tzinfo=UTC),
+            # A destination snapshot marked `unique` may read warm (spec 038, research R6).
+            metadata=destination_identity_metadata(ambiguous=False) if side == "B" else None,
         )
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")

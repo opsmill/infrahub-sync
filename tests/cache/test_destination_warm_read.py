@@ -9,15 +9,22 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from diffsync import Adapter, DiffSyncModel
+from structlog.testing import capture_logs
 
-from infrahub_sync import DiffSyncMixin
+from infrahub_sync import DiffSyncMixin, SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncInstance
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.cache.incremental import WarmReadCollision, apply_changed_rows, drop_missing_local_ids
-from infrahub_sync.cache.parquet_io import write_resource_side
+from infrahub_sync.cache.incremental import (
+    WarmReadCollision,
+    apply_changed_rows,
+    destination_identity_metadata,
+    destination_snapshot_is_unique,
+    drop_missing_local_ids,
+)
+from infrahub_sync.cache.parquet_io import read_schema, write_resource_side
 from infrahub_sync.potenda import Potenda
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 
@@ -240,11 +247,12 @@ def _warm_potenda(tmp_path: Path, destination: Adapter) -> Potenda:
         rows=SNAPSHOT_ROWS,
         source_ids=[str(row["name"]) for row in SNAPSHOT_ROWS],
         extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
+        metadata=destination_identity_metadata(ambiguous=False),
     )
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     (prev_run / "cursors.json").write_text(json.dumps({"B": {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"}}))
-    config = SimpleNamespace(diffsync_flags=[], incremental=None, name="test-sync")
+    config = SimpleNamespace(diffsync_flags=[], incremental=None, name="test-sync", schema_mapping=[])
     potenda = Potenda(
         source=_PlainDestination(),
         destination=destination,
@@ -324,3 +332,435 @@ def test_engine_reads_in_full_without_an_id_only_read(tmp_path: Path) -> None:
     assert destination.calls == ["model_loader"]
     assert _stored(destination) == {"full-1": "F1", "full-2": "F2"}
     assert potenda._side_full_extract["B"] is True
+
+
+# ---------------------------------------------------------------------------------------
+# The identity mark, peers that changed identity and the log line (T016)
+# ---------------------------------------------------------------------------------------
+
+IDENTITY_KEY = b"infrahub_sync.destination_identity"
+
+# The only reasons the `Kind read` line may carry (data-model.md, "Decision per kind and side").
+KIND_READ_REASONS = frozenset(
+    {
+        "forced full read",
+        "no previous run",
+        "schema changed",
+        "no snapshot",
+        "no safe cursor",
+        "built-in kind",
+        "no local_id",
+        "identity ambiguity",
+        "no id-only read",
+        "identity collision",
+        "id-only read failed",
+        "peer changed identity",
+        "changed nodes only",
+    }
+)
+
+
+class _Site(DiffSyncModel):
+    _modelname: ClassVar[str] = "LocationSite"
+    _identifiers: ClassVar[tuple[str, ...]] = ("name",)
+    _attributes: ClassVar[tuple[str, ...]] = ()
+
+    name: str
+    local_id: str | None = None
+
+
+class _Rack(DiffSyncModel):
+    _modelname: ClassVar[str] = "LocationRack"
+    _identifiers: ClassVar[tuple[str, ...]] = ("name",)
+    _attributes: ClassVar[tuple[str, ...]] = ()
+
+    name: str
+    local_id: str | None = None
+
+
+KIND_ROWS: dict[str, list[dict[str, Any]]] = {
+    "LocationSite": [{"name": "site-1", "local_id": "S1"}, {"name": "site-2", "local_id": "S2"}],
+    "LocationRack": [{"name": "rack-1", "local_id": "R1"}],
+    "InfraDevice": [{"name": "device-a", "description": "a", "local_id": "D1"}],
+}
+
+
+class _KindsDestination(Adapter):
+    """A destination of several kinds, each with its own changed nodes, node ids and full read.
+
+    By default the full read and the id-only read return `KIND_ROWS`, the rows of every
+    previous snapshot of these tests.
+    """
+
+    LocationSite = _Site
+    LocationRack = _Rack
+    InfraDevice = _Device
+    type = "Stub"
+
+    def __init__(
+        self,
+        *,
+        deltas: dict[str, list[dict[str, Any]]] | None = None,
+        existing: dict[str, list[str]] | None = None,
+        full: dict[str, list[dict[str, Any]]] | None = None,
+        no_cursor: frozenset[str] = frozenset(),
+    ) -> None:
+        super().__init__(name="destination")
+        self.calls: list[tuple[str, str]] = []
+        self.deltas = deltas or {}
+        self.existing = existing or {}
+        self.full = full or {}
+        self.no_cursor = no_cursor
+
+    def model_loader(self, model_name: str, model: type[DiffSyncModel]) -> None:
+        self.calls.append((model_name, "full"))
+        for row in self.full.get(model_name, KIND_ROWS[model_name]):
+            self.add(model(**row))
+
+    def load(self) -> None:
+        for kind in self.top_level:
+            self.model_loader(kind, getattr(self, kind))
+
+    def cursor_tier_for(self, _model_name: str) -> CursorTier:  # noqa: PLR6301
+        return CursorTier.TIMESTAMP
+
+    def safe_cursor_before_load(self, model_name: str) -> CursorState | None:
+        return None if model_name in self.no_cursor else SAFE_CURSOR
+
+    def list_changed_since(self, model_name: str, _cursor: CursorState) -> list[dict[str, Any]]:
+        self.calls.append((model_name, "delta"))
+        return list(self.deltas.get(model_name, []))
+
+    def list_existing_local_ids(self, model_name: str) -> list[str]:
+        if model_name in self.existing:
+            return list(self.existing[model_name])
+        return [str(row["local_id"]) for row in KIND_ROWS[model_name]]
+
+    def read_in_full(self) -> set[str]:
+        """The kinds this read read in full."""
+        return {kind for kind, call in self.calls if call == "full"}
+
+
+def _kinds_config(references: dict[str, str]) -> SyncInstance:
+    """A configuration in which each kind of `references` references the kind it names as a peer."""
+    return SyncInstance(
+        name="peer-kinds",
+        directory=".",
+        source=SyncAdapter(name="netbox"),
+        destination=SyncAdapter(name="infrahub"),
+        schema_mapping=[
+            SchemaMappingModel(
+                name=kind,
+                mapping=kind,
+                fields=(
+                    [SchemaMappingField(name="peer", mapping="peer", reference=references[kind])]
+                    if kind in references
+                    else []
+                ),
+            )
+            for kind in KIND_ROWS
+        ],
+    )
+
+
+def _kinds_potenda(  # noqa: PLR0913 - one keyword per part of the previous run
+    tmp_path: Path,
+    destination: Adapter,
+    *,
+    top_level: list[str],
+    references: dict[str, str] | None = None,
+    mark: str | None = "unique",
+    previous_run: bool = True,
+) -> Potenda:
+    """A `Potenda` whose previous run holds a marked side-B snapshot and a safe cursor of each kind."""
+    if previous_run:
+        prev_run = tmp_path / "2026-05-17T10-00-00Z"
+        prev_run.mkdir(parents=True)
+        for kind in top_level:
+            write_resource_side(
+                run_dir=prev_run,
+                side="B",
+                resource=kind,
+                rows=KIND_ROWS[kind],
+                source_ids=[str(row["name"]) for row in KIND_ROWS[kind]],
+                extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
+                metadata=None if mark is None else {IDENTITY_KEY.decode(): mark},
+            )
+        (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+        (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
+        cursors = dict.fromkeys(top_level, "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z")
+        (prev_run / "cursors.json").write_text(json.dumps({"B": cursors}))
+    potenda = Potenda(
+        source=_KindsDestination(),
+        destination=destination,
+        config=_kinds_config(references or {}),
+        top_level=top_level,
+        concurrent_load=False,
+    )
+    potenda.force_full_extract = False
+    potenda.run_dir = tmp_path / "run-current"
+    potenda.run_dir.mkdir(parents=True)
+    potenda.cache_root = tmp_path
+    potenda._schema_subhash = "HASHFIXED"
+    return potenda
+
+
+def _kind_reads(events: Sequence[Mapping[str, Any]]) -> list[tuple[str, str, str, str]]:
+    """The `Kind read` entries, as (side, kind, mode, reason)."""
+    return [
+        (event["side"], event["kind"], event["mode"], event["reason"])
+        for event in events
+        if event.get("event") == "Kind read"
+    ]
+
+
+def test_a_side_b_snapshot_carries_the_unique_mark(tmp_path: Path) -> None:
+    """A destination without ambiguities marks each kind's snapshot `unique`."""
+    destination = _KindsDestination()
+    potenda = _kinds_potenda(tmp_path, destination, top_level=["LocationSite"], previous_run=False)
+    destination.load()
+
+    potenda._write_side_snapshot("B", destination)
+
+    metadata = read_schema(str(tmp_path / "run-current" / "B" / "LocationSite.parquet")).metadata or {}
+    assert metadata[IDENTITY_KEY] == b"unique"
+    assert destination_snapshot_is_unique(run_dir=tmp_path / "run-current", side="B", resource="LocationSite") is True
+
+
+def test_a_side_b_snapshot_of_an_ambiguous_kind_carries_the_ambiguous_mark(tmp_path: Path) -> None:
+    """A kind named by `destination_identity_ambiguities` is marked `ambiguous`; the others `unique`."""
+    destination = _KindsDestination()
+    destination.destination_identity_ambiguities = [SimpleNamespace(kind="LocationSite")]  # ty: ignore[unresolved-attribute]
+    potenda = _kinds_potenda(tmp_path, destination, top_level=["LocationSite", "LocationRack"], previous_run=False)
+    destination.load()
+
+    potenda._write_side_snapshot("B", destination)
+
+    site = read_schema(str(tmp_path / "run-current" / "B" / "LocationSite.parquet")).metadata or {}
+    rack = read_schema(str(tmp_path / "run-current" / "B" / "LocationRack.parquet")).metadata or {}
+    assert (site[IDENTITY_KEY], rack[IDENTITY_KEY]) == (b"ambiguous", b"unique")
+    assert destination_snapshot_is_unique(run_dir=tmp_path / "run-current", side="B", resource="LocationSite") is False
+
+
+def test_a_side_a_snapshot_carries_no_identity_mark(tmp_path: Path) -> None:
+    """The identity mark belongs to the destination's snapshots only."""
+    source = _KindsDestination()
+    potenda = _kinds_potenda(tmp_path, source, top_level=["LocationSite"], previous_run=False)
+    source.load()
+
+    potenda._write_side_snapshot("A", source)
+
+    metadata = read_schema(str(tmp_path / "run-current" / "A" / "LocationSite.parquet")).metadata or {}
+    assert IDENTITY_KEY not in metadata
+
+
+@pytest.mark.parametrize("mark", [pytest.param(None, id="no-mark"), pytest.param("ambiguous", id="ambiguous")])
+def test_a_snapshot_without_the_unique_mark_reads_in_full(tmp_path: Path, mark: str | None) -> None:
+    """A snapshot with no mark, or marked `ambiguous`, sends the kind to a full read."""
+    destination = _KindsDestination()
+    potenda = _kinds_potenda(tmp_path, destination, top_level=["LocationSite"], mark=mark)
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.calls == [("LocationSite", "full")]
+    assert _kind_reads(events) == [("B", "LocationSite", "full", "identity ambiguity")]
+
+
+@pytest.mark.parametrize(
+    "top_level",
+    [
+        pytest.param(["LocationSite", "InfraDevice"], id="referrer-read-after"),
+        pytest.param(["InfraDevice", "LocationSite"], id="referrer-read-before"),
+    ],
+)
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"deltas": {"LocationSite": [{"name": "site-1b", "local_id": "S1"}]}}, id="rename"),
+        pytest.param({"existing": {"LocationSite": ["S2"]}}, id="drop"),
+    ],
+)
+def test_a_peer_that_changed_identity_sends_its_referrers_to_a_full_read(
+    tmp_path: Path, top_level: list[str], change: dict[str, Any]
+) -> None:
+    """A rename or a drop in a site makes the devices, which reference sites, read in full."""
+    destination = _KindsDestination(**change)
+    potenda = _kinds_potenda(tmp_path, destination, top_level=top_level, references={"InfraDevice": "LocationSite"})
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.read_in_full() == {"InfraDevice"}
+    assert sorted(_kind_reads(events)) == [
+        ("B", "InfraDevice", "full", "peer changed identity"),
+        ("B", "LocationSite", "warm", "changed nodes only"),
+    ]
+    assert potenda._side_full_extract["B"] is False
+
+
+def test_a_peer_unchanged_in_identity_keeps_its_referrers_warm(tmp_path: Path) -> None:
+    """A changed node under the same identity renames nothing, so referrers stay warm."""
+    destination = _KindsDestination(deltas={"LocationSite": [{"name": "site-1", "local_id": "S1"}]})
+    potenda = _kinds_potenda(
+        tmp_path, destination, top_level=["LocationSite", "InfraDevice"], references={"InfraDevice": "LocationSite"}
+    )
+
+    potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.read_in_full() == set()
+
+
+def test_a_peer_read_in_full_with_unchanged_identities_keeps_its_referrers_warm(tmp_path: Path) -> None:
+    """A kind read in full (here without a safe cursor) whose nodes kept their identities marks nothing."""
+    destination = _KindsDestination(no_cursor=frozenset({"LocationSite"}))
+    potenda = _kinds_potenda(
+        tmp_path, destination, top_level=["LocationSite", "InfraDevice"], references={"InfraDevice": "LocationSite"}
+    )
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.read_in_full() == {"LocationSite"}
+    assert sorted(_kind_reads(events)) == [
+        ("B", "InfraDevice", "warm", "changed nodes only"),
+        ("B", "LocationSite", "full", "no safe cursor"),
+    ]
+
+
+def test_a_peer_read_in_full_whose_identities_moved_sends_its_referrers_to_a_full_read(tmp_path: Path) -> None:
+    """A kind read in full on a warm run, whose node S1 now holds another identity, counts as changed."""
+    destination = _KindsDestination(
+        no_cursor=frozenset({"LocationSite"}),
+        full={"LocationSite": [{"name": "site-1b", "local_id": "S1"}, {"name": "site-2", "local_id": "S2"}]},
+    )
+    potenda = _kinds_potenda(
+        tmp_path, destination, top_level=["LocationSite", "InfraDevice"], references={"InfraDevice": "LocationSite"}
+    )
+
+    potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.read_in_full() == {"LocationSite", "InfraDevice"}
+
+
+def test_a_peer_change_reaches_every_kind_of_a_chain_of_references(tmp_path: Path) -> None:
+    """A site renamed: racks reference sites and read in full; their identities moved, so devices follow."""
+    destination = _KindsDestination(
+        deltas={"LocationSite": [{"name": "site-1b", "local_id": "S1"}]},
+        full={"LocationRack": [{"name": "rack-1b", "local_id": "R1"}]},
+    )
+    potenda = _kinds_potenda(
+        tmp_path,
+        destination,
+        top_level=["LocationSite", "LocationRack", "InfraDevice"],
+        references={"LocationRack": "LocationSite", "InfraDevice": "LocationRack"},
+    )
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert [call for call in destination.calls if call[1] == "full"] == [
+        ("LocationRack", "full"),
+        ("InfraDevice", "full"),
+    ]
+    assert sorted(_kind_reads(events)) == [
+        ("B", "InfraDevice", "full", "peer changed identity"),
+        ("B", "LocationRack", "full", "peer changed identity"),
+        ("B", "LocationSite", "warm", "changed nodes only"),
+    ]
+
+
+def test_a_peer_change_stops_where_identities_did_not_move(tmp_path: Path) -> None:
+    """Racks read in full keep their identities, so devices, which reference racks only, stay warm."""
+    destination = _KindsDestination(deltas={"LocationSite": [{"name": "site-1b", "local_id": "S1"}]})
+    potenda = _kinds_potenda(
+        tmp_path,
+        destination,
+        top_level=["LocationSite", "LocationRack", "InfraDevice"],
+        references={"LocationRack": "LocationSite", "InfraDevice": "LocationRack"},
+    )
+
+    potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.read_in_full() == {"LocationRack"}
+
+
+def test_log_one_kind_read_line_per_kind_and_side(tmp_path: Path) -> None:
+    """Each kind of a warm side B gets one line, at info, with only the listed reasons."""
+    destination = _KindsDestination(no_cursor=frozenset({"LocationRack"}))
+    potenda = _kinds_potenda(tmp_path, destination, top_level=["LocationSite", "LocationRack", "InfraDevice"])
+    (tmp_path / "2026-05-17T10-00-00Z" / "B" / "InfraDevice.parquet").unlink()
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert sorted(_kind_reads(events)) == [
+        ("B", "InfraDevice", "full", "no snapshot"),
+        ("B", "LocationRack", "full", "no safe cursor"),
+        ("B", "LocationSite", "warm", "changed nodes only"),
+    ]
+    assert all(event["log_level"] == "info" for event in events if event.get("event") == "Kind read")
+
+
+def test_log_one_kind_read_line_per_kind_for_a_built_in_kind(tmp_path: Path) -> None:
+    """A kind whose tier is NONE because its full read asks for metadata logs `built-in kind`."""
+    destination = _KindsDestination()
+    destination.cursor_tier_for = lambda _kind: CursorTier.NONE  # ty: ignore[invalid-assignment]
+    destination._reads_metadata = lambda kind: kind == "LocationSite"  # ty: ignore[unresolved-attribute]
+    potenda = _kinds_potenda(tmp_path, destination, top_level=["LocationSite", "LocationRack"])
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert sorted(_kind_reads(events)) == [
+        ("B", "LocationRack", "full", "no safe cursor"),
+        ("B", "LocationSite", "full", "built-in kind"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("forced", "previous_run", "subhash", "reason"),
+    [
+        pytest.param(True, True, "HASHFIXED", "forced full read", id="forced"),
+        pytest.param(False, False, "HASHFIXED", "no previous run", id="no-previous-run"),
+        pytest.param(False, True, "HASHOTHER", "schema changed", id="schema-changed"),
+    ],
+)
+@pytest.mark.parametrize("side", ["A", "B"])
+def test_log_one_kind_read_line_per_kind_on_the_side_wide_full_read(  # noqa: PLR0913 - one parameter per case column
+    tmp_path: Path, side: str, *, forced: bool, previous_run: bool, subhash: str, reason: str
+) -> None:
+    """A side read in full logs one line per kind, with the side-wide reason."""
+    adapter = _KindsDestination()
+    potenda = _kinds_potenda(tmp_path, adapter, top_level=["LocationSite", "InfraDevice"], previous_run=previous_run)
+    potenda.force_full_extract = forced
+    potenda._schema_subhash = subhash
+
+    with capture_logs() as events:
+        potenda.load_one_side(side=side, adapter=adapter)
+
+    assert _kind_reads(events) == [
+        (side, "LocationSite", "full", reason),
+        (side, "InfraDevice", "full", reason),
+    ]
+    assert potenda._side_full_extract[side] is True
+
+
+def test_log_kind_read_reasons_are_only_the_listed_ones(tmp_path: Path) -> None:
+    """Every reason the `Kind read` lines of a mixed read carry is one of data-model.md."""
+    destination = _KindsDestination(
+        deltas={"LocationSite": [{"name": "site-1b", "local_id": "S1"}]}, no_cursor=frozenset({"LocationRack"})
+    )
+    potenda = _kinds_potenda(
+        tmp_path,
+        destination,
+        top_level=["LocationSite", "LocationRack", "InfraDevice"],
+        references={"InfraDevice": "LocationSite"},
+    )
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    reads = _kind_reads(events)
+    assert len(reads) == 3
+    assert {reason for *_, reason in reads} <= KIND_READ_REASONS

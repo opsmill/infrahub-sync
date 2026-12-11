@@ -198,6 +198,56 @@ def source_snapshot_is_complete(*, run_dir: Path, resource: str) -> bool:
     return metadata.get(SOURCE_READ_METADATA_KEY.encode()) == SOURCE_READ_COMPLETE.encode()
 
 
+# The destination snapshot metadata key (spec 038, research R6), and its values. `ambiguous`:
+# the read that wrote the snapshot found two or more destination nodes of the kind with one
+# mapped identity (`destination_identity_ambiguities`), so the snapshot holds one record for them.
+DESTINATION_IDENTITY_METADATA_KEY = "infrahub_sync.destination_identity"
+DESTINATION_IDENTITY_UNIQUE = "unique"
+DESTINATION_IDENTITY_AMBIGUOUS = "ambiguous"
+
+
+def destination_identity_metadata(*, ambiguous: bool) -> dict[str, str]:
+    """The Parquet metadata that marks a destination snapshot's identities `unique` or `ambiguous`."""
+    return {
+        DESTINATION_IDENTITY_METADATA_KEY: DESTINATION_IDENTITY_AMBIGUOUS if ambiguous else DESTINATION_IDENTITY_UNIQUE
+    }
+
+
+def destination_snapshot_is_unique(*, run_dir: Path, side: str, resource: str) -> bool:
+    """Whether the destination snapshot of `resource` is marked `unique`, so the kind may read warm.
+
+    A snapshot marked `ambiguous` hides a node behind another node's record. A snapshot written
+    before the mark existed, or a missing snapshot, answers `False` as well: the caller reads
+    the kind in full, and its next snapshot carries the mark.
+    """
+    parquet_path = run_dir / side / f"{resource}.parquet"
+    if not parquet_path.exists():
+        return False
+    metadata = read_schema(str(parquet_path)).metadata or {}
+    return metadata.get(DESTINATION_IDENTITY_METADATA_KEY.encode()) == DESTINATION_IDENTITY_UNIQUE.encode()
+
+
+def snapshot_unique_ids_by_local_id(*, run_dir: Path, side: str, resource: str) -> dict[str, str]:
+    """The unique id (`_source_id`) of each record of a snapshot, by its `local_id`.
+
+    Tombstoned rows and rows without `local_id` are left out. A missing snapshot, or one
+    without the `local_id` column, answers an empty map.
+    """
+    if not snapshot_carries_local_id(run_dir=run_dir, side=side, resource=resource):
+        return {}
+    table = read_table(str(run_dir / side / f"{resource}.parquet"))
+    return {
+        str(local_id): str(unique_id)
+        for local_id, unique_id, tombstone in zip(
+            table.column("local_id").to_pylist(),
+            table.column("_source_id").to_pylist(),
+            table.column("_tombstone").to_pylist(),
+            strict=True,
+        )
+        if local_id is not None and not tombstone
+    }
+
+
 def referenced_kinds(config: SyncConfig | None, kind: str) -> set[str]:
     """Return the peer kinds the mapping fields of `kind` reference.
 

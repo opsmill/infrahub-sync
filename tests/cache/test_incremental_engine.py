@@ -117,6 +117,7 @@ def test_side_full_extract_answers_per_side_on_a_mixed_run(tmp_path: Path) -> No
     """FR-015 needs a per-side answer; `_did_full_extract` keeps its OR-accumulated one."""
     import json
 
+    from infrahub_sync.cache.incremental import destination_identity_metadata
     from infrahub_sync.cache.parquet_io import write_resource_side
 
     prev_run = tmp_path / "2026-05-17T10-00-00Z"
@@ -131,6 +132,7 @@ def test_side_full_extract_answers_per_side_on_a_mixed_run(tmp_path: Path) -> No
         rows=[{"name": "leaf-existing", "description": "old", "local_id": "dest-id-1"}],
         source_ids=["leaf-existing"],
         extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
+        metadata=destination_identity_metadata(ambiguous=False),
     )
 
     pot, src, dst = _make_potenda(tmp_path)

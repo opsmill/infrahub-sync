@@ -240,12 +240,67 @@ def _admits_records(adapter: Adapter) -> bool:
     return isinstance(adapter, DiffSyncMixin)
 
 
-# Why a destination kind that passed the cursor checks is read in full after all (spec 038,
-# data-model.md "Decision per kind and side").
+# The reasons of the `Kind read` log line: why a kind of one side read in full, or that it read
+# warm (spec 038, data-model.md "Decision per kind and side"). These are the only reasons.
+_REASON_FORCED_FULL_READ = "forced full read"
+_REASON_NO_PREVIOUS_RUN = "no previous run"
+_REASON_SCHEMA_CHANGED = "schema changed"
+_REASON_NO_SNAPSHOT = "no snapshot"
+_REASON_NO_SAFE_CURSOR = "no safe cursor"
+_REASON_BUILTIN_KIND = "built-in kind"
 _REASON_NO_LOCAL_ID = "no local_id"
+_REASON_IDENTITY_AMBIGUITY = "identity ambiguity"
 _REASON_NO_ID_ONLY_READ = "no id-only read"
 _REASON_IDENTITY_COLLISION = "identity collision"
 _REASON_ID_ONLY_READ_FAILED = "id-only read failed"
+_REASON_PEER_CHANGED_IDENTITY = "peer changed identity"
+_REASON_CHANGED_NODES_ONLY = "changed nodes only"
+
+
+def _log_kind_read(side: str, kind: str, *, warm: bool, reason: str) -> None:
+    """Log how one kind of one side was read, and why (research R7)."""
+    logger.info("Kind read", side=side, kind=kind, mode="warm" if warm else "full", reason=reason)
+
+
+def _side_full_read_reason(*, force_full: bool, prev_run: Path | None) -> str:
+    """The reason a whole side reads in full, in the order `should_use_incremental` checks."""
+    if force_full:
+        return _REASON_FORCED_FULL_READ
+    if prev_run is None:
+        return _REASON_NO_PREVIOUS_RUN
+    # A previous run without a schema sub-hash counts as a changed schema, as the gate treats it.
+    return _REASON_SCHEMA_CHANGED
+
+
+def _reads_metadata(adapter: Adapter, resource: str) -> bool:
+    """Whether the adapter's full read of `resource` asks for metadata (a built-in Infrahub kind)."""
+    reads_metadata = getattr(adapter, "_reads_metadata", None)
+    return callable(reads_metadata) and bool(reads_metadata(resource))
+
+
+def _cursor_full_read_reason(  # pylint: disable=too-many-arguments  # one keyword per input of the decision
+    adapter: Adapter,
+    *,
+    prev_run: Path,
+    side: str,
+    resource: str,
+    cursor: CursorState | None,
+    next_cursors: Mapping[str, CursorState],
+) -> str | None:
+    """The reason a kind reads in full for want of a snapshot or a safe cursor, or None.
+
+    A kind whose tier is `NONE` because its full read asks for metadata is a built-in kind.
+    """
+    from infrahub_sync.cache.cursors import CursorTier
+
+    if not (prev_run / side / f"{resource}.parquet").is_file():
+        return _REASON_NO_SNAPSHOT
+    tier_supported = adapter.cursor_tier_for(resource)  # ty: ignore[unresolved-attribute]
+    if cursor is None or not cursor.safe or cursor.tier is not tier_supported or resource not in next_cursors:
+        if tier_supported is CursorTier.NONE and _reads_metadata(adapter, resource):
+            return _REASON_BUILTIN_KIND
+        return _REASON_NO_SAFE_CURSOR
+    return None
 
 
 def _destination_full_read_reason(adapter: Adapter, prev_run: Path, resource: str) -> str | None:
@@ -253,7 +308,7 @@ def _destination_full_read_reason(adapter: Adapter, prev_run: Path, resource: st
 
     Checked before the snapshot is hydrated; the reason is logged here.
     """
-    from infrahub_sync.cache.incremental import snapshot_carries_local_id
+    from infrahub_sync.cache.incremental import destination_snapshot_is_unique, snapshot_carries_local_id
 
     # Pre-format-3 destination snapshots lack the local_id required to key updates.
     if not snapshot_carries_local_id(run_dir=prev_run, side="B", resource=resource):
@@ -263,6 +318,11 @@ def _destination_full_read_reason(adapter: Adapter, prev_run: Path, resource: st
             resource,
         )
         return _REASON_NO_LOCAL_ID
+    # A snapshot of an ambiguous kind holds one record for two nodes; one written before the
+    # mark existed may too (research R6).
+    if not destination_snapshot_is_unique(run_dir=prev_run, side="B", resource=resource):
+        logger.info("Incremental: the destination snapshot of %s is not marked unique; loading in full", resource)
+        return _REASON_IDENTITY_AMBIGUITY
     # The id-only read finds the deleted nodes; without it, a warm kind would keep them.
     if not _reads_existing_local_ids(adapter):
         logger.info("Incremental: %s has no id-only read of %s; loading in full", adapter, resource)
@@ -345,6 +405,26 @@ def _read_destination_kind_warm(
         return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_ID_ONLY_READ_FAILED)
     dropped = drop_missing_local_ids(adapter, resource, model_cls, existing)
     return _DestinationKindRead(identity_changed=renamed or dropped > 0)
+
+
+def _identities_moved(adapter: Adapter, prev_run: Path, resource: str) -> bool:
+    """Whether a destination kind read in full holds a node of its snapshot under another identity.
+
+    Compares the snapshot's unique id of each `local_id` with the stored record of that
+    `local_id` after the full read: a node gone, or held under another unique id, moved. A kind
+    whose snapshot is missing or holds no `local_id` is not compared (research R12).
+    """
+    from infrahub_sync.cache.incremental import snapshot_unique_ids_by_local_id
+
+    before = snapshot_unique_ids_by_local_id(run_dir=prev_run, side="B", resource=resource)
+    if not before:
+        return False
+    after = {
+        str(local_id): item.get_unique_id()
+        for item in adapter.get_all(resource)
+        if (local_id := getattr(item, "local_id", None)) is not None
+    }
+    return any(after.get(local_id) != unique_id for local_id, unique_id in before.items())
 
 
 def _side_adapter_name(config: SyncInstance | None, role: Side, adapter: Adapter) -> str:
@@ -783,10 +863,15 @@ class Potenda:
             SOURCE_READ_COMPLETE,
             SOURCE_READ_INCOMPLETE,
             SOURCE_READ_METADATA_KEY,
+            destination_identity_metadata,
         )
         from infrahub_sync.cache.parquet_io import write_resource_side
 
         admits = side == "A" and _admits_records(adapter)
+        # The kinds in which the read found one identity held by two or more nodes (research R6).
+        ambiguous_kinds = {
+            ambiguity.kind for ambiguity in getattr(adapter, "destination_identity_ambiguities", None) or ()
+        }
         extract_ts = datetime.now(UTC)
         # Snapshot timestamps are diagnostic metadata, never incremental bounds.
         for kind in adapter.top_level:
@@ -815,6 +900,8 @@ class Potenda:
                     source_record_id(getattr(r, "local_id", None)) is not None for r in records
                 )
                 metadata = {SOURCE_READ_METADATA_KEY: SOURCE_READ_COMPLETE if complete else SOURCE_READ_INCOMPLETE}
+            elif side == "B":
+                metadata = destination_identity_metadata(ambiguous=kind in ambiguous_kinds)
             if side == "A":
                 self._counts[kind] = len(records)
             write_resource_side(
@@ -860,6 +947,9 @@ class Potenda:
         )
 
         if not use_inc or prev_run is None:
+            reason = _side_full_read_reason(force_full=self.force_full_extract, prev_run=prev_run)
+            for resource in adapter.top_level:
+                _log_kind_read(side, resource, warm=False, reason=reason)
             adapter.load()
             self._side_full_extract[side] = True
             self._did_full_extract = True
@@ -875,7 +965,16 @@ class Potenda:
 
         cursors = load_cursors(prev_run / "cursors.json", side=side)
         full_resources: set[str] = set()
-        if side == "A" and _admits_records(adapter):
+        if side == "B":
+            self._load_destination_kinds(
+                adapter=adapter,
+                prev_run=prev_run,
+                models=models,
+                cursors=cursors,
+                next_cursors=next_cursors,
+                full_resources=full_resources,
+            )
+        elif side == "A" and _admits_records(adapter):
             # A source with the read loop admits its changed records through `load_record`.
             self._load_source_kinds(
                 adapter=cast("DiffSyncMixin", adapter),
@@ -885,52 +984,123 @@ class Potenda:
                 next_cursors=next_cursors,
                 full_resources=full_resources,
             )
-            self._side_full_extract[side] = full_resources == set(adapter.top_level)
-            self._did_full_extract = self._did_full_extract or self._side_full_extract[side]
-            self._side_cursors[side] = next_cursors
-            return
-        for resource in adapter.top_level:
-            tier_supported = adapter.cursor_tier_for(resource)  # ty: ignore[unresolved-attribute]
-            cursor = cursors.get(resource)
-            model_cls = models[resource]
-            cached = (prev_run / side / f"{resource}.parquet").is_file()
-            if (
-                not cached
-                or cursor is None
-                or not cursor.safe
-                or cursor.tier is not tier_supported
-                or resource not in next_cursors
-            ):
-                logger.info("Incremental: no safe cursor or snapshot for %s; loading in full", resource)
-                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
-                full_resources.add(resource)
-                continue
-
-            if side == "B" and _destination_full_read_reason(adapter, prev_run, resource) is not None:
-                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
-                full_resources.add(resource)
-                continue
-
-            snapshot_rows, _ = hydrate_from_parquet(
-                run_dir=prev_run,
-                side=side,
-                resource=resource,
-                add_row=_add,
-            )
-            if side != "B":
-                apply_changed_rows(adapter, resource, model_cls, cursor)
-                continue
-            kind_read = _read_destination_kind_warm(
-                adapter=adapter, resource=resource, model_cls=model_cls, cursor=cursor, snapshot_rows=snapshot_rows
-            )
-            if kind_read.full_read_reason is not None:
-                full_resources.add(resource)
-            elif kind_read.identity_changed:
-                self._destination_identity_changed.add(resource)
+        else:
+            for resource in adapter.top_level:
+                cursor = cursors.get(resource)
+                model_cls = models[resource]
+                reason = _cursor_full_read_reason(
+                    adapter, prev_run=prev_run, side=side, resource=resource, cursor=cursor, next_cursors=next_cursors
+                )
+                if reason is not None:
+                    logger.info("Incremental: no safe cursor or snapshot for %s; loading in full", resource)
+                    adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+                    full_resources.add(resource)
+                    _log_kind_read(side, resource, warm=False, reason=reason)
+                    continue
+                hydrate_from_parquet(run_dir=prev_run, side=side, resource=resource, add_row=_add)
+                apply_changed_rows(adapter, resource, model_cls, cast("CursorState", cursor))
+                _log_kind_read(side, resource, warm=True, reason=_REASON_CHANGED_NODES_ONLY)
         # Only successful full resource loads establish a complete side.
         self._side_full_extract[side] = full_resources == set(adapter.top_level)
         self._did_full_extract = self._did_full_extract or self._side_full_extract[side]
         self._side_cursors[side] = next_cursors
+
+    def _load_destination_kinds(  # pylint: disable=too-many-arguments
+        self,
+        *,
+        adapter: Adapter,
+        prev_run: Path,
+        models: Mapping[str, type[DiffSyncModel]],
+        cursors: Mapping[str, CursorState],
+        next_cursors: Mapping[str, CursorState],
+        full_resources: set[str],
+    ) -> None:
+        """Read each kind of a destination, warm where the checks of data-model.md allow it.
+
+        A kind read in full on this warm run whose nodes moved to other identities since its
+        snapshot counts as changed in identity, as a warm kind with a rename or a drop does.
+        After all kinds, every warm kind that references a changed kind as a peer is read in
+        full (research R12). The `Kind read` line of each kind is logged once its decision is
+        final.
+        """
+        from infrahub_sync.cache.incremental import hydrate_from_parquet
+
+        reasons: dict[str, str] = {}
+        for resource in adapter.top_level:
+            model_cls = models[resource]
+            cursor = cursors.get(resource)
+            reason = _cursor_full_read_reason(
+                adapter, prev_run=prev_run, side="B", resource=resource, cursor=cursor, next_cursors=next_cursors
+            )
+            if reason is not None:
+                logger.info("Incremental: no safe cursor or snapshot for %s; loading in full", resource)
+            else:
+                reason = _destination_full_read_reason(adapter, prev_run, resource)
+            if reason is None:
+                snapshot_rows, _ = hydrate_from_parquet(
+                    run_dir=prev_run,
+                    side="B",
+                    resource=resource,
+                    add_row=lambda _name, payload, _model=model_cls: adapter.add(_model(**payload)),
+                )
+                kind_read = _read_destination_kind_warm(
+                    adapter=adapter,
+                    resource=resource,
+                    model_cls=model_cls,
+                    cursor=cast("CursorState", cursor),
+                    snapshot_rows=snapshot_rows,
+                )
+                reason = kind_read.full_read_reason
+                if reason is None:
+                    reasons[resource] = _REASON_CHANGED_NODES_ONLY
+                    if kind_read.identity_changed:
+                        self._destination_identity_changed.add(resource)
+                    continue
+            else:
+                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+            full_resources.add(resource)
+            reasons[resource] = reason
+            if _identities_moved(adapter, prev_run, resource):
+                self._destination_identity_changed.add(resource)
+        self._read_referrers_in_full(adapter=adapter, prev_run=prev_run, models=models, full_resources=full_resources)
+        for resource in adapter.top_level:
+            if resource in full_resources and reasons[resource] == _REASON_CHANGED_NODES_ONLY:
+                reasons[resource] = _REASON_PEER_CHANGED_IDENTITY
+            _log_kind_read("B", resource, warm=resource not in full_resources, reason=reasons[resource])
+
+    def _read_referrers_in_full(
+        self,
+        *,
+        adapter: Adapter,
+        prev_run: Path,
+        models: Mapping[str, type[DiffSyncModel]],
+        full_resources: set[str],
+    ) -> None:
+        """Read in full each warm destination kind that references a kind changed in identity.
+
+        Records taken from a snapshot hold a peer as its unique id at the time of the snapshot.
+        One kind at a time, in read order, so a kind is read after the peers it references; a
+        kind whose full read moves its own identities is added to the changed kinds, and the
+        search repeats until no kind is added.
+        """
+        from infrahub_sync.cache.incremental import referenced_kinds
+
+        changed = self._destination_identity_changed
+        while changed:
+            resource = next(
+                (
+                    kind
+                    for kind in adapter.top_level
+                    if kind not in full_resources and referenced_kinds(self.config, kind) & changed
+                ),
+                None,
+            )
+            if resource is None:
+                return
+            _read_destination_kind_in_full(adapter, resource, models[resource], _REASON_PEER_CHANGED_IDENTITY)
+            full_resources.add(resource)
+            if _identities_moved(adapter, prev_run, resource):
+                changed.add(resource)
 
     def _load_source_kinds(  # pylint: disable=too-many-arguments
         self,
@@ -961,6 +1131,9 @@ class Potenda:
             model_cls = models[resource]
             cursor = cursors.get(resource)
             reason = None
+            # The `Kind read` reason: the nearest of the fixed reasons of data-model.md, which
+            # name the destination's checks; the detailed reason stays in the message below.
+            kind_reason = _REASON_NO_SAFE_CURSOR
             if (
                 cursor is None
                 or not cursor.safe
@@ -972,8 +1145,10 @@ class Potenda:
                 reason = "the source adapter does not implement list_changed_records"
             elif not source_snapshot_is_complete(run_dir=prev_run, resource=resource):
                 reason = "the previous snapshot is missing, older, or holds records the read left out"
+                kind_reason = _REASON_NO_SNAPSHOT
             elif referenced_kinds(self.config, resource) & unclean:
                 reason = "a peer kind it references was read with problems or renamed records"
+                kind_reason = _REASON_PEER_CHANGED_IDENTITY
             if reason is None:
                 start = len(adapter.load_report.entries)
                 hydrate_from_parquet(
@@ -985,19 +1160,22 @@ class Potenda:
                 identities_changed = adapter.load_changed_records(resource, model_cls, cast("CursorState", cursor))
                 if not adapter.kind_read_is_clean(resource):
                     reason = "the changed records hold problems"
-                elif not identities_changed:
-                    continue
-                elif resource not in referenced_kinds(self.config, resource):
-                    # Unchanged records that reference a renamed record hold its old identity.
-                    unclean.add(resource)
+                    kind_reason = _REASON_NO_SNAPSHOT
+                elif not identities_changed or resource not in referenced_kinds(self.config, resource):
+                    if identities_changed:
+                        # Unchanged records that reference a renamed record hold its old identity.
+                        unclean.add(resource)
+                    _log_kind_read("A", resource, warm=True, reason=_REASON_CHANGED_NODES_ONLY)
                     continue
                 else:
                     # The kind references itself: its own unchanged records hold the old identity
                     # of a renamed record, so the kind is read in full, and so are its referrers.
                     unclean.add(resource)
                     reason = "a record that other records of its kind reference was renamed"
+                    kind_reason = _REASON_PEER_CHANGED_IDENTITY
                 adapter.discard_kind(resource, entries_from=start)
             logger.info("Incremental: reading source kind %s in full (%s)", resource, reason)
+            _log_kind_read("A", resource, warm=False, reason=kind_reason)
             adapter.model_loader(model_name=resource, model=model_cls)
             full_resources.add(resource)
             if not adapter.kind_read_is_clean(resource):
