@@ -1,0 +1,21 @@
+dev/specs/038-infrahub-incremental-read/spec.md
+  s_0b3a9f5f0fed9f::t_7a545f8ca5c656 1-203
+dev/specs/038-infrahub-incremental-read/checklists/requirements.md
+  s_0b3a9f5f0fed9f::t_38468815dab270 1-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ed3b4054ccd2b24b497e13792009b7ed0855aca6",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
