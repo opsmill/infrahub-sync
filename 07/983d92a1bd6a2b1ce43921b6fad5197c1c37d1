@@ -1,0 +1,21 @@
+infrahub_sync/cache/incremental.py
+  s_0b3a9f5f0fed9f::t_266390c8b74e94 77-81,87-91
+tests/cache/test_plans_since_full_read.py
+  s_0b3a9f5f0fed9f::t_718fea5e19ffc8 66-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "07983d92a1bd6a2b1ce43921b6fad5197c1c37d1",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
