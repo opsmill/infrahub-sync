@@ -1,0 +1,19 @@
+tests/cache/test_destination_warm_read.py
+  s_0b3a9f5f0fed9f::t_9d9fd42e5fce4e 113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e9b03ea2107de6ab4f105f51d3dc720641d284b",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
