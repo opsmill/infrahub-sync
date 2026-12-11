@@ -346,7 +346,7 @@ def test_a_request_that_does_not_reach_infrahub_fails_its_nodes_with_an_unknown_
     assert [(f.unique_id, f.applied) for f in info.value.failures] == [("site0", None)]
 
 
-def test_updates_are_read_and_sent_in_groups() -> None:
+def test_updates_are_sent_in_groups_without_a_read() -> None:
     devices = [{"id": f"device-{index}", "attributes": {"serial": "old"}} for index in range(4)]
     server = FakeInfrahub({"InfraDevice": devices})
     adapter = _adapter(server, batch_size=2, concurrency=2)
@@ -359,7 +359,7 @@ def test_updates_are_read_and_sent_in_groups() -> None:
     assert not server.queries
     adapter.flush_writes()
 
-    assert len(server.queries) == 3
+    assert server.queries == []
     assert [len(_aliases(mutation)) for mutation in server.mutations] == [2, 1]
     assert all('serial: { value: "new"' in mutation for mutation in server.mutations)
 

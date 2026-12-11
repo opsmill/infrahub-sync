@@ -22,6 +22,7 @@ from infrahub_sdk.exceptions import Error as SdkError
 from infrahub_sdk.exceptions import FieldNotLoadedError, GraphQLError, NodeNotFoundError
 from infrahub_sdk.graphql import Mutation
 from infrahub_sdk.graphql.renderers import render_input_block, render_query_block, render_variables_to_string
+from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.node.property import NodeProperty
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
 from infrahub_sdk.utils import compare_lists
@@ -65,7 +66,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
     from concurrent.futures import Future
 
-    from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
+    from infrahub_sdk.node import RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.schema import MainSchemaTypesAPI
     from infrahub_sdk.store import NodeStoreSync
 
@@ -661,6 +662,56 @@ def send_many_relationship_changes(
             node.remove_relationships(relation_to_update=change.name, related_nodes=change.remove)
 
 
+class ExistingPeerNotFoundError(LookupError):
+    """Raised when the Infrahub id of a peer to remove from a relationship cannot be found."""
+
+
+def _many_relationship_change(
+    *,
+    name: str,
+    previous: Iterable[str],
+    desired: Iterable[str],
+    resolve: Callable[[str], str | None],
+    peer_kind: str,
+    source: str | None,
+    owner: str | None,
+) -> ManyRelationshipChange:
+    """Return the change of a relationship from its `previous` to its `desired` DiffSync peers.
+
+    Only the peers that differ are resolved to their Infrahub id. When a peer to add cannot be
+    resolved, it is skipped and no peer is removed.
+
+    Raises:
+        ExistingPeerNotFoundError: A peer to remove has no Infrahub id in the store or the records.
+    """
+    previous_keys = list(dict.fromkeys(previous))
+    desired_keys = list(dict.fromkeys(desired))
+    previous_set, desired_set = set(previous_keys), set(desired_keys)
+    added: list[str] = []
+    unresolved_peer = False
+    for key in desired_keys:
+        if key in previous_set:
+            continue
+        peer_id = resolve(key)
+        if peer_id:
+            added.append(peer_id)
+        else:
+            logger.warning("Unable to find %s [%s] in the Store - Ignored", peer_kind, key)
+            unresolved_peer = True
+    removed: list[str] = []
+    if not unresolved_peer:
+        for key in previous_keys:
+            if key in desired_set:
+                continue
+            peer_id = resolve(key)
+            if not peer_id:
+                raise ExistingPeerNotFoundError(key)
+            removed.append(peer_id)
+    return ManyRelationshipChange(
+        name=name, remove=removed, add=[_relationship_input_data(peer_id, source, owner) for peer_id in added]
+    )
+
+
 def update_node(
     node: InfrahubNodeSync,
     attrs: Mapping[str, Any],
@@ -671,6 +722,7 @@ def update_node(
     owner: str | None = None,
     *,
     peer_id_lookup: PeerIdLookup | None = None,
+    previous_peers: Mapping[str, Iterable[str]] | None = None,
 ) -> list[ManyRelationshipChange]:
     """
     Update the given node using the provided attributes and relationship values.
@@ -679,6 +731,10 @@ def update_node(
     relationship is not changed on `node`: its peers to remove and to add are returned, to be
     sent with `send_many_relationship_changes`, and the relationship is left out of the node
     mutation. When a desired peer cannot be resolved, no peer is removed.
+
+    The current peers of a cardinality-many relationship are the DiffSync unique ids in
+    `previous_peers` when it holds the relationship, and otherwise the peers of the node's
+    relationship manager, which is fetched when the node was read without it.
 
     Args:
         node: The node to update.
@@ -691,9 +747,15 @@ def update_node(
         owner: Optional owner ID to set on updated attributes and relationships.
         peer_id_lookup: Optional lookup of a peer's Infrahub id by its DiffSync unique id, for
             the peers that the SDK store does not hold, such as on a warm incremental run.
+        previous_peers: Optional DiffSync unique ids of the current peers of each
+            cardinality-many relationship, as the destination load read them.
 
     Returns:
         The change of each cardinality-many relationship in `attrs`.
+
+    Raises:
+        ExistingPeerNotFoundError: A peer to remove, named in `previous_peers`, has no Infrahub id
+            in the store or the records.
     """
     changes: list[ManyRelationshipChange] = []
     for attr_name, attr_value in attrs.items():
@@ -744,6 +806,22 @@ def update_node(
                     else:
                         # TODO: delete the old relationship data ?
                         pass
+
+                elif rel_schema.cardinality == "many" and previous_peers is not None and attr_name in previous_peers:
+                    # The current peers come from the load: the node is not read for them.
+                    changes.append(
+                        _many_relationship_change(
+                            name=attr_name,
+                            previous=previous_peers[attr_name],
+                            desired=list(attr_value or []),
+                            resolve=lambda key, rel_schema=rel_schema, peer_schema=peer_schema: _lookup_peer_id(
+                                key, rel_schema, peer_schema, client.store, peer_id_lookup=peer_id_lookup
+                            ),
+                            peer_kind=rel_schema.peer,
+                            source=source,
+                            owner=owner,
+                        )
+                    )
 
                 elif rel_schema.cardinality == "many":
                     attr_manager: RelationshipManagerSync = getattr(node, attr_name)
@@ -1554,8 +1632,10 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             msg = f"{self.__class__.__name__}.update expected an InfrahubAdapter, got {type(adapter).__name__}"
             raise TypeError(msg)
         queue = adapter.write_queue
+        # The current peers, read before `super().update` replaces them with the new ones.
+        previous = self._previous_many_peers(adapter, attrs)
         if not queue.enabled:
-            node = self._apply_update(adapter, attrs)
+            node = self._apply_update(adapter, attrs, previous)
             if node is not None:
                 node.save(allow_upsert=True)
             return super().update(attrs=attrs)
@@ -1568,20 +1648,67 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
                 kind=kind,
                 unique_id=self.get_unique_id(),
                 action="update",
-                prepare=lambda: self._apply_update(adapter, changes),
+                prepare=lambda: self._apply_update(adapter, changes, previous),
             )
         )
         return super().update(attrs=attrs)
 
+    def _previous_many_peers(self, adapter: InfrahubAdapter, attrs: Mapping[str, Any]) -> dict[str, list[str]]:
+        """Return the current DiffSync peers of each cardinality-many relationship in `attrs`."""
+        node_schema = adapter.schema.get(self.__class__.__name__)
+        if node_schema is None:
+            return {}
+        return {
+            rel_schema.name: list(getattr(self, rel_schema.name, None) or [])
+            for rel_schema in node_schema.relationships
+            if rel_schema.cardinality == "many" and rel_schema.name in attrs
+        }
+
     def _prepare_update(
-        self, adapter: InfrahubAdapter, attrs: Mapping[str, Any]
+        self,
+        adapter: InfrahubAdapter,
+        attrs: Mapping[str, Any],
+        previous: Mapping[str, list[str]] | None = None,
     ) -> tuple[InfrahubNodeSync, list[ManyRelationshipChange]]:
-        """Read the node of this model and apply `attrs` to it.
+        """Build the node of this model with `attrs` applied, from what the destination load holds.
+
+        The node is built from the model's Infrahub id, and the changed peers of each
+        cardinality-many relationship are found from `previous`, its current DiffSync peers, so
+        no request is sent. The node is read from Infrahub instead when the model has no id,
+        when its kind is not a node kind, or when a peer to remove has no known Infrahub id.
 
         Return the node, ready to save without its cardinality-many relationships, and the
         changed peers of those relationships, to send with `send_many_relationship_changes`.
         """
         kind = self.__class__.__name__
+        source_id = adapter.source_node.id if adapter.source_node else None
+        owner_id = adapter.owner_node.id if adapter.owner_node else None
+        node_schema = adapter.schema.get(kind)
+        if previous is None:
+            reason = "the current peers of its relationships are not known"
+        elif not self.local_id:
+            reason = "it has no Infrahub id"
+        elif not isinstance(node_schema, NodeSchemaAPI):
+            reason = "its kind is not a node kind"
+        else:
+            node = InfrahubNodeSync(client=adapter.client, schema=node_schema, data={"id": self.local_id})
+            try:
+                changes = update_node(
+                    node=node,
+                    attrs=attrs,
+                    client=adapter.client,
+                    node_schema=node_schema,
+                    schemas=adapter.schema,
+                    source=source_id,
+                    owner=owner_id,
+                    peer_id_lookup=adapter.peer_id_from_records,
+                    previous_peers=previous,
+                )
+            except ExistingPeerNotFoundError as exc:
+                reason = f"the Infrahub id of its peer [{exc}] to remove is not known"
+            else:
+                return node, changes
+        logger.info("Reading %s [%s] before its update: %s", kind, self.get_unique_id(), reason)
         # Read only the fields that change: the upsert then sends only those fields and the
         # id, and a cardinality-many relationship comes with its peers as references, so its
         # peers are not read again. Other fields keep their value in Infrahub.
@@ -1590,14 +1717,11 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             node = adapter.client.get(id=self.local_id, kind=kind, populate_store=False, **selection)
         else:
             node = adapter.client.get(id=self.local_id, kind=kind)
-        source_id = adapter.source_node.id if adapter.source_node else None
-        owner_id = adapter.owner_node.id if adapter.owner_node else None
-        node_schema = adapter.schema[node.get_kind()]
         changes = update_node(
             node=node,
             attrs=attrs,
             client=adapter.client,
-            node_schema=node_schema,
+            node_schema=adapter.schema[node.get_kind()],
             schemas=adapter.schema,
             source=source_id,
             owner=owner_id,
@@ -1605,17 +1729,22 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         )
         return node, changes
 
-    def _apply_update(self, adapter: InfrahubAdapter, attrs: Mapping[str, Any]) -> InfrahubNodeSync | None:
-        """Read the node, send the changed peers of its cardinality-many relationships, and return it.
+    def _apply_update(
+        self,
+        adapter: InfrahubAdapter,
+        attrs: Mapping[str, Any],
+        previous: Mapping[str, list[str]] | None = None,
+    ) -> InfrahubNodeSync | None:
+        """Build the node, send the changed peers of its cardinality-many relationships, and return it.
 
-        A cardinality-many relationship is sent as its changed peers only, with the id the node
-        was read with. Return the node, ready for its Upsert, when another field changes, and
-        None when there is nothing else to send.
+        A cardinality-many relationship is sent as its changed peers only, with the node's id.
+        Return the node, ready for its Upsert, when another field changes, and None when there
+        is nothing else to send.
 
         Raises:
             RelationshipChangeError: A RelationshipAdd or RelationshipRemove failed.
         """
-        node, changes = self._prepare_update(adapter, attrs)
+        node, changes = self._prepare_update(adapter, attrs, previous)
         try:
             send_many_relationship_changes(adapter.client, node, changes)
         except SdkError as exc:

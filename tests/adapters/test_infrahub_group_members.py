@@ -8,6 +8,7 @@ in pages of ids, not one by one, and that an update reads only the fields it cha
 
 from __future__ import annotations
 
+import logging
 import re
 from itertools import starmap
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 import pytest
 from diffsync import Adapter
 from infrahub_sdk import Config, InfrahubClientSync
-from infrahub_sdk.exceptions import GraphQLError
+from infrahub_sdk.exceptions import GraphQLError, NodeNotFoundError
 from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, MainSchemaTypesAPI, NodeSchemaAPI
 
@@ -450,7 +451,8 @@ def test_update_of_a_cardinality_one_peer_uses_the_record_when_the_store_matches
 
 
 def _loaded_group(server: FakeInfrahub) -> tuple[InfrahubAdapter, InfraDeviceGroup]:
-    adapter = _adapter(server, single_reads=True)
+    """Load the sites, the devices and the group. A later read of a single node fails the test."""
+    adapter = _adapter(server)
     adapter.model_loader("InfraSite", InfraSite)
     adapter.model_loader("InfraDevice", InfraDevice)
     adapter.model_loader("InfraDeviceGroup", InfraDeviceGroup)
@@ -470,7 +472,7 @@ def _add(*device_ids: str, properties: str = "") -> str:
     return f'mutation {{ RelationshipAdd( data: {{ id: "group-1" name: "members" nodes: [ {nodes} ] }} ){{ ok }} }}'
 
 
-def test_update_of_group_members_reads_only_the_members_and_sends_only_the_changed_members() -> None:
+def test_update_of_group_members_reads_nothing_and_sends_only_the_changed_members() -> None:
     dataset = _dataset()
     dataset["InfraDevice"].append(_device(DEVICE_COUNT))
     server = FakeInfrahub(dataset)
@@ -478,12 +480,9 @@ def test_update_of_group_members_reads_only_the_members_and_sends_only_the_chang
 
     group.update(attrs={"members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
 
-    # One read of the group's members as references, no read of any member.
-    assert len(server.queries) == 1
-    assert 'InfraDeviceGroup(ids: ["group-1"]' in server.queries[0]
-    assert "members { edges { node { id hfid display_label __typename } } }" in server.queries[0]
-    assert "name { value }" not in server.queries[0]
-    # Only the members change: no node mutation, one removal, then one addition.
+    # The current members come from the load: neither the group nor a member is read.
+    assert server.queries == []
+    # Only the members change: no node mutation, one addition, then one removal.
     assert server.mutations == [_add(f"device-{DEVICE_COUNT}"), REMOVE_DEVICE_0]
 
 
@@ -560,41 +559,90 @@ def test_update_with_unchanged_members_sends_no_mutation() -> None:
     assert server.mutations == []
 
 
-def test_update_of_an_attribute_reads_and_sends_only_that_attribute() -> None:
+def test_update_of_an_attribute_reads_nothing_and_sends_only_that_attribute() -> None:
     server = FakeInfrahub(_dataset())
     adapter, _ = _loaded_group(server)
     device = adapter.get("InfraDevice", "leaf1")
-    stored = adapter.client.store.get(key="device-1", kind="InfraDevice")
 
     device.update(attrs={"serial": "NEW"})
 
-    assert len(server.queries) == 1
-    assert "serial { value }" in server.queries[0]
-    assert "role" not in server.queries[0]
+    assert server.queries == []
     assert server.mutations == [
         'mutation { InfraDeviceUpsert( data: { serial: { value: "NEW" } id: "device-1" } ){ ok object { id } } }'
     ]
-    # The partial node read for the update does not replace the node the load stored.
-    assert adapter.client.store.get(key="device-1", kind="InfraDevice") is stored
 
 
-def test_update_reads_the_whole_node_when_the_sdk_lacks_only(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_update_of_a_generic_group_keeps_the_members_outside_the_mapping() -> None:
+    """`cable-1`, a member of a kind without a DiffSync model, is not in the loaded list: it stays."""
     server = FakeInfrahub(_dataset())
-    adapter, _ = _loaded_group(server)
-    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", False)
+    adapter = _adapter(server)
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDevice", InfraDevice)
+    adapter.model_loader("InfraGenericGroup", InfraGenericGroup)
+    group = adapter.get("InfraGenericGroup", "g2")
+    server.queries.clear()
+
+    group.update(attrs={"members": EXPECTED_MEMBERS[1:]})
+
+    assert server.queries == []
+    assert server.mutations == [REMOVE_DEVICE_0.replace("group-1", "group-2")]
+
+
+def _without_device_0(server: FakeInfrahub) -> tuple[InfrahubAdapter, InfrahubModel]:
+    """Return a warm adapter whose records no longer hold `leaf0`, and its group `g1`."""
+    adapter = _warm_adapter(server)
+    adapter.remove(adapter.get("InfraDevice", "leaf0"))
+    return adapter, cast("InfrahubModel", adapter.get("InfraDeviceGroup", "g1"))
+
+
+def test_update_reads_the_node_when_a_member_to_remove_has_no_known_id(caplog: pytest.LogCaptureFixture) -> None:
+    server = FakeInfrahub(_dataset())
+    _, group = _without_device_0(server)
+
+    with caplog.at_level(logging.INFO, logger=infrahub_adapter.__name__):
+        group.update(attrs={"members": EXPECTED_MEMBERS[1:]})
+
+    # The group is read with its members, and the member that left is removed by its id.
+    assert len(server.queries) == 1
+    assert 'InfraDeviceGroup(ids: ["group-1"]' in server.queries[0]
+    assert "members { edges { node { id hfid display_label __typename } } }" in server.queries[0]
+    assert server.mutations == [REMOVE_DEVICE_0]
+    assert "Reading InfraDeviceGroup [g1] before its update: the Infrahub id of its peer [leaf0]" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("supports_only", "expected_call"),
+    [
+        (True, {"id": None, "kind": "InfraDevice", "populate_store": False, "only": ["serial"]}),
+        (False, {"id": None, "kind": "InfraDevice"}),
+    ],
+    ids=["only-the-changed-fields", "whole-node-without-only"],
+)
+def test_update_without_an_infrahub_id_reads_the_node(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    supports_only: bool,
+    expected_call: dict[str, Any],
+) -> None:
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", supports_only)
+    server = FakeInfrahub(_dataset())
+    adapter = _warm_adapter(server)
+    device = cast("InfraDevice", adapter.get("InfraDevice", "leaf1"))
+    device.local_id = None
     calls: list[dict[str, Any]] = []
-    real_get = adapter.client.get
 
     def _get(**kwargs: Any) -> Any:  # noqa: ANN401
         calls.append(kwargs)
-        return real_get(**kwargs)
+        raise NodeNotFoundError(identifier=str(kwargs.get("id")))
 
     adapter.client.get = _get  # ty: ignore[invalid-assignment]
-    device = adapter.get("InfraDevice", "leaf1")
 
-    device.update(attrs={"serial": "NEW"})
+    with caplog.at_level(logging.INFO, logger=infrahub_adapter.__name__), pytest.raises(NodeNotFoundError):
+        device.update(attrs={"serial": "NEW"})
 
-    assert calls == [{"id": "device-1", "kind": "InfraDevice"}]
+    assert calls == [expected_call]
+    assert "Reading InfraDevice [leaf1] before its update: it has no Infrahub id" in caplog.text
 
 
 def test_incremental_read_reads_members_as_references_and_missing_members_in_pages() -> None:
@@ -645,8 +693,8 @@ def test_a_warm_update_resolves_the_members_from_the_records() -> None:
 
     group.update(attrs={"members": [*EXPECTED_MEMBERS[1:], f"leaf{DEVICE_COUNT}"]})
 
-    # The group is read once; no member is read: their ids come from the restored records.
-    assert len(server.queries) == 1
+    # Nothing is read: the current members and their ids come from the restored records.
+    assert server.queries == []
     # The removal is not blocked by a member that the SDK store does not hold.
     assert server.mutations == [_add(f"device-{DEVICE_COUNT}"), REMOVE_DEVICE_0]
 
@@ -658,7 +706,7 @@ def test_a_warm_update_of_a_cardinality_one_peer_sends_the_peer_id_from_the_reco
 
     device.update(attrs={"site": "site1"})
 
-    assert len(server.queries) == 1
+    assert server.queries == []
     assert '"site-1"' in server.mutations[0]
 
 
