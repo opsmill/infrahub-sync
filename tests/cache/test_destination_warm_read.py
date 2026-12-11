@@ -471,15 +471,16 @@ def _kinds_potenda(  # noqa: PLR0913 - one keyword per part of the previous run
     references: dict[str, str] | None = None,
     mark: str | None = "unique",
     previous_run: bool = True,
+    side: str = "B",
 ) -> Potenda:
-    """A `Potenda` whose previous run holds a marked side-B snapshot and a safe cursor of each kind."""
+    """A `Potenda` whose previous run holds a marked snapshot and a safe cursor of each kind of `side`."""
     if previous_run:
         prev_run = tmp_path / "2026-05-17T10-00-00Z"
         prev_run.mkdir(parents=True)
         for kind in top_level:
             write_resource_side(
                 run_dir=prev_run,
-                side="B",
+                side=side,
                 resource=kind,
                 rows=KIND_ROWS[kind],
                 source_ids=[str(row["name"]) for row in KIND_ROWS[kind]],
@@ -489,7 +490,7 @@ def _kinds_potenda(  # noqa: PLR0913 - one keyword per part of the previous run
         (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
         (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
         cursors = dict.fromkeys(top_level, "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z")
-        (prev_run / "cursors.json").write_text(json.dumps({"B": cursors}))
+        (prev_run / "cursors.json").write_text(json.dumps({side: cursors}))
     potenda = Potenda(
         source=_KindsDestination(),
         destination=destination,
@@ -700,6 +701,22 @@ def test_log_one_kind_read_line_per_kind_and_side(tmp_path: Path) -> None:
         ("B", "LocationSite", "warm", "changed nodes only"),
     ]
     assert all(event["log_level"] == "info" for event in events if event.get("event") == "Kind read")
+
+
+def test_log_one_kind_read_line_per_kind_of_a_warm_source(tmp_path: Path) -> None:
+    """Each kind of a warm side A without the read loop gets one line, with only the listed reasons."""
+    source = _KindsDestination(no_cursor=frozenset({"LocationRack"}))
+    potenda = _kinds_potenda(tmp_path, source, top_level=["LocationSite", "LocationRack", "InfraDevice"], side="A")
+    (tmp_path / "2026-05-17T10-00-00Z" / "A" / "InfraDevice.parquet").unlink()
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="A", adapter=source)
+
+    assert sorted(_kind_reads(events)) == [
+        ("A", "InfraDevice", "full", "no snapshot"),
+        ("A", "LocationRack", "full", "no safe cursor"),
+        ("A", "LocationSite", "warm", "changed nodes only"),
+    ]
 
 
 def test_log_one_kind_read_line_per_kind_for_a_built_in_kind(tmp_path: Path) -> None:
