@@ -2,7 +2,7 @@
 
 **Status**: draft, not sent. The product owner sends it.
 **From**: the infrahub-sync team, spec 038 ([spec.md](spec.md), FR-011).
-**Infrahub versions it applies to**: not known yet.
+**Infrahub versions checked**: 1.11.9 and 1.12.5 (relationship results below).
 
 ## Summary
 
@@ -85,7 +85,7 @@ warm plan keeps its old peers. The only live evidence so far is one check on Inf
 `RelationshipAdd` on a `CoreStandardGroup` changed `updated_at` on both the group and the added
 member.
 
-The integration test below checked these cases on Infrahub 1.11.9:
+The integration test below checked these cases on Infrahub 1.11.9 and 1.12.5:
 
 - a peer removed from a relationship of cardinality many;
 - a relationship of cardinality one changed to another peer (the node, the old peer and the new
@@ -100,10 +100,11 @@ intended to stay the same in later versions.
 ### Results of the integration test
 
 The opt-in test `tests/integration/test_infrahub_updated_at_relationships.py` (FR-015) ran on
-2026-12-11 against Infrahub 1.11.9 (the development stack of infrahub-sync), on test kinds
+2026-12-11 against Infrahub 1.11.9 and against Infrahub 1.12.5 (the development stack of
+infrahub-sync, on fresh data for each version), on test kinds
 loaded on a branch, except the merge case, which uses `BuiltinTag` and `CoreStandardGroup` on
 main. Each case waits 1.1 seconds before the change, so a one-second resolution cannot hide a
-move.
+move. Both versions gave the same result in every case.
 
 | Change | Node that holds the relationship | Peer(s) |
 |--------|----------------------------------|---------|

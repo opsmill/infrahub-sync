@@ -18,7 +18,7 @@ moved on every node whose relationship changed:
 A test that fails names every node whose `updated_at` did not move. Record the results in
 `dev/specs/038-infrahub-incremental-read/infrahub-request.md`.
 
-On Infrahub 1.11.9 (2026-12-11), four cases do not move `updated_at` on every node, and are
+On Infrahub 1.11.9 and 1.12.5 (2026-12-11), four cases do not move `updated_at` on every node, and are
 marked `xfail(strict=True)` with what was seen: an Infrahub version that starts moving it turns
 the mark into a failure, which says to update the request and the warm read. `updated_at` is
 the latest time among the node's current attributes and edges, so removing an edge can move it
@@ -254,7 +254,7 @@ def test_adding_a_peer_moves_updated_at_on_the_node_and_the_peer(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Infrahub 1.11.9: neither the node nor the removed peer moves; the peer's updated_at moves back to its own last change",
+    reason="Infrahub 1.11.9 and 1.12.5: neither the node nor the removed peer moves; the peer's updated_at moves back to its own last change",
 )
 def test_removing_a_peer_moves_updated_at_on_the_node_and_the_peer(
     live_branch: tuple[InfrahubClientSync, str],
@@ -273,7 +273,7 @@ def test_removing_a_peer_moves_updated_at_on_the_node_and_the_peer(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Infrahub 1.11.9: the node and the new peer move; the old peer does not, and its updated_at moves back",
+    reason="Infrahub 1.11.9 and 1.12.5: the node and the new peer move; the old peer does not, and its updated_at moves back",
 )
 def test_changing_a_one_peer_relationship_moves_updated_at_on_the_node_and_both_peers(
     live_branch: tuple[InfrahubClientSync, str],
@@ -299,7 +299,7 @@ def test_changing_a_one_peer_relationship_moves_updated_at_on_the_node_and_both_
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Infrahub 1.11.9: the node that held the deleted peer does not move",
+    reason="Infrahub 1.11.9 and 1.12.5: the node that held the deleted peer does not move",
 )
 def test_deleting_a_peer_moves_updated_at_on_the_node_that_held_it(
     live_branch: tuple[InfrahubClientSync, str],
@@ -318,7 +318,7 @@ def test_deleting_a_peer_moves_updated_at_on_the_node_that_held_it(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Infrahub 1.11.9: the node that holds the renamed peer does not move",
+    reason="Infrahub 1.11.9 and 1.12.5: the node that holds the renamed peer does not move",
 )
 def test_renaming_a_peer_moves_updated_at_on_the_node_that_holds_it(
     live_branch: tuple[InfrahubClientSync, str],
