@@ -1,0 +1,42 @@
+docs/docs/introduction/architecture.mdx
+  s_961f004392ebaf::t_5a9191128c0f23 27
+docs/docs/deploy/install/adapters.mdx
+  s_961f004392ebaf::t_ed36716886ab0c 123
+  s_961f004392ebaf::t_db89a5b466a012 47,50-52
+docs/docs/deploy/security/accounts.mdx
+  s_961f004392ebaf::t_ed36716886ab0c 142
+docs/docs/guides/best-practices.mdx
+  s_961f004392ebaf::t_bd017072447899 55
+docs/docs/integrations/aci.mdx
+  s_961f004392ebaf::t_cdf348ffd590fc 39,42,46-47
+  s_961f004392ebaf::t_c88823a7c31ac8 48
+docs/docs/integrations/msgraph.mdx
+  s_961f004392ebaf::t_7264335228ac74 42,47-48
+  s_961f004392ebaf::t_6e85b53d130fb2 49
+docs/docs/history-and-recovery/recover.mdx
+  s_961f004392ebaf::t_ed36716886ab0c 52,201,277
+docs/docs/integrations/peering-manager.mdx
+  s_961f004392ebaf::t_88ea04dff2d203 56,60-61
+  s_961f004392ebaf::t_ddc4810180212d 62
+docs/docs/integrations/infrahub.mdx
+  s_961f004392ebaf::t_8de854ce7db031 105
+docs/docs/integrations/prometheus.mdx
+  s_961f004392ebaf::t_ff834729f338a2 44,49-52
+  s_961f004392ebaf::t_58b4ceff22496f 57-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2cba2a3de8d1ea750b7ebc8d673b8ee53265cdda",
+  "prompts": {},
+  "sessions": {
+    "s_961f004392ebaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f450e9b5-35a3-4977-a390-3902ffc03f6e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
