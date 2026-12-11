@@ -1,0 +1,50 @@
+infrahub_sync/cache/incremental.py
+  s_0b3a9f5f0fed9f::t_8ecc746c525823 248-274,279-284,286-292,295-297,303-350
+tests/cache/test_safe_watermarks.py
+  s_0b3a9f5f0fed9f::t_790f2acda693e9 76
+  s_0b3a9f5f0fed9f::t_12d0101510fdf4 388-394
+  s_0b3a9f5f0fed9f::t_76e0c9283c8ad5 454-460
+  s_0b3a9f5f0fed9f::t_f96683ad564986 353-358
+  s_0b3a9f5f0fed9f::t_e2d42c19f39e26 93-96
+tests/cache/test_destination_warm_read.py
+  s_0b3a9f5f0fed9f::t_e35e83beb92a77 5-8,11,14-17,20-21
+  s_0b3a9f5f0fed9f::t_ca7e27b95d1e15 51-326
+tests/cache/test_destination_local_id_snapshot.py
+  s_0b3a9f5f0fed9f::t_20529ddc2dea85 81-84
+tests/cache/test_incremental_engine.py
+  s_0b3a9f5f0fed9f::t_f6e66fb7db5994 18
+  s_0b3a9f5f0fed9f::t_5c81ce1150bfd8 49-52
+infrahub_sync/potenda/__init__.py
+  s_0b3a9f5f0fed9f::t_920f8720ac1c5b 715-718
+  s_0b3a9f5f0fed9f::t_05c76010ea0a2d 914,920-929
+  s_0b3a9f5f0fed9f::t_0efaf17b10fe88 243-246,249-270
+  s_0b3a9f5f0fed9f::t_00d1c570da2947 247-248,271-349
+  s_0b3a9f5f0fed9f::t_88cde6b5036e1a 850-851
+  s_0b3a9f5f0fed9f::t_67b09a2e52c06b 909
+dev/specs/038-infrahub-incremental-read/tasks.md
+  s_652b7e5ec1bab7::t_f53f08c5576d49 70-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8f85535109164415dfcee2b6439bc4f66213a4a1",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_652b7e5ec1bab7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a0a4ba2fd8e472056",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
