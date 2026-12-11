@@ -29,7 +29,7 @@ On a configuration's page, select **Start run**. **Start a run** names the versi
 
 Select **Create plan** or **Sync now**. You can only plan an earlier version of the configuration: select that version in the version list, then select **Plan version** followed by its number. See [Plan and apply a sync](../plan-and-apply/overview.mdx).
 
-{/* screenshot: the "Start a run" dialog with its two options, so the reader can tell which option writes without review */}
+![The Start a run dialog with Plan for review selected and Sync without review offered](../media/web-interface/start-run-dialog.png)
 
 ## Runs
 
@@ -56,13 +56,13 @@ On a run's page, you can:
 
 Open **Schedules** to create, change, pause, resume, delete and take over schedules (becoming their owner), and to view when each schedule starts its next sync. The page groups schedules under **Needs action**, **Active** and **Paused**, and has a tab for deleted schedules. A schedule starts syncs of one version of a configuration at the times that a cron expression sets. In **Create a schedule**, the **Cadence** section writes the cron expression and shows the next start times in the time zone that you choose. You also choose whether each scheduled sync only plans, or plans and writes. A scheduled sync that applies its plan writes either to a new branch with a Proposed Change for review, or to the default branch without a review. See [Manage schedules](../automated-syncs/manage-schedules.mdx).
 
-{/* screenshot: the Schedules page with an active schedule and a paused schedule, so the reader can find the controls that pause and resume a schedule */}
+![The Schedules page with one active schedule and one paused schedule](../media/web-interface/schedules.png)
 
 ## Adapters
 
 Open **Adapters** to view each installed adapter with its active version and the adapter source it was installed from. A list on the side filters the adapters by adapter source. An Adapter Manager or an administrator installs and updates adapter versions here, and an administrator adds adapter sources. Other accounts view the list. See [Install and manage adapters](../deploy/install/adapters.mdx) and [Choose an adapter](../integrations/overview.mdx).
 
-{/* screenshot: the Adapters page with the active version of one adapter, so the reader can find the install control */}
+![The Adapters page with the active version of each installed adapter](../media/web-interface/adapters.png)
 
 ## Credentials {#manage-credentials}
 
@@ -83,18 +83,11 @@ Two pages are not in the main menu:
 - **Health** opens from the Sync service status in the header: select the status, then **Open the Health page**. It lists each component of the Sync service and each worker. See [Check health](../deploy/observe/health.mdx).
 - **My account** opens from the account menu in the header. On it, you view your roles and permissions, change your password, and create or delete your API tokens. If you sign in as `admin`, you can view the list of API tokens but not change it. The environment of the Sync service sets the password and the API token of `admin`.
 
-{/* screenshot: the Health page, so the reader can find the status of the workers */}
+![The Health page with every component up and one live worker](../media/web-interface/health.png)
 
 ## What each account sees
 
-Every signed-in account views configurations, runs, plans, schedules, adapters and the names and fields of stored credentials, and can start syncs, apply plans and manage schedules. A role adds the management of one part of Infrahub Sync, so a page or a button that you do not find can depend on your roles:
-
-- **Configuration Manager**: register sync configurations and their versions.
-- **Adapter Manager**: install adapter versions.
-- **Credential Manager**: create, change and delete stored credentials.
-- **Account Manager**: create and manage accounts that are not administrators. Only this role and administrators see **Accounts** in the main menu.
-
-An administrator has every role. See [Built-in roles](../deploy/security/accounts.mdx#built-in-roles).
+Every signed-in account views configurations, runs, plans, schedules, adapters and the names and fields of stored credentials, and can start syncs, apply plans and manage schedules. Registering configurations, installing adapters, changing stored credentials and managing accounts each need a role, so a page or a button that you do not find can depend on the roles of your account. Only an Account Manager or an administrator sees **Accounts** in the main menu. [Built-in roles](../deploy/security/accounts.mdx#built-in-roles) lists what each role adds.
 
 ## Open the web interface
 
@@ -105,12 +98,8 @@ Each person signs in with the name and password of their account. An administrat
 1. Open the address in a browser. **Sign in to Infrahub Sync** asks for an account name and a password.
 2. Enter them and select **Sign in**.
 
-When the Sync API refuses a sign-in, the page shows one message, the same for a wrong name, a wrong password, a disabled account and a name refused after repeated failures: "The account name or the password is not accepted." Two other messages say that the Sync service is checking too many sign-ins, so you try again in a moment, and that it did not answer, so you check that it is running.
+When the Sync API refuses a sign-in, the page shows "The account name or the password is not accepted.", the same message for a wrong name, a wrong password, a disabled account and a name refused after repeated failures. [When a person cannot sign in](../deploy/security/accounts.mdx#when-a-person-cannot-sign-in) explains what to do. Two other messages say that the Sync service is checking too many sign-ins, so you try again in a moment, and that it did not answer, so you check that it is running.
 
-After you sign in, every request that the web interface sends includes a session token, so you act with the permissions of your account, as with the CLI. The browser keeps the session token when you close a tab or window, and the web interface never keeps the password. The header of every page shows the signed-in account. Its menu opens **My account** and offers **Sign out**, which ends the session in the Sync service and signs out every tab and window at the same address in this browser profile.
-
-The web interface shows the sign-in form again when the Sync API refuses a request with your session token. That happens after the session is unused for the idle period (`INFRAHUB_SYNC_SESSION_IDLE_SECONDS`, 8 hours by default), after an administrator sets a new password for the account, and after an administrator disables or deletes the account. When you change your own password, the session that made the change stays signed in and your other sessions end.
-
-The pages name the account that started a run and the account that registered a configuration version. A deleted account appears as `Deleted account` followed by a short identifier.
+The header of every page shows the signed-in account. Its menu opens **My account** and offers **Sign out**, which signs out every tab and window at the same address in this browser profile. The web interface shows the sign-in form again when your session ends, for example after 8 hours without a request; [Sign in from a workstation](../deploy/security/accounts.mdx#sign-in-from-a-workstation) lists when a session ends.
 
 The Sync API is served under `/api` on the same port, for example `http://127.0.0.1:8001/api/health`. See [Call the Sync HTTP API](../automate/http-api.mdx) for the routes, and [Connect the CLI to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api) for the address that the CLI reads.

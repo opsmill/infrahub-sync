@@ -10,7 +10,11 @@ Infrahub Sync runs as one service on one server: the Sync API, a worker, Prefect
 
 To see a sync work before you install it for your own systems, follow [Try Infrahub Sync with the NetBox demo](./demo.mdx).
 
-**Moving from V2?** [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) compares the two lines and states what to prepare first. When you switch, you start a fresh deployment: state is not migrated in place. The [PyPI package](https://pypi.org/project/infrahub-sync/) holds both lines: versions 2.x are V2, and versions 3.0.0 and later are V3.
+:::warning Moving from V2
+
+A move from V2 starts a fresh deployment: the state of V2 is not migrated in place. [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) compares the two lines and states what to prepare first. The [PyPI package](https://pypi.org/project/infrahub-sync/) holds both lines: versions 2.x are V2, and versions 3.0.0 and later are V3.
+
+:::
 
 ## Choose how to run Infrahub Sync {#two-ways-to-run-v3}
 

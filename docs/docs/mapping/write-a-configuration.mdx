@@ -5,7 +5,7 @@ description: Write the sync configuration file for one sync, with its source, de
 
 A sync configuration is a YAML or JSON file that names the system a sync reads from, the destination it writes to, and the mapping between them. You write the file once for each sync and register it with Infrahub Sync, and every later sync reads the registered copy, not the file. A V2 `config.yml` file does not work in 3.0 as it is: convert it with `infrahub-sync configs convert`, as [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) describes, or start a new file.
 
-Before you start, [choose the adapter](../integrations/overview.mdx), [store the credentials](../integrations/credentials.mdx) that it needs, and [prepare the Infrahub schema](./prepare-the-schema.mdx) of the branch you write to. Registration loads no schema, and a plan or sync stops when a kind that the file maps is missing from the destination schema (`MissingMappedKindError`).
+Before you start, [choose the adapter](../integrations/overview.mdx), [store the credentials](../integrations/credentials.mdx) that it needs, and [prepare the Infrahub schema](./prepare-the-schema.mdx) of the branch you write to. Registration loads no schema, and a plan or sync stops when a kind that the file maps is missing from the destination schema.
 
 ## The complete sync configuration
 
