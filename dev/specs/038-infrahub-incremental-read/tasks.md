@@ -108,6 +108,12 @@ shows the last change of each updated value; applying it writes what a full plan
 - [X] T027 [P] Add `changelog/+infrahub-warm-read.housekeeping.md` with `uv run --extra dev towncrier create -c "Prepare the Infrahub destination's incremental read: renamed, deleted and ambiguous nodes are handled, and only built-in kinds need a full read. Plans still read Infrahub in full." +infrahub-warm-read.housekeeping.md`.
 - [X] T028 Checkpoint: `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run ty check .`, `uv run invoke tests.tests-unit`, `uv run infrahub-sync --help`, `uv run infrahub-sync list --directory examples/`. All pass; fix what fails.
 
+## Phase 9: Decisions of 2026-12-11 — deletes on a warm plan and the plan count
+
+- [X] T029 [US1] Compute delete proposals when the source read in full and the destination store is exact (`Potenda._side_presence_complete`), in `infrahub_sync/potenda/__init__.py`; tests in `tests/plan/test_infrahub_warm_destination.py` and `tests/cache/test_safe_watermarks.py` (FR-017).
+- [X] T030 [US1] Record each side's read mode in `read-modes.json` and count plans since the last full plan (`record_read_mode`, `plans_since_full_read` in `infrahub_sync/cache/incremental.py`; `_full_plan_due` in the engine), with the reason `full plan due`; tests in `tests/cache/test_plans_since_full_read.py` and `tests/plan/test_infrahub_warm_destination.py` (FR-018).
+- [X] T031 Update `docs/docs/reference/incremental-extraction.mdx`, `dev/knowledge/incremental-and-cache.md`, the spec, `data-model.md` and the report.
+
 ## Dependencies
 
 - Phase 1 has no dependency; T001 should be done first so the request can be sent.

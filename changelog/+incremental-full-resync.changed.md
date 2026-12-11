@@ -1,0 +1,1 @@
+Where earlier runs are kept (direct execution), `incremental.full_resync_every` now makes every Nth plan read both sides in full, and a plan that reads the source in full proposes deletes even when the destination was read incrementally. Plans of the Sync API still read both sides in full.

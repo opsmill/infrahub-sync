@@ -251,6 +251,8 @@ def _warm_potenda(tmp_path: Path, destination: Adapter, rows: list[dict[str, Any
         metadata=destination_identity_metadata(ambiguous=False),
     )
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     (prev_run / "cursors.json").write_text(json.dumps({"B": {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"}}))
     config = SimpleNamespace(diffsync_flags=[], incremental=None, name="test-sync", schema_mapping=[])
@@ -691,6 +693,8 @@ def _kinds_potenda(  # noqa: PLR0913 - one keyword per part of the previous run
                 metadata=None if kind_mark is None else {IDENTITY_KEY.decode(): kind_mark},
             )
         (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+        # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+        (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
         (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
         cursors = dict.fromkeys(top_level, "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z")
         (prev_run / "cursors.json").write_text(json.dumps({side: cursors}))

@@ -19,11 +19,24 @@ an earlier run, so each is an explicit cold start and extracts in full. The `ver
 `apply` stages do not extract: `verify` reads the saved plan back, and `apply` opens and
 applies it.
 
-`incremental.full_resync_every` remains schema-valid, and a package declaring it is still
-accepted, but it governs nothing on this path: with no earlier run's state to carry forward
-(no **predecessor state**) there is nothing for a cadence to count. Carrying that state
-across workers (**predecessor hydration**) and the cadence that would pace it are later
-work; until they exist, every managed extraction (`plan` and `sync`) is full.
+`incremental.full_resync_every` is accepted, but it changes nothing on this path: with no
+earlier run's state to carry forward (no **predecessor state**) there are no earlier plans
+to count. Carrying that state across workers (**predecessor hydration**) is later work;
+until it exists, every managed extraction (`plan` and `sync`) is full.
+
+## How often a plan reads in full
+
+Where earlier runs are kept (see [Direct execution](#direct-execution)), each run records
+whether it read the source and the destination in full. With `incremental.full_resync_every`
+set to N (default `10`), at most N - 1 plans read incrementally after a plan that read both
+sides in full, so every Nth plan reads both sides in full. `1` makes every plan read in full;
+`0` or a negative value turns the count off. When an earlier run does not record how it read,
+for example a run from an earlier version, the next plan reads in full once.
+
+```yaml
+incremental:
+  full_resync_every: 10
+```
 
 ## Direct execution
 
@@ -43,10 +56,12 @@ time, instead of reading only what changed.
 ## What a saved plan records about deletes
 
 Timestamp-based incremental extraction can miss deleted source rows, so a plan records
-whether its deletes were derived from a fully enumerated source and destination. When either
-side did not run a full extract, the saved plan reports `delete_operations_computed:
-false`, and `runs plan` discloses that the review may omit destination deletes. A run that
-extracted both sides in full records `true`.
+whether its deletes were derived from a fully enumerated source and destination. When the
+source did not run a full extract, the saved plan reports `delete_operations_computed:
+false`, and `runs plan` discloses that the review may omit destination deletes. A plan that
+read the source in full records `true` when the destination was read in full, or when every
+destination kind read incrementally also read the ids of all its nodes, so that the plan knows
+which destination nodes exist.
 
 Current timestamp-capable adapters include NetBox, Nautobot, and Infrahub. Other adapters
 use full extraction unless their capability contract says otherwise.

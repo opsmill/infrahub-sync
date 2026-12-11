@@ -19,7 +19,7 @@ import structlog
 from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.exceptions import GraphQLError, ServerNotResponsiveError
 
-from infrahub_sync import DiffSyncMixin, resolve_effective_diffsync_flags
+from infrahub_sync import DiffSyncMixin, IncrementalConfig, resolve_effective_diffsync_flags
 from infrahub_sync.infrahub_errors import cause_chain, classify_infrahub_error
 from infrahub_sync.load_report import source_record_id
 
@@ -256,6 +256,9 @@ _REASON_ID_ONLY_READ_FAILED = "id-only read failed"
 _REASON_ID_ONLY_READ_UNKNOWN_IDS = "id-only read found unknown ids"
 _REASON_PEER_CHANGED_IDENTITY = "peer changed identity"
 _REASON_CHANGED_NODES_ONLY = "changed nodes only"
+# Both sides: `incremental.full_resync_every` plans were reached since the last full plan, or
+# the previous runs do not record how they read.
+_REASON_FULL_READ_CADENCE = "full plan due"
 # Source side only: the source adapter has no changed-record read, or the warm read of a kind
 # recorded a problem (a load report entry or a filtered record).
 _REASON_NO_CHANGED_RECORD_READ = "no changed-record read"
@@ -267,12 +270,14 @@ def _log_kind_read(side: str, kind: str, *, warm: bool, reason: str) -> None:
     logger.info("Kind read", side=side, kind=kind, mode="warm" if warm else "full", reason=reason)
 
 
-def _side_full_read_reason(*, force_full: bool, prev_run: Path | None) -> str:
+def _side_full_read_reason(*, force_full: bool, prev_run: Path | None, full_plan_due: bool = False) -> str:
     """The reason a whole side reads in full, in the order `should_use_incremental` checks."""
     if force_full:
         return _REASON_FORCED_FULL_READ
     if prev_run is None:
         return _REASON_NO_PREVIOUS_RUN
+    if full_plan_due:
+        return _REASON_FULL_READ_CADENCE
     # A previous run without a schema sub-hash counts as a changed schema, as the gate treats it.
     return _REASON_SCHEMA_CHANGED
 
@@ -866,6 +871,14 @@ class Potenda:
         # cannot answer for one side: it is deliberately true when either side ran
         # full. Absent side means "did not load".
         self._side_full_extract: dict[str, bool] = {}
+        # Per side: whether the store holds exactly the records that exist now, even where a
+        # kind was read warm. True for a side read in full, and for a destination whose warm
+        # kinds each ran the id-only read (spec 038, FR-017). Deletes are derived from it.
+        self._side_presence_complete: dict[str, bool] = {}
+        # The number of successful plans since the last full plan, or None when a previous run
+        # does not record how it read; resolved once per run (spec 038, FR-018).
+        self._plans_since_full_resolved: bool = False
+        self._plans_since_full_cached: int | None = None
         self._side_cursors: dict[str, dict[str, CursorState]] = {}
         # The destination kinds whose warm read renamed or dropped a record in the last
         # side-B load (spec 038, research R12): a kind that references one as a peer cannot
@@ -927,6 +940,41 @@ class Potenda:
             self._prev_run_cached = previous_successful_run_dir(self.cache_root) if self.cache_root else None
             self._prev_run_resolved = True
         return self._prev_run_cached
+
+    def _plans_since_full(self) -> int | None:
+        """The successful plans since the last full plan, newest first; cached for the run.
+
+        A full plan is a run whose `read-modes.json` says both sides read in full. A successful
+        run without that file, written by an earlier build, makes the count unknown (None).
+        """
+        if not self._plans_since_full_resolved:
+            from infrahub_sync.cache.incremental import plans_since_full_read
+
+            self._plans_since_full_cached = plans_since_full_read(self.cache_root) if self.cache_root else 0
+            self._plans_since_full_resolved = True
+        return self._plans_since_full_cached
+
+    def _full_plan_due(self) -> bool:
+        """Whether this plan reads both sides in full because of `incremental.full_resync_every`.
+
+        With `full_resync_every` N of 1 or more, at most N - 1 plans read warm between two full
+        plans, so every Nth plan is full; 1 makes every plan full. A value below 1 turns the
+        count off. An unknown count makes the plan full once.
+        """
+        incremental = getattr(self.config, "incremental", None) if self.config is not None else None
+        every = incremental.full_resync_every if incremental is not None else IncrementalConfig().full_resync_every
+        if every < 1:
+            return False
+        since = self._plans_since_full()
+        return since is None or since + 1 >= every
+
+    def _record_read_mode(self, side: str) -> None:
+        """Record in the run folder whether `side` read in full, for the count of `_plans_since_full`."""
+        if not self.run_dir:
+            return
+        from infrahub_sync.cache.incremental import record_read_mode
+
+        record_read_mode(self.run_dir, side=side, full=self._side_full_extract.get(side, False))
 
     def _write_side_snapshot(self, side: str, adapter: Adapter) -> None:
         """Write each resource snapshot with diagnostic extraction metadata."""
@@ -1009,24 +1057,31 @@ class Potenda:
         # Clear earlier candidates so a failed repeated load cannot advance a cursor.
         self._side_cursors.pop(side, None)
         self._side_full_extract[side] = False
+        self._side_presence_complete[side] = False
         if side == "B":
             self._destination_identity_changed = set()
+        # A full plan due to the count keeps its cursors: only `force_full_extract` drops them,
+        # so the plan after it can read warm.
         next_cursors = {} if self.force_full_extract else capture_safe_cursors(adapter, adapter.top_level)
 
         prev_run = self._previous_run()
+        full_plan_due = prev_run is not None and not self.force_full_extract and self._full_plan_due()
 
-        use_inc = should_use_incremental(
+        use_inc = not full_plan_due and should_use_incremental(
             prev_run_dir=prev_run,
             current_subhash=self._schema_subhash,
             force_full=self.force_full_extract,
         )
 
         if not use_inc or prev_run is None:
-            reason = _side_full_read_reason(force_full=self.force_full_extract, prev_run=prev_run)
+            reason = _side_full_read_reason(
+                force_full=self.force_full_extract, prev_run=prev_run, full_plan_due=full_plan_due
+            )
             for resource in adapter.top_level:
                 _log_kind_read(side, resource, warm=False, reason=reason)
             adapter.load()
             self._side_full_extract[side] = True
+            self._side_presence_complete[side] = True
             self._did_full_extract = True
             self._side_cursors[side] = next_cursors
             return
@@ -1049,6 +1104,10 @@ class Potenda:
                 next_cursors=next_cursors,
                 full_resources=full_resources,
             )
+            # Every destination kind was read in full or warm with the id-only read, which
+            # drops the records of deleted nodes (FR-007), so the store holds exactly the nodes
+            # that exist now (FR-017).
+            self._side_presence_complete[side] = True
         elif side == "A" and _admits_records(adapter):
             # A source with the read loop admits its changed records through `load_record`.
             self._load_source_kinds(
@@ -1077,6 +1136,7 @@ class Potenda:
                 _log_kind_read(side, resource, warm=True, reason=_REASON_CHANGED_NODES_ONLY)
         # Only successful full resource loads establish a complete side.
         self._side_full_extract[side] = full_resources == set(adapter.top_level)
+        self._side_presence_complete[side] = self._side_presence_complete[side] or self._side_full_extract[side]
         self._did_full_extract = self._did_full_extract or self._side_full_extract[side]
         self._side_cursors[side] = next_cursors
 
@@ -1275,6 +1335,7 @@ class Potenda:
             logger.info("Load: Importing data from %s", adapter)
             self.load_one_side(side=side, adapter=adapter)
             self._write_side_snapshot(side, adapter)
+            self._record_read_mode(side)
             completed = True
         except Exception as exc:
             # The class name only: the message can hold an address or a secret (FR-013).
@@ -1530,7 +1591,9 @@ class Potenda:
         # picture, and the manifest records which of the two happened. A source hydrated
         # from a prior snapshot plus changed-since rows still holds objects deleted at the
         # source, so the source must also be fully extracted before deletes count as computed.
-        deletes_computed = self._side_full_extract.get("A", False) and self._side_full_extract.get("B", False)
+        # A destination read warm counts when every warm kind ran the id-only read (spec 038,
+        # FR-017): its store then holds exactly the nodes that exist now.
+        deletes_computed = self._side_full_extract.get("A", False) and self._side_presence_complete.get("B", False)
         operations.extend(
             derive_deletes(
                 kinds=list(self.top_level),

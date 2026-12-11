@@ -231,10 +231,17 @@ or opaque watermark) from the previous run. Its `safe` flag defaults to `False`.
 ### Full re-extraction cadence
 
 `IncrementalConfig.full_resync_every` (default `10`) is declared under `incremental` in
-`config.yml` and currently governs nothing: the run counter it compared against was written
-only by a code path that had no production caller, and that path is gone. Every current
-caller extracts in full, so no cadence decision is reachable. The key is retained for the
-incremental-extraction work that will supply the counter durably.
+`config.yml`. Each successful side load writes `read-modes.json` in its run folder
+(`{"A": "full" | "incremental", "B": ...}`, `record_read_mode`). Before the first side
+loads, `Potenda._full_plan_due` counts, once per run, the successful runs since the last run
+that read both sides in full (`plans_since_full_read`, over the runs
+`previous_successful_run_dir` accepts). With N of 1 or more, the plan reads both sides in full
+when the count plus one reaches N, so every Nth plan is full; a value below 1 turns the count
+off. A newer successful run without `read-modes.json` (an earlier build) makes the count
+unknown, and the plan reads in full once. Each kind of such a plan logs the reason
+`full plan due`. Unlike `force_full_extract`, a plan due to the count still captures its
+cursors, so the plan after it can read warm (spec 038, FR-018). The service plans in a scratch
+folder deleted after each stage, so it has no earlier run to count until US5.
 
 ### The diff plan and the cache
 
@@ -322,13 +329,16 @@ The metadata is kept in a map on the adapter, keyed by destination node ID and f
 not in the DiffSync models: a model attribute that changes whenever a person edits a value would
 make every plan propose a change.
 
-When every source resource and every destination resource falls back to a full load, the
-saved plan computes delete proposals for destination-only objects and records
-`delete_operations_computed=true`. If either side uses a delta for any resource, delete
+When every source resource falls back to a full load, and the destination store holds exactly
+the nodes that exist now, the saved plan computes delete proposals for destination-only objects
+and records `delete_operations_computed=true` (`Potenda._side_presence_complete`). The
+destination store is exact when every destination resource was read in full, or when each
+resource read warm also ran the id-only read, which removes the records of deleted nodes and
+adds none (spec 038, FR-017). A destination resource without an id-only read is read in full,
+so a warm destination is always exact. If the source uses a delta for any resource, delete
 proposals are not computed: a source hydrated from a prior snapshot still holds objects
-deleted at the source, and a destination delta omits destination-only objects. Apply
-continues to skip all delete operations and records them as skipped; it does not delete
-these objects.
+deleted at the source. Apply continues to skip all delete operations and records them as
+skipped; it does not delete these objects.
 
 Forced full extraction does not request the safe-cursor hook or capture new cursors.
 The next direct run therefore loads those resources in full again before it can establish

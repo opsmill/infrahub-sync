@@ -145,6 +145,8 @@ def write_prior_run(
             metadata=destination_identity_metadata(ambiguous=False) if side == "B" else None,
         )
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     cursors = {side: {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"} for side in sides}
     (prev_run / "cursors.json").write_text(json.dumps(cursors))

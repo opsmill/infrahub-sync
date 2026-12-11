@@ -44,6 +44,7 @@ For an Infrahub destination, kinds of built-in nodes never get a cursor, because
 | --- | --- | --- |
 | 1 | The run does not force a full read. | `forced full read` |
 | 2 | A previous successful run exists. | `no previous run` |
+| 2a | Fewer than `incremental.full_resync_every` plans since the last full plan, counting this one, and every newer run records its read modes (FR-018). Applies to both sides. | `full plan due` |
 | 3 | Its schema sub-hash matches. | `schema changed` |
 | 4 | The kind's snapshot exists. | `no snapshot` |
 | 5 | A safe saved cursor of the kind's tier, and a new safe cursor. | `no safe cursor` (`built-in kind` when the tier is `NONE` because of `_reads_metadata`) |
@@ -56,7 +57,7 @@ For an Infrahub destination, kinds of built-in nodes never get a cursor, because
 | 12 | Side B: every id the id-only read returns is the `local_id` of a stored record, compared as text. | `id-only read found unknown ids` |
 | 13 | Side B: no peer kind changed identity in this read. A peer kind read in full whose snapshot is not marked `unique` counts as changed. | `peer changed identity` |
 
-A source with the read loop (`_load_source_kinds`) checks 1 to 5, then the checks below; it
+A source with the read loop (`_load_source_kinds`) checks 1 to 5 (2a included), then the checks below; it
 also logs `peer changed identity` when a peer kind it references was read with problems or
 renamed records, or when a record that other records of its own kind reference was renamed.
 

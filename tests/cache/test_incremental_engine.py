@@ -89,6 +89,8 @@ def test_uses_incremental_when_prior_run_matches(tmp_path: Path) -> None:
     prev_run = tmp_path / "2026-05-17T10-00-00Z"
     prev_run.mkdir(parents=True)
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     (prev_run / "cursors.json").write_text(json.dumps({"A": {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"}}))
     write_resource_side(
@@ -123,6 +125,8 @@ def test_side_full_extract_answers_per_side_on_a_mixed_run(tmp_path: Path) -> No
     prev_run = tmp_path / "2026-05-17T10-00-00Z"
     prev_run.mkdir(parents=True)
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     (prev_run / "cursors.json").write_text(json.dumps({"B": {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"}}))
     write_resource_side(

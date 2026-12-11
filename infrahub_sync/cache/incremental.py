@@ -31,12 +31,14 @@ logger = structlog.get_logger(__name__)
 _SUCCESS_STATUSES = frozenset({"applied", "dry-run"})
 
 
-def previous_successful_run_dir(cache_root: Path) -> Path | None:
-    """Return the most recent `<run_id>/` whose run.json status is
-    'applied' or 'dry-run'. Returns None when no such run exists.
-    """
+# The file of a run folder that records whether each side read in full (spec 038, FR-018).
+READ_MODES_FILE = "read-modes.json"
+
+
+def successful_run_dirs(cache_root: Path) -> list[Path]:
+    """Return every `<run_id>/` whose run.json status is 'applied' or 'dry-run', oldest first."""
     if not cache_root.exists():
-        return None
+        return []
     candidates: list[Path] = []
     for run_dir in cache_root.iterdir():
         if not run_dir.is_dir():
@@ -50,9 +52,64 @@ def previous_successful_run_dir(cache_root: Path) -> Path | None:
             continue
         if payload.get("status") in _SUCCESS_STATUSES:
             candidates.append(run_dir)
-    if not candidates:
+    return sorted(candidates, key=lambda p: p.name)
+
+
+def previous_successful_run_dir(cache_root: Path) -> Path | None:
+    """Return the most recent `<run_id>/` whose run.json status is
+    'applied' or 'dry-run'. Returns None when no such run exists.
+    """
+    runs = successful_run_dirs(cache_root)
+    return runs[-1] if runs else None
+
+
+def record_read_mode(run_dir: Path, *, side: str, full: bool) -> None:
+    """Record in `run_dir` whether `side` ("A" or "B") read in full, keeping the other side's entry."""
+    if side not in {"A", "B"}:
+        msg = f"side must be 'A' or 'B', got {side!r}"
+        raise ValueError(msg)
+    path = run_dir / READ_MODES_FILE
+    modes: dict[str, str] = {}
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            loaded = {}
+        if isinstance(loaded, dict):
+            modes = {key: value for key, value in loaded.items() if key in {"A", "B"} and isinstance(value, str)}
+    modes[side] = "full" if full else "incremental"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(modes, sort_keys=True), encoding="utf-8")
+
+
+def _read_both_sides_in_full(run_dir: Path) -> bool | None:
+    """Whether the run read both sides in full; None when its read modes are not recorded."""
+    path = run_dir / READ_MODES_FILE
+    try:
+        modes = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
         return None
-    return max(candidates, key=lambda p: p.name)
+    if not isinstance(modes, dict) or not {"A", "B"} <= modes.keys():
+        return None
+    return modes["A"] == "full" and modes["B"] == "full"
+
+
+def plans_since_full_read(cache_root: Path) -> int | None:
+    """Count the successful plans since the last one that read both sides in full.
+
+    Returns 0 when there is no successful plan, or when the latest one read both sides in full.
+    Returns None when a successful plan newer than the last full plan does not record its read
+    modes (a run of an earlier build), so the count is not known.
+    """
+    count = 0
+    for run_dir in reversed(successful_run_dirs(cache_root)):
+        full = _read_both_sides_in_full(run_dir)
+        if full is None:
+            return None
+        if full:
+            return count
+        count += 1
+    return count
 
 
 def should_use_incremental(

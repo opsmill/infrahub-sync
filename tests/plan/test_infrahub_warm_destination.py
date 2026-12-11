@@ -26,7 +26,7 @@ from diffsync import Adapter
 from infrahub_sdk.schema import BranchSchema
 from structlog.testing import capture_logs
 
-from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncInstance
+from infrahub_sync import IncrementalConfig, SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncInstance
 from infrahub_sync.adapters.infrahub import PeerResolver
 from infrahub_sync.cache.cursors import CursorTier
 from infrahub_sync.cache.paths import cache_root_for
@@ -79,10 +79,11 @@ def _cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------------------
 
 
-def _config(*, tags_reference: bool = True) -> SyncInstance:
+def _config(*, tags_reference: bool = True, full_resync_every: int | None = None) -> SyncInstance:
     """The sync of sites, tags and devices; a device references its site and its tags.
 
-    Without `tags_reference`, the devices map `tags` with no `reference`.
+    Without `tags_reference`, the devices map `tags` with no `reference`. `full_resync_every`
+    sets `incremental.full_resync_every`; None leaves the `incremental` block out (default 10).
     """
 
     def model(kind: str, fields: list[SchemaMappingField]) -> SchemaMappingModel:
@@ -110,6 +111,7 @@ def _config(*, tags_reference: bool = True) -> SyncInstance:
                 ],
             ),
         ],
+        incremental=None if full_resync_every is None else IncrementalConfig(full_resync_every=full_resync_every),
     )
 
 
@@ -256,13 +258,14 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
     schema_subhash: str = SCHEMA_SUBHASH,
     tags_reference: bool = True,
     client_class: type[WarmClient] = WarmClient,
+    full_resync_every: int | None = None,
 ) -> Plan:
     """Plan the sync of `records` to a destination holding `nodes`, with a new client.
 
     A new client each plan: the SDK store keeps every node a client read. With `retain`, the
     run is recorded as a successful dry run, so the next plan can read warm from it.
     """
-    config = _config(tags_reference=tags_reference)
+    config = _config(tags_reference=tags_reference, full_resync_every=full_resync_every)
     client = client_class(nodes)
     destination = destination_class(client)
     destination.config = config
@@ -586,3 +589,124 @@ def test_applying_a_warm_plan_writes_what_a_full_plan_writes() -> None:
     # The update of device 4, whose record came from the snapshot, is written to its node id.
     assert any('"device-4"' in mutation for mutation in warm_writes.mutations)
     assert (SITE_KIND, {"name__value": SITES[1]}, ["site-1"]) in warm_writes.resolved
+
+
+# ---------------------------------------------------------------------------------------
+# Delete proposals on a warm plan (FR-017)
+# ---------------------------------------------------------------------------------------
+
+
+def _deletes(plan: Plan) -> list[dict[str, Any]]:
+    """The plan's delete operations, sorted."""
+    return sorted(
+        (operation for operation in plan.operations() if operation["action"] == "delete"),
+        key=lambda operation: json.dumps(operation, sort_keys=True),
+    )
+
+
+def test_a_warm_destination_plan_proposes_the_deletes_a_full_plan_proposes() -> None:
+    """A source read in full and a destination read warm: the plan computes deletes, as a full plan does."""
+    _, warm, full = two_plans(30)
+
+    assert warm.potenda._side_full_extract == {"A": True, "B": False}
+    assert warm.manifest["delete_operations_computed"] is True
+    assert _deletes(warm) == _deletes(full)
+    # The renamed device holds a name the source does not have; the deleted device is not proposed.
+    assert [operation["identity"]["name"] for operation in _deletes(warm)] == ["edge-renamed"]
+    assert warm.operations() == full.operations()
+
+
+def test_a_destination_without_an_id_only_read_reads_in_full_and_computes_deletes() -> None:
+    """A destination adapter with no id-only read reads each kind in full, so deletes stay correct."""
+
+    class NoIdReadDestination(WarmDestination):
+        def implements_list_existing_local_ids(self) -> bool:  # noqa: PLR6301 - the hook's signature
+            return False
+
+    nodes = destination_state(30)
+    records = source_records(30)
+    run_plan(nodes, records, FIRST_RUN, destination_class=NoIdReadDestination, retain=True)
+    change_between_plans(nodes)
+
+    second = run_plan(nodes, records, SECOND_RUN, destination_class=NoIdReadDestination)
+
+    assert sorted(second.kind_reads) == [(kind, "full", "no id-only read") for kind in sorted(LOAD_ORDER)]
+    assert second.ids_read == 0
+    assert second.manifest["delete_operations_computed"] is True
+    assert [operation["identity"]["name"] for operation in _deletes(second)] == ["edge-renamed"]
+
+
+# ---------------------------------------------------------------------------------------
+# The count of `incremental.full_resync_every` (FR-018)
+# ---------------------------------------------------------------------------------------
+
+
+def _cadence_run(index: int) -> str:
+    return f"20261111T13{index:02d}00-cadence{index:02d}"
+
+
+def _plan_series(count: int, full_resync_every: int | None) -> list[Plan]:
+    """`count` retained plans in a row, with one destination change before each plan after the first."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    plans = []
+    for index in range(count):
+        if index:
+            nodes.change(DEVICE_KIND, f"device-{index}", "description", f"change {index}")
+        plans.append(run_plan(nodes, records, _cadence_run(index), retain=True, full_resync_every=full_resync_every))
+    return plans
+
+
+def _modes(plans: list[Plan]) -> list[str]:
+    """The destination read mode of each plan: `full` or `warm`."""
+    return ["full" if plan.potenda._side_full_extract["B"] else "warm" for plan in plans]
+
+
+def test_every_nth_plan_reads_in_full_and_the_next_plan_reads_warm_again() -> None:
+    """With `full_resync_every: 3`, two warm plans follow each full plan; a full plan keeps its cursors."""
+    plans = _plan_series(7, full_resync_every=3)
+
+    assert _modes(plans) == ["full", "warm", "warm", "full", "warm", "warm", "full"]
+    assert sorted(plans[3].kind_reads) == [(kind, "full", "full plan due") for kind in sorted(LOAD_ORDER)]
+    assert plans[3].potenda._side_full_extract == {"A": True, "B": True}
+    assert json.loads((plans[3].run_dir / "read-modes.json").read_text(encoding="utf-8")) == {"A": "full", "B": "full"}
+    assert json.loads((plans[1].run_dir / "read-modes.json").read_text(encoding="utf-8")) == {
+        "A": "full",
+        "B": "incremental",
+    }
+
+
+def test_full_resync_every_1_reads_every_plan_in_full() -> None:
+    """`full_resync_every: 1` allows no warm plan."""
+    plans = _plan_series(3, full_resync_every=1)
+
+    assert _modes(plans) == ["full", "full", "full"]
+    assert sorted(plans[1].kind_reads) == [(kind, "full", "full plan due") for kind in sorted(LOAD_ORDER)]
+
+
+def test_full_resync_every_0_turns_the_count_off() -> None:
+    """A value below 1 never forces a full plan."""
+    plans = _plan_series(4, full_resync_every=0)
+
+    assert _modes(plans) == ["full", "warm", "warm", "warm"]
+
+
+def test_without_an_incremental_block_the_tenth_plan_reads_in_full() -> None:
+    """The default `full_resync_every` is 10: nine warm plans follow the first full plan."""
+    plans = _plan_series(11, full_resync_every=None)
+
+    assert _modes(plans) == ["full"] + ["warm"] * 9 + ["full"]
+
+
+def test_a_previous_run_that_does_not_record_its_read_modes_makes_the_next_plan_full() -> None:
+    """A run of an earlier build has no `read-modes.json`: the count is not known, so the next plan reads in full once."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    first = run_plan(nodes, records, _cadence_run(0), retain=True)
+    (first.run_dir / "read-modes.json").unlink()
+
+    second = run_plan(nodes, records, _cadence_run(1), retain=True)
+    third = run_plan(nodes, records, _cadence_run(2), retain=True)
+
+    assert sorted(second.kind_reads) == [(kind, "full", "full plan due") for kind in sorted(LOAD_ORDER)]
+    assert _modes([second, third]) == ["full", "warm"]
