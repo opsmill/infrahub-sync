@@ -1,0 +1,21 @@
+dev/specs/038-infrahub-incremental-read/tasks.md
+  s_0b3a9f5f0fed9f::t_24a9ce914d1a9a 1-128
+dev/specs/038-infrahub-incremental-read/alignment-check.md
+  s_0b3a9f5f0fed9f::t_ba8a52b1444d5e 1-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b60ccae80aff02b1cf2bcab8b7acc4b13a5dab47",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
