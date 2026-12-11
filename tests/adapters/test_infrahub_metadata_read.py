@@ -598,23 +598,26 @@ def test_metadata_does_not_enter_the_models_so_two_plans_give_the_same_operation
 # ---------------------------------------------------------------------------
 
 
-def test_with_metadata_the_destination_is_loaded_in_full() -> None:
-    """No incremental load while metadata is read: unchanged nodes would come from a snapshot without it.
+def test_with_metadata_a_mapped_kind_has_the_timestamp_tier_and_no_safe_cursor() -> None:
+    """A kind that is not built in can be read warm whether or not metadata is read (spec 038 FR-004).
 
-    So when metadata is read, every kind reports no cursor tier, no cursor is captured, and the
-    engine loads each kind with `model_loader` (the `client.all` read that carries metadata).
+    `read_last_changes` reads the last changes after the comparison, so the metadata read no
+    longer forces a full read. The product adapter defines no `safe_cursor_before_load`, so no
+    cursor is captured and the engine still reads each kind in full (FR-016).
     """
     destination = _plan(MetadataClient(rows=_person_changed_rows()))
 
-    assert {destination.cursor_tier_for(kind) for kind in LOAD_ORDER} == {CursorTier.NONE}
+    assert destination.metadata_read
+    assert {destination.cursor_tier_for(kind) for kind in LOAD_ORDER} == {CursorTier.TIMESTAMP}
     assert capture_safe_cursors(destination, LOAD_ORDER) == {}
 
     older = _plan(MetadataClient(version="1.6.0", rows=_person_changed_rows()))
     assert {older.cursor_tier_for(kind) for kind in LOAD_ORDER} == {CursorTier.TIMESTAMP}
 
 
-def test_the_incremental_read_asks_for_metadata_when_metadata_is_read() -> None:
+def test_the_changed_node_read_asks_for_no_metadata_and_records_no_last_change() -> None:
     destination = _plan(MetadataClient(rows=_person_changed_rows()))
+    assert destination.metadata_read
     client = destination.client
     assert isinstance(client, MetadataClient)
     client.calls.clear()
@@ -625,5 +628,6 @@ def test_the_incremental_read_asks_for_metadata_when_metadata_is_read() -> None:
 
     ((name, kwargs),) = client.calls
     assert name == "filters"
-    assert kwargs["include_metadata"] is True
-    assert ("site-1", "name") in destination.last_changes
+    assert not kwargs.get("include_metadata", False)
+    assert kwargs["node_metadata__updated_at__after"] == cursor.value
+    assert destination.last_changes == {}

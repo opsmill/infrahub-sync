@@ -9,6 +9,8 @@ from infrahub_sync.cache.cursors import CursorTier
 
 if TYPE_CHECKING:
     from infrahub_sync.adapters.infrahub import InfrahubAdapter
+    from infrahub_sync.cache.cursors import CursorState
+    from tests.plan.infrahub_warm_fixtures import WarmDestination, WarmNodes
 
 
 def _make_adapter(schema_kinds: list[str]) -> "InfrahubAdapter":
@@ -55,14 +57,47 @@ def test_cursor_tier_is_none_for_unknown_kinds() -> None:
     assert adapter.cursor_tier_for("MissingFromSchema") is CursorTier.NONE
 
 
+def test_cursor_tier_is_none_for_a_builtin_kind_read_with_metadata() -> None:
+    """Only the full read marks the nodes Infrahub created itself, so a built-in kind stays cold."""
+    adapter = _make_adapter(["IpamNamespace", "InfraDevice"])
+    adapter.target = "destination"
+    adapter.metadata_read = True
+    assert adapter.cursor_tier_for("IpamNamespace") is CursorTier.NONE
+
+
+def test_cursor_tier_is_timestamp_for_a_mapped_kind_read_with_metadata() -> None:
+    adapter = _make_adapter(["IpamNamespace", "InfraDevice"])
+    adapter.target = "destination"
+    adapter.metadata_read = True
+    assert adapter.cursor_tier_for("InfraDevice") is CursorTier.TIMESTAMP
+
+
+def test_cursor_tier_is_none_for_a_kind_not_in_the_schema_read_with_metadata() -> None:
+    adapter = _make_adapter(["InfraDevice"])
+    adapter.target = "destination"
+    adapter.metadata_read = True
+    assert adapter.cursor_tier_for("MissingFromSchema") is CursorTier.NONE
+
+
+def test_the_product_adapter_defines_no_safe_cursor() -> None:
+    """No Infrahub server provides a safe lower bound yet, so every plan reads in full (FR-016)."""
+    from infrahub_sync.adapters.infrahub import InfrahubAdapter
+
+    assert not hasattr(InfrahubAdapter, "safe_cursor_before_load")
+
+
 def test_list_changed_since_uses_updated_at_filter(tmp_path: Path) -> None:
-    """Pass the saved safe cursor unchanged to the updated-at filter."""
+    """Pass the saved safe cursor unchanged to the updated-at filter of the full read's selection."""
     from infrahub_sync.cache.cursors import CursorState
     from infrahub_sync.cache.incremental import load_cursors, persist_cursors
 
     adapter = _make_adapter(["InfraDevice"])
     fake_node = MagicMock()
     adapter.client.filters.return_value = [fake_node]  # ty: ignore[unresolved-attribute]
+    fake_model = MagicMock()
+    fake_model._identifiers = ("name",)
+    fake_model._attributes = ("description",)
+    adapter.InfraDevice = fake_model  # ty: ignore[unresolved-attribute]
 
     # Stub infrahub_node_to_diffsync to bypass complex node→dict logic.
     adapter.infrahub_node_to_diffsync = MagicMock(return_value={"local_id": "1", "name": "leaf1"})  # ty: ignore[invalid-assignment]
@@ -80,11 +115,11 @@ def test_list_changed_since_uses_updated_at_filter(tmp_path: Path) -> None:
 
     adapter.client.filters.assert_called_once_with(  # ty: ignore[unresolved-attribute]
         kind="InfraDevice",
+        include=["name", "description"],
         populate_store=True,
-        prefetch_relationships=True,
-        include_metadata=False,
         node_metadata__updated_at__after="2026-05-17T09:59:59Z",
     )
+    adapter.client.all.assert_not_called()  # ty: ignore[unresolved-attribute]
     assert rows == [{"local_id": "1", "name": "leaf1"}]
 
 
@@ -175,3 +210,114 @@ def test_timestamp_source_has_no_established_safe_bound() -> None:
 
     adapter = _make_adapter(["InfraDevice"])
     assert capture_safe_cursor(adapter, "InfraDevice", CursorTier.TIMESTAMP) is None
+
+
+# ---------------------------------------------------------------------------
+# The changed-node read over the filtering fake client (spec 038 FR-013)
+# ---------------------------------------------------------------------------
+
+_SELECTION_KEYS = ("only", "include", "exclude", "prefetch_relationships")
+
+
+def _warm_destination(nodes: "WarmNodes", *, page_size: int | None = None) -> "WarmDestination":
+    """A destination over a new client, set up as the start of a plan sets it up."""
+    from tests.plan.infrahub_warm_fixtures import WarmClient, WarmDestination
+
+    destination = WarmDestination(WarmClient(nodes, pagination_size=page_size))
+    destination.resolve_lineage()
+    destination.resolve_metadata_read()
+    return destination
+
+
+def _reads(destination: "WarmDestination") -> list[tuple[str, dict[str, Any]]]:
+    """The node reads the destination's client received: its `all` and `filters` calls."""
+    client = destination.client
+    return [(name, kwargs) for name, kwargs in client.calls if name in {"all", "filters"}]  # ty: ignore[unresolved-attribute]
+
+
+def _warm_cursor() -> "CursorState":
+    from infrahub_sync.cache.cursors import CursorState
+    from tests.plan.infrahub_warm_fixtures import WARM_CURSOR
+
+    return CursorState(tier=CursorTier.TIMESTAMP, value=WARM_CURSOR, safe=True)
+
+
+def test_changed_node_read_uses_the_field_selection_of_the_full_read() -> None:
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    nodes = seeded_nodes()
+    nodes.change(DEVICE_KIND, "device-1", "description", "edge")
+
+    # A new client for each read: the SDK store keeps every node a client read.
+    full = _warm_destination(nodes)
+    full.model_loader(model_name=DEVICE_KIND, model=full.LabDevice)
+    ((full_name, full_kwargs),) = [read for read in _reads(full) if "ids" not in read[1]]
+
+    warm = _warm_destination(nodes)
+    list(warm.list_changed_since(DEVICE_KIND, _warm_cursor()))
+    ((warm_name, warm_kwargs),) = [read for read in _reads(warm) if "ids" not in read[1]]
+
+    # `client.all` accepts no filter, so the changed-node read goes through `client.filters`.
+    assert (full_name, warm_name) == ("all", "filters")
+    assert full_kwargs["kind"] == warm_kwargs["kind"] == DEVICE_KIND
+    assert {key: full_kwargs.get(key) for key in _SELECTION_KEYS} == {
+        key: warm_kwargs.get(key) for key in _SELECTION_KEYS
+    }
+    assert "only" in warm_kwargs
+    assert warm_kwargs["node_metadata__updated_at__after"] == _warm_cursor().value
+    assert not warm_kwargs.get("include_metadata", False)
+
+
+@pytest.mark.parametrize("peer_count", [1, 100, 1_000])
+def test_changed_node_read_reads_missing_peers_in_pages_of_ids(peer_count: int) -> None:
+    """One node page, then one request per page of peer ids (research R13)."""
+    from tests.plan.infrahub_warm_fixtures import (
+        AFTER_CURSOR,
+        BEFORE_CURSOR,
+        DEVICE_KIND,
+        TAG_KIND,
+        WarmNodes,
+        device_row,
+        named_row,
+    )
+
+    page_size = 50
+    nodes = WarmNodes()
+    tags = tuple(f"tag-{index}" for index in range(peer_count))
+    for tag in tags:
+        nodes.add(TAG_KIND, named_row(tag, tag), at=BEFORE_CURSOR)
+    # Tags only: a site would be a second peer kind and a request of its own.
+    nodes.add(DEVICE_KIND, device_row("device-1", "edge-01", tags=tags, at=AFTER_CURSOR), at=AFTER_CURSOR)
+
+    destination = _warm_destination(nodes, page_size=page_size)
+    rows = list(destination.list_changed_since(DEVICE_KIND, _warm_cursor()))
+
+    reads = _reads(destination)
+    pages = -(-peer_count // page_size)
+    assert len(reads) == 1 + pages
+    (node_name, node_kwargs), *peer_reads = reads
+    assert node_name == "filters"
+    assert "ids" not in node_kwargs
+    for name, kwargs in peer_reads:
+        assert name == "filters"
+        assert kwargs["kind"] == TAG_KIND
+        assert kwargs["limit"] == len(kwargs["ids"]) <= page_size
+    assert sorted(peer_id for _, kwargs in peer_reads for peer_id in kwargs["ids"]) == sorted(tags)
+    assert destination.client.peers_read == peer_count  # ty: ignore[unresolved-attribute]
+    assert [row["local_id"] for row in rows] == ["device-1"]
+    assert sorted(rows[0]["tags"]) == sorted(tags)
+
+
+def test_changed_node_read_bound_is_exclusive() -> None:
+    """A node stamped exactly at the cursor is not returned; one stamped after it is."""
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, WARM_CURSOR, seeded_nodes
+
+    nodes = seeded_nodes()
+    assert nodes.updated_at(DEVICE_KIND, "device-3") == WARM_CURSOR
+    nodes.change(DEVICE_KIND, "device-2", "description", "edge", at="2026-11-01T00:00:01+00:00")
+
+    destination = _warm_destination(nodes)
+    rows = list(destination.list_changed_since(DEVICE_KIND, _warm_cursor()))
+
+    assert [row["local_id"] for row in rows] == ["device-2"]
+    assert rows[0]["description"] == "edge"

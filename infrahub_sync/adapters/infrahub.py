@@ -1428,51 +1428,52 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         return ResolvedLineageNode(kind=named.kind, name=named.name, id=node_id)
 
     def cursor_tier_for(self, model_name: str) -> CursorTier:
-        """TIMESTAMP for any kind present in the live Infrahub schema.
+        """TIMESTAMP for a kind of the live Infrahub schema, except a built-in kind read with metadata.
 
         Every Infrahub node carries `node_metadata.updated_at`, so the
-        `node_metadata__updated_at__after` filter works for any kind the
-        destination schema knows about. Kinds absent from `self.schema`
-        fall back to NONE — defensive guard so the engine never attempts
-        an incremental query for an unknown kind.
+        `node_metadata__updated_at__after` filter works for any kind the destination schema
+        knows about. A kind absent from `self.schema` gets NONE, so the engine never sends a
+        changed-node read for an unknown kind.
 
-        NONE for every kind while this plan reads metadata (`metadata_read`). An incremental
-        load takes unchanged nodes from the previous snapshot, which holds no `updated_by` or
-        `updated_at`, so a plan would show "not recorded" for values Infrahub holds (FR-007).
-        With no cursor tier, the engine loads each kind in full through `model_loader`, whose
-        one read carries the metadata. `resolve_metadata_read` runs first (see
-        `Potenda.load_both_sides`), so the answer reflects the server version.
+        A destination kind of built-in nodes gets NONE while this plan reads metadata
+        (`_reads_metadata`): only the full read marks the nodes Infrahub created itself
+        (`_record_builtin_node`), and that needs every node of the kind. Any other kind can be
+        read warm whether or not metadata is read, because `read_last_changes` reads the last
+        changes after the comparison, for the updated nodes only (spec 038, research R2).
+        `resolve_metadata_read` runs first (see `Potenda.load_both_sides`), so the answer
+        reflects the server version.
         """
-        if self.metadata_read:
+        if model_name not in self.schema or self._reads_metadata(model_name):
             return CursorTier.NONE
-        if model_name in self.schema:
-            return CursorTier.TIMESTAMP
-        return CursorTier.NONE
+        return CursorTier.TIMESTAMP
 
     def list_changed_since(self, model_name: str, cursor: CursorState) -> Iterator[dict]:
-        """Yield Infrahub nodes changed since `cursor.value`.
+        """Yield the model data of the nodes of `model_name` changed after `cursor.value`.
 
-        Uses the `node_metadata__updated_at__after` GraphQL filter
-        (see `_TIMESTAMP_FILTER_KW`).
+        The read is the full read of `model_loader` (`_read_model_nodes`): the same field
+        selection, the same paged read with the `node_metadata__updated_at__after` filter
+        (`_TIMESTAMP_FILTER_KW`, an exclusive bound) added, and the peers absent from the SDK
+        store read by pages of ids (`_load_missing_peers`). It asks for no metadata and records
+        no last change: a warm kind is never a built-in kind (`cursor_tier_for`), and
+        `read_last_changes` reads the last changes after the comparison. Each row carries
+        `local_id`, the node id.
+
+        Raises:
+            NotImplementedError: the kind is not in the schema, or the adapter has no model
+                class for it.
         """
         if model_name not in self.schema:
             msg = f"Infrahub: model {model_name!r} not in schema; cursor tier NONE"
             raise NotImplementedError(msg)
+        model = getattr(self, model_name, None)
+        if model is None:
+            msg = f"Infrahub: adapter has no model class for {model_name!r}"
+            raise NotImplementedError(msg)
 
-        filter_kwargs = {_TIMESTAMP_FILTER_KW: cursor.value}
-        nodes = self.client.filters(  # ty: ignore[no-matching-overload]
-            kind=model_name,
-            populate_store=True,
-            prefetch_relationships=True,
-            include_metadata=self.metadata_read,
-            **filter_kwargs,
-        )
         mapped: dict[str, MappedFields] = {}
+        nodes = self._read_model_nodes(model_name, model, mapped, changed_after=cursor.value)
         for node in nodes:
-            payload = self.infrahub_node_to_diffsync(node=node, mapped=mapped)
-            if self.metadata_read:
-                self._record_last_changes(node, mapped=mapped)
-            yield payload
+            yield self.infrahub_node_to_diffsync(node=node, mapped=mapped)
 
     def list_existing_ids(self, model_name: str) -> Iterator[str]:
         """Yield unique IDs for all Infrahub nodes of `model_name`.
@@ -1535,8 +1536,19 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             self.load_record(model, element, record, store_item=self._store_node, after_add=fill_sdk_store)
 
     def _read_model_nodes(
-        self, kind: str, model: type[InfrahubModel], mapped: dict[str, MappedFields]
+        self,
+        kind: str,
+        model: type[InfrahubModel],
+        mapped: dict[str, MappedFields],
+        *,
+        changed_after: str | None = None,
     ) -> list[InfrahubNodeSync]:
+        """Read the nodes of `kind` with the fields `model` maps, then the peers absent from the store.
+
+        With `changed_after`, only the nodes changed after that time are read, with no metadata
+        (`list_changed_since`); otherwise every node is read, with metadata for a built-in kind
+        (`_reads_metadata`).
+        """
         fields = identifier_and_attribute_fields(model)
         # On the source as on the destination: the source's filters and transforms read the
         # converted record, so the read needs no field beyond those the mapping converts.
@@ -1546,7 +1558,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             attributes, relationships = self._mapped_fields(kind, mapped)
             # Conversion and edge metadata also read mapped components outside the DiffSync attributes.
             selection["only"] = list(dict.fromkeys([*fields, *attributes, *(rel.name for rel, _ in relationships)]))
-        nodes = self._read_all(kind, populate_store=True, include_metadata=self._reads_metadata(kind), **selection)
+        if changed_after is None:
+            nodes = self._read_all(kind, populate_store=True, include_metadata=self._reads_metadata(kind), **selection)
+        else:
+            nodes = self._read_all(
+                kind, populate_store=True, filters={_TIMESTAMP_FILTER_KW: changed_after}, **selection
+            )
         if relationships:
             self._load_missing_peers(nodes, relationships)
         return nodes
@@ -1556,23 +1573,27 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         """Whether a full read fetches its pages in parallel: `max_concurrent_execution` above 1."""
         return _SDK_SUPPORTS_PARALLEL and self.client.max_concurrent_execution > 1
 
-    def _read_all(self, kind: str, **kwargs: Any) -> list[InfrahubNodeSync]:
+    def _read_all(self, kind: str, *, filters: dict[str, Any] | None = None, **kwargs: Any) -> list[InfrahubNodeSync]:
         """Read every node of `kind`, with its pages in parallel when `parallel_reads` is set.
 
         The one full read of the adapter, on both sides. The SDK yields the pages in their order, so
         a parallel read returns the nodes in the same order as a sequential one. A parallel read
         ignores `limit` and `offset` and fetches every page (opsmill/infrahub-sdk-python#1583), so
-        this method refuses them.
+        this method refuses them. With `filters`, the read goes through `client.filters`, which
+        pages the same way: `client.all` accepts no filter.
 
         Raises:
             ValueError: `limit` or `offset` was given for a parallel read.
         """
-        if not self.parallel_reads:
-            return self.client.all(kind=kind, **kwargs)
-        if kwargs.get("limit") is not None or kwargs.get("offset") is not None:
-            msg = "A parallel read of Infrahub nodes cannot use limit or offset"
-            raise ValueError(msg)
-        return self.client.all(kind=kind, **kwargs, parallel=True)
+        parallel: dict[str, Any] = {}
+        if self.parallel_reads:
+            if kwargs.get("limit") is not None or kwargs.get("offset") is not None:
+                msg = "A parallel read of Infrahub nodes cannot use limit or offset"
+                raise ValueError(msg)
+            parallel = {"parallel": True}
+        if filters:
+            return self.client.filters(kind=kind, **kwargs, **filters, **parallel)
+        return self.client.all(kind=kind, **kwargs, **parallel)
 
     def _load_missing_peers(
         self,
