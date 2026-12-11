@@ -1,0 +1,37 @@
+# Illustrative sync configuration that the screenshot capture drops on the configuration drop area.
+# It names stored credentials only; it holds no secret value.
+format_version: 1
+configuration:
+  name: NetBox sites
+  source:
+    name: netbox
+    credential: netbox-token
+    settings:
+      url: "https://netbox.example.com"
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "https://infrahub.example.com"
+  schema_mapping:
+    - name: BuiltinTag
+      mapping: extras.tags
+      identifiers: ["name"]
+      fields:
+        - name: name
+          mapping: name
+        - name: description
+          mapping: description
+    - name: LocationSite
+      mapping: dcim.sites
+      identifiers: ["name"]
+      fields:
+        - name: name
+          mapping: slug
+        - name: description
+          mapping: name
+        - name: status
+          mapping: status.value
+        - name: tags
+          mapping: tags
+          reference: BuiltinTag

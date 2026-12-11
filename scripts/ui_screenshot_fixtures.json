@@ -1,6 +1,18 @@
 {
   "configs": [
     {
+      "config_id": "slurpit-devices",
+      "name": "Slurp'it devices",
+      "latest_version": 1,
+      "created_at": "2026-11-24T13:00:00Z"
+    },
+    {
+      "config_id": "aci-fabric",
+      "name": "ACI fabric",
+      "latest_version": 1,
+      "created_at": "2026-11-22T13:00:00Z"
+    },
+    {
       "config_id": "netbox-inventory",
       "name": "NetBox inventory",
       "latest_version": 3,
@@ -26,6 +38,148 @@
     }
   ],
   "runs": [
+    {
+      "run_id": "run-0110",
+      "operation": "plan",
+      "configuration_reference": "aci-fabric",
+      "config_id": "aci-fabric",
+      "registry_version": 1,
+      "configuration_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-28T08:00:00Z",
+      "finished_at": "2026-11-28T09:10:00Z",
+      "phase": "apply-failed",
+      "outcome": "failed",
+      "summary": {
+        "by_action": {
+          "create": 12,
+          "update": 4,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": true,
+      "destination_branch": "sync/aci",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [
+        {
+          "artifact_id": "plan-review",
+          "run_id": "run-0110",
+          "kind": "plan",
+          "media_type": "application/json",
+          "digest": "a1b2c3d4e5f6",
+          "size": 1024,
+          "object_key": "illustrative/plan",
+          "manifest_key": "illustrative/manifest",
+          "created_at": "2026-11-28T08:20:00Z"
+        }
+      ],
+      "prefect_executions": [
+        {
+          "flow_run_id": "run-0110-plan-1",
+          "deployment_id": null,
+          "purpose": "plan",
+          "attempt": 1,
+          "last_observed_state": "COMPLETED",
+          "last_observed_at": "2026-11-28T08:20:00Z"
+        },
+        {
+          "flow_run_id": "run-0110-apply-1",
+          "deployment_id": null,
+          "purpose": "apply",
+          "attempt": 1,
+          "last_observed_state": "FAILED",
+          "last_observed_at": "2026-11-28T08:45:00Z"
+        },
+        {
+          "flow_run_id": "run-0110-verify-1",
+          "deployment_id": null,
+          "purpose": "verify",
+          "attempt": 1,
+          "last_observed_state": "COMPLETED",
+          "last_observed_at": "2026-11-28T09:10:00Z"
+        }
+      ],
+      "automatic_resume_count": 0,
+      "results": {
+        "apply_failure": {
+          "stage": "apply",
+          "error_type": "ReadTimeout",
+          "flow_run_id": "run-0110-apply-1"
+        }
+      }
+    },
+    {
+      "run_id": "run-0109",
+      "operation": "plan",
+      "configuration_reference": "slurpit-devices",
+      "config_id": "slurpit-devices",
+      "registry_version": 1,
+      "configuration_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-27T13:00:00Z",
+      "finished_at": "2026-11-27T13:40:00Z",
+      "phase": "apply-failed",
+      "outcome": "failed",
+      "summary": {
+        "by_action": {
+          "create": 9,
+          "update": 2,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": true,
+      "destination_branch": "sync/slurpit",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [
+        {
+          "artifact_id": "plan-review",
+          "run_id": "run-0109",
+          "kind": "plan",
+          "media_type": "application/json",
+          "digest": "a1b2c3d4e5f6",
+          "size": 1024,
+          "object_key": "illustrative/plan",
+          "manifest_key": "illustrative/manifest",
+          "created_at": "2026-11-27T13:15:00Z"
+        }
+      ],
+      "prefect_executions": [
+        {
+          "flow_run_id": "run-0109-plan-1",
+          "deployment_id": null,
+          "purpose": "plan",
+          "attempt": 1,
+          "last_observed_state": "COMPLETED",
+          "last_observed_at": "2026-11-27T13:15:00Z"
+        },
+        {
+          "flow_run_id": "run-0109-apply-1",
+          "deployment_id": null,
+          "purpose": "apply",
+          "attempt": 1,
+          "last_observed_state": "FAILED",
+          "last_observed_at": "2026-11-27T13:40:00Z"
+        }
+      ],
+      "automatic_resume_count": 0,
+      "results": {
+        "apply_failure": {
+          "stage": "apply",
+          "error_type": "ReadTimeout",
+          "flow_run_id": "run-0109-apply-1"
+        }
+      }
+    },
     {
       "run_id": "run-0108",
       "operation": "plan",
@@ -53,8 +207,29 @@
       "trigger_type": "manual",
       "schedule_id": null,
       "scheduled_start_at": null,
-      "artifact_refs": [],
-      "prefect_executions": [],
+      "artifact_refs": [
+        {
+          "artifact_id": "plan-review",
+          "run_id": "run-0108",
+          "kind": "plan",
+          "media_type": "application/json",
+          "digest": "a1b2c3d4e5f6",
+          "size": 1024,
+          "object_key": "illustrative/plan",
+          "manifest_key": "illustrative/manifest",
+          "created_at": "2026-11-27T12:00:00Z"
+        }
+      ],
+      "prefect_executions": [
+        {
+          "flow_run_id": "run-0108-plan-1",
+          "deployment_id": null,
+          "purpose": "plan",
+          "attempt": 1,
+          "last_observed_state": "COMPLETED",
+          "last_observed_at": "2026-11-27T12:00:00Z"
+        }
+      ],
       "automatic_resume_count": 0,
       "results": {}
     },
@@ -118,12 +293,22 @@
       "schedule_id": null,
       "scheduled_start_at": null,
       "artifact_refs": [],
-      "prefect_executions": [],
+      "prefect_executions": [
+        {
+          "flow_run_id": "run-0106-plan-1",
+          "deployment_id": null,
+          "purpose": "plan",
+          "attempt": 1,
+          "last_observed_state": "FAILED",
+          "last_observed_at": "2026-11-25T12:00:00Z"
+        }
+      ],
       "automatic_resume_count": 0,
       "results": {
         "plan_failure": {
           "stage": "plan",
-          "error_type": "ConnectTimeout"
+          "error_type": "ConnectTimeout",
+          "flow_run_id": "run-0106-plan-1"
         }
       }
     },
@@ -254,6 +439,38 @@
       "prefect_executions": [],
       "automatic_resume_count": 0,
       "results": {}
+    },
+    {
+      "run_id": "run-0101",
+      "operation": "sync",
+      "configuration_reference": "netbox-inventory",
+      "config_id": "netbox-inventory",
+      "registry_version": 2,
+      "configuration_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-16T01:00:00Z",
+      "finished_at": "2026-11-16T01:20:00Z",
+      "phase": "applied",
+      "outcome": "succeeded",
+      "summary": {
+        "by_action": {
+          "create": 3,
+          "update": 11,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/netbox-monthly",
+      "approval": null,
+      "trigger_type": "scheduled",
+      "schedule_id": "sch-netbox-monthly",
+      "scheduled_start_at": "2026-11-16T01:00:00Z",
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {}
     }
   ],
   "credentials": [
@@ -317,6 +534,31 @@
       "created_at": "2026-11-21T13:00:00Z",
       "updated_by": "admin",
       "updated_at": "2026-11-21T13:00:00Z"
+    },
+    {
+      "name": "aci-login",
+      "description": "Cisco ACI source",
+      "fields": [
+        "username",
+        "password"
+      ],
+      "revision": 1,
+      "created_by": "Benito",
+      "created_at": "2026-11-22T12:00:00Z",
+      "updated_by": "Benito",
+      "updated_at": "2026-11-22T12:00:00Z"
+    },
+    {
+      "name": "slurpit-token",
+      "description": "Slurp'it source",
+      "fields": [
+        "token"
+      ],
+      "revision": 1,
+      "created_by": "Benito",
+      "created_at": "2026-11-24T12:00:00Z",
+      "updated_by": "Benito",
+      "updated_at": "2026-11-24T12:00:00Z"
     }
   ],
   "accounts": [
@@ -736,6 +978,106 @@
           }
         }
       }
+    },
+    "aci-fabric": {
+      "1": {
+        "config_id": "aci-fabric",
+        "registry_version": 1,
+        "configuration_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-22T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "ACI fabric",
+            "source": {
+              "name": "aci",
+              "credential": "aci-login",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "fvTenant",
+                "mapping": "InfraTenant",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "fvTenant"
+            ]
+          }
+        }
+      }
+    },
+    "slurpit-devices": {
+      "1": {
+        "config_id": "slurpit-devices",
+        "registry_version": 1,
+        "configuration_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-24T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "Slurp'it devices",
+            "source": {
+              "name": "slurpitsync",
+              "credential": "slurpit-token",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "devices",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "devices"
+            ]
+          }
+        }
+      }
     }
   },
   "version_summaries": {
@@ -771,8 +1113,20 @@
         "registered_by": "Benito",
         "registration_reason": "Demo configuration",
         "registered_without_validation": false,
-        "latest_run": null,
-        "latest_applied_run": null
+        "latest_run": {
+          "run_id": "run-0101",
+          "phase": "applied",
+          "outcome": "succeeded",
+          "started_at": "2026-11-16T01:00:00Z",
+          "finished_at": "2026-11-16T01:20:00Z"
+        },
+        "latest_applied_run": {
+          "run_id": "run-0101",
+          "phase": "applied",
+          "outcome": "succeeded",
+          "started_at": "2026-11-16T01:00:00Z",
+          "finished_at": "2026-11-16T01:20:00Z"
+        }
       },
       {
         "config_id": "netbox-inventory",
@@ -858,6 +1212,667 @@
           "finished_at": "2026-11-23T12:00:00Z"
         },
         "latest_applied_run": null
+      }
+    ],
+    "aci-fabric": [
+      {
+        "config_id": "aci-fabric",
+        "registry_version": 1,
+        "configuration_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-22T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": {
+          "run_id": "run-0110",
+          "phase": "apply-failed",
+          "outcome": "failed",
+          "started_at": "2026-11-28T08:00:00Z",
+          "finished_at": "2026-11-28T09:10:00Z"
+        },
+        "latest_applied_run": null
+      }
+    ],
+    "slurpit-devices": [
+      {
+        "config_id": "slurpit-devices",
+        "registry_version": 1,
+        "configuration_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-24T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": {
+          "run_id": "run-0109",
+          "phase": "apply-failed",
+          "outcome": "failed",
+          "started_at": "2026-11-27T13:00:00Z",
+          "finished_at": "2026-11-27T13:40:00Z"
+        },
+        "latest_applied_run": null
+      }
+    ]
+  },
+  "orchestration": {
+    "run-0110": [
+      {
+        "flow_run_id": "run-0110-plan-1",
+        "purpose": "plan",
+        "attempt": 1,
+        "state": "COMPLETED",
+        "detail_available": false,
+        "unavailable_reason": null,
+        "submitted_at": "2026-11-28T08:00:00Z",
+        "claimed_at": "2026-11-28T08:00:00Z",
+        "stalled_at": null,
+        "cancellation_requested_at": null,
+        "cancellation_recovery_deadline_at": null,
+        "cancellation_acknowledged_at": null,
+        "terminal_at": "2026-11-28T08:20:00Z",
+        "terminal_state": "completed",
+        "terminal_outcome": "succeeded"
+      },
+      {
+        "flow_run_id": "run-0110-apply-1",
+        "purpose": "apply",
+        "attempt": 1,
+        "state": "FAILED",
+        "detail_available": false,
+        "unavailable_reason": null,
+        "submitted_at": "2026-11-28T08:30:00Z",
+        "claimed_at": "2026-11-28T08:30:00Z",
+        "stalled_at": null,
+        "cancellation_requested_at": null,
+        "cancellation_recovery_deadline_at": null,
+        "cancellation_acknowledged_at": null,
+        "terminal_at": "2026-11-28T08:45:00Z",
+        "terminal_state": "failed",
+        "terminal_outcome": "failed"
+      },
+      {
+        "flow_run_id": "run-0110-verify-1",
+        "purpose": "verify",
+        "attempt": 1,
+        "state": "COMPLETED",
+        "detail_available": false,
+        "unavailable_reason": null,
+        "submitted_at": "2026-11-28T09:00:00Z",
+        "claimed_at": "2026-11-28T09:00:00Z",
+        "stalled_at": null,
+        "cancellation_requested_at": null,
+        "cancellation_recovery_deadline_at": null,
+        "cancellation_acknowledged_at": null,
+        "terminal_at": "2026-11-28T09:10:00Z",
+        "terminal_state": "completed",
+        "terminal_outcome": "succeeded"
+      }
+    ],
+    "run-0109": [
+      {
+        "flow_run_id": "run-0109-plan-1",
+        "purpose": "plan",
+        "attempt": 1,
+        "state": "COMPLETED",
+        "detail_available": false,
+        "unavailable_reason": null,
+        "submitted_at": "2026-11-27T13:00:00Z",
+        "claimed_at": "2026-11-27T13:00:00Z",
+        "stalled_at": null,
+        "cancellation_requested_at": null,
+        "cancellation_recovery_deadline_at": null,
+        "cancellation_acknowledged_at": null,
+        "terminal_at": "2026-11-27T13:15:00Z",
+        "terminal_state": "completed",
+        "terminal_outcome": "succeeded"
+      },
+      {
+        "flow_run_id": "run-0109-apply-1",
+        "purpose": "apply",
+        "attempt": 1,
+        "state": "FAILED",
+        "detail_available": false,
+        "unavailable_reason": null,
+        "submitted_at": "2026-11-27T13:25:00Z",
+        "claimed_at": "2026-11-27T13:25:00Z",
+        "stalled_at": null,
+        "cancellation_requested_at": null,
+        "cancellation_recovery_deadline_at": null,
+        "cancellation_acknowledged_at": null,
+        "terminal_at": "2026-11-27T13:40:00Z",
+        "terminal_state": "failed",
+        "terminal_outcome": "failed"
+      }
+    ],
+    "run-0108": [
+      {
+        "flow_run_id": "run-0108-plan-1",
+        "purpose": "plan",
+        "attempt": 1,
+        "state": "COMPLETED",
+        "detail_available": false,
+        "unavailable_reason": null,
+        "submitted_at": "2026-11-27T11:00:00Z",
+        "claimed_at": "2026-11-27T11:00:00Z",
+        "stalled_at": null,
+        "cancellation_requested_at": null,
+        "cancellation_recovery_deadline_at": null,
+        "cancellation_acknowledged_at": null,
+        "terminal_at": "2026-11-27T12:00:00Z",
+        "terminal_state": "completed",
+        "terminal_outcome": "succeeded"
+      }
+    ],
+    "run-0106": [
+      {
+        "flow_run_id": "run-0106-plan-1",
+        "purpose": "plan",
+        "attempt": 1,
+        "state": "FAILED",
+        "detail_available": false,
+        "unavailable_reason": null,
+        "submitted_at": "2026-11-25T11:00:00Z",
+        "claimed_at": "2026-11-25T11:00:00Z",
+        "stalled_at": null,
+        "cancellation_requested_at": null,
+        "cancellation_recovery_deadline_at": null,
+        "cancellation_acknowledged_at": null,
+        "terminal_at": "2026-11-25T12:00:00Z",
+        "terminal_state": "failed",
+        "terminal_outcome": "failed"
+      }
+    ]
+  },
+  "apply_progress": {
+    "run-0110": {
+      "position": 9,
+      "saved_at": "2026-11-28T08:44:00Z",
+      "resumable": true,
+      "verify_required": false,
+      "by_kind": [
+        {
+          "kind": "InfraTenant",
+          "committed": 10,
+          "uncertain": 0,
+          "not_reached": 6
+        }
+      ]
+    },
+    "run-0109": {
+      "position": 4,
+      "saved_at": "2026-11-27T13:39:00Z",
+      "resumable": true,
+      "verify_required": true,
+      "by_kind": [
+        {
+          "kind": "InfraDevice",
+          "committed": 5,
+          "uncertain": 1,
+          "not_reached": 5
+        }
+      ]
+    }
+  },
+  "run_logs": {
+    "run-0108": [
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:00:02Z",
+        "level": "INFO",
+        "source": "worker",
+        "message": "Plan started for NetBox inventory, version 3"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:00:03Z",
+        "level": "DEBUG",
+        "source": "worker",
+        "message": "Loaded the netbox adapter, version 1.0.1"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:02:41Z",
+        "level": "INFO",
+        "source": "source",
+        "message": "Read 312 DcimDevice records from source.example.test"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:02:42Z",
+        "level": "WARNING",
+        "source": "source",
+        "message": "source.example.test answered slowly: 4.2 s for one page of dcim.devices"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:04:10Z",
+        "level": "INFO",
+        "source": "destination",
+        "message": "Read 280 InfraDevice nodes from infrahub.example.test on branch sync/demo"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:04:12Z",
+        "level": "WARNING",
+        "source": "plan",
+        "message": "Device edge-07 has no serial number in the source"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:04:15Z",
+        "level": "INFO",
+        "source": "plan",
+        "message": "Compared 312 source records with 280 destination nodes"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-27T11:04:16Z",
+        "level": "INFO",
+        "source": "plan",
+        "message": "Saved the plan: 32 to create, 7 to update, 1 to delete"
+      }
+    ],
+    "run-0106": [
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-25T11:00:02Z",
+        "level": "INFO",
+        "source": "worker",
+        "message": "Plan started for IP Fabric topology, version 1"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-25T11:00:33Z",
+        "level": "WARNING",
+        "source": "source",
+        "message": "No answer from source.example.test after 30 s; trying again"
+      },
+      {
+        "stage": "plan",
+        "attempt": 1,
+        "timestamp": "2026-11-25T11:01:04Z",
+        "level": "ERROR",
+        "source": "source",
+        "message": "ConnectTimeout: no answer from source.example.test after 30 s"
+      }
+    ],
+    "run-0109": [
+      {
+        "stage": "apply",
+        "attempt": 1,
+        "timestamp": "2026-11-27T13:25:02Z",
+        "level": "INFO",
+        "source": "worker",
+        "message": "Apply started for 11 changes to sync/slurpit"
+      },
+      {
+        "stage": "apply",
+        "attempt": 1,
+        "timestamp": "2026-11-27T13:39:10Z",
+        "level": "INFO",
+        "source": "destination",
+        "message": "Wrote 5 of 11 changes; saved the position"
+      },
+      {
+        "stage": "apply",
+        "attempt": 1,
+        "timestamp": "2026-11-27T13:39:40Z",
+        "level": "ERROR",
+        "source": "destination",
+        "message": "ReadTimeout: no answer from infrahub.example.test after 30 s"
+      }
+    ],
+    "run-0110": [
+      {
+        "stage": "apply",
+        "attempt": 1,
+        "timestamp": "2026-11-28T08:30:02Z",
+        "level": "INFO",
+        "source": "worker",
+        "message": "Apply started for 16 changes to sync/aci"
+      },
+      {
+        "stage": "apply",
+        "attempt": 1,
+        "timestamp": "2026-11-28T08:44:00Z",
+        "level": "INFO",
+        "source": "destination",
+        "message": "Wrote 10 of 16 changes; saved the position"
+      },
+      {
+        "stage": "apply",
+        "attempt": 1,
+        "timestamp": "2026-11-28T08:44:30Z",
+        "level": "ERROR",
+        "source": "destination",
+        "message": "ReadTimeout: no answer from infrahub.example.test after 30 s"
+      }
+    ]
+  },
+  "schedules": [
+    {
+      "newer_version": 3,
+      "write_when_left_out": false,
+      "left_out_set_by": null,
+      "left_out_set_at": null,
+      "overlap_policy": "reject",
+      "start_late_by_at_most_seconds": 3600,
+      "state_reason": null,
+      "owner": "Benito",
+      "waiting_start_at": null,
+      "prefect_synced": true,
+      "consecutive_failures": 0,
+      "open_branch": null,
+      "waiting_for_adapter_action": null,
+      "refused_for_adapter": null,
+      "schedule_id": "sch-netbox-monthly",
+      "name": "netbox-inventory-monthly",
+      "config_id": "netbox-inventory",
+      "registry_version": 2,
+      "cron": "0 2 16 * *",
+      "timezone": "Europe/Paris",
+      "operation": "sync",
+      "write_target": "branch-review",
+      "state": "active",
+      "next_start_at": "2026-12-16T01:00:00Z",
+      "last_run_id": "run-0101",
+      "created_at": "2026-11-14T15:00:00Z",
+      "updated_at": "2026-11-14T15:00:00Z"
+    },
+    {
+      "newer_version": null,
+      "write_when_left_out": false,
+      "left_out_set_by": null,
+      "left_out_set_at": null,
+      "overlap_policy": "reject",
+      "start_late_by_at_most_seconds": 3600,
+      "state_reason": null,
+      "owner": "Yvonne",
+      "waiting_start_at": null,
+      "prefect_synced": true,
+      "consecutive_failures": 0,
+      "open_branch": null,
+      "waiting_for_adapter_action": null,
+      "refused_for_adapter": null,
+      "schedule_id": "sch-nautobot-daily",
+      "name": "nautobot-sites-weekday-plan",
+      "config_id": "nautobot-sites",
+      "registry_version": 2,
+      "cron": "30 6 * * 1-5",
+      "timezone": "Europe/Paris",
+      "operation": "plan",
+      "write_target": null,
+      "state": "paused",
+      "next_start_at": null,
+      "last_run_id": null,
+      "created_at": "2026-11-20T15:00:00Z",
+      "updated_at": "2026-11-24T09:00:00Z"
+    }
+  ],
+  "events": [
+    {
+      "event_id": "evt-0003",
+      "event_type": "infrahub_sync.run.synced",
+      "occurred_at": "2026-11-16T01:20:00Z",
+      "actor": "Benito",
+      "operation": "sync",
+      "outcome": "succeeded",
+      "reason": null,
+      "primary_resource": {
+        "kind": "schedule",
+        "id": "sch-netbox-monthly"
+      },
+      "related": [
+        {
+          "kind": "schedule",
+          "id": "sch-netbox-monthly"
+        },
+        {
+          "kind": "run",
+          "id": "run-0101"
+        }
+      ],
+      "details": null
+    },
+    {
+      "event_id": "evt-0002",
+      "event_type": "infrahub_sync.run.accepted",
+      "occurred_at": "2026-11-16T01:00:00Z",
+      "actor": "Benito",
+      "operation": "sync",
+      "outcome": "accepted",
+      "reason": null,
+      "primary_resource": {
+        "kind": "schedule",
+        "id": "sch-netbox-monthly"
+      },
+      "related": [
+        {
+          "kind": "schedule",
+          "id": "sch-netbox-monthly"
+        },
+        {
+          "kind": "run",
+          "id": "run-0101"
+        }
+      ],
+      "details": null
+    },
+    {
+      "event_id": "evt-0001",
+      "event_type": "infrahub_sync.schedule.created",
+      "occurred_at": "2026-11-14T15:00:00Z",
+      "actor": "Benito",
+      "operation": "schedule-create",
+      "outcome": "accepted",
+      "reason": null,
+      "primary_resource": {
+        "kind": "schedule",
+        "id": "sch-netbox-monthly"
+      },
+      "related": [
+        {
+          "kind": "schedule",
+          "id": "sch-netbox-monthly"
+        },
+        {
+          "kind": "config",
+          "id": "netbox-inventory"
+        }
+      ],
+      "details": null
+    }
+  ],
+  "adapters": [
+    {
+      "name": "aci",
+      "active": {
+        "version": "1.0.1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "origin": "api",
+        "origin_text": "Installed from the adapter source opsmill-adapters",
+        "source": {
+          "kind": "adapter-source",
+          "adapter_source": "opsmill-adapters",
+          "address": "https://github.com/opsmill/infrahub-sync-adapters",
+          "reference": "aci/v1.0.1",
+          "directory": "adapters/aci",
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "supports_this_sync_version": true,
+        "activated_by": "Benito",
+        "activated_at": "2026-11-08T13:00:00Z",
+        "ready_workers": 1
+      },
+      "kept_versions": [],
+      "configurations": 1,
+      "pending_install": null
+    },
+    {
+      "name": "ipfabricsync",
+      "active": {
+        "version": "1.0.1",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "origin": "api",
+        "origin_text": "Installed from the adapter source opsmill-adapters",
+        "source": {
+          "kind": "adapter-source",
+          "adapter_source": "opsmill-adapters",
+          "address": "https://github.com/opsmill/infrahub-sync-adapters",
+          "reference": "ipfabricsync/v1.0.1",
+          "directory": "adapters/ipfabricsync",
+          "commit": "cccccccccccccccccccccccccccccccccccccccc"
+        },
+        "supports_this_sync_version": true,
+        "activated_by": "Benito",
+        "activated_at": "2026-11-08T13:00:00Z",
+        "ready_workers": 1
+      },
+      "kept_versions": [],
+      "configurations": 1,
+      "pending_install": null
+    },
+    {
+      "name": "nautobot",
+      "active": {
+        "version": "1.0.1",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "origin": "api",
+        "origin_text": "Installed from the adapter source opsmill-adapters",
+        "source": {
+          "kind": "adapter-source",
+          "adapter_source": "opsmill-adapters",
+          "address": "https://github.com/opsmill/infrahub-sync-adapters",
+          "reference": "nautobot/v1.0.1",
+          "directory": "adapters/nautobot",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "supports_this_sync_version": true,
+        "activated_by": "Benito",
+        "activated_at": "2026-11-08T13:00:00Z",
+        "ready_workers": 1
+      },
+      "kept_versions": [],
+      "configurations": 1,
+      "pending_install": null
+    },
+    {
+      "name": "netbox",
+      "active": {
+        "version": "1.0.1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "origin": "api",
+        "origin_text": "Installed from the adapter source opsmill-adapters",
+        "source": {
+          "kind": "adapter-source",
+          "adapter_source": "opsmill-adapters",
+          "address": "https://github.com/opsmill/infrahub-sync-adapters",
+          "reference": "netbox/v1.0.1",
+          "directory": "adapters/netbox",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "supports_this_sync_version": true,
+        "activated_by": "Benito",
+        "activated_at": "2026-11-08T13:00:00Z",
+        "ready_workers": 1
+      },
+      "kept_versions": [],
+      "configurations": 1,
+      "pending_install": null
+    },
+    {
+      "name": "peeringmanager",
+      "active": {
+        "version": "1.0.1",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "origin": "api",
+        "origin_text": "Installed from the adapter source opsmill-adapters",
+        "source": {
+          "kind": "adapter-source",
+          "adapter_source": "opsmill-adapters",
+          "address": "https://github.com/opsmill/infrahub-sync-adapters",
+          "reference": "peeringmanager/v1.0.1",
+          "directory": "adapters/peeringmanager",
+          "commit": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        "supports_this_sync_version": true,
+        "activated_by": "Benito",
+        "activated_at": "2026-11-08T13:00:00Z",
+        "ready_workers": 1
+      },
+      "kept_versions": [],
+      "configurations": 1,
+      "pending_install": null
+    },
+    {
+      "name": "slurpitsync",
+      "active": {
+        "version": "1.0.1",
+        "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "origin": "api",
+        "origin_text": "Installed from the adapter source opsmill-adapters",
+        "source": {
+          "kind": "adapter-source",
+          "adapter_source": "opsmill-adapters",
+          "address": "https://github.com/opsmill/infrahub-sync-adapters",
+          "reference": "slurpitsync/v1.0.1",
+          "directory": "adapters/slurpitsync",
+          "commit": "ffffffffffffffffffffffffffffffffffffffff"
+        },
+        "supports_this_sync_version": true,
+        "activated_by": "Benito",
+        "activated_at": "2026-11-08T13:00:00Z",
+        "ready_workers": 1
+      },
+      "kept_versions": [],
+      "configurations": 1,
+      "pending_install": null
+    }
+  ],
+  "adapter_sources": [
+    {
+      "name": "opsmill-adapters",
+      "address": "https://github.com/opsmill/infrahub-sync-adapters",
+      "token_set": false,
+      "created_by": "admin",
+      "created_at": "2026-11-07T13:00:00Z",
+      "updated_by": null,
+      "updated_at": null
+    }
+  ],
+  "tokens": {
+    "Benito": [
+      {
+        "token_id": "tok-0001",
+        "name": "ci-pipeline",
+        "created_at": "2026-11-13T14:00:00Z",
+        "expires_at": "2027-02-11T14:00:00Z",
+        "last_used_at": "2026-11-28T06:00:00Z"
+      }
+    ],
+    "Yvonne": [
+      {
+        "token_id": "tok-0002",
+        "name": "nightly-report",
+        "created_at": "2026-11-18T09:00:00Z",
+        "expires_at": null,
+        "last_used_at": "2026-11-27T22:00:00Z"
+      },
+      {
+        "token_id": "tok-0003",
+        "name": "laptop",
+        "created_at": "2026-11-20T16:00:00Z",
+        "expires_at": "2026-12-20T16:00:00Z",
+        "last_used_at": null
       }
     ]
   }
