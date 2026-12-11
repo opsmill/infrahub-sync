@@ -17,6 +17,8 @@ Which recovery you can use depends on what Infrahub Sync knows about the change 
 
 Open the sync from the **Runs** page. The failure notice on the page of the sync shows the cause that Infrahub Sync recorded, the answer of the destination when a destination other than Infrahub refused a write, and the next step. When another sync holds the write of the same configuration, the notice has an **Open run** link to that sync. When the notice records only the error type, it shows the ID of the failed Prefect flow run, where the full message is.
 
+![The failure notice of a failed plan and the log of its step](../media/web-interface/run-failed.png)
+
   </TabItem>
   <TabItem value="cli" label="CLI">
 
@@ -157,6 +159,8 @@ A change has an unknown result when Infrahub Sync cannot determine whether it re
 
 On the page of the sync, select **Check the plan**. The page asks for this check before it offers a resume, and the check must pass after the interruption. A reason is optional.
 
+![The page of an interrupted sync that asks for Check the plan before a resume](../media/web-interface/run-interrupted-check-required.png)
+
 {/* TODO: the page of a sync has no list of the changes that the check reports as matches, differs or missing (no such text in frontend/src/features/runs). A maintainer must confirm, and say where a web interface user reads them. Until then, read them with the CLI or the API. */}
 
   </TabItem>
@@ -224,6 +228,8 @@ A resume applies the rest of the saved plan from the saved position. It does not
 After **Check the plan** passes and you have looked at the changes reported as `differs`, select **Resume the apply**, or **Resume the sync** for a sync that planned and applied in one step. The page does not show the button while a check is still required, or while Infrahub Sync waits for or runs an automatic resume.
 
 The dialog shows the last saved position, the counts of written, unconfirmed and not reached changes, and the checksum of the plan. Type the destination branch to confirm it, unless the destination has no branches. Confirm the records that the plan leaves out when it leaves some out, and add a reason if you want to.
+
+![The Resume the apply dialog with the last saved position and the progress of the write](../media/web-interface/run-resume-dialog.png)
 
   </TabItem>
   <TabItem value="cli" label="CLI">

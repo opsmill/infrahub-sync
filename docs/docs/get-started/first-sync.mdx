@@ -57,6 +57,8 @@ The Sync image does not include any adapter. Until an active version of the adap
 
 1. Open **Adapters**. As an administrator, select **Add a source**. Enter `https://github.com/opsmill/infrahub-sync-adapters` as the **Repository address**, keep **Private: needs a token**, enter a token that can read the repository, and select **Save the source**. The repository is private today. **Add the OpsMill repository** saves it with no token, so an install from that source fails until the repository is public.
 2. Select the saved adapter source, then **Install from** and its name. Enter `netbox/v1.0.1` as the tag and `adapters/netbox` as the directory.
+
+   ![The install form of an adapter source with netbox/v1.0.1 and adapters/netbox filled in](../media/web-interface/adapter-install.png)
 3. Select **Check** to run the checks of an install without storing anything, or **Install without a check**.
 
 An Adapter Manager who is not an administrator does not see the saved adapter sources. They select **Install from a saved source** and enter the name of a source that an administrator saved.
@@ -88,6 +90,8 @@ The sync configuration holds no token. It names two stored credentials, one for 
   <TabItem value="web" label="Web interface" default>
 
 On **Credentials**, select **New credential**. Enter the **Name** and a **Description**, choose **Token**, enter the token, and select **Create credential**. Do this once for `netbox-token` and once for `infrahub-token`. No page shows the value afterwards.
+
+![The New credential form with Token selected](../media/web-interface/credential-new.png)
 
   </TabItem>
   <TabItem value="cli" label="CLI">
@@ -175,6 +179,8 @@ A Configuration Manager or an administrator registers the sync configuration and
 
 1. Open **Configurations** and drop `sync-configuration.yml` on **Register a configuration**, or select **choose a file**.
 2. In the review step, set **Validation branch** to the branch where you loaded the schema. Read the result.
+
+   ![The review step of a dropped sync configuration file, valid against branch main](../media/web-interface/register-configuration-review.png)
 3. Fix each error and drop the file again. **Register** is enabled only when the result is "Valid against branch" and the branch name.
 4. Select **Register**. The web interface opens the page of the configuration at version 1.
 
@@ -207,6 +213,8 @@ The worker reads the source and the destination and saves a plan. It writes noth
 
 On the page of the configuration, select **Start run**. In **Destination branch**, enter the branch, select **Plan for review**, then select **Create plan**. The page of the new run shows the plan when the worker has saved it. Select **Review** to view the creates and updates.
 
+![The Start a run dialog with a destination branch and Plan for review selected](../media/web-interface/start-run-dialog.png)
+
   </TabItem>
   <TabItem value="cli" label="CLI">
 
@@ -237,6 +245,8 @@ Apply the plan that you reviewed. The apply writes exactly that plan, identified
   <TabItem value="web" label="Web interface" default>
 
 On the page of the run, select **Apply**, type the destination branch to confirm it, and select the button that names the number of changes. When the plan left out records, the dialog asks you to confirm that you reviewed them.
+
+![The Apply dialog with the destination branch typed to confirm it](../media/web-interface/run-apply-dialog.png)
 
   </TabItem>
   <TabItem value="cli" label="CLI">

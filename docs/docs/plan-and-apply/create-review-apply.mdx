@@ -42,6 +42,8 @@ A destination other than Infrahub has no branches. The Sync API refuses a plan r
 
 Start a run and choose **Plan for review**, which writes nothing. Enter the destination branch when the form asks for one, and select **Create plan**. [Use the web interface](../introduction/web-interface.mdx) shows each page next to its CLI commands.
 
+![The Start a run dialog with Plan for review selected](../media/web-interface/start-run-dialog.png)
+
   </TabItem>
   <TabItem value="cli" label="CLI">
 
@@ -109,6 +111,8 @@ The [CLI reference](../reference/cli.mdx) describes each state and each part, an
   <TabItem value="web" label="Web interface" default>
 
 Open the run. The page shows the plan checksum, with a **Copy checksum** button, the destination branch, and the nodes that the plan lists as missing from the source. It also lists the records that the plan leaves out.
+
+![The page of a sync whose plan waits for review](../media/web-interface/run-plan-ready.png)
 
   </TabItem>
   <TabItem value="cli" label="CLI">
@@ -232,6 +236,8 @@ After the review, two commands follow, each with one purpose:
 
 On the run, select **Check the plan**. The dialog states that the check is optional, because apply runs the same checks before its first write.
 
+![The Check the plan dialog](../media/web-interface/run-check-plan-dialog.png)
+
   </TabItem>
   <TabItem value="cli" label="CLI">
 
@@ -284,6 +290,8 @@ On success, `verify` prints one `check: NAME passed` line for each check, in the
   <TabItem value="web" label="Web interface" default>
 
 On the run, select the button that names the number of changes, for example **Apply 12 changes**. In the dialog, type the destination branch to confirm it, confirm the left-out records when the plan leaves out any, and select the button with the same label. A destination without branches asks for no typed confirmation.
+
+![The Apply dialog with the destination branch typed to confirm it](../media/web-interface/run-apply-dialog.png)
 
   </TabItem>
   <TabItem value="cli" label="CLI">

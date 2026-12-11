@@ -49,6 +49,8 @@ Sign in to the web interface; see [Open the web interface](../introduction/web-i
 
 1. Open the Configurations page. To register a new configuration, drop the file on **Register a configuration**. To add a version to an existing configuration, drop the file on **Add a version** on that configuration's page. Both areas have a **choose a file** button.
 2. Read the review step. It shows the configuration name, the source and destination adapters, the names of the stored credentials without their values, and, for a new version, the changes to the mappings compared with the newest version.
+
+   ![The review step of a dropped sync configuration file, with its stored credentials and the result Valid against branch main](../media/web-interface/register-configuration-review.png)
 3. For an Infrahub destination, set **Validation branch** to the branch that the sync writes to. The field defaults to the `branch` setting of the destination in the file, or to `main`. The review step shows the validation result against that branch.
    While no sync worker has taken the check, the review step shows "Waiting for a sync worker", and says when no sync worker has taken it yet. While the worker reads the destination, it shows "Reading the destination schema".
 4. Fix each error finding in the file and drop it again. **Register** is enabled only when the result is "Valid against branch B" ("Valid against the destination" for a destination without branches). Warnings do not disable it.

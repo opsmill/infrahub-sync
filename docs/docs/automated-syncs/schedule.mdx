@@ -74,6 +74,8 @@ Choose the version of the sync configuration, the cron expression and the time z
 
 Select **Create schedule** on the **Schedules** page, or on the page of a configuration that has no schedule. The form fills in the latest version of the configuration and the time zone of your browser, and **Next starts** lists the next five start times of the cron expression while you type. Choose **Plan only** or **Plan and write** under **Each run**. For **Plan and write**, choose **Branch review** or **Default branch** as the write target, and select **Write when records are left out** to turn the left-out setting on. For a destination that is not Infrahub, the form offers only a direct write. Set the overlap policy under **When a run of this configuration is in progress**, with **Skip the start** for `reject` and **Wait for it** for `queue`, and **Start late by at most, in minutes**.
 
+![The Create a schedule form with a daily cadence, Plan and write and Branch review](../media/web-interface/schedule-form.png)
+
   </TabItem>
   <TabItem value="cli" label="CLI">
 
