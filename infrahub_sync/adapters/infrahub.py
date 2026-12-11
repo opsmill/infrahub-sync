@@ -174,32 +174,16 @@ def _find_loaded_node(
 
 
 def _peers_in_store(
-    relationships: Iterable[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]],
-    kinds_read: set[str],
-    references: Mapping[str, str] | None = None,
+    relationships: Iterable[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]], kinds_read: set[str]
 ) -> bool:
     """Return whether the SDK store already holds every peer of `relationships`.
 
     A peer kind is held when it was read in full, with `populate_store`, earlier in the
     load. For a generic peer kind, `resolve_peer_node` looks the peer up under each kind
     that implements it, so the generic itself or every implementing kind must have been read.
-
-    `references` maps a relationship name to the kind its schema mapping field names in
-    `reference`. When that kind implements the generic peer kind and was read in full, the
-    peers the sync maps are in the store, even if other implementing kinds were not read.
-    A peer of another kind is then fetched by `resolve_peer_node`, one request per peer.
     """
-    references = references or {}
     for rel_schema, peer_schema in relationships:
         if rel_schema.peer in kinds_read:
-            continue
-        reference = references.get(rel_schema.name)
-        if (
-            reference is not None
-            and reference in kinds_read
-            and isinstance(peer_schema, GenericSchemaAPI)
-            and reference in peer_schema.used_by
-        ):
             continue
         if (
             isinstance(peer_schema, GenericSchemaAPI)
@@ -720,18 +704,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             )
             selection = _field_selection(schema, fields)
             if "only" in selection:
-                if _peers_in_store(relationships, self._kinds_read_in_full(), self._field_references(model_name)):
+                if _peers_in_store(relationships, self._kinds_read_in_full()):
                     return selection
                 # `include` brings the peers of the relationships it names into the SDK store;
                 # with `only`, the SDK does so only when asked to prefetch them. Without them,
                 # the conversion would fetch each peer missing from the store with one request.
                 return {**selection, "prefetch_relationships": True}
         return {"include": list(model._attributes)}
-
-    def _field_references(self, model_name: str) -> dict[str, str]:
-        """Return the `reference` kind of each field of the schema mapping of `model_name`, by field name."""
-        element = next((el for el in self.config.schema_mapping if el.name == model_name), None)
-        return {field.name: field.reference for field in (element.fields or []) if field.reference} if element else {}
 
     def _record_full_read(self, model_name: str, selection: Mapping[str, Any]) -> None:
         """Record that every node of `model_name` is in the SDK store, after its read.
