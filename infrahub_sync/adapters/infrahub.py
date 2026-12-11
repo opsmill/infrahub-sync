@@ -451,6 +451,24 @@ class PeerIdentifierError(ValueError):
         super().__init__(msg)
 
 
+DEFAULT_SDK_TIMEOUT = 60
+
+
+def sdk_timeout(settings: Mapping[str, Any]) -> int:
+    """Return the Infrahub request timeout in seconds from the destination settings.
+
+    Defaults to 60 seconds. A higher value lets the sync create or update nodes with
+    many relationship peers, which can take longer than 60 seconds in one request.
+    """
+    timeout = settings.get("timeout")
+    if timeout is None:
+        return DEFAULT_SDK_TIMEOUT
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+        msg = f"timeout must be a positive integer number of seconds, got {timeout!r}"
+        raise ValueError(msg)
+    return timeout
+
+
 class InfrahubAdapter(DiffSyncMixin, Adapter):
     type = "Infrahub"
 
@@ -481,7 +499,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             msg = "Both url and token must be specified!"
             raise ValueError(msg)
 
-        sdk_config: dict[str, Any] = {"timeout": 60, "api_token": infrahub_token}
+        sdk_config: dict[str, Any] = {"timeout": sdk_timeout(settings), "api_token": infrahub_token}
         if infrahub_branch:
             sdk_config["default_branch"] = infrahub_branch
         if verify_ssl is not None:
