@@ -1,0 +1,21 @@
+infrahub_sync/adapters/infrahub.py
+  s_0b3a9f5f0fed9f::t_c62dd4b7449fb6 1564-1565
+  s_0b3a9f5f0fed9f::t_ff05be46b8d772 1575,1581-1583
+  s_0b3a9f5f0fed9f::t_7842f38097e1e2 1594-1595
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0fe48c3df5026be0d0a2e80c4e5c4d99fe27091b",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
