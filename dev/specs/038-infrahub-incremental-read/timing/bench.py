@@ -15,6 +15,7 @@ then applied by a new destination adapter, as an apply does, and the group's mem
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,10 @@ import httpx
 if len(sys.argv) != 5:
     sys.exit("usage: bench.py ADDRESS LABEL EXPECTED_CODE_DIR OUT_JSONL")
 ADDRESS, LABEL, EXPECTED_DIR, OUT = sys.argv[1:]
+# The adapter prefers INFRAHUB_ADDRESS and INFRAHUB_URL over its `url` setting: drop them, so the
+# address given here is the only destination this script reads and writes.
+for _name in ("INFRAHUB_ADDRESS", "INFRAHUB_URL"):
+    os.environ.pop(_name, None)
 
 import infrahub_sync  # noqa: E402
 
@@ -36,6 +41,7 @@ if not str(Path(infrahub_sync.__file__).resolve()).startswith(str(Path(EXPECTED_
     sys.exit(f"infrahub_sync loaded from {infrahub_sync.__file__}, expected under {EXPECTED_DIR}")
 
 from diffsync import Adapter  # noqa: E402
+from infrahub_sdk.node import RelationshipManagerSync  # noqa: E402
 
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncInstance  # noqa: E402
 from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel  # noqa: E402
@@ -194,7 +200,10 @@ def destination(cfg: SyncInstance) -> Destination:
 
 def current_members(adapter: InfrahubAdapter) -> set[str]:
     group = adapter.client.get(kind=GROUP_KIND, name__value=GROUP_NAME, populate_store=False, include=["members"])
-    ids = [str(peer.id) for peer in group.members.peers]
+    members = group.members
+    if not isinstance(members, RelationshipManagerSync):
+        sys.exit(f"{GROUP_KIND}.members is not a relationship of cardinality many")
+    ids = [str(peer.id) for peer in members.peers]
     names: set[str] = set()
     for start in range(0, len(ids), 1000):
         query = (
@@ -242,6 +251,9 @@ def main() -> None:
     potenda.force_full_extract = True
     result["pagination_size"] = dest.client.pagination_size
     result["max_concurrent"] = dest.client.max_concurrent_execution
+    result["timeout_s"] = dest.client.default_timeout
+    if dest.client.address.rstrip("/") != ADDRESS.rstrip("/"):
+        sys.exit(f"the destination is {dest.client.address}, expected {ADDRESS}")
 
     counts = snapshot_counts()
     started = time.perf_counter()
@@ -258,6 +270,7 @@ def main() -> None:
     potenda.write_plan(potenda.diff())
     result["compare_and_save_s"] = round(time.perf_counter() - started, 1)
     result["compare_and_save_http"] = delta(counts)
+    result["compare_and_save_memory_mib"] = memory.take()
 
     plan = load_plan_artifact(run_dir)
     actions: dict[str, int] = {}

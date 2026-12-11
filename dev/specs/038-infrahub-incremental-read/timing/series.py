@@ -18,7 +18,8 @@ OUT = HERE / "results.jsonl"
 for repeat in range(3):
     for label in ("base", "head"):
         code = ROOT / f"{label}-code"
-        env = {**os.environ, "PYTHONPATH": str(code), "INFRAHUB_TIMEOUT": "900"}
+        env = {key: value for key, value in os.environ.items() if key not in {"INFRAHUB_ADDRESS", "INFRAHUB_URL"}}
+        env["PYTHONPATH"] = str(code)
         print(f"run {repeat + 1} {label}", flush=True)
         done = subprocess.run(
             [PYTHON, str(HERE / "bench.py"), sys.argv[1], f"{label}-{repeat + 1}", str(code), str(OUT)],

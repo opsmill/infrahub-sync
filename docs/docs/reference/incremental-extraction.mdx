@@ -61,7 +61,10 @@ source did not run a full extract, the saved plan reports `delete_operations_com
 false`, and `runs plan` discloses that the review may omit destination deletes. A plan that
 read the source in full records `true` when the destination was read in full, or when every
 destination kind read incrementally also read the ids of all its nodes, so that the plan knows
-which destination nodes exist.
+which destination nodes exist. It records `false` when a destination kind read incrementally
+has a relationship among its `identifiers` (for example a device identified by its name and its
+site): Infrahub does not update `updated_at` for every relationship change, so the plan can
+hold a node under an old identity.
 
 Current timestamp-capable adapters include NetBox, Nautobot, and Infrahub. Other adapters
 use full extraction unless their capability contract says otherwise.

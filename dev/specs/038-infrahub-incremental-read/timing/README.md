@@ -3,7 +3,7 @@
 Measured on 2026-12-11. A plan of 11,000 devices and one group of 11,000 members, and the apply of
 the group update it proposes, take a median of 18.1 s with the large-group commits, against
 146.6 s without them. The group update alone drops from 126.5 s and 11,001 requests to 5.3 s and
-5 requests. Peak server memory did not change measurably. These figures come from one machine,
+5 requests. Peak server memory during the read and the apply did not change measurably. These figures come from one machine,
 with Infrahub on the same host and no source system, so they do not include network delay.
 
 ## What was measured
@@ -26,7 +26,8 @@ with Infrahub on the same host and no source system, so they do not include netw
   3. the apply of the group update from the saved plan, by a new destination adapter, as an
      apply does;
   4. a check that the group holds exactly the planned members. It held them in every run.
-- **SDK settings**, the same for both: pages of 500 nodes, 5 requests at a time, timeout 900 s.
+- **SDK settings**, the same for both: pages of 500 nodes, 5 requests at a time, and a timeout
+  of 60 s per request, which both versions set themselves. No request came near it.
 - **Runs**: one trial run of each version first (not counted), then 3 runs of each,
   alternating (`series.py`). The 100 swapped members go back and forth, so each run starts from
   an equivalent state. Requests and bytes are counted at the HTTP layer (`httpx.Client.send`).
@@ -41,7 +42,7 @@ Median of 3 runs, with the range.
 | Comparison and saving the plan | 0.7 s, no request | 6.6 s (5.9–6.9), 2 requests, 7.8 MB received |
 | Apply of the group update (100 members swapped) | 126.5 s (123.4–127.5), 11,001 requests, 11.0 MB sent, 5.5 MB received | 5.3 s (5.2–5.6), 5 requests, 0.02 MB sent, 2.1 MB received |
 | **Total** | **146.6 s (142.5–147.4)** | **18.1 s (17.4–18.7)** |
-| Peak memory, Infrahub server / database | 2.8 GB / 2.6 GB | 2.8–3.0 GB / 2.6 GB |
+| Peak memory during the read and the apply, Infrahub server / database | 2.8 GB / 2.6 GB | 2.8–3.0 GB / 2.6 GB |
 
 ## What the results show
 
@@ -55,8 +56,10 @@ Median of 3 runs, with the range.
   last-change read now runs. For the group, it reads the last change of the `members` field, which
   covers all 11,000 edges and not only the 200 that change. This is the next place to reduce.
 - **Server memory**: the samples (`docker stats`, once a second) show the resident memory of
-  long-running containers. They show no difference between the two versions at this size. They
-  do not measure the memory that one request uses.
+  long-running containers during the read and during the apply. They show no difference between
+  the two versions at this size. The counted runs did not keep the samples of the comparison and
+  saving step, where the last-change read now runs; `bench.py` now records them
+  (`compare_and_save_memory_mib`). The samples do not measure the memory that one request uses.
 
 ## What this does not cover
 
@@ -76,7 +79,8 @@ VERSION=1.12.5 docker compose -f development/docker-compose.yml --profile infrah
 export INFRAHUB_API_TOKEN=<development token>
 uv run --no-sync python dev/specs/038-infrahub-incremental-read/timing/seed.py http://127.0.0.1:8000 seed
 # Extract both versions of `infrahub_sync` (git archive), then edit the paths at the top of
-# series.py and bench.py (`ROOT`, `PYTHON`, the run folder) and run:
+# series.py and bench.py (`ROOT`, `PYTHON`, the run folder) and run. Both scripts ignore
+# INFRAHUB_ADDRESS and INFRAHUB_URL, so only the address given here is read and written:
 python dev/specs/038-infrahub-incremental-read/timing/series.py http://127.0.0.1:8000
 ```
 

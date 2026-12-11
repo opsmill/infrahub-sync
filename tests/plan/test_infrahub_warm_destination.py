@@ -262,6 +262,7 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
     schema_subhash: str = SCHEMA_SUBHASH,
     tags_reference: bool = True,
     client_class: type[WarmClient] = WarmClient,
+    source_class: type[MemorySource] = MemorySource,
     full_resync_every: int | None = None,
     device_identifiers: list[str] | None = None,
     concurrent_load: bool = False,
@@ -282,7 +283,7 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
     run_dir = cache_root / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     potenda = Potenda(
-        source=MemorySource(records),
+        source=source_class(records),
         destination=destination,
         config=config,
         top_level=list(LOAD_ORDER),
@@ -720,17 +721,57 @@ def test_a_previous_run_that_does_not_record_its_read_modes_makes_the_next_plan_
     assert _modes([second, third]) == ["full", "warm"]
 
 
+class LabDeviceBySite(LabDevice):
+    """A device identified by its name and its site, a relationship."""
+
+    _identifiers = ("name", "site")
+    _attributes = ("description", "tags")
+
+
+class BySiteDestination(WarmDestination):
+    LabDevice = LabDeviceBySite
+
+
+class BySiteSource(MemorySource):
+    LabDevice = LabDeviceBySite
+
+
+def _move_without_a_new_timestamp(nodes: WarmNodes, device_id: str, site_id: str) -> None:
+    """Move a device to another site and keep its `updated_at`, as Infrahub does for some relationship changes."""
+    at, row = nodes.nodes[DEVICE_KIND][device_id]
+    row["site"]["node"].update({"id": site_id, "display_label": site_id})
+    nodes.nodes[DEVICE_KIND][device_id] = (at, row)
+
+
 def test_a_warm_kind_whose_identity_holds_a_relationship_leaves_deletes_uncomputed() -> None:
-    """Devices identified by name and site: a site change need not move `updated_at`, so no deletes (FR-017)."""
+    """Devices identified by name and site: a site change that keeps `updated_at` leaves a stale identity (FR-017).
+
+    The warm read keeps the device under its old site, so its deletes would differ from a full
+    plan's; the plan says it computed none.
+    """
     nodes = destination_state(30)
     records = source_records(30)
-    identifiers = ["name", "site"]
-    run_plan(nodes, records, FIRST_RUN, retain=True, device_identifiers=identifiers)
-    change_between_plans(nodes)
+    options: dict[str, Any] = {
+        "destination_class": BySiteDestination,
+        "source_class": BySiteSource,
+        "device_identifiers": ["name", "site"],
+    }
+    run_plan(nodes, records, FIRST_RUN, retain=True, **options)
+    _move_without_a_new_timestamp(nodes, "device-5", "site-0")
 
-    warm = run_plan(nodes, records, SECOND_RUN, device_identifiers=identifiers)
+    warm = run_plan(nodes, records, SECOND_RUN, **options)
+    full = run_plan(nodes, records, FULL_RUN, force_full=True, **options)
 
     assert (DEVICE_KIND, "warm", "changed nodes only") in warm.kind_reads
+    # The warm store still holds the device at its old site; the full read finds it at the new one.
+    moved = [uid for uid, local_id in warm.stored()[DEVICE_KIND] if local_id == "device-5"]
+    assert moved == [f"{_device_name(5)}__{SITES[2]}"]
+    assert [uid for uid, local_id in full.stored()[DEVICE_KIND] if local_id == "device-5"] == [
+        f"{_device_name(5)}__{SITES[0]}"
+    ]
+    assert [operation["identity"] for operation in _deletes(full)] == [
+        {"name": _device_name(5), "site": {"identity": {"name": SITES[0]}, "peer_kind": SITE_KIND}}
+    ]
     assert warm.potenda._side_presence_complete["B"] is False
     assert warm.manifest["delete_operations_computed"] is False
     assert _deletes(warm) == []
@@ -748,3 +789,30 @@ def test_a_plan_that_loads_both_sides_at_once_records_both_read_modes() -> None:
         "A": "full",
         "B": "incremental",
     }
+
+
+@pytest.mark.parametrize(
+    ("site_reference", "schema_holds_site"),
+    [
+        pytest.param(SITE_KIND, False, id="mapping-reference"),
+        pytest.param(None, True, id="schema-relationship"),
+    ],
+)
+def test_a_relationship_identifier_is_found_in_the_mapping_or_in_any_schema_mapping(
+    site_reference: str | None, *, schema_holds_site: bool
+) -> None:
+    """The identifier `site` is a relationship through its `reference` or through a schema that is not a `dict`."""
+    from types import MappingProxyType, SimpleNamespace
+
+    from infrahub_sync.potenda import _identity_holds_relationship  # noqa: PLC2701 - the helper under test
+
+    config = _config(device_identifiers=["name", "site"])
+    for element in config.schema_mapping:
+        for mapped in element.fields:
+            if mapped.name == "site":
+                mapped.reference = site_reference
+    relationships = [SimpleNamespace(name="site")] if schema_holds_site else []
+    adapter = SimpleNamespace(schema=MappingProxyType({DEVICE_KIND: SimpleNamespace(relationships=relationships)}))
+
+    assert _identity_holds_relationship(config, adapter, DEVICE_KIND) is True  # ty: ignore[invalid-argument-type]
+    assert _identity_holds_relationship(config, adapter, SITE_KIND) is False  # ty: ignore[invalid-argument-type]

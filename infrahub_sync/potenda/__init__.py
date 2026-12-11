@@ -351,11 +351,8 @@ def _identity_holds_relationship(config: SyncConfig | None, adapter: Adapter, ki
     if element is None:
         return False
     referenced = {field.name for field in element.fields if field.reference}
-    kind_schema = (
-        (getattr(adapter, "schema", None) or {}).get(kind)
-        if isinstance(getattr(adapter, "schema", None), dict)
-        else None
-    )
+    schema = getattr(adapter, "schema", None)
+    kind_schema = schema.get(kind) if isinstance(schema, Mapping) else None
     relationships = {rel.name for rel in getattr(kind_schema, "relationships", None) or ()}
     return any(identifier.split("__", 1)[0] in referenced | relationships for identifier in element.identifiers or ())
 
