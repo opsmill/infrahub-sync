@@ -15,11 +15,11 @@ from infrahub_sync import IncrementalConfig
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable
     from datetime import datetime
     from pathlib import Path
 
-    from diffsync import Adapter, DiffSyncModel
+    from diffsync import Adapter
     from diffsync.diff import Diff
 
     from infrahub_sync import SyncInstance
@@ -49,31 +49,12 @@ def _snapshot_has_local_ids(parquet_path: Path, model_cls: type) -> bool:
     return table.column("local_id").null_count == 0
 
 
-def _build_records(
-    model_cls: type[DiffSyncModel],
-    resource: str,
-    rows: Iterable[dict[str, Any]],
-    *,
-    continue_on_error: bool,
-) -> Iterator[DiffSyncModel]:
-    """Build a DiffSync record from each row that changed since the cursor.
-
-    With `continue_on_error`, a row that fails validation is skipped after a warning, as a
-    full read skips it. Otherwise the validation error is raised.
-    """
-    for row in rows:
-        try:
-            yield model_cls(**row)
-        except ValidationError as exc:
-            if not continue_on_error:
-                raise
-            logger.warning(
-                "Skipping %s[%s]: cannot build DiffSync model "
-                "(likely a required peer was skipped earlier). Pydantic errors: %s",
-                resource,
-                row.get("local_id"),
-                exc.errors(include_url=False),
-            )
+def _validation_error_summary(exc: ValidationError) -> list[dict[str, Any]]:
+    """Return where each validation error is and its type, without the input values (no secret in logs)."""
+    return [
+        {"loc": error["loc"], "type": error["type"]}
+        for error in exc.errors(include_url=False, include_context=False, include_input=False)
+    ]
 
 
 def _merge_changed_records(adapter: Adapter, resource: str, records: Iterable[Any]) -> None:
@@ -105,10 +86,12 @@ def _merge_changed_records(adapter: Adapter, resource: str, records: Iterable[An
         for existing in stale:
             # The adapter removes a record by its unique id. An earlier changed record may have
             # removed this record and taken its unique id, as when two nodes swap names, so the
-            # record is removed only while it is the one stored under that unique id.
+            # record is removed only while the record stored under that unique id is the same
+            # node. Compared by `local_id`: a store such as Redis returns a new object each time.
             with suppress(ObjectNotFound):
-                if adapter.get(resource, existing.get_unique_id()) is existing:
-                    adapter.remove(existing)
+                current = adapter.get(resource, existing.get_unique_id())
+                if getattr(current, "local_id", None) == getattr(existing, "local_id", None):
+                    adapter.remove(current)
         adapter.add(record)
 
 
@@ -334,11 +317,23 @@ class Potenda:
                 add_row=_add,
             )
             changed = adapter.list_changed_since(resource, cursor)  # ty: ignore[unresolved-attribute]
-            _merge_changed_records(
-                adapter,
-                resource,
-                _build_records(model_cls, resource, changed, continue_on_error=self.continue_on_error),
-            )
+            try:
+                records = [model_cls(**row) for row in changed]
+            except ValidationError as exc:
+                # The snapshot's record of that node may no longer be valid either, and whether an
+                # invalid record is skipped or fails the load is the adapter's rule: its full read
+                # of the kind decides, as on a cold run.
+                logger.warning(
+                    "Incremental disabled: a changed record fails validation (side=%s, resource=%s, errors=%s)",
+                    side,
+                    resource,
+                    _validation_error_summary(exc),
+                )
+                for existing in list(adapter.get_all(resource)):
+                    adapter.remove(existing)
+                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+                continue
+            _merge_changed_records(adapter, resource, records)
 
     def source_load(self):
         from datetime import datetime, timezone

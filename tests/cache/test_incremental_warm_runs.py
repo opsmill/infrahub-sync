@@ -8,7 +8,6 @@ from typing import Any, ClassVar
 
 import pytest
 from diffsync import Adapter, DiffSyncModel
-from pydantic import ValidationError
 
 from infrahub_sync.cache.cursors import CursorState, CursorTier
 from infrahub_sync.cache.incremental import load_cursors
@@ -190,24 +189,59 @@ def test_a_changed_record_that_takes_the_name_of_a_replaced_record_is_kept(
     assert sorted((r.get_unique_id(), getattr(r, "local_id", None)) for r in records) == expected
 
 
-def test_a_changed_record_that_fails_validation_is_skipped_with_continue_on_error(tmp_path: Path) -> None:
-    _previous_run(tmp_path, [{"name": "leaf1", "description": "a", "local_id": "id-1"}])
-    # The second row has no name: a required peer of an identifier was skipped, for example.
-    destination = _Destination(deltas=[{"name": "leaf2", "local_id": "id-2"}, {"description": "b", "local_id": "id-3"}])
-    pot = _potenda(tmp_path, destination, continue_on_error=True)
+class _CopyingDestination(_Destination):
+    """A destination whose store returns a new object on each lookup, as the Redis store does."""
+
+    def get(self, obj: Any, identifier: Any) -> Any:  # noqa: ANN401
+        return super().get(obj, identifier).model_copy()
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "deltas", "expected"),
+    [
+        pytest.param(
+            [{"name": "leaf1", "description": "old", "local_id": "id-1"}],
+            [{"name": "leaf1", "description": "new", "local_id": "id-1"}],
+            [("leaf1", "id-1")],
+            id="changed-attribute",
+        ),
+        pytest.param(
+            [{"name": "leaf1", "local_id": "id-1"}, {"name": "leaf2", "local_id": "id-2"}],
+            [{"name": "leaf2", "local_id": "id-1"}, {"name": "leaf1", "local_id": "id-2"}],
+            [("leaf1", "id-2"), ("leaf2", "id-1")],
+            id="two-nodes-swap-names",
+        ),
+    ],
+)
+def test_changed_records_replace_the_snapshot_when_the_store_returns_copies(
+    tmp_path: Path, snapshot: list[dict], deltas: list[dict], expected: list[tuple[str, str]]
+) -> None:
+    _previous_run(tmp_path, snapshot)
+    destination = _CopyingDestination(deltas=deltas)
+    pot = _potenda(tmp_path, destination)
 
     pot.load_one_side(side="B", adapter=destination)
 
-    assert sorted(r.get_unique_id() for r in destination.get_all("InfraDevice")) == ["leaf1", "leaf2"]
+    records = destination.get_all("InfraDevice")
+    assert sorted((r.get_unique_id(), getattr(r, "local_id", None)) for r in records) == expected
 
 
-def test_a_changed_record_that_fails_validation_fails_the_load_without_continue_on_error(tmp_path: Path) -> None:
+@pytest.mark.parametrize("continue_on_error", [False, True])
+def test_a_changed_record_that_fails_validation_reads_the_kind_in_full(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, *, continue_on_error: bool
+) -> None:
+    """The full read drops the snapshot's record and applies the adapter's own rule for invalid records."""
     _previous_run(tmp_path, [{"name": "leaf1", "description": "a", "local_id": "id-1"}])
-    destination = _Destination(deltas=[{"description": "b", "local_id": "id-3"}])
-    pot = _potenda(tmp_path, destination)
+    # The node lost its name: a required peer of an identifier was skipped, for example.
+    destination = _Destination(deltas=[{"description": "do-not-log-me", "local_id": "id-1"}])
+    pot = _potenda(tmp_path, destination, continue_on_error=continue_on_error)
 
-    with pytest.raises(ValidationError):
-        pot.load_one_side(side="B", adapter=destination)
+    pot.load_one_side(side="B", adapter=destination)
+
+    assert destination.calls == ["delta", "model_loader"]
+    assert destination.get_all("InfraDevice") == []
+    assert "fails validation" in caplog.text
+    assert "do-not-log-me" not in caplog.text
 
 
 class _TimedSource(_Destination):
