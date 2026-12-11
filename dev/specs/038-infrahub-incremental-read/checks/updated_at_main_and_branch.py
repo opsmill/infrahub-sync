@@ -20,6 +20,7 @@ import uuid
 from datetime import datetime
 
 from infrahub_sdk import Config, InfrahubClientSync
+from infrahub_sdk.node.attribute import Attribute
 
 if len(sys.argv) not in {3, 4}:
     sys.exit("usage: updated_at_main_and_branch.py ADDRESS CONTAINER [BRANCH]")
@@ -55,7 +56,10 @@ def make(kind: str, data: dict):
 
 def ts(kind: str, node_id: str) -> datetime:
     node = client.get(kind=kind, id=node_id, include_metadata=True, populate_store=False)
-    return datetime.fromisoformat(node.get_node_metadata().updated_at)
+    metadata = node.get_node_metadata()
+    if metadata is None or metadata.updated_at is None:
+        sys.exit(f"{kind} {node_id} returned no updated_at")
+    return datetime.fromisoformat(metadata.updated_at)
 
 
 def check(case: str, nodes: dict, action) -> None:
@@ -135,7 +139,10 @@ try:
 
     def rename() -> None:
         node = client.get(kind="BuiltinTag", id=t5.id, populate_store=False)
-        node.name.value = f"{p}-t5-renamed"
+        name = node.name
+        if not isinstance(name, Attribute):
+            sys.exit("BuiltinTag.name is not an attribute")
+        name.value = f"{p}-t5-renamed"
         node.save()
 
     check("rename member", {"group": ("CoreStandardGroup", g5.id)}, rename)
