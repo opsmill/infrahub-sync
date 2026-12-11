@@ -529,7 +529,7 @@ class _ReadState:
     admission: int = 0
 
 
-class DiffSyncMixin(WarmSourceReadMixin):
+class DiffSyncMixin(WarmSourceReadMixin):  # pylint: disable=too-many-public-methods  # one hook per read the engine asks of an adapter
     """Adapter base class: owns the per-record read loop and its admission step.
 
     An adapter implements `list_records` and `record_to_data`. The default `model_loader`
@@ -1069,6 +1069,22 @@ class DiffSyncMixin(WarmSourceReadMixin):
         """
         msg = f"{type(self).__name__}.list_existing_ids is not implemented. Override it for soft-delete detection."
         raise NotImplementedError(msg)
+
+    def list_existing_local_ids(self, model_name: str) -> Iterable[str]:  # pylint: disable=unused-argument  # abstract hook
+        """Yield the destination record id (`local_id`) of every record of `model_name` that exists now.
+
+        Reads ids only: no attribute value, no relationship. A warm read of a destination kind
+        uses it to find the records deleted since the previous plan. The engine reads the kind
+        in full when the query fails, or when it returns no id while the snapshot held records.
+        An adapter that does not override it reads its destination kinds in full, with the
+        reason `no id-only read`.
+        """
+        msg = f"{type(self).__name__}.list_existing_local_ids is not implemented."
+        raise NotImplementedError(msg)
+
+    def implements_list_existing_local_ids(self) -> bool:
+        """Tell whether this adapter implements `list_existing_local_ids`."""
+        return type(self).list_existing_local_ids is not DiffSyncMixin.list_existing_local_ids
 
 
 class DiffSyncModelMixin:
