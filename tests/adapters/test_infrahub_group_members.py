@@ -588,6 +588,33 @@ def test_update_of_a_generic_group_keeps_the_members_outside_the_mapping() -> No
     assert server.mutations == [REMOVE_DEVICE_0.replace("group-1", "group-2")]
 
 
+def test_an_update_that_reads_a_generic_group_keeps_the_members_outside_the_mapping(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The read returns `cable-1` among the current members; it is not removed either."""
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server, single_reads=True)
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDevice", InfraDevice)
+    adapter.model_loader("InfraGenericGroup", InfraGenericGroup)
+    group = adapter.get("InfraGenericGroup", "g2")
+    server.queries.clear()
+    # The id of `leaf0`, the member to remove, is not known: the update reads the group.
+    lookup = infrahub_adapter._lookup_peer_id
+
+    def _lookup(key: str, *args: Any, **kwargs: Any) -> str | None:  # noqa: ANN401
+        return None if key == "leaf0" else lookup(key, *args, **kwargs)
+
+    monkeypatch.setattr(infrahub_adapter, "_lookup_peer_id", _lookup)
+
+    with caplog.at_level(logging.INFO, logger=infrahub_adapter.__name__):
+        group.update(attrs={"members": EXPECTED_MEMBERS[1:]})
+
+    assert "Reading InfraGenericGroup [g2] before its update" in caplog.text
+    assert len(server.queries) == 1
+    assert server.mutations == [REMOVE_DEVICE_0.replace("group-1", "group-2")]
+
+
 def _without_device_0(server: FakeInfrahub) -> tuple[InfrahubAdapter, InfrahubModel]:
     """Return a warm adapter whose records no longer hold `leaf0`, and its group `g1`."""
     adapter = _warm_adapter(server)

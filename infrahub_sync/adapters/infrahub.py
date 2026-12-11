@@ -712,6 +712,20 @@ def _many_relationship_change(
     )
 
 
+def _removable_peer_ids(
+    peer_ids: Iterable[str], manager: RelationshipManagerSync, is_mapped_kind: Callable[[str], bool] | None
+) -> list[str]:
+    """Return the ids in `peer_ids`, without those of the peers of `manager` of a kind that is not mapped.
+
+    A peer of a kind without a DiffSync model is not in the desired list, because the load
+    skipped it. It is kept, as when the change comes from the load.
+    """
+    if is_mapped_kind is None:
+        return list(peer_ids)
+    unmapped = {peer.id for peer in manager.peers if peer.typename and not is_mapped_kind(peer.typename)}
+    return [peer_id for peer_id in peer_ids if peer_id not in unmapped]
+
+
 def update_node(
     node: InfrahubNodeSync,
     attrs: Mapping[str, Any],
@@ -723,6 +737,7 @@ def update_node(
     *,
     peer_id_lookup: PeerIdLookup | None = None,
     previous_peers: Mapping[str, Iterable[str]] | None = None,
+    is_mapped_kind: Callable[[str], bool] | None = None,
 ) -> list[ManyRelationshipChange]:
     """
     Update the given node using the provided attributes and relationship values.
@@ -734,7 +749,8 @@ def update_node(
 
     The current peers of a cardinality-many relationship are the DiffSync unique ids in
     `previous_peers` when it holds the relationship, and otherwise the peers of the node's
-    relationship manager, which is fetched when the node was read without it.
+    relationship manager, which is fetched when the node was read without it. A peer of the
+    manager whose kind `is_mapped_kind` rejects is never removed: the sync does not manage it.
 
     Args:
         node: The node to update.
@@ -749,6 +765,8 @@ def update_node(
             the peers that the SDK store does not hold, such as on a warm incremental run.
         previous_peers: Optional DiffSync unique ids of the current peers of each
             cardinality-many relationship, as the destination load read them.
+        is_mapped_kind: Optional test of whether a peer kind has a DiffSync model. A current peer
+            of another kind is kept. A peer reference without a kind is treated as mapped.
 
     Returns:
         The change of each cardinality-many relationship in `attrs`.
@@ -845,7 +863,9 @@ def update_node(
                     changes.append(
                         ManyRelationshipChange(
                             name=attr_name,
-                            remove=[] if unresolved_peer else list(existing_only),
+                            remove=[]
+                            if unresolved_peer
+                            else _removable_peer_ids(existing_only, attr_manager, is_mapped_kind),
                             add=[_relationship_input_data(new_id, source, owner) for new_id in new_only],
                         )
                     )
@@ -1138,6 +1158,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         for node in nodes:
             payload = self.infrahub_node_to_diffsync(node=node)
             yield model_cls(**payload).get_unique_id()
+
+    def has_model(self, kind: str) -> bool:
+        """Return whether `kind` has a DiffSync model in this adapter, so the sync manages its nodes."""
+        return getattr(self, kind, None) is not None
 
     def peer_id_from_records(
         self, key: str, rel_schema: RelationshipSchemaAPI, peer_schema: MainSchemaTypesAPI
@@ -1726,6 +1750,7 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             source=source_id,
             owner=owner_id,
             peer_id_lookup=adapter.peer_id_from_records,
+            is_mapped_kind=adapter.has_model,
         )
         return node, changes
 
