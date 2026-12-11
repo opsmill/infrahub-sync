@@ -19,8 +19,9 @@ code. Every new or changed test must be observed to pass locally once.
 - Reason strings for the log line are exactly those of `data-model.md`, "Decision per kind and
   side": `forced full read`, `no previous run`, `schema changed`, `no snapshot`,
   `no safe cursor`, `built-in kind`, `no local_id`, `identity ambiguity`, `no id-only read`,
-  `identity collision`, `id-only read failed`, `peer changed identity`, and
-  `changed nodes only` for a warm kind.
+  `identity collision`, `id-only read failed`, `peer changed identity`, on the source side
+  `no changed-record read` and `problems in changed records`, and `changed nodes only` for a
+  warm kind.
 
 ## Phase 1: Setup — the request to the Infrahub team and the relationship check
 
@@ -94,11 +95,11 @@ shows the last change of each updated value; applying it writes what a full plan
 
 **Independent test**: `uv run pytest -q tests/plan/test_infrahub_warm_destination.py`.
 
-- [ ] T021 [P] [US1] In `tests/plan/test_infrahub_warm_destination.py`, with `tests/plan/infrahub_warm_fixtures.py`: two plans through `Potenda` (first full, second with `force_full_extract=False`); after changing a few destination nodes, the second plan proposes the same creates and updates as a full plan of the same state; a renamed node and a deleted node leave no stale record (US3.1–US3.4 end to end); a schema hash change reads in full. Parametrize the size: 200 devices in the unit tier, and 11,000 under `@pytest.mark.integration`; assert that nodes read with values on the second plan are fewer than 1 % of the first plan's, and print the counts of peers read and ids read (SC-002).
-- [ ] T022 [P] [US1] In the same file: with no safe cursor (the product `InfrahubAdapter` path), a second plan reads every kind in full and its plan has `delete_operations_computed` true (FR-001, SC-001).
-- [ ] T023 [P] [US2] In the same file: on the warm plan, every value an update changes on a node taken from the snapshot shows who last changed it and when (`read_last_changes`, by `destination_id`), as on a full plan; none shows "not recorded" (FR-005, US2.1).
-- [ ] T024 [P] [US4] In the same file: apply a warm plan and a full plan with the same operations through a recording client (pattern: `RecordingClient` in `tests/adapters/test_infrahub_planned_write.py:293`) and assert the same writes and the same resolved peer ids, including a peer taken from the snapshot (FR-008, SC-004).
-- [ ] T025 [US1] Fix any defect T021–T024 expose in the code of phases 3–6 (or record that none was found), then run `uv run pytest -q tests/cache tests/plan tests/adapters` and confirm it passes.
+- [X] T021 [P] [US1] In `tests/plan/test_infrahub_warm_destination.py`, with `tests/plan/infrahub_warm_fixtures.py`: two plans through `Potenda` (first full, second with `force_full_extract=False`); after changing a few destination nodes, the second plan proposes the same creates and updates as a full plan of the same state; a renamed node and a deleted node leave no stale record (US3.1–US3.4 end to end); a schema hash change reads in full. Parametrize the size: 200 devices in the unit tier, and 11,000 under `@pytest.mark.integration`; assert that nodes read with values on the second plan are fewer than 1 % of the first plan's, and print the counts of peers read and ids read (SC-002).
+- [X] T022 [P] [US1] In the same file: with no safe cursor (the product `InfrahubAdapter` path), a second plan reads every kind in full and its plan has `delete_operations_computed` true (FR-001, SC-001).
+- [X] T023 [P] [US2] In the same file: on the warm plan, every value an update changes on a node taken from the snapshot shows who last changed it and when (`read_last_changes`, by `destination_id`), as on a full plan; none shows "not recorded" (FR-005, US2.1).
+- [X] T024 [P] [US4] In the same file: apply a warm plan and a full plan with the same operations through a recording client (pattern: `RecordingClient` in `tests/adapters/test_infrahub_planned_write.py:293`) and assert the same writes and the same resolved peer ids, including a peer taken from the snapshot (FR-008, SC-004).
+- [X] T025 [US1] Fix any defect T021–T024 expose in the code of phases 3–6 (or record that none was found), then run `uv run pytest -q tests/cache tests/plan tests/adapters` and confirm it passes.
 
 ## Phase 8: Polish — knowledge, changelog, checkpoint
 

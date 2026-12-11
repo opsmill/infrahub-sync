@@ -53,5 +53,14 @@ For an Infrahub destination, kinds of built-in nodes never get a cursor, because
 | 10 | Side B: the id-only read succeeds and returns ids when the snapshot held records. | `id-only read failed` |
 | 11 | Side B: no peer kind changed identity in this read. | `peer changed identity` |
 
+A source with the read loop (`_load_source_kinds`) checks 1 to 5, then the checks below; it
+also logs `peer changed identity` when a peer kind it references was read with problems or
+renamed records, or when a record that other records of its own kind reference was renamed.
+
+| Order | Check (side A, read loop) | Reason logged when it fails |
+| --- | --- | --- |
+| A1 | The source adapter implements `list_changed_records`. | `no changed-record read` |
+| A2 | The warm read of the kind records no load report entry and no filtered record. | `problems in changed records` |
+
 All pass: `mode="warm"`, reason `changed nodes only`. These strings are the only reasons; the
 code, the tests and the knowledge file use them as written here (FR-010).

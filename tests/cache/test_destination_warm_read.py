@@ -356,6 +356,9 @@ KIND_READ_REASONS = frozenset(
         "id-only read failed",
         "peer changed identity",
         "changed nodes only",
+        # Source side only (the read loop of `_load_source_kinds`).
+        "no changed-record read",
+        "problems in changed records",
     }
 )
 

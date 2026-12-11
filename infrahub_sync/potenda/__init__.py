@@ -255,6 +255,10 @@ _REASON_IDENTITY_COLLISION = "identity collision"
 _REASON_ID_ONLY_READ_FAILED = "id-only read failed"
 _REASON_PEER_CHANGED_IDENTITY = "peer changed identity"
 _REASON_CHANGED_NODES_ONLY = "changed nodes only"
+# Source side only: the source adapter has no changed-record read, or the warm read of a kind
+# recorded a problem (a load report entry or a filtered record).
+_REASON_NO_CHANGED_RECORD_READ = "no changed-record read"
+_REASON_PROBLEMS_IN_CHANGED_RECORDS = "problems in changed records"
 
 
 def _log_kind_read(side: str, kind: str, *, warm: bool, reason: str) -> None:
@@ -1131,8 +1135,8 @@ class Potenda:
             model_cls = models[resource]
             cursor = cursors.get(resource)
             reason = None
-            # The `Kind read` reason: the nearest of the fixed reasons of data-model.md, which
-            # name the destination's checks; the detailed reason stays in the message below.
+            # The `Kind read` reason, one of the fixed reasons of data-model.md; the detailed
+            # reason stays in the message below.
             kind_reason = _REASON_NO_SAFE_CURSOR
             if (
                 cursor is None
@@ -1143,6 +1147,7 @@ class Potenda:
                 reason = "no safe cursor"
             elif not adapter.implements_list_changed_records():
                 reason = "the source adapter does not implement list_changed_records"
+                kind_reason = _REASON_NO_CHANGED_RECORD_READ
             elif not source_snapshot_is_complete(run_dir=prev_run, resource=resource):
                 reason = "the previous snapshot is missing, older, or holds records the read left out"
                 kind_reason = _REASON_NO_SNAPSHOT
@@ -1160,7 +1165,7 @@ class Potenda:
                 identities_changed = adapter.load_changed_records(resource, model_cls, cast("CursorState", cursor))
                 if not adapter.kind_read_is_clean(resource):
                     reason = "the changed records hold problems"
-                    kind_reason = _REASON_NO_SNAPSHOT
+                    kind_reason = _REASON_PROBLEMS_IN_CHANGED_RECORDS
                 elif not identities_changed or resource not in referenced_kinds(self.config, resource):
                     if identities_changed:
                         # Unchanged records that reference a renamed record hold its old identity.

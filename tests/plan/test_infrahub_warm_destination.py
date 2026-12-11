@@ -1,0 +1,525 @@
+"""Two plans against an Infrahub destination, the second reading only the changed nodes (spec 038, Phase 7).
+
+Each test plans the same sync twice through `Potenda`. The first plan reads the destination in
+full and is retained as a dry run, with its cursors and schema sub-hash; between the two plans,
+a few destination nodes are changed, renamed, deleted or added (`WarmNodes`). The second plan
+reads the destination warm (`WarmDestination`, which has a safe cursor) and is compared with a
+full plan of the same state: the same creates and updates, the same records in the destination
+store, the same last changes, and the same writes when both are applied.
+
+The source is an in-memory adapter that reads in full on every plan, so only the destination
+side reads warm. The fake client (`WarmClient`) counts the nodes read with values, the peers
+read by id and the ids read by the id-only read (SC-002).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar
+
+import pytest
+from diffsync import Adapter
+from infrahub_sdk.schema import BranchSchema
+from structlog.testing import capture_logs
+
+from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncInstance
+from infrahub_sync.adapters.infrahub import PeerResolver
+from infrahub_sync.cache.cursors import CursorTier
+from infrahub_sync.cache.paths import cache_root_for
+from infrahub_sync.plan.last_changes import NOT_RECORDED
+from infrahub_sync.plan.models import PlannedOperation
+from infrahub_sync.potenda import Potenda
+from tests.adapters.test_infrahub_metadata_read import SCHEMAS, Destination, LabDevice, LabSite, LabTag
+from tests.plan.infrahub_warm_fixtures import (
+    BEFORE_CURSOR,
+    DEVICE_KIND,
+    LOAD_ORDER,
+    SITE_KIND,
+    TAG_KIND,
+    WarmClient,
+    WarmDestination,
+    WarmNodes,
+    device_row,
+    named_row,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+    from infrahub_sdk.node import InfrahubNodeSync
+
+pytestmark = [pytest.mark.usefixtures("_cache_dir")]
+
+SYNC_NAME = "warm-destination"
+SCHEMA_SUBHASH = "warm-destination-schema"
+SITES = ("paris", "lyon", "nice")
+TAGS = ("gold", "silver", "bronze")
+FIRST_RUN = "20261111T100000-first001"
+SECOND_RUN = "20261111T110000-second01"
+FULL_RUN = "20261111T120000-fullread"
+ALICE_ID = "account-alice"
+# The test schemas, each keyed by its name, so the plan can prove that a create keys itself.
+KEYED_SCHEMAS = {
+    kind: schema.model_copy(update={"human_friendly_id": ["name__value"]}) for kind, schema in SCHEMAS.items()
+}
+
+
+@pytest.fixture
+def _cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INFRAHUB_SYNC_CACHE_DIR", str(tmp_path / "cache"))
+
+
+# ---------------------------------------------------------------------------------------
+# The configuration, the destination state and the source
+# ---------------------------------------------------------------------------------------
+
+
+def _config() -> SyncInstance:
+    """The sync of sites, tags and devices; a device references its site and its tags."""
+
+    def model(kind: str, fields: list[SchemaMappingField]) -> SchemaMappingModel:
+        return SchemaMappingModel(name=kind, mapping=kind, identifiers=["name"], fields=fields)
+
+    def field(name: str, reference: str | None = None) -> SchemaMappingField:
+        return SchemaMappingField(name=name, mapping=name, reference=reference)
+
+    return SyncInstance(
+        name=SYNC_NAME,
+        directory="/nonexistent/examples/warm",
+        source=SyncAdapter(name="memory", adapter="x:x"),
+        destination=SyncAdapter(name="infrahub", adapter="x:x"),
+        order=list(LOAD_ORDER),
+        schema_mapping=[
+            model(SITE_KIND, [field("name")]),
+            model(TAG_KIND, [field("name")]),
+            model(
+                DEVICE_KIND,
+                [field("name"), field("description"), field("site", SITE_KIND), field("tags", TAG_KIND)],
+            ),
+        ],
+    )
+
+
+def _device_name(index: int) -> str:
+    return f"edge-{index:05d}"
+
+
+def destination_state(size: int) -> WarmNodes:
+    """Three sites, three tags and `size` devices, each at one site with one tag, stamped before the cursor."""
+    nodes = WarmNodes()
+    for index, name in enumerate(SITES):
+        nodes.add(SITE_KIND, named_row(f"site-{index}", name), at=BEFORE_CURSOR)
+    for index, name in enumerate(TAGS):
+        nodes.add(TAG_KIND, named_row(f"tag-{index}", name), at=BEFORE_CURSOR)
+    for index in range(size):
+        nodes.add(
+            DEVICE_KIND,
+            device_row(
+                f"device-{index}",
+                _device_name(index),
+                description=f"device {index}",
+                site=f"site-{index % 3}",
+                tags=(f"tag-{index % 3}",),
+            ),
+            at=BEFORE_CURSOR,
+        )
+    return nodes
+
+
+def source_records(size: int) -> dict[str, list[dict[str, Any]]]:
+    """The source's records: the destination's, but device 0 has another description and one device is new."""
+    devices = [
+        {
+            "name": _device_name(index),
+            "description": f"device {index}",
+            "site": SITES[index % 3],
+            "tags": [TAGS[index % 3]],
+        }
+        for index in range(size)
+    ]
+    devices[0]["description"] = "from the source"
+    devices.append({"name": "edge-new", "description": "new", "site": SITES[0], "tags": [TAGS[0]]})
+    return {
+        SITE_KIND: [{"name": name} for name in SITES],
+        TAG_KIND: [{"name": name} for name in TAGS],
+        DEVICE_KIND: devices,
+    }
+
+
+class MemorySource(Adapter):
+    """A source that holds its records in memory and reads every kind in full on every plan."""
+
+    LabSite = LabSite
+    LabTag = LabTag
+    LabDevice = LabDevice
+    top_level: ClassVar[list[str]] = list(LOAD_ORDER)
+    type = "memory"
+
+    def __init__(self, records: Mapping[str, list[dict[str, Any]]]) -> None:
+        super().__init__()
+        self.records = copy.deepcopy(dict(records))
+
+    def cursor_tier_for(self, model_name: str) -> CursorTier:  # noqa: ARG002, PLR6301  # pylint: disable=unused-argument
+        """No kind of this source has a cursor, so every plan reads it in full."""
+        return CursorTier.NONE
+
+    def model_loader(self, model_name: str, model: type[Any]) -> None:
+        """Add every record of `model_name`."""
+        for record in self.records.get(model_name, []):
+            self.add(model(**record))
+
+    def load(self) -> None:
+        """Read every kind in full."""
+        for kind in self.top_level:
+            self.model_loader(kind, getattr(self, kind))
+
+
+# ---------------------------------------------------------------------------------------
+# Running a plan
+# ---------------------------------------------------------------------------------------
+
+
+@dataclass
+class Plan:
+    """A plan written to its run directory, with what the destination read for it."""
+
+    potenda: Potenda
+    client: WarmClient
+    run_dir: Path
+    # The counters of the client once both sides were read, before the plan reads last changes.
+    nodes_with_values: int
+    peers_read: int
+    ids_read: int
+    kind_reads: list[tuple[str, str, str]]
+
+    @property
+    def destination(self) -> Destination:
+        """The destination adapter of the plan."""
+        return self.potenda.destination  # ty: ignore[invalid-return-type]
+
+    @property
+    def manifest(self) -> dict[str, Any]:
+        """The plan's manifest."""
+        return json.loads((self.run_dir / "plan" / "manifest.json").read_text(encoding="utf-8"))
+
+    def operations(self) -> list[dict[str, Any]]:
+        """Every operation of the plan, as written."""
+        lines = (self.run_dir / "plan" / "operations.jsonl").read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line]
+
+    def creates_and_updates(self) -> list[dict[str, Any]]:
+        """The plan's operations other than deletes, which a warm destination read does not compute."""
+        return sorted(
+            (operation for operation in self.operations() if operation["action"] != "delete"),
+            key=lambda operation: json.dumps(operation, sort_keys=True),
+        )
+
+    def last_changes(self) -> list[dict[str, Any]]:
+        """The records of `plan/last_changes.jsonl`, sorted."""
+        path = self.run_dir / "plan" / "last_changes.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        return sorted(
+            (json.loads(line) for line in lines if line), key=lambda record: json.dumps(record, sort_keys=True)
+        )
+
+    def stored(self) -> dict[str, list[tuple[str, str | None]]]:
+        """The destination store: the unique id and node id of each record, by kind."""
+        return {
+            kind: sorted(
+                (item.get_unique_id(), getattr(item, "local_id", None)) for item in self.destination.get_all(kind)
+            )
+            for kind in LOAD_ORDER
+        }
+
+
+def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
+    nodes: WarmNodes,
+    records: Mapping[str, list[dict[str, Any]]],
+    run_id: str,
+    *,
+    destination_class: type[Destination] = WarmDestination,
+    force_full: bool = False,
+    retain: bool = False,
+    schema_subhash: str = SCHEMA_SUBHASH,
+) -> Plan:
+    """Plan the sync of `records` to a destination holding `nodes`, with a new client.
+
+    A new client each plan: the SDK store keeps every node a client read. With `retain`, the
+    run is recorded as a successful dry run, so the next plan can read warm from it.
+    """
+    config = _config()
+    client = WarmClient(nodes)
+    destination = destination_class(client)
+    destination.config = config
+    destination.schema = dict(KEYED_SCHEMAS)
+    cache_root = cache_root_for(SYNC_NAME)
+    run_dir = cache_root / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    potenda = Potenda(
+        source=MemorySource(records),
+        destination=destination,
+        config=config,
+        top_level=list(LOAD_ORDER),
+        run_dir=run_dir,
+        run_id=run_id,
+        cache_root=cache_root,
+        schema_subhash=schema_subhash,
+        concurrent_load=False,
+    )
+    potenda.force_full_extract = force_full
+    with capture_logs() as events:
+        potenda.load_both_sides()
+    counts = (client.nodes_with_values, client.peers_read, client.ids_returned)
+    potenda.write_plan(potenda.diff())
+    if retain:
+        potenda.persist_cursors_for_run(side="A")
+        potenda.persist_cursors_for_run(side="B")
+        (run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}), encoding="utf-8")
+        (run_dir / "schema-sub-hash.txt").write_text(schema_subhash, encoding="utf-8")
+    kind_reads = [
+        (event["kind"], event["mode"], event["reason"])
+        for event in events
+        if event.get("event") == "Kind read" and event["side"] == "B"
+    ]
+    return Plan(potenda, client, run_dir, *counts, kind_reads=kind_reads)
+
+
+def change_between_plans(nodes: WarmNodes) -> None:
+    """Change a description, rename a device and delete a device at the destination."""
+    nodes.change(DEVICE_KIND, "device-1", "description", "changed in Infrahub")
+    nodes.rename(DEVICE_KIND, "device-2", "edge-renamed")
+    nodes.delete(DEVICE_KIND, "device-3")
+
+
+def two_plans(size: int, *, source_change: bool = False) -> tuple[Plan, Plan, Plan]:
+    """The first plan, the warm second plan and a full plan of the second plan's state.
+
+    With `source_change`, the source proposes another description for device 4, a node the
+    destination did not change, so the warm plan takes its record from the snapshot.
+    """
+    nodes = destination_state(size)
+    records = source_records(size)
+    first = run_plan(nodes, records, FIRST_RUN, retain=True)
+    change_between_plans(nodes)
+    if source_change:
+        records[DEVICE_KIND][4]["description"] = "changed in the source"
+    warm = run_plan(nodes, records, SECOND_RUN)
+    full = run_plan(nodes, records, FULL_RUN, force_full=True)
+    return first, warm, full
+
+
+# ---------------------------------------------------------------------------------------
+# T021: two plans end to end (US1, US3, SC-002, SC-003)
+# ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        pytest.param(200, id="200-devices"),
+        pytest.param(11_000, id="11000-devices", marks=pytest.mark.integration),
+    ],
+)
+def test_second_plan_reads_only_changed_nodes_and_proposes_what_a_full_plan_proposes(size: int) -> None:
+    """The warm plan proposes the full plan's creates and updates, from under 1 % of the nodes read with values."""
+    started = time.perf_counter()
+    first, warm, full = two_plans(size)
+    elapsed = time.perf_counter() - started
+
+    assert warm.potenda._side_full_extract["B"] is False
+    assert sorted(warm.kind_reads) == [(kind, "warm", "changed nodes only") for kind in sorted(LOAD_ORDER)]
+    assert warm.creates_and_updates() == full.creates_and_updates()
+    actions = {(operation["action"], operation["kind"]) for operation in warm.creates_and_updates()}
+    assert ("create", DEVICE_KIND) in actions
+    assert ("update", DEVICE_KIND) in actions
+    # The renamed and the deleted device leave no stale record (US3.1 to US3.4).
+    assert warm.stored() == full.stored()
+    device_ids = {local_id for _, local_id in warm.stored()[DEVICE_KIND]}
+    assert "device-3" not in device_ids
+    assert (_device_name(2), "device-2") not in warm.stored()[DEVICE_KIND]
+    assert ("edge-renamed", "device-2") in warm.stored()[DEVICE_KIND]
+    # SC-002: the nodes read with values on the second plan are fewer than 1 % of the first's.
+    assert first.nodes_with_values == size + len(SITES) + len(TAGS)
+    assert warm.nodes_with_values == 2
+    assert warm.nodes_with_values < first.nodes_with_values / 100
+    assert warm.ids_read == size - 1 + len(SITES) + len(TAGS)
+    print(  # noqa: T201 - the SC-002 counts, read off the test output
+        f"\nSC-002 size={size}: nodes with values first={first.nodes_with_values} second={warm.nodes_with_values}; "
+        f"peers read second={warm.peers_read}; ids read second={warm.ids_read}; "
+        f"three plans in {elapsed:.1f} s"
+    )
+
+
+def test_a_renamed_peer_sends_its_referrers_to_a_full_read_and_the_plans_agree() -> None:
+    """A site renamed at the destination: devices read in full, and the warm plan proposes the full plan's operations."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    run_plan(nodes, records, FIRST_RUN, retain=True)
+    nodes.rename(SITE_KIND, "site-1", "lyon-renamed")
+
+    warm = run_plan(nodes, records, SECOND_RUN)
+    full = run_plan(nodes, records, FULL_RUN, force_full=True)
+
+    assert sorted(warm.kind_reads) == [
+        (DEVICE_KIND, "full", "peer changed identity"),
+        (SITE_KIND, "warm", "changed nodes only"),
+        (TAG_KIND, "warm", "changed nodes only"),
+    ]
+    assert warm.creates_and_updates() == full.creates_and_updates()
+    assert warm.stored() == full.stored()
+    updated = {
+        operation["identity"]["name"] for operation in warm.creates_and_updates() if operation["action"] == "update"
+    }
+    assert {_device_name(index) for index in range(1, 30, 3)} <= updated
+
+
+def test_an_added_node_is_read_and_planned_as_a_full_plan_plans_it() -> None:
+    """A device added at the destination is read warm; the source's device of that name is not created twice."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    run_plan(nodes, records, FIRST_RUN, retain=True)
+    nodes.add(DEVICE_KIND, device_row("device-new", "edge-new", description="new", site="site-0", tags=("tag-0",)))
+
+    warm = run_plan(nodes, records, SECOND_RUN)
+    full = run_plan(nodes, records, FULL_RUN, force_full=True)
+
+    assert warm.potenda._side_full_extract["B"] is False
+    assert warm.nodes_with_values == 1
+    assert warm.creates_and_updates() == full.creates_and_updates()
+    assert not [operation for operation in warm.creates_and_updates() if operation["action"] == "create"]
+    assert warm.stored() == full.stored()
+
+
+def test_a_schema_hash_change_reads_the_destination_in_full() -> None:
+    """A previous run whose schema sub-hash differs gives no warm read."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    first = run_plan(nodes, records, FIRST_RUN, retain=True)
+    change_between_plans(nodes)
+
+    second = run_plan(nodes, records, SECOND_RUN, schema_subhash="another-schema")
+
+    assert second.potenda._side_full_extract["B"] is True
+    assert sorted(second.kind_reads) == [(kind, "full", "schema changed") for kind in sorted(LOAD_ORDER)]
+    assert second.nodes_with_values == first.nodes_with_values - 1
+
+
+# ---------------------------------------------------------------------------------------
+# T022: the product adapter path has no safe cursor (FR-001, SC-001)
+# ---------------------------------------------------------------------------------------
+
+
+def test_without_a_safe_cursor_a_second_plan_reads_every_kind_in_full_and_computes_deletes() -> None:
+    """The product `InfrahubAdapter` defines no safe cursor, so a second plan reads in full and derives deletes."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    first = run_plan(nodes, records, FIRST_RUN, destination_class=Destination, retain=True)
+    change_between_plans(nodes)
+
+    second = run_plan(nodes, records, SECOND_RUN, destination_class=Destination)
+
+    assert not hasattr(Destination, "safe_cursor_before_load")
+    assert second.potenda._side_full_extract["B"] is True
+    assert sorted(second.kind_reads) == [(kind, "full", "no safe cursor") for kind in sorted(LOAD_ORDER)]
+    assert second.nodes_with_values == first.nodes_with_values - 1
+    assert second.ids_read == 0
+    assert second.manifest["delete_operations_computed"] is True
+    deletes = [operation for operation in second.operations() if operation["action"] == "delete"]
+    assert [operation["identity"]["name"] for operation in deletes] == ["edge-renamed"]
+
+
+# ---------------------------------------------------------------------------------------
+# T023: the last changes of a warm plan (FR-005, US2.1)
+# ---------------------------------------------------------------------------------------
+
+
+def test_warm_plan_shows_the_last_change_of_every_updated_value() -> None:
+    """Each value an update changes shows who last changed it and when, as on a full plan, from the snapshot too."""
+    _, warm, full = two_plans(30, source_change=True)
+
+    records = warm.last_changes()
+    assert records == full.last_changes()
+    updates = {
+        operation["operation_id"]: operation
+        for operation in warm.creates_and_updates()
+        if operation["action"] == "update"
+    }
+    # Device 4 changed in the source only: its destination record was taken from the snapshot.
+    snapshot_update = next(op for op in updates.values() if op["destination_id"] == "device-4")
+    assert {record["operation_id"] for record in records} == set(updates)
+    assert any(record["operation_id"] == snapshot_update["operation_id"] for record in records)
+    for record in records:
+        assert (record["updated_by"], record["updated_at"]) != (NOT_RECORDED.updated_by, NOT_RECORDED.updated_at)
+        assert record["updated_by"]["id"] == ALICE_ID
+        assert record["updated_at"]
+
+
+# ---------------------------------------------------------------------------------------
+# T024: applying a warm plan writes what a full plan writes (FR-008, SC-004)
+# ---------------------------------------------------------------------------------------
+
+
+class ApplyClient(WarmClient):
+    """`WarmClient` that answers an apply: each mutation is recorded, each peer lookup filtered by value."""
+
+    def __init__(self, nodes: WarmNodes) -> None:
+        super().__init__(nodes)
+        self.schema.set_cache(BranchSchema(hash="warm", nodes=dict(KEYED_SCHEMAS)))
+        self.mutations: list[str] = []
+        self.resolved: list[tuple[str, dict[str, Any], list[str]]] = []
+
+    def execute_graphql(self, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
+        query = kwargs["query"]
+        match = re.search(r"mutation\s*\{\s*(\w+)", query)
+        if match is None:
+            return super().execute_graphql(*args, **kwargs)
+        self.mutations.append(query)
+        return {match.group(1): {"ok": True, "object": {"id": "created-node"}}}
+
+    def filters(self, **kwargs: Any) -> list[InfrahubNodeSync]:  # noqa: ANN401
+        values = {key: value for key, value in kwargs.items() if key.endswith("__value")}
+        if kwargs.get("populate_store") is not False or not values:
+            return super().filters(**kwargs)
+        kind = kwargs["kind"]
+        rows = [
+            row
+            for row in self.warm_nodes.select(kind)
+            if all(row[key.removesuffix("__value")]["value"] == value for key, value in values.items())
+        ]
+        self.rows = {kind: rows}
+        nodes = self._nodes(kind, include_metadata=False, populate_store=False)
+        self.resolved.append((kind, values, [str(node.id) for node in nodes]))
+        return nodes
+
+
+def _apply(plan: Plan, nodes: WarmNodes) -> ApplyClient:
+    """Apply the plan's creates and updates, in order, through a recording client."""
+    client = ApplyClient(nodes)
+    adapter = WarmDestination(client)
+    adapter.config = _config()
+    adapter.schema = dict(KEYED_SCHEMAS)
+    adapter.resolve_lineage()
+    peers = PeerResolver(adapter)
+    for record in plan.creates_and_updates():
+        adapter.apply_planned_operation(operation=PlannedOperation.model_validate(record), peers=peers)
+    return client
+
+
+def test_applying_a_warm_plan_writes_what_a_full_plan_writes() -> None:
+    """The same writes, and the same peer ids resolved, including for a device taken from the snapshot."""
+    _, warm, full = two_plans(30, source_change=True)
+
+    warm_writes = _apply(warm, copy.deepcopy(warm.client.warm_nodes))
+    full_writes = _apply(full, copy.deepcopy(full.client.warm_nodes))
+
+    assert warm_writes.mutations
+    assert warm_writes.mutations == full_writes.mutations
+    assert warm_writes.resolved == full_writes.resolved
+    # The update of device 4, whose record came from the snapshot, is written to its node id.
+    assert any('"device-4"' in mutation for mutation in warm_writes.mutations)
+    assert (SITE_KIND, {"name__value": SITES[1]}, ["site-1"]) in warm_writes.resolved

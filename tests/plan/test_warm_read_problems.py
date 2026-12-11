@@ -178,14 +178,19 @@ def test_warm_read_of_changed_problem_records_reports_the_cold_problems(plan_pro
     """The problem records and their dependents arrive as changed records after a clean run."""
     every = plan_problems.source_records(Variant.ALL)
     cold = plan_fixture(plan_problems, Variant.ALL, run_id="20261111T090000-cold0001")
-    warm = _warm_plan(
-        plan_problems,
-        first=plan_problems.source_records(Variant.NO_PROBLEMS),
-        records=every,
-        changed=_changed_groups(plan_problems),
-    )
+    with capture_logs() as events:
+        warm = _warm_plan(
+            plan_problems,
+            first=plan_problems.source_records(Variant.NO_PROBLEMS),
+            records=every,
+            changed=_changed_groups(plan_problems),
+        )
     assert _problems(warm) == _problems(cold)
     assert _left_out(warm) == _left_out(cold)
+    # The kinds whose changed records hold problems are read in full, and the line says why.
+    reasons = {event["reason"] for event in events if event.get("event") == "Kind read" and event["side"] == "A"}
+    assert "problems in changed records" in reasons
+    assert "no snapshot" not in reasons
 
 
 def test_warm_read_with_no_changes_reports_the_cold_problems(plan_problems: PlanProblemFixture) -> None:
@@ -275,9 +280,13 @@ def test_source_without_list_changed_records_reads_cold(
     warm = _potenda(plan_problems, records=valid, changed={}, run_id="20261111T110000-warm0002")
     monkeypatch.setattr(WarmFixtureSource, "implements_list_changed_records", lambda _self: False)
 
-    warm.load_both_sides()
+    with capture_logs() as events:
+        warm.load_both_sides()
 
     assert warm._side_full_extract["A"] is True
+    reads = [event for event in events if event.get("event") == "Kind read" and event["side"] == "A"]
+    assert {(event["mode"], event["reason"]) for event in reads} == {("full", "no changed-record read")}
+    assert sorted(event["kind"] for event in reads) == sorted(plan_problems.order)
 
 
 def _non_delete_operations(planned: PlannedFixture) -> list[dict[str, Any]]:
