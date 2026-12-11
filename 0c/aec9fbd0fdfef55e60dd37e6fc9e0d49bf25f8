@@ -1,0 +1,64 @@
+tests/adapters/test_infrahub_incremental.py
+  s_0b3a9f5f0fed9f::t_5b7f28e6ea2d60 387-388,392-394,396-398,400-469
+infrahub_sync/potenda/__init__.py
+  s_0b3a9f5f0fed9f::t_13cfc433af3a9e 463
+  s_0b3a9f5f0fed9f::t_eb25c5ad110c66 445-449,453-462,464-470
+  s_0b3a9f5f0fed9f::t_96597daba2841d 422-427
+  s_0b3a9f5f0fed9f::t_f7a1abb6223367 471-472
+infrahub_sync/__init__.py
+  s_0b3a9f5f0fed9f::t_056a265812950f 1091
+  s_0b3a9f5f0fed9f::t_e52f4be03941fe 1092-1101
+  s_0b3a9f5f0fed9f::t_4a53ef92bfa0a0 30
+tests/plan/infrahub_warm_fixtures.py
+  s_0b3a9f5f0fed9f::t_e99572e9a34cd7 183-186
+  s_0b3a9f5f0fed9f::t_ad326d71d0d5c2 16
+  s_0b3a9f5f0fed9f::t_8f84cbf1c4db19 210
+  s_0b3a9f5f0fed9f::t_e4434818449778 195
+  s_0b3a9f5f0fed9f::t_ba7775ceaa04c1 224-227
+  s_0b3a9f5f0fed9f::t_53849dfce5db6e 235-243
+tests/plan/test_infrahub_warm_destination.py
+  s_0b3a9f5f0fed9f::t_98f0497e3d3d58 258
+  s_0b3a9f5f0fed9f::t_173779c80c6397 427-460
+  s_0b3a9f5f0fed9f::t_5fb8ba0257ea50 266
+infrahub_sync/cache/incremental.py
+  s_0b3a9f5f0fed9f::t_c0d247ae60178b 421-425,434-437
+dev/knowledge/incremental-and-cache.md
+  s_0b3a9f5f0fed9f::t_0a4546960c1239 149
+  s_0b3a9f5f0fed9f::t_0c1cddd817b91f 60-66
+  s_0b3a9f5f0fed9f::t_2696e0a4a91122 137-148,150
+  s_0b3a9f5f0fed9f::t_3f9c4a5be635ea 208
+dev/specs/038-infrahub-incremental-read/research.md
+  s_0b3a9f5f0fed9f::t_36c138bed2b438 101-112
+infrahub_sync/adapters/infrahub.py
+  s_0b3a9f5f0fed9f::t_b3256336cf5b9e 157,160
+  s_0b3a9f5f0fed9f::t_bb23ec4ebfa37b 4,1551-1552,1568
+  s_0b3a9f5f0fed9f::t_4a53ef92bfa0a0 181
+  s_0b3a9f5f0fed9f::t_44f54d45debfb8 1514-1518,1545-1550,1553-1567,1569-1573
+  s_0b3a9f5f0fed9f::t_3e8f3c6bf1fb85 158-159
+  s_0b3a9f5f0fed9f::t_e3748fde820eb4 1574
+tests/cache/test_destination_warm_read.py
+  s_0b3a9f5f0fed9f::t_caaa4533a7e446 314-349,351-394
+  s_0b3a9f5f0fed9f::t_65836028dc9e9b 350
+dev/specs/038-infrahub-incremental-read/contracts/warm-destination-read.md
+  s_0b3a9f5f0fed9f::t_c189c5175cbc60 28-43
+  s_0b3a9f5f0fed9f::t_70a734f51661fc 3-4
+dev/specs/038-infrahub-incremental-read/data-model.md
+  s_0b3a9f5f0fed9f::t_57ccc94161006a 55
+  s_0b3a9f5f0fed9f::t_2cf2f114ddd810 32-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0caec9fbd0fdfef55e60dd37e6fc9e0d49bf25f8",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
