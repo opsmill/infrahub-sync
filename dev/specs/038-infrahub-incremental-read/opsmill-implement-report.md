@@ -1,0 +1,96 @@
+# Implementation report: read only the changed nodes of an Infrahub destination
+
+**Status**: INCOMPLETE. All 28 tasks are done, but the opt-in integration test of FR-015 has not
+run, because no Infrahub server was running (see §3 and §4).
+
+- Feature: spec 038, `038-infrahub-incremental-read`
+- Spec folder: `dev/specs/038-infrahub-incremental-read`
+- Base commit: `b60ccae80` (tasks and alignment check)
+- Head commit: `4ca5a2250`
+- Change: 23 files, 4,199 lines added, 170 removed. Nothing pushed, no pull request.
+
+## 1. What the product does now
+
+Nothing changes for an operator: the product `InfrahubAdapter` still has no
+`safe_cursor_before_load`, so every plan reads Infrahub in full, and the service keeps
+`full_extract=True`. The engine's warm read of an Infrahub destination is now correct and tested
+behind a test adapter that supplies a safe cursor.
+
+## 2. Chunk ledger
+
+| # | Chunk (tasks.md phase) | Tasks | ✅ / ⚠️ / ❌ | Commits | Flagged upward |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Phase 1: Setup, the request and the relationship check | 2 | 1 / 1 / 0 | `4dff0e282` | T002 not run: no Infrahub server. The "preview stack" named in the spec and plan has been removed from the repository (`dev/guidelines/testing-tiers.md`); the test uses the development stack settings. The merge case writes to `main`; run it only on a disposable Infrahub. |
+| 2 | Phase 2: Foundational | 2 | 2 / 0 / 0 | `1ed661535` | A pylint `too-many-public-methods` disable on `DiffSyncMixin`. A second plan needs a new fake client over the same node state. |
+| 3 | Phase 3: US2, metadata gate and changed-node read | 5 | 5 / 0 / 0 | `cb843ae80`, `0fe48c3df` | `_read_all` sends a read with the `updated_at` filter to `client.filters`. Code written before tests. |
+| 4 | Phase 4: US3, Infrahub id-only read | 2 | 2 / 0 / 0 | `ac3a8edf9` | Pages through `execute_graphql` with `client.pagination_size`. |
+| 5 | Phase 5: US3, renames, collisions, deleted nodes | 4 | 4 / 0 / 0 | `8f8553510` | A new `local_id` under the same unique id is now a collision (one existing test changed its expected result). |
+| 6 | Phase 6: US3, identity mark, peers, log line | 5 | 5 / 0 / 0 | `5336992cf`, `6504db5e9` | Older tests that wrote side-B snapshots by hand gained the `unique` mark. Two source-side reasons named the wrong cause; fixed in chunk 7. |
+| 7 | Phase 7: US1 and US4, end to end | 5 | 5 / 0 / 0 | `d3b00a1f1` | No defect found; the tests were shown to fail when two key lines were removed. Second plan of 11,000 devices: 2 nodes read with values (11,006 on the first plan), 4 peers, 11,005 ids. |
+| 8 | Phase 8: Polish | 3 | 2 / 1 / 0 | `c191501e4` | `infrahub-sync list` does not exist in the v3 CLI (AGENTS.md is out of date); every other checkpoint command passed. A log-filter test was narrowed because of the new `Kind read` line. |
+| — | Review fixes | — | — | `fea89e0b3`, `0caec9fbd`, `4ca5a2250` | See §5. |
+
+## 3. Tasks not completed
+
+All 28 boxes are ticked. Two tasks are partial:
+
+- **T002**: the six tests of `tests/integration/test_infrahub_updated_at_relationships.py` are
+  written and collected, but have not run against Infrahub. `infrahub-request.md` therefore still
+  says "Not run yet" for the relationship results.
+- **T028**: `uv run infrahub-sync list --directory examples/` fails with "No such command 'list'",
+  on the base commit as well; the command is not part of the v3 CLI.
+
+## 4. Local-pass evidence
+
+Environment for every row: macOS, Python 3.11.8, the venv synced with
+`uv sync --frozen --extra dev --extra prefect --extra service` (the CI extras), commands run
+with `uv run --no-sync`.
+
+| Test id | Type | Run command | Passed at (ISO 8601) | Environment context | Verbatim pass line |
+| --- | --- | --- | --- | --- | --- |
+| `tests/integration/test_infrahub_updated_at_relationships.py` (6 tests) | integration | `INFRAHUB_ADDRESS=http://127.0.0.1:8000 INFRAHUB_API_TOKEN=<dev token> uv run pytest -m integration tests/integration/test_infrahub_updated_at_relationships.py` | deferred — no Infrahub server running | needs the development Infrahub stack | collection only: `6 tests collected in 0.39s`; without a server: `6 skipped in 2.69s` |
+| `tests/cache/test_destination_warm_read.py` (default hook, `implements_…`) and `tests/plan/test_infrahub_warm_fixtures.py` (chunk 2, 16 tests) | unit | `uv run pytest -v tests/cache/test_destination_warm_read.py tests/plan/test_infrahub_warm_fixtures.py` | 2026-12-11T10:15:44Z | n/a | `16 passed in 0.21s` |
+| `tests/adapters/test_infrahub_incremental.py` and `test_infrahub_metadata_read.py`: cursor tier (3), no product safe cursor, field selection, missing peers in pages `[1, 100, 1000]`, exclusive bound, two renamed metadata tests, `test_list_changed_since_uses_updated_at_filter` (chunk 3) | unit | `uv run pytest -q tests/adapters/test_infrahub_incremental.py tests/adapters/test_infrahub_metadata_read.py` | 2026-12-11T10:23:11Z | n/a | `47 passed in 0.49s` |
+| `tests/adapters/test_infrahub_incremental.py -k existing_local_ids` (chunk 4, 8 cases) | unit | `uv run pytest -q tests/adapters/test_infrahub_incremental.py -k existing_local_ids` | 2026-12-11T10:25:41Z | n/a | `8 passed, 17 deselected in 0.26s` |
+| `tests/cache/test_destination_warm_read.py`: renames, collision, drops, engine fallbacks; changed stubs in `test_safe_watermarks.py`, `test_incremental_engine.py`, `test_destination_local_id_snapshot.py` (chunk 5) | unit | `uv run pytest -q tests/cache/ tests/plan/test_warm_read_problems.py tests/plan/test_source_identity_collision.py tests/test_potenda_plan_artifact.py tests/adapters/test_infrahub_incremental.py` | 2026-12-11T10:33:30Z | n/a | `279 passed in 2.71s` |
+| `tests/cache/test_destination_warm_read.py -k "mark or peer or log"` and `tests/plan/test_warm_read_problems.py::test_log_one_kind_read_line_per_source_kind_of_the_read_loop` (chunk 6) | unit | `uv run --no-sync pytest -q tests/cache/test_destination_warm_read.py tests/cache/test_destination_local_id_snapshot.py tests/cache/test_incremental_engine.py tests/plan/test_warm_read_problems.py` | 2026-12-11T10:56:19Z | n/a | `60 passed in 1.05s` |
+| `tests/plan/test_infrahub_warm_destination.py` (7 unit tests) and the two source-reason tests of `test_warm_read_problems.py` (chunk 7) | unit | `uv run --no-sync pytest -q tests/plan/test_infrahub_warm_destination.py tests/plan/test_warm_read_problems.py tests/cache/test_destination_warm_read.py` | 2026-12-11T11:02:59Z | n/a | `57 passed, 1 deselected in 1.08s` |
+| `test_second_plan_reads_only_changed_nodes_and_proposes_what_a_full_plan_proposes[11000-devices]` | integration (fake client, no server) | `uv run --no-sync pytest -q tests/plan/test_infrahub_warm_destination.py -m integration -s -p no:randomly` | 2026-12-11T11:02:36Z | fake client | `1 passed, 7 deselected in 3.73s` |
+| `tests/test_potenda_read_progress.py` (filter narrowed, chunk 8) | unit | `uv run --no-sync pytest -q tests/test_potenda_read_progress.py` | 2026-12-11T11:08Z | n/a | `17 passed in 0.23s` |
+| Review fixes, round 1 (15 new tests: unknown ids, integer ids, no `local_id`, `peer_kinds_of`, ambiguous snapshot, renamed peer without `reference`; renamed `test_an_unkeyable_destination_overlap_reads_the_kind_in_full`) | unit | `uv run --no-sync pytest -q -n auto tests/cache tests/plan tests/adapters tests/test_potenda_plan_artifact.py tests/test_potenda_read_progress.py` | 2026-12-11T11:45:02Z | n/a | `1732 passed, 2 xfailed, 18 warnings in 4.92s` |
+| Review fixes, round 2 (confirmation read: 13 new tests, including `test_a_node_skipped_by_a_deletion_between_two_pages_keeps_its_record`) | unit | `uv run --no-sync pytest -q -n auto tests/cache tests/plan tests/adapters tests/test_potenda_plan_artifact.py tests/test_potenda_read_progress.py` | 2026-12-11T12:03:41Z | n/a | `1745 passed, 2 xfailed, 18 warnings in 5.25s` |
+| Unit tier | unit | `uv run --no-sync invoke tests.tests-unit` | 2026-12-11T11:57:41Z (on `0caec9fbd`; `4ca5a2250` changes wording only) | n/a | `16705 passed, 7 skipped, 6 xfailed, 168 warnings in 143.54s (0:02:23)` |
+
+## 5. Review findings
+
+Review mode: command (/code-review), at the `xhigh` level it reused.
+
+| Severity | File | Finding | Outcome |
+| --- | --- | --- | --- |
+| important | `infrahub_sync/adapters/infrahub.py` | The id-only read pages by offset; a node deleted between two pages hides another node's id, and its record is dropped. | Fixed in `0caec9fbd`. The first fix (`fea89e0b3`) pinned every page with `at` from the sync host's clock, which the project rejects as a source of time for Infrahub. It was replaced: ids missing from the id-only read are confirmed by a read by id (`confirm_missing_local_ids`), and only confirmed ids are dropped. |
+| important | `infrahub_sync/potenda/__init__.py` | Ids returned by the id-only read that no record carries were ignored, so a skipped node stayed missing. | Fixed in `fea89e0b3`: the kind reads in full (reason `id-only read found unknown ids`). |
+| important | `infrahub_sync/potenda/__init__.py` | Integer ids never matched the stored text ids, so every record was dropped. | Fixed in `fea89e0b3`: ids compared as text on both sides. |
+| important | `infrahub_sync/cache/incremental.py` | A record without `local_id` was dropped as if deleted. | Fixed in `fea89e0b3`: the kind reads in full (reason `no local_id`); the drop never removes such a record. |
+| important | `infrahub_sync/potenda/__init__.py` | Referrers were found only through `reference`, but the Infrahub conversion stores peer ids for every mapped relationship. | Fixed in `fea89e0b3`: new hook `peer_kinds_of`, implemented on `InfrahubAdapter` from the destination schema, including generics. |
+| important | `infrahub_sync/potenda/__init__.py` | A rename of the node hidden by an ambiguous snapshot was not seen. | Fixed in `fea89e0b3`: a kind read in full whose snapshot is not marked `unique` counts as changed in identity. |
+
+No finding was deferred.
+
+## 6. Autonomous decisions
+
+- The venv had drifted from CI (an earlier `uv run` removed the `prefect` and `service` extras), which made 403 service tests error. I synced it with the CI extras and made every chunk use `uv run --no-sync`.
+- Phase 6 logged two source-side reasons that named the wrong cause. Phase 7 added the reasons `no changed-record read` and `problems in changed records`, and recorded them in `data-model.md` and `tasks.md`.
+- For FR-014, a kind read in full on a warm run counts as changed in identity only when its identities moved compared with its snapshot (or its snapshot is not marked `unique`), so built-in kinds that always read in full do not force their referrers to full reads.
+- The review's first `at` fix was replaced by a confirmation read, because it depended on the sync host's clock.
+- Review findings were all fixed rather than deferred, because each one could drop or keep a record wrongly on a warm read.
+- Kinds that may now read in full on every warm plan: a kind whose full read stores fewer records than the destination has nodes (unknown ids), and every referrer of a kind that stays ambiguous.
+- `peer_kinds_of`: configuration validation accepts a mapped relationship field without `reference` (read from the code, not run).
+- The confirmation read writes the ids into the query text, not as a GraphQL variable. No real Infrahub server ran the id-only read or the confirmation read.
+
+## 7. Suggested next steps
+
+1. Start the development Infrahub stack (no v2 stack at the same time), run the integration test of FR-015, and copy its results into `infrahub-request.md`.
+2. Review and send `infrahub-request.md` to the Infrahub team.
+3. Decide the open product questions in spec.md: delete proposals on a warm plan, the `full_resync_every` cadence, how the operator learns that a warm plan proposed no delete, and the agent defaults of 2026-12-11.
+4. Replace the "preview stack" in spec.md, plan.md and quickstart.md with the development stack, and remove `infrahub-sync list` from AGENTS.md (separate change).
+5. When ready, open a pull request into `feature/v3-develop` with a `changes/*` label; the changelog fragment `changelog/+infrahub-warm-read.housekeeping.md` is in place.
