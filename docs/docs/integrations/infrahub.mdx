@@ -102,11 +102,9 @@ Only the destination named `infrahub` has branches. The destination branch, the 
 
 ### Page size and parallel reads
 
-A plan reads every node of each mapped kind. The adapter reads a kind in pages of `pagination_size` nodes and requests up to `max_concurrent_execution` pages at the same time. With a larger page, a read sends fewer requests and each response is larger. Reading more pages at the same time adds load on the Infrahub server, and an Infrahub source and an Infrahub destination can each send `max_concurrent_execution` requests at once. To read the pages one after another, set `max_concurrent_execution: 1`.
+A plan reads every node of each mapped kind. The adapter reads a kind in pages of `pagination_size` nodes and requests up to `max_concurrent_execution` pages at the same time. With a larger page, a read sends fewer requests and each response is larger. Reading more pages at the same time adds load on the Infrahub server. A plan reads the source system and the destination at the same time, so an Infrahub source and an Infrahub destination can each send `max_concurrent_execution` requests at once. To read the pages one after another, set `max_concurrent_execution: 1`.
 
 Each setting takes precedence over the worker's `INFRAHUB_PAGINATION_SIZE` or `INFRAHUB_MAX_CONCURRENT_EXECUTION` variable. When neither is set, the page size is 500 and the adapter reads 5 pages at the same time.
-
-{/* TODO(Q6): whether a plan reads the source and the destination at the same time is not known (documentation plan, open question 19). The Sync maintainers can confirm; then say it here. */}
 
 `parallel_read_kinds` listed the kinds whose pages were read in parallel. The adapter now reads the pages of every kind in parallel when `max_concurrent_execution` is above 1, so the list has no effect. A sync configuration that sets it to a list of kinds named in `schema_mapping` still registers and syncs; remove it when you next change the file. Registration refuses it with `invalid-parallel-read-kinds` when the value is not such a list, or when the block is the source.
 

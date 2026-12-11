@@ -44,10 +44,12 @@ An adapter source is a Git repository that an install reads: a name, an `https:/
 An administrator records the adapter source once. This example records the OpsMill repository, which holds the maintained adapters:
 
 ```bash
-infrahub-sync adapters sources create opsmill --public --address https://github.com/opsmill/infrahub-sync-adapters
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
 ```
 
-{/* TODO(release): `opsmill/infrahub-sync-adapters` is private at this commit and has no tag. `--public` records a source with no token, for a public repository; for a private repository, leave `--public` out and the command asks for a token. The maintainers of the adapters repository can say whether it is public at release. */}
+The `opsmill/infrahub-sync-adapters` repository is private today, so the command asks for a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. The repository has no tag yet. */}
 
 These commands list, view, change and delete adapter sources:
 
@@ -118,7 +120,7 @@ with SyncClient.from_environment() as client:
 `reason` is optional. `check=True` runs every check and stores nothing. The call waits up to 660 seconds for the answer. A refusal raises `APIError` with the code of the refusal.
 
   </TabItem>
-  <TabItem value="http" label="HTTP API">
+  <TabItem value="api" label="HTTP API">
 
 ```bash
 curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/adapters/install/adapter-source" \

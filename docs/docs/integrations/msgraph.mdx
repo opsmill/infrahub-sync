@@ -39,10 +39,13 @@ The adapter is a project of the `opsmill/infrahub-sync-adapters` repository, in 
 {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
 ```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters --public
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
 infrahub-sync adapters install --source opsmill --ref msgraphsync/v1.0.1 --directory adapters/msgraphsync
 infrahub-sync adapters show msgraphsync
 ```
+
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
 Each sync worker then installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. For the install, see [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version); for the mount, see [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
 

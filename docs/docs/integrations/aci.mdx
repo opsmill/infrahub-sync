@@ -36,12 +36,15 @@ The adapter needs no library other than those that Infrahub Sync provides.
 
 To install version 1.0.1, an administrator records the repository as an adapter source once, and an Adapter Manager or an administrator installs the version:
 
-{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters, and that the repository is public. It is private today, so `--public` works only after it is published. */}
+{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
 ```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters --public
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
 infrahub-sync adapters install --source opsmill --ref aci/v1.0.1 --directory adapters/aci
 ```
+
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
 ## Stored credential
 

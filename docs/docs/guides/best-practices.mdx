@@ -52,7 +52,7 @@ The count of failed syncs in a row belongs to each schedule, so repeated failure
 
 Two sync configurations that map different attributes of the same kind do not overwrite each other's attributes, because a sync does not change an attribute that its mapping does not name. Two that map the same attribute overwrite each other, and the value is the one from the sync that wrote last.
 
-{/* TODO: when two sync configurations map the same kind, whether each plan lists the nodes that only the other configuration wrote as deletes is not known. A maintainer can answer (question 24). */}
+When two sync configurations map the same kind, the plan of each lists a deletion for every node of that kind that only the other sync configuration wrote. A plan reads every node of each mapped kind in Infrahub, and does not select the nodes by sync configuration, so a node with no record in this sync configuration's source system counts as a deletion. The plan lists these deletions only when Infrahub Sync read both the source system and the destination in full, and an apply never runs a deletion, so the nodes stay in Infrahub. See [What a plan lists and what it does not apply](../plan-and-apply/overview.mdx#what-a-plan-lists-and-what-it-does-not-apply).
 
 ## 5. Monitor the schedule and choose a recovery
 

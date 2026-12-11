@@ -49,7 +49,7 @@ with SyncClient.from_environment(timeout=30) as client:
 Use `plan_failure`, `sync_failure` or `verify_failure` for the other stages.
 
   </TabItem>
-  <TabItem value="http" label="HTTP API">
+  <TabItem value="api" label="HTTP API">
 
 ```bash
 curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/results"
@@ -198,7 +198,7 @@ with SyncClient.from_environment(timeout=30) as client:
 Each entry of `report` holds `operation_id`, `kind`, `action` and `state`.
 
   </TabItem>
-  <TabItem value="http" label="HTTP API">
+  <TabItem value="api" label="HTTP API">
 
 ```bash
 curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/verify" \
@@ -274,7 +274,7 @@ with SyncClient.from_environment(timeout=30) as client:
 When the plan leaves out records, add `confirm_left_out=True`.
 
   </TabItem>
-  <TabItem value="http" label="HTTP API">
+  <TabItem value="api" label="HTTP API">
 
 ```bash
 curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/resume" \

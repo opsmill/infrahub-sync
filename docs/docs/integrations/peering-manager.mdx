@@ -53,9 +53,12 @@ You need four things before the first sync:
   {/* TODO(release): no tag is published in opsmill/infrahub-sync-adapters yet; confirm the tag name `peeringmanager/v<version>` of the version to install. main holds version 1.2.1. */}
 
   ```bash
-  infrahub-sync adapters sources create opsmill --public --address https://github.com/opsmill/infrahub-sync-adapters
+  infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
   infrahub-sync adapters install --source opsmill --ref peeringmanager/v1.2.1 --directory adapters/peeringmanager
   ```
+
+  `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+  {/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
   Without an active version, registration refuses the sync configuration with `missing-adapter`, and a sync of a registered configuration fails with `adapter-not-installed`.
 - **A Peering Manager API token.** A token that Peering Manager created with **Write enabled** cleared restricts requests to read operations, as the [Peering Manager REST API documentation](https://docs.peering-manager.net/integrations/rest-api/) describes. As a source, the adapter sends only `GET` requests, so that token is enough. As a destination, the adapter sends `POST` and `PATCH` requests, so the token needs **Write enabled**. Peering Manager users create tokens on the API tokens page of their profile.
