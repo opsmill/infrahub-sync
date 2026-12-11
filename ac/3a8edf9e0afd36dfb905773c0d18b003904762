@@ -1,0 +1,27 @@
+infrahub_sync/adapters/infrahub.py
+  s_0b3a9f5f0fed9f::t_befb03268539fa 155
+  s_0b3a9f5f0fed9f::t_5c49389360f5fc 1503-1536
+  s_0b3a9f5f0fed9f::t_cacf7125657703 153-154,156
+tests/adapters/test_infrahub_incremental.py
+  s_0b3a9f5f0fed9f::t_92fa5d5b2195af 1,6,9
+  s_0b3a9f5f0fed9f::t_bf1510504d5aef 327-423
+dev/specs/038-infrahub-incremental-read/tasks.md
+  s_0b3a9f5f0fed9f::t_881b852a6afe35 60
+  s_0b3a9f5f0fed9f::t_bfa1a321e4914b 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac3a8edf9e0afd36dfb905773c0d18b003904762",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
