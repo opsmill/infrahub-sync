@@ -7,7 +7,6 @@ Set UPDATE_DOCS_SCREENSHOTS=1 to write the images after all pages pass.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import socket
@@ -38,6 +37,7 @@ from playwright.sync_api import (  # ty: ignore[unresolved-import] - optional sc
 )
 
 from infrahub_sync.account_roles import Permission, Role
+from infrahub_sync.configuration.models import SyncConfiguration
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -50,6 +50,8 @@ CONFIGURATION_FILE = ROOT / "scripts/ui_screenshot_configuration.yml"
 VIEWPORT: ViewportSize = {"width": 1200, "height": 765}
 TALL_VIEWPORT: ViewportSize = {"width": 1200, "height": 1500}
 FROZEN_TIME = datetime(2026, 11, 28, 21, 15, tzinfo=UTC)
+# The next-starts search window of the Sync API (NEXT_STARTS_SEARCH_WINDOW in infrahub_sync/service/schedules.py).
+NEXT_STARTS_SEARCH_WINDOW = timedelta(days=5 * 366)
 SCREENSHOT_STYLE = 'button[aria-label="Open TanStack Devtools"] { display: none !important; }'
 DETAIL_PARTS = 3
 NESTED_PARTS = 4
@@ -136,7 +138,7 @@ def _next_starts(cron: str, timezone: str, count: int) -> list[str]:
     """
     minute, hour, day, month, weekday = cron.split()
     moment = FROZEN_TIME.astimezone(ZoneInfo(timezone)).replace(second=0, microsecond=0)
-    limit = moment + timedelta(days=366)
+    limit = moment + NEXT_STARTS_SEARCH_WINDOW
     starts: list[str] = []
     while len(starts) < count and moment < limit:
         moment += timedelta(minutes=1)
@@ -231,7 +233,8 @@ class SampleAPI:
             starts = _next_starts(body["cron"], body["timezone"], int(body.get("count") or 5))
         except (KeyError, TypeError, ValueError):
             return None
-        return {"cron": body["cron"], "timezone": body["timezone"], "starts": starts, "searched_until": starts[-1]}
+        searched_until = (FROZEN_TIME + NEXT_STARTS_SEARCH_WINDOW).isoformat().replace("+00:00", "Z")
+        return {"cron": body["cron"], "timezone": body["timezone"], "starts": starts, "searched_until": searched_until}
 
     def _get(self, path: str, query: dict[str, list[str]]) -> Any:  # noqa: ANN401 - heterogeneous fixture JSON
         """Return the relevant fixed response for a GET request."""
@@ -298,13 +301,18 @@ class SampleAPI:
 
     @staticmethod
     def _check(body: Any) -> dict[str, Any] | None:  # noqa: ANN401 - request JSON
-        """Answer the check of a dropped configuration file as valid against the destination."""
+        """Answer the check of a dropped configuration file as valid against the destination.
+
+        The checksum and the declared content come from the sync configuration model, as the Sync
+        API computes them, so they match what a registration would store.
+        """
         document = body.get("document") if isinstance(body, dict) else None
         if not isinstance(document, str):
             return None
+        configuration = SyncConfiguration.model_validate(yaml.safe_load(document))
         return {
-            "configuration_checksum": hashlib.sha256(document.encode()).hexdigest(),
-            "declared_content": yaml.safe_load(document),
+            "configuration_checksum": configuration.checksum(),
+            "declared_content": configuration.declared_content(),
             "destination_read": "read",
             "destination_schema_fingerprint": "illustrative-schema",
             "findings": [],
