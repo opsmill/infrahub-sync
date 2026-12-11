@@ -1,0 +1,27 @@
+dev/specs/038-infrahub-incremental-read/contracts/warm-destination-read.md
+  s_0b3a9f5f0fed9f::t_4b6eaf8bdf6bd4 38-40
+infrahub_sync/__init__.py
+  s_0b3a9f5f0fed9f::t_3b8be7d47d2c25 1098-1099
+  s_0b3a9f5f0fed9f::t_2324de18dee898 1097
+infrahub_sync/potenda/__init__.py
+  s_0b3a9f5f0fed9f::t_f65071b56b4e01 460-461
+dev/knowledge/incremental-and-cache.md
+  s_0b3a9f5f0fed9f::t_e68afcd07d4f3d 63-64
+  s_0b3a9f5f0fed9f::t_292a5140da3d01 149-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4ca5a2250273272188d6e045237e6e8358cf1c60",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
