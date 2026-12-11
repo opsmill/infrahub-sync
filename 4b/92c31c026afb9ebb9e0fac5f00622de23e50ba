@@ -1,0 +1,19 @@
+dev/specs/038-infrahub-incremental-read/infrahub-request.md
+  s_0b3a9f5f0fed9f::t_8f939babaa40c1 166-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4b92c31c026afb9ebb9e0fac5f00622de23e50ba",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
