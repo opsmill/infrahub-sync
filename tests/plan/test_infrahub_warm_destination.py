@@ -79,8 +79,11 @@ def _cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------------------
 
 
-def _config() -> SyncInstance:
-    """The sync of sites, tags and devices; a device references its site and its tags."""
+def _config(*, tags_reference: bool = True) -> SyncInstance:
+    """The sync of sites, tags and devices; a device references its site and its tags.
+
+    Without `tags_reference`, the devices map `tags` with no `reference`.
+    """
 
     def model(kind: str, fields: list[SchemaMappingField]) -> SchemaMappingModel:
         return SchemaMappingModel(name=kind, mapping=kind, identifiers=["name"], fields=fields)
@@ -99,7 +102,12 @@ def _config() -> SyncInstance:
             model(TAG_KIND, [field("name")]),
             model(
                 DEVICE_KIND,
-                [field("name"), field("description"), field("site", SITE_KIND), field("tags", TAG_KIND)],
+                [
+                    field("name"),
+                    field("description"),
+                    field("site", SITE_KIND),
+                    field("tags", TAG_KIND if tags_reference else None),
+                ],
             ),
         ],
     )
@@ -246,13 +254,14 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
     force_full: bool = False,
     retain: bool = False,
     schema_subhash: str = SCHEMA_SUBHASH,
+    tags_reference: bool = True,
 ) -> Plan:
     """Plan the sync of `records` to a destination holding `nodes`, with a new client.
 
     A new client each plan: the SDK store keeps every node a client read. With `retain`, the
     run is recorded as a successful dry run, so the next plan can read warm from it.
     """
-    config = _config()
+    config = _config(tags_reference=tags_reference)
     client = WarmClient(nodes)
     destination = destination_class(client)
     destination.config = config
@@ -376,6 +385,25 @@ def test_a_renamed_peer_sends_its_referrers_to_a_full_read_and_the_plans_agree()
         operation["identity"]["name"] for operation in warm.creates_and_updates() if operation["action"] == "update"
     }
     assert {_device_name(index) for index in range(1, 30, 3)} <= updated
+
+
+def test_a_renamed_peer_mapped_without_reference_sends_its_referrers_to_a_full_read() -> None:
+    """A tag renamed at the destination, devices mapping `tags` with no `reference`: devices read in full."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    run_plan(nodes, records, FIRST_RUN, retain=True, tags_reference=False)
+    nodes.rename(TAG_KIND, "tag-1", "silver-renamed")
+
+    warm = run_plan(nodes, records, SECOND_RUN, tags_reference=False)
+    full = run_plan(nodes, records, FULL_RUN, force_full=True, tags_reference=False)
+
+    assert sorted(warm.kind_reads) == [
+        (DEVICE_KIND, "full", "peer changed identity"),
+        (SITE_KIND, "warm", "changed nodes only"),
+        (TAG_KIND, "warm", "changed nodes only"),
+    ]
+    assert warm.creates_and_updates() == full.creates_and_updates()
+    assert warm.stored() == full.stored()
 
 
 def test_an_added_node_is_read_and_planned_as_a_full_plan_plans_it() -> None:

@@ -50,8 +50,10 @@ For an Infrahub destination, kinds of built-in nodes never get a cursor, because
 | 7 | Side B: the snapshot's identity mark is `unique`. | `identity ambiguity` |
 | 8 | Side B: the adapter implements `list_existing_local_ids`. | `no id-only read` |
 | 9 | Side B: no collision while merging. | `identity collision` |
-| 10 | Side B: the id-only read succeeds and returns ids when the snapshot held records. | `id-only read failed` |
-| 11 | Side B: no peer kind changed identity in this read. | `peer changed identity` |
+| 10 | Side B: every changed node and every stored record of the kind carries a `local_id`. | `no local_id` |
+| 11 | Side B: the id-only read succeeds and returns ids when the snapshot held records. | `id-only read failed` |
+| 12 | Side B: every id the id-only read returns is the `local_id` of a stored record, compared as text. | `id-only read found unknown ids` |
+| 13 | Side B: no peer kind changed identity in this read. A peer kind read in full whose snapshot is not marked `unique` counts as changed. | `peer changed identity` |
 
 A source with the read loop (`_load_source_kinds`) checks 1 to 5, then the checks below; it
 also logs `peer changed identity` when a peer kind it references was read with problems or

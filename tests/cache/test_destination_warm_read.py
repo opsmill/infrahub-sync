@@ -236,16 +236,17 @@ SNAPSHOT_ROWS: list[dict[str, Any]] = [
 ]
 
 
-def _warm_potenda(tmp_path: Path, destination: Adapter) -> Potenda:
-    """A `Potenda` whose previous run holds a side-B snapshot of `SNAPSHOT_ROWS` and a safe cursor."""
+def _warm_potenda(tmp_path: Path, destination: Adapter, rows: list[dict[str, Any]] | None = None) -> Potenda:
+    """A `Potenda` whose previous run holds a side-B snapshot of `rows` (`SNAPSHOT_ROWS`) and a safe cursor."""
+    rows = SNAPSHOT_ROWS if rows is None else rows
     prev_run = tmp_path / "2026-05-17T10-00-00Z"
     prev_run.mkdir(parents=True)
     write_resource_side(
         run_dir=prev_run,
         side="B",
         resource="InfraDevice",
-        rows=SNAPSHOT_ROWS,
-        source_ids=[str(row["name"]) for row in SNAPSHOT_ROWS],
+        rows=rows,
+        source_ids=[str(row["name"]) for row in rows],
         extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
         metadata=destination_identity_metadata(ambiguous=False),
     )
@@ -322,6 +323,118 @@ def test_engine_reads_in_full_on_an_identity_collision(tmp_path: Path) -> None:
     assert potenda._side_full_extract["B"] is True
 
 
+def _device_kind_reads(events: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """The mode and reason of the `Kind read` line of the devices."""
+    return [
+        (event["mode"], event["reason"])
+        for event in events
+        if event.get("event") == "Kind read" and event["kind"] == "InfraDevice"
+    ]
+
+
+def test_engine_reads_in_full_when_the_id_only_read_returns_an_unknown_id(tmp_path: Path) -> None:
+    """A node id that no record carries after the merge is a node the snapshot missed, so the kind reads in full."""
+    destination = _IdOnlyDestination(existing=["L1", "L2", "L9"])
+    potenda = _warm_potenda(tmp_path, destination)
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.calls == ["delta", "ids", "model_loader"]
+    assert _stored(destination) == {"full-1": "F1", "full-2": "F2"}
+    assert _device_kind_reads(events) == [("full", "id-only read found unknown ids")]
+    assert potenda._side_full_extract["B"] is True
+
+
+def test_engine_compares_integer_node_ids_as_text(tmp_path: Path) -> None:
+    """Node ids the id-only read yields as integers match the records' text ids: nothing dropped, the kind stays warm."""
+    rows = [{"name": "device-a", "local_id": "1"}, {"name": "device-b", "local_id": "2"}]
+    destination = _IdOnlyDestination(existing=[1, 2])  # ty: ignore[invalid-argument-type]
+    potenda = _warm_potenda(tmp_path, destination, rows)
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert _stored(destination) == {"device-a": "1", "device-b": "2"}
+    assert "model_loader" not in destination.calls
+    assert _device_kind_reads(events) == [("warm", "changed nodes only")]
+
+
+def test_engine_reads_in_full_when_a_stored_record_has_no_local_id(tmp_path: Path) -> None:
+    """A snapshot record without a node id cannot be matched with the id-only read, so the kind reads in full."""
+    rows = [{"name": "device-a", "local_id": "L1"}, {"name": "device-b", "local_id": None}]
+    destination = _IdOnlyDestination(existing=["L1", "L2"])
+    potenda = _warm_potenda(tmp_path, destination, rows)
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert "model_loader" in destination.calls
+    assert _stored(destination) == {"full-1": "F1", "full-2": "F2"}
+    assert _device_kind_reads(events) == [("full", "no local_id")]
+
+
+@pytest.mark.parametrize(
+    "delta",
+    [
+        pytest.param({"name": "device-a", "description": "new"}, id="known-identity"),
+        pytest.param({"name": "device-c"}, id="new-identity"),
+    ],
+)
+def test_engine_reads_in_full_when_a_changed_node_has_no_local_id(tmp_path: Path, delta: dict[str, Any]) -> None:
+    """A changed node without a node id, under a stored identity or a new one, sends the kind to a full read."""
+    destination = _IdOnlyDestination(deltas=[delta], existing=["L1", "L2"])
+    potenda = _warm_potenda(tmp_path, destination)
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert "model_loader" in destination.calls
+    assert _stored(destination) == {"full-1": "F1", "full-2": "F2"}
+    assert _device_kind_reads(events) == [("full", "no local_id")]
+
+
+def test_drop_missing_local_ids_keeps_a_record_without_local_id() -> None:
+    """A record with no node id is never removed: the id-only read cannot tell whether its node exists."""
+    adapter = _ChangedRows(rows=[])
+    adapter.add(_Device(name="device-a", local_id="L1"))
+    adapter.add(_Device(name="device-b", local_id=None))
+
+    dropped = drop_missing_local_ids(adapter, "InfraDevice", _Device, {"L2"})
+
+    assert dropped == 1
+    assert _stored(adapter) == {"device-b": None}
+
+
+class _IntDevice(DiffSyncModel):
+    """A destination model whose `local_id` is an integer, as some adapters return it."""
+
+    _modelname: ClassVar[str] = "InfraDevice"
+    _identifiers: ClassVar[tuple[str, ...]] = ("name",)
+    _attributes: ClassVar[tuple[str, ...]] = ()
+
+    name: str
+    local_id: int | None = None
+
+
+@pytest.mark.parametrize(
+    ("existing", "kept"),
+    [
+        pytest.param({1, 2}, {"device-a", "device-b"}, id="integer-ids"),
+        pytest.param({"1"}, {"device-a"}, id="text-ids"),
+    ],
+)
+def test_drop_missing_local_ids_compares_node_ids_as_text(existing: set[Any], kept: set[str]) -> None:
+    """Integer and text node ids match on both sides: the read's ids and the records' `local_id`."""
+    adapter = _ChangedRows(rows=[])
+    adapter.add(_IntDevice(name="device-a", local_id=1))
+    adapter.add(_IntDevice(name="device-b", local_id=2))
+
+    drop_missing_local_ids(adapter, "InfraDevice", _IntDevice, existing)
+
+    assert {item.name for item in adapter.get_all("InfraDevice")} == kept  # ty: ignore[unresolved-attribute]
+
+
 def test_engine_reads_in_full_without_an_id_only_read(tmp_path: Path) -> None:
     """A destination adapter without `list_existing_local_ids` reads its kinds in full."""
     destination = _PlainDestination(deltas=[{"name": "device-a2", "local_id": "L1"}])
@@ -354,6 +467,7 @@ KIND_READ_REASONS = frozenset(
         "no id-only read",
         "identity collision",
         "id-only read failed",
+        "id-only read found unknown ids",
         "peer changed identity",
         "changed nodes only",
         # Source side only (the read loop of `_load_source_kinds`).
@@ -473,14 +587,19 @@ def _kinds_potenda(  # noqa: PLR0913 - one keyword per part of the previous run
     top_level: list[str],
     references: dict[str, str] | None = None,
     mark: str | None = "unique",
+    marks: Mapping[str, str | None] | None = None,
     previous_run: bool = True,
     side: str = "B",
 ) -> Potenda:
-    """A `Potenda` whose previous run holds a marked snapshot and a safe cursor of each kind of `side`."""
+    """A `Potenda` whose previous run holds a marked snapshot and a safe cursor of each kind of `side`.
+
+    `marks` gives a kind its own mark; the other kinds carry `mark`.
+    """
     if previous_run:
         prev_run = tmp_path / "2026-05-17T10-00-00Z"
         prev_run.mkdir(parents=True)
         for kind in top_level:
+            kind_mark = (marks or {}).get(kind, mark)
             write_resource_side(
                 run_dir=prev_run,
                 side=side,
@@ -488,7 +607,7 @@ def _kinds_potenda(  # noqa: PLR0913 - one keyword per part of the previous run
                 rows=KIND_ROWS[kind],
                 source_ids=[str(row["name"]) for row in KIND_ROWS[kind]],
                 extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
-                metadata=None if mark is None else {IDENTITY_KEY.decode(): mark},
+                metadata=None if kind_mark is None else {IDENTITY_KEY.decode(): kind_mark},
             )
         (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
         (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
@@ -687,6 +806,75 @@ def test_a_peer_change_stops_where_identities_did_not_move(tmp_path: Path) -> No
     potenda.load_one_side(side="B", adapter=destination)
 
     assert destination.read_in_full() == {"LocationRack"}
+
+
+class _PeerKindsDestination(_KindsDestination):
+    """A destination whose devices hold site peers that the configuration maps without `reference`."""
+
+    def peer_kinds_of(self, model_name: str) -> set[str]:  # noqa: PLR6301
+        return {"LocationSite"} if model_name == "InfraDevice" else set()
+
+
+def test_a_peer_kind_the_adapter_names_sends_its_referrers_to_a_full_read(tmp_path: Path) -> None:
+    """A site renamed: devices, whose peers the adapter names as sites with no `reference`, read in full."""
+    destination = _PeerKindsDestination(deltas={"LocationSite": [{"name": "site-1b", "local_id": "S1"}]})
+    potenda = _kinds_potenda(tmp_path, destination, top_level=["LocationSite", "InfraDevice"])
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.read_in_full() == {"InfraDevice"}
+    assert sorted(_kind_reads(events)) == [
+        ("B", "InfraDevice", "full", "peer changed identity"),
+        ("B", "LocationSite", "warm", "changed nodes only"),
+    ]
+
+
+def test_the_default_peer_kinds_of_are_the_referenced_kinds() -> None:
+    """Without an override, an adapter's peer kinds of a kind are the kinds its mapping fields reference."""
+    adapter = _BareAdapter()
+    adapter.config = _kinds_config({"InfraDevice": "LocationSite"})
+
+    assert adapter.peer_kinds_of("InfraDevice") == {"LocationSite"}
+    assert adapter.peer_kinds_of("LocationSite") == set()
+
+
+def test_a_kind_with_an_ambiguous_snapshot_read_in_full_sends_its_referrers_to_a_full_read(tmp_path: Path) -> None:
+    """A snapshot of one record for two nodes cannot show a rename of the hidden node, so it counts as changed."""
+    destination = _KindsDestination()
+    potenda = _kinds_potenda(
+        tmp_path,
+        destination,
+        top_level=["LocationSite", "InfraDevice"],
+        references={"InfraDevice": "LocationSite"},
+        marks={"LocationSite": "ambiguous"},
+    )
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert destination.read_in_full() == {"LocationSite", "InfraDevice"}
+    assert sorted(_kind_reads(events)) == [
+        ("B", "InfraDevice", "full", "peer changed identity"),
+        ("B", "LocationSite", "full", "identity ambiguity"),
+    ]
+
+
+def test_a_kind_without_a_snapshot_read_in_full_keeps_its_referrers_warm(tmp_path: Path) -> None:
+    """A kind with no snapshot has no identities to compare, so its referrers stay warm (research R12)."""
+    destination = _KindsDestination()
+    potenda = _kinds_potenda(
+        tmp_path, destination, top_level=["LocationSite", "InfraDevice"], references={"InfraDevice": "LocationSite"}
+    )
+    (tmp_path / "2026-05-17T10-00-00Z" / "B" / "LocationSite.parquet").unlink()
+
+    with capture_logs() as events:
+        potenda.load_one_side(side="B", adapter=destination)
+
+    assert sorted(_kind_reads(events)) == [
+        ("B", "InfraDevice", "warm", "changed nodes only"),
+        ("B", "LocationSite", "full", "no snapshot"),
+    ]
 
 
 def test_log_one_kind_read_line_per_kind_and_side(tmp_path: Path) -> None:

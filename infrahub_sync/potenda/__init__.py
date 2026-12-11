@@ -253,6 +253,7 @@ _REASON_IDENTITY_AMBIGUITY = "identity ambiguity"
 _REASON_NO_ID_ONLY_READ = "no id-only read"
 _REASON_IDENTITY_COLLISION = "identity collision"
 _REASON_ID_ONLY_READ_FAILED = "id-only read failed"
+_REASON_ID_ONLY_READ_UNKNOWN_IDS = "id-only read found unknown ids"
 _REASON_PEER_CHANGED_IDENTITY = "peer changed identity"
 _REASON_CHANGED_NODES_ONLY = "changed nodes only"
 # Source side only: the source adapter has no changed-record read, or the warm read of a kind
@@ -381,6 +382,33 @@ def _read_destination_kind_in_full(
     return _DestinationKindRead(full_read_reason=reason)
 
 
+def _existing_local_ids(
+    adapter: Adapter, resource: str, model_cls: type[DiffSyncModel], snapshot_rows: int
+) -> tuple[set[str], str | None]:
+    """Read the node ids of a merged destination kind, as text, or the reason to read it in full.
+
+    The reason is set when a stored record carries no `local_id`, when the id-only read fails
+    or returns no id while the snapshot held records, and when it returns an id that no record
+    carries (research R5).
+    """
+    from infrahub_sync.cache.incremental import has_record_without_local_id, unknown_local_ids
+
+    # The id-only read cannot match a record without a node id: it could neither keep nor drop it.
+    if has_record_without_local_id(adapter, model_cls):
+        return set(), _REASON_NO_LOCAL_ID
+    try:
+        # The ids are consumed here: a paged read fails while it is iterated, not when it is called.
+        existing = {str(local_id) for local_id in adapter.list_existing_local_ids(resource)}  # ty: ignore[unresolved-attribute]
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # each adapter raises its own errors; the full read reports a real outage
+        return set(), _REASON_ID_ONLY_READ_FAILED
+    if not existing and snapshot_rows:
+        return set(), _REASON_ID_ONLY_READ_FAILED
+    # A node the stored records miss would otherwise stay missing on every later warm plan.
+    if unknown_local_ids(adapter, model_cls, existing):
+        return existing, _REASON_ID_ONLY_READ_UNKNOWN_IDS
+    return existing, None
+
+
 def _read_destination_kind_warm(
     *,
     adapter: Adapter,
@@ -391,22 +419,27 @@ def _read_destination_kind_warm(
 ) -> _DestinationKindRead:
     """Merge the changed nodes of a hydrated destination kind, then drop its deleted nodes.
 
-    Falls back to a full read of the kind on an identity collision, when the id-only read
-    fails, or when it returns no id while the snapshot held records (research R4, R5).
+    Falls back to a full read of the kind on an identity collision; when a changed node or a
+    stored record carries no `local_id`; when the id-only read fails, or returns no id while
+    the snapshot held records; and when it returns an id that no record carries after the
+    merge (research R4, R5). Node ids are compared as text.
     """
-    from infrahub_sync.cache.incremental import WarmReadCollision, apply_changed_rows, drop_missing_local_ids
+    from infrahub_sync.cache.incremental import (
+        WarmReadCollision,
+        WarmReadNoLocalId,
+        apply_changed_rows,
+        drop_missing_local_ids,
+    )
 
     try:
         renamed = apply_changed_rows(adapter, resource, model_cls, cursor, destination=True)
     except WarmReadCollision:
         return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_IDENTITY_COLLISION)
-    try:
-        # The ids are consumed here: a paged read fails while it is iterated, not when it is called.
-        existing = set(adapter.list_existing_local_ids(resource))  # ty: ignore[unresolved-attribute]
-    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # each adapter raises its own errors; the full read reports a real outage
-        return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_ID_ONLY_READ_FAILED)
-    if not existing and snapshot_rows:
-        return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_ID_ONLY_READ_FAILED)
+    except WarmReadNoLocalId:
+        return _read_destination_kind_in_full(adapter, resource, model_cls, _REASON_NO_LOCAL_ID)
+    existing, reason = _existing_local_ids(adapter, resource, model_cls, snapshot_rows)
+    if reason is not None:
+        return _read_destination_kind_in_full(adapter, resource, model_cls, reason)
     dropped = drop_missing_local_ids(adapter, resource, model_cls, existing)
     return _DestinationKindRead(identity_changed=renamed or dropped > 0)
 
@@ -416,10 +449,16 @@ def _identities_moved(adapter: Adapter, prev_run: Path, resource: str) -> bool:
 
     Compares the snapshot's unique id of each `local_id` with the stored record of that
     `local_id` after the full read: a node gone, or held under another unique id, moved. A kind
-    whose snapshot is missing or holds no `local_id` is not compared (research R12).
+    whose snapshot is missing or holds no `local_id` is not compared (research R12). A snapshot
+    that is not marked `unique` holds one record for two nodes, so a rename of the hidden node
+    does not show: such a kind counts as moved.
     """
-    from infrahub_sync.cache.incremental import snapshot_unique_ids_by_local_id
+    from infrahub_sync.cache.incremental import destination_snapshot_is_unique, snapshot_unique_ids_by_local_id
 
+    if (prev_run / "B" / f"{resource}.parquet").is_file() and not destination_snapshot_is_unique(
+        run_dir=prev_run, side="B", resource=resource
+    ):
+        return True
     before = snapshot_unique_ids_by_local_id(run_dir=prev_run, side="B", resource=resource)
     if not before:
         return False
@@ -429,6 +468,12 @@ def _identities_moved(adapter: Adapter, prev_run: Path, resource: str) -> bool:
         if (local_id := getattr(item, "local_id", None)) is not None
     }
     return any(after.get(local_id) != unique_id for local_id, unique_id in before.items())
+
+
+def _peer_kinds_of(adapter: Adapter, kind: str) -> set[str]:
+    """The peer kinds a destination adapter names for the records of `kind` (`peer_kinds_of`), or none."""
+    hook = getattr(adapter, "peer_kinds_of", None)
+    return set(hook(kind)) if callable(hook) else set()
 
 
 def _side_adapter_name(config: SyncInstance | None, role: Side, adapter: Adapter) -> str:
@@ -1022,7 +1067,8 @@ class Potenda:
         """Read each kind of a destination, warm where the checks of data-model.md allow it.
 
         A kind read in full on this warm run whose nodes moved to other identities since its
-        snapshot counts as changed in identity, as a warm kind with a rename or a drop does.
+        snapshot, or whose snapshot is not marked `unique`, counts as changed in identity, as a
+        warm kind with a rename or a drop does.
         After all kinds, every warm kind that references a changed kind as a peer is read in
         full (research R12). The `Kind read` line of each kind is logged once its decision is
         final.
@@ -1083,6 +1129,8 @@ class Potenda:
         """Read in full each warm destination kind that references a kind changed in identity.
 
         Records taken from a snapshot hold a peer as its unique id at the time of the snapshot.
+        A kind's peer kinds are the kinds its mapping fields reference, and the kinds the
+        adapter's `peer_kinds_of` names, which covers relationships mapped without `reference`.
         One kind at a time, in read order, so a kind is read after the peers it references; a
         kind whose full read moves its own identities is added to the changed kinds, and the
         search repeats until no kind is added.
@@ -1095,7 +1143,8 @@ class Potenda:
                 (
                     kind
                     for kind in adapter.top_level
-                    if kind not in full_resources and referenced_kinds(self.config, kind) & changed
+                    if kind not in full_resources
+                    and (referenced_kinds(self.config, kind) | _peer_kinds_of(adapter, kind)) & changed
                 ),
                 None,
             )

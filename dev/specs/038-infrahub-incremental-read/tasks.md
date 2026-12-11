@@ -19,7 +19,8 @@ code. Every new or changed test must be observed to pass locally once.
 - Reason strings for the log line are exactly those of `data-model.md`, "Decision per kind and
   side": `forced full read`, `no previous run`, `schema changed`, `no snapshot`,
   `no safe cursor`, `built-in kind`, `no local_id`, `identity ambiguity`, `no id-only read`,
-  `identity collision`, `id-only read failed`, `peer changed identity`, on the source side
+  `identity collision`, `id-only read failed`, `id-only read found unknown ids`,
+  `peer changed identity`, on the source side
   `no changed-record read` and `problems in changed records`, and `changed nodes only` for a
   warm kind.
 

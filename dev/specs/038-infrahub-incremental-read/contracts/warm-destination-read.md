@@ -14,9 +14,39 @@ change.
   destination kind of an adapter that does not reads in full with the reason `no id-only read`.
 - A failed query, or no id while the snapshot held records, makes the engine read the kind in
   full (reason `id-only read failed`).
+- The engine compares the returned ids and the `local_id` of the stored records as text, so an
+  adapter may return integer ids.
+- An id that no stored record of the kind carries after the merge makes the engine read the kind
+  in full (reason `id-only read found unknown ids`). Without this rule, a node missing from the
+  stored records would stay missing on every later warm plan.
+- Before the id-only read, a stored record without `local_id` makes the engine read the kind in
+  full (reason `no local_id`). `drop_missing_local_ids` never removes a record without
+  `local_id`.
 - `list_existing_ids` (unique ids, identifier and attribute fields, no caller) stays as it is;
   this spec neither uses nor removes it.
 - Infrahub: one GraphQL query per page asking for `id` only, with the page size of `_read_all`.
+  Every page passes the same `at`, a time taken on the host running the sync before the first
+  page, so a node deleted between two pages does not move another id off a page.
+
+## `peer_kinds_of(model_name: str) -> set[str]` (new, optional)
+
+- Returns the kinds whose unique ids the records of `model_name` hold as peers. When one of these
+  kinds changed in identity on a warm read, the engine reads `model_name` in full (reason
+  `peer changed identity`). The engine uses the union of this set and the kinds the mapping
+  fields of `model_name` name in `reference`.
+- The default on `DiffSyncMixin` returns the kinds named in `reference`.
+- Infrahub: also returns the peer kind of each mapped relationship of `model_name` in the
+  destination schema, with or without `reference`, because the conversion of a node stores the
+  peer unique ids of every mapped relationship. When the peer is a generic, it also returns each
+  mapped kind whose schema inherits from that generic.
+
+## Kinds changed in identity (engine)
+
+- A warm kind changed in identity when its warm read renamed or removed a record.
+- A kind read in full on a warm run changed in identity when a node of its snapshot is no
+  longer stored under the same unique id, or when its snapshot exists and is not marked
+  `unique`. A snapshot not marked `unique` can hold one record for two nodes, so a rename of
+  the hidden node does not show when the unique ids are compared.
 
 ## `cursor_tier_for(model_name: str) -> CursorTier` (Infrahub, changed)
 
@@ -47,4 +77,7 @@ change.
 - Side B: raises `WarmReadCollision(resource, unique_id)` when a stored record holds a changed
   row's unique id with another `local_id`. `load_one_side` catches it, discards the kind's
   records and reads the kind in full.
+- Side B: raises `WarmReadNoLocalId(resource, unique_id)` when a changed row carries no
+  `local_id`. The engine discards the kind's records and reads the kind in full (reason
+  `no local_id`).
 - A source that does not inherit `DiffSyncMixin` keeps today's behaviour.

@@ -117,11 +117,24 @@ A warm read of the kind then runs these steps:
    before the store changes: two nodes hold one identity, and the kind reads in full
    (`identity collision`). When a stored record holds the row's `local_id` under another unique
    ID, the node was renamed: that record is removed, and the row is stored under its new identity.
-3. The node IDs of the kind are read with `list_existing_local_ids`, and all of them are read
+   When a row carries no `local_id`, it raises `WarmReadNoLocalId`, and the kind reads in full
+   (`no local_id`).
+3. When a stored record of the kind carries no `local_id` after the merge, the kind reads in full
+   (`no local_id`): the ID read cannot tell whether the record's node still exists.
+4. The node IDs of the kind are read with `list_existing_local_ids`, and all of them are read
    before the step goes on. When the read raises any exception, or returns no ID while the
-   snapshot held records, the kind reads in full (`id-only read failed`). Otherwise every record
-   whose `local_id` is not among the IDs is removed (`drop_missing_local_ids`): the node was
-   deleted since the previous plan.
+   snapshot held records, the kind reads in full (`id-only read failed`).
+5. When the read returns an ID that no stored record carries, the kind reads in full
+   (`id-only read found unknown ids`). The stored records then miss a node; without the full
+   read, that node would stay missing on every later warm plan.
+6. Every record whose `local_id` is not among the IDs is removed (`drop_missing_local_ids`): the
+   node was deleted since the previous plan. A record without `local_id` is never removed.
+
+The engine compares the IDs of the read and the `local_id` of the records as text (`str`), so an
+adapter may return integer IDs. The Infrahub adapter reads the IDs one page at a time and passes
+every page the same `at`: a time taken on the host running the sync before the first page. A node
+deleted between two pages then does not move another ID off a page, which would remove the
+record of a node that still exists.
 
 Before a kind that started warm reads in full, its records and its entries in the peer index are
 removed (`_discard_destination_kind`).
@@ -136,11 +149,20 @@ and the next snapshot carries the key.
 
 A record taken from a snapshot holds each peer as the peer's unique ID at the time of the
 snapshot. A kind therefore counts as changed in identity when its warm read renamed or removed a
-record, or when it was read in full on this warm run and a node of its snapshot is no longer
-stored under the same unique ID (`_identities_moved`, which compares the snapshot's unique ID of
-each `local_id` with the stored record). After every kind is read, `_read_referrers_in_full`
-reads in full each warm kind whose mapping fields reference a changed kind (`referenced_kinds`),
-one kind at a time in read order (`peer changed identity`). A kind whose full read moves its own
+record, or when it was read in full on this warm run and either a node of its snapshot is no
+longer stored under the same unique ID, or its snapshot exists and is not marked `unique`
+(`_identities_moved`). The first case compares the snapshot's unique ID of each `local_id` with
+the stored record. The second case covers a snapshot that holds one record for two nodes: a
+rename of the node that the record hides does not show in that comparison.
+
+After every kind is read, `_read_referrers_in_full` reads in full each warm kind whose peer kinds
+include a changed kind, one kind at a time in read order (`peer changed identity`). The peer
+kinds of a kind are the kinds its mapping fields name in `reference` (`referenced_kinds`), and
+the kinds the adapter's `peer_kinds_of` returns. The default `peer_kinds_of` on `DiffSyncMixin`
+returns the referenced kinds. The Infrahub adapter also returns the peer kind of each mapped
+relationship in the destination schema, because its conversion stores the peer unique IDs of
+every mapped relationship, with or without `reference`; when that peer is a generic, it also
+returns each mapped kind that inherits from the generic. A kind whose full read moves its own
 identities is added to the changed kinds, and the search repeats until no kind is added.
 
 #### The `Kind read` log line
@@ -166,12 +188,13 @@ decision is final:
 | `no snapshot` | the previous run has no snapshot of the kind |
 | `no safe cursor` | the saved or the new cursor is missing, unsafe or of another tier |
 | `built-in kind` | the tier is `NONE` because the full read of the kind asks for metadata |
-| `no local_id` | the snapshot has no `local_id` column |
+| `no local_id` | the snapshot has no `local_id` column, or a changed node or a stored record after the merge carries no `local_id` |
 | `identity ambiguity` | the snapshot is marked `ambiguous`, or carries no mark |
 | `no id-only read` | the adapter does not implement `list_existing_local_ids` |
 | `identity collision` | a changed node holds a unique ID that another node's record holds |
 | `id-only read failed` | the ID read raised an exception, or returned no ID while the snapshot held records |
-| `peer changed identity` | the kind read warm, but references a kind changed in identity |
+| `id-only read found unknown ids` | the ID read returned an ID that no stored record carries |
+| `peer changed identity` | the kind read warm, but one of its peer kinds changed in identity |
 
 A source with the read loop (`_load_source_kinds`) logs each kind's line when it decides. It
 checks the cursor first, then the adapter, then the snapshot, then the peers:

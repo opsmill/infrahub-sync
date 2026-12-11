@@ -215,7 +215,7 @@ class WarmClient(MetadataClient):
         variables = kwargs.get("variables") or {}
         offset = _query_int(query, variables, "offset") or 0
         limit = _query_int(query, variables, "limit")
-        self.calls.append(("id_only", {"kind": kind, "offset": offset, "limit": limit}))
+        self.calls.append(("id_only", {"kind": kind, "offset": offset, "limit": limit, "at": kwargs.get("at")}))
         if self.id_read_error is not None:
             raise self.id_read_error
         ids = self.warm_nodes.ids(kind)

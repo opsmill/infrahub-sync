@@ -384,6 +384,27 @@ def test_existing_local_ids_reads_several_pages_with_the_page_size_of_the_full_r
     assert destination.client.ids_returned == 3  # ty: ignore[unresolved-attribute]
 
 
+def test_existing_local_ids_reads_every_page_at_one_time_taken_before_the_first_page() -> None:
+    """Every page asks for the nodes at one time, so a node deleted between pages moves no id off a page."""
+    from datetime import UTC, datetime
+
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes(), page_size=1)
+    before = datetime.now(UTC)
+
+    ids = list(destination.list_existing_local_ids(DEVICE_KIND))
+
+    after = datetime.now(UTC)
+    assert ids == ["device-1", "device-2", "device-3"]
+    pages = _id_reads(destination)
+    assert len(pages) == 3
+    at = pages[0]["at"]
+    assert at is not None
+    assert all(page["at"] == at for page in pages)
+    assert before <= datetime.fromisoformat(str(at)) <= after
+
+
 def test_existing_local_ids_of_an_empty_kind_yields_nothing() -> None:
     from tests.plan.infrahub_warm_fixtures import SITE_KIND, seeded_nodes
 
@@ -415,6 +436,75 @@ def test_existing_local_ids_is_implemented_by_the_infrahub_adapter() -> None:
 
     assert _warm_destination(seeded_nodes()).implements_list_existing_local_ids() is True
     assert _make_adapter(["X"]).implements_list_existing_local_ids() is True
+
+
+def test_peer_kinds_of_names_the_peer_kind_of_each_mapped_relationship_without_reference() -> None:
+    """The devices map `site` and `tags` with no `reference`; their peer kinds come from the schema."""
+    from tests.plan.infrahub_warm_fixtures import DEVICE_KIND, SITE_KIND, TAG_KIND, seeded_nodes
+
+    destination = _warm_destination(seeded_nodes())
+    config_fields = {
+        field.name: field.reference
+        for entry in destination.config.schema_mapping
+        if entry.name == DEVICE_KIND
+        for field in entry.fields
+    }
+    assert config_fields["site"] is None
+    assert config_fields["tags"] is None
+
+    assert destination.peer_kinds_of(DEVICE_KIND) == {SITE_KIND, TAG_KIND}
+    assert destination.peer_kinds_of(TAG_KIND) == set()
+
+
+def test_peer_kinds_of_a_generic_peer_names_every_mapped_kind_that_inherits_from_it() -> None:
+    """A relationship to a generic names the generic and each mapped kind that inherits from it."""
+    from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI
+
+    from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
+    from infrahub_sync.adapters.infrahub import InfrahubAdapter
+
+    def node(kind: str, *, inherit_from: list[str], relationships: list[dict[str, Any]]) -> NodeSchemaAPI:
+        return NodeSchemaAPI(
+            id=kind,
+            name=kind.removeprefix("Lab"),
+            namespace="Lab",
+            label=kind,
+            attributes=[{"name": "name", "kind": "Text"}],  # ty: ignore[invalid-argument-type]
+            relationships=relationships,  # ty: ignore[invalid-argument-type]
+            inherit_from=inherit_from,
+        )
+
+    labels = {"name": "labels", "peer": "LabLabel", "cardinality": "many", "kind": "Generic", "identifier": "labels"}
+    adapter = InfrahubAdapter.__new__(InfrahubAdapter)
+    Adapter.__init__(adapter)  # noqa: PLC2801 - the Infrahub constructor reads the server
+    adapter.schema = {
+        "LabLabel": GenericSchemaAPI(
+            id="LabLabel",
+            name="Label",
+            namespace="Lab",
+            label="LabLabel",
+            attributes=[{"name": "name", "kind": "Text"}],  # ty: ignore[invalid-argument-type]
+            used_by=["LabTag", "LabColor", "LabUnmapped"],
+        ),
+        "LabTag": node("LabTag", inherit_from=["LabLabel"], relationships=[]),
+        "LabColor": node("LabColor", inherit_from=["LabLabel"], relationships=[]),
+        "LabUnmapped": node("LabUnmapped", inherit_from=["LabLabel"], relationships=[]),
+        "LabDevice": node("LabDevice", inherit_from=[], relationships=[labels]),
+    }
+    adapter.config = SyncConfig(
+        name="t",
+        source=SyncAdapter(name="netbox"),
+        destination=SyncAdapter(name="infrahub"),
+        schema_mapping=[
+            SchemaMappingModel(name="LabTag", mapping="tag", fields=[SchemaMappingField(name="name", mapping="n")]),
+            SchemaMappingModel(name="LabColor", mapping="color", fields=[SchemaMappingField(name="name", mapping="n")]),
+            SchemaMappingModel(
+                name="LabDevice", mapping="device", fields=[SchemaMappingField(name="labels", mapping="labels")]
+            ),
+        ],
+    )
+
+    assert adapter.peer_kinds_of("LabDevice") == {"LabLabel", "LabTag", "LabColor"}
 
 
 def test_existing_local_ids_raises_for_a_kind_not_in_the_schema() -> None:

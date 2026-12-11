@@ -1074,8 +1074,10 @@ class DiffSyncMixin(WarmSourceReadMixin):  # pylint: disable=too-many-public-met
         """Yield the destination record id (`local_id`) of every record of `model_name` that exists now.
 
         Reads ids only: no attribute value, no relationship. A warm read of a destination kind
-        uses it to find the records deleted since the previous plan. The engine reads the kind
-        in full when the query fails, or when it returns no id while the snapshot held records.
+        uses it to find the records deleted since the previous plan. The engine compares the ids
+        with the records' `local_id` as text. It reads the kind in full when the query fails,
+        when it returns no id while the snapshot held records, or when it returns an id that no
+        stored record carries.
         An adapter that does not override it reads its destination kinds in full, with the
         reason `no id-only read`.
         """
@@ -1085,6 +1087,20 @@ class DiffSyncMixin(WarmSourceReadMixin):  # pylint: disable=too-many-public-met
     def implements_list_existing_local_ids(self) -> bool:
         """Tell whether this adapter implements `list_existing_local_ids`."""
         return type(self).list_existing_local_ids is not DiffSyncMixin.list_existing_local_ids
+
+    def peer_kinds_of(self, model_name: str) -> set[str]:
+        """Return the kinds whose unique ids the records of `model_name` hold as peers.
+
+        A warm destination read sends a kind to a full read when one of these kinds changed in
+        identity. The default is the kinds the mapping fields of `model_name` name in
+        `reference`; an adapter that stores peers of fields mapped without `reference` names
+        those kinds too.
+        """
+        from infrahub_sync.cache.incremental import (  # pylint: disable=import-outside-toplevel  # the cache imports this module
+            referenced_kinds,
+        )
+
+        return referenced_kinds(getattr(self, "config", None), model_name)
 
 
 class DiffSyncModelMixin:

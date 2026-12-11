@@ -349,12 +349,15 @@ def test_legacy_watermark_is_not_used_even_with_a_safe_source(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("delta_id", [None, "replacement-id"])
-def test_overlap_updates_are_in_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta_id: str | None) -> None:
-    """Last yielded attributes win; missing destination ids retain the cached id.
+def test_an_unkeyable_destination_overlap_reads_the_kind_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta_id: str | None
+) -> None:
+    """A changed destination row the warm read cannot key sends the kind to a full read; nothing is written.
 
-    A changed row that carries another destination id under the cached identity is a node
-    deleted and created again: the warm read cannot tell which node owns the identity, so the
-    kind is read in full (spec 038, research R4) and the full read's id is kept.
+    A changed row without a destination id cannot be matched with the id-only read, and a
+    changed row that carries another destination id under the cached identity is a node deleted
+    and created again: the warm read cannot tell which node owns the identity. Either way the
+    kind is read in full (spec 038, research R4) and the full read's id and values are kept.
     """
     rows = {"Device": [{"name": "device", "description": "cached", "local_id": "cached-id"}]}
     first_source = _TimestampSource(rows, safe=True, exclusive=False, mutate=False)
@@ -386,12 +389,8 @@ def test_overlap_updates_are_in_memory(tmp_path: Path, monkeypatch: pytest.Monke
     assert isinstance(device, _Device)
     assert len(source.get_all("Device")) == 1
     assert device.local_id == "cached-id"
-    if delta_id is None:
-        assert not device.description
-        assert ("full", "Device") not in source.calls
-    else:
-        assert device.description == "cached"
-        assert ("full", "Device") in source.calls
+    assert device.description == "cached"
+    assert ("full", "Device") in source.calls
 
 
 def _plan_engine(root: Path, run: str, source: _TimestampSource, destination: _TimestampSource) -> Potenda:

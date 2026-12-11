@@ -18,6 +18,7 @@ from infrahub_sync.cache.sidecars import CursorsFile
 from infrahub_sync.plan.reference_candidates import reference_candidates
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
     from diffsync import Adapter, DiffSyncModel
@@ -308,10 +309,27 @@ class WarmReadCollision(Exception):  # noqa: N818  # the name of the spec's cont
         self.unique_id = unique_id
 
 
+class WarmReadNoLocalId(Exception):  # noqa: N818  # named as `WarmReadCollision`
+    """A changed destination node carries no node id (`local_id`).
+
+    The id-only read cannot match the node's record, so the engine reads the kind in full.
+    """
+
+    def __init__(self, resource: str, unique_id: str) -> None:
+        super().__init__(f"{resource}: the changed node {unique_id!r} carries no local_id")
+        self.resource = resource
+        self.unique_id = unique_id
+
+
 def _local_id_of(record: DiffSyncModel) -> str | None:
-    """The destination node id a record carries, or None."""
+    """The destination node id a record carries, as text, or None when it carries none.
+
+    An adapter may hold node ids as integers; the text form compares equal to the ids an
+    id-only read returns.
+    """
     value = getattr(record, "local_id", None)
-    return value if isinstance(value, str) and value else None
+    text = None if value is None else str(value)
+    return text or None
 
 
 def apply_changed_rows(
@@ -330,8 +348,9 @@ def apply_changed_rows(
     With `destination=True` (side B), each row's `local_id` is matched against the stored
     records of `resource`: a record holding that `local_id` under another unique id is the
     node's old identity and is removed (a rename); a record holding the row's unique id with
-    another `local_id` raises `WarmReadCollision` before the store changes. Returns whether a
-    record was renamed; always False for a source.
+    another `local_id` raises `WarmReadCollision` before the store changes, and a row with no
+    `local_id` raises `WarmReadNoLocalId` before the store changes for that row. Returns
+    whether a record was renamed; always False for a source.
     """
     unique_id_of: dict[str, str] = {}
     if destination:
@@ -343,6 +362,8 @@ def apply_changed_rows(
     for row in adapter.list_changed_since(resource, cursor):  # ty: ignore[unresolved-attribute]
         item = model_cls(**row)
         row_local_id = _local_id_of(item) if destination else None
+        if destination and row_local_id is None:
+            raise WarmReadNoLocalId(resource, item.get_unique_id())
         if row_local_id is not None:
             renamed = _replace_old_identity(adapter, resource, model_cls, item, row_local_id, unique_id_of) or renamed
         stored, _ = adapter.update_or_add_model_instance(item)
@@ -383,18 +404,39 @@ def _replace_old_identity(  # pylint: disable=too-many-arguments,too-many-positi
     return True
 
 
+def has_record_without_local_id(adapter: Adapter, model_cls: type[DiffSyncModel]) -> bool:
+    """Whether a stored record of a destination kind carries no node id (`local_id`)."""
+    return any(_local_id_of(record) is None for record in adapter.get_all(model_cls))
+
+
+def unknown_local_ids(adapter: Adapter, model_cls: type[DiffSyncModel], existing: Iterable[object]) -> set[str]:
+    """The node ids of `existing` that no stored record of a destination kind carries.
+
+    Both sides are compared as text. An unknown id is a node the stored records miss.
+    """
+    known = {_local_id_of(record) for record in adapter.get_all(model_cls)}
+    return {str(local_id) for local_id in existing} - known
+
+
 def drop_missing_local_ids(
     adapter: Adapter,
     resource: str,  # noqa: ARG001  # pylint: disable=unused-argument  # named for the caller's log and symmetry
     model_cls: type[DiffSyncModel],
-    existing: set[str],
+    existing: Iterable[object],
 ) -> int:
     """Remove the stored records of a destination kind whose `local_id` is not in `existing`.
 
     `existing` holds the node ids the id-only read returned; a record whose node is not among
-    them was deleted since the previous plan. Returns the number of records removed.
+    them was deleted since the previous plan. Both sides are compared as text. A record with
+    no `local_id` is never removed: the id-only read cannot tell whether its node exists.
+    Returns the number of records removed.
     """
-    missing = [record for record in adapter.get_all(model_cls) if _local_id_of(record) not in existing]
+    existing_ids = {str(local_id) for local_id in existing}
+    missing = [
+        record
+        for record in adapter.get_all(model_cls)
+        if (local_id := _local_id_of(record)) is not None and local_id not in existing_ids
+    ]
     for record in missing:
         adapter.remove(record)
     return len(missing)

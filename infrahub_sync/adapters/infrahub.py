@@ -19,6 +19,7 @@ from infrahub_sdk import (
 )
 from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, NodeNotFoundError, SchemaNotFoundError
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
+from infrahub_sdk.timestamp import Timestamp
 from packaging.version import InvalidVersion, Version
 
 from infrahub_sync import (
@@ -1186,7 +1187,7 @@ class DestinationIdentityAmbiguity:
     node_ids: tuple[str, ...]
 
 
-class InfrahubAdapter(DiffSyncMixin, Adapter):
+class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-public-methods  # one hook per engine capability
     type = "Infrahub"
 
     # Class defaults so an adapter built without `__init__` (tests of the write path) has
@@ -1505,9 +1506,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         One GraphQL query per page asks for the id of each node and the number of nodes, with
         the page size the full read uses (`client.pagination_size`, as `_read_all` pages through
-        the SDK). The pages are read in order until `count` ids are read or a page is empty. A
-        refused query raises the SDK error, such as `AuthenticationError` for an HTTP 403; the
-        engine then reads the kind in full (research R5).
+        the SDK). The pages are read in order until `count` ids are read or a page is empty.
+        Every page asks for the nodes at one time (`at`), taken on this host before the first
+        page: a node deleted between two pages then moves no other id off a page. A refused
+        query raises the SDK error, such as `AuthenticationError` for an HTTP 403; the engine
+        then reads the kind in full (research R5).
 
         Raises:
             NotImplementedError: the kind is not in the schema.
@@ -1518,12 +1521,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         page_size = self.client.pagination_size
         query = _NODE_IDS_QUERY.format(kind=model_name)
+        read_at = Timestamp().to_string()
         offset = 0
         while True:
             response = self.client.execute_graphql(
                 query=query,
                 variables={"offset": offset, "limit": page_size},
                 branch_name=self.client.default_branch,
+                at=read_at,
                 tracker=f"query-{model_name.lower()}-ids-page{offset // page_size + 1}",
             )
             result = response[model_name]
@@ -1533,6 +1538,31 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             offset += page_size
             if not edges or offset >= result["count"]:
                 return
+
+    def peer_kinds_of(self, model_name: str) -> set[str]:
+        """Return the kinds whose unique ids the records of `model_name` hold as peers.
+
+        The conversion of a node stores the peer unique ids of every mapped relationship,
+        whether or not its mapping field sets `reference`. So, besides the referenced kinds,
+        this names the peer kind of each mapped relationship of `model_name` in the destination
+        schema and, when that peer is a generic, each mapped kind that inherits from it.
+        """
+        kinds = super().peer_kinds_of(model_name)
+        node_schema = self.schema.get(model_name)
+        if node_schema is None:
+            return kinds
+        mapped = {element.name for element in self.config.schema_mapping}
+        for rel_schema in node_schema.relationships:
+            if not has_field(config=self.config, name=model_name, field=rel_schema.name):
+                continue
+            kinds.add(rel_schema.peer)
+            if isinstance(self.schema.get(rel_schema.peer), GenericSchemaAPI):
+                kinds.update(
+                    kind
+                    for kind in mapped
+                    if rel_schema.peer in (getattr(self.schema.get(kind), "inherit_from", None) or ())
+                )
+        return kinds
 
     def model_loader(self, model_name: str, model: type[InfrahubModel]) -> None:
         """Read every node of `model_name` and admit each one through `load_record`.
