@@ -1,0 +1,26 @@
+tests/integration/test_infrahub_updated_at_relationships.py
+  s_0b3a9f5f0fed9f::t_15e24e6395b06e 172-173
+  s_0b3a9f5f0fed9f::t_5d2b42f461372c 169-171
+  s_0b3a9f5f0fed9f::t_5d17e0ed707ca8 174-175
+  s_0b3a9f5f0fed9f::t_a824dfbc84c2ed 21-26,155-168,233-235,255-258,274-277,300-303,319-322
+dev/specs/038-infrahub-incremental-read/opsmill-implement-report.md
+  s_0b3a9f5f0fed9f::t_8126a1934c69d5 3-5,36,49,99
+dev/specs/038-infrahub-incremental-read/infrahub-request.md
+  s_0b3a9f5f0fed9f::t_c22d58fb904dce 102-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f896cab6478238a2e03b3b9d52a477fce9da7eac",
+  "prompts": {},
+  "sessions": {
+    "s_0b3a9f5f0fed9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "384fd391-f338-4151-8512-910655add473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
