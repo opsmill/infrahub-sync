@@ -319,7 +319,8 @@ class _WriteQueue:
     def flush(self) -> None:
         """Send every queued write, then raise InfrahubWriteError if one or more failed.
 
-        Every write is sent even when another fails, and each one that succeeded is kept: its
+        Every write is sent even when another fails, including the file objects that are sent one
+        by one after the grouped requests, and each one that succeeded is kept: its
         node goes into the SDK store and the id into the DiffSync model of a create.
 
         Raises:
@@ -340,10 +341,7 @@ class _WriteQueue:
                 self._record_results(chunk, future, failures, unexpected)
         for item in ready:
             if self._needs_own_request(item):
-                # A file object is uploaded with its mutation, which only `save` can send.
-                node = cast("InfrahubNodeSync", item.node)
-                node.save(allow_upsert=True)
-                self._record_success(item)
+                self._save_alone(item, failures, unexpected)
         if unexpected:
             raise unexpected[0]
         if failures:
@@ -379,6 +377,21 @@ class _WriteQueue:
                 item.node = node
             ready.append(item)
         return ready
+
+    def _save_alone(self, item: _PendingWrite, failures: list[WriteFailure], unexpected: list[BaseException]) -> None:
+        """Send the write of a file object in a request of its own, and record its outcome.
+
+        A file object is uploaded with its mutation, which only `save` can send. A save that
+        raises may have reached Infrahub, so its outcome is not known.
+        """
+        node = cast("InfrahubNodeSync", item.node)
+        try:
+            node.save(allow_upsert=True)
+        # Caught so that the other writes are sent; `_record_failure` raises a non-SDK error after the flush.
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            self._record_failure(item, exc, failures, unexpected, applied=None)
+            return
+        self._record_success(item)
 
     @staticmethod
     def _needs_own_request(item: _PendingWrite) -> bool:

@@ -455,3 +455,65 @@ def test_the_requests_of_a_flush_are_sent_from_worker_threads() -> None:
 
     assert len(server.mutations) == 8
     assert threading.main_thread().name not in server.threads
+
+
+def _site_write(adapter: InfrahubAdapter, name: str) -> infrahub_adapter._PendingWrite:
+    """Return a queued create of the site `name`."""
+    node = adapter.client.create(kind="InfraSite", data={"name": name})
+    return infrahub_adapter._PendingWrite(kind="InfraSite", unique_id=name, action="create", node=node)
+
+
+def _file_object_write(
+    adapter: InfrahubAdapter,
+    name: str,
+    saved: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception | None = None,
+) -> infrahub_adapter._PendingWrite:
+    """Return a queued create of a file object, whose `save` adds `name` to `saved` and raises `error`."""
+    item = _site_write(adapter, name)
+    node = cast("Any", item.node)
+    node._file_object_support = True
+
+    def _save(**_: Any) -> None:  # noqa: ANN401
+        saved.append(name)
+        if error is not None:
+            raise error
+        node.id = f"id-{name}"
+
+    monkeypatch.setattr(node, "save", _save)
+    return item
+
+
+def test_a_failed_file_object_write_does_not_stop_the_next_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _adapter(FakeInfrahub())
+    queue = infrahub_adapter._WriteQueue(adapter.client, batch_size=20, concurrency=1)
+    saved: list[str] = []
+    refused = GraphQLError(errors=[{"message": "upload refused"}], query="mutation")
+    queue.add(_file_object_write(adapter, "file1", saved, monkeypatch, error=refused))
+    queue.add(_file_object_write(adapter, "file2", saved, monkeypatch))
+
+    with pytest.raises(InfrahubWriteError) as info:
+        queue.flush()
+
+    assert saved == ["file1", "file2"]
+    assert [(f.unique_id, f.action, f.applied) for f in info.value.failures] == [("file1", "create", None)]
+    assert adapter.client.store.get(key="file2", kind="InfraSite").id == "id-file2"
+
+
+def test_a_grouped_write_and_a_file_object_write_that_fail_are_reported_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = FakeInfrahub()
+    server.refuse = {"site1"}
+    adapter = _adapter(server)
+    queue = infrahub_adapter._WriteQueue(adapter.client, batch_size=20, concurrency=1)
+    saved: list[str] = []
+    refused = GraphQLError(errors=[{"message": "upload refused"}], query="mutation")
+    queue.add(_site_write(adapter, "site1"))
+    queue.add(_file_object_write(adapter, "file1", saved, monkeypatch, error=refused))
+
+    with pytest.raises(InfrahubWriteError) as info:
+        queue.flush()
+
+    assert [(f.unique_id, f.applied) for f in info.value.failures] == [("site1", False), ("file1", None)]
