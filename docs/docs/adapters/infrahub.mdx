@@ -237,7 +237,7 @@ fields:
     reference: BuiltinTag
 ```
 
-When an update changes the peers of a one-to-many relationship, such as the members of a group, the adapter sends only the change: one `RelationshipAdd` mutation with the peers to add, then one `RelationshipRemove` mutation with the peers to remove. It does not send the full list of peers again. The peers to remove are computed from the peers that the sync read from Infrahub, and the order of the peers does not count as a change.
+When an update changes the peers of a one-to-many relationship, such as the members of a group, the adapter sends only the change: a `RelationshipAdd` mutation with the peers to add, then a `RelationshipRemove` mutation with the peers to remove. It skips a mutation that has no peer. It does not send the full list of peers again. The peers to remove are computed from the peers that the sync read from Infrahub, and the order of the peers does not count as a change.
 
 The adapter never removes a peer whose kind has no model in the `schema_mapping`, such as a cable in a group whose mapped members are devices. When a peer that the sync needs cannot be found, the adapter adds the peers it found and removes none.
 
