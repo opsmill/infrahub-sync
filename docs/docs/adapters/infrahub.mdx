@@ -98,6 +98,8 @@ The adapter reads connection settings from the synchronization configuration and
 | `owner` | string | No | - | CoreAccountGroup name to use as lineage owner |
 | `pagination_size` | integer | No | 500 | Number of nodes in each page of a read |
 | `max_concurrent_execution` | integer | No | 5 | Maximum number of pages read at the same time; `1` reads the pages one after another |
+| `write_batch_size` | integer | No | 20 | Number of creates and updates sent in one request |
+| `write_concurrency` | integer | No | `max_concurrent_execution` | Maximum number of write requests sent at the same time; with `write_batch_size: 1`, `1` saves each node on its own, one after another |
 
 *Can be provided via environment variables instead.
 
@@ -118,6 +120,25 @@ destination:
     url: "http://localhost:8000"
     pagination_size: 500
     max_concurrent_execution: 5
+```
+
+### Grouped writes
+
+When Infrahub is the destination, the adapter sends its creates and updates in groups instead of saving each node on its own. Each request holds up to `write_batch_size` Upsert mutations, and up to `write_concurrency` requests run at the same time. A group holds nodes of one kind. A node is sent only after the nodes it refers to, so a node always refers to a peer that Infrahub already holds.
+
+The adapter sends the last group when the sync ends, and also when the sync stops on an error, because the nodes queued before the error were ready to write.
+
+Infrahub applies each mutation of a request on its own. When some mutations of a request fail, the others are kept. The adapter logs each failed node with its kind and its identifiers, sends the rest of the queued nodes, and then stops the sync with an error that lists the failed nodes. Before writes were grouped, the sync stopped at the first failed node; now the nodes queued with it are written too.
+
+To save each node on its own, one after another, as before, set both settings to `1`.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    url: "http://localhost:8000"
+    write_batch_size: 20
+    write_concurrency: 5
 ```
 
 ## Schema mapping
