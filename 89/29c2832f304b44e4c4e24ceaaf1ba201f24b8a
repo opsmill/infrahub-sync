@@ -1,0 +1,19 @@
+scripts/ui_screenshot_fixtures.json
+  s_961f004392ebaf::t_eb9efe62c70c35 74,76-77,149,151-152,216,218-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8929c2832f304b44e4c4e24ceaaf1ba201f24b8a",
+  "prompts": {},
+  "sessions": {
+    "s_961f004392ebaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f450e9b5-35a3-4977-a390-3902ffc03f6e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
