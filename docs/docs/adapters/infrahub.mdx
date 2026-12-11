@@ -98,6 +98,10 @@ The adapter reads connection settings from the synchronization configuration and
 | `owner` | string | No | - | CoreAccountGroup name to use as lineage owner |
 | `pagination_size` | integer | No | 500 | Number of nodes in each page of a read |
 | `max_concurrent_execution` | integer | No | 5 | Maximum number of pages read at the same time; `1` reads the pages one after another |
+| `rate_limit_retry` | boolean | No | true | Send a request again when Infrahub answers it with HTTP 429 |
+| `rate_limit_max_retries` | integer | No | 30 | Number of times a request answered with HTTP 429 is sent again before the sync fails |
+| `rate_limit_backoff_base` | number | No | 0.5 | Base wait in seconds before a retry when the response has no `Retry-After` header |
+| `rate_limit_backoff_max` | number | No | 60 | Longest wait in seconds before one retry; it also limits the `Retry-After` wait |
 
 *Can be provided via environment variables instead.
 
@@ -118,6 +122,22 @@ destination:
     url: "http://localhost:8000"
     pagination_size: 500
     max_concurrent_execution: 5
+```
+
+### Requests that Infrahub rejects under load
+
+When the Infrahub server is overloaded, its API backpressure rejects some requests with HTTP 429 and a `Retry-After` header that gives the number of seconds to wait. Infrahub rejects such a request before it does any work, so the sync sends the request again after the wait, for reads and for writes. When the response has no `Retry-After` header, the wait doubles after each retry, with a random part, from `rate_limit_backoff_base` up to `rate_limit_backoff_max` seconds. The sync logs a warning with the URL and the retry number for each retry.
+
+After `rate_limit_max_retries` retries, the request fails with a rate limit error. A request waits at most `rate_limit_max_retries` times `rate_limit_backoff_max` seconds in total. Infrahub advises waits of 1 to 30 seconds, so with the default of 30 retries a request waits at most 15 minutes.
+
+`rate_limit_max_retries` takes precedence over the environment variable `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, which takes precedence over the default of 30.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    url: "http://localhost:8000"
+    rate_limit_max_retries: 30
 ```
 
 ## Schema mapping
