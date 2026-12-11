@@ -110,7 +110,7 @@ def test_a_renamed_node_keeps_one_record_under_its_new_identity() -> None:
 class _IndexedChangedRows(DiffSyncMixin, _ChangedRows):
     """A read-loop adapter that serves a fixed list of changed rows and keeps a peer index."""
 
-    def list_changed_since(self, _model_name: str, _cursor: CursorState) -> list[dict[str, Any]]:
+    def list_changed_since(self, model_name: str, cursor: CursorState) -> list[dict[str, Any]]:  # noqa: ARG002
         return list(self.rows)
 
 
