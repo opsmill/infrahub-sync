@@ -107,6 +107,30 @@ The adapter reads connection settings from the synchronization configuration and
 
 *Can be provided via environment variables instead.
 
+### Load on the Infrahub server
+
+:::warning
+
+`max_concurrent_execution`, `write_concurrency` and `write_batch_size` set how many requests the sync sends to Infrahub at the same time and how much work each request holds. Higher values make a sync faster, and they also make the Infrahub server and its database work harder for the duration of the sync. Other users and integrations of the same Infrahub instance then wait longer for their own requests.
+
+:::
+
+The defaults are 5 requests at the same time for reads and for writes, and 20 creates or updates in one write request. Start with the defaults. Raise the values only when the Infrahub instance has CPU to spare, or when the sync runs at a time when few people use Infrahub. Watch the CPU of the Infrahub server and of its database while the sync runs, and lower the values if other users report slow responses.
+
+On a test instance of Infrahub 1.12.5 with 9 virtual CPUs, writes with 16 requests of 20 mutations at the same time used about 4.4 CPUs on the Infrahub server and about 2 CPUs on its database, and Infrahub started to reject requests with HTTP 429. The adapter waits and sends a rejected request again (see [Requests that Infrahub rejects under load](#requests-that-infrahub-rejects-under-load)), so the sync completes, but the rejections show that the server is at its limit.
+
+To send one request at a time, as versions before this one did, set `max_concurrent_execution: 1`, `write_concurrency: 1` and `write_batch_size: 1`.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    url: "http://localhost:8000"
+    max_concurrent_execution: 5   # reads: pages read at the same time
+    write_concurrency: 5          # writes: requests sent at the same time
+    write_batch_size: 20          # writes: creates and updates in one request
+```
+
 ### Page size and parallel reads
 
 The adapter reads all the nodes of a kind in pages of `pagination_size` nodes and requests up to `max_concurrent_execution` pages at the same time. This applies when Infrahub is the source and when it is the destination.
@@ -212,6 +236,10 @@ fields:
     mapping: tags
     reference: BuiltinTag
 ```
+
+When an update changes the peers of a one-to-many relationship, such as the members of a group, the adapter sends only the change: one `RelationshipAdd` mutation with the peers to add, then one `RelationshipRemove` mutation with the peers to remove. It does not send the full list of peers again. The peers to remove are computed from the peers that the sync read from Infrahub, and the order of the peers does not count as a change.
+
+The adapter never removes a peer whose kind has no model in the `schema_mapping`, such as a cable in a group whose mapped members are devices. When a peer that the sync needs cannot be found, the adapter adds the peers it found and removes none.
 
 ## Lineage tracking
 
