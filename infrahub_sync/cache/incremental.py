@@ -18,7 +18,7 @@ from infrahub_sync.cache.sidecars import CursorsFile
 from infrahub_sync.plan.reference_candidates import reference_candidates
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
     from diffsync import Adapter, DiffSyncModel
@@ -63,23 +63,14 @@ def previous_successful_run_dir(cache_root: Path) -> Path | None:
     return runs[-1] if runs else None
 
 
-def record_read_mode(run_dir: Path, *, side: str, full: bool) -> None:
-    """Record in `run_dir` whether `side` ("A" or "B") read in full, keeping the other side's entry."""
-    if side not in {"A", "B"}:
-        msg = f"side must be 'A' or 'B', got {side!r}"
+def record_read_modes(run_dir: Path, full_by_side: Mapping[str, bool]) -> None:
+    """Record in `run_dir` whether each side ("A" and "B") read in full, in one write."""
+    if set(full_by_side) != {"A", "B"}:
+        msg = f"full_by_side must name sides 'A' and 'B', got {sorted(full_by_side)!r}"
         raise ValueError(msg)
-    path = run_dir / READ_MODES_FILE
-    modes: dict[str, str] = {}
-    if path.exists():
-        try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            loaded = {}
-        if isinstance(loaded, dict):
-            modes = {key: value for key, value in loaded.items() if key in {"A", "B"} and isinstance(value, str)}
-    modes[side] = "full" if full else "incremental"
+    modes = {side: "full" if full else "incremental" for side, full in full_by_side.items()}
     run_dir.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(modes, sort_keys=True), encoding="utf-8")
+    (run_dir / READ_MODES_FILE).write_text(json.dumps(modes, sort_keys=True), encoding="utf-8")
 
 
 def _read_both_sides_in_full(run_dir: Path) -> bool | None:

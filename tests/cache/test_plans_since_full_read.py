@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from infrahub_sync.cache.incremental import READ_MODES_FILE, plans_since_full_read, record_read_mode
+from infrahub_sync.cache.incremental import READ_MODES_FILE, plans_since_full_read, record_read_modes
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -25,16 +25,15 @@ def _run(cache_root: Path, name: str, *, status: str = "dry-run", modes: object 
     return run_dir
 
 
-def test_record_read_mode_keeps_the_other_side(tmp_path: Path) -> None:
-    record_read_mode(tmp_path, side="A", full=True)
-    record_read_mode(tmp_path, side="B", full=False)
+def test_record_read_modes_writes_both_sides(tmp_path: Path) -> None:
+    record_read_modes(tmp_path / "run", {"A": True, "B": False})
 
-    assert json.loads((tmp_path / READ_MODES_FILE).read_text(encoding="utf-8")) == WARM
+    assert json.loads((tmp_path / "run" / READ_MODES_FILE).read_text(encoding="utf-8")) == WARM
 
 
-def test_record_read_mode_refuses_an_unknown_side(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="side must be"):
-        record_read_mode(tmp_path, side="C", full=True)
+def test_record_read_modes_refuses_a_missing_side(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="must name sides"):
+        record_read_modes(tmp_path, {"A": True})
 
 
 def test_no_successful_plan_counts_zero(tmp_path: Path) -> None:

@@ -79,15 +79,18 @@ def _cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------------------
 
 
-def _config(*, tags_reference: bool = True, full_resync_every: int | None = None) -> SyncInstance:
+def _config(
+    *, tags_reference: bool = True, full_resync_every: int | None = None, device_identifiers: list[str] | None = None
+) -> SyncInstance:
     """The sync of sites, tags and devices; a device references its site and its tags.
 
     Without `tags_reference`, the devices map `tags` with no `reference`. `full_resync_every`
     sets `incremental.full_resync_every`; None leaves the `incremental` block out (default 10).
+    `device_identifiers` replaces the devices' identifiers (`name`).
     """
 
-    def model(kind: str, fields: list[SchemaMappingField]) -> SchemaMappingModel:
-        return SchemaMappingModel(name=kind, mapping=kind, identifiers=["name"], fields=fields)
+    def model(kind: str, fields: list[SchemaMappingField], identifiers: list[str] | None = None) -> SchemaMappingModel:
+        return SchemaMappingModel(name=kind, mapping=kind, identifiers=identifiers or ["name"], fields=fields)
 
     def field(name: str, reference: str | None = None) -> SchemaMappingField:
         return SchemaMappingField(name=name, mapping=name, reference=reference)
@@ -109,6 +112,7 @@ def _config(*, tags_reference: bool = True, full_resync_every: int | None = None
                     field("site", SITE_KIND),
                     field("tags", TAG_KIND if tags_reference else None),
                 ],
+                device_identifiers,
             ),
         ],
         incremental=None if full_resync_every is None else IncrementalConfig(full_resync_every=full_resync_every),
@@ -259,13 +263,17 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
     tags_reference: bool = True,
     client_class: type[WarmClient] = WarmClient,
     full_resync_every: int | None = None,
+    device_identifiers: list[str] | None = None,
+    concurrent_load: bool = False,
 ) -> Plan:
     """Plan the sync of `records` to a destination holding `nodes`, with a new client.
 
     A new client each plan: the SDK store keeps every node a client read. With `retain`, the
     run is recorded as a successful dry run, so the next plan can read warm from it.
     """
-    config = _config(tags_reference=tags_reference, full_resync_every=full_resync_every)
+    config = _config(
+        tags_reference=tags_reference, full_resync_every=full_resync_every, device_identifiers=device_identifiers
+    )
     client = client_class(nodes)
     destination = destination_class(client)
     destination.config = config
@@ -282,7 +290,7 @@ def run_plan(  # noqa: PLR0913 - one keyword per part of a plan a test varies
         run_id=run_id,
         cache_root=cache_root,
         schema_subhash=schema_subhash,
-        concurrent_load=False,
+        concurrent_load=concurrent_load,
     )
     potenda.force_full_extract = force_full
     with capture_logs() as events:
@@ -710,3 +718,33 @@ def test_a_previous_run_that_does_not_record_its_read_modes_makes_the_next_plan_
 
     assert sorted(second.kind_reads) == [(kind, "full", "full plan due") for kind in sorted(LOAD_ORDER)]
     assert _modes([second, third]) == ["full", "warm"]
+
+
+def test_a_warm_kind_whose_identity_holds_a_relationship_leaves_deletes_uncomputed() -> None:
+    """Devices identified by name and site: a site change need not move `updated_at`, so no deletes (FR-017)."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    identifiers = ["name", "site"]
+    run_plan(nodes, records, FIRST_RUN, retain=True, device_identifiers=identifiers)
+    change_between_plans(nodes)
+
+    warm = run_plan(nodes, records, SECOND_RUN, device_identifiers=identifiers)
+
+    assert (DEVICE_KIND, "warm", "changed nodes only") in warm.kind_reads
+    assert warm.potenda._side_presence_complete["B"] is False
+    assert warm.manifest["delete_operations_computed"] is False
+    assert _deletes(warm) == []
+
+
+def test_a_plan_that_loads_both_sides_at_once_records_both_read_modes() -> None:
+    """The two loads run on two threads; the read modes are written once, after both (FR-018)."""
+    nodes = destination_state(30)
+    records = source_records(30)
+    first = run_plan(nodes, records, _cadence_run(0), retain=True, concurrent_load=True)
+    second = run_plan(nodes, records, _cadence_run(1), retain=True, concurrent_load=True)
+
+    assert json.loads((first.run_dir / "read-modes.json").read_text(encoding="utf-8")) == {"A": "full", "B": "full"}
+    assert json.loads((second.run_dir / "read-modes.json").read_text(encoding="utf-8")) == {
+        "A": "full",
+        "B": "incremental",
+    }

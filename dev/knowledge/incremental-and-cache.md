@@ -231,8 +231,8 @@ or opaque watermark) from the previous run. Its `safe` flag defaults to `False`.
 ### Full re-extraction cadence
 
 `IncrementalConfig.full_resync_every` (default `10`) is declared under `incremental` in
-`config.yml`. Each successful side load writes `read-modes.json` in its run folder
-(`{"A": "full" | "incremental", "B": ...}`, `record_read_mode`). Before the first side
+`config.yml`. Each run whose two loads succeed writes `read-modes.json` in its run folder
+(`{"A": "full" | "incremental", "B": ...}`, `record_read_modes`). Before the first side
 loads, `Potenda._full_plan_due` counts, once per run, the successful runs since the last run
 that read both sides in full (`plans_since_full_read`, over the runs
 `previous_successful_run_dir` accepts). With N of 1 or more, the plan reads both sides in full
@@ -334,8 +334,12 @@ the nodes that exist now, the saved plan computes delete proposals for destinati
 and records `delete_operations_computed=true` (`Potenda._side_presence_complete`). The
 destination store is exact when every destination resource was read in full, or when each
 resource read warm also ran the id-only read, which removes the records of deleted nodes and
-adds none (spec 038, FR-017). A destination resource without an id-only read is read in full,
-so a warm destination is always exact. If the source uses a delta for any resource, delete
+adds none (spec 038, FR-017). A destination resource without an id-only read is read in full.
+A resource read warm whose identifiers include a relationship (a mapping field with `reference`,
+or a relationship of the adapter's schema) makes the store not exact: Infrahub does not move
+`updated_at` for every relationship change (FR-015), so a snapshot record can keep an old
+identity. The read modes of a run are written once, after both sides loaded
+(`record_read_modes`), because the two loads run on two threads. If the source uses a delta for any resource, delete
 proposals are not computed: a source hydrated from a prior snapshot still holds objects
 deleted at the source. Apply continues to skip all delete operations and records them as
 skipped; it does not delete these objects.

@@ -340,6 +340,26 @@ def _destination_full_read_reason(adapter: Adapter, prev_run: Path, resource: st
     return None
 
 
+def _identity_holds_relationship(config: SyncConfig | None, adapter: Adapter, kind: str) -> bool:
+    """Whether an identifier of `kind` is a relationship (spec 038, FR-017).
+
+    An identifier counts as a relationship when its mapping field sets `reference`, or when the
+    adapter's schema of the kind lists a relationship of that name. An identifier such as
+    `device__name` is checked by its first part.
+    """
+    element = next((el for el in getattr(config, "schema_mapping", None) or () if el.name == kind), None)
+    if element is None:
+        return False
+    referenced = {field.name for field in element.fields if field.reference}
+    kind_schema = (
+        (getattr(adapter, "schema", None) or {}).get(kind)
+        if isinstance(getattr(adapter, "schema", None), dict)
+        else None
+    )
+    relationships = {rel.name for rel in getattr(kind_schema, "relationships", None) or ()}
+    return any(identifier.split("__", 1)[0] in referenced | relationships for identifier in element.identifiers or ())
+
+
 def _reads_existing_local_ids(adapter: Adapter) -> bool:
     """Tell whether a destination adapter reads the node ids of a kind (`list_existing_local_ids`).
 
@@ -525,7 +545,7 @@ if TYPE_CHECKING:
     from diffsync.diff import Diff
     from diffsync.enum import DiffSyncFlags
 
-    from infrahub_sync import SyncInstance
+    from infrahub_sync import SyncConfig, SyncInstance
     from infrahub_sync.cache.cursors import CursorState
     from infrahub_sync.plan.models import PlanManifest, PlannedOperation, PreWriteCheck, VerificationFailure
     from infrahub_sync.plan.ownership import WriteOwnership
@@ -968,13 +988,16 @@ class Potenda:
         since = self._plans_since_full()
         return since is None or since + 1 >= every
 
-    def _record_read_mode(self, side: str) -> None:
-        """Record in the run folder whether `side` read in full, for the count of `_plans_since_full`."""
+    def _record_read_modes(self) -> None:
+        """Record in the run folder whether each side read in full, for the count of `_plans_since_full`.
+
+        Called once both sides loaded, from the thread that started the loads.
+        """
         if not self.run_dir:
             return
-        from infrahub_sync.cache.incremental import record_read_mode
+        from infrahub_sync.cache.incremental import record_read_modes
 
-        record_read_mode(self.run_dir, side=side, full=self._side_full_extract.get(side, False))
+        record_read_modes(self.run_dir, {side: self._side_full_extract.get(side, False) for side in ("A", "B")})
 
     def _write_side_snapshot(self, side: str, adapter: Adapter) -> None:
         """Write each resource snapshot with diagnostic extraction metadata."""
@@ -1106,8 +1129,14 @@ class Potenda:
             )
             # Every destination kind was read in full or warm with the id-only read, which
             # drops the records of deleted nodes (FR-007), so the store holds exactly the nodes
-            # that exist now (FR-017).
-            self._side_presence_complete[side] = True
+            # that exist now (FR-017). A warm kind whose identity holds a relationship can keep
+            # an old identity: Infrahub does not move `updated_at` for every relationship
+            # change (FR-015), so such a kind leaves the deletes uncomputed.
+            self._side_presence_complete[side] = not any(
+                _identity_holds_relationship(self.config, adapter, resource)
+                for resource in adapter.top_level
+                if resource not in full_resources
+            )
         elif side == "A" and _admits_records(adapter):
             # A source with the read loop admits its changed records through `load_record`.
             self._load_source_kinds(
@@ -1335,7 +1364,6 @@ class Potenda:
             logger.info("Load: Importing data from %s", adapter)
             self.load_one_side(side=side, adapter=adapter)
             self._write_side_snapshot(side, adapter)
-            self._record_read_mode(side)
             completed = True
         except Exception as exc:
             # The class name only: the message can hold an address or a secret (FR-013).
@@ -1424,6 +1452,7 @@ class Potenda:
         if not self.concurrent_load:
             self.source_load()
             self.destination_load()
+            self._record_read_modes()
             return
 
         from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
@@ -1436,6 +1465,8 @@ class Potenda:
             # being cancelled by the pool's shutdown. ``.result()`` re-raises.
             for fut in (src_fut, dst_fut):
                 fut.result()
+        # Once both loads succeed, on this thread only: the two loads must not write one file.
+        self._record_read_modes()
 
     def load(self):
         try:
@@ -1593,7 +1624,9 @@ class Potenda:
         # source, so the source must also be fully extracted before deletes count as computed.
         # A destination read warm counts when every warm kind ran the id-only read (spec 038,
         # FR-017): its store then holds exactly the nodes that exist now.
-        deletes_computed = self._side_full_extract.get("A", False) and self._side_presence_complete.get("B", False)
+        deletes_computed = self._side_full_extract.get("A", False) and (
+            self._side_full_extract.get("B", False) or self._side_presence_complete.get("B", False)
+        )
         operations.extend(
             derive_deletes(
                 kinds=list(self.top_level),
