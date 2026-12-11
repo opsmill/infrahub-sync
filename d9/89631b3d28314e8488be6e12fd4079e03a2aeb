@@ -1,0 +1,116 @@
+changelog/+infrahub-peers-by-reference.changed.md
+  s_31c9a31680a410::t_66e87429724d60 1
+infrahub_sync/adapters/infrahub.py
+  s_31c9a31680a410::t_6ab10bc45017de 559-563,567,570-571,809
+  s_31c9a31680a410::t_39f1e4ae74dafc 637-638
+  s_31c9a31680a410::t_07f329fb3e4226 784-790
+  s_31c9a31680a410::t_c892a353b539f0 763
+  s_31c9a31680a410::t_0c8a27036bdadb 760-762
+  s_31c9a31680a410::t_e8a7a1b9242592 779,782-783
+  s_31c9a31680a410::t_bbd3cdee173db7 791,792
+  s_31c9a31680a410::t_35b042733cdb03 806-808
+  s_31c9a31680a410::t_b87b5da48e1a75 810-812
+  s_2f7f37b325d266::t_839ab2bba73220 699-705,722,725-730,732-736,738-739,741-759,766-778,793,795-796,798-804,813-819,922-933,967,993-994
+  s_31c9a31680a410::t_9f9567e5ed4dc6 1063-1071
+  s_31c9a31680a410::t_668408ddcb7661 207-218
+  s_31c9a31680a410::t_bbb2eb91492ef2 780-781
+  s_31c9a31680a410::t_72585937877205 764
+  s_31c9a31680a410::t_75116d1fc98f7d 239-255,274,348-349,375,398,410
+  s_31c9a31680a410::t_3c27612193d91d 1034-1037
+  s_31c9a31680a410::t_b52da5cea96b45 11,51,58-59,234-238,275,292-293,323-329,351-352,376,381-382,399,402,411,414,603-624,1038-1039,1051-1056,1083
+  s_31c9a31680a410::t_63a85638f8369e 794
+tests/adapters/test_webex_examples.py
+  s_31c9a31680a410::t_be00059bcd4005 101
+tests/adapters/test_infrahub_group_members.py
+  s_31c9a31680a410::t_1d723379e0fcbf 1-5,7-11,14-19,21,23-126,128-137,139-188,190-219,222-247,251,256-315,318-359
+  s_31c9a31680a410::t_4fd3214c214a82 316-317
+  s_31c9a31680a410::t_ccf0c5c4af82e1 12-13
+  s_31c9a31680a410::t_642201da7c7ee0 127
+  s_31c9a31680a410::t_21d374aed3ddb2 138
+  s_31c9a31680a410::t_ebcc9d3113aeb6 189
+  s_31c9a31680a410::t_c374f9869b7a62 220-221
+  s_31c9a31680a410::t_9995f621374aaf 248-250
+  s_31c9a31680a410::t_1baf024d6cc9fe 252-255
+  s_31c9a31680a410::t_9f9567e5ed4dc6 6,20,360-430
+  s_31c9a31680a410::t_eb5d600cf4c449 22,431-447
+  s_31c9a31680a410::t_00ee135bade35b 448-453,455-458,466-467,469-488,500-509
+  s_31c9a31680a410::t_e7ead344efd41d 454,459-465,468
+  s_31c9a31680a410::t_ed1afd22395ef7 489-499
+tests/adapters/test_infrahub_node_to_diffsync.py
+  s_31c9a31680a410::t_188649fb270b3f 82,85
+tests/adapters/test_infrahub_field_selection.py
+  s_cd21eb6da83455::t_7cadd7d2fe6a4b 174-175,276-278,293-300,314,320-321,323,460-462,464-468,478,485-487,495,500-502,599-601,603,665-735
+changelog/+infrahub-update-changed-fields.changed.md
+  s_31c9a31680a410::t_66e87429724d60 1
+changelog/+infrahub-only-field-selection.changed.md
+  s_31c9a31680a410::t_eb5d600cf4c449 1
+tests/integration/test_infrahub_group_members_integration.py
+  s_31c9a31680a410::t_511bb3a0d2dbb0 190-191,225
+  s_31c9a31680a410::t_c298eafd0bb484 1-24,26,28-39,41-95,110,112-126,128-157,160-189,192-195,200-205,207-224,227-231
+  s_31c9a31680a410::t_ea6cde6522d2be 111
+  s_31c9a31680a410::t_80edfc3b079af7 158-159,206,226
+  s_31c9a31680a410::t_2d9f32389d3090 27,40,196-199,232-234
+  s_1d1c1ccb13efa1::t_6994245ac866dc 25,96-109,127
+tests/test_cli_parallel.py
+  s_31c9a31680a410::t_ebf254d563e5df 110-125
+tests/cache/test_incremental_warm_runs.py
+  s_31c9a31680a410::t_f32396ad07f8b6 1-106,108-127,129-130,141-147,149-160
+  s_31c9a31680a410::t_e7ead344efd41d 107,128,148
+  s_31c9a31680a410::t_1e986fdcf027f2 161-163
+  s_31c9a31680a410::t_031c6e29a6b74a 131-140
+docs/docs/reference/incremental-extraction.mdx
+  s_31c9a31680a410::t_92ba06c791f035 46-56
+tests/integration/test_infrahub_incremental_integration.py
+  s_31c9a31680a410::t_daf45c138400b0 42,149-154,175,241,268-272,281-287
+  s_31c9a31680a410::t_fd3cb6278ccd3d 1-7,9-41,43-148,155-174,176-240,242-267,273-274,276-280,288
+  s_31c9a31680a410::t_e7ead344efd41d 275
+  s_31c9a31680a410::t_026c58e8fb2e8d 8
+changelog/+incremental-warm-runs.fixed.md
+  s_31c9a31680a410::t_6a3fc8ec4b6147 1
+infrahub_sync/cli.py
+  s_31c9a31680a410::t_8c699e9a5c8c4f 282
+infrahub_sync/potenda/__init__.py
+  s_31c9a31680a410::t_e24343a284527a 17,27-53,59-61,65-72,76,82-83,208-210,286-294,301-302,485-496,549-550,553,579
+  s_31c9a31680a410::t_b3e390478b1b6a 5,63,78-79
+  s_31c9a31680a410::t_2ddf29948d24b3 9,54-58,62,64,73-75,77,80-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d989631b3d28314e8488be6e12fd4079e03a2aeb",
+  "prompts": {},
+  "sessions": {
+    "s_1d1c1ccb13efa1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-affddb00da4d95356",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_2f7f37b325d266": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-acad99ac57f800036",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_31c9a31680a410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "07d6ff53-0c6e-4d61-b9b2-099c501fc52a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cd21eb6da83455": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a81f7ade0ac4ebd35",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
