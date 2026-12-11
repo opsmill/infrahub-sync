@@ -1,0 +1,28 @@
+infrahub_sync/adapters/infrahub.py
+  s_8d2ce1ac4cb025::t_9327e07aab299f 210-216,238-241,249,360-362,371-376,378,1558-1560,1571,1576-1583,1606,1608-1625
+  s_8d2ce1ac4cb025::t_5f5f923f03597d 636,639-640,660-661
+  s_8d2ce1ac4cb025::t_2ee0959f9531c7 8,23,611-635,637-638,641-659,662-663,674,678-681,694-696,698,767-777,779,1596,1607
+tests/adapters/test_infrahub_group_members.py
+  s_8d2ce1ac4cb025::t_2ee0959f9531c7 13,463-473,486,488-533,535-560
+  s_8d2ce1ac4cb025::t_9ca60ea5d34e8e 16,19,25,160-161,167-170,173-174,487,534,651,675-729
+tests/adapters/test_infrahub_schema_source.py
+  s_8d2ce1ac4cb025::t_2ee0959f9531c7 189,193-194
+tests/adapters/test_infrahub_update_node_attribution.py
+  s_8d2ce1ac4cb025::t_2ee0959f9531c7 27-31,84,93-96,98-101,145-147,154,351,354-362,364-365,378,380,384,386-387,407,410-416,440,442-443
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d388da693155be026967f2db9caf0fcd0d31a786",
+  "prompts": {},
+  "sessions": {
+    "s_8d2ce1ac4cb025": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b990c825-d615-4907-9506-9bde8c16433a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
