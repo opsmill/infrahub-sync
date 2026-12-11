@@ -33,6 +33,7 @@ from infrahub_sync import (
     SyncAdapter,
     SyncConfig,
 )
+from infrahub_sync.adapters.infrahub_rate_limit import rate_limit_config
 from infrahub_sync.cache.cursors import CursorState, CursorTier
 from infrahub_sync.generator import has_field
 
@@ -830,6 +831,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             sdk_config["tls_insecure"] = not verify_ssl
 
         sdk_config.update(_page_read_config(settings))
+        sdk_config.update(rate_limit_config(settings))
 
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
         # A concurrency of 1 reads the pages in sequence, as before parallel reads.
