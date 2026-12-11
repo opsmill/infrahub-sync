@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from diffsync.enum import DiffSyncFlags
 from diffsync.exceptions import ObjectNotFound
+from pydantic import ValidationError
 from tqdm import tqdm
 
 from infrahub_sync import IncrementalConfig
@@ -14,11 +15,11 @@ from infrahub_sync import IncrementalConfig
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from datetime import datetime
     from pathlib import Path
 
-    from diffsync import Adapter
+    from diffsync import Adapter, DiffSyncModel
     from diffsync.diff import Diff
 
     from infrahub_sync import SyncInstance
@@ -48,6 +49,33 @@ def _snapshot_has_local_ids(parquet_path: Path, model_cls: type) -> bool:
     return table.column("local_id").null_count == 0
 
 
+def _build_records(
+    model_cls: type[DiffSyncModel],
+    resource: str,
+    rows: Iterable[dict[str, Any]],
+    *,
+    continue_on_error: bool,
+) -> Iterator[DiffSyncModel]:
+    """Build a DiffSync record from each row that changed since the cursor.
+
+    With `continue_on_error`, a row that fails validation is skipped after a warning, as a
+    full read skips it. Otherwise the validation error is raised.
+    """
+    for row in rows:
+        try:
+            yield model_cls(**row)
+        except ValidationError as exc:
+            if not continue_on_error:
+                raise
+            logger.warning(
+                "Skipping %s[%s]: cannot build DiffSync model "
+                "(likely a required peer was skipped earlier). Pydantic errors: %s",
+                resource,
+                row.get("local_id"),
+                exc.errors(include_url=False),
+            )
+
+
 def _merge_changed_records(adapter: Adapter, resource: str, records: Iterable[Any]) -> None:
     """Put the records that changed since the cursor in place of those the snapshot loaded.
 
@@ -75,9 +103,12 @@ def _merge_changed_records(adapter: Adapter, resource: str, records: Iterable[An
                 stale.append(renamed)
             by_local_id[local_id] = record
         for existing in stale:
-            # A record may already be gone, replaced by an earlier changed record.
+            # The adapter removes a record by its unique id. An earlier changed record may have
+            # removed this record and taken its unique id, as when two nodes swap names, so the
+            # record is removed only while it is the one stored under that unique id.
             with suppress(ObjectNotFound):
-                adapter.remove(existing)
+                if adapter.get(resource, existing.get_unique_id()) is existing:
+                    adapter.remove(existing)
         adapter.add(record)
 
 
@@ -180,14 +211,18 @@ class Potenda:
             self._prev_run_resolved = True
         return self._prev_run_cached
 
-    def _write_side_snapshot(self, side: str, adapter: Adapter) -> None:
+    def _write_side_snapshot(self, side: str, adapter: Adapter, extract_ts: datetime | None = None) -> None:
+        """Write the snapshot of one side, stamped `extract_ts`, or the current time when it is None.
+
+        The cursor that the next warm run starts from is this stamp.
+        """
         if not self.run_dir:
             return
         from datetime import datetime, timezone
 
         from infrahub_sync.cache.parquet_io import write_resource_side
 
-        extract_ts = datetime.now(timezone.utc)
+        extract_ts = extract_ts or datetime.now(timezone.utc)
         # Remember when this side started loading so persist_cursors_for_run
         # can anchor a cursor for resources whose snapshot is empty (e.g. the
         # destination on a fresh Infrahub — nothing exists pre-sync, but the
@@ -299,13 +334,22 @@ class Potenda:
                 add_row=_add,
             )
             changed = adapter.list_changed_since(resource, cursor)  # ty: ignore[unresolved-attribute]
-            _merge_changed_records(adapter, resource, (model_cls(**row) for row in changed))
+            _merge_changed_records(
+                adapter,
+                resource,
+                _build_records(model_cls, resource, changed, continue_on_error=self.continue_on_error),
+            )
 
     def source_load(self):
+        from datetime import datetime, timezone
+
         try:
             logger.info("Load: Importing data from %s", self.source)
+            # The source snapshot is stamped with the time its load started, so the next warm run
+            # also reads the records that changed in the source while this load ran.
+            load_started = datetime.now(timezone.utc)
             self.load_one_side(side="A", adapter=self.source)
-            self._write_side_snapshot("A", self.source)
+            self._write_side_snapshot("A", self.source, extract_ts=load_started)
         except Exception as exc:
             msg = f"An error occurred while loading {self.source}: {exc!s}"
             raise ValueError(msg) from exc

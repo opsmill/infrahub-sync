@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import re
 from itertools import starmap
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from diffsync import Adapter
 from infrahub_sdk import Config, InfrahubClientSync
+from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, MainSchemaTypesAPI, NodeSchemaAPI
 
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
@@ -23,6 +24,7 @@ from infrahub_sync.cache.cursors import CursorState, CursorTier
 
 if TYPE_CHECKING:
     import pytest
+    from infrahub_sdk.node import RelatedNodeSync
 
 SITE = NodeSchemaAPI.model_validate(
     {"name": "Site", "namespace": "Infra", "attributes": [{"name": "name", "kind": "Text"}]}
@@ -357,6 +359,53 @@ def test_peers_of_an_identifier_relationship_are_read_in_pages_too() -> None:
     assert all("site { node { id hfid display_label __typename } }" in query for query in device_reads)
     # Two distinct sites: one page.
     assert len(_id_reads(server, "InfraSite")) == 1
+
+
+def test_the_error_fields_of_a_peer_read_with_its_identifiers_only_skip_the_fields_not_read() -> None:
+    """A peer read by ids holds its identifiers only: building the error message does not read its other fields."""
+    server = FakeInfrahub(_dataset())
+    adapter = _adapter(server)
+    (device,) = adapter.client.filters(
+        kind="InfraDevice", ids=["device-0"], limit=1, populate_store=False, only=["name"]
+    )
+
+    assert adapter._peer_fields_for_error(device) == ["name", "serial"]
+
+
+def test_update_of_a_cardinality_one_peer_uses_the_record_when_the_store_matches_another_node_by_hfid() -> None:
+    """The DiffSync unique id of the peer is the HFID of another node that the SDK store holds."""
+    device = NodeSchemaAPI.model_validate(
+        {
+            "name": "Device",
+            "namespace": "Infra",
+            "human_friendly_id": ["name__value"],
+            "attributes": [{"name": "name", "kind": "Text"}, {"name": "serial", "kind": "Text"}],
+        }
+    )
+    interface = NodeSchemaAPI.model_validate(
+        {
+            "name": "Interface",
+            "namespace": "Infra",
+            "attributes": [{"name": "name", "kind": "Text"}],
+            "relationships": [{"name": "device", "peer": "InfraDevice", "cardinality": "one", "optional": True}],
+        }
+    )
+    schemas: dict[str, MainSchemaTypesAPI] = {"InfraDevice": device, "InfraInterface": interface}
+    client = InfrahubClientSync(config=Config(address="http://infrahub.invalid", default_branch="main"))
+    client.schema.set_cache(BranchSchema(hash="test", nodes=schemas), branch="main")
+    # Device B is named "SN-1"; the DiffSync devices are keyed on their serial, and "SN-1" is device A.
+    client.store.set(
+        node=InfrahubNodeSync(
+            client=client, schema=device, data={"id": "dev-B", "name": {"value": "SN-1"}, "serial": {"value": "SN-9"}}
+        )
+    )
+    node = InfrahubNodeSync(client=client, schema=interface, data={"id": "if-1", "name": {"value": "eth0"}})
+
+    infrahub_adapter.update_node(
+        node, {"device": "SN-1"}, client, interface, schemas, peer_id_lookup=lambda key, *_: {"SN-1": "dev-A"}.get(key)
+    )
+
+    assert cast("RelatedNodeSync", node.device).id == "dev-A"
 
 
 def _loaded_group(server: FakeInfrahub) -> tuple[InfrahubAdapter, InfraDeviceGroup]:

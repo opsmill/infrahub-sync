@@ -6,9 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
+import pytest
 from diffsync import Adapter, DiffSyncModel
+from pydantic import ValidationError
 
 from infrahub_sync.cache.cursors import CursorState, CursorTier
+from infrahub_sync.cache.incremental import load_cursors
 from infrahub_sync.cache.parquet_io import read_table, write_resource_side
 from infrahub_sync.potenda import Potenda
 
@@ -50,10 +53,18 @@ class _Destination(Adapter):
         return list(self.deltas)
 
 
-def _potenda(tmp_path: Path, destination: Adapter, run_id: str = "run-current") -> Potenda:
+def _potenda(
+    tmp_path: Path,
+    destination: Adapter,
+    run_id: str = "run-current",
+    *,
+    source: Adapter | None = None,
+    continue_on_error: bool = False,
+) -> Potenda:
     config = SimpleNamespace(diffsync_flags=[], incremental=None, name="test-sync")
     pot = Potenda(
-        source=_Destination(),
+        # An adapter with no record is falsy (`Adapter.__len__`), so `or` would replace it.
+        source=source if source is not None else _Destination(),
         destination=destination,
         config=config,  # ty: ignore[invalid-argument-type]
         top_level=["InfraDevice"],
@@ -62,6 +73,7 @@ def _potenda(tmp_path: Path, destination: Adapter, run_id: str = "run-current") 
         run_dir=tmp_path / run_id,
         cache_root=tmp_path,
         schema_subhash=SUBHASH,
+        continue_on_error=continue_on_error,
     )
     assert pot.run_dir is not None
     pot.run_dir.mkdir(parents=True)
@@ -146,6 +158,81 @@ def test_a_renamed_node_stays_one_record(tmp_path: Path) -> None:
     pot.load_one_side(side="B", adapter=destination)
 
     assert [r.get_unique_id() for r in destination.get_all("InfraDevice")] == ["leaf1-renamed"]
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "deltas", "expected"),
+    [
+        pytest.param(
+            [{"name": "leaf1", "local_id": "id-1"}],
+            [{"name": "leaf1", "local_id": "id-2"}, {"name": "leaf1-renamed", "local_id": "id-1"}],
+            [("leaf1", "id-2"), ("leaf1-renamed", "id-1")],
+            id="renamed-and-its-name-taken-by-a-new-node",
+        ),
+        pytest.param(
+            [{"name": "leaf1", "local_id": "id-1"}, {"name": "leaf2", "local_id": "id-2"}],
+            [{"name": "leaf2", "local_id": "id-1"}, {"name": "leaf1", "local_id": "id-2"}],
+            [("leaf1", "id-2"), ("leaf2", "id-1")],
+            id="two-nodes-swap-names",
+        ),
+    ],
+)
+def test_a_changed_record_that_takes_the_name_of_a_replaced_record_is_kept(
+    tmp_path: Path, snapshot: list[dict], deltas: list[dict], expected: list[tuple[str, str]]
+) -> None:
+    _previous_run(tmp_path, snapshot)
+    destination = _Destination(deltas=deltas)
+    pot = _potenda(tmp_path, destination)
+
+    pot.load_one_side(side="B", adapter=destination)
+
+    records = destination.get_all("InfraDevice")
+    assert sorted((r.get_unique_id(), getattr(r, "local_id", None)) for r in records) == expected
+
+
+def test_a_changed_record_that_fails_validation_is_skipped_with_continue_on_error(tmp_path: Path) -> None:
+    _previous_run(tmp_path, [{"name": "leaf1", "description": "a", "local_id": "id-1"}])
+    # The second row has no name: a required peer of an identifier was skipped, for example.
+    destination = _Destination(deltas=[{"name": "leaf2", "local_id": "id-2"}, {"description": "b", "local_id": "id-3"}])
+    pot = _potenda(tmp_path, destination, continue_on_error=True)
+
+    pot.load_one_side(side="B", adapter=destination)
+
+    assert sorted(r.get_unique_id() for r in destination.get_all("InfraDevice")) == ["leaf1", "leaf2"]
+
+
+def test_a_changed_record_that_fails_validation_fails_the_load_without_continue_on_error(tmp_path: Path) -> None:
+    _previous_run(tmp_path, [{"name": "leaf1", "description": "a", "local_id": "id-1"}])
+    destination = _Destination(deltas=[{"description": "b", "local_id": "id-3"}])
+    pot = _potenda(tmp_path, destination)
+
+    with pytest.raises(ValidationError):
+        pot.load_one_side(side="B", adapter=destination)
+
+
+class _TimedSource(_Destination):
+    """A source whose full load records the time it ran."""
+
+    loaded_at: datetime | None = None
+
+    def load(self) -> None:
+        self.loaded_at = datetime.now(timezone.utc)
+        self.add(_Device(name="leaf1"))
+
+
+def test_the_source_cursor_is_the_time_its_load_started(tmp_path: Path) -> None:
+    """A record changed in the source while the load runs is read again by the next warm run."""
+    source = _TimedSource()
+    pot = _potenda(tmp_path, _Destination(), source=source)
+
+    pot.source_load()
+    pot.persist_cursors_for_run(side="A")
+
+    assert pot.run_dir is not None
+    cursor = load_cursors(pot.run_dir / "cursors.json", side="A")["InfraDevice"]
+    assert cursor.value is not None
+    assert source.loaded_at is not None
+    assert datetime.fromisoformat(cursor.value) <= source.loaded_at
 
 
 def test_the_run_state_persists_the_cursors_of_both_sides(tmp_path: Path) -> None:

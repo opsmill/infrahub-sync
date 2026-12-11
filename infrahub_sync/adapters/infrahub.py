@@ -321,8 +321,13 @@ def update_node(
                         # Keep the peer object so the SDK can detect resource pools
                         # and generate a ``from_pool`` allocation when required.
                         peer: InfrahubNodeSync | str | None = peer_node
-                        if not peer and peer_id_lookup is not None:
-                            peer = peer_id_lookup(attr_value, rel_schema, peer_schema)
+                        if peer_id_lookup is not None:
+                            # The store can match the unique id to another node through its
+                            # HFID. The record of the unique id names the peer, so the stored
+                            # node is kept only when it is that peer.
+                            peer_id = peer_id_lookup(attr_value, rel_schema, peer_schema)
+                            if peer_id and (not peer_node or peer_node.id != peer_id):
+                                peer = peer_id
                         if not peer:
                             logger.warning("Unable to find %s [%s] in the Store - Ignored", rel_schema.peer, attr_value)
                             continue
@@ -908,15 +913,22 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         Reads only the peer's schema and the ids the peer holds: no peer of the peer is
         resolved and nothing is fetched, so a relationship loop is not followed. A relationship
-        of cardinality one is listed when it holds an id, whether or not that id resolves.
+        of cardinality one is listed when it holds an id, whether or not that id resolves. A
+        relationship that the read of the peer did not fetch, such as a peer read with its
+        identifiers only, is not listed.
         """
         attr_names, relationships = self._mapped_fields(peer_node.get_kind())
-        rel_names = [
-            rel_schema.name
-            for rel_schema, _ in relationships
-            if rel_schema.cardinality == "many"
-            or (rel_schema.cardinality == "one" and getattr(peer_node, rel_schema.name).id)
-        ]
+        rel_names: list[str] = []
+        for rel_schema, _ in relationships:
+            if rel_schema.cardinality == "many":
+                rel_names.append(rel_schema.name)
+                continue
+            try:
+                peer_id = getattr(peer_node, rel_schema.name).id
+            except FieldNotLoadedError:
+                continue
+            if peer_id:
+                rel_names.append(rel_schema.name)
         return [*attr_names, *rel_names]
 
     def _skip_unmapped_peer(self, reference: RelatedNodeSync) -> bool:
