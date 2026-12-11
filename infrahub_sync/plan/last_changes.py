@@ -55,7 +55,34 @@ class LastChangeCollector:
     def __init__(self, changes: Mapping[tuple[str, str], LastChange], *, metadata_read: bool = False) -> None:
         self.changes = changes
         self.metadata_read = metadata_read
-        self.records: list[LastChangeRecord] = []
+        # Each update's fields, kept until `records` is read: the destination can read the last
+        # changes after the comparison (`read_last_changes`), once the updates are known.
+        self._pending: list[tuple[PlannedOperation, str, LastChangeFieldType, DestinationHeldRecord | None]] = []
+
+    @property
+    def records(self) -> list[LastChangeRecord]:
+        """One record for each field each update changes, from what `changes` holds when read."""
+        records = []
+        for operation, field, field_type, held in self._pending:
+            change = self.changes.get((str(operation.destination_id), field), NOT_RECORDED)
+            records.append(
+                LastChangeRecord(
+                    operation_id=operation.operation_id,
+                    field=field,
+                    field_type=field_type,
+                    updated_by=change.updated_by,
+                    updated_at=change.updated_at,
+                    destination_held=held,
+                )
+            )
+        return records
+
+    def fields_by_operation(self) -> dict[str, set[str]]:
+        """The fields each update changes, by operation id: the fields `records` looks up."""
+        fields: dict[str, set[str]] = {}
+        for operation, field, _field_type, _held in self._pending:
+            fields.setdefault(operation.operation_id, set()).add(field)
+        return fields
 
     def add(
         self,
@@ -74,17 +101,7 @@ class LastChangeCollector:
         if operation.destination_id is None:
             return
         for field, field_type in fields:
-            change = self.changes.get((operation.destination_id, field), NOT_RECORDED)
-            self.records.append(
-                LastChangeRecord(
-                    operation_id=operation.operation_id,
-                    field=field,
-                    field_type=field_type,
-                    updated_by=change.updated_by,
-                    updated_at=change.updated_at,
-                    destination_held=held.get(field),
-                )
-            )
+            self._pending.append((operation, field, field_type, held.get(field)))
 
 
 def changed_fields(

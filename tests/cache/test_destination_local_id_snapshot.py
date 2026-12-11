@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from diffsync import Adapter, DiffSyncModel
 
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.cache.incremental import hydrate_from_parquet
+from infrahub_sync.cache.incremental import destination_identity_metadata, hydrate_from_parquet
 from infrahub_sync.cache.parquet_io import write_resource_side
 from infrahub_sync.plan.derive import operations_from_diff
 from infrahub_sync.potenda import Potenda
@@ -77,6 +77,10 @@ class _StubAdapter(Adapter):
     def list_changed_since(self, _model_name: str, cursor: CursorState) -> list[dict]:
         self.calls.append(("delta", cursor))
         return list(self.deltas)
+
+    def list_existing_local_ids(self, model_name: str) -> list[str]:
+        """The id-only read: every stored node still exists, so a warm read drops nothing."""
+        return [item.local_id for item in self.get_all(model_name) if item.local_id]  # ty: ignore[unresolved-attribute]
 
 
 def run_directory(potenda: Potenda) -> Path:
@@ -137,8 +141,12 @@ def write_prior_run(
             rows=side_rows,
             source_ids=source_ids if side == "B" else [str(row["name"]) for row in side_rows],
             extract_ts=datetime(2026, 5, 17, 10, 0, tzinfo=UTC),
+            # A destination snapshot marked `unique` may read warm (spec 038, research R6).
+            metadata=destination_identity_metadata(ambiguous=False) if side == "B" else None,
         )
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     cursors = {side: {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"} for side in sides}
     (prev_run / "cursors.json").write_text(json.dumps(cursors))

@@ -90,8 +90,10 @@ def test_no_write_payload_carries_a_change_time(operation: PlannedOperation, own
 
     adapter.apply_planned_operation(operation=operation, peers=peers)
 
-    assert len(client.mutations) == 1
-    rendered = client.mutations[0][1]
+    # An update whose current peers were read writes its cardinality-many changes as a delta,
+    # so every mutation is checked, not only the upsert.
+    assert client.mutations
+    rendered = "\n".join(query for _, query in client.mutations)
     assert "updated_at" not in rendered, f"A write payload may carry no change time:\n{rendered}"
     if owner is not None and operation.action == "update":
         assert client.fetched, "Precondition: the update read the node's current peers."

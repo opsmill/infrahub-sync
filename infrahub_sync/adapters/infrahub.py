@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 from collections.abc import Mapping
@@ -150,6 +151,14 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
 # Adjust if the server renames this field.
 _TIMESTAMP_FILTER_KW = "node_metadata__updated_at__after"
 
+# One page of the node ids of a kind: the id of each node and the number of nodes, nothing else
+# (`InfrahubAdapter.list_existing_local_ids`). The kind's GraphQL field has the kind's name.
+_NODE_IDS_QUERY = "query ($offset: Int, $limit: Int) {{ {kind}(offset: $offset, limit: $limit) {{ count edges {{ node {{ id }} }} }} }}"
+# The nodes of a kind among a page of ids, the id of each node only
+# (`InfrahubAdapter.confirm_missing_local_ids`). `ids` is a JSON list of strings, which is
+# also a GraphQL list of strings.
+_NODE_IDS_CONFIRM_QUERY = "query {{ {kind}(ids: {ids}, limit: {limit}) {{ edges {{ node {{ id }} }} }} }}"
+
 # The creator Infrahub records in the node metadata of a node it creates itself, such as the
 # `IpamNamespace` named `default` of every branch (spec 019 research R2, probe of T001).
 INFRAHUB_SYSTEM_ACCOUNT_ID = "__system__"
@@ -169,7 +178,7 @@ new branch finds a node of that kind.
 """
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, MutableMapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, MutableMapping, Sequence
 
     from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.node.property import NodeProperty
@@ -240,10 +249,18 @@ def resolve_peer_node(
     if not isinstance(peer_schema, GenericSchemaAPI):
         peer_node = store.get(key=key, kind=rel_schema.peer, raise_when_missing=False)
     else:
-        for used_by in peer_schema.used_by:
-            peer_node = store.get(key=key, kind=used_by, raise_when_missing=False)
-            if peer_node and peer_node.get_kind() == used_by:
-                break
+        # One lookup without a kind finds the peer under its own kind. Each lookup that
+        # misses builds and catches SDK exceptions, so trying every kind that implements the
+        # generic, as the loop below does, costs much more per peer for a generic such as
+        # CoreNode. The loop runs only when this lookup finds no implementing kind.
+        peer_node = store.get(key=key, raise_when_missing=False)
+        if peer_node is not None and peer_node.get_kind() not in peer_schema.used_by:
+            peer_node = None
+        if peer_node is None:
+            for used_by in peer_schema.used_by:
+                peer_node = store.get(key=key, kind=used_by, raise_when_missing=False)
+                if peer_node and peer_node.get_kind() == used_by:
+                    break
 
     # Check if the node from store has incomplete attributes and needs re-fetching
     if peer_node and fallback and client and schemas is not None:
@@ -495,6 +512,53 @@ def _refuse_partial_key_peer_filter(operation: PlannedOperation, schemas: Mappin
                 raise UnaccountedIdentityComponentError(msg)
 
 
+class _NotRead:
+    """The type of `_NOT_READ`: the destination node's current peers were not read."""
+
+
+_NOT_READ = _NotRead()
+
+# A relationship holding at least this many peers that the resolver has not resolved yet
+# is "large": its peers are resolved in batches (`PeerResolver.prime`), and an update first
+# reads the node's current peers to match them (`PeerResolver.match_current_peers`).
+_LARGE_RELATIONSHIP_PEERS = 10
+
+
+def _usable_id(identity: Mapping[str, Any]) -> str | None:
+    """The destination id an identity records, or None when it records none."""
+    value = identity.get("id")
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _direct_hfid_attributes(node_schema: NodeSchemaAPI) -> list[str] | None:
+    """The attributes of a kind's human-friendly ID when every component is a direct attribute, else None.
+
+    Only such a kind can be resolved in batches: a batch read returns the attribute values,
+    and a component that crosses a relationship has no value on the node to compare.
+    """
+    components = _hfid_components(node_schema)
+    if not components:
+        return None
+    names: list[str] = []
+    for component in components:
+        segments = _component_segments(component)
+        if len(segments) != 1 or segments[0] not in node_schema.attribute_names:
+            return None
+        names.append(segments[0])
+    return names
+
+
+def _scalar_component_values(identity: Mapping[str, Any], components: Sequence[str]) -> tuple[Any, ...] | None:
+    """The identity's value for each component path, or None when one is missing, null or not a scalar."""
+    values = []
+    for component in components:
+        value = _identity_path_value(identity, _component_segments(component))
+        if value is _UNRESOLVED or isinstance(value, (Mapping, list, tuple)) or not is_usable_component_value(value):
+            return None
+        values.append(value)
+    return tuple(values)
+
+
 class PeerResolver:
     """Resolve a plan's peer identities to destination node ids, for one apply (FR-014).
 
@@ -528,10 +592,124 @@ class PeerResolver:
         """Memoize a **completed** write's destination node id (FR-014)."""
         self._memo[self._key(kind, identity)] = node_id
 
+    def pending(
+        self, peer_kind: str, identities: Iterable[Mapping[str, Any]]
+    ) -> dict[tuple[str, bytes], Mapping[str, Any]]:
+        """The distinct identities of `peer_kind` that the memo does not resolve yet, by memo key."""
+        pending: dict[tuple[str, bytes], Mapping[str, Any]] = {}
+        for identity in identities:
+            key = self._key(peer_kind, identity)
+            if key not in self._memo:
+                pending.setdefault(key, identity)
+        return pending
+
+    def match_current_peers(
+        self, *, peer_kind: str, identities: Iterable[Mapping[str, Any]], current: Iterable[Any]
+    ) -> None:
+        """Memoize each identity that matches exactly one of a node's current peers.
+
+        `current` holds the peer references of one relationship as the destination returned
+        them: id, human-friendly ID and kind. An identity matches a reference of its own kind
+        on the destination id it records, or else on every component of the kind's
+        human-friendly ID, compared component by component. Infrahub keeps the human-friendly
+        ID of a kind unique, so a match names that node. An identity that matches no reference,
+        or several, is left to `prime` and `resolve`.
+        """
+        node_schema = self._adapter.schema.get(peer_kind)
+        components = _hfid_components(node_schema) if isinstance(node_schema, NodeSchemaAPI) else []
+        by_id: set[str] = set()
+        by_hfid: dict[tuple[str, ...], list[str]] = {}
+        for reference in current:
+            if reference.typename != peer_kind or not reference.id:
+                continue
+            by_id.add(reference.id)
+            if reference.hfid:
+                by_hfid.setdefault(tuple(str(part) for part in reference.hfid), []).append(reference.id)
+        for key, identity in self.pending(peer_kind, identities).items():
+            recorded_id = _usable_id(identity)
+            if recorded_id is not None:
+                if recorded_id in by_id:
+                    self._memo[key] = recorded_id
+                continue
+            values = _scalar_component_values(identity, components) if components else None
+            if values is None:
+                continue
+            matched = by_hfid.get(tuple(str(value) for value in values), [])
+            if len(matched) == 1:
+                self._memo[key] = matched[0]
+
+    def prime(self, *, peer_kind: str, identities: Iterable[Mapping[str, Any]]) -> None:
+        """Resolve many identities of `peer_kind` with a few destination queries, and memoize each exact match.
+
+        Runs only when at least `_LARGE_RELATIONSHIP_PEERS` distinct identities are not
+        resolved yet. Identities that record a destination id are read by id, one page of ids
+        per query. Identities of a kind whose human-friendly ID has only direct attribute
+        components are read by the values of the first component, one page of values per
+        query, and each node is matched on every component. An identity that matches no node,
+        or several, is not memoized: `resolve` then queries it alone and raises the same
+        `PeerNotFoundError` or `PeerAmbiguousError` as before. A query the destination
+        refuses leaves every identity to `resolve`.
+        """
+        pending = self.pending(peer_kind, identities)
+        node_schema = self._adapter.schema.get(peer_kind)
+        if len(pending) < _LARGE_RELATIONSHIP_PEERS or not isinstance(node_schema, NodeSchemaAPI):
+            return
+        names = _direct_hfid_attributes(node_schema)
+        components = _hfid_components(node_schema)
+        by_id: dict[str, list[tuple[str, bytes]]] = {}
+        # Keyed by the values in their comparable form; the first component's values as the
+        # plan records them are what the batch query filters on.
+        by_values: dict[tuple[Any, ...], list[tuple[str, bytes]]] = {}
+        first_values: dict[Any, Any] = {}
+        for key, identity in pending.items():
+            recorded_id = _usable_id(identity)
+            if recorded_id is not None:
+                by_id.setdefault(recorded_id, []).append(key)
+                continue
+            values = _scalar_component_values(identity, components) if names else None
+            if values is not None:
+                comparable = tuple(comparable_value(value) for value in values)
+                by_values.setdefault(comparable, []).append(key)
+                first_values.setdefault(comparable[0], values[0])
+        client = self._adapter.client
+        page_size = client.pagination_size
+        selection = _field_selection(node_schema, names or node_schema.attribute_names[:1])
+        try:
+            ids = sorted(by_id)
+            for start in range(0, len(ids), page_size):
+                chunk = ids[start : start + page_size]
+                for node in client.filters(
+                    kind=peer_kind, ids=chunk, limit=len(chunk), populate_store=False, **selection
+                ):
+                    for key in by_id.get(str(node.id), []):
+                        self._memo[key] = str(node.id)
+            if names and by_values:
+                first = [first_values[value] for value in sorted(first_values, key=str)]
+                matches: dict[tuple[Any, ...], list[str]] = {}
+                for start in range(0, len(first), page_size):
+                    chunk = first[start : start + page_size]
+                    filters: dict[str, Any] = {f"{names[0]}{_COMPONENT_PATH_SEPARATOR}values": chunk}
+                    if len(names) == 1:
+                        # A one-component human-friendly ID is unique, so each value matches at
+                        # most one node and the page is complete; without `limit` the SDK would
+                        # read a second page whenever the first one is full.
+                        filters["limit"] = len(chunk)
+                    for node in client.filters(kind=peer_kind, populate_store=False, **selection, **filters):
+                        values = tuple(comparable_value(getattr(node, name).value) for name in names)
+                        matches.setdefault(values, []).append(str(node.id))
+                for values, keys in by_values.items():
+                    matched = matches.get(values, [])
+                    if len(matched) == 1:
+                        for key in keys:
+                            self._memo[key] = matched[0]
+        except GraphQLError:
+            logger.debug("The batch read of %s peers was refused; each peer is resolved alone", peer_kind)
+
     def resolve(self, *, peer_kind: str, identity: Mapping[str, Any], referring_operation_id: str) -> str:
         """Resolve one peer identity to one destination node id (FR-014, AD058).
 
-        The only entry point. Cardinality is the **caller's** concern, read off the
+        The entry point of the `PeerResolver` protocol. `prime` and `match_current_peers`
+        only fill the memo this reads first. Cardinality is the **caller's** concern, read off the
         relationship reference: this resolves one identity to one id and knows nothing
         about the shape of the field it is being resolved for.
 
@@ -1013,7 +1191,7 @@ class DestinationIdentityAmbiguity:
     node_ids: tuple[str, ...]
 
 
-class InfrahubAdapter(DiffSyncMixin, Adapter):
+class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-public-methods  # one hook per engine capability
     type = "Infrahub"
 
     # Class defaults so an adapter built without `__init__` (tests of the write path) has
@@ -1259,51 +1437,52 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         return ResolvedLineageNode(kind=named.kind, name=named.name, id=node_id)
 
     def cursor_tier_for(self, model_name: str) -> CursorTier:
-        """TIMESTAMP for any kind present in the live Infrahub schema.
+        """TIMESTAMP for a kind of the live Infrahub schema, except a built-in kind read with metadata.
 
         Every Infrahub node carries `node_metadata.updated_at`, so the
-        `node_metadata__updated_at__after` filter works for any kind the
-        destination schema knows about. Kinds absent from `self.schema`
-        fall back to NONE — defensive guard so the engine never attempts
-        an incremental query for an unknown kind.
+        `node_metadata__updated_at__after` filter works for any kind the destination schema
+        knows about. A kind absent from `self.schema` gets NONE, so the engine never sends a
+        changed-node read for an unknown kind.
 
-        NONE for every kind while this plan reads metadata (`metadata_read`). An incremental
-        load takes unchanged nodes from the previous snapshot, which holds no `updated_by` or
-        `updated_at`, so a plan would show "not recorded" for values Infrahub holds (FR-007).
-        With no cursor tier, the engine loads each kind in full through `model_loader`, whose
-        one read carries the metadata. `resolve_metadata_read` runs first (see
-        `Potenda.load_both_sides`), so the answer reflects the server version.
+        A destination kind of built-in nodes gets NONE while this plan reads metadata
+        (`_reads_metadata`): only the full read marks the nodes Infrahub created itself
+        (`_record_builtin_node`), and that needs every node of the kind. Any other kind can be
+        read warm whether or not metadata is read, because `read_last_changes` reads the last
+        changes after the comparison, for the updated nodes only (spec 038, research R2).
+        `resolve_metadata_read` runs first (see `Potenda.load_both_sides`), so the answer
+        reflects the server version.
         """
-        if self.metadata_read:
+        if model_name not in self.schema or self._reads_metadata(model_name):
             return CursorTier.NONE
-        if model_name in self.schema:
-            return CursorTier.TIMESTAMP
-        return CursorTier.NONE
+        return CursorTier.TIMESTAMP
 
     def list_changed_since(self, model_name: str, cursor: CursorState) -> Iterator[dict]:
-        """Yield Infrahub nodes changed since `cursor.value`.
+        """Yield the model data of the nodes of `model_name` changed after `cursor.value`.
 
-        Uses the `node_metadata__updated_at__after` GraphQL filter
-        (see `_TIMESTAMP_FILTER_KW`).
+        The read is the full read of `model_loader` (`_read_model_nodes`): the same field
+        selection, the same paged read with the `node_metadata__updated_at__after` filter
+        (`_TIMESTAMP_FILTER_KW`, an exclusive bound) added, and the peers absent from the SDK
+        store read by pages of ids (`_load_missing_peers`). It asks for no metadata and records
+        no last change: a warm kind is never a built-in kind (`cursor_tier_for`), and
+        `read_last_changes` reads the last changes after the comparison. Each row carries
+        `local_id`, the node id.
+
+        Raises:
+            NotImplementedError: the kind is not in the schema, or the adapter has no model
+                class for it.
         """
         if model_name not in self.schema:
             msg = f"Infrahub: model {model_name!r} not in schema; cursor tier NONE"
             raise NotImplementedError(msg)
+        model = getattr(self, model_name, None)
+        if model is None:
+            msg = f"Infrahub: adapter has no model class for {model_name!r}"
+            raise NotImplementedError(msg)
 
-        filter_kwargs = {_TIMESTAMP_FILTER_KW: cursor.value}
-        nodes = self.client.filters(  # ty: ignore[no-matching-overload]
-            kind=model_name,
-            populate_store=True,
-            prefetch_relationships=True,
-            include_metadata=self.metadata_read,
-            **filter_kwargs,
-        )
         mapped: dict[str, MappedFields] = {}
+        nodes = self._read_model_nodes(model_name, model, mapped, changed_after=cursor.value)
         for node in nodes:
-            payload = self.infrahub_node_to_diffsync(node=node, mapped=mapped)
-            if self.metadata_read:
-                self._record_last_changes(node, mapped=mapped)
-            yield payload
+            yield self.infrahub_node_to_diffsync(node=node, mapped=mapped)
 
     def list_existing_ids(self, model_name: str) -> Iterator[str]:
         """Yield unique IDs for all Infrahub nodes of `model_name`.
@@ -1326,6 +1505,104 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             payload = self.infrahub_node_to_diffsync(node=node)
             yield model_cls(**payload).get_unique_id()
 
+    def list_existing_local_ids(self, model_name: str) -> Iterator[str]:
+        """Yield the node id of every node of `model_name`, and read nothing else.
+
+        One GraphQL query per page asks for the id of each node and the number of nodes, with
+        the page size the full read uses (`client.pagination_size`, as `_read_all` pages through
+        the SDK). The pages are read in order until `count` ids are read or a page is empty.
+        A node deleted between two pages moves the later nodes one place back, so one existing
+        id can be missing from the read; `confirm_missing_local_ids` reads the missing ids
+        again before the engine drops a record. A refused query raises the SDK error, such as
+        `AuthenticationError` for an HTTP 403; the engine then reads the kind in full
+        (research R5).
+
+        Raises:
+            NotImplementedError: the kind is not in the schema.
+        """
+        if model_name not in self.schema:
+            msg = f"Infrahub: model {model_name!r} not in schema; no id-only read"
+            raise NotImplementedError(msg)
+
+        page_size = self.client.pagination_size
+        query = _NODE_IDS_QUERY.format(kind=model_name)
+        offset = 0
+        while True:
+            response = self.client.execute_graphql(
+                query=query,
+                variables={"offset": offset, "limit": page_size},
+                branch_name=self.client.default_branch,
+                tracker=f"query-{model_name.lower()}-ids-page{offset // page_size + 1}",
+            )
+            result = response[model_name]
+            edges = result["edges"]
+            for edge in edges:
+                yield str(edge["node"]["id"])
+            offset += page_size
+            if not edges or offset >= result["count"]:
+                return
+
+    def confirm_missing_local_ids(self, model_name: str, local_ids: Collection[str]) -> set[str]:
+        """Return, among `local_ids`, the node ids of `model_name` that no node has now.
+
+        Reads the given ids again with the kind's `ids` filter, asking for the id of each node
+        only. The ids are sorted and sent in pages of `client.pagination_size`, each request
+        with `limit` set to the number of ids it names, as `_load_missing_peers` reads peers.
+        The ids are written into the query text as a JSON list, as the SDK writes a list of
+        text values. A refused
+        query raises the SDK error; the engine then reads the kind in full (research R5).
+
+        Raises:
+            NotImplementedError: the kind is not in the schema.
+        """
+        if model_name not in self.schema:
+            msg = f"Infrahub: model {model_name!r} not in schema; no confirmation read"
+            raise NotImplementedError(msg)
+
+        asked = sorted({str(local_id) for local_id in local_ids})
+        found: set[str] = set()
+        page_size = self.client.pagination_size
+        for start in range(0, len(asked), page_size):
+            chunk = asked[start : start + page_size]
+            response = self.client.execute_graphql(
+                query=_NODE_IDS_CONFIRM_QUERY.format(kind=model_name, ids=json.dumps(chunk), limit=len(chunk)),
+                branch_name=self.client.default_branch,
+                tracker=f"query-{model_name.lower()}-confirm-ids-page{start // page_size + 1}",
+            )
+            found.update(str(edge["node"]["id"]) for edge in response[model_name]["edges"])
+        return set(asked) - found
+
+    def peer_kinds_of(self, model_name: str) -> set[str]:
+        """Return the kinds whose unique ids the records of `model_name` hold as peers.
+
+        The conversion of a node stores the peer unique ids of every mapped relationship,
+        whether or not its mapping field sets `reference`. So, besides the referenced kinds,
+        this names the peer kind of each mapped relationship of `model_name` in the destination
+        schema and, when that peer is a generic, each mapped kind that implements it. A kind
+        implements a generic when the generic's `used_by` lists it or the kind's `inherit_from`
+        lists the generic: Infrahub lists every node kind in `CoreNode.used_by` without adding
+        `CoreNode` to its `inherit_from`, so a group's `members` reach every mapped kind.
+        """
+        kinds = super().peer_kinds_of(model_name)
+        node_schema = self.schema.get(model_name)
+        if node_schema is None:
+            return kinds
+        mapped = {element.name for element in self.config.schema_mapping}
+        for rel_schema in node_schema.relationships:
+            if not has_field(config=self.config, name=model_name, field=rel_schema.name):
+                continue
+            kinds.add(rel_schema.peer)
+            peer_schema = self.schema.get(rel_schema.peer)
+            if isinstance(peer_schema, GenericSchemaAPI):
+                used_by = set(peer_schema.used_by or ())
+                kinds.update(
+                    kind
+                    for kind in mapped
+                    if kind in used_by
+                    or rel_schema.peer in (getattr(self.schema.get(kind), "inherit_from", None) or ())
+                )
+        return kinds
+
     def model_loader(self, model_name: str, model: type[InfrahubModel]) -> None:
         """Read every node of `model_name` and admit each one through `load_record`.
 
@@ -1343,11 +1620,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         mapped: dict[str, MappedFields] = {}
         nodes = self._read_model_nodes(model_name, model, mapped)
         node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node, mapped=mapped)) for node in nodes]
-        if self.metadata_read:
+        if self._reads_metadata(model_name):
             for node in nodes:
-                self._record_last_changes(node, mapped=mapped)
-                if self.target == "destination":
-                    self._record_builtin_node(node)
+                self._record_builtin_node(node)
         total = len(node_dict_pairs)
         records = [pair[1] for pair in node_dict_pairs]
 
@@ -1368,8 +1643,19 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             self.load_record(model, element, record, store_item=self._store_node, after_add=fill_sdk_store)
 
     def _read_model_nodes(
-        self, kind: str, model: type[InfrahubModel], mapped: dict[str, MappedFields]
+        self,
+        kind: str,
+        model: type[InfrahubModel],
+        mapped: dict[str, MappedFields],
+        *,
+        changed_after: str | None = None,
     ) -> list[InfrahubNodeSync]:
+        """Read the nodes of `kind` with the fields `model` maps, then the peers absent from the store.
+
+        With `changed_after`, only the nodes changed after that time are read, with no metadata
+        (`list_changed_since`); otherwise every node is read, with metadata for a built-in kind
+        (`_reads_metadata`).
+        """
         fields = identifier_and_attribute_fields(model)
         # On the source as on the destination: the source's filters and transforms read the
         # converted record, so the read needs no field beyond those the mapping converts.
@@ -1379,7 +1665,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             attributes, relationships = self._mapped_fields(kind, mapped)
             # Conversion and edge metadata also read mapped components outside the DiffSync attributes.
             selection["only"] = list(dict.fromkeys([*fields, *attributes, *(rel.name for rel, _ in relationships)]))
-        nodes = self._read_all(kind, populate_store=True, include_metadata=self.metadata_read, **selection)
+        if changed_after is None:
+            nodes = self._read_all(kind, populate_store=True, include_metadata=self._reads_metadata(kind), **selection)
+        else:
+            filters = {_TIMESTAMP_FILTER_KW: changed_after}
+            nodes = self._read_all(kind, populate_store=True, **filters, **selection)
         if relationships:
             self._load_missing_peers(nodes, relationships)
         return nodes
@@ -1395,24 +1685,35 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         The one full read of the adapter, on both sides. The SDK yields the pages in their order, so
         a parallel read returns the nodes in the same order as a sequential one. A parallel read
         ignores `limit` and `offset` and fetches every page (opsmill/infrahub-sdk-python#1583), so
-        this method refuses them.
+        this method refuses them. With the `node_metadata__updated_at__after` filter
+        (`_TIMESTAMP_FILTER_KW`), the read goes through `client.filters`, which pages the same
+        way: `client.all` accepts no filter.
 
         Raises:
             ValueError: `limit` or `offset` was given for a parallel read.
         """
-        if not self.parallel_reads:
-            return self.client.all(kind=kind, **kwargs)
-        if kwargs.get("limit") is not None or kwargs.get("offset") is not None:
-            msg = "A parallel read of Infrahub nodes cannot use limit or offset"
-            raise ValueError(msg)
-        return self.client.all(kind=kind, **kwargs, parallel=True)
+        parallel: dict[str, Any] = {}
+        if self.parallel_reads:
+            if kwargs.get("limit") is not None or kwargs.get("offset") is not None:
+                msg = "A parallel read of Infrahub nodes cannot use limit or offset"
+                raise ValueError(msg)
+            parallel = {"parallel": True}
+        if _TIMESTAMP_FILTER_KW in kwargs:
+            return self.client.filters(kind=kind, **kwargs, **parallel)
+        return self.client.all(kind=kind, **kwargs, **parallel)
 
     def _load_missing_peers(
         self,
         nodes: Sequence[InfrahubNodeSync],
         relationships: Sequence[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]],
     ) -> None:
-        """Fetch peers absent from the SDK store in one filtered read per kind."""
+        """Read the peers absent from the SDK store, by kind, one page of ids per request.
+
+        Each request sets `limit` to the number of ids it names, so the SDK sends no second
+        request for the page, and it never uses the SDK parallel mode, which ignores `limit`
+        (opsmill/infrahub-sdk-python#1583). A peer whose kind has no DiffSync model is not
+        read: the conversion skips it.
+        """
         peer_ids: dict[str, set[str]] = {}
         for node in nodes:
             for rel, _ in relationships:
@@ -1421,16 +1722,24 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 for edge in edges:
                     if edge.id:
                         peer_ids.setdefault(edge.typename or rel.peer, set()).add(edge.id)
+        page_size = self.client.pagination_size
         for kind, ids in peer_ids.items():
+            peer_model = getattr(self, kind, None)
+            if peer_model is None:
+                continue
             missing = sorted(
                 key for key in ids if self.client.store.get(key=key, kind=kind, raise_when_missing=False) is None
             )
-            if missing:
-                peer_model = getattr(self, kind, None)
-                identifiers = list(peer_model._identifiers) if peer_model else []
-                selection = _field_selection(self.schema.get(kind), identifiers)
+            selection = _field_selection(self.schema.get(kind), list(peer_model._identifiers))
+            for start in range(0, len(missing), page_size):
+                chunk = missing[start : start + page_size]
                 self.client.filters(
-                    kind=kind, ids=missing, populate_store=True, prefetch_relationships="only" in selection, **selection
+                    kind=kind,
+                    ids=chunk,
+                    limit=len(chunk),
+                    populate_store=True,
+                    prefetch_relationships="only" in selection,
+                    **selection,
                 )
 
     def record_to_data(
@@ -1635,6 +1944,18 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             return
         self.client.store.set(key=unique_id, node=sdk_peer)
 
+    def _skip_unmapped_peer(self, reference: RelatedNodeSync) -> bool:
+        """Return whether a peer reference names a kind that has no DiffSync model, after a warning.
+
+        Such a peer cannot be converted, so it is skipped without being read. A reference
+        without a kind is resolved as before.
+        """
+        kind = getattr(reference, "typename", None)
+        if kind and getattr(self, kind, None) is None:
+            logger.warning("Unable to map '%s' with kind '%s' - Ignored", reference.id, kind)
+            return True
+        return False
+
     def infrahub_node_to_diffsync(
         self,
         node: InfrahubNodeSync,
@@ -1681,7 +2002,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         for rel_schema, peer_schema in relationships:
             if rel_schema.cardinality == "one":
                 rel: RelatedNodeSync = getattr(node, rel_schema.name)
-                if not rel.id:
+                if not rel.id or self._skip_unmapped_peer(rel):
                     continue
                 peer_node = resolve_peer_node(
                     key=rel.id,
@@ -1706,6 +2027,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 if not rel_manager.initialized:
                     rel_manager.fetch()
                 for peer in rel_manager.peers:
+                    if self._skip_unmapped_peer(peer):
+                        continue
                     peer_node = resolve_peer_node(
                         key=peer.id,
                         rel_schema=rel_schema,
@@ -1762,18 +2085,90 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             if peer_schema is not None:
                 yield rel_schema, peer_schema
 
-    def _record_last_changes(self, node: InfrahubNodeSync, *, mapped: dict[str, MappedFields] | None = None) -> None:
+    def _reads_metadata(self, kind: str) -> bool:
+        """Whether the full read of `kind` asks for metadata: only a destination kind of built-in nodes.
+
+        The last changes a plan records are those of the fields its updates change, so
+        `read_last_changes` reads them after the comparison, for the updated nodes only. The full
+        read keeps the metadata only where it marks the nodes Infrahub created itself
+        (`_record_builtin_node`).
+        """
+        return self.metadata_read and self.target == "destination" and kind in INFRAHUB_BUILTIN_NODE_KINDS
+
+    def read_last_changes(
+        self,
+        operations: Sequence[PlannedOperation],
+        changed: Mapping[str, Collection[str]] | None = None,
+    ) -> None:
+        """Read who last changed each field the plan's updates change, and when (spec 007 FR-007).
+
+        One read by kind, one page of ids per request, of the nodes the updates name by their
+        recorded destination id, with the metadata. `changed` maps an update's operation id to
+        the fields the comparison found different; only those fields are selected, and an
+        update with none is not read. Without `changed`, every field the update writes is
+        selected. A plan that changes nothing reads nothing. Without metadata support
+        (`metadata_read` is false) nothing is read.
+        """
+        if not self.metadata_read:
+            return
+        fields_by_kind: dict[str, dict[str, set[str]]] = {}
+        for operation in operations:
+            if operation.action != "update" or not operation.destination_id:
+                continue
+            if changed is not None:
+                fields = set(changed.get(operation.operation_id, ()))
+            else:
+                fields = set(operation.payload or {})
+                fields.update(reference.field for reference in operation.relationships or ())
+            if not fields:
+                continue
+            fields_by_kind.setdefault(operation.kind, {}).setdefault(operation.destination_id, set()).update(fields)
+        page_size = self.client.pagination_size
+        for kind, fields_by_id in fields_by_kind.items():
+            node_schema = self.schema.get(kind)
+            if node_schema is None:
+                continue
+            known = {*node_schema.attribute_names, *node_schema.relationship_names}
+            every_field = sorted(set().union(*fields_by_id.values()) & known)
+            if not every_field:
+                continue
+            selection = _field_selection(node_schema, every_field)
+            ids = sorted(fields_by_id)
+            for start in range(0, len(ids), page_size):
+                chunk = ids[start : start + page_size]
+                for node in self.client.filters(
+                    kind=kind,
+                    ids=chunk,
+                    limit=len(chunk),
+                    populate_store=False,
+                    include_metadata=True,
+                    **selection,
+                ):
+                    self._record_last_changes(node, fields=fields_by_id.get(str(node.id), set()))
+
+    def _record_last_changes(
+        self,
+        node: InfrahubNodeSync,
+        *,
+        mapped: dict[str, MappedFields] | None = None,
+        fields: set[str] | None = None,
+    ) -> None:
         """Keep the `updated_by` and `updated_at` of each mapped field of a node read with metadata.
 
         The fields are those `infrahub_node_to_diffsync` converts: mapped attributes, and mapped
         relationships whose peer kind the schema has. An attribute's values come from
         `node.<attribute>`; a cardinality-one relationship's from its edge; a cardinality-many
         relationship's from its most recently changed edge. A field Infrahub returned nothing
-        for is kept as `NOT_RECORDED`. Nothing here reaches the DiffSync models.
+        for is kept as `NOT_RECORDED`. Nothing here reaches the DiffSync models. With `fields`,
+        only those fields are kept: `read_last_changes` selects no other.
         """
         last_changes = self.last_changes
         node_id = str(node.id)
         attr_names, relationships = self._mapped_fields(node.get_kind(), mapped)
+        if fields is not None:
+            # A read of the fields the plan changes: only those were selected.
+            attr_names = [name for name in attr_names if name in fields]
+            relationships = [pair for pair in relationships if pair[0].name in fields]
         for attr_name in attr_names:
             attr = getattr(node, attr_name)
             last_changes[node_id, attr_name] = LastChange(
@@ -1969,13 +2364,19 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         which the server matches on. Each create is checked before mutation so a missing
         component cannot become an unkeyed write.
 
-        That upsert is the **only** destination write the operation makes. It carries every
-        cardinality-many relationship as the plan's peer list, and `peers: []` means empty the
-        set rather than leave it alone. Surplus peers go because the destination's Upsert
-        mutation replaces a relationship list rather than merging it — a property of the
-        server, pinned by the live shrink test
+        The upsert carries every cardinality-many relationship as the plan's peer list, and
+        `peers: []` means empty the set rather than leave it alone. Surplus peers go because the
+        destination's Upsert mutation replaces a relationship list rather than merging it — a
+        property of the server, pinned by the live shrink test
         (`tests/integration/test_infrahub_replace_set_shrink_integration.py`) and recorded in
         ADR 0012.
+
+        One exception (ADR 0074): an update whose node's current peers were read, because a
+        relationship is large or an owner is set, writes each cardinality-many relationship as a
+        delta after the upsert, which leaves it out. `RelationshipRemove` removes the current
+        peers the plan does not list and `RelationshipAdd` adds the planned peers the node does
+        not hold, one page per mutation, so the relationship still ends with exactly the
+        planned peers and the peers it keeps are not sent again.
 
         Raises:
             SkippedDeleteOperation: the operation is a recorded delete (a designed
@@ -2065,6 +2466,16 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         data: dict[str, Any] = dict(payload)
         references = list(operation.relationships or ())
         _refuse_partial_key_peer_filter(operation, self.schema)
+        owner_id = None if lineage.owner is None else lineage.owner.id
+        # An emptied relationship adds no edge, so it needs no read of the current peers.
+        written_references = [reference for reference in references if not reference.empties_one_peer]
+        current_node = self._resolve_peers_in_batches(
+            operation=operation,
+            node_schema=node_schema,
+            references=written_references,
+            peers=peers,
+            owner_id=owner_id,
+        )
         for reference in references:
             if reference.empties_one_peer:
                 # Written as `null` on the node below, never as an entry in the data.
@@ -2105,7 +2516,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 self._assert_identity_components_accounted_for(node_schema=node_schema, data=data, operation=operation)
 
         source_id = lineage.source.id
-        owner_id = None if lineage.owner is None else lineage.owner.id
         # `None` leaves the `is_protected` key out of the payload, so a value protected earlier
         # keeps its flag; the flag is sent only when the package turns `protect` on (FR-006).
         is_protected = True if lineage.protect else None
@@ -2120,8 +2530,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             owner=owner_id if operation.action == "create" else None,
             is_protected=is_protected,
         )
-        # An emptied relationship adds no edge, so it needs no read of the current peers.
-        written_references = [reference for reference in references if not reference.empties_one_peer]
         if operation.action == "update" and owner_id is not None and written_references:
             self._set_owner_on_added_edges(
                 create_data=create_data,
@@ -2129,8 +2537,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 node_schema=node_schema,
                 references=written_references,
                 owner_id=owner_id,
+                current_node=current_node,
             )
         clear_lineage_on_pool_edges(create_data, node_schema)
+        deltas = _relationship_deltas(references=written_references, create_data=create_data, current_node=current_node)
         node = self._planned_write_node(operation=operation, node_schema=node_schema, create_data=create_data)
         # generate_payload_create retains unknown keys as empty dictionaries. The node
         # drops them while building the input to the mutation, so check that final input.
@@ -2167,8 +2577,111 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             raise
 
         node_id = _require_node_id(node, context=f"for operation {operation.operation_id!r}")
+        for delta in deltas:
+            self._write_relationship_delta(node_id=node_id, delta=delta)
         peers.remember(operation.kind, operation.identity, node_id)
         return node_id
+
+    def _write_relationship_delta(self, *, node_id: str, delta: _RelationshipDelta) -> None:
+        """Remove, then add, the peers of one cardinality-many relationship that change, one page per mutation.
+
+        `RelationshipRemove` and `RelationshipAdd` change only the peers they name, so the peers
+        the node keeps are not sent again. Each added edge carries the properties the upsert
+        would have sent for it: the source, the owner and the protection.
+        """
+        page_size = self.client.pagination_size
+        for mutation, edges in (("RelationshipRemove", delta.removed), ("RelationshipAdd", delta.added)):
+            for start in range(0, len(edges), page_size):
+                self.client.execute_graphql(
+                    query=_RELATIONSHIP_DELTA_QUERY.format(mutation=mutation),
+                    variables={"data": {"id": node_id, "name": delta.field, "nodes": edges[start : start + page_size]}},
+                    branch_name=self.client.default_branch,
+                    tracker=f"mutation-relationship-{mutation.lower()}-{delta.field}",
+                )
+
+    def _resolve_peers_in_batches(
+        self,
+        *,
+        operation: PlannedOperation,
+        node_schema: NodeSchemaAPI,
+        references: Sequence[RelationshipReference],
+        peers: PeerResolverProtocol,
+        owner_id: str | None,
+    ) -> InfrahubNodeSync | _NotRead | None:
+        """Fill the resolver's memo for the operation's peers with as few destination queries as possible.
+
+        Only for the Infrahub resolver: a resolver of another destination adapter resolves each
+        peer through `resolve`, as before.
+
+        An update with a recorded destination id reads the node's current peers once when its
+        cardinality-many relationships hold at least `_LARGE_RELATIONSHIP_PEERS` peers that are
+        not resolved yet, on any kind of node, and also when an owner is set, because the owner
+        needs that read anyway. Each planned peer that is already a current peer is then
+        resolved from that read, so only the new peers are queried. The remaining peers of each
+        kind are resolved in batches (`PeerResolver.prime`).
+
+        Returns the node read, None when the read found no node, or `_NOT_READ`.
+        """
+        current_node: InfrahubNodeSync | _NotRead | None = _NOT_READ
+        if not isinstance(peers, PeerResolver):
+            return current_node
+        many = [reference for reference in references if reference.cardinality == "many"]
+        if operation.action == "update" and operation.destination_id and references:
+            unresolved = sum(len(peers.pending(reference.peer_kind, reference.peers)) for reference in many)
+            if unresolved >= _LARGE_RELATIONSHIP_PEERS or owner_id is not None:
+                current_node = self._read_current_node(
+                    operation=operation, node_schema=node_schema, references=references
+                )
+        if current_node is not None and not isinstance(current_node, _NotRead):
+            for reference in many:
+                peers.match_current_peers(
+                    peer_kind=reference.peer_kind,
+                    identities=reference.peers,
+                    current=getattr(current_node, reference.field).peers,
+                )
+        by_kind: dict[str, list[Mapping[str, Any]]] = {}
+        for reference in references:
+            by_kind.setdefault(reference.peer_kind, []).extend(reference.peers)
+        for peer_kind, identities in by_kind.items():
+            peers.prime(peer_kind=peer_kind, identities=identities)
+        return current_node
+
+    def _read_current_node(
+        self,
+        *,
+        operation: PlannedOperation,
+        node_schema: NodeSchemaAPI,
+        references: Sequence[RelationshipReference],
+    ) -> InfrahubNodeSync | None:
+        """Read the relationships an update writes from the destination node, and nothing else.
+
+        One `client.get` by the recorded id. With `only`, each relationship comes with its peers
+        as references (id, human-friendly ID and kind), and no attribute is selected. Without
+        `only`, the request takes the shape `RelationshipManager.fetch()` uses: the
+        cardinality-many relationships are included and every attribute and every other
+        relationship is excluded; cardinality-one relationships come back without being
+        included, because the SDK selects every one that is not excluded. `None` when the node
+        does not exist: the upsert keyed by that id is then refused as a stale id.
+        """
+        written = [reference.field for reference in references]
+        selection: dict[str, Any]
+        if _SDK_SUPPORTS_ONLY:
+            selection = {"only": list(dict.fromkeys(written))}
+        else:
+            selection = {
+                "include": [reference.field for reference in references if reference.cardinality == "many"],
+                "exclude": [
+                    *node_schema.attribute_names,
+                    *(name for name in node_schema.relationship_names if name not in written),
+                ],
+            }
+        return self.client.get(
+            kind=operation.kind,
+            id=operation.destination_id,
+            populate_store=False,
+            raise_when_missing=False,
+            **selection,
+        )
 
     def _current_peer_ids(
         self,
@@ -2176,29 +2689,17 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         operation: PlannedOperation,
         node_schema: NodeSchemaAPI,
         references: Sequence[RelationshipReference],
+        current_node: InfrahubNodeSync | _NotRead | None = None,
     ) -> dict[str, set[str]] | None:
         """Return the peer ids the destination node has now, for each relationship the update writes.
 
-        One `client.get` by the recorded id, in the request shape `RelationshipManager.fetch()`
-        uses: the cardinality-many relationships the update writes are included, and every
-        attribute and every other relationship is excluded, so no attribute value is selected.
-        Cardinality-one relationships come back without being included, because the SDK selects
-        every one that is not excluded. `None` when the node does not exist: the upsert keyed by
-        that id is then refused as a stale id, and no edge is treated as added.
+        Reads the node with `_read_current_node`, unless `current_node` holds that read already.
+        `None` when the node does not exist, and no edge is then treated as added.
         """
-        written = {reference.field for reference in references}
-        include = [reference.field for reference in references if reference.cardinality == "many"]
-        exclude = [
-            *node_schema.attribute_names,
-            *(name for name in node_schema.relationship_names if name not in written),
-        ]
-        node = self.client.get(
-            kind=operation.kind,
-            id=operation.destination_id,
-            include=include,
-            exclude=exclude,
-            populate_store=False,
-            raise_when_missing=False,
+        node = (
+            self._read_current_node(operation=operation, node_schema=node_schema, references=references)
+            if isinstance(current_node, _NotRead)
+            else current_node
         )
         if node is None:
             return None
@@ -2228,7 +2729,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         it: the read records no node for it and marks it `ambiguous`, never one of the nodes.
 
         Each planned peer is resolved to its destination node id with the apply's own
-        resolver, one query per distinct peer. A peer that matches no node, or several, is
+        resolver: in batches when a kind has many peers (`PeerResolver.prime`), otherwise one
+        query per distinct peer. A peer that matches no node, or several, is
         recorded as `None` rather than raised. Deletes are not read.
 
         Only the fields the operations write, and the key components, are selected.
@@ -2245,6 +2747,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 # The pre-write checks refuse a plan whose kind the destination does not declare.
                 reads.update({operation.operation_id: PlannedNodeRead(None) for operation in kind_operations})
                 continue
+            by_peer_kind: dict[str, list[Mapping[str, Any]]] = {}
+            for operation in kind_operations:
+                for reference in operation.relationships or ():
+                    by_peer_kind.setdefault(reference.peer_kind, []).extend(reference.peers)
+            for peer_kind, identities in by_peer_kind.items():
+                peers.prime(peer_kind=peer_kind, identities=identities)
             planned = {
                 operation.operation_id: _planned_peer_ids(operation, peers, self.schema)
                 for operation in kind_operations
@@ -2322,6 +2830,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         node_schema: NodeSchemaAPI,
         references: Sequence[RelationshipReference],
         owner_id: str,
+        current_node: InfrahubNodeSync | _NotRead | None,
     ) -> None:
         """Put the owner on the relationship edges an update adds, and on no other edge.
 
@@ -2330,7 +2839,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         existing edge's owner whenever one is sent, so every other edge is left without the
         `owner` key and keeps the owner it has.
         """
-        current = self._current_peer_ids(operation=operation, node_schema=node_schema, references=references)
+        current = self._current_peer_ids(
+            operation=operation, node_schema=node_schema, references=references, current_node=current_node
+        )
         if current is None:
             logger.debug(
                 "Owner not set on operation %s: the node %s was not found",
@@ -2382,6 +2893,56 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             "unkeyed and every re-apply would duplicate the object."
         )
         raise UnaccountedIdentityComponentError(msg)
+
+
+@dataclass(frozen=True)
+class _RelationshipDelta:
+    """The peers an update removes from and adds to one cardinality-many relationship."""
+
+    field: str
+    removed: list[dict[str, Any]]
+    added: list[dict[str, Any]]
+
+
+_RELATIONSHIP_DELTA_QUERY = "mutation ($data: RelationshipNodesInput!) {{ {mutation}(data: $data) {{ ok }} }}"
+
+
+def _relationship_deltas(
+    *,
+    references: Sequence[RelationshipReference],
+    create_data: dict[str, Any],
+    current_node: InfrahubNodeSync | _NotRead | None,
+) -> list[_RelationshipDelta]:
+    """Take out of the upsert each cardinality-many relationship to write as a delta, and return the deltas.
+
+    Only an update whose node's current peers were read: the peers it removes are the current
+    peers the plan does not list, and the peers it adds are the planned peers the node does not
+    hold. The relationship ends with exactly the planned peers, as with the upsert (ADR 0012).
+    A relationship with an edge allocated from a resource pool stays in the upsert.
+    """
+    if current_node is None or isinstance(current_node, _NotRead):
+        return []
+    deltas: list[_RelationshipDelta] = []
+    for reference in references:
+        edges = create_data.get(reference.field)
+        if reference.cardinality != "many" or not isinstance(edges, list):
+            continue
+        if any(not isinstance(edge, dict) or "from_pool" in edge or not edge.get("id") for edge in edges):
+            continue
+        current = set(getattr(current_node, reference.field).peer_ids)
+        planned = {edge["id"] for edge in edges}
+        added = [
+            {
+                "id": edge["id"],
+                **{f"_relation__{prop}": edge[prop] for prop in _LINEAGE_EDGE_PROPERTIES if prop in edge},
+            }
+            for edge in edges
+            if edge["id"] not in current
+        ]
+        removed = [{"id": peer_id} for peer_id in sorted(current - planned)]
+        del create_data[reference.field]
+        deltas.append(_RelationshipDelta(field=reference.field, removed=removed, added=added))
+    return deltas
 
 
 def _emptied_one_peer_fields(operation: PlannedOperation) -> list[str]:

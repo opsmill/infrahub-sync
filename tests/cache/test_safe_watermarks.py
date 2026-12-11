@@ -73,7 +73,7 @@ class _TimestampSource(Adapter):
         if self.mutate and model_name == self.top_level[-1]:
             self.rows["Device"][0]["description"] = "new"
             if "Empty" in self.top_level:
-                self.rows["Empty"] = [{"name": "appeared", "description": "new"}]
+                self.rows["Empty"] = [{"name": "appeared", "description": "new", "local_id": "appeared-id"}]
 
     def load(self) -> None:
         """Load every configured synthetic resource in order."""
@@ -89,6 +89,10 @@ class _TimestampSource(Adapter):
         # Deliberate overlap and repeated rows must update cached objects in memory.
         rows = [dict(row) for row in self.rows[model_name]] if include else []
         return rows + rows
+
+    def list_existing_local_ids(self, model_name: str) -> list[str]:
+        """Return the destination ids of the current rows: the id-only read of a warm destination kind."""
+        return [row["local_id"] for row in self.rows[model_name] if row.get("local_id")]
 
 
 def _engine(root: Path, run: str, source: _TimestampSource, side: str) -> Potenda:
@@ -142,6 +146,8 @@ def test_in_flight_change_is_read_next_run(
     assert first_source.calls[: len(rows)] == [("bound", resource) for resource in rows]
     (first.run_dir / "schema-sub-hash.txt").write_text("matching-schema")
     (first.run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (first.run_dir / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
 
     second_source = _TimestampSource(rows, safe=safe, exclusive=exclusive, mutate=False)
     second = _engine(tmp_path, "run-2", second_source, side)
@@ -200,6 +206,8 @@ def test_interrupted_reload_cannot_advance_cursor_against_retained_snapshot(
     saved_snapshot = snapshot_path.read_bytes()
     (first.run_dir / "schema-sub-hash.txt").write_text("matching-schema")
     (first.run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (first.run_dir / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
 
     rows["Device"][0]["description"] = "new"
     interrupt = interrupt_type("reload interrupted")
@@ -264,6 +272,8 @@ def test_forced_full_extract_does_not_request_a_safe_cursor(tmp_path: Path) -> N
     # The next direct run has no cursor to resume from, so it extracts in full.
     (pot.run_dir / "schema-sub-hash.txt").write_text("matching-schema")
     (pot.run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (pot.run_dir / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     next_source = _TimestampSource({"Device": []}, safe=True, exclusive=False, mutate=False)
     second = _engine(tmp_path, "run-2", next_source, "A")
     second.source_load()
@@ -287,6 +297,8 @@ def test_partial_snapshot_write_keeps_the_old_cursor_usable(tmp_path: Path, monk
     saved_cursors = cursor_path.read_bytes()
     (first.run_dir / "schema-sub-hash.txt").write_text("matching-schema")
     (first.run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (first.run_dir / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
 
     rows["Device"][0]["description"] = "new"
     rows["Empty"] = [{"name": "appeared", "description": "new"}]
@@ -334,6 +346,8 @@ def test_legacy_watermark_is_not_used_even_with_a_safe_source(tmp_path: Path) ->
     first.source_load()
     assert first.run_dir is not None
     (first.run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (first.run_dir / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (first.run_dir / "schema-sub-hash.txt").write_text("matching-schema")
     # An old, host-derived bound can be later than changes the cache never saw.
     (first.run_dir / "cursors.json").write_text(json.dumps({"A": {"Device": "TIMESTAMP:2099-01-01T00:00:00Z"}}))
@@ -345,8 +359,16 @@ def test_legacy_watermark_is_not_used_even_with_a_safe_source(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("delta_id", [None, "replacement-id"])
-def test_overlap_updates_are_in_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta_id: str | None) -> None:
-    """Last yielded attributes win; missing destination ids retain the cached id."""
+def test_an_unkeyable_destination_overlap_reads_the_kind_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta_id: str | None
+) -> None:
+    """A changed destination row the warm read cannot key sends the kind to a full read; nothing is written.
+
+    A changed row without a destination id cannot be matched with the id-only read, and a
+    changed row that carries another destination id under the cached identity is a node deleted
+    and created again: the warm read cannot tell which node owns the identity. Either way the
+    kind is read in full (spec 038, research R4) and the full read's id and values are kept.
+    """
     rows = {"Device": [{"name": "device", "description": "cached", "local_id": "cached-id"}]}
     first_source = _TimestampSource(rows, safe=True, exclusive=False, mutate=False)
     first = _engine(tmp_path, "run-1", first_source, "B")
@@ -354,6 +376,8 @@ def test_overlap_updates_are_in_memory(tmp_path: Path, monkeypatch: pytest.Monke
     first.persist_cursors_for_run(side="B")
     assert first.run_dir is not None
     (first.run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (first.run_dir / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (first.run_dir / "schema-sub-hash.txt").write_text("matching-schema")
 
     source = _TimestampSource(rows, safe=True, exclusive=False, mutate=False)
@@ -375,9 +399,10 @@ def test_overlap_updates_are_in_memory(tmp_path: Path, monkeypatch: pytest.Monke
     second.destination_load()
     device = source.get("Device", "device")
     assert isinstance(device, _Device)
-    assert not device.description
-    assert device.local_id == (delta_id or "cached-id")
     assert len(source.get_all("Device")) == 1
+    assert device.local_id == "cached-id"
+    assert device.description == "cached"
+    assert ("full", "Device") in source.calls
 
 
 def _plan_engine(root: Path, run: str, source: _TimestampSource, destination: _TimestampSource) -> Potenda:
@@ -422,6 +447,8 @@ def _retain_run(engine: Potenda) -> None:
     engine.persist_cursors_for_run(side="A")
     engine.persist_cursors_for_run(side="B")
     (engine.run_dir / "run.json").write_text(json.dumps({"status": "dry-run"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (engine.run_dir / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (engine.run_dir / "schema-sub-hash.txt").write_text("matching-schema")
 
 
@@ -429,15 +456,24 @@ def _retain_run(engine: Potenda) -> None:
     ("safe_source", "safe_destination"),
     [(False, False), (True, False), (False, True), (True, True)],
 )
-def test_complete_fallback_records_delete_proposals_only_when_both_sides_are_full(
+def test_complete_fallback_records_delete_proposals_only_when_the_source_is_full(
     tmp_path: Path, *, safe_source: bool, safe_destination: bool
 ) -> None:
-    """Deletes count as computed only when source and destination both ran a full extract."""
+    """Deletes count as computed when the source ran a full extract and the destination is complete.
+
+    A destination read warm is complete: its warm kinds run the id-only read (spec 038, FR-017).
+    """
     from infrahub_sync.plan.reader import load_plan_artifact
 
-    both_full = not safe_source and not safe_destination
+    deletes_computed = not safe_source
     source_rows = {"Device": [{"name": "device", "description": "unchanged"}]}
-    destination_rows = {"Device": [*source_rows["Device"], {"name": "orphan", "description": "destination-only"}]}
+    # Destination rows carry their node id, which the id-only read of a warm destination kind returns.
+    destination_rows = {
+        "Device": [
+            {"name": "device", "description": "unchanged", "local_id": "device-id"},
+            {"name": "orphan", "description": "destination-only", "local_id": "orphan-id"},
+        ]
+    }
     first = _plan_engine(
         tmp_path,
         "run-1",
@@ -462,16 +498,16 @@ def test_complete_fallback_records_delete_proposals_only_when_both_sides_are_ful
     assert second.run_dir is not None
     plan = load_plan_artifact(second.run_dir)
     assert second._side_full_extract == {"A": not safe_source, "B": not safe_destination}
-    assert plan.manifest.delete_operations_computed is both_full
+    assert plan.manifest.delete_operations_computed is deletes_computed
     deletes = [operation for operation in plan.operations if operation.action == "delete"]
-    assert [operation.identity for operation in deletes] == ([{"name": "orphan"}] if both_full else [])
+    assert [operation.identity for operation in deletes] == ([{"name": "orphan"}] if deletes_computed else [])
     assert plan.manifest.operations_count == len(deletes)
     assert isinstance(second.destination, _TimestampSource)
     assert [call[0] for call in second.destination.calls] == ["bound", "full" if not safe_destination else "delta"]
 
-    # Identical input encodes identically after complete fallback. Any incremental side
-    # changes both the delete disclosure and the checksum.
-    assert (plan.manifest.plan_checksum == full_plan.manifest.plan_checksum) is both_full
+    # Identical input encodes identically when deletes are computed, whichever way the
+    # destination was read. A warm source changes both the delete disclosure and the checksum.
+    assert (plan.manifest.plan_checksum == full_plan.manifest.plan_checksum) is deletes_computed
 
 
 def test_incremental_source_does_not_claim_source_deletions_were_reconciled(tmp_path: Path) -> None:

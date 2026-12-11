@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from structlog.testing import capture_logs
 
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
 from infrahub_sync.cache import incremental
@@ -177,14 +178,19 @@ def test_warm_read_of_changed_problem_records_reports_the_cold_problems(plan_pro
     """The problem records and their dependents arrive as changed records after a clean run."""
     every = plan_problems.source_records(Variant.ALL)
     cold = plan_fixture(plan_problems, Variant.ALL, run_id="20261111T090000-cold0001")
-    warm = _warm_plan(
-        plan_problems,
-        first=plan_problems.source_records(Variant.NO_PROBLEMS),
-        records=every,
-        changed=_changed_groups(plan_problems),
-    )
+    with capture_logs() as events:
+        warm = _warm_plan(
+            plan_problems,
+            first=plan_problems.source_records(Variant.NO_PROBLEMS),
+            records=every,
+            changed=_changed_groups(plan_problems),
+        )
     assert _problems(warm) == _problems(cold)
     assert _left_out(warm) == _left_out(cold)
+    # The kinds whose changed records hold problems are read in full, and the line says why.
+    reasons = {event["reason"] for event in events if event.get("event") == "Kind read" and event["side"] == "A"}
+    assert "problems in changed records" in reasons
+    assert "no snapshot" not in reasons
 
 
 def test_warm_read_with_no_changes_reports_the_cold_problems(plan_problems: PlanProblemFixture) -> None:
@@ -274,9 +280,13 @@ def test_source_without_list_changed_records_reads_cold(
     warm = _potenda(plan_problems, records=valid, changed={}, run_id="20261111T110000-warm0002")
     monkeypatch.setattr(WarmFixtureSource, "implements_list_changed_records", lambda _self: False)
 
-    warm.load_both_sides()
+    with capture_logs() as events:
+        warm.load_both_sides()
 
     assert warm._side_full_extract["A"] is True
+    reads = [event for event in events if event.get("event") == "Kind read" and event["side"] == "A"]
+    assert {(event["mode"], event["reason"]) for event in reads} == {("full", "no changed-record read")}
+    assert sorted(event["kind"] for event in reads) == sorted(plan_problems.order)
 
 
 def _non_delete_operations(planned: PlannedFixture) -> list[dict[str, Any]]:
@@ -331,6 +341,31 @@ def test_renamed_peer_makes_the_kinds_that_reference_it_read_in_full(
     assert _problems(warm) == _problems(cold)
     assert _left_out(warm) == _left_out(cold)
     assert _non_delete_operations(warm) == _non_delete_operations(cold)
+
+
+def test_log_one_kind_read_line_per_source_kind_of_the_read_loop(plan_problems: PlanProblemFixture) -> None:
+    """A source with the read loop logs one `Kind read` line per kind: devices read in full after a site rename."""
+    valid = plan_problems.source_records(Variant.NO_PROBLEMS)
+    site = {"id": 1, "name": "nice", "status": "active"}
+    previous = _potenda(plan_problems, records=valid, changed={}, run_id="20261111T100000-warm0001")
+    previous.load_both_sides()
+    previous.write_plan(previous.diff())
+    _retain(previous)
+    warm = _potenda(
+        plan_problems,
+        records=_with_replaced(valid, "LocationSite", site),
+        changed={"LocationSite": [site]},
+        run_id="20261111T110000-warm0002",
+    )
+
+    with capture_logs() as events:
+        warm.load_both_sides()
+
+    reads = [event for event in events if event.get("event") == "Kind read" and event["side"] == "A"]
+    by_kind = {event["kind"]: (event["mode"], event["reason"]) for event in reads}
+    assert sorted(event["kind"] for event in reads) == sorted(plan_problems.order)
+    assert by_kind["LocationSite"] == ("warm", "changed nodes only")
+    assert by_kind["DcimDevice"] == ("full", "peer changed identity")
 
 
 class _SelfReferencingSource:
