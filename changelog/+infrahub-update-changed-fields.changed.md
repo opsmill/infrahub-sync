@@ -1,0 +1,1 @@
+When a sync updates a node in Infrahub, it now reads only the fields that change before the update, and the update sends only those fields. For a group whose members change, the sync no longer reads every member with all its attributes and no longer sends the attributes that did not change.

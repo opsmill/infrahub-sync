@@ -74,6 +74,8 @@ class MyCustomAdapter(DiffSyncMixin, Adapter):
         pass
 ```
 
+A model that uses `DiffSyncModelMixin` compares a `list[str]` attribute in any order and writes it sorted, because the generated models use `list[str]` for the peers of a cardinality-many relationship. To keep the order of a list as a difference, type the attribute as `list[Any]`, as the generated models do for an attribute of kind `List`.
+
 For a more complete example, refer to the example in the repository:
 
 <ReferenceLink title="Custom Adapter Example" url="https://github.com/opsmill/infrahub-sync/tree/main/examples/custom_adapter" openInNewTab />
