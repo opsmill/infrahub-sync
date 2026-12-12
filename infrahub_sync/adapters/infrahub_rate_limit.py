@@ -18,7 +18,9 @@ default of the SDK: `rate_limit_max_retries` is 30 instead of 10. Infrahub advis
 SDK's 10 retries last only about 10 seconds at the mildest level, which is short for a sync that
 writes thousands of nodes. With 30 retries, a request waits at most
 `30 * min(Retry-After, rate_limit_backoff_max)` seconds in total: 30 seconds at the mildest level
-and 15 minutes at Infrahub's maximum advice of 30 seconds.
+and 15 minutes at Infrahub's maximum advice of 30 seconds. When the responses have no
+`Retry-After` header, each wait is at most `rate_limit_backoff_max`, 60 seconds by default, so a
+request waits at most 30 minutes in total with the default settings.
 """
 
 from __future__ import annotations
