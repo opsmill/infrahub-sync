@@ -38,9 +38,11 @@
   036, 037 and 038 of this repository name code entry points for the same reason.
 - The success criteria name no language or library, except SC-007, which states that an
   installation needs no Rust compiler.
-- Four product decisions are recorded under "Decisions left open" instead of as clarification
-  markers. None blocks the planning of US1. The place of the Rust client for Infrahub must be
-  decided before US2 is planned. US6 is not planned until the crate evaluation is read.
-- Four defaults under "Decisions made" were chosen while drafting and are not confirmed by the
-  product owner.
+- Two product decisions are recorded under "Decisions left open" instead of as clarification
+  markers: when the Rust client for Infrahub moves to its own repository, and which release
+  removes diffsync. Neither blocks the planning of US1 or US2. US6 is not planned until the crate
+  evaluation is read.
+- On 2026-12-12 the product owner decided where the Rust client lives for now, that diffsync is
+  removed as fast as possible, and the order of delivery, and left the choice of one engine to
+  the author. Three defaults under "Decisions made" are still not confirmed.
 - US6 has no independent test yet.

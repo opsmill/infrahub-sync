@@ -32,7 +32,9 @@ What is needed: the worker keeps each side of a plan as one table for each kind,
 Infrahub side into that table without building one SDK node object for each node, and compares
 the two tables in a Rust library that the worker loads (the "Rust core" in this spec). The plan
 that the team reviews does not change: same operations, same problems, same checksum. Source
-adapters stay in Python and keep their contract. Apply, verify and resume are not changed.
+adapters stay in Python and keep `list_records` and `record_to_data`; they change only the two
+base classes they inherit, because diffsync is removed. Apply, verify and resume are not
+changed.
 
 What this does not change: the time Infrahub and the source system take to answer. In the
 repository's benchmark, a read of 11,120 nodes from a local Infrahub takes 6.3 s
@@ -44,14 +46,18 @@ Decided (2026-12-12, product owner):
 - diffsync is replaced for the comparison;
 - if Infrahub is read in Rust, OpsMill writes the client; the third-party `infrahub` crate is not
   used;
-- the third-party Rust libraries for NetBox and Nautobot are evaluated.
+- the third-party Rust libraries for NetBox and Nautobot are evaluated;
+- the Rust client for Infrahub is written in this repository for now, and will move to a
+  repository of its own;
+- diffsync is removed as fast as possible;
+- US1 ships first and alone, then US2.
 
 Not decided by this spec (see "Decisions left open"):
 
 - whether the NetBox and Nautobot reads move to the Rust core. The evaluation of the `netbox`
   and `nautobot` crates is in progress; its result is not known;
-- where the Rust client for Infrahub lives, and whether the Python SDK uses it later;
-- how long adapters that import diffsync base classes keep working without a change.
+- when the Rust client for Infrahub moves to its own repository, and whether the Python SDK
+  uses it afterwards.
 
 ## User scenarios and testing
 
@@ -64,9 +70,9 @@ operations and the same problems as before this spec.
 **Why this priority**: the comparison and the diffsync models are on the path of every plan, for
 every adapter. This story removes them without any change to how Infrahub is read.
 
-**Independent test**: run the existing plan tests, and plans of recorded data sets, through the
-table comparison, and compare each plan with the plan the current engine saved for the same
-input.
+**Independent test**: before the comparison changes, record the plan that the current engine
+saves for each input of the existing plan tests. Then run the same inputs through the table
+comparison and compare each plan with its recorded plan.
 
 **Acceptance scenarios**:
 
@@ -78,8 +84,8 @@ input.
    plans, **then** the plan holds one `update` with the same old and new values as today.
 4. **Given** a record that only the destination holds, **when** the team plans, **then** the plan
    records it as today and no `sync` or `apply` deletes it.
-5. **Given** any input of the existing plan tests, **when** both engines plan it, **then** the two
-   plans have the same checksum.
+5. **Given** any input of the existing plan tests, **when** the team plans it, **then** the plan
+   has the same checksum as the plan recorded from the current engine.
 
 ### US2 — The Infrahub side is read into a table, without one object for each node (P1)
 
@@ -110,23 +116,26 @@ records the current read produces for the same responses.
 5. **Given** a built-in kind, **when** the worker reads it, **then** the plan still shows who
    last changed each value it updates.
 
-### US3 — An installed adapter and a saved plan keep working after the upgrade (P1)
+### US3 — An adapter changes only its base classes, and a saved plan keeps working (P1)
 
-An Adapter Manager installed the `netbox` adapter before the upgrade. A team saved a plan before
-the upgrade. After the upgrade, a plan with that adapter runs, and the saved plan can be
+An adapter author maintains a Python adapter. A team saved a plan before the upgrade. After the
+upgrade, the author changes the two base classes that the adapter inherits and nothing else,
+an Adapter Manager installs that version, and a plan with it runs. The saved plan can be
 verified, applied and resumed.
 
 **Why this priority**: the ten maintained adapters and every custom adapter are Python projects
-written against the current contract. A plan saved for review must stay usable.
+written against the current contract, and diffsync is removed. A plan saved for review must stay
+usable.
 
-**Independent test**: run the unit tests of each maintained adapter and of
-`examples/custom_adapter` against the new engine with no change to the adapter's code; verify
-and apply a plan saved by the current engine.
+**Independent test**: change the base classes of each maintained adapter and of
+`examples/custom_adapter`, and nothing else, and run their unit tests against the new engine;
+verify and apply a plan recorded from the current engine.
 
 **Acceptance scenarios**:
 
-1. **Given** an adapter that implements `list_records` and `record_to_data`, **when** a team
-   plans with it, **then** the plan is the same as with the current engine.
+1. **Given** an adapter that implements `list_records` and `record_to_data` and inherits the
+   base classes that the Sync package provides, **when** a team plans with it, **then** the plan
+   is the same as the plan recorded from the current engine.
 2. **Given** a source record with a value of the wrong type, a failing transform, a duplicate
    identity or a missing required peer, **when** a team plans, **then** the plan lists the same
    problem, for the same record, as today.
@@ -134,6 +143,9 @@ and apply a plan saved by the current engine.
    `runs resume` after the upgrade, **then** each command behaves as before the upgrade.
 4. **Given** a configuration package that sets `diffsync_flags`, **when** it is registered and
    planned, **then** each flag name accepted today is accepted and has the same effect.
+5. **Given** an installed adapter version that still imports diffsync, **when** a team plans
+   with it after diffsync is removed, **then** the run is refused before any read, with a message
+   that names the adapter version and says which version to install.
 
 ### US4 — An operator installs or upgrades Sync without a compiler (P2)
 
@@ -209,9 +221,9 @@ not part of the first delivery; see "Decisions left open".
 | ID | Required behavior |
 | --- | --- |
 | FR-001 | For each mapped kind, a plan compares the source records and the destination records as two tables, keyed by the record's unique identity. The comparison no longer calls diffsync (`diff_from` in `Potenda.diff`). |
-| FR-002 | For the same source records, destination records and configuration, the plan has the same operations in the same order, the same problems and the same checksum as the plan of the current engine. |
-| FR-003 | `diffsync_flags` keeps its key name. Every flag name accepted today (`CONTINUE_ON_FAILURE`, `SKIP_UNMATCHED_SRC`, `SKIP_UNMATCHED_DST`, `LOG_UNCHANGED_RECORDS`) is accepted and has the same effect on the plan; any other name is refused as today. `SKIP_UNMATCHED_DST` stays always in effect (`resolve_effective_diffsync_flags`). |
-| FR-004 | An adapter that implements the current contract (`list_records`, `record_to_data`, and the optional methods of `DiffSyncMixin` in [adapter anatomy](../../knowledge/adapter-anatomy.md)) plans without a change to its code. The base class collects the data that `record_to_data` returns into the kind's table; the adapter does not build the table itself. |
+| FR-002 | For the same source records, destination records and configuration, the plan has the same operations in the same order, the same problems and the same checksum as the plan of the current engine. Before the comparison changes, the plan of the current engine is recorded for every input of the existing plan tests and for the NetBox benchmark tiers S and M; the tests compare with these recorded plans, so they do not need diffsync. |
+| FR-003 | `diffsync_flags` keeps its key name. Every flag name accepted today (`CONTINUE_ON_FAILURE`, `SKIP_UNMATCHED_SRC`, `SKIP_UNMATCHED_DST`, `LOG_UNCHANGED_RECORDS`) is accepted and has the same effect on the plan; any other name is refused as today. `SKIP_UNMATCHED_DST` stays always in effect (`resolve_effective_diffsync_flags`). The Sync package defines the four names itself and no longer reads them from diffsync. |
+| FR-004 | The Sync package provides the two base classes that an adapter inherits, in place of `diffsync.Adapter` and `diffsync.DiffSyncModel`. An adapter that implements the current contract (`list_records`, `record_to_data`, and the optional methods of `DiffSyncMixin` in [adapter anatomy](../../knowledge/adapter-anatomy.md)) changes only the base classes it inherits. The base class collects the data that `record_to_data` returns into the kind's table; the adapter does not build the table itself. |
 | FR-005 | Filters and transforms run on source records as today. A record that cannot be admitted is recorded in `load_report` with the same problem type and the same source record ID as today: a failing transform, a value of the wrong type, a duplicate identity, and a required peer that is excluded, not loaded or not found. |
 | FR-006 | References between records resolve as today, including a reference to a record of the same kind and records that refer to each other in a cycle (`peer_not_found_in_source` with `in_cycle`). |
 | FR-007 | A full read of an Infrahub kind fills the kind's table without building one SDK node object for each node. It asks Infrahub for the same fields as today (`_read_model_nodes`: the mapped fields only, and metadata for a built-in kind), and resolves each peer to the peer's unique identity as today. |
@@ -226,7 +238,10 @@ not part of the first delivery; see "Decisions left open".
 | FR-016 | A benchmark, run with one command and outside CI, plans a data set of a chosen size against a simulated server. It records the peak memory of the worker process, the time of each side's read, of the comparison and of saving the plan, and the number of operations. Its results for the current engine are recorded in this spec folder before the engine changes. |
 | FR-017 | The Rust code has a format check, a lint check and unit tests, and `uv run invoke lint` and CI run them. |
 | FR-018 | A worker that cannot load the Rust core stops at start with a message that names the platform and the missing part. The service does not fall back to the current comparison without saying so. |
-| FR-019 | diffsync stays a provided library (`infrahub_sync/provided_libraries.json`) for as long as an installed adapter version imports its base classes, so the install check of such a version still passes. See "Decisions left open". |
+| FR-019 | diffsync is removed from the dependencies of the Sync package and from its provided libraries (`infrahub_sync/provided_libraries.json`) in the release that ships US1, if each of the ten maintained adapters has a version that does not import it by then; otherwise in the first release in which they do. No test and no development tool of the Sync package needs diffsync after that release. |
+| FR-020 | After diffsync is removed, a run whose adapter version imports diffsync is refused before any read. The message names the adapter and its version and says to install a version that inherits the base classes of the Sync package. An install of such a version is refused with the same explanation. |
+| FR-021 | The documentation for adapter authors ([adapter anatomy](../../knowledge/adapter-anatomy.md), [adding an adapter](../../guides/adding-an-adapter.md), `docs/docs/adapters/authoring-adapters.mdx`) and `examples/custom_adapter` show the new base classes, and the release notes state the change of imports that an adapter needs. |
+| FR-022 | The Rust client for Infrahub is a package of its own inside this repository: it does not depend on the rest of the Sync package, so it can move to a repository of its own without a change to its code. |
 
 ## Decisions made
 
@@ -238,31 +253,34 @@ On 2026-12-12 the product owner decided:
 - **The NetBox and Nautobot crates are evaluated.** The evaluation covers the `netbox`,
   `netbox-openapi`, `nautobot` and `nautobot-openapi` crates. Its report will be saved in this
   spec folder.
+- **The Rust client for Infrahub is written in this repository for now.** It will move to a
+  repository of its own (FR-022). No date is set.
+- **diffsync is removed as fast as possible** (FR-019, FR-020).
+- **Order of delivery.** US1 first, then US2. US1 ships alone.
+
+The product owner left the next item to the author of this spec ("whatever is best"):
+
+- **One engine.** The service runs the table comparison only, with no setting to go back to
+  diffsync. The plans of the current engine are recorded before the change and are the
+  reference for FR-002. A second engine kept for comparison would keep diffsync installed,
+  which the decision above excludes.
 
 The items below are defaults chosen while drafting. The product owner has not confirmed them.
 
 - **Source adapters stay in Python.** The ten maintained adapters and custom adapters keep
   `list_records` and `record_to_data`.
-- **One engine in the service.** The service runs the table comparison only. The current
-  comparison stays in the test suite as the reference for FR-002 until the release after the
-  one that ships this spec.
-- **Order of delivery.** US1 first, then US2. US1 can ship alone.
 - **The apply path keeps the Python SDK.** Writes are not moved to the Rust core.
+- **The configuration key keeps the name `diffsync_flags`** after diffsync is removed, so that
+  registered configuration packages stay valid.
 
 ## Decisions left open
 
 - **NetBox and Nautobot in the Rust core (US6).** Not decided. It depends on the evaluation, and
   on a measurement of how much of a source read is client work, which does not exist.
-- **Where the Rust client for Infrahub lives.** In this repository, or in a repository of its
-  own so that the Python SDK can use it later. The product owner said the SDK would use the
-  same library; no owner or date is known.
-- **How long diffsync stays installed.** The adapter contract has an adapter inherit
-  `diffsync.Adapter` and `diffsync.DiffSyncModel`
-  ([adapter anatomy](../../knowledge/adapter-anatomy.md)). Either these imports keep working
-  for a number of releases, or the ten maintained adapters move to new base classes in the same
-  release. The number of releases is not decided.
-- **A setting to go back to the current comparison for one release.** Not decided. The default
-  above ships one engine.
+- **When the Rust client for Infrahub moves to its own repository.** Not decided. The product
+  owner said the Python SDK would use the same library; no owner or date is known.
+- **Which release removes diffsync.** It depends on when each of the ten maintained adapters
+  publishes a version that does not import it (FR-019). That date is not known.
 
 ## Key entities
 
@@ -290,9 +308,11 @@ benchmark of FR-016 records the baseline that they are checked against.
   current engine (about 13 s in the measurements of 2026-12-12).
 - **SC-003** Every input of the existing plan tests, and the NetBox benchmark tiers S and M
   ([benchmark tiers](../../guides/netbox-benchmark-tiers.md)), give a plan with the same
-  checksum from both engines.
+  checksum as the plan recorded from the current engine.
 - **SC-004** The unit tests of the ten maintained adapters and of `examples/custom_adapter` pass
-  with no change to adapter code.
+  after a change of their base classes and of nothing else.
+- **SC-008** In the release that removes diffsync, no file of the Sync package, of its tests or
+  of `examples/` imports diffsync, and diffsync is absent from the installed environment.
 - **SC-005** A plan of 1,000,000 nodes on each side, with a test source adapter that returns its
   records in pages, completes on a worker limited to 4 GB of memory.
 - **SC-006** A plan saved before the upgrade is verified and applied after the upgrade in 100 %
@@ -311,8 +331,12 @@ benchmark of FR-016 records the baseline that they are checked against.
   order. The plan phase checks which of these the comparison and the tables must reproduce.
 - `record_to_data` already returns the data of a record as a dictionary, and the base class
   builds the diffsync model (`load_record` in `infrahub_sync/__init__.py`). So the table can be
-  filled without a change to adapter code. Adapters that read the diffsync store directly, if
-  any exist, are not known; the plan phase lists them.
+  filled with no change to an adapter beyond its base classes. Adapters that read the diffsync
+  store directly, or raise or catch diffsync exceptions, are not known: the adapters repository
+  was not read for this spec. The plan phase lists them.
+- diffsync is named in 18 files of `infrahub_sync/`, among them the Infrahub adapter, the
+  runtime models, the configuration models and plan derivation, and in 91 files of `tests/` and
+  `examples/` (counted on 2026-12-12). The plan phase lists each use.
 - The Infrahub adapter still lives in `infrahub_sync/adapters/infrahub.py`. If it moves to
   `opsmill/infrahub-sync-adapters` first
   ([ADR 0069](../../adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)),
