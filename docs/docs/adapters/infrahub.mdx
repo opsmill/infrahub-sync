@@ -117,7 +117,7 @@ The adapter reads connection settings from the synchronization configuration and
 
 The defaults are 5 requests at the same time for reads and for writes, and 20 creates or updates in one write request. Start with the defaults. Raise the values only when the Infrahub instance has CPU to spare, or when the sync runs at a time when few people use Infrahub. Watch the CPU of the Infrahub server and of its database while the sync runs, and lower the values if other users report slow responses.
 
-On a test instance of Infrahub 1.12.5 with 9 virtual CPUs, writes with 16 requests of 20 mutations at the same time used about 4.4 CPUs on the Infrahub server and about 2 CPUs on its database, and Infrahub started to reject requests with HTTP 429. The adapter waits and sends a rejected request again (see [Requests that Infrahub rejects under load](#requests-that-infrahub-rejects-under-load)), so the sync completes, but the rejections show that the server is at its limit.
+On a test instance of Infrahub 1.12.5 with 9 virtual processor cores, writes with 16 requests of 20 mutations at the same time used about 4.4 processor cores on the Infrahub server and about 2 on its database, and Infrahub started to reject requests with HTTP 429. The adapter waits and sends a rejected request again (see [Requests that Infrahub rejects under load](#requests-that-infrahub-rejects-under-load)), so the sync completes, but the rejections show that the server is at its limit.
 
 To send one request at a time, as versions before this one did, set `max_concurrent_execution: 1`, `write_concurrency: 1` and `write_batch_size: 1`.
 
@@ -173,7 +173,7 @@ destination:
 
 ### Requests that Infrahub rejects under load
 
-When the Infrahub server is overloaded, its API backpressure rejects some requests with HTTP 429 and a `Retry-After` header that gives the number of seconds to wait. Infrahub rejects such a request before it does any work, so the sync sends the request again after the wait, for reads and for writes. When the response has no `Retry-After` header, the wait doubles after each retry, with a random part, from `rate_limit_backoff_base` up to `rate_limit_backoff_max` seconds. The sync logs a warning with the URL and the retry number for each retry.
+When the Infrahub server is overloaded, it rejects some requests with HTTP 429 to limit its load and a `Retry-After` header that gives the number of seconds to wait. Infrahub rejects such a request before it does any work, so the sync sends the request again after the wait, for reads and for writes. When the response has no `Retry-After` header, the wait doubles after each retry, with a random part, from `rate_limit_backoff_base` up to `rate_limit_backoff_max` seconds. The sync logs a warning with the URL and the retry number for each retry.
 
 After `rate_limit_max_retries` retries, the request fails with a rate limit error. A request waits at most `rate_limit_max_retries` times `rate_limit_backoff_max` seconds in total: 30 minutes with the default of 30 retries and the default `rate_limit_backoff_max` of 60 seconds. Infrahub advises waits of 1 to 30 seconds, so when every rejection carries a `Retry-After` header, a request waits at most 15 minutes.
 
