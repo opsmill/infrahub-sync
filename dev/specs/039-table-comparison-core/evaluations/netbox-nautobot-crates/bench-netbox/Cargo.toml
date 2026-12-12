@@ -1,0 +1,13 @@
+[package]
+name = "bench-netbox"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+netbox = "=0.13.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query"] }
+futures = "0.3"
+serde_urlencoded = "0.7"

@@ -1,0 +1,35 @@
+1. typed decode of Page<Device> (offline, records taken from the mock)
+  decode unchanged records: OK, 2 records
+  decode unknown top-level and nested fields: OK, 1 records
+    after typed -> Value: new_field_of_a_later_netbox kept=false, site.new_nested_field kept=false
+  decode second record without `site` (required): FAILS for the whole page: missing field `site` at line 1 column 6227
+  decode `site: null` (required, not optional): FAILS for the whole page: invalid type: null, expected struct BriefSite at line 1 column 5697
+  decode `role: null` (NetBox 3.x answered `device_role`): FAILS for the whole page: invalid type: null, expected struct BriefDeviceRole at line 1 column 2374
+  decode `face.value: "side"` (not in the compiled enum): FAILS for the whole page: unknown variant `side`, expected one of `front`, `rear`, `` at line 1 column 1225
+  decode a `?brief=1` record (id, url, display, name, description): FAILS for the whole page: missing field `device_type` at line 1 column 110
+  decode `position: "12"` (text where a number is compiled): FAILS for the whole page: invalid type: string "12", expected f64 at line 1 column 1805
+  decode null in `serial`, `description`, `tags`, `custom_fields`: OK, 1 records
+2. field fidelity of typed -> Value for an unchanged record
+    key paths before=131 after=130 lost=["face"]
+    top-level values that differ: []
+3. typed decode failure through HTTP
+    typed list: Error::Http(timeout=false, connect=false, decode=true, status=None) is_auth_error=false is_not_found=false display="HTTP request failed: error decoding response body for url (http://127.0.0.1:18080/api/plugins/test/bad-device/)" <- error decoding response body for url (http://127.0.0.1:18080/api/plugins/test/bad-device/) <- missing field `site` at line 1 column 6394
+    the same page through Resource<Value>: OK, 2 records
+    HTML body with status 200, Resource<Value>::list: Error::Http(timeout=false, connect=false, decode=true, status=None) is_auth_error=false is_not_found=false display="HTTP request failed: error decoding response body for url (http://127.0.0.1:18080/api/plugins/test/not-json/)" <- error decoding response body for url (http://127.0.0.1:18080/api/plugins/test/not-json/) <- expected value at line 1 column 1
+    HTML body with status 200, request_raw: Error::Json is_auth_error=false is_not_found=false display="JSON error: expected value at line 1 column 1" <- expected value at line 1 column 1
+4. HTTP status errors (default configuration: 3 retries)
+    401: requests=1 elapsed=0.00s Error::ApiError(status=401, message="Invalid token") is_auth_error=true is_not_found=false display="NetBox API error (status 401): Invalid token"
+    403: requests=1 elapsed=0.00s Error::ApiError(status=403, message="You do not have permission to perform this action.") is_auth_error=true is_not_found=false display="NetBox API error (status 403): You do not have permission to perform this action."
+    404: requests=1 elapsed=0.00s Error::ApiError(status=404, message="Not found.") is_auth_error=false is_not_found=true display="NetBox API error (status 404): Not found."
+    500: requests=4 elapsed=1.57s Error::ApiError(status=500, message="<html>Server Error</html>") is_auth_error=false is_not_found=false display="NetBox API error (status 500): <html>Server Error</html>"
+    429: requests=4 elapsed=1.58s Error::ApiError(status=429, message="Request was throttled.") is_auth_error=false is_not_found=false display="NetBox API error (status 429): Request was throttled."
+    429 twice then 200 (the server sends Retry-After: 5): ok=true requests=3 elapsed=0.72s
+5. timeout (server answers after 3 s, client timeout 1 s, 1 retry)
+    requests=2 elapsed=2.23s Error::Http(timeout=true, connect=false, decode=false, status=None) is_auth_error=false is_not_found=false display="HTTP request failed: error sending request for url (http://127.0.0.1:18080/api/plugins/test/slow/)" <- error sending request for url (http://127.0.0.1:18080/api/plugins/test/slow/) <- operation timed out
+    connection refused: Error::Http(timeout=false, connect=true, decode=false, status=None) is_auth_error=false is_not_found=false display="HTTP request failed: error sending request for url (http://127.0.0.1:9/api/dcim/devices/)" <- error sending request for url (http://127.0.0.1:9/api/dcim/devices/) <- client error (Connect) <- tcp connect error <- Connection refused (os error 111)
+6. request headers
+    default client: authorization=Some(String("Token 0123456789abcdef0123456789abcdef01234567")) user-agent=Some(String("netbox-rs/0.13.0 (Rust)")) accept=Some(String("*/*")) accept-encoding=None content-type=Some(String("application/json"))
+    with_http_client(prebuilt): authorization=None user-agent=None accept=Some(String("*/*")) accept-encoding=None content-type=None
+    with_http_hooks(BearerHook): authorization=Some(String("Bearer nbt_example.example")) user-agent=Some(String("netbox-rs/0.13.0 (Rust)")) accept=Some(String("*/*")) accept-encoding=None content-type=Some(String("application/json"))
+7. query parameters chosen at run time
+    encoded: tag=env-1&tag=env-2&last_updated__gte=2026-11-01T00%3A00%3A00Z&brief=1&limit=5&cf_monitored=true&exclude=config_context

@@ -55,7 +55,9 @@ Decided (2026-12-12, product owner):
 Not decided by this spec (see "Decisions left open"):
 
 - whether the NetBox and Nautobot reads move to the Rust core. The evaluation of the `netbox`
-  and `nautobot` crates is in progress; its result is not known;
+  and `nautobot` crates advises against using them
+  ([evaluation](evaluations/netbox-nautobot-crates/README.md)); the product owner has not read
+  it yet;
 - when the Rust client for Infrahub moves to its own repository, and whether the Python SDK
   uses it afterwards.
 
@@ -192,11 +194,20 @@ figures.
 A team plans from a NetBox or a Nautobot that holds several hundred thousand records. The Rust
 core reads the source records, without `pynetbox` or `pynautobot`.
 
-**Why this priority**: it depends on the evaluation of the third-party `netbox` and `nautobot`
-crates, and no measurement shows today how much of a source read is client work. This story is
-not part of the first delivery; see "Decisions left open".
+**Why this priority**: this story is not part of the first delivery; see "Decisions left open".
+The [evaluation](evaluations/netbox-nautobot-crates/README.md) of 2026-12-12 found:
 
-**Independent test**: not defined until the evaluation result is known.
+- Against a simulated server, `pynetbox` takes 33 s of client time to read 100,000 devices
+  and `pynautobot` 48 s. Plain HTTP with JSON decoding takes 3.7 s in Python and 2.5 to 3 s in
+  Rust. So most of the gain is available in the Python adapters, without Rust.
+- The evaluation advises against the `netbox` and `nautobot` crates. Their typed read fails a
+  whole page when one record does not match the one server version each crate is compiled for
+  (NetBox 4.7.4, Nautobot 3.2.8). Their generic read adds little over a plain HTTP client.
+- No measurement against a real NetBox or Nautobot exists.
+
+**Independent test**: not defined. If the product owner keeps this story, the test reads a
+NetBox benchmark tier ([benchmark tiers](../../guides/netbox-benchmark-tiers.md)) through the
+Rust core and through the Python adapter and compares the two record tables.
 
 ### Edge cases
 
@@ -251,8 +262,8 @@ On 2026-12-12 the product owner decided:
 - **The Rust client for Infrahub is written by OpsMill.** The `infrahub` crate published by a
   third party is not used.
 - **The NetBox and Nautobot crates are evaluated.** The evaluation covers the `netbox`,
-  `netbox-openapi`, `nautobot` and `nautobot-openapi` crates. Its report will be saved in this
-  spec folder.
+  `netbox-openapi`, `nautobot` and `nautobot-openapi` crates. Its report is
+  [evaluations/netbox-nautobot-crates/README.md](evaluations/netbox-nautobot-crates/README.md).
 - **The Rust client for Infrahub is written in this repository for now.** It will move to a
   repository of its own (FR-022). No date is set.
 - **diffsync is removed as fast as possible** (FR-019, FR-020).
@@ -275,8 +286,11 @@ The items below are defaults chosen while drafting. The product owner has not co
 
 ## Decisions left open
 
-- **NetBox and Nautobot in the Rust core (US6).** Not decided. It depends on the evaluation, and
-  on a measurement of how much of a source read is client work, which does not exist.
+- **NetBox and Nautobot in the Rust core (US6).** Not decided. The evaluation advises against
+  the third-party crates and shows that plain HTTP in the Python adapters removes most of the
+  client time. Three choices are open: read with plain HTTP in the Python adapters (a change in
+  `opsmill/infrahub-sync-adapters`, outside this spec), read in the Rust core with a plain HTTP
+  client, or change nothing.
 - **When the Rust client for Infrahub moves to its own repository.** Not decided. The product
   owner said the Python SDK would use the same library; no owner or date is known.
 - **Which release removes diffsync.** It depends on when each of the ten maintained adapters

@@ -1,0 +1,2 @@
+custom CA + connect/read timeouts: client built, request ok, authorization sent=true
+proxy 127.0.0.1:9 (closed port): request fails as expected: HTTP request failed: error sending request for url (http://127.0.0.1:18080/api/plugins/test/echo-headers/)

@@ -1,0 +1,107 @@
+{
+  "nautobot typed, page by page": {
+    "ok": true,
+    "runs": 5,
+    "wall_s": 1.2254555370000162,
+    "cpu_s": 1.159998,
+    "user_s": 0.98883,
+    "sys_s": 0.172695,
+    "peak_rss_mb": 31.23046875,
+    "wall_min_max": [
+      1.1977338219999183,
+      1.228358973000013
+    ],
+    "last_stdout": "mode=typed-pages depth=1 records=100000 pages=100 name_bytes=2062501 elapsed_ms=1222",
+    "last_stderr": ""
+  },
+  "nautobot typed, collect_all": {
+    "ok": true,
+    "runs": 5,
+    "wall_s": 1.7674395089998143,
+    "cpu_s": 1.698009,
+    "user_s": 1.316358,
+    "sys_s": 0.367284,
+    "peak_rss_mb": 422.6015625,
+    "wall_min_max": [
+      1.4368220249998558,
+      1.790335007000067
+    ],
+    "last_stdout": "mode=typed-collect depth=1 records=100000 pages=0 name_bytes=2062501 elapsed_ms=1406",
+    "last_stderr": ""
+  },
+  "nautobot dynamic Value, page by page": {
+    "ok": true,
+    "runs": 5,
+    "wall_s": 4.22844108299978,
+    "cpu_s": 3.9387499999999998,
+    "user_s": 3.205371,
+    "sys_s": 0.728263,
+    "peak_rss_mb": 51.265625,
+    "wall_min_max": [
+      3.0140666090001105,
+      4.48614271400038
+    ],
+    "last_stdout": "mode=dynamic-pages depth=1 records=100000 pages=100 name_bytes=2062501 elapsed_ms=3566",
+    "last_stderr": ""
+  },
+  "nautobot dynamic Value, collect_all": {
+    "ok": true,
+    "runs": 5,
+    "wall_s": 4.659871515999839,
+    "cpu_s": 4.462866,
+    "user_s": 3.391973,
+    "sys_s": 1.144788,
+    "peak_rss_mb": 2513.52734375,
+    "wall_min_max": [
+      4.509799986999951,
+      5.127058484999907
+    ],
+    "last_stdout": "mode=dynamic-collect depth=1 records=100000 pages=0 name_bytes=2062501 elapsed_ms=4544",
+    "last_stderr": ""
+  },
+  "reqwest Value, page by page": {
+    "ok": true,
+    "runs": 5,
+    "wall_s": 2.8089482399996086,
+    "cpu_s": 2.7222649999999997,
+    "user_s": 2.542818,
+    "sys_s": 0.20094499999999998,
+    "peak_rss_mb": 46.9765625,
+    "wall_min_max": [
+      2.7516071459999694,
+      2.9442541729999903
+    ],
+    "last_stdout": "mode=value-pages records=100000 pages=100 id_sum=0 name_bytes=2062501 elapsed_ms=2746",
+    "last_stderr": ""
+  },
+  "reqwest Value, collect": {
+    "ok": true,
+    "runs": 5,
+    "wall_s": 4.668568998999945,
+    "cpu_s": 4.55162,
+    "user_s": 3.542079,
+    "sys_s": 1.006161,
+    "peak_rss_mb": 2512.203125,
+    "wall_min_max": [
+      4.564880307999829,
+      4.792878247999852
+    ],
+    "last_stdout": "mode=value-collect records=100000 pages=0 id_sum=0 name_bytes=2062501 elapsed_ms=4473",
+    "last_stderr": ""
+  },
+  "reqwest Value, 4 conc + offload": {
+    "ok": true,
+    "runs": 5,
+    "wall_s": 1.592757645000347,
+    "cpu_s": 3.827306,
+    "user_s": 3.402629,
+    "sys_s": 0.382913,
+    "peak_rss_mb": 151.62109375,
+    "wall_min_max": [
+      1.479530283999793,
+      1.7044486499999039
+    ],
+    "last_stdout": "mode=value-concurrent-offload records=100000 pages=100 id_sum=0 name_bytes=2062501 elapsed_ms=1550",
+    "last_stderr": ""
+  }
+}

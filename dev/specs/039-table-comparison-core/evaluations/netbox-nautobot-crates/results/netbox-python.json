@@ -1,0 +1,62 @@
+{
+  "pynetbox, dict(record), collect": {
+    "ok": true,
+    "runs": 3,
+    "wall_s": 33.34621975599998,
+    "cpu_s": 32.998474,
+    "user_s": 32.161463,
+    "sys_s": 0.8261259999999999,
+    "peak_rss_mb": 1260.703125,
+    "wall_min_max": [
+      33.23906129299985,
+      33.556476012000076
+    ],
+    "last_stdout": "mode=pynetbox-dict records=100000 id_sum=5000050000 name_bytes=2062501 elapsed_ms=32803",
+    "last_stderr": ""
+  },
+  "pynetbox threaded, dict(record)": {
+    "ok": true,
+    "runs": 3,
+    "wall_s": 32.54912079900009,
+    "cpu_s": 32.173188,
+    "user_s": 30.589946,
+    "sys_s": 1.582009,
+    "peak_rss_mb": 1810.51171875,
+    "wall_min_max": [
+      31.401497930999994,
+      32.80911156000002
+    ],
+    "last_stdout": "mode=pynetbox-dict-threaded records=100000 id_sum=5000050000 name_bytes=2062501 elapsed_ms=30909",
+    "last_stderr": ""
+  },
+  "pynetbox Record objects only": {
+    "ok": true,
+    "runs": 3,
+    "wall_s": 48.251117855000075,
+    "cpu_s": 47.622427,
+    "user_s": 46.152590000000004,
+    "sys_s": 1.5039310000000001,
+    "peak_rss_mb": 3127.91796875,
+    "wall_min_max": [
+      47.58463534099997,
+      48.506415379000146
+    ],
+    "last_stdout": "mode=pynetbox-records records=100000 id_sum=5000050000 name_bytes=2062501 elapsed_ms=46010",
+    "last_stderr": ""
+  },
+  "requests + json, collect": {
+    "ok": true,
+    "runs": 3,
+    "wall_s": 3.7389544180000485,
+    "cpu_s": 3.6647550000000004,
+    "user_s": 3.065634,
+    "sys_s": 0.595291,
+    "peak_rss_mb": 1257.31640625,
+    "wall_min_max": [
+      3.6124134599999707,
+      3.7706763119999778
+    ],
+    "last_stdout": "mode=requests-json records=100000 id_sum=5000050000 name_bytes=2062501 elapsed_ms=3360",
+    "last_stderr": ""
+  }
+}

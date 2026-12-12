@@ -1,0 +1,47 @@
+{
+  "nautobot dynamic Value, page by page": {
+    "ok": true,
+    "runs": 7,
+    "wall_s": 3.114998970000215,
+    "cpu_s": 2.9506390000000002,
+    "user_s": 2.56631,
+    "sys_s": 0.395235,
+    "peak_rss_mb": 52.2890625,
+    "wall_min_max": [
+      2.8316937749996214,
+      3.6099901560000944
+    ],
+    "last_stdout": "mode=dynamic-pages depth=1 records=100000 pages=100 name_bytes=2062501 elapsed_ms=3605",
+    "last_stderr": ""
+  },
+  "reqwest Value, page by page": {
+    "ok": true,
+    "runs": 7,
+    "wall_s": 2.8578943090001303,
+    "cpu_s": 2.756281,
+    "user_s": 2.553239,
+    "sys_s": 0.215252,
+    "peak_rss_mb": 52.13671875,
+    "wall_min_max": [
+      2.8134800019997783,
+      3.294092465000176
+    ],
+    "last_stdout": "mode=value-pages records=100000 pages=100 id_sum=0 name_bytes=2062501 elapsed_ms=3131",
+    "last_stderr": ""
+  },
+  "nautobot dynamic Value, page by page (2)": {
+    "ok": true,
+    "runs": 7,
+    "wall_s": 3.192648974000349,
+    "cpu_s": 3.1324549999999998,
+    "user_s": 2.7719389999999997,
+    "sys_s": 0.40413,
+    "peak_rss_mb": 52.109375,
+    "wall_min_max": [
+      3.021304977999989,
+      3.737022412999977
+    ],
+    "last_stdout": "mode=dynamic-pages depth=1 records=100000 pages=100 name_bytes=2062501 elapsed_ms=3587",
+    "last_stderr": ""
+  }
+}

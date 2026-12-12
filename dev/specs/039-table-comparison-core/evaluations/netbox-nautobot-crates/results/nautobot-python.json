@@ -1,0 +1,32 @@
+{
+  "pynautobot, dict(record), collect": {
+    "ok": true,
+    "runs": 3,
+    "wall_s": 47.70556697899974,
+    "cpu_s": 47.456195,
+    "user_s": 45.823195,
+    "sys_s": 1.633,
+    "peak_rss_mb": 3528.8125,
+    "wall_min_max": [
+      47.30653604300005,
+      51.59817966299988
+    ],
+    "last_stdout": "mode=pynautobot-dict records=100000 id_sum=100000 name_bytes=2062501 elapsed_ms=51050",
+    "last_stderr": ""
+  },
+  "requests + json, collect": {
+    "ok": true,
+    "runs": 3,
+    "wall_s": 3.732991030999983,
+    "cpu_s": 3.5595969999999997,
+    "user_s": 2.918446,
+    "sys_s": 0.618887,
+    "peak_rss_mb": 1157.55078125,
+    "wall_min_max": [
+      3.669450766000409,
+      3.851388519000011
+    ],
+    "last_stdout": "mode=requests-json records=100000 id_sum=100000 name_bytes=2062501 elapsed_ms=3436",
+    "last_stderr": ""
+  }
+}
