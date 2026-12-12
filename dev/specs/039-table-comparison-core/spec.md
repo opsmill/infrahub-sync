@@ -151,8 +151,8 @@ verify and apply a plan recorded from the current engine.
 
 ### US4 — An operator installs or upgrades Sync without a compiler (P2)
 
-An operator pulls the published image, or a developer runs the setup command. Neither needs a
-Rust compiler.
+An operator pulls the published image, or a user installs the CLI from published packages.
+Neither needs a Rust compiler. A developer who works from a checkout of this repository does.
 
 **Why this priority**: the Rust core adds a compiled part to a Python package. Without a
 prebuilt form, every installation would have to build it.
@@ -164,8 +164,8 @@ packages, on a machine with no Rust compiler, and run a plan.
 
 1. **Given** the published image for linux/amd64 or linux/arm64, **when** the worker starts,
    **then** it loads the Rust core and can plan.
-2. **Given** a supported Python version on a developer's machine with no Rust compiler, **when**
-   the developer runs the setup command, **then** the installation succeeds.
+2. **Given** a machine with no Rust compiler, **when** a user installs the CLI from published
+   packages, **then** the installation succeeds and every CLI command works.
 3. **Given** a platform for which no prebuilt Rust core exists, **when** the worker starts,
    **then** it stops with a message that names the platform and the missing part. It does not
    start and fail later, during a plan.
@@ -215,14 +215,18 @@ Rust core and through the Python adapter and compares the two record tables.
 - A record whose attribute is absent on one side and null on the other.
 - An attribute that holds a list, a number, a boolean, a date and time, an IP address or
   prefix, or a JSON value.
-- A relationship of cardinality many: the order of the peers does not matter to the comparison,
-  as today.
+- A relationship of cardinality many is compared as today, as an ordered list of peer
+  identities. The Infrahub read sorts the list; a source adapter decides the order of its own.
 - A reference to a record of the same kind, and records that refer to each other in a cycle.
 - A comparison element with child elements: plan derivation refuses it today
   (`_refuse_child_elements` in `infrahub_sync/plan/derive.py`); no generated model declares
   children.
-- A group with 11,000 members or more: the large-relationship behaviour of
-  [ADR 0074](../../adr/0074-a-large-relationship-update-is-written-as-a-delta.md) stays.
+- A group with 11,000 members or more: the plan's read receives the members inside the group's
+  page, as today. The delta write of
+  [ADR 0074](../../adr/0074-a-large-relationship-update-is-written-as-a-delta.md) belongs to
+  the apply and is not changed.
+- A kind that the table read cannot serve, for example a generic kind or a kind whose identity
+  includes a peer that is not loaded: the kind reads through the SDK as today (FR-007).
 - A kind read warm (spec 038): the table is rebuilt from the previous run's snapshot, then the
   changed records are applied.
 - The worker is stopped during a read: no partial table is saved as a snapshot.
@@ -232,20 +236,20 @@ Rust core and through the Python adapter and compares the two record tables.
 | ID | Required behavior |
 | --- | --- |
 | FR-001 | For each mapped kind, a plan compares the source records and the destination records as two tables, keyed by the record's unique identity. The comparison no longer calls diffsync (`diff_from` in `Potenda.diff`). |
-| FR-002 | For the same source records, destination records and configuration, the plan has the same operations in the same order, the same problems and the same checksum as the plan of the current engine. Before the comparison changes, the plan of the current engine is recorded for every input of the existing plan tests and for the NetBox benchmark tiers S and M; the tests compare with these recorded plans, so they do not need diffsync. |
+| FR-002 | For the same source records, destination records and configuration, the plan has the same operations in the same order, the same problems and the same checksum as the plan of the current engine. Before the comparison changes, the plan of the current engine is recorded for every input of the existing plan tests; the tests compare with these recorded plans, so they do not need diffsync. For the NetBox benchmark tiers S and M, the benchmark records the operations digest and the counts of problems, left-out records and kept records of the current engine: the checksum itself cannot be compared between two benchmark runs, because each run rebuilds Infrahub and the checksum covers the destination node ids. |
 | FR-003 | `diffsync_flags` keeps its key name. Every flag name accepted today (`CONTINUE_ON_FAILURE`, `SKIP_UNMATCHED_SRC`, `SKIP_UNMATCHED_DST`, `LOG_UNCHANGED_RECORDS`) is accepted and has the same effect on the plan; any other name is refused as today. `SKIP_UNMATCHED_DST` stays always in effect (`resolve_effective_diffsync_flags`). The Sync package defines the four names itself and no longer reads them from diffsync. |
 | FR-004 | The Sync package provides the two base classes that an adapter inherits, in place of `diffsync.Adapter` and `diffsync.DiffSyncModel`. An adapter that implements the current contract (`list_records`, `record_to_data`, and the optional methods of `DiffSyncMixin` in [adapter anatomy](../../knowledge/adapter-anatomy.md)) changes only the base classes it inherits. The base class collects the data that `record_to_data` returns into the kind's table; the adapter does not build the table itself. |
 | FR-005 | Filters and transforms run on source records as today. A record that cannot be admitted is recorded in `load_report` with the same problem type and the same source record ID as today: a failing transform, a value of the wrong type, a duplicate identity, and a required peer that is excluded, not loaded or not found. |
 | FR-006 | References between records resolve as today, including a reference to a record of the same kind and records that refer to each other in a cycle (`peer_not_found_in_source` with `in_cycle`). |
-| FR-007 | A full read of an Infrahub kind fills the kind's table without building one SDK node object for each node. It asks Infrahub for the same fields as today (`_read_model_nodes`: the mapped fields only, and metadata for a built-in kind), and resolves each peer to the peer's unique identity as today. |
-| FR-008 | The Infrahub read honours the settings that `infrahub_sdk_config` passes to the SDK today: address, token, branch, `pagination_size`, `max_concurrent_execution`, timeout, retry, proxy and TLS settings. A setting that the read cannot honour is refused when the run starts, with a message that names it. |
-| FR-009 | A failed Infrahub read gives the same failure cause as today for an authentication failure, a server that cannot be reached, a server that does not answer in time and a GraphQL error (`infrahub_sync/service/failure_cause.py`). No token, password or header value appears in a log, an error message or a failure record ([secret redaction](../../guidelines/secret-redaction.md)). |
-| FR-010 | The destination read still records a destination identity ambiguity, still reads who last changed each updated value after the comparison (`read_last_changes`), and still reads the peers of a large relationship in pages. |
+| FR-007 | A full read of an Infrahub kind fills the kind's table without building one SDK node object for each node. It sends Infrahub the same query as today (`_read_model_nodes`: the mapped fields only), and resolves each peer to the peer's unique identity as today. A kind that this read cannot serve reads through the SDK as today: a kind read with metadata (a built-in kind), a generic kind, and a kind for which a peer's identity cannot be resolved from the loaded tables or from one read of the missing peers. |
+| FR-008 | The Infrahub read honours the settings the SDK receives today. From the configuration package: address, token, branch, `verify_ssl`, `pagination_size` and `max_concurrent_execution` (`infrahub_sdk_config`). Fixed: a timeout of 60 s for each request. From the `INFRAHUB_*` variables of the worker: proxy, CA file, retry and rate-limit settings. A variable that the read cannot honour is refused when the run starts, with a message that names it. |
+| FR-009 | A failed Infrahub read gives the same failure type as today (`infrahub_sync/service/failure_cause.py`): `token_rejected` for HTTP 401, `permission_missing` for HTTP 403 or a GraphQL permission denial, `tls_certificate_rejected`, `system_timeout`, `system_unreachable`, and `internal_error` for any other GraphQL error, a 404, an exhausted rate limit or an answer that is not JSON. No token, password or header value appears in a log, an error message or a failure record ([secret redaction](../../guidelines/secret-redaction.md)). |
+| FR-010 | The destination read still records a destination identity ambiguity, still records the built-in nodes, and the plan still reads who last changed each updated value after the comparison (`read_last_changes`). |
 | FR-011 | The snapshot of each kind and side and the saved plan keep their file formats. A plan saved by the current engine can be verified, applied and resumed after the upgrade. |
 | FR-012 | `apply`, `verify` and `runs resume` are not changed by this spec. The apply stage replays the saved plan without loading either side, and the write of each operation still goes through `apply_planned_operation`. |
 | FR-013 | The plan step still reports its parts (`comparing`, `checking`, `saving`) to the plan step observer, and each side's read still reports its progress (`SideReadObserver`). |
 | FR-014 | The engine's warm path (spec 038) works on tables: a kind read warm is rebuilt from the previous run's snapshot, and the changed records, renamed records and removed records are applied to the table with the same results as today. |
-| FR-015 | The published image for linux/amd64 and linux/arm64 holds the Rust core. Prebuilt packages exist for Python 3.11, 3.12 and 3.13 on the platforms developers and CI use. No installation from published packages needs a Rust compiler. |
+| FR-015 | The published image for linux/amd64 and linux/arm64 holds the Rust core. The Rust core is published as prebuilt packages for Python 3.11 and later on Linux (x86-64 and arm64) and macOS (x86-64 and arm64). No installation from published packages needs a Rust compiler. A developer who works from a checkout of this repository needs the Rust toolchain. |
 | FR-016 | A benchmark, run with one command and outside CI, plans a data set of a chosen size against a simulated server. It records the peak memory of the worker process, the time of each side's read, of the comparison and of saving the plan, and the number of operations. Its results for the current engine are recorded in this spec folder before the engine changes. |
 | FR-017 | The Rust code has a format check, a lint check and unit tests, and `uv run invoke lint` and CI run them. |
 | FR-018 | A worker that cannot load the Rust core stops at start with a message that names the platform and the missing part. The service does not fall back to the current comparison without saying so. |
@@ -253,6 +257,8 @@ Rust core and through the Python adapter and compares the two record tables.
 | FR-020 | After diffsync is removed, a run whose adapter version imports diffsync is refused before any read. The message names the adapter and its version and says to install a version that inherits the base classes of the Sync package. An install of such a version is refused with the same explanation. |
 | FR-021 | The documentation for adapter authors ([adapter anatomy](../../knowledge/adapter-anatomy.md), [adding an adapter](../../guides/adding-an-adapter.md), `docs/docs/adapters/authoring-adapters.mdx`) and `examples/custom_adapter` show the new base classes, and the release notes state the change of imports that an adapter needs. |
 | FR-022 | The Rust client for Infrahub is a package of its own inside this repository: it does not depend on the rest of the Sync package, so it can move to a repository of its own without a change to its code. |
+| FR-023 | The run's log states, in one structured line for each Infrahub kind and side, whether the kind was read into its table directly or through the SDK, and why it was read through the SDK. |
+| FR-024 | The CLI works without the Rust core. An installation of the CLI from published packages does not install it, and no CLI command loads it. |
 
 ## Decisions made
 
@@ -283,6 +289,11 @@ The items below are defaults chosen while drafting. The product owner has not co
 - **The apply path keeps the Python SDK.** Writes are not moved to the Rust core.
 - **The configuration key keeps the name `diffsync_flags`** after diffsync is removed, so that
   registered configuration packages stay valid.
+- **A kind that the table read cannot serve reads through the SDK** (FR-007). The SDK read is
+  not removed.
+- **A developer who works from a checkout needs the Rust toolchain** (FR-015). The Rust core is
+  built from the checkout, so a change to the Rust code and to the Python code that uses it is
+  one pull request.
 
 ## Decisions left open
 
@@ -320,9 +331,10 @@ benchmark of FR-016 records the baseline that they are checked against.
 - **SC-002** For the same plan against a simulated server, the read of the Infrahub side and
   the comparison together take at most one fifth of the time the benchmark records for the
   current engine (about 13 s in the measurements of 2026-12-12).
-- **SC-003** Every input of the existing plan tests, and the NetBox benchmark tiers S and M
-  ([benchmark tiers](../../guides/netbox-benchmark-tiers.md)), give a plan with the same
-  checksum as the plan recorded from the current engine.
+- **SC-003** Every input of the existing plan tests gives a plan with the same checksum as the
+  plan recorded from the current engine. The NetBox benchmark tiers S and M
+  ([benchmark tiers](../../guides/netbox-benchmark-tiers.md)) give the same operations digest
+  and the same counts of problems, left-out records and kept records as the current engine.
 - **SC-004** The unit tests of the ten maintained adapters and of `examples/custom_adapter` pass
   after a change of their base classes and of nothing else.
 - **SC-008** In the release that removes diffsync, no file of the Sync package, of its tests or
@@ -333,6 +345,8 @@ benchmark of FR-016 records the baseline that they are checked against.
   of the tests that FR-011 adds.
 - **SC-007** An installation from published packages succeeds on a machine with no Rust
   compiler, for each platform and Python version of FR-015.
+- **SC-009** In the benchmark of FR-016, every kind of the data set is read into its table
+  directly, and the log line of FR-023 says so.
 
 ## Assumptions
 
@@ -348,9 +362,10 @@ benchmark of FR-016 records the baseline that they are checked against.
   filled with no change to an adapter beyond its base classes. Adapters that read the diffsync
   store directly, or raise or catch diffsync exceptions, are not known: the adapters repository
   was not read for this spec. The plan phase lists them.
-- diffsync is named in 18 files of `infrahub_sync/`, among them the Infrahub adapter, the
-  runtime models, the configuration models and plan derivation, and in 91 files of `tests/` and
-  `examples/` (counted on 2026-12-12). The plan phase lists each use.
+- diffsync is named in 26 files of `infrahub_sync/`, among them the Infrahub adapter, the
+  runtime models, the configuration models and plan derivation, and in 106 files of `tests/` and
+  `examples/` (counted on 2026-12-12, without regard to letter case).
+  [research.md](research.md) lists each use.
 - The Infrahub adapter still lives in `infrahub_sync/adapters/infrahub.py`. If it moves to
   `opsmill/infrahub-sync-adapters` first
   ([ADR 0069](../../adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)),
