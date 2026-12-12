@@ -4,16 +4,25 @@ import copy
 import ipaddress
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from inspect import signature
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from diffsync import Adapter, DiffSyncModel
+from diffsync.diff import Diff
+from diffsync.enum import DiffSyncFlags
 from diffsync.exceptions import ObjectNotFound
 from infrahub_sdk import (
     Config,
     InfrahubClientSync,
 )
-from infrahub_sdk.exceptions import FieldNotLoadedError, NodeNotFoundError
+from infrahub_sdk.constants import InfrahubClientMode
+from infrahub_sdk.exceptions import Error as SdkError
+from infrahub_sdk.exceptions import FieldNotLoadedError, GraphQLError, NodeNotFoundError
+from infrahub_sdk.graphql import Mutation
+from infrahub_sdk.graphql.renderers import render_input_block, render_query_block, render_variables_to_string
+from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.node.property import NodeProperty
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
 from infrahub_sdk.utils import compare_lists
@@ -26,6 +35,7 @@ from infrahub_sync import (
     SyncAdapter,
     SyncConfig,
 )
+from infrahub_sync.adapters.infrahub_rate_limit import rate_limit_config
 from infrahub_sync.cache.cursors import CursorState, CursorTier
 from infrahub_sync.generator import has_field
 
@@ -47,10 +57,16 @@ _SDK_SUPPORTS_PARALLEL = "parallel" in signature(InfrahubClientSync.all).paramet
 # Nodes per page of a read. The SDK default is 50; larger pages need fewer requests.
 DEFAULT_PAGINATION_SIZE = 500
 
+# Mutations per write request. On a local Infrahub 1.12, groups of 20 with 5 requests in flight
+# wrote about 290 creates and 140 updates per second, and with 16 in flight about 440 and 300,
+# against about 60 and 45 saved one by one. Each update still reads its node first.
+DEFAULT_WRITE_BATCH_SIZE = 20
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+    from concurrent.futures import Future
 
-    from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
+    from infrahub_sdk.node import RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.schema import MainSchemaTypesAPI
     from infrahub_sdk.store import NodeStoreSync
 
@@ -130,6 +146,349 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     if max_concurrent_execution is not None:
         config["max_concurrent_execution"] = max_concurrent_execution
     return config
+
+
+def _write_config(settings: Mapping[str, Any], default_concurrency: int) -> tuple[int, int]:
+    """Return the number of mutations per write request and the number of write requests in flight.
+
+    `write_batch_size` defaults to DEFAULT_WRITE_BATCH_SIZE and `write_concurrency` to
+    `default_concurrency`, the SDK's `max_concurrent_execution`. When both are 1, each node is
+    saved on its own, one after another.
+    """
+    batch_size = _positive_int_setting(settings, "write_batch_size") or DEFAULT_WRITE_BATCH_SIZE
+    concurrency = _positive_int_setting(settings, "write_concurrency") or default_concurrency
+    return batch_size, concurrency
+
+
+def _relationship_values(node_schema: MainSchemaTypesAPI, data: Mapping[str, Any]) -> list[str]:
+    """Return the DiffSync unique ids that the relationship fields of `data` refer to."""
+    values: list[str] = []
+    for name in node_schema.relationship_names:
+        value = data.get(name)
+        if isinstance(value, str):
+            values.append(value)
+        elif isinstance(value, (list, tuple)):
+            values.extend(item for item in value if isinstance(item, str))
+    return values
+
+
+def _render_upsert_request(mutations: list[tuple[str, str, dict[str, Any], dict[str, Any]]]) -> str:
+    """Render one GraphQL request that holds several mutations, each under its alias.
+
+    Each mutation is `(alias, mutation name, input data, mutation query)`, where the input data
+    is what `InfrahubNode._generate_input_data` returns. Each mutation is rendered as the SDK
+    renders a single one; the variables of all mutations are declared once, at the top. The SDK
+    names each variable with a unique identifier, so the names of two mutations do not collide.
+    """
+    declarations: dict[str, Any] = {}
+    lines: list[str] = []
+    for alias, mutation_name, input_data, mutation_query in mutations:
+        declarations.update(input_data["mutation_variables"])
+        lines.append(f"    {alias}: {mutation_name}(")
+        lines.extend(render_input_block(data=input_data["data"], indentation=4, offset=8))
+        lines.append("    ){")
+        lines.extend(render_query_block(data=mutation_query, indentation=4, offset=8))
+        lines.append("    }")
+    first_line = f"mutation ({render_variables_to_string(declarations)}) {{" if declarations else "mutation {"
+    return "\n".join([first_line, *lines, "}"]) + "\n"
+
+
+@dataclass
+class WriteFailure:
+    """A node whose create or update failed in a group of mutations.
+
+    `applied` is False when Infrahub refused the mutation, and None when the outcome is not
+    known, for example after a timeout or an error that names no mutation of the request.
+    """
+
+    kind: str
+    unique_id: str
+    action: str
+    message: str
+    applied: bool | None = False
+
+
+class RelationshipChangeError(SdkError):
+    """Raised when a RelationshipAdd or RelationshipRemove of an update fails.
+
+    The changes sent before the failed mutation are kept, so the outcome of the update is not known.
+    """
+
+
+class InfrahubWriteError(GraphQLError):
+    """Raised after a group of writes in which one or more creates or updates failed.
+
+    Every other write of the group was sent and kept. `failures` names each failed node.
+    """
+
+    def __init__(self, failures: list[WriteFailure]) -> None:
+        self.failures = failures
+        shown = "; ".join(f"{f.action} {f.kind} [{f.unique_id}]: {f.message}" for f in failures[:5])
+        more = f" (and {len(failures) - 5} more)" if len(failures) > 5 else ""
+        message = f"{len(failures)} Infrahub write(s) failed: {shown}{more}"
+        super().__init__(
+            errors=[{"message": f.message, "path": [f.kind, f.unique_id]} for f in failures], message=message
+        )
+
+
+@dataclass
+class _PendingWrite:
+    """A create or an update waiting in the write queue.
+
+    A create holds its node, ready to send, and the DiffSync model whose `local_id` receives
+    the node's id. An update holds `prepare`, which reads the node, applies the change and sends
+    the changed peers of its cardinality-many relationships; it runs when the queue is flushed,
+    in a worker thread. `prepare` returns the node for its Upsert, or None when no other field
+    changes.
+    """
+
+    kind: str
+    unique_id: str
+    action: str
+    node: InfrahubNodeSync | None = None
+    model: DiffSyncModelMixin | None = None
+    prepare: Callable[[], InfrahubNodeSync | None] | None = None
+
+
+def _errors_by_alias(errors: Iterable[Mapping[str, Any]], count: int) -> tuple[dict[int, str], list[str]]:
+    """Sort the errors of a request of `count` aliased mutations, `m0` to `m<count - 1>`.
+
+    Return the message of each mutation that an error names in its `path`, by the mutation's
+    index, and the messages of the errors that name none.
+    """
+    messages: dict[int, str] = {}
+    unplaced: list[str] = []
+    for error in errors:
+        message = str(error.get("message", ""))
+        path = error.get("path") or []
+        alias = path[0] if path else None
+        if isinstance(alias, str) and alias[:1] == "m" and alias[1:].isdigit() and int(alias[1:]) < count:
+            index = int(alias[1:])
+            messages[index] = f"{messages[index]}; {message}" if index in messages else message
+        else:
+            unplaced.append(message)
+    return messages, unplaced
+
+
+def _add_failure(failures: list[WriteFailure], item: _PendingWrite, message: str, *, applied: bool | None) -> None:
+    """Log a failed write with its kind and DiffSync unique id, and add it to `failures`."""
+    failures.append(WriteFailure(item.kind, item.unique_id, item.action, message, applied=applied))
+    logger.error("Infrahub %s of %s [%s] failed: %s", item.action, item.kind, item.unique_id, message)
+
+
+class _WriteQueue:
+    """Queue creates and updates, and send them as aliased Upsert mutations in concurrent requests.
+
+    A flush sends the queued writes in requests of `batch_size` mutations, `concurrency`
+    requests at a time, through `client.execute_graphql`. Infrahub applies each mutation of
+    a request on its own: one that fails does not undo the others.
+    """
+
+    def __init__(self, client: InfrahubClientSync, batch_size: int, concurrency: int) -> None:
+        self.client = client
+        self.batch_size = batch_size
+        self.concurrency = concurrency
+        self._items: list[_PendingWrite] = []
+        self._queued_ids: set[str] = set()
+
+    @property
+    def enabled(self) -> bool:
+        """Whether writes are queued. With one mutation per request and one request, they are not."""
+        return self.batch_size > 1 or self.concurrency > 1
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def make_room(self, kind: str, references: Iterable[str]) -> None:
+        """Flush the queue before a write of `kind` whose relationships refer to `references`.
+
+        The queue is flushed when it holds another kind, or when a queued create is one of
+        `references`: the peer must exist in Infrahub, with its id, before a node refers to it.
+        """
+        if self._items and (self._items[0].kind != kind or not self._queued_ids.isdisjoint(references)):
+            self.flush()
+
+    def add(self, item: _PendingWrite) -> None:
+        """Queue a write, and flush when the queue fills every request in flight."""
+        self._items.append(item)
+        if item.action == "create":
+            self._queued_ids.add(item.unique_id)
+        if len(self._items) >= self.batch_size * self.concurrency:
+            self.flush()
+
+    def flush(self) -> None:
+        """Send every queued write, then raise InfrahubWriteError if one or more failed.
+
+        Every write is sent even when another fails, including the file objects that are sent one
+        by one after the grouped requests, and each one that succeeded is kept: its
+        node goes into the SDK store and the id into the DiffSync model of a create.
+
+        Raises:
+            InfrahubWriteError: One or more writes failed.
+        """
+        items, self._items = self._items, []
+        self._queued_ids.clear()
+        if not items:
+            return
+        failures: list[WriteFailure] = []
+        unexpected: list[BaseException] = []
+        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
+            ready = self._prepare_updates(pool, items, failures, unexpected)
+            batched = [item for item in ready if not self._needs_own_request(item)]
+            chunks = [batched[start : start + self.batch_size] for start in range(0, len(batched), self.batch_size)]
+            futures = [(chunk, pool.submit(self._send, chunk)) for chunk in chunks]
+            for chunk, future in futures:
+                self._record_results(chunk, future, failures, unexpected)
+        for item in ready:
+            if self._needs_own_request(item):
+                self._save_alone(item, failures, unexpected)
+        if unexpected:
+            raise unexpected[0]
+        if failures:
+            raise InfrahubWriteError(failures)
+
+    def _prepare_updates(
+        self,
+        pool: ThreadPoolExecutor,
+        items: list[_PendingWrite],
+        failures: list[WriteFailure],
+        unexpected: list[BaseException],
+    ) -> list[_PendingWrite]:
+        """Read and change the node of every queued update, in the worker threads.
+
+        Each update also sends the changed peers of its cardinality-many relationships, which
+        are not part of the Upsert. Return the writes that are ready to send. An update whose
+        preparation failed is not sent, and an update that changes no other field needs no Upsert.
+        """
+        futures = {id(item): pool.submit(item.prepare) for item in items if item.prepare is not None}
+        ready: list[_PendingWrite] = []
+        for item in items:
+            future = futures.get(id(item))
+            if future is not None:
+                exc = future.exception()
+                if exc is not None:
+                    # Some changed peers may have been sent before a relationship mutation failed.
+                    applied = None if isinstance(exc, RelationshipChangeError) else False
+                    self._record_failure(item, exc, failures, unexpected, applied=applied)
+                    continue
+                node = future.result()
+                if node is None:
+                    continue
+                item.node = node
+            ready.append(item)
+        return ready
+
+    def _save_alone(self, item: _PendingWrite, failures: list[WriteFailure], unexpected: list[BaseException]) -> None:
+        """Send the write of a file object in a request of its own, and record its outcome.
+
+        A file object is uploaded with its mutation, which only `save` can send. A save that
+        raises may have reached Infrahub, so its outcome is not known.
+        """
+        node = cast("InfrahubNodeSync", item.node)
+        try:
+            node.save(allow_upsert=True)
+        # Caught so that the other writes are sent; `_record_failure` raises a non-SDK error after the flush.
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            self._record_failure(item, exc, failures, unexpected, applied=None)
+            return
+        self._record_success(item)
+
+    @staticmethod
+    def _needs_own_request(item: _PendingWrite) -> bool:
+        node = cast("InfrahubNodeSync", item.node)
+        return bool(node._file_object_support)
+
+    def _send(self, chunk: list[_PendingWrite]) -> dict[str, Any]:
+        """Send the writes of `chunk` in one request, and return the response data."""
+        mutations = []
+        for index, item in enumerate(chunk):
+            node = cast("InfrahubNodeSync", item.node)
+            # The input that `save(allow_upsert=True)` sends; the hfid is redundant in an upsert.
+            input_data = node._generate_input_data(exclude_hfid=True)
+            mutation_query = node._generate_mutation_query()
+            mutations.append((f"m{index}", f"{node.get_kind()}Upsert", input_data, mutation_query))
+        variables: dict[str, Any] = {}
+        for _, _, input_data, _ in mutations:
+            variables.update(input_data["variables"])
+        node = cast("InfrahubNodeSync", chunk[0].node)
+        return self.client.execute_graphql(
+            query=_render_upsert_request(mutations),
+            variables=variables,
+            branch_name=node._branch,
+            tracker="mutation-batch-upsert",
+        )
+
+    def _record_results(
+        self,
+        chunk: list[_PendingWrite],
+        future: Future[dict[str, Any]],
+        failures: list[WriteFailure],
+        unexpected: list[BaseException],
+    ) -> None:
+        """Keep the writes of `chunk` that succeeded, and record the others as failures."""
+        exc = future.exception()
+        if exc is None:
+            data = future.result()
+            for index, item in enumerate(chunk):
+                node = cast("InfrahubNodeSync", item.node)
+                node._process_mutation_result(mutation_name=f"m{index}", response=data)
+                self._record_success(item)
+            return
+        if not isinstance(exc, GraphQLError):
+            # A timeout or a lost connection: any of the mutations may have been applied.
+            for item in chunk:
+                self._record_failure(item, exc, failures, unexpected, applied=None)
+            return
+        messages, unplaced = _errors_by_alias(exc.errors, len(chunk))
+        if unplaced:
+            # An error that names no mutation, such as an input the server could not validate.
+            for item in chunk:
+                _add_failure(failures, item, "; ".join(unplaced), applied=None)
+            return
+        for index, item in enumerate(chunk):
+            if index in messages:
+                _add_failure(failures, item, messages[index], applied=False)
+            elif item.action == "update":
+                self._record_success(item)
+            else:
+                # Infrahub created the node, but the SDK drops the response data of a request
+                # that has errors, so its id is not known here.
+                logger.warning(
+                    "Infrahub created %s [%s] in a request that had errors; its id is not known",
+                    item.kind,
+                    item.unique_id,
+                )
+
+    @staticmethod
+    def _record_failure(
+        item: _PendingWrite,
+        exc: BaseException,
+        failures: list[WriteFailure],
+        unexpected: list[BaseException],
+        *,
+        applied: bool | None,
+    ) -> None:
+        """Record a write that raised. An error that the SDK did not raise is raised after the flush."""
+        if not isinstance(exc, SdkError):
+            unexpected.append(exc)
+            return
+        _add_failure(failures, item, str(exc), applied=applied)
+
+    def _record_success(self, item: _PendingWrite) -> None:
+        """Do what `save` does after a mutation, and give a created node's id to its DiffSync model."""
+        node = cast("InfrahubNodeSync", item.node)
+        update_group_context = True if self.client.mode == InfrahubClientMode.TRACKING else None
+        if not isinstance(node._schema, GenericSchemaAPI) and "CoreGroup" in node._schema.inherit_from:
+            self.client.group_context.add_related_groups(ids=[node.id], update_group_context=update_group_context)
+        else:
+            self.client.group_context.add_related_nodes(ids=[node.id], update_group_context=update_group_context)
+        self.client.store.set(node=node)
+        if item.action == "create":
+            self.client.store.set(key=item.unique_id, node=node)
+            if item.model is not None:
+                # The snapshot taken after the sync carries this id, so a warm run can update the
+                # node and refer to it as a peer without reading it again.
+                item.model.local_id = str(node.id)
 
 
 def _is_plain_local_id(value: object) -> bool:
@@ -263,6 +622,123 @@ def _relationship_input_data(peer_id: str | None, source: str | None, owner: str
     return data
 
 
+@dataclass
+class ManyRelationshipChange:
+    """The peers to remove from and to add to one cardinality-many relationship of a node.
+
+    `add` holds the input of each added peer as `_relationship_input_data` builds it.
+    """
+
+    name: str
+    remove: list[str] = field(default_factory=list)
+    add: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _relationship_add_input(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert a peer input of `_relationship_input_data` to a `RelatedNodeInput` of a mutation."""
+    node_input: dict[str, Any] = {"id": data["id"]}
+    if data.get("source"):
+        node_input["_relation__source"] = data["source"]
+    if data.get("owner"):
+        node_input["_relation__owner"] = data["owner"]
+    return node_input
+
+
+def send_many_relationship_changes(
+    client: InfrahubClientSync, node: InfrahubNodeSync, changes: Iterable[ManyRelationshipChange]
+) -> None:
+    """Send each change as a `RelationshipAdd`, then a `RelationshipRemove`, skipping an empty list.
+
+    Only the changed peers are sent, not the full list of peers of the relationship.
+    `RelationshipAdd` keeps the source and owner of each added peer. The peers are added before
+    the others are removed, so a required relationship is never left without a peer.
+    """
+    for change in changes:
+        if change.add:
+            mutation = Mutation(
+                mutation="RelationshipAdd",
+                input_data={
+                    "data": {
+                        "id": node.id,
+                        "name": change.name,
+                        "nodes": [_relationship_add_input(data) for data in change.add],
+                    }
+                },
+                query={"ok": None},
+            )
+            client.execute_graphql(
+                query=mutation.render(),
+                branch_name=node.get_branch(),
+                tracker=f"mutation-{node.get_kind().lower()}-relationshipadd-{change.name}",
+            )
+        if change.remove:
+            node.remove_relationships(relation_to_update=change.name, related_nodes=change.remove)
+
+
+class ExistingPeerNotFoundError(LookupError):
+    """Raised when the Infrahub id of a peer to remove from a relationship cannot be found."""
+
+
+def _many_relationship_change(
+    *,
+    name: str,
+    previous: Iterable[str],
+    desired: Iterable[str],
+    resolve: Callable[[str], str | None],
+    peer_kind: str,
+    source: str | None,
+    owner: str | None,
+) -> ManyRelationshipChange:
+    """Return the change of a relationship from its `previous` to its `desired` DiffSync peers.
+
+    Only the peers that differ are resolved to their Infrahub id. When a peer to add cannot be
+    resolved, it is skipped and no peer is removed.
+
+    Raises:
+        ExistingPeerNotFoundError: A peer to remove has no Infrahub id in the store or the records.
+    """
+    previous_keys = list(dict.fromkeys(previous))
+    desired_keys = list(dict.fromkeys(desired))
+    previous_set, desired_set = set(previous_keys), set(desired_keys)
+    added: list[str] = []
+    unresolved_peer = False
+    for key in desired_keys:
+        if key in previous_set:
+            continue
+        peer_id = resolve(key)
+        if peer_id:
+            added.append(peer_id)
+        else:
+            logger.warning("Unable to find %s [%s] in the Store - Ignored", peer_kind, key)
+            unresolved_peer = True
+    removed: list[str] = []
+    if not unresolved_peer:
+        for key in previous_keys:
+            if key in desired_set:
+                continue
+            peer_id = resolve(key)
+            if not peer_id:
+                raise ExistingPeerNotFoundError(key)
+            removed.append(peer_id)
+    return ManyRelationshipChange(
+        name=name, remove=removed, add=[_relationship_input_data(peer_id, source, owner) for peer_id in added]
+    )
+
+
+def _removable_peer_ids(
+    peer_ids: Iterable[str], manager: RelationshipManagerSync, is_mapped_kind: Callable[[str], bool] | None
+) -> list[str]:
+    """Return the ids in `peer_ids`, without those of the peers of `manager` of a kind that is not mapped.
+
+    A peer of a kind without a DiffSync model is not in the desired list, because the load
+    skipped it. It is kept, as when the change comes from the load.
+    """
+    if is_mapped_kind is None:
+        return list(peer_ids)
+    unmapped = {peer.id for peer in manager.peers if peer.typename and not is_mapped_kind(peer.typename)}
+    return [peer_id for peer_id in peer_ids if peer_id not in unmapped]
+
+
 def update_node(
     node: InfrahubNodeSync,
     attrs: Mapping[str, Any],
@@ -273,12 +749,21 @@ def update_node(
     owner: str | None = None,
     *,
     peer_id_lookup: PeerIdLookup | None = None,
-) -> InfrahubNodeSync:
+    previous_peers: Mapping[str, Iterable[str]] | None = None,
+    is_mapped_kind: Callable[[str], bool] | None = None,
+) -> list[ManyRelationshipChange]:
     """
     Update the given node using the provided attributes and relationship values.
 
-    For relationship attributes, the function uses `resolve_peer_node` or `resolve_peer_nodes`
-    to update one-to-one and one-to-many relationships, respectively.
+    Attributes and cardinality-one relationships are set on `node`. A cardinality-many
+    relationship is not changed on `node`: its peers to remove and to add are returned, to be
+    sent with `send_many_relationship_changes`, and the relationship is left out of the node
+    mutation. When a desired peer cannot be resolved, no peer is removed.
+
+    The current peers of a cardinality-many relationship are the DiffSync unique ids in
+    `previous_peers` when it holds the relationship, and otherwise the peers of the node's
+    relationship manager, which is fetched when the node was read without it. A peer of the
+    manager whose kind `is_mapped_kind` rejects is never removed: the sync does not manage it.
 
     Args:
         node: The node to update.
@@ -291,7 +776,19 @@ def update_node(
         owner: Optional owner ID to set on updated attributes and relationships.
         peer_id_lookup: Optional lookup of a peer's Infrahub id by its DiffSync unique id, for
             the peers that the SDK store does not hold, such as on a warm incremental run.
+        previous_peers: Optional DiffSync unique ids of the current peers of each
+            cardinality-many relationship, as the destination load read them.
+        is_mapped_kind: Optional test of whether a peer kind has a DiffSync model. A current peer
+            of another kind is kept. A peer reference without a kind is treated as mapped.
+
+    Returns:
+        The change of each cardinality-many relationship in `attrs`.
+
+    Raises:
+        ExistingPeerNotFoundError: A peer to remove, named in `previous_peers`, has no Infrahub id
+            in the store or the records.
     """
+    changes: list[ManyRelationshipChange] = []
     for attr_name, attr_value in attrs.items():
         if attr_name in node_schema.attribute_names:
             attr = getattr(node, attr_name)
@@ -341,6 +838,22 @@ def update_node(
                         # TODO: delete the old relationship data ?
                         pass
 
+                elif rel_schema.cardinality == "many" and previous_peers is not None and attr_name in previous_peers:
+                    # The current peers come from the load: the node is not read for them.
+                    changes.append(
+                        _many_relationship_change(
+                            name=attr_name,
+                            previous=previous_peers[attr_name],
+                            desired=list(attr_value or []),
+                            resolve=lambda key, rel_schema=rel_schema, peer_schema=peer_schema: _lookup_peer_id(
+                                key, rel_schema, peer_schema, client.store, peer_id_lookup=peer_id_lookup
+                            ),
+                            peer_kind=rel_schema.peer,
+                            source=source,
+                            owner=owner,
+                        )
+                    )
+
                 elif rel_schema.cardinality == "many":
                     attr_manager: RelationshipManagerSync = getattr(node, attr_name)
                     if not attr_manager.initialized:
@@ -360,15 +873,21 @@ def update_node(
                             unresolved_peer = True
 
                     _, existing_only, new_only = compare_lists(existing_peer_ids, new_peer_ids)
+                    changes.append(
+                        ManyRelationshipChange(
+                            name=attr_name,
+                            remove=[]
+                            if unresolved_peer
+                            else _removable_peer_ids(existing_only, attr_manager, is_mapped_kind),
+                            add=[_relationship_input_data(new_id, source, owner) for new_id in new_only],
+                        )
+                    )
+                    # The SDK puts every initialized relationship in the node mutation with its
+                    # full list of peers. The change is sent on its own, so the relationship is
+                    # left out of the node mutation.
+                    attr_manager.initialized = False
 
-                    if not unresolved_peer:
-                        for existing_id in existing_only:
-                            attr_manager.remove(existing_id)
-
-                    for new_id in new_only:
-                        attr_manager.add(_relationship_input_data(new_id, source, owner))
-
-    return node
+    return changes
 
 
 def diffsync_to_infrahub(
@@ -467,6 +986,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     continue_on_error: bool = False
     # Whether a full read of a kind fetches its pages in parallel; set by the constructor.
     parallel_reads: bool = False
+    # Mutations per write request and write requests in flight; set by the constructor. With
+    # both at 1, each create and update saves its node at once, as before writes were grouped.
+    write_batch_size: int = 1
+    write_concurrency: int = 1
+    _write_queue: _WriteQueue | None = None
 
     def __init__(
         self,
@@ -498,10 +1022,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             sdk_config["tls_insecure"] = not verify_ssl
 
         sdk_config.update(_page_read_config(settings))
+        sdk_config.update(rate_limit_config(settings))
 
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
         # A concurrency of 1 reads the pages in sequence, as before parallel reads.
         self.parallel_reads = _SDK_SUPPORTS_PARALLEL and self.client.max_concurrent_execution > 1
+        self.write_batch_size, self.write_concurrency = _write_config(settings, self.client.max_concurrent_execution)
 
         # Resolve source and owner nodes for lineage tracking
         # Default: use CoreAccount matching config.source.name
@@ -536,6 +1062,47 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         # We will keep a copy of the schema
         self.schema: MutableMapping[str, MainSchemaTypesAPI] = self.client.schema.all(branch=infrahub_branch)
+
+    @property
+    def write_queue(self) -> _WriteQueue:
+        """The queue of the creates and updates that this adapter has not sent yet."""
+        if self._write_queue is None:
+            self._write_queue = _WriteQueue(self.client, self.write_batch_size, self.write_concurrency)
+        return self._write_queue
+
+    def flush_writes(self) -> None:
+        """Send every queued create and update.
+
+        Raises:
+            InfrahubWriteError: One or more writes failed.
+        """
+        if self._write_queue is not None:
+            self._write_queue.flush()
+
+    def sync_from(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,
+        source: Adapter,
+        diff_class: type[Diff] = Diff,
+        flags: DiffSyncFlags = DiffSyncFlags.NONE,
+        callback: Callable[[str, int, int], None] | None = None,
+        diff: Diff | None = None,
+    ) -> Diff:
+        """Synchronize from `source`, then send the writes still in the queue.
+
+        When the sync raises, the queued writes are sent before the error propagates, because
+        each of them was written at once before writes were grouped. A failure of that last
+        flush is logged and does not replace the sync's error.
+        """
+        try:
+            diff = super().sync_from(source, diff_class=diff_class, flags=flags, callback=callback, diff=diff)
+        except Exception:
+            try:
+                self.flush_writes()
+            except Exception:  # pylint: disable=broad-exception-caught  # the sync's error is raised below
+                logger.exception("Infrahub: the writes queued before the sync failed could not all be sent")
+            raise
+        self.flush_writes()
+        return diff
 
     def cursor_tier_for(self, model_name: str) -> CursorTier:
         """TIMESTAMP for any kind present in the live Infrahub schema.
@@ -604,6 +1171,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         for node in nodes:
             payload = self.infrahub_node_to_diffsync(node=node)
             yield model_cls(**payload).get_unique_id()
+
+    def has_model(self, kind: str) -> bool:
+        """Return whether `kind` has a DiffSync model in this adapter, so the sync manages its nodes."""
+        return getattr(self, kind, None) is not None
 
     def peer_id_from_records(
         self, key: str, rel_schema: RelationshipSchemaAPI, peer_schema: MainSchemaTypesAPI
@@ -746,9 +1317,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         seen: set[str] = set()
         missing = self._missing_peer_ids(nodes, relationships, seen)
         while missing:
-            loaded: dict[str, list[InfrahubNodeSync]] = {}
-            for kind, ids in missing.items():
-                loaded[kind] = self._read_peers_by_id(kind, ids)
+            # The next round is computed from the store, so every page of this round is stored first.
+            loaded = self._read_peers_by_id(missing)
             missing = {}
             for kind, kind_nodes in loaded.items():
                 model = getattr(self, kind)
@@ -811,31 +1381,64 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 missing.setdefault(peer_kind, []).extend(ids)
         return missing
 
-    def _read_peers_by_id(self, kind: str, ids: list[str]) -> list[InfrahubNodeSync]:
-        """Read the identifiers of the nodes of `kind` whose id is in `ids` into the SDK store.
+    def _read_peers_by_id(self, missing: Mapping[str, list[str]]) -> dict[str, list[InfrahubNodeSync]]:
+        """Read into the SDK store the identifiers of the nodes whose ids `missing` holds by kind.
 
-        Each request reads one page of ids. It sets `limit` to the number of ids, so the SDK
-        sends no second request to count the nodes, and it does not use the SDK parallel
-        mode, which ignores `limit` (opsmill/infrahub-sdk-python#1583).
+        Return the nodes read, by kind. Each request reads one page of ids of one kind. It sets
+        `limit` to the number of ids, so the SDK sends no second request to count the nodes,
+        and it does not use the SDK parallel mode, which ignores `limit`
+        (opsmill/infrahub-sdk-python#1583).
 
-        When `only` cannot select the identifiers, nothing is read: an `include` read would
-        store a reference without attributes for every peer of the nodes it reads, in place of
-        the fuller nodes the store may hold.
+        The pages of every kind are sent together, at most `max_concurrent_execution` at a
+        time. The workers only send the requests: the SDK store is not safe to write from
+        several threads, so this thread stores the nodes of each page, in the order of the
+        kinds and of the pages, as a read of one page after another does. When a page fails,
+        the pages not yet sent are cancelled and the error is raised; the pages before it in
+        that order are stored. With a concurrency of 1, the pages are read one after another
+        in this thread.
+
+        When `only` cannot select the identifiers of a kind, nothing of that kind is read: an
+        `include` read would store a reference without attributes for every peer of the nodes
+        it reads, in place of the fuller nodes the store may hold.
         """
-        model = getattr(self, kind)
-        identifiers = list(model._identifiers)
-        selection = _field_selection(self.schema.get(kind), identifiers)
-        if "only" not in selection:
-            logger.debug("Cannot select the identifiers of %s with `only`; its peers are read one by one", kind)
-            return []
+        pages: list[tuple[str, list[str], list[str]]] = []
+        loaded: dict[str, list[InfrahubNodeSync]] = {}
         page_size = self.client.pagination_size
-        nodes: list[InfrahubNodeSync] = []
-        for start in range(0, len(ids), page_size):
-            chunk = ids[start : start + page_size]
-            nodes.extend(
-                self.client.filters(kind=kind, ids=chunk, limit=len(chunk), populate_store=True, only=identifiers)
-            )
-        return nodes
+        for kind, ids in missing.items():
+            loaded[kind] = []
+            identifiers = list(getattr(self, kind)._identifiers)
+            if "only" not in _field_selection(self.schema.get(kind), identifiers):
+                logger.debug("Cannot select the identifiers of %s with `only`; its peers are read one by one", kind)
+                continue
+            pages.extend((kind, ids[start : start + page_size], identifiers) for start in range(0, len(ids), page_size))
+
+        def read_page(kind: str, chunk: list[str], identifiers: list[str]) -> list[InfrahubNodeSync]:
+            return self.client.filters(kind=kind, ids=chunk, limit=len(chunk), populate_store=False, only=identifiers)
+
+        def store_page(kind: str, nodes: list[InfrahubNodeSync]) -> None:
+            # What `filters(populate_store=True)` does; a read with `only` and without
+            # `prefetch_relationships` builds no related node to store.
+            for node in nodes:
+                if node.id:
+                    self.client.store.set(node=node)
+            loaded[kind].extend(nodes)
+
+        concurrency = min(self.client.max_concurrent_execution, len(pages))
+        if concurrency <= 1:
+            for kind, chunk, identifiers in pages:
+                store_page(kind, read_page(kind, chunk, identifiers))
+            return loaded
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            futures = [(kind, pool.submit(read_page, kind, chunk, identifiers)) for kind, chunk, identifiers in pages]
+            for index, (kind, future) in enumerate(futures):
+                try:
+                    nodes = future.result()
+                except BaseException:
+                    for _, pending in futures[index + 1 :]:
+                        pending.cancel()
+                    raise
+                store_page(kind, nodes)
+        return loaded
 
     def _resolve_peer_unique_id(
         self,
@@ -1056,6 +1659,10 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         if not isinstance(node_schema, NodeSchemaAPI):
             msg = f"Expected NodeSchemaAPI for {cls.__name__}, got {type(node_schema).__name__}"
             raise TypeError(msg)
+        queue = adapter.write_queue
+        if queue.enabled:
+            # A peer still in the queue has no id yet: send it before this node refers to it.
+            queue.make_room(cls.__name__, _relationship_values(node_schema, {**ids, **attrs}))
         data = diffsync_to_infrahub(
             ids=ids,
             attrs=attrs,
@@ -1071,6 +1678,13 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             schema=node_schema, data=data, source=source_id, owner=owner_id, is_protected=True
         )
         node = adapter.client.create(kind=cls.__name__, data=create_data)
+        if queue.enabled:
+            # The check that `save(allow_upsert=True)` runs before it sends the mutation.
+            node._validate_upsert(allow_upsert=True)
+            model = super().create(adapter=adapter, ids=ids, attrs=attrs)
+            # The flush gives the node's id to the model and puts the node in the SDK store.
+            queue.add(_PendingWrite(kind=cls.__name__, unique_id=unique_id, action="create", node=node, model=model))
+            return model
         node.save(allow_upsert=True)
         adapter.client.store.set(key=unique_id, node=node)
 
@@ -1086,7 +1700,84 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         if not isinstance(adapter, InfrahubAdapter):
             msg = f"{self.__class__.__name__}.update expected an InfrahubAdapter, got {type(adapter).__name__}"
             raise TypeError(msg)
+        queue = adapter.write_queue
+        # The current peers, read before `super().update` replaces them with the new ones.
+        previous = self._previous_many_peers(adapter, attrs)
+        if not queue.enabled:
+            node = self._apply_update(adapter, attrs, previous)
+            if node is not None:
+                node.save(allow_upsert=True)
+            return super().update(attrs=attrs)
         kind = self.__class__.__name__
+        # A peer still in the queue has no id yet: send it before the update refers to it.
+        queue.make_room(kind, _relationship_values(adapter.schema[kind], attrs))
+        changes = dict(attrs)
+        queue.add(
+            _PendingWrite(
+                kind=kind,
+                unique_id=self.get_unique_id(),
+                action="update",
+                prepare=lambda: self._apply_update(adapter, changes, previous),
+            )
+        )
+        return super().update(attrs=attrs)
+
+    def _previous_many_peers(self, adapter: InfrahubAdapter, attrs: Mapping[str, Any]) -> dict[str, list[str]]:
+        """Return the current DiffSync peers of each cardinality-many relationship in `attrs`."""
+        node_schema = adapter.schema.get(self.__class__.__name__)
+        if node_schema is None:
+            return {}
+        return {
+            rel_schema.name: list(getattr(self, rel_schema.name, None) or [])
+            for rel_schema in node_schema.relationships
+            if rel_schema.cardinality == "many" and rel_schema.name in attrs
+        }
+
+    def _prepare_update(
+        self,
+        adapter: InfrahubAdapter,
+        attrs: Mapping[str, Any],
+        previous: Mapping[str, list[str]] | None = None,
+    ) -> tuple[InfrahubNodeSync, list[ManyRelationshipChange]]:
+        """Build the node of this model with `attrs` applied, from what the destination load holds.
+
+        The node is built from the model's Infrahub id, and the changed peers of each
+        cardinality-many relationship are found from `previous`, its current DiffSync peers, so
+        no request is sent. The node is read from Infrahub instead when the model has no id,
+        when its kind is not a node kind, or when a peer to remove has no known Infrahub id.
+
+        Return the node, ready to save without its cardinality-many relationships, and the
+        changed peers of those relationships, to send with `send_many_relationship_changes`.
+        """
+        kind = self.__class__.__name__
+        source_id = adapter.source_node.id if adapter.source_node else None
+        owner_id = adapter.owner_node.id if adapter.owner_node else None
+        node_schema = adapter.schema.get(kind)
+        if previous is None:
+            reason = "the current peers of its relationships are not known"
+        elif not self.local_id:
+            reason = "it has no Infrahub id"
+        elif not isinstance(node_schema, NodeSchemaAPI):
+            reason = "its kind is not a node kind"
+        else:
+            node = InfrahubNodeSync(client=adapter.client, schema=node_schema, data={"id": self.local_id})
+            try:
+                changes = update_node(
+                    node=node,
+                    attrs=attrs,
+                    client=adapter.client,
+                    node_schema=node_schema,
+                    schemas=adapter.schema,
+                    source=source_id,
+                    owner=owner_id,
+                    peer_id_lookup=adapter.peer_id_from_records,
+                    previous_peers=previous,
+                )
+            except ExistingPeerNotFoundError as exc:
+                reason = f"the Infrahub id of its peer [{exc}] to remove is not known"
+            else:
+                return node, changes
+        logger.info("Reading %s [%s] before its update: %s", kind, self.get_unique_id(), reason)
         # Read only the fields that change: the upsert then sends only those fields and the
         # id, and a cardinality-many relationship comes with its peers as references, so its
         # peers are not read again. Other fields keep their value in Infrahub.
@@ -1095,19 +1786,39 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             node = adapter.client.get(id=self.local_id, kind=kind, populate_store=False, **selection)
         else:
             node = adapter.client.get(id=self.local_id, kind=kind)
-        source_id = adapter.source_node.id if adapter.source_node else None
-        owner_id = adapter.owner_node.id if adapter.owner_node else None
-        node_schema = adapter.schema[node.get_kind()]
-        node = update_node(
+        changes = update_node(
             node=node,
             attrs=attrs,
             client=adapter.client,
-            node_schema=node_schema,
+            node_schema=adapter.schema[node.get_kind()],
             schemas=adapter.schema,
             source=source_id,
             owner=owner_id,
             peer_id_lookup=adapter.peer_id_from_records,
+            is_mapped_kind=adapter.has_model,
         )
-        node.save(allow_upsert=True)
+        return node, changes
 
-        return super().update(attrs=attrs)
+    def _apply_update(
+        self,
+        adapter: InfrahubAdapter,
+        attrs: Mapping[str, Any],
+        previous: Mapping[str, list[str]] | None = None,
+    ) -> InfrahubNodeSync | None:
+        """Build the node, send the changed peers of its cardinality-many relationships, and return it.
+
+        A cardinality-many relationship is sent as its changed peers only, with the node's id.
+        Return the node, ready for its Upsert, when another field changes, and None when there
+        is nothing else to send.
+
+        Raises:
+            RelationshipChangeError: A RelationshipAdd or RelationshipRemove failed.
+        """
+        node, changes = self._prepare_update(adapter, attrs, previous)
+        try:
+            send_many_relationship_changes(adapter.client, node, changes)
+        except SdkError as exc:
+            raise RelationshipChangeError(str(exc)) from exc
+        if set(attrs) - {change.name for change in changes}:
+            return node
+        return None

@@ -98,8 +98,38 @@ The adapter reads connection settings from the synchronization configuration and
 | `owner` | string | No | - | CoreAccountGroup name to use as lineage owner |
 | `pagination_size` | integer | No | 500 | Number of nodes in each page of a read |
 | `max_concurrent_execution` | integer | No | 5 | Maximum number of pages read at the same time; `1` reads the pages one after another |
+| `write_batch_size` | integer | No | 20 | Number of creates and updates sent in one request |
+| `write_concurrency` | integer | No | `max_concurrent_execution` | Maximum number of write requests sent at the same time; with `write_batch_size: 1`, `1` saves each node on its own, one after another |
+| `rate_limit_retry_enabled` | boolean | No | true | Send a request again when Infrahub answers it with HTTP 429 |
+| `rate_limit_max_retries` | integer | No | 30 | Number of times a request answered with HTTP 429 is sent again before the sync fails |
+| `rate_limit_backoff_base` | number | No | 0.5 | Base wait in seconds before a retry when the response has no `Retry-After` header |
+| `rate_limit_backoff_max` | number | No | 60 | Longest wait in seconds before one retry; it also limits the `Retry-After` wait |
 
 *Can be provided via environment variables instead.
+
+### Load on the Infrahub server
+
+:::warning
+
+`max_concurrent_execution`, `write_concurrency` and `write_batch_size` set how many requests the sync sends to Infrahub at the same time and how much work each request holds. Higher values make a sync faster, and they also make the Infrahub server and its database work harder for the duration of the sync. Other users and integrations of the same Infrahub instance then wait longer for their own requests.
+
+:::
+
+The defaults are 5 requests at the same time for reads and for writes, and 20 creates or updates in one write request. Start with the defaults. Raise the values only when the Infrahub instance has CPU to spare, or when the sync runs at a time when few people use Infrahub. Watch the CPU of the Infrahub server and of its database while the sync runs, and lower the values if other users report slow responses.
+
+On a test instance of Infrahub 1.12.5 with 9 virtual CPUs, writes with 16 requests of 20 mutations at the same time used about 4.4 CPUs on the Infrahub server and about 2 CPUs on its database, and Infrahub started to reject requests with HTTP 429. The adapter waits and sends a rejected request again (see [Requests that Infrahub rejects under load](#requests-that-infrahub-rejects-under-load)), so the sync completes, but the rejections show that the server is at its limit.
+
+To send one request at a time, as versions before this one did, set `max_concurrent_execution: 1`, `write_concurrency: 1` and `write_batch_size: 1`.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    url: "http://localhost:8000"
+    max_concurrent_execution: 5   # reads: pages read at the same time
+    write_concurrency: 5          # writes: requests sent at the same time
+    write_batch_size: 20          # writes: creates and updates in one request
+```
 
 ### Page size and parallel reads
 
@@ -108,6 +138,8 @@ The adapter reads all the nodes of a kind in pages of `pagination_size` nodes an
 A larger page size needs fewer requests but makes each response larger. More concurrent requests add load on the Infrahub server. To read the pages one after another, set `max_concurrent_execution: 1`.
 
 The page size also applies to the other reads that the adapter sends in pages, such as the read of the nodes changed since the last run, which reads its pages one after another.
+
+When the nodes of a kind refer to peers that the adapter has not read yet, such as the members of a group, the adapter reads the identifiers of those peers by their ids, in pages of `pagination_size` ids. It requests up to `max_concurrent_execution` of these pages at the same time, for all the peer kinds together. With `max_concurrent_execution: 1`, it reads them one after another.
 
 Each setting takes precedence over the Infrahub SDK environment variable of the same name (`INFRAHUB_PAGINATION_SIZE`, `INFRAHUB_MAX_CONCURRENT_EXECUTION`). This is the opposite of `url` and `token`, where the environment variable takes precedence over the setting. When neither the setting nor the environment variable is set, the page size is 500 and the concurrency is 5.
 
@@ -118,6 +150,41 @@ destination:
     url: "http://localhost:8000"
     pagination_size: 500
     max_concurrent_execution: 5
+```
+
+### Grouped writes
+
+When Infrahub is the destination, the adapter sends its creates and updates in groups instead of saving each node on its own. Each request holds up to `write_batch_size` Upsert mutations, and up to `write_concurrency` requests run at the same time. A group holds nodes of one kind. A node is sent only after the nodes it refers to, so a node always refers to a peer that Infrahub already holds.
+
+The adapter sends the last group when the sync ends, and also when the sync stops on an error, because the nodes queued before the error were ready to write.
+
+Infrahub applies each mutation of a request on its own. When some mutations of a request fail, the others are kept. The adapter logs each failed node with its kind and its identifiers, sends the rest of the queued nodes, and then stops the sync with an error that lists the failed nodes. Before writes were grouped, the sync stopped at the first failed node; now the nodes queued with it are written too.
+
+To save each node on its own, one after another, as before, set both settings to `1`.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    url: "http://localhost:8000"
+    write_batch_size: 1
+    write_concurrency: 1
+```
+
+### Requests that Infrahub rejects under load
+
+When the Infrahub server is overloaded, its API backpressure rejects some requests with HTTP 429 and a `Retry-After` header that gives the number of seconds to wait. Infrahub rejects such a request before it does any work, so the sync sends the request again after the wait, for reads and for writes. When the response has no `Retry-After` header, the wait doubles after each retry, with a random part, from `rate_limit_backoff_base` up to `rate_limit_backoff_max` seconds. The sync logs a warning with the URL and the retry number for each retry.
+
+After `rate_limit_max_retries` retries, the request fails with a rate limit error. A request waits at most `rate_limit_max_retries` times `rate_limit_backoff_max` seconds in total: 30 minutes with the default of 30 retries and the default `rate_limit_backoff_max` of 60 seconds. Infrahub advises waits of 1 to 30 seconds, so when every rejection carries a `Retry-After` header, a request waits at most 15 minutes.
+
+`rate_limit_max_retries` takes precedence over the environment variable `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, which takes precedence over the default of 30.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    url: "http://localhost:8000"
+    rate_limit_max_retries: 30
 ```
 
 ## Schema mapping
@@ -169,6 +236,10 @@ fields:
     mapping: tags
     reference: BuiltinTag
 ```
+
+When an update changes the peers of a one-to-many relationship, such as the members of a group, the adapter sends only the change: a `RelationshipAdd` mutation with the peers to add, then a `RelationshipRemove` mutation with the peers to remove. It skips a mutation that has no peer. It does not send the full list of peers again. The peers to remove are computed from the peers that the sync read from Infrahub, and the order of the peers does not count as a change.
+
+The adapter never removes a peer whose kind has no model in the `schema_mapping`, such as a cable in a group whose mapped members are devices. When a peer that the sync needs cannot be found, the adapter adds the peers it found and removes none.
 
 ## Lineage tracking
 
