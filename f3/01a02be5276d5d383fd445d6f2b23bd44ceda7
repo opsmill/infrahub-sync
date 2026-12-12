@@ -1,0 +1,19 @@
+tests/adapters/test_infrahub_batched_writes.py
+  s_8d2ce1ac4cb025::t_49a1f5e05e6417 363-364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f301a02be5276d5d383fd445d6f2b23bd44ceda7",
+  "prompts": {},
+  "sessions": {
+    "s_8d2ce1ac4cb025": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b990c825-d615-4907-9506-9bde8c16433a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
