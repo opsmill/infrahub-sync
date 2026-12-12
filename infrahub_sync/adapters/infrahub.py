@@ -59,7 +59,9 @@ DEFAULT_PAGINATION_SIZE = 500
 
 # Mutations per write request. On a local Infrahub 1.12, groups of 20 with 5 requests in flight
 # wrote about 290 creates and 140 updates per second, and with 16 in flight about 440 and 300,
-# against about 60 and 45 saved one by one. Each update still reads its node first.
+# against about 60 and 45 saved one by one. An update reads its node first only when the model has
+# no Infrahub id or its current peers are not known, when its kind is not a node kind, or when a
+# peer to remove has no known Infrahub id (see `_prepare_update`).
 DEFAULT_WRITE_BATCH_SIZE = 20
 
 if TYPE_CHECKING:
@@ -468,8 +470,18 @@ class _WriteQueue:
         *,
         applied: bool | None,
     ) -> None:
-        """Record a write that raised. An error that the SDK did not raise is raised after the flush."""
+        """Record a write that raised. An error that the SDK did not raise is raised after the flush.
+
+        Each such error is logged with its node, because the flush raises only the first one.
+        """
         if not isinstance(exc, SdkError):
+            logger.error(
+                "Infrahub %s of %s [%s] failed with an unexpected error: %r",
+                item.action,
+                item.kind,
+                item.unique_id,
+                exc,
+            )
             unexpected.append(exc)
             return
         _add_failure(failures, item, str(exc), applied=applied)

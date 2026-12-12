@@ -518,3 +518,24 @@ def test_a_grouped_write_and_a_file_object_write_that_fail_are_reported_together
         queue.flush()
 
     assert [(f.unique_id, f.applied) for f in info.value.failures] == [("site1", False), ("file1", None)]
+
+
+def test_every_unexpected_file_object_error_is_logged_with_its_node(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    server = FakeInfrahub()
+    server.refuse = {"site1"}
+    adapter = _adapter(server)
+    queue = infrahub_adapter._WriteQueue(adapter.client, batch_size=20, concurrency=1)
+    saved: list[str] = []
+    queue.add(_site_write(adapter, "site1"))
+    queue.add(_file_object_write(adapter, "file1", saved, monkeypatch, error=OSError("file1 cannot be read")))
+    queue.add(_file_object_write(adapter, "file2", saved, monkeypatch, error=OSError("file2 cannot be read")))
+
+    with pytest.raises(OSError, match="file1"):
+        queue.flush()
+
+    assert saved == ["file1", "file2"]
+    assert "InfraSite [site1] failed" in caplog.text
+    assert "InfraSite [file1] failed with an unexpected error" in caplog.text
+    assert "InfraSite [file2] failed with an unexpected error" in caplog.text
