@@ -360,7 +360,8 @@ def test_updates_are_sent_in_groups_without_a_read() -> None:
     adapter.flush_writes()
 
     assert server.queries == []
-    assert [len(_aliases(mutation)) for mutation in server.mutations] == [2, 1]
+    # The two requests are sent at the same time, so the server can receive them in either order.
+    assert sorted(len(_aliases(mutation)) for mutation in server.mutations) == [1, 2]
     assert all('serial: { value: "new"' in mutation for mutation in server.mutations)
 
 
