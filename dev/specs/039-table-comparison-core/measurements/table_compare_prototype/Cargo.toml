@@ -1,0 +1,19 @@
+[package]
+name = "table-compare-proto"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "table_compare_proto"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+pyo3-arrow = { version = "0.21", default-features = false }
+arrow-array = "60"
+arrow-schema = "60"
+arrow-select = "60"
+arrow-row = "60"
+
+[profile.release]
+opt-level = 3

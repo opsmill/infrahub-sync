@@ -53,6 +53,29 @@ All three paths report the same 1,000 updates, no create and no delete.
 | Python dictionaries | 75 MB (0.76 KB per node) |
 | Arrow table (`pyarrow`) | 18.5 MB of table data; the peak of 95 MB includes the Python lists the script builds first |
 
+### A Rust comparison that receives its tables from Python (`table_compare_prototype/`)
+
+A prototype extension (PyO3 0.30.1, `pyo3-arrow` 0.21.0, Arrow 60.2.0, built with maturin
+1.16.0 settings for Python 3.11 and later) receives two `pyarrow` tables and returns the rows to
+create, the rows to update with the columns that differ, and the rows only the destination
+holds. Each record has 9 text columns, a node id and a list of two tags. One run for each size,
+the comparison repeated 5 times.
+
+| Step | 100,000 records per side | 1,000,000 records per side |
+| --- | --- | --- |
+| Fill one side's table from dictionaries, in batches of 10,000 | 0.26 s | 2.4 s |
+| Table data, one side | 20.6 MB | 213.7 MB |
+| Comparison, 1 % changed (best of 5) | 0.07 s | 0.87 s |
+| Peak memory added by the process, both sides and the comparison | 149 MB | 1,468 MB |
+
+- The comparison found the expected updates (1,000 and 10,000), no create and no
+  destination-only row.
+- The prototype encodes every compared column of both sides before it compares them. This
+  encoding accounts for most of the memory added after the tables are filled (58 MB at 100,000
+  records, 465 MB at 1,000,000).
+- The extension took 1 min 9 s to build in release mode on 4 CPUs. The library file is 7.5 MB,
+  not stripped.
+
 ## How these figures compare with a plan against a local Infrahub
 
 [`../../038-infrahub-incremental-read/timing/README.md`](../../038-infrahub-incremental-read/timing/README.md)
@@ -66,9 +89,10 @@ Infrahub. This is an estimate from two separate measurements; no run measured bo
 - The time and memory of a source adapter's own client library, such as `pynetbox`.
 - The cost of filters, transforms and type validation on source records.
 - Relationships of cardinality many, and nodes with more than 8 attributes.
-- A plan of 1,000,000 nodes. No run of that size was made.
-- A comparison in Rust that receives its records from Python. The Rust program reads the JSON
-  itself.
+- A plan of 1,000,000 nodes. Only the table filling and the comparison of the prototype were
+  run at that size.
+- The time to validate each source record and to resolve its references before it enters the
+  table.
 
 ## Repeating it
 
@@ -80,6 +104,11 @@ uv run --no-sync python sdk_profile.py
 for mode in sdk diffsync dict arrow; do uv run --no-sync python memory.py $mode; done
 uv run --no-sync python records_path.py   # also writes src.jsonl and dst.jsonl for the Rust program
 (cd rust && cargo run --release)
+
+# The prototype extension: build it, then make the library importable under its module name.
+(cd table_compare_prototype && cargo build --release \
+  && cp target/release/libtable_compare_proto.so table_compare_proto.abi3.so \
+  && PYTHONPATH=. uv run --no-sync python bench_compare.py 100000)
 ```
 
 `src.jsonl`, `dst.jsonl` and the Rust build folder are not committed.
