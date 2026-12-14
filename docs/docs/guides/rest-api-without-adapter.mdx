@@ -59,14 +59,26 @@ To write one, and for an Adapter Manager or an administrator to install it from 
    ```
 
 2. Store the credential of the API. The fields of the credential depend on `auth_method`. A Credential
-   Manager or an administrator creates it, and the command asks for the value without echoing it:
+   Manager or an administrator creates it, and the command asks for the value without echoing it. The
+   example below reads PeeringDB with an API key and writes to Infrahub with a token, so it names two
+   credentials:
 
    ```bash
-   infrahub-sync credentials create inventory-token
+   infrahub-sync credentials create peeringdb-api-key
+   infrahub-sync credentials create infrahub-token
    ```
 
+   PeeringDB also answers requests without a key, with lower rate limits. To read it that way, set
+   `auth_method: "none"`, remove the `credential` line of the source block and skip the first command.
+
 3. Load an Infrahub schema that holds the kinds your mapping writes to. The example below writes to
-   `LocationSite` and `InfraDevice`, with a `site` relationship from the device to the site.
+   `InfraAutonomousSystem`, which
+   [`examples/genericrestapi_to_infrahub/schema.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/schema.yml)
+   defines. From a checkout of the `infrahub-sync` repository, load it like this:
+
+   ```bash
+   infrahubctl schema load examples/genericrestapi_to_infrahub/schema.yml
+   ```
 
 See [Install the adapter](../integrations/genericrestapi.mdx#requirements),
 [The fields of the stored credential](../integrations/genericrestapi.mdx#the-fields-of-the-stored-credential),
@@ -76,50 +88,59 @@ See [Install the adapter](../integrations/genericrestapi.mdx#requirements),
 
 ## Write the sync configuration
 
-Consider an API that answers `GET https://inventory.example.com/api/v1/devices` with the devices under the
-`devices` key, and `GET https://inventory.example.com/api/v1/sites` with the sites under the `sites` key.
-Each record has an `id`. Save this sync configuration as `sync-configuration.yml`. With it, the sync writes a `LocationSite`
-node for each site and an `InfraDevice` node for each device, and links each device to its site:
+The public PeeringDB API answers `GET https://www.peeringdb.com/api/net` with the networks that PeeringDB
+lists, under the `data` key. This sync configuration writes an `InfraAutonomousSystem` node for each
+network with an AS number up to 1000, identified by its AS number. It is
+[`examples/genericrestapi_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/sync-configuration.yml)
+without its comments. Save it as `sync-configuration.yml`:
 
 ```yaml
 format_version: 1
 configuration:
-  name: from-inventory
+  name: from-peeringdb
   source:
     name: genericrestapi
-    credential: inventory-token
+    credential: peeringdb-api-key
     settings:
-      url: "https://inventory.example.com"
-      api_endpoint: "api/v1"
-      auth_method: "token"
+      url: "https://www.peeringdb.com"
+      api_endpoint: "api"
+      auth_method: "api-key"
+      response_key_pattern: "data"
+      timeout: 120
   destination:
     name: infrahub
     credential: infrahub-token
     settings:
       url: "http://localhost:8000"
   schema_mapping:
-    - name: LocationSite
-      mapping: sites
-      identifiers: ["name"]
+    - name: InfraAutonomousSystem
+      mapping: net
+      identifiers: ["asn"]
+      filters:
+        - field: asn
+          operation: "<="
+          value: 1000
       fields:
+        - name: asn
+          mapping: asn
         - name: name
           mapping: name
-    - name: InfraDevice
-      mapping: devices
-      identifiers: ["name"]
-      fields:
-        - name: name
-          mapping: hostname
-        - name: site
-          mapping: site
-          reference: LocationSite
+        - name: ipv4_max_prefixes
+          mapping: info_prefixes4
+        - name: ipv6_max_prefixes
+          mapping: info_prefixes6
 ```
 
-Set `response_key_pattern` only when the records are under a key other than the last part of the mapping
-path. Each setting, and where the adapter reads the records, are described on the
+Replace the URL of the destination with an address of Infrahub that the Sync worker can reach. For your
+own system, replace the source settings, the mapping and the kind with those of your API and your schema.
+
+PeeringDB returns the networks under the `data` key, and not under `net`, the last part of the mapping
+path, so the source block sets `response_key_pattern: "data"`. Leave the setting out when the records are
+under a key named like the last part of the mapping path. Each setting, and where the adapter reads the
+records, are described on the
 [Generic REST API adapter page](../integrations/genericrestapi.mdx#configuration-parameters).
 
-{/* TODO: this example parses as a sync configuration, but it was not registered or run against an API. A maintainer runs it against a test API, or the page uses the PeeringDB sync configuration in examples/genericrestapi_to_infrahub/ as its registrable example. */}
+{/* TODO: this sync configuration parses with the sync configuration parser, but it was not registered or run against the PeeringDB API. */}
 
 ## Register, plan and review
 
@@ -135,7 +156,7 @@ describes. The first plan is the check of your mapping. Look for two signs:
 
 - The `source_read` line of `runs show` shows fewer nodes of a kind than the system holds records. The API
   probably returns its records over several pages. A filter, or a record that the plan leaves out, also
-  lowers the count.
+  lowers the count: the filter of the example keeps only the networks with an AS number up to 1000.
 - The plan fails with the failure type `record_load_failed`. A record has no `id` and no key that ends in
   `_id`, so read that resource with an adapter of its own. To read the failure, see
   [Recover a failed sync](../history-and-recovery/recover.mdx#find-why-the-sync-failed).
