@@ -1,0 +1,19 @@
+docs/docs/integrations/nautobot.mdx
+  s_8c20acb0977a2d::t_da5043d212c982 96,102,104,112,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f2dced1086f79fe906c8d2e2202a479be60ff9b",
+  "prompts": {},
+  "sessions": {
+    "s_8c20acb0977a2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e840938-df90-46ba-8121-e89f698c36b4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
