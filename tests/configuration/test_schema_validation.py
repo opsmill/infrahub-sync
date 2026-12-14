@@ -212,6 +212,28 @@ def test_schema_validation_refuses_a_float_identifier(monkeypatch: pytest.Monkey
     ]
 
 
+def test_a_float_identifier_does_not_hide_a_read_only_identity_component(monkeypatch: pytest.MonkeyPatch) -> None:
+    snapshot = copy.deepcopy(_SNAPSHOT)
+    snapshot["InfraDevice"]["attributes"]["name"]["read_only"] = True
+    snapshot["InfraDevice"]["attributes"]["position"] = _attribute("Float")
+    _inject(monkeypatch, _table_with_accessor(_SpiedAccessor(snapshot)))
+    content = _mapping_package_data(
+        fields=[{"name": "name", "mapping": "name"}, {"name": "position", "mapping": "position"}]
+    )
+    content["configuration"]["schema_mapping"][0]["identifiers"] = ["name", "position"]
+
+    findings = collect_destination_schema_findings(
+        package(content), _OPTIONS, declarations=PACKAGED_DECLARATIONS
+    ).findings
+
+    identity_findings = [
+        finding for finding in findings if finding.location == "/configuration/schema_mapping/0/identifiers"
+    ]
+    assert len(identity_findings) == 2
+    assert any("Float" in finding.message for finding in identity_findings)
+    assert any("name__value" in finding.message for finding in identity_findings)
+
+
 def test_a_kind_whose_only_key_holds_a_float_cannot_be_keyed(monkeypatch: pytest.MonkeyPatch) -> None:
     # The identity must cover a whole key, and a `Float` attribute cannot be an identifier, so a
     # kind whose every key holds a `Float` attribute gets a finding whichever identifiers it selects.

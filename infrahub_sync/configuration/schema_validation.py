@@ -272,7 +272,8 @@ def _identity_findings(package: ConfigurationPackage, normalized: DestinationSch
         identifiers = get_identifiers(node=cast("NodeSchema", node), config=package.configuration) or ()
         floats = float_identifiers(node, identifiers)
         if floats:
-            # The worker refuses to build the models of this kind (`build_runtime_models`).
+            # The worker refuses to build the models of this kind (`build_runtime_models`). The
+            # identity can have other defects as well, so the check below still runs.
             findings.append(
                 _finding(
                     code=_CODE_DESTINATION_SCHEMA_MISMATCH,
@@ -280,7 +281,6 @@ def _identity_findings(package: ConfigurationPackage, normalized: DestinationSch
                     message=float_identifiers_reason(mapping.name, floats),
                 )
             )
-            continue
         reason = writable_convergence_reason(
             node=node,
             identity_fields={field for field in identifiers if field in mapped_fields},
