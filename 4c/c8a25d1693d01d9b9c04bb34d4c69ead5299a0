@@ -1,0 +1,20 @@
+dev/specs/039-table-comparison-core/measurements/v3-apply-profile.md
+  s_b7e7dfd2f0ad03::t_256c216dc64bbb 1-26,28-47,50-110,112-115
+  s_b7e7dfd2f0ad03::t_20ec8f6179e9f0 27,48-49,111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
