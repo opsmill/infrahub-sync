@@ -58,9 +58,8 @@ Infrahub 1.11.9 keeps the mutations that succeed in a request where another one 
   [measurements/v3-apply-profile.md](measurements/v3-apply-profile.md) (origin:
   [039 measurements](https://github.com/opsmill/infrahub-sync/blob/4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0/dev/specs/039-table-comparison-core/measurements/v3-apply-profile.md)).
 - The NetBox tier M figures of the V3 engine, extracted from spec 039's
-  [`netbox-tiers.json`](https://github.com/opsmill/infrahub-sync/blob/4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0/dev/specs/039-table-comparison-core/measurements/netbox-tiers.json)
-  and [`README.md`](https://github.com/opsmill/infrahub-sync/blob/4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0/dev/specs/039-table-comparison-core/measurements/README.md):
-  [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
+  [`netbox-tiers.json`](https://github.com/opsmill/infrahub-sync/blob/4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0/dev/specs/039-table-comparison-core/measurements/netbox-tiers.json),
+  in [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
 - The V3 apply: [`dev/knowledge/planned-write-and-apply.md`](../../knowledge/planned-write-and-apply.md),
   [`dev/knowledge/apply-guard.md`](../../knowledge/apply-guard.md),
   [`infrahub_sync/potenda/__init__.py`](../../../infrahub_sync/potenda/__init__.py) (`apply_plan`),
@@ -221,12 +220,14 @@ stack starts.
   the group closes before that operation, and the apply waits for the groups in flight before it resolves
   the operation's peers.
 - A plan with an explicit `order:` has one kind for each tier: groups then hold one kind.
-- An update with a relationship of 10 or more peers to find, or with an owner set, reads the node's current
-  peers and writes a delta (ADR 0074): its `Update` goes in a group, and its `RelationshipAdd` and
-  `RelationshipRemove` mutations are sent after Infrahub confirmed that `Update`, before the operation counts
-  as applied.
+- An operation with a relationship of 10 or more peers to resolve is sent alone (FR-006). An update that
+  reads its current peers only because an owner is set (ADR 0074) stays in a group: its `Update` goes in the
+  group, and its `RelationshipAdd` and `RelationshipRemove` mutations are sent after Infrahub confirmed that
+  `Update`, before the operation counts as applied.
 - An operation on a node kind with file objects, or with an edge allocated from a resource pool, is sent
-  alone in its own request.
+  alone in its own request. Whether an operation of a saved plan can carry file content is not known: its
+  payload is a reviewed mapping of values, and the current apply sends it with `save`, which #485 says is the
+  only call that uploads a file. A task checks it before such operations move to the new mutation.
 - A recorded delete is never sent (ADR 0004); it does not close a group.
 - A group whose request times out: every operation of the group is not confirmed.
 - The write lock is lost between two groups: no further group is sent; the groups in flight are awaited and
@@ -302,11 +303,16 @@ Failure, record and position
 - **FR-014**: The uncertain operations of an interrupted run MUST include every operation the stopped
   execution may have sent: from the saved position through the last operation it sent, when the failure
   record names it; every remaining operation otherwise.
-- **FR-015**: A resume MUST check each create against Infrahub before sending it, on the create's key (the
-  human-friendly ID, or the identity's direct values for a kind without one):
+- **FR-015**: A resume MUST check each create against Infrahub before sending it. The apply knows that it
+  runs as a resume from the stage, not from a saved position: a resume whose earlier execution saved no
+  position starts at the first operation and still checks. The key is the one the create's coverage check
+  proves: the kind's human-friendly ID, or, for a kind without one, the uniqueness constraint the create
+  covers, relationship components included (filtered on the resolved peers' ids):
     - no node: send `<Kind>Create`;
     - one node: send `<Kind>Update` with that node's id;
-    - several nodes: refuse the operation before any write, as proven not written.
+    - several nodes: refuse the operation before any write, as proven not written;
+    - a key that cannot be expressed as a filter: refuse the operation before any write, as proven not
+      written, and name the kind; the operator makes a new plan.
 - **FR-016**: Before the design is final, live tests against the development Infrahub (1.11.9) and against
   1.12.5 MUST establish:
     - whether `<Kind>Update` replaces a cardinality-many peer list, and empties it with `[]`;
@@ -428,7 +434,9 @@ virtual machine with 9 CPUs), Infrahub 1.11.9, three repetitions of each scenari
 median of the repetitions. The baseline is [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
 
 - **SC-001**: A first sync (scenario `cold`) applies its 10,213 creates in at most 90 s, against a median of
-  265 s before (7 repetitions on three commits with the same engine, range 259 s to 408 s). This target is a
+  265 s before (range 259 s to 408 s). The 7 repetitions are: 2 at `5519fff`, the engine before spec 039,
+  which the request names as the same engine code as `d014c3420`; 2 at `5f037c9` and 3 at `faf8a4a`, two
+  delivery commits of spec 039 whose effect on the apply the source does not state. This target is a
   decision of this spec: no grouped write was measured on V3. #485 measured 63 to 289 creates a second on V2
   at 20×5, 4.6 times faster; 90 s is about 2.9 times faster than 265 s, which leaves a margin for the work
   V3 does for each operation and V2 did not (peer resolution, write-lock check, progress).

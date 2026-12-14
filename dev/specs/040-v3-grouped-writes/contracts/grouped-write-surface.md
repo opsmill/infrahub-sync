@@ -28,8 +28,9 @@ class GroupedWriteDestination(Protocol):
   progress observer or the write lock. It returns a `GroupOutcome` for every write it received; it raises only
   for a defect.
 - A write with `alone = True` is always the only write of its group.
-- `existing_create_ids` returns, for each create operation id, `ExistingNode.none`, `ExistingNode.one(id)` or
-  `ExistingNode.several(count)`. It sends one read per kind.
+- `existing_create_ids` returns, for each create operation id, `ExistingNode.none`, `ExistingNode.one(id)`,
+  `ExistingNode.several(count)` or `ExistingNode.unfilterable`. It sends one read per kind, on the key the
+  create coverage check proves (research R10). The engine calls it only when `apply_plan(..., resume=True)`.
 
 ## The request
 

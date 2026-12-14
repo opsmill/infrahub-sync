@@ -92,9 +92,15 @@ SDK 1.24 raises `GraphQLError` with `errors` only (`graphql_error_from_response`
   (`clear_lineage_on_pool_edges` finds one), is a group of one.
 - An operation with a relationship of 10 or more peers to resolve (`_LARGE_RELATIONSHIP_PEERS`, the
   threshold of ADR 0074) is a group of one, so that a large peer list cannot make a group of 20 exceed the
-  SDK's 60 s timeout and leave all 20 unconfirmed (critique E3).
-- An update whose current peers are read (10 or more peers to find, or an owner set) stays in a group. Its
-  current-node read happens in the preparation, on the dispatching thread. Its `RelationshipRemove` and
+  SDK's 60 s timeout and leave all 20 unconfirmed (critique E3). If it is an update, its delta follows its
+  `Update` in the same way as below.
+- An update whose current peers are read only because an owner is set (fewer than 10 peers to resolve)
+  stays in a group. Its current-node read happens in the preparation, on the dispatching thread.
+- File objects: whether an operation of a saved plan can carry file content is not known. Its payload is a
+  reviewed mapping of values, and #485 says that only `save` uploads a file. Before such an operation moves
+  from `save` to the new mutation, a task reads the SDK's `save` path for a node with file object support and
+  records whether it uploads anything for a planned payload; if it does, such operations keep a `save` of
+  their own, with `Create` semantics for a create, and the update path is decided then. Its `RelationshipRemove` and
   `RelationshipAdd` mutations are sent by the worker thread of its group, after the group's answer confirmed
   its `Update`, one page per mutation as today. The operation counts as applied only when every delta
   mutation was answered without error. A failed delta mutation makes the operation failed with `wrote =
@@ -209,9 +215,22 @@ others in flight can be confirmed or not; the operator must read each from the r
 
 ## R10. The resume's existence check
 
-**Decision**: when `start_after` is set, the engine asks `existing_create_ids` for the creates of each group
-before it prepares them. The adapter reuses the create-key matching of `read_planned_nodes`
-(`_planned_create_key`, `_create_filters`, `_read_kind_nodes`): one query per kind of the group.
+**Decision**: `apply_plan` gains a keyword `resume: bool`, which the service's resume stage sets
+(`infrahub_sync/service/flow.py`, where `stage == "resume"`). It is not derived from `start_after`, because
+`resume_start_after` returns `None` when the stopped execution saved no position (a worker killed before
+its first save after 500 commits or 30 s), and such a resume starts at the first operation. When `resume` is
+true, the engine asks `existing_create_ids` for the creates of each group before it prepares them, one query
+per kind of the group.
+
+The key is the one the create coverage check proves (`writable_convergence_reason`,
+`refuse_unkeyed_create_coverage`): the human-friendly ID when the kind has one, which Infrahub keeps unique;
+otherwise the uniqueness constraint the create covers, with each relationship component filtered on
+`<relationship>__ids` of the resolved peer. `verify`'s create key is not reused as it is: for a kind without a
+human-friendly ID it leaves out a constraint component that is a relationship
+([planned-write-and-apply.md](../../knowledge/planned-write-and-apply.md#the-progress-marker-and-resume)), so
+one match could be another parent's node and the resume would update the wrong node. A key that cannot be
+expressed as filters is refused before any write (`CreateKeyUnfilterableError`, `wrote = False`), and the
+operator makes a new plan.
 
 - No node: the create is sent as `<Kind>Create`.
 - One node: the create is prepared as an update with that id (`existing_id`), and sent as `<Kind>Update`.

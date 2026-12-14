@@ -7,7 +7,7 @@ All optional, under `destination.settings` of a configuration package. Each is a
 destination:
   name: infrahub
   settings:
-    max_concurrent_execution: 5   # existing: parallel reads, and the default of write_concurrency
+    max_concurrent_execution: 5   # existing: parallel reads
     write_batch_size: 20          # operations in one request; 1 sends each operation alone
     write_concurrency: 5          # requests in flight
     rate_limit_retry_enabled: true

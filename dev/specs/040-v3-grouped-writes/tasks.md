@@ -29,7 +29,8 @@ unfinished task.
       constraint: assert which nodes exist afterwards, and that the refused one wrote nothing
 - [ ] T003 Run T002 against the development Infrahub 1.11.9 and against 1.12.5 (`VERSION=1.12.5`), after
   checking which checkout started a running stack; record the three answers in research.md R1 with the
-  date and versions, and state which branch of R1 applies (gate for T013 and T018)
+  date and versions, and state which branch of R1 applies (gate for the update part of T009, and for T013
+  and T014)
 - [ ] T004 [P] Add `failed_operations` (tuple of `FailedOperation`: `operation_id`, `wrote` `False` or
   `None`, `message`, `action`, `kind`, `identity`), `unconfirmed_operations` (tuple of str, plan order) and
   `last_sent_position` (int or None) to `ApplyRecord` in `infrahub_sync/plan/models.py`; derive
@@ -39,9 +40,10 @@ unfinished task.
   `GroupOutcome`, `Refusal` and `ExistingNode` to `infrahub_sync/plan/write_surface.py` as
   contracts/grouped-write-surface.md defines them (`WriteGroupLimits`: `batch_size` and `concurrency`,
   each "At least 1"); presence test in `tests/plan/test_write_surface.py`
-- [ ] T006 [P] Add `CreateKeyAmbiguousError` (a `PlanArtifactError`, `wrote = False`, naming the kind, the
-  key and the count of nodes) to `infrahub_sync/plan/errors.py`, so it is in `OPERATIONAL_APPLY_FAILURES`;
-  test in `tests/plan/test_errors.py`
+- [ ] T006 [P] Add `CreateKeyAmbiguousError` (naming the kind, the key and the count of nodes) and
+  `CreateKeyUnfilterableError` (naming the kind and the component), both `PlanArtifactError` with
+  `wrote = False`, to `infrahub_sync/plan/errors.py`, so they are in `OPERATIONAL_APPLY_FAILURES`; test in
+  `tests/plan/test_errors.py`
 
 **Checkpoint**: research R1 answered; record and protocol in place.
 
@@ -58,7 +60,7 @@ the plan's order. **Independent test**: the tests of T007 and T008, then the `co
       upsert sent (FR-010);
     - an ADR 0074 update sends its `RelationshipRemove` and `RelationshipAdd` after its confirmed `Update`;
     - operations on a kind with file objects, with a pool edge, or with 10 or more peers to resolve are
-      marked `alone`
+      marked `alone`; an update that reads its current peers only because an owner is set is not
 - [ ] T008 [P] [US1] Write failing engine tests in `tests/plan/test_grouped_apply.py` with a destination
   double:
     - a group closes at `batch_size`, at a change of tier, before an `alone` operation, and before an
@@ -74,7 +76,10 @@ the plan's order. **Independent test**: the tests of T007 and T008, then the `co
   `prepare_planned_write` (every existing check, peer resolution, the current-node read of ADR 0074, the
   render from `_planned_write_node` and `_generate_input_data(exclude_hfid=True)`, the mutation name
   `<Kind>Create` or `<Kind>Update`, the `alone` flag) and keep `apply_planned_operation` as a prepare and a
-  send of a group of one; no `node.save(allow_upsert=True)` remains (FR-007)
+  send of a group of one; no `node.save(allow_upsert=True)` remains (FR-007). The create part can start
+  after T001; the update part waits for T003. Before moving operations of a kind with file object support
+  off `save`, read the SDK's `save` path and record in research.md R5 whether it uploads anything for a
+  planned payload
 - [ ] T010 [US1] Implement `send_planned_group` in `infrahub_sync/adapters/infrahub.py`: one request with the
   public renderers of `infrahub_sdk.graphql.renderers` and `_generate_mutation_query`, sent with
   `client.execute_graphql(..., tracker="mutation-planned-group")`; read each alias's `object.id`; send the
@@ -151,13 +156,19 @@ test**: T024, T025, then T030 and T043.
   `group_span` after a successful save, and `_last_save_succeeded` with applied operations after the failing
   one
 - [ ] T025 [P] [US3] Write failing tests in `tests/plan/test_grouped_apply.py` and
-  `tests/adapters/test_infrahub_grouped_writes.py`: in a resume, no node → `Create`; one node → `Update` with
-  its id and the original operation id and action in the record; several → `CreateKeyAmbiguousError`
-  before any write; a first apply sends no existence read
-- [ ] T026 [US3] Implement `existing_create_ids` in `infrahub_sync/adapters/infrahub.py` with
-  `_planned_create_key`, `_create_filters` and `_read_kind_nodes`, one read per kind of the group
-- [ ] T027 [US3] Call `existing_create_ids` for each group of a resume (`start_after` set) in
-  `infrahub_sync/potenda/grouped_apply.py` and prepare a found create with `existing_id`
+  `tests/adapters/test_infrahub_grouped_writes.py`: with `resume=True`, no node → `Create`; one node →
+  `Update` with its id and the original operation id and action in the record; several →
+  `CreateKeyAmbiguousError` before any write; a kind without a human-friendly ID whose covered constraint
+  is (device, name) matches only the node of the resolved device; a key that cannot be filtered →
+  `CreateKeyUnfilterableError`; `resume=True` with `start_after=None` still checks; a first apply sends no
+  existence read
+- [ ] T026 [US3] Implement `existing_create_ids` in `infrahub_sync/adapters/infrahub.py` on the key the create
+  coverage check proves (research R10): human-friendly ID, or the covered uniqueness constraint with
+  relationship components on `<relationship>__ids`; one read per kind of the group
+- [ ] T027 [US3] Add the keyword `resume: bool = False` to `Potenda.apply_plan` in
+  `infrahub_sync/potenda/__init__.py`, set it from the resume stage in `infrahub_sync/service/flow.py`, and
+  call `existing_create_ids` for each group when it is true in `infrahub_sync/potenda/grouped_apply.py`;
+  prepare a found create with `existing_id`
 - [ ] T028 [US3] Add the optional key `group_span` (`batch_size × concurrency`, read as 1 when absent) to the
   progress document in `infrahub_sync/service/apply_progress.py` and `ApplyProgress` in
   `infrahub_sync/product_store/models.py`; set `last_sent_position` through the engine's record
@@ -242,7 +253,8 @@ T031 and T035.
 
 ## Dependencies
 
-- T001 → T002 → T003. T003 gates T013 and T014 (the update path and the stale-id mapping).
+- T001 → T002 → T003. T003 gates the update part of T009, T013 and T014 (the update path and the stale-id
+  mapping).
 - T004, T005, T006 run in parallel after T001 and block every story.
 - US1 (T007–T016) before US2 (T017–T023): the failure handling extends the grouped loop.
 - US3 (T024–T030) after US2: it reads `last_sent_position` and the failure record.
