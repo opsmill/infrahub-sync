@@ -85,7 +85,9 @@ Open **Adapters**. An administrator or an Adapter Manager sees the install contr
 3. Choose **Check**. The check runs every check of an install and stores nothing. The answer shows below the form, with the configurations that are not valid with the version.
 4. Choose **Install `<name>` `<version>`** in the answer. **Install without a check** installs at once.
 
-To install a later version of an adapter, choose **Update** on its row. The form is filled in with the adapter source, the directory and the beginning of the tag, so that you type the version only. An administrator can also choose **Add a source** in the column on the left. The page fills in the name from the address and selects the new source with its install form open. **Add the OpsMill repository** records `https://github.com/opsmill/infrahub-sync-adapters` with no token in one step.
+To install a later version of an adapter, choose **Update** on its row. The form is filled in with the adapter source, the directory and the beginning of the tag, so that you type the version only. An administrator can also choose **Add a source** in the column on the left. The page fills in the name from the address and selects the new source with its install form open. To record the OpsMill repository, choose **Add a source**, enter `https://github.com/opsmill/infrahub-sync-adapters` as the **Repository address**, keep **Private: needs a token**, and enter a token that can read the repository. **Add the OpsMill repository** records it with no token in one step, so an install from that source fails until the repository is public.
+
+{/* TODO(release): when opsmill/infrahub-sync-adapters is public, remove the sentences about the private repository in the web tab, and say that **Add the OpsMill repository** records it in one step. */}
 
   </TabItem>
   <TabItem value="cli" label="CLI">

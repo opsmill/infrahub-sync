@@ -23,7 +23,7 @@ Before the first sync, you need:
 - **A `status` on every Nautobot location and device, and a `role` on every device**, also when your mapping does not read these fields. A record missing either fails the run.
 
 To install the adapter from the CLI, an administrator records the OpsMill repository as an adapter source once; then an Adapter Manager or an administrator installs the version. `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
-{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */} In the web interface, an administrator records the same source with "Add the OpsMill repository" on the "Adapters" page.
+{/* TODO(release): remove the sentences about the private repository, add `--public` to the command, and name **Add the OpsMill repository** for the web interface, when opsmill/infrahub-sync-adapters is public. */} In the web interface, an administrator records the same source with **Add a source** on the **Adapters** page: enter `https://github.com/opsmill/infrahub-sync-adapters` as the **Repository address**, keep **Private: needs a token**, and enter a token that can read the repository. **Add the OpsMill repository** saves it with no token, so an install from that source fails until the repository is public.
 
 {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
