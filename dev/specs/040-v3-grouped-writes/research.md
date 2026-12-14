@@ -90,6 +90,9 @@ SDK 1.24 raises `GraphQLError` with `errors` only (`graphql_error_from_response`
 
 - An operation on a kind whose schema supports file objects, or with an edge allocated from a resource pool
   (`clear_lineage_on_pool_edges` finds one), is a group of one.
+- An operation with a relationship of 10 or more peers to resolve (`_LARGE_RELATIONSHIP_PEERS`, the
+  threshold of ADR 0074) is a group of one, so that a large peer list cannot make a group of 20 exceed the
+  SDK's 60 s timeout and leave all 20 unconfirmed (critique E3).
 - An update whose current peers are read (10 or more peers to find, or an owner set) stays in a group. Its
   current-node read happens in the preparation, on the dispatching thread. Its `RelationshipRemove` and
   `RelationshipAdd` mutations are sent by the worker thread of its group, after the group's answer confirmed
@@ -135,10 +138,11 @@ operation id, a hash, so the kinds of one tier alternate and such groups would h
   thread; touches no resolver and no store;
 - `existing_create_ids(operations, peers) -> Mapping[str, ExistingNode]`: the resume's existence read (R10).
 
-`Potenda.apply_plan` uses `grouped_apply.apply_in_groups` when the destination is a
-`GroupedWriteDestination` and its limits are not 1 and 1; otherwise the current loop runs unchanged. With
-limits 1 and 1, the Infrahub destination still uses `Create` and `Update` (R2), through
-`apply_planned_operation`. Two real callers justify the protocol (constitution, principle VII): the grouped
+`Potenda.apply_plan` uses `grouped_apply.apply_in_groups` whenever the destination is a
+`GroupedWriteDestination`, at every limit: with limits 1 and 1 each group holds one operation and one group
+is in flight, so the resume's existence check (R10) runs at every setting (critique E1). The current loop
+runs unchanged only for a destination without the capability. `apply_planned_operation` of the Infrahub
+adapter stays, for the protocol and for direct callers, as a prepare and a send of a group of one. Two real callers justify the protocol (constitution, principle VII): the grouped
 Infrahub path, and Peering Manager (#479) and every destination without the capability.
 
 ## R8. Threads, the write lock and the progress
@@ -161,6 +165,21 @@ Infrahub path, and Peering Manager (#479) and every destination without the capa
   #485's `_WriteQueue` does.
 
 The progress observer saves after 500 commits or 30 s, as today; the number of saves does not change.
+
+**Interrupts and defects** (critique E2): any exception on the dispatching thread that is not an operational
+failure (a cancellation of the flow, `KeyboardInterrupt`, a defect in Sync) stops the loop at once. The engine
+records every operation of a group in flight as unconfirmed, sets `last_sent_position`, calls
+`executor.shutdown(wait=False, cancel_futures=True)` so that no queued group starts, calls `stopped`, and
+re-raises the original exception with `apply_record` attached, as the current loop does. A group already in
+a worker thread can still complete at Infrahub; its operations stay unconfirmed in the record, and the
+uncertain window covers them because it ends at `last_sent_position`.
+
+**Log line** (critique E6): at the end of a grouped apply, successful or not, one `structlog` line gives
+the run id, the number of groups sent, `batch_size`, `concurrency`, and the counts of applied, failed and
+unconfirmed operations. No value of a node, no message of Infrahub (the record holds those).
+
+**Known limit** (critique E4): the current-node reads of ADR 0074 updates run on the dispatching thread, one
+after the other, while groups wait. The profile of the `changed` apply (R12) measures whether they matter.
 
 ## R9. The apply record, the failure record and the uncertain window
 
@@ -216,8 +235,10 @@ and group in a resume only. A first apply sends no read.
 - `write_batch_size` and `write_concurrency`: integers of at least 1, checked by
   `infrahub_positive_int_setting` in `capabilities.py` (findings `invalid-write-batch-size`,
   `invalid-write-concurrency`) and listed in `allowed_settings` of `infrahub.adapter.json`. Defaults 20 and
-  `max_concurrent_execution` (5 when not set), unless the product owner chooses 1 and 1 (spec, decisions
-  left open).
+  `max_concurrent_execution` (5 when not set) once the product owner confirms grouped writes by default;
+  1 and 1 until then (spec, decisions left open; critique X1). The defaults are two constants,
+  `DEFAULT_WRITE_BATCH_SIZE` and `DEFAULT_WRITE_CONCURRENCY`, so the answer changes two lines and the
+  documentation.
 - `rate_limit_retry_enabled`, `rate_limit_max_retries`, `rate_limit_backoff_base`, `rate_limit_backoff_max`:
   passed by `infrahub_sdk_config` to the SDK's `Config`, which has these four fields in SDK 1.24 (defaults
   true, 10, 0.5, 60.0). Sync sets `rate_limit_max_retries` to 30 when the setting is absent, as #485 does.
@@ -229,9 +250,16 @@ The settings belong to the configuration version; a plan made with one version a
 ## R12. The benchmark runner
 
 **Decision**: `run_cell` of `tasks/bench.py`, for the line `v3`, calls `dev.install_demo_adapter` after
-`start_sync` and before it registers the configuration, as the scratch wrapper did. A unit test checks the
+`start_sync` and before it registers the configuration, as the scratch wrapper did. `run_cell` also gains two
+options, `--write-batch-size` and `--write-concurrency`, which set those destination settings in the package
+it registers (`stack.package(worker=True)`) and are stored in each result record, so that a record says how
+it wrote. Without the options the package is unchanged and the defaults apply. A unit test checks the
 order of the calls with the runner's commands replaced. A wrapper of the runner remains needed only for the
 CPU samples of SC-006, which `quickstart.md` describes as a separate command.
+
+The `changed` apply takes about 140 ms per write before this change, for a reason not known (critique P4).
+A py-spy profile of one `changed` apply, before and after the change, with the method of
+[measurements/v3-apply-profile.md](measurements/v3-apply-profile.md), records where the time goes.
 
 ## R13. Documents
 

@@ -27,12 +27,15 @@ The work, in order:
    the ADR 0074 deltas).
 4. **The grouped loop in the engine** (R6, R7, R8). A new module `infrahub_sync/potenda/grouped_apply.py`
    forms groups, checks the write lock and the progress before each group, keeps up to
-   `write_concurrency` groups in flight, reports `committed` in stored order and builds the apply record.
+   `write_concurrency` groups in flight, reports `committed` in stored order, records the groups in flight
+   on an interrupt and builds the apply record. Every grouped destination goes through it, at every setting
+   (critique E1).
 5. **Apply record, failure record and uncertain window** (R9). New record fields, the service's failure
    record, the CLI text and the client model; the uncertain window ends at the last operation sent.
 6. **Resume existence check** (R10). In a resume, each group of creates is preceded by a read of their keys.
 7. **Settings** (R11). `write_batch_size`, `write_concurrency` and the four `rate_limit_*` settings.
-8. **Benchmark runner** (R12) installs the NetBox adapter; the tier M measurements of the success criteria.
+8. **Benchmark runner** (R12) installs the NetBox adapter; the tier M measurements of the success criteria,
+   and a profile of the `changed` apply before and after (critique P4).
 9. **Documents** (R13): a new ADR that supersedes ADR 0012 and amends ADR 0027 and ADR 0074, the knowledge
    files, the adapter documentation and a news fragment.
 
@@ -64,7 +67,7 @@ The work, in order:
 
 | Principle | Before design | After design |
 | --- | --- | --- |
-| I, read-only by default | The apply writes the reviewed plan, under its checksum. | Unchanged: the same operations, the same checksum, the same approvals. Whether grouped writes are on by default is left to the product owner (spec, "Decisions left open"), because principle I asks new mutating behavior to ship behind a flag. The plan works with either default: only `DEFAULT_WRITE_BATCH_SIZE` and `DEFAULT_WRITE_CONCURRENCY` change. |
+| I, read-only by default | The apply writes the reviewed plan, under its checksum. | Unchanged: the same operations, the same checksum, the same approvals. Whether grouped writes are on by default is left to the product owner (spec, "Decisions left open"), because principle I asks new mutating behavior to ship behind a flag. Until the product owner answers, the defaults are 1 and 1 (`DEFAULT_WRITE_BATCH_SIZE`, `DEFAULT_WRITE_CONCURRENCY`) and the benchmark sets 20 and 5 explicitly (critique X1). |
 | II, idempotency and safety | The resume repeats writes because each is an upsert. | `Create` is not repeatable, so a resume checks each create first (R10). A partly failed group is named in the record, operation by operation (R9). Only HTTP 429 is sent again (R11). A create of an existing node in a first apply now fails and stops the apply: it is surfaced, not converged. |
 | III, adapter symmetry | Only Infrahub writes a saved plan in groups. | The capability is optional; Peering Manager and every destination without it keep `apply_planned_operation` (R7). The grouping and order rules live in the engine, not in the adapter. |
 | IV, type safety | — | New protocol, dataclasses and settings typed; no `ty` override; no broad `except Exception` (the worker thread catches `infrahub_sdk.exceptions.Error` and `httpx` errors, and a defect propagates). |
@@ -123,6 +126,15 @@ it, `uv run invoke bench.run --line v3 --tier M --scenario cold --repetitions 3`
 `--scenario changed` give the records. The CPU of SC-006 is sampled with `docker stats --no-stream` every
 2 seconds during the apply window, as in the profile's method. [quickstart.md](quickstart.md) lists the
 steps. The results go to `measurements/` of this spec, next to the baseline.
+
+## Critique
+
+The critique of 2026-12-14 ([critiques/critique-2026-12-14.md](critiques/critique-2026-12-14.md)) gave
+PROCEED WITH UPDATES. Applied: the grouped loop for every grouped destination (E1), the interrupt rule (E2),
+the defaults 1 and 1 until the product owner answers (X1), operations with 10 or more peers sent alone (E3),
+the log line (E6), the profile of the `changed` apply (P4), the reason of SC-001's target (P3), the message
+of a refused existing create (P1), the owner of a resumed create (P2), the known limit of serial reads (E4)
+and the tests of out-of-order completion (E5, in the tasks).
 
 ## Complexity tracking
 

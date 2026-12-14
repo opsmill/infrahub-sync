@@ -111,8 +111,8 @@ of [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
 
 **Acceptance scenarios**:
 
-1. Given an empty Infrahub and the tier M NetBox, when the operator runs a first sync with the default
-   settings, then the plan has the same operations digest as before this change, the apply sends about
+1. Given an empty Infrahub and the tier M NetBox, when the operator runs a first sync with
+   `write_batch_size: 20` and `write_concurrency: 5`, then the plan has the same operations digest as before this change, the apply sends about
    511 mutation requests instead of 10,213, and the run ends `applied`.
 2. Given that first sync, when the operator runs a second sync with no change in NetBox, then the second
    plan has no operation.
@@ -237,6 +237,9 @@ stack starts.
 - An update whose recorded id no longer exists in Infrahub: refused as `StaleDestinationIdError` when
   Infrahub's answer to `Update` carries the same proof as the upsert's (to be checked, FR-016).
 - A plan with one operation, or none: one group, or no request.
+- A resume finds the node of a create by its key and sends an update: an update sends the owner only on the
+  edges it adds, so the node's values keep the owner they hold. For a node the stopped execution created,
+  that is the run's owner; for a node created outside Sync, the values get no owner from this run.
 
 ## Requirements
 
@@ -261,6 +264,8 @@ Grouping and order
 - **FR-006**: These operations MUST be sent alone, each in its own request:
     - an operation on a kind with file objects;
     - an operation with an edge allocated from a resource pool;
+    - an operation with a relationship of 10 or more peers to resolve (the threshold of ADR 0074), so that
+      a large peer list cannot make a whole group exceed the request timeout;
     - with `write_batch_size: 1`, every operation.
 
 Mutations (decision of the product owner, 2026-12-14)
@@ -278,7 +283,12 @@ Failure, record and position
 
 - **FR-011**: When a group's answer names a refused operation, or a group fails as a whole, the apply MUST
   send no new group, wait for the groups in flight, and stop with an error that lists each refused operation
-  with its kind, identity and Infrahub's message.
+  with its kind, identity and Infrahub's message. The error MUST say that a create refused because its node
+  exists needs a new plan.
+- **FR-011a**: When an interrupt or a defect reaches the dispatching thread while groups are in flight (a
+  cancelled flow, a stopped worker), the apply MUST record every operation of those groups as not confirmed,
+  send no new group, and re-raise the original error with the apply record attached, as the current loop
+  does.
 - **FR-012**: The apply record MUST name:
     - as applied, each operation whose mutation Infrahub confirmed with the node's id, and whose delta
       mutations, if any, were all confirmed;
@@ -314,9 +324,10 @@ Write lock and progress
 Settings and load
 
 - **FR-019**: The Infrahub destination MUST accept these optional settings, each an integer of at least 1:
-    - `write_batch_size`: the number of operations in a group, default 20;
-    - `write_concurrency`: the number of groups in flight, default the value of `max_concurrent_execution`,
-      which is 5 when not set.
+    - `write_batch_size`: the number of operations in a group;
+    - `write_concurrency`: the number of groups in flight.
+  The defaults are 20 and the value of `max_concurrent_execution` (5 when not set) if the product owner
+  confirms grouped writes by default, and 1 and 1 until then (see "Decisions left open").
 - **FR-020**: The Infrahub destination MUST accept the settings `rate_limit_retry_enabled` (boolean),
   `rate_limit_max_retries` (integer of at least 0, default 30), `rate_limit_backoff_base` and
   `rate_limit_backoff_max` (positive numbers), and pass them to the Infrahub SDK's client.
@@ -327,12 +338,16 @@ Settings and load
 
 Other destinations and engine boundary
 
-- **FR-023**: Grouped writes MUST be an optional capability of a destination. A destination without it,
-  such as the Peering Manager destination of #479, MUST keep the current one-at-a-time apply.
+- **FR-023**: Grouped writes MUST be an optional capability of a destination. A destination that offers it
+  MUST always be applied through the grouped apply, with groups of one when both settings are 1, so that
+  the resume check of FR-015 runs at every setting. A destination without it, such as the Peering Manager
+  destination of #479, MUST keep the current one-at-a-time apply.
 - **FR-024**: The `verify` stage, the plan format and the plan's checksum MUST NOT change.
 
 Benchmark
 
+- **FR-024a**: At the end of a grouped apply, one log line MUST give the number of groups sent, the two
+  settings and the number of operations applied; never a value of a node.
 - **FR-025**: The benchmark runner MUST install the NetBox adapter after it starts the Sync stack, so that
   `uv run invoke bench.run` measures a V3 sync without a wrapper.
 
@@ -376,8 +391,9 @@ Benchmark
   The resume's existence check (FR-015) then settles them.
 - **D7. Uncertain window.** With groups in flight, writes can exist past the failing operation. The
   uncertain window runs through the last operation sent, which the failure record names (FR-014).
-- **D8. Defaults 20 and `max_concurrent_execution` (5).** These are the defaults of #485, and the reads of
-  V3 already use `max_concurrent_execution`. The load at these defaults on V3 is not known; the benchmark of
+- **D8. Recommended defaults 20 and `max_concurrent_execution` (5).** These are the defaults of #485, and
+  the reads of V3 already use `max_concurrent_execution`. They apply once the product owner confirms
+  grouped writes by default; until then the defaults are 1 and 1. The load at these defaults on V3 is not known; the benchmark of
   this spec records the CPU of the Infrahub server (SC-006).
 - **D9. The four HTTP 429 settings come in this spec.** Parallel groups are what makes Infrahub answer
   HTTP 429 (#485 at 20×16). SDK 1.24 already has the four fields; the adapter passes them through and raises
@@ -402,7 +418,8 @@ Benchmark
   under the same checksum, with fewer requests; they write nothing the plan does not hold. The recommendation
   of this spec is to turn them on by default (20 and 5), as #485 does on V2, because they do not change what
   is written. The other choice is a default of 1 and 1, with grouped writes turned on by the operator. The
-  plan and the tasks work with either default; only the documented default and SC-001's settings change.
+  plan and the tasks work with either default. Until the product owner answers, the implementation ships
+  the default 1 and 1, and the benchmark sets 20 and 5 explicitly (critique X1).
 
 ## Success criteria
 
@@ -412,9 +429,12 @@ median of the repetitions. The baseline is [measurements/baseline-tier-m.json](m
 
 - **SC-001**: A first sync (scenario `cold`) applies its 10,213 creates in at most 90 s, against a median of
   265 s before (7 repetitions on three commits with the same engine, range 259 s to 408 s). This target is a
-  decision of this spec: no grouped write was measured on V3.
+  decision of this spec: no grouped write was measured on V3. #485 measured 63 to 289 creates a second on V2
+  at 20×5, 4.6 times faster; 90 s is about 2.9 times faster than 265 s, which leaves a margin for the work
+  V3 does for each operation and V2 did not (peer resolution, write-lock check, progress).
 - **SC-002**: A sync after the fixed 1 % changes (scenario `changed`, 92 writes) applies in no more than the
-  baseline median of 12.9 s.
+  baseline median of 12.9 s, and a profile of that apply, before and after this change, records where its
+  time goes (about 140 ms for each write before, for a reason not known).
 - **SC-003**: Each scenario's plan has the baseline's operations digest:
     - `cold`: `c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a`;
     - `changed`: `99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635`;

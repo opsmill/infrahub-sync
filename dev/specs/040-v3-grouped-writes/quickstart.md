@@ -34,9 +34,10 @@ whether the other mutations of a partly refused request were kept.
 ## 3. Benchmark, tier M (success criteria SC-001 to SC-006)
 
 ```bash
-uv run --no-sync invoke bench.run --line v3 --tier M --scenario cold --repetitions 3
-uv run --no-sync invoke bench.run --line v3 --tier M --scenario changed --repetitions 3
-uv run --no-sync invoke bench.run --line v3 --tier M --scenario warm --repetitions 3
+W="--write-batch-size 20 --write-concurrency 5"
+uv run --no-sync invoke bench.run --line v3 --tier M --scenario cold --repetitions 3 $W
+uv run --no-sync invoke bench.run --line v3 --tier M --scenario changed --repetitions 3 $W
+uv run --no-sync invoke bench.run --line v3 --tier M --scenario warm --repetitions 3 $W
 ```
 
 - While the `cold` apply runs: `docker stats --no-stream` every 2 seconds, kept for the apply window; count
@@ -44,8 +45,10 @@ uv run --no-sync invoke bench.run --line v3 --tier M --scenario warm --repetitio
 - Compare each record with [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json): median
   `apply_seconds` (SC-001, SC-002), `operations_digest`, `problems`, `left_out`, `kept` (SC-003),
   `infrahub_counts` and the following warm plan (SC-004).
-- SC-005: one `cold` repetition with `write_batch_size: 1` and `write_concurrency: 1` in the benchmark
-  package; count the mutation requests (the integration test that counts requests is the cheaper check).
+- SC-005: one `cold` repetition with `--write-batch-size 1 --write-concurrency 1`; count the mutation
+  requests (the integration test that counts requests is the cheaper check).
+- Profile of the `changed` apply (SC-002): one repetition before and one after, with py-spy as in
+  [measurements/v3-apply-profile.md](measurements/v3-apply-profile.md), "Method".
 - Store the records and a short report in `measurements/` of this spec.
 
 ## 4. Resume (SC-007)

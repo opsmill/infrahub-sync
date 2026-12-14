@@ -12,7 +12,8 @@ apply, in the run's summary and failure record, and in the progress document.
 | `batch_size` | int | At least 1. From `write_batch_size`, default 20. |
 | `concurrency` | int | At least 1. From `write_concurrency`, default `max_concurrent_execution` (5). |
 
-With both at 1, the engine runs the current one-at-a-time loop.
+With both at 1, each group holds one operation and one group is in flight; the grouped loop still runs,
+so a resume checks its creates.
 
 ### PreparedWrite
 
@@ -26,7 +27,7 @@ What `prepare_planned_write` returns for one operation, on the dispatching threa
 | `input_data` | dict | The SDK's rendered input and variables. |
 | `query` | dict | The selection of the answer: `ok`, `object { id }`. |
 | `deltas` | tuple | The ADR 0074 relationship deltas to send after the `Update`, or empty. |
-| `alone` | bool | The operation is sent in a request of its own (file objects, pool edges). |
+| `alone` | bool | The operation is sent in a request of its own (file objects, pool edges, 10 or more peers to resolve). |
 | `known_id` | str or None | The recorded id of an update, or the id found by the resume check. |
 
 ### GroupOutcome

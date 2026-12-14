@@ -9,7 +9,7 @@ destination:
   settings:
     max_concurrent_execution: 5   # existing: parallel reads, and the default of write_concurrency
     write_batch_size: 20          # operations in one request; 1 sends each operation alone
-    write_concurrency: 5          # requests in flight; default max_concurrent_execution
+    write_concurrency: 5          # requests in flight
     rate_limit_retry_enabled: true
     rate_limit_max_retries: 30
     rate_limit_backoff_base: 0.5
@@ -18,8 +18,8 @@ destination:
 
 | Setting | Type | Default | Refused when | Finding |
 | --- | --- | --- | --- | --- |
-| `write_batch_size` | integer | 20 (see spec, decision left open) | below 1, not an integer, a boolean | `invalid-write-batch-size` |
-| `write_concurrency` | integer | `max_concurrent_execution`, 5 when not set | below 1, not an integer, a boolean | `invalid-write-concurrency` |
+| `write_batch_size` | integer | 20 once the product owner confirms the grouped default; 1 until then | below 1, not an integer, a boolean | `invalid-write-batch-size` |
+| `write_concurrency` | integer | `max_concurrent_execution` (5 when not set) once confirmed; 1 until then | below 1, not an integer, a boolean | `invalid-write-concurrency` |
 | `rate_limit_retry_enabled` | boolean | true (SDK) | not a boolean | `invalid-rate-limit-retry-enabled` |
 | `rate_limit_max_retries` | integer | 30 (Sync; the SDK's is 10) | below 0, not an integer | `invalid-rate-limit-max-retries` |
 | `rate_limit_backoff_base` | number | 0.5 (SDK) | not above 0 | `invalid-rate-limit-backoff-base` |

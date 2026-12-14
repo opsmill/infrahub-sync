@@ -53,6 +53,7 @@ mutation ($v1: ..., $v2: ...) {
 
 ## Engine use (`infrahub_sync/potenda/grouped_apply.py`)
 
-`Potenda.apply_plan` checks `isinstance(destination, GroupedWriteDestination)` and
-`write_group_limits()`. When the limits are not 1 and 1, it calls `apply_in_groups(...)`; otherwise the
-current loop runs. Both return the same `ApplyRecord` type and raise the same errors.
+`Potenda.apply_plan` calls `apply_in_groups(...)` whenever `isinstance(destination,
+GroupedWriteDestination)` holds, at every limit; with limits 1 and 1 each group holds one operation. The
+current loop runs only for a destination without the capability. Both return the same `ApplyRecord` type and
+raise the same errors.
