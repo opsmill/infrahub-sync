@@ -1,0 +1,20 @@
+docs/docs/get-started/demo.mdx
+  s_8c20acb0977a2d::t_c79f444e79abb6 145-154
+  s_8c20acb0977a2d::t_24c761c74c9fc2 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "29dba4b63f9af4a2c3dbf1817bd035f1b8863abb",
+  "prompts": {},
+  "sessions": {
+    "s_8c20acb0977a2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e840938-df90-46ba-8121-e89f698c36b4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
