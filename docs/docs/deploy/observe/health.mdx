@@ -111,7 +111,10 @@ stays in the list as `stale`. A stale record does not make the answer `unhealthy
 `workers.live_workers` below `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` (1 by default) does. A worker is
 `stale` when Prefect does not report it online or its last heartbeat is older than three heartbeat
 intervals or 30 seconds, whichever is longer. Submissions are accepted while no worker is live, and
-they wait unclaimed until a worker is live.
+they wait unclaimed until a worker claims them. When no worker claims a submission within 300
+seconds, Infrahub Sync ends it as `abandoned`.
+[`INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS`](../../reference/service-settings.mdx#automatic-resume-and-run-admission)
+changes the 300 seconds.
 
 | Worker state | What it means |
 | --- | --- |
