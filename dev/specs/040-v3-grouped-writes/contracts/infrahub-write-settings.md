@@ -1,0 +1,36 @@
+# Contract: write settings of the Infrahub destination
+
+All optional, under `destination.settings` of a configuration package. Each is added to `allowed_settings` of
+`infrahub_sync/adapters/infrahub.adapter.json` and checked when the configuration is registered.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    max_concurrent_execution: 5   # existing: parallel reads, and the default of write_concurrency
+    write_batch_size: 20          # operations in one request; 1 sends each operation alone
+    write_concurrency: 5          # requests in flight; default max_concurrent_execution
+    rate_limit_retry_enabled: true
+    rate_limit_max_retries: 30
+    rate_limit_backoff_base: 0.5
+    rate_limit_backoff_max: 60
+```
+
+| Setting | Type | Default | Refused when | Finding |
+| --- | --- | --- | --- | --- |
+| `write_batch_size` | integer | 20 (see spec, decision left open) | below 1, not an integer, a boolean | `invalid-write-batch-size` |
+| `write_concurrency` | integer | `max_concurrent_execution`, 5 when not set | below 1, not an integer, a boolean | `invalid-write-concurrency` |
+| `rate_limit_retry_enabled` | boolean | true (SDK) | not a boolean | `invalid-rate-limit-retry-enabled` |
+| `rate_limit_max_retries` | integer | 30 (Sync; the SDK's is 10) | below 0, not an integer | `invalid-rate-limit-max-retries` |
+| `rate_limit_backoff_base` | number | 0.5 (SDK) | not above 0 | `invalid-rate-limit-backoff-base` |
+| `rate_limit_backoff_max` | number | 60 (SDK) | not above 0, or below the base | `invalid-rate-limit-backoff-max` |
+
+## Behavior
+
+- `write_batch_size: 1` and `write_concurrency: 1`: each create and update is one request, sent after the
+  answer to the previous one.
+- Only an HTTP 429 answer is sent again, after the wait Infrahub gives in `Retry-After` or the backoff.
+  A timeout, a lost connection or an HTTP 5xx answer to a mutation is never sent again (`retry_on_failure`
+  stays off).
+- The settings are part of the configuration version. A plan applies only with the version it was made
+  with, so a new value needs a new version and a new plan.

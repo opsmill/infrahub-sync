@@ -1,0 +1,65 @@
+# Contract: the apply record, the run summary and the failure record
+
+## Run summary keys (`ApplyRecord.as_summary_keys`)
+
+Existing keys, unchanged in name and type: `applied_operations`, `skipped_delete_operations`,
+`skipped_delete_count`, `failed_operation`, `failed_operation_wrote`, `may_have_partially_written`.
+
+New keys, always present:
+
+```json
+{
+  "failed_operations": [
+    {
+      "operation_id": "op-…",
+      "action": "create",
+      "kind": "DcimDevice",
+      "identity": {"name": "edge-01"},
+      "wrote": null,
+      "message": "<the message of Infrahub's error for this alias>"
+    }
+  ],
+  "unconfirmed_operations": ["op-…", "op-…"],
+  "last_sent_position": 4219
+}
+```
+
+- `failed_operations` and `unconfirmed_operations` are in plan order; empty lists when nothing failed.
+- `last_sent_position` is `null` when the execution sent nothing.
+- `message` is Infrahub's message for the alias, or the refusal's message. It never holds the request's
+  variables.
+- Infrahub's wording of a message is not part of this contract.
+
+## Meaning, for a reader of the run
+
+| Set | The operation is ... |
+| --- | --- |
+| `applied_operations` | written: Infrahub answered with its node id (and confirmed its deltas). |
+| `failed_operations` with `wrote: false` | not written, proven. |
+| `failed_operations` with `wrote: null` | refused by Infrahub; whether it wrote is not proven. |
+| `unconfirmed_operations` | sent; outcome not known. |
+| none of the above, position after `last_sent_position` | not sent. |
+
+## Failure record of the service
+
+The failure record of an apply, `sync` or resume execution holds the new keys beside the existing ones
+(`failed_operation`, `failed_operation_wrote`, `flow_run_id`, ...). `flow.py` settles a run as
+`interrupted`/`ambiguous` when `may_have_partially_written` is true, as today; it is now true also for an
+unconfirmed operation.
+
+## CLI
+
+`infrahub-sync runs show` (and the failure line of `apply` / `sync`) prints, after the existing "failed
+operation" line:
+
+```text
+refused operations: 2 (first: op-… create DcimDevice name=edge-01)
+operations not confirmed: 18
+```
+
+No new flag.
+
+## Client model
+
+`infrahub_sync/client/models.py` gains the three keys as optional fields with defaults (empty tuple,
+`None`), so a client reads a run recorded before this change.
