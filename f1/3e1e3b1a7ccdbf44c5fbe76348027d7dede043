@@ -1,0 +1,26 @@
+infrahub_sync/adapters/infrahub_table_read.py
+  s_b7e7dfd2f0ad03::t_55e2ac9e3ab677 336-340
+dev/specs/039-table-comparison-core/research.md
+  s_b7e7dfd2f0ad03::t_53f20cf8d236fc 1426-1427,1446-1447,1451-1482
+tests/adapters/test_infrahub_table_read.py
+  s_b7e7dfd2f0ad03::t_4df5dd9ac587c2 204-215,217-223,225,227,229-230,232,234-242,245-248,306-339
+  s_b7e7dfd2f0ad03::t_55e2ac9e3ab677 243-244
+  s_b7e7dfd2f0ad03::t_d427e76db134f7 216
+  s_b7e7dfd2f0ad03::t_e0c6ce9214d418 340-341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f13e1e3b1a7ccdbf44c5fbe76348027d7dede043",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
