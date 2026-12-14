@@ -93,15 +93,15 @@ Each `schema_mapping` entry names an Infrahub kind and the Nautobot endpoint to 
 
 ```yaml
   schema_mapping:
-    - name: LocationSite
+    - name: LocationGeneric
       mapping: dcim.locations
       identifiers: [name]
       fields:
         - name: name
           mapping: name
-    - name: DcimDevice
+    - name: InfraDevice
       mapping: dcim.devices
-      identifiers: [name]
+      identifiers: [location, name]
       fields:
         - name: name
           mapping: name
@@ -109,10 +109,10 @@ Each `schema_mapping` entry names an Infrahub kind and the Nautobot endpoint to 
           mapping: serial
         - name: location
           mapping: location
-          reference: LocationSite
+          reference: LocationGeneric
 ```
 
-The kinds are those of the `infrahub/traditional-infrastructure-sot` schema that [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx) loads. The `location` field is a reference: the adapter reads the `id` of the location that Nautobot returns with the device, and links the device to the `LocationSite` node created from the location with that ID. When Nautobot does not return that location, the plan reports the problem `peer_not_found_in_source` if the relationship is mandatory. If it is optional, the adapter records a placeholder for the peer and adds an entry to the load report.
+The kinds are those of the [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml) that the example sync configuration uses. The `location` field is a reference: the adapter reads the `id` of the location that Nautobot returns with the device, and links the device to the `LocationGeneric` node created from the location with that ID. When Nautobot does not return that location, the plan reports the problem `peer_not_found_in_source` if the relationship is mandatory. If it is optional, the adapter records a placeholder for the peer and adds an entry to the load report.
 
 Three names of the Nautobot 2.x API to know when you write a mapping:
 
