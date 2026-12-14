@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 1,
+      "method": "get",
+      "params": [
+        {
+          "url": "pm/config/adom/adom-a/_package/status"
+        }
+      ]
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "id": 1,
+    "result": [
+      {
+        "data": [
+          {
+            "flags": 0,
+            "status": "modified",
+            "stype": 0,
+            "type": 1,
+            "dev": "value-0006",
+            "vdom": "name-0007",
+            "pkg": "shared/two"
+          }
+        ],
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "url": "pm/config/adom/adom-a/_package/status"
+      }
+    ]
+  }
+}

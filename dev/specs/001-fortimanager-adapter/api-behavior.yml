@@ -203,3 +203,76 @@ endpoints:
         dynamic_mapping: "list of {_scope: [{name, vdom}], local-intf: [name], ...} or null"
         platform_mapping: "list of {name: platform, intf-zone: name, ...}"
     subclass_rows: none
+  - path: pm/pkg/adom/{adom}
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all                # packages and folders in one tree; no folder on the live system
+    field_selection: fields            # honored, but the adapter reads the whole node
+    filters_supported:
+      - filter
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - adom_A__pkg__page1_nofields.json
+      - adom_A__pkg__page2.json
+      - adom_A__pkg__count.json
+      - adom_A__pkg__fields_selected.json
+      - adom_A__pkg__fields_unknown.json
+      - adom_A__pkg__filter_nomatch.json
+      - adom_B__pkg__page1_nofields.json
+      - adom_C__pkg__page1_nofields.json
+      - pkg_tree_A.json                # probe of 2026-12-14: every node of the three ADOMs
+      - pkg_tree_B.json
+      - pkg_tree_C.json
+      - pkg_tree_A_verbose.json        # verbose: 1 returns the same integers
+    field_quirks:
+      reference_set: id                # scope member is a list of {name: device, vdom: name}
+      reference_empty: absent          # scope member is missing on a package with no install target
+      unknown_selected_field: dropped_silently
+      value_types:
+        type: "str: pkg (folder for a folder node, children in subobj)"
+        oid: int
+        "obj ver": int
+        "package settings": "object of ints: central-nat, consolidated-firewall-mode, ngfw-mode, ..."
+        "scope member": "list of {name, vdom}"
+    subclass_rows:
+      discriminator: type
+  - path: pm/config/adom/{adom}/_package/status
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: none                       # one request without range returned every row of the ADOM
+      cursor_param: none
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: none              # not tried
+    filters_supported: []              # not tried
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed for an ADOM without package; not captured
+    captures:
+      - pkg_status_A.json              # probe of 2026-12-14
+      - pkg_status_B.json
+      - pkg_status_C.json
+    field_quirks:
+      reference_set: id                # dev, vdom and pkg are names
+      reference_empty: absent          # an install target can have no row
+      unknown_selected_field: not_tested
+      value_types:
+        dev: str
+        vdom: str
+        pkg: "str: the package name (no folder path seen)"
+        status: "str: installed, modified, conflict, out of sync, unknown"
+        flags: int
+        stype: int
+        type: int
+    subclass_rows: none

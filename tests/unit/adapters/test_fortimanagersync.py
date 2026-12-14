@@ -42,6 +42,11 @@ class CaptureSession:
         self.requests: list[dict[str, Any]] = []
         self.queued: list[dict[str, Any] | requests.RequestException] = []
         self.pages = {
+            **{f"pm/pkg/adom/adom-{letter.lower()}": rows(f"pkg_tree_{letter}.json") for letter in "ABC"},
+            **{
+                f"pm/config/adom/adom-{letter.lower()}/_package/status": rows(f"pkg_status_{letter}.json")
+                for letter in "ABC"
+            },
             **{
                 f"pm/config/adom/adom-{letter}/obj/dynamic/interface": rows(
                     "adom_B__normalized_interface__page1_nofields.json"
@@ -82,33 +87,7 @@ class CaptureSession:
         elif endpoint == "sys/status":
             answer = capture("sys_status__page1_nofields.json")
         else:
-            params = payload["params"][0]
-            if endpoint.endswith("/interface"):
-                prefix = "device_1__interface" if "/system/" in endpoint else "adom_B__normalized_interface"
-            elif endpoint.endswith("/system/zone"):
-                prefix = "device_1__zone"
-            elif endpoint.endswith("/device"):
-                prefix = "adom_A__device"
-            else:
-                prefix = "dvmdb_adom"
-            answer = capture(f"{prefix}__page1_nofields.json")
-            offset, count = params["range"]
-            data = deepcopy(self.pages[endpoint][offset : offset + count])
-            if "fields" in params:
-                # Derive fields returned even without selection from the unknown-field capture.
-                sample = capture(f"{prefix}__fields_unknown.json")
-                returned = sample["body"]["result"][0]["data"][0]
-                selected = set(params["fields"]) | (
-                    returned.keys() - set(sample["request"]["body"]["params"][0]["fields"])
-                )
-                data = [{key: value for key, value in row.items() if key in selected} for row in data]
-            answer["body"]["result"][0]["data"] = data
-            # Exact captured queries return that snapshot, including nested state and ordering.
-            for path in sorted(FIXTURES.glob("*.json")):
-                candidate = capture(path.name)
-                if candidate["request"]["body"]["params"] == [params]:
-                    answer = candidate
-                    break
+            answer = self._inventory_answer(payload["params"][0])
         response = requests.Response()
         response.status_code = answer["status"]
         response.headers = CaseInsensitiveDict(answer["headers"])
@@ -117,6 +96,40 @@ class CaptureSession:
         response._content = content.encode()
         response.encoding = "utf-8"
         return response
+
+    def _inventory_answer(self, params: dict[str, Any]) -> dict[str, Any]:
+        endpoint = params["url"]
+        if endpoint.startswith("pm/pkg/adom/") or endpoint.endswith("/_package/status"):
+            prefix = "pkg_status" if endpoint.endswith("/_package/status") else "pkg_tree"
+            answer = capture(f"{prefix}_B.json")
+        elif endpoint.endswith("/interface"):
+            prefix = "device_1__interface" if "/system/" in endpoint else "adom_B__normalized_interface"
+        elif endpoint.endswith("/system/zone"):
+            prefix = "device_1__zone"
+        elif endpoint.endswith("/device"):
+            prefix = "adom_A__device"
+        else:
+            prefix = "dvmdb_adom"
+        if not prefix.startswith("pkg_"):
+            answer = capture(f"{prefix}__page1_nofields.json")
+        offset, count = params.get("range", [0, len(self.pages[endpoint])])
+        data = deepcopy(self.pages[endpoint][offset : offset + count])
+        if "fields" in params:
+            # Derive fields returned even without selection from the unknown-field capture.
+            selected = set(params["fields"])
+            if not prefix.startswith("pkg_"):
+                sample = capture(f"{prefix}__fields_unknown.json")
+                returned = sample["body"]["result"][0]["data"][0]
+                selected |= returned.keys() - set(sample["request"]["body"]["params"][0]["fields"])
+            data = [{key: value for key, value in row.items() if key in selected} for row in data]
+        answer["body"]["result"][0]["data"] = data
+        # Exact captured queries return that snapshot, including nested state and ordering.
+        for path in [] if prefix.startswith("pkg_") else sorted(FIXTURES.glob("*.json")):
+            candidate = capture(path.name)
+            if candidate["request"]["body"]["params"] == [params]:
+                answer = candidate
+                break
+        return answer
 
 
 @pytest.fixture(autouse=True)
@@ -195,6 +208,14 @@ def test_request_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         ("get", "pm/config/device/edge/vdom/root/extra/system/zone"),
         ("get", "pm/config/device/edge%XX/global/system/interface"),
         ("get", "pm/config/device/edge name/global/system/interface"),
+        *[
+            (method, endpoint)
+            for method in ("set", "add", "delete", "exec")
+            for endpoint in ("pm/pkg/adom/adom-a", "pm/config/adom/adom-a/_package/status")
+        ],
+        ("get", "pm/pkg/adom/adom-a/other"),
+        ("get", "pm/pkg/adom/adom a"),
+        ("get", "pm/config/adom/adom-a/_package/status/other"),
     ],
 )
 def test_client_refuses_write_methods(monkeypatch: pytest.MonkeyPatch, method: str, endpoint: str) -> None:
@@ -276,19 +297,29 @@ def test_pagination_three_pages(monkeypatch: pytest.MonkeyPatch) -> None:
         ("pm/config/device/edge-a/vdom/root/system/zone", True),
         ("pm/config/adom/adom-a/obj/dynamic/interface", False),
         ("pm/config/adom/adom-a/obj/dynamic/interface", True),
+        ("pm/pkg/adom/adom-b", False),
+        ("pm/pkg/adom/adom-b", True),
+        ("pm/config/adom/adom-b/_package/status", False),
+        ("pm/config/adom/adom-b/_package/status", True),
     ],
 )
 def test_empty_results(monkeypatch: pytest.MonkeyPatch, resource: str, missing: bool) -> None:
     instance, fake = client(monkeypatch)
-    answer = capture(
-        "adom_B__normalized_interface__empty.json"
-        if resource.endswith("/obj/dynamic/interface")
-        else "adom_A__device__filter_nomatch.json"
-    )
+    filename = "adom_A__device__filter_nomatch.json"
+    if resource.startswith("pm/pkg/"):
+        filename = "pkg_tree_empty.json"
+    elif resource.endswith("/_package/status"):
+        filename = "pkg_status_empty.json"
+    elif resource.endswith("/obj/dynamic/interface"):
+        filename = "adom_B__normalized_interface__empty.json"
+    answer = capture(filename)
     if missing:
         del answer["body"]["result"][0]["data"]
     fake.queued.append(answer)
-    if resource.endswith(("/device", "/zone", "/obj/dynamic/interface")) and not missing:
+    if (
+        resource.startswith("pm/pkg/")
+        or resource.endswith(("/device", "/zone", "/obj/dynamic/interface", "/_package/status"))
+    ) and not missing:
         assert instance.rows(resource) == []
     else:
         with pytest.raises(fmg.FortimanagerError, match=r"empty|missing"):
@@ -968,3 +999,200 @@ def test_normalized_interface_example_transforms(monkeypatch: pytest.MonkeyPatch
     assert actual[2].default_mapping == "wan1"
     assert actual[3].default_mapping is None
     assert actual[0].interfaces == actual[0].device_zones == []
+
+
+def test_package_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, page_size=2)
+    instance._records["adom"] = [{"name": "adom /%é", "oid": 42}]
+    tree = "pm/pkg/adom/adom%20%2F%25%C3%A9"
+    status = "pm/config/adom/adom%20%2F%25%C3%A9/_package/status"
+    fake.pages[tree] = rows("pkg_tree_folders.json")
+    fake.pages[status] = []
+    actual = instance._fetch("package")
+    assert [r["json"]["params"][0]["url"] for r in fake.requests] == [tree, status]
+    assert actual[0]["local_id"] == "42/folder-a/folder-b/nested/package"
+    assert actual[0]["adom"] == "adom /%é"
+
+
+@pytest.mark.parametrize("mapped", [False, True])
+def test_package_requests(monkeypatch: pytest.MonkeyPatch, mapped: bool) -> None:
+    mapping = {"name": "inventory", "mapping": "package", "fields": [{"name": "name", "mapping": "name"}]}
+    instance, fake = adapter(monkeypatch, mappings=[mapping] if mapped else [], adoms=["adom-b", "adom-c"], page_size=2)
+    if mapped:
+        instance.model_loader("inventory", InventoryModel)
+        before = len(fake.requests)
+        result = instance._fetch("package")
+        result[1]["protected_vdoms"].clear()
+        assert instance._fetch("package")[1]["protected_vdoms"]
+        assert len(fake.requests) == before
+    else:
+        instance.load()
+    params = [r["json"]["params"][0] for r in fake.requests]
+    package_params = [p for p in params if p["url"].startswith("pm/pkg/")]
+    status_params = [p for p in params if p["url"].endswith("/_package/status")]
+    assert len(package_params) == (4 if mapped else 0)
+    assert len(status_params) == (2 if mapped else 0)
+    assert all("fields" not in p for p in package_params)
+    assert all(set(p) == {"url"} for p in status_params)
+    if mapped:
+        assert [p["range"] for p in package_params if p["url"] == "pm/pkg/adom/adom-b"] == [[0, 2], [2, 2], [4, 2]]
+        assert {p["url"] for p in package_params} == {"pm/pkg/adom/adom-b", "pm/pkg/adom/adom-c"}
+
+
+def test_package_folders(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=2)
+    fake.pages["pm/pkg/adom/adom-b"] = rows("pkg_tree_folders.json")
+    package = instance._fetch("package")[0]
+    assert package["name"] == "nested/package"
+    assert package["path"] == "folder-a/folder-b/nested/package"
+    assert package["folder_path"] == "folder-a/folder-b"
+    assert package["local_id"] == "10195/folder-a/folder-b/nested/package"
+    assert package["package settings"] == rows("pkg_tree_folders.json")[0]["subobj"][0]["subobj"][0]["package settings"]
+    assert instance._fetch("package") == [package]
+
+
+@pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.parametrize("missing_vdom", [False, True])
+def test_package_install_targets(monkeypatch: pytest.MonkeyPatch, cached: bool, missing_vdom: bool) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=2)
+    if cached:
+        instance._fetch("device")
+    if not missing_vdom:
+        fake.pages["pm/pkg/adom/adom-b"] = fake.pages["pm/pkg/adom/adom-b"][:3]
+    before = len([r for r in fake.requests if r["json"]["params"][0]["url"].endswith("/device")])
+    result = instance._fetch("package")
+    assert result[0]["folder_path"] is None
+    assert result[0]["install_targets"] == result[0]["protected_vdoms"] == []
+    assert result[1]["install_targets"] == [["value-0803", "name-0007"], ["value-0817", "name-0007"]]
+    if missing_vdom:
+        assert result[3]["install_targets"] == [["value-0803", "root"]]
+        assert result[3]["protected_vdoms"] == [["value-0803", "root"]]
+    after = len([r for r in fake.requests if r["json"]["params"][0]["url"].endswith("/device")])
+    assert (after > before) == (missing_vdom and not cached)
+    assert result[1]["scope member"] == rows("pkg_tree_B.json")[1]["scope member"]
+
+
+@pytest.mark.parametrize("status_value", ["installed", "modified", "conflict", "out of sync", "unknown"])
+@pytest.mark.parametrize("package_name", ["shared/two", "shared-one", "unmatched", None])
+def test_package_protected_vdoms(monkeypatch: pytest.MonkeyPatch, status_value: str, package_name: str | None) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-a", "adom-b"], page_size=2)
+    endpoint = "pm/config/adom/adom-b/_package/status"
+    if package_name is None:
+        fake.pages[endpoint] = []
+    else:
+        fake.pages[endpoint][0].update(pkg=package_name, status=status_value)
+    result = instance._fetch("package")
+    a = [r for r in result if r["adom"] == "adom-a"]
+    b = [r for r in result if r["adom"] == "adom-b"]
+    assert a[1]["protected_vdoms"] == [["value-0008", "name-0007"]]
+    assert a[2]["protected_vdoms"] == a[2]["install_targets"]
+    assert a[1]["name"] == b[1]["name"]
+    assert a[1]["local_id"] != b[1]["local_id"]
+    for row in b[1:3]:
+        expected = deepcopy(row["install_targets"])
+        if package_name in {"shared/two", "shared-one"} and row["name"] != package_name:
+            expected.remove(["value-0803", "name-0007"])
+        assert row["protected_vdoms"] == expected
+
+
+@pytest.mark.parametrize("status_name", ["nested/package", "folder-a/folder-b/nested/package"])
+def test_package_status_matches_name_or_path(monkeypatch: pytest.MonkeyPatch, status_name: str) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=2)
+    fake.pages["pm/pkg/adom/adom-b"] += rows("pkg_tree_folders.json")
+    fake.pages["pm/config/adom/adom-b/_package/status"][0]["pkg"] = status_name
+    result = instance._fetch("package")
+    assert result[-1]["protected_vdoms"] == [["value-0803", "name-0007"]]
+    assert all(["value-0803", "name-0007"] not in r["protected_vdoms"] for r in result[:-1])
+
+
+def test_package_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-a", "adom-b"], page_size=2)
+    warnings: list[dict[str, Any]] = []
+    monkeypatch.setattr(fmg.log, "warning", lambda _message, **kwargs: warnings.append(kwargs))
+    instance._fetch("package")
+    instance._fetch("package")
+    assert len(warnings) == 1
+    warning = warnings[0]
+    assert warning["conflicts"] == 4
+    assert warning["resolved"] == warning["device_groups"] == 2
+    assert warning["examples"][0] == {
+        "vdom": "adom-a/value-0006/name-0007",
+        "kept": ["shared/two"],
+        "dropped": ["shared-one"],
+    }
+    assert warning["examples"][1]["kept"] == ["shared-one", "shared/two"]
+    assert warning["examples"][1]["dropped"] == []
+
+
+def test_package_warning_examples_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=2)
+    pairs = [{"name": "value-0803", "vdom": f"vdom-{i}"} for i in range(8)]
+    for row in fake.pages["pm/pkg/adom/adom-b"][1:3]:
+        row["scope member"] = deepcopy(pairs)
+    warnings: list[dict[str, Any]] = []
+    monkeypatch.setattr(fmg.log, "warning", lambda _message, **kwargs: warnings.append(kwargs))
+    instance._fetch("package")
+    assert warnings[0]["conflicts"] == 8
+    assert warnings[0]["resolved"] == 0
+    assert len(warnings[0]["examples"]) == 5
+
+
+def test_package_conflicts_stay_within_adom(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-a", "adom-b"], page_size=2)
+    # Identical target names across ADOMs must use their own status, even with no local conflict.
+    a_tree = deepcopy(fake.pages["pm/pkg/adom/adom-a"][:3])
+    fake.pages["pm/pkg/adom/adom-a"] = a_tree
+    fake.pages["pm/pkg/adom/adom-b"] = deepcopy(a_tree[1:])
+    fake.pages["pm/config/adom/adom-b/_package/status"] = deepcopy(fake.pages["pm/config/adom/adom-a/_package/status"])
+    fake.pages["pm/config/adom/adom-b/_package/status"][0]["pkg"] = "shared-one"
+    result = instance._fetch("package")
+    a = [r for r in result if r["adom"] == "adom-a"]
+    b = [r for r in result if r["adom"] == "adom-b"]
+    pair = ["value-0006", "name-0007"]
+    assert pair not in a[1]["protected_vdoms"]
+    assert pair in a[2]["protected_vdoms"]
+    assert pair in b[0]["protected_vdoms"]
+    assert pair not in b[1]["protected_vdoms"]
+    instance._records.pop("package")
+    fake.pages["pm/pkg/adom/adom-b"] = fake.pages["pm/pkg/adom/adom-b"][:1]
+    fake.pages["pm/config/adom/adom-b/_package/status"][0]["pkg"] = "unmatched"
+    result = instance._fetch("package")
+    assert pair in next(r for r in result if r["adom"] == "adom-b")["protected_vdoms"]
+
+
+def test_package_example_transforms(monkeypatch: pytest.MonkeyPatch) -> None:
+    example = Path(__file__).resolve().parents[3] / "examples" / "fortimanager_to_infrahub" / "config.yml"
+    mapping = SchemaMappingModel(
+        **next(item for item in yaml.safe_load(example.read_text())["schema_mapping"] if item["mapping"] == "package")
+    )
+    instance, _ = adapter(monkeypatch, mappings=[mapping.model_dump()], adoms=["adom-b"], page_size=2)
+    original = instance._fetch("package")
+    result = fmg.FortimanagersyncModel.transform_records(deepcopy(original), mapping)
+    for source, transformed in zip(original, result, strict=True):
+        settings = source["package settings"]
+        assert transformed["package_name"] == f"{source['name']} (adom-b)"
+        assert transformed["central_nat_on"] == (settings.get("central-nat") == 1)
+        assert transformed["consolidated_on"] == (settings.get("consolidated-firewall-mode") == 1)
+        assert transformed["ngfw"] == {0: "profile_based", 1: "policy_based"}.get(
+            settings.get("ngfw-mode"), "profile_based"
+        )
+        assert transformed["vdom_keys"] == sorted("__".join(pair) for pair in source["protected_vdoms"])
+        assert instance._mapped(transformed, mapping)["external_id"] == source["path"]
+
+
+def test_package_added_fields_not_selected(monkeypatch: pytest.MonkeyPatch) -> None:
+    added = ["path", "folder_path", "install_targets", "protected_vdoms"]
+    instance, _ = adapter(
+        monkeypatch,
+        mappings=[
+            {
+                "name": "inventory",
+                "mapping": "package",
+                "transforms": [{"field": "keys", "expression": "{{ protected_vdoms | map('join', '__') | list }}"}],
+                "fields": [{"name": field, "mapping": field} for field in [*added, "keys"]],
+            }
+        ],
+    )
+    fields = instance._resource_fields("package")
+    assert fields is not None
+    assert set(fields) == {"name", "type", "scope member"}

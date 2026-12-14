@@ -22,6 +22,7 @@ order:
   - NetworkFirewallInterface
   - NetworkFirewallZone
   - SecurityNormalizedInterface
+  - SecurityFortigatePolicyPackage
 # Adapt these illustrative kinds and fields to your installed Infrahub schema.
 # This example assumes FortiGate names are unique across the selected ADOMs.
 schema_mapping:
@@ -109,3 +110,26 @@ schema_mapping:
       - {name: default_mapping, mapping: default_local_name}
       - {name: interfaces, mapping: interface_keys, reference: NetworkFirewallInterface}
       - {name: device_zones, mapping: zone_keys, reference: NetworkFirewallZone}
+  - name: SecurityFortigatePolicyPackage
+    mapping: package
+    identifiers: [name]
+    transforms:
+      - field: package_name
+        expression: "{{ name }} ({{ adom }})"
+      - field: central_nat_on
+        expression: "{{ (record.get('package settings') or {}).get('central-nat') == 1 }}"
+      - field: ngfw
+        expression: "{{ {0: 'profile_based', 1: 'policy_based'}.get((record.get('package settings') or {}).get('ngfw-mode'), 'profile_based') }}"
+      - field: consolidated_on
+        expression: "{{ (record.get('package settings') or {}).get('consolidated-firewall-mode') == 1 }}"
+      - field: vdom_keys
+        expression: "{{ protected_vdoms | map('join', '__') | sort(case_sensitive=True) }}"
+    fields:
+      - {name: name, mapping: package_name}
+      - {name: external_id, mapping: path}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: folder_path, mapping: folder_path}
+      - {name: central_nat, mapping: central_nat_on}
+      - {name: ngfw_mode, mapping: ngfw}
+      - {name: consolidated_firewall_mode, mapping: consolidated_on}
+      - {name: protects, mapping: vdom_keys, reference: NetworkFirewallVdom}

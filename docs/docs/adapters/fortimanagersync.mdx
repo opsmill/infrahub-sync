@@ -9,7 +9,7 @@ The `fortimanagersync` adapter reads its inventory into Infrahub through JSON-RP
 
 ## Requirements
 
-Use an account with permission to read system status, ADOMs, device inventory, FortiGate interfaces, VDOM security zones and normalized interfaces,
+Use an account with permission to read system status, ADOMs, device inventory, FortiGate interfaces, VDOM security zones, normalized interfaces, policy packages and package status,
 or an API key with those permissions. No additional Python dependencies are required.
 The response behavior was captured on FortiManager 7.4; API key authentication
 is covered by offline tests and still needs validation against your system.
@@ -68,6 +68,7 @@ username/password and is sent as `Authorization: Bearer <token>`.
 | `interface` | Interfaces of those FortiGates | Device `oid` / interface `name` | `device`, `adom` |
 | `zone` | Security zones of those VDOMs | Device `oid` / VDOM `name` / zone `name` | `device`, `vdom`, `adom` |
 | `normalized_interface` | Normalized interfaces of selected ADOMs | ADOM `oid` / normalized interface `name` | `adom`, `mapped_interfaces`, `mapped_zones` |
+| `package` | Policy packages of selected ADOMs | ADOM `oid` / package `path` | `adom`, `path`, `folder_path`, `install_targets`, `protected_vdoms` |
 
 Identities become string `local_id` values. Field names and value types remain as
 returned by the API, including status keys with spaces and integer `ha_mode`.
@@ -128,6 +129,37 @@ uses it only when default mapping is enabled. Some rows omit `default-mapping`
 entirely, so the expression reads both fields with `record.get`. A `None` transform
 result leaves the output field unset.
 
+### Policy packages
+
+Mapping `package` reads the package tree at `pm/pkg/adom/{adom}` with pagination
+and package status at `pm/config/adom/{adom}/_package/status` once per ADOM.
+Both reads omit `fields`; the status read also omits `range`. Neither endpoint
+is read when `package` is not mapped. Package status is used to resolve targets
+and is not a separate resource.
+
+Folder nodes are flattened, including nested folders. Package `name` stays
+unchanged, including `/` characters. The added `path` joins folder names and the
+package name with `/`; `folder_path` holds only the folder names, or null for a
+top-level package. Packages without install targets are included.
+
+`install_targets` lists `[device, vdom]` pairs from `scope member`, preserving
+order without duplicates. When a target has no VDOM, the adapter reads the device
+inventory, reusing its cache. A device in that ADOM means its `root` VDOM; a device
+group is omitted and counted in a warning.
+
+`protected_vdoms` starts with those targets. When several packages in one ADOM
+target the same pair, only the package whose name or path matches the status
+row's `pkg` keeps the pair. The status value does not affect this choice. Without
+a matching status row, all candidate packages keep the pair. A single warning
+reports the number of shared pairs, the number resolved by status, omitted device
+groups, and up to five examples naming the kept and dropped packages.
+
+Use transforms to add the ADOM to destination names and read integer settings
+through `record.get('package settings')`. The example configuration maps
+`protected_vdoms` to VDOM references with
+`{{ protected_vdoms | map('join', '__') | sort(case_sensitive=True) }}`.
+Load packages after VDOMs, using the same `[device, name]` VDOM identifier order.
+
 ### References with `fmg_keys`
 
 The adapter adds one Jinja filter: `names | fmg_keys(part, ...)` joins the given
@@ -161,14 +193,14 @@ then zones after interfaces, as the example's `order` does.
 
 ## Errors and retries
 
-Empty device, zone and normalized interface lists are valid. An empty interface list stops the run and
+Empty device, zone, normalized interface, package tree and package status lists are valid. An empty interface list stops the run and
 names the device. Empty status or ADOM results, missing data and
 nonzero JSON-RPC status codes stop the run. Code `-11` can mean either an unknown
 URL or a missing permission; the error identifies the requested URL.
 
 The client retries inventory reads on HTTP 429, 502, 503 and 504, timeouts and
 dropped connections, with five retries shared across these failures. It uses
-exponential backoff with jitter capped at 60 seconds. It honors `Retry-After`
+longer waits after each retry, with jitter, up to 60 seconds. It honors `Retry-After`
 seconds and HTTP dates, and stops if the requested wait exceeds 300 seconds.
 TLS errors and authentication operations are not retried.
 

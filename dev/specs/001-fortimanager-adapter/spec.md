@@ -22,12 +22,15 @@ In scope for this version:
 - Read each FortiGate's interfaces and each VDOM's FortiGate security zones (added 2026-12-09, User Story 3).
 - Read each ADOM's normalized interfaces and resolve their per-device mappings to the interfaces and zones read
   (added 2026-12-09, User Story 4).
+- Read each ADOM's policy packages and their install targets, and choose with FortiManager's package status the one
+  package each VDOM runs (added 2026-12-14, User Story 5).
 - Return FortiManager's field values as the API sends them. Value conversions (for example `ha_mode` 0 or 1 to a
   destination dropdown) belong in the sync configuration's `transforms`, not in the adapter.
 
 Out of scope for this version:
 
-- Policy packages, firewall policies, address, service and VIP objects.
+- Firewall policies, policy blocks, address, service and VIP objects.
+- The package status as data: it is read only to choose `protected_vdoms` and is not returned.
 - The model (platform) mappings of normalized interfaces: they name FortiGate models, and device types are not read.
 - Device types, serial numbers and firmware versions.
 - Any write to FortiManager. The adapter is a source only.
@@ -98,6 +101,21 @@ security zones its per-device mappings name, so that Infrahub can resolve the in
    that zone in `mapped_zones`; **given** one whose local name is neither, **Then** it lists it in neither and the
    run logs a warning with the number of such mappings.
 
+### User Story 5 - Load policy packages and the VDOMs they protect (Priority: P1)
+
+A network engineer adds the ADOMs' policy packages to the sync, each linked to the VDOMs it runs on, so that
+Infrahub knows which package enforces the traffic of each VDOM.
+
+**Acceptance Scenarios**:
+
+1. **Given** a sync configuration that maps the `package` resource, **When** the engineer runs `diff`, **Then** the
+   diff lists every policy package of every ADOM read, packages without install targets included.
+2. **Given** a VDOM that is an install target of two packages of its ADOM, and a package status row for that VDOM
+   that names one of them, **Then** only that package lists the VDOM in `protected_vdoms`, both list it in
+   `install_targets`, and the run logs one warning with the number of such VDOMs.
+3. **Given** a package inside folders, **Then** its row has `path` `<folder>/<subfolder>/<name>` and `folder_path`
+   `<folder>/<subfolder>`.
+
 ### Edge Cases
 
 - The FortiManager hostname answers `/jsonrpc` with HTTP 503 and an Apache HTML page, while the IP address
@@ -119,6 +137,16 @@ security zones its per-device mappings name, so that Infrahub can resolve the in
   (probe of 2026-12-09). They are dropped from the row, counted in one warning, and listed (up to 5) in it.
 - A `_scope` member with no `vdom` means the `root` VDOM.
 - FortiManager field names hold hyphens (`default-mapping`, `defmap-intf`), which a Jinja variable name cannot.
+- Several packages can list the same VDOM as an install target. The FortiGate runs only the package installed last,
+  which FortiManager's package status names (probe of 2026-12-14). Each (device, VDOM) has at most one status row.
+- Some install targets have no package status row (probe of 2026-12-14).
+- A package with no install target has no `scope member` key at all.
+- Package names are unique within an ADOM only: the same name can exist in several ADOMs, and a name can contain `/`.
+  The adapter returns the name unchanged; the destination name is built in the sync configuration.
+- Package status values seen on the live system: `installed`, `modified`, `conflict`, `out of sync`, `unknown`. The
+  adapter uses only `dev`, `vdom` and `pkg`, whatever the status value.
+- No package on the live system is inside a folder. The folder shape (`type` `folder`, children in `subobj`) comes
+  from the Fortinet documentation and the customer repository's reader, not from a capture.
 
 ## Requirements *(mandatory)*
 
@@ -133,6 +161,7 @@ security zones its per-device mappings name, so that Infrahub can resolve the in
 | `interface` | `pm/config/device/{device}/global/system/interface`, for each `device` row | interface | `<device oid>/<interface name>` | `device`: the device `name`; `adom`: the ADOM name |
 | `zone` | `pm/config/device/{device}/vdom/{vdom}/system/zone`, for each `vdom` row | security zone | `<device oid>/<vdom name>/<zone name>` | `device`: the device `name`; `vdom`: the VDOM `name`; `adom`: the ADOM name |
 | `normalized_interface` | `pm/config/adom/{adom}/obj/dynamic/interface`, for each `adom` row | normalized interface | `<adom oid>/<name>` | `adom`: the ADOM name; `mapped_interfaces`, `mapped_zones` (see below) |
+| `package` | `pm/pkg/adom/{adom}` and `pm/config/adom/{adom}/_package/status`, for each `adom` row | policy package | `<adom oid>/<path>` | `adom`: the ADOM name; `path`, `folder_path`, `install_targets`, `protected_vdoms` (see below) |
 
 The interface row keeps its own `vdom` field as FortiManager sends it (a list holding one VDOM name). The zone row
 has no VDOM field of its own; the adapter adds `vdom`. A zone's `interface` field is the list of its member
@@ -144,6 +173,21 @@ interface names.
 whose `vdom` list names that VDOM, else to `mapped_zones` when the `zone` rows hold a zone of that name on that
 device and VDOM, else to neither. Both lists keep FortiManager's order and have no duplicates; `dynamic_mapping`
 itself stays in the row unchanged.
+
+A `package` row is a node of the ADOM's package tree whose `type` is not `folder`. A folder node is not a row: its
+children, in `subobj`, are read in turn, nested folders included. `path` is the folder names and the package name
+joined with `/`; `folder_path` is the folder names joined with `/`, or null for a package at the top of the tree.
+`package settings` stays in the row unchanged (integers under hyphenated keys, read with `record`).
+
+`install_targets` lists the package's `scope member` entries as `[device, vdom]`, in FortiManager's order, without
+duplicates; a missing `scope member` gives `[]`. An entry without `vdom` whose `name` is a device of that ADOM's
+`device` rows means `[device, "root"]`; any other entry without `vdom` (a device group) is left out and counted in
+the warning of FR-036.
+
+`protected_vdoms` is `install_targets` minus the pairs that another package of the same ADOM runs: when a pair is an
+install target of two or more packages of the ADOM, it stays only in the package whose `name` or `path` equals the
+`pkg` of the package status row for that `dev` and `vdom`. When no status row names one of those packages, the pair
+stays in all of them.
 
 ### Adapter settings
 
@@ -191,6 +235,13 @@ itself stays in the row unchanged.
 | FR-028 | Per-device mappings that resolve to neither are dropped from both lists and reported in one warning per run: their number and up to 5 `device/vdom/name` examples | Edge cases | `test_unresolved_mappings_warning` |
 | FR-029 | Source-side transform expressions can read the whole row as `record` (for example `record['defmap-intf']`), for fields whose names a Jinja variable cannot hold. A resource whose mapping uses `record` in any transform is requested without `fields` | Edge cases | `test_record_in_transforms` |
 | FR-030 | `normalized_interface` accepts `data: []` | `empty_result_is_valid` | `test_empty_results` |
+| FR-031 | FR-002 also allows `get` on `pm/pkg/adom/{adom}` and `pm/config/adom/{adom}/_package/status`, the ADOM name percent-encoded | User Story 5, `api-behavior.yml` | `test_client_refuses_write_methods`, `test_package_urls` |
+| FR-032 | `package` is read for each ADOM of the `adom` resource, and only when the configuration maps it: the package tree paged without `fields`, and the package status in one request without `range` or `fields` | User Story 5, scenario 1; probe of 2026-12-14 | `test_package_requests` |
+| FR-033 | Package rows, `path` and `folder_path` come from the tree as described under Resources, folders flattened at any depth | User Story 5, scenario 3 | `test_package_folders` |
+| FR-034 | `install_targets` is built as described under Resources. Loading `package` reads the `device` resource (from the cache when already read) only when a `scope member` entry has no `vdom` | User Story 5; the customer repository's reader treats a missing `vdom` as `root` | `test_package_install_targets` |
+| FR-035 | `protected_vdoms` is built as described under Resources | User Story 5, scenario 2; the FortiGate runs the package installed last | `test_package_protected_vdoms` |
+| FR-036 | One warning per run reports: the number of (device, VDOM) pairs that are install targets of two or more packages, of which the number resolved by the package status, with up to 5 `adom/device/vdom` examples naming the kept and dropped packages; and the number of device group entries left out | Edge cases | `test_package_warning` |
+| FR-037 | The package tree and the package status accept `data: []` | `empty_result_is_valid` | `test_empty_results` |
 
 ### Key Entities
 
@@ -211,6 +262,14 @@ itself stays in the row unchanged.
   `local-intf`, or null), `platform_mapping` (list of model mappings), plus the added `adom`, `mapped_interfaces`
   and `mapped_zones`. FortiManager's built-in normalized interfaces (most of the rows on the live system) carry only
   `platform_mapping`.
+- **Policy package**: `name`, `oid`, `obj ver`, `type` (`pkg`; `folder` for a folder node, with its children in
+  `subobj`), `package settings` (integers under hyphenated keys: `central-nat` and `consolidated-firewall-mode`,
+  1 = on; `ngfw-mode`, 0 = profile-based; `fwpolicy-implicit-log` and others), `scope member` (list of
+  `{name: device, vdom}`, missing when empty), plus the added `adom`, `path`, `folder_path`, `install_targets` and
+  `protected_vdoms`.
+- **Package status**: one row per (device, VDOM) with an installed or assigned package: `dev`, `vdom`, `pkg` (the
+  package name, no folder seen), `status` (string), `flags`, `stype` and `type` (integers). Not returned as a
+  resource.
 
 ## Implementation constraints
 
@@ -241,11 +300,14 @@ itself stays in the row unchanged.
 - **SC-005**: against the live FortiManager, `diff` with `normalized_interface` mapped lists every
   normalized interface of the three ADOMs (the count `option: ["count"]` returns), and a second `diff` after `sync` shows no
   change.
+- **SC-006**: against the live FortiManager, `diff` with `package` mapped lists every policy package of the three
+  ADOMs, each VDOM is in the `protected_vdoms` of at most one package, and a second `diff` after `sync` shows no
+  change.
 
 ## Assumptions
 
 - Session login (user name and password) was validated against the live system. API key login is in scope and tested with fakes; validating it live needs an API key from the customer.
 - 50 records per page is accepted on every list; larger pages were not tested.
 - The mapping to Infrahub kinds (`SecurityFortimanager`, `SecurityFortimanagerAdom`, `NetworkFirewall`,
-  `NetworkFirewallVdom`) is written in the customer's repository with the `infrahub-managing-sync-configs` skill,
+  `NetworkFirewallVdom` and the kinds added later) is written in the customer's repository with the `infrahub-managing-sync-configs` skill,
   not here.

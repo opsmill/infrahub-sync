@@ -130,6 +130,8 @@ class FortimanagerClient:
             or re.fullmatch(rf"pm/config/device/{NAME_SEGMENT}/global/system/interface", endpoint) is not None
             or re.fullmatch(rf"pm/config/device/{NAME_SEGMENT}/vdom/{NAME_SEGMENT}/system/zone", endpoint) is not None
             or re.fullmatch(rf"pm/config/adom/{NAME_SEGMENT}/obj/dynamic/interface", endpoint) is not None
+            or re.fullmatch(rf"pm/pkg/adom/{NAME_SEGMENT}", endpoint) is not None
+            or re.fullmatch(rf"pm/config/adom/{NAME_SEGMENT}/_package/status", endpoint) is not None
         )
 
     def _send(self, payload: dict[str, Any], endpoint: str) -> requests.Response:
@@ -248,8 +250,9 @@ class FortimanagerClient:
         """Read status or all offset pages, rejecting missing or malformed data."""
         records: list[dict[str, Any]] = []
         offset = 0
+        single = endpoint == "sys/status" or endpoint.endswith("/_package/status")
         while True:
-            params: dict[str, Any] = {} if endpoint == "sys/status" else {"range": [offset, self.page_size]}
+            params: dict[str, Any] = {} if single else {"range": [offset, self.page_size]}
             if fields is not None:
                 params["fields"] = fields
             result = self.request("get", endpoint, **params)
@@ -260,7 +263,7 @@ class FortimanagerClient:
                 msg = f"FortiManager: {endpoint}: missing or malformed data"
                 raise FortimanagerError(msg)
             records.extend(_without_credentials(data))
-            if endpoint == "sys/status" or len(data) < self.page_size:
+            if single or len(data) < self.page_size:
                 break
             offset += self.page_size
         if not records and (endpoint in {"sys/status", "dvmdb/adom"} or endpoint.endswith("/system/interface")):
@@ -300,7 +303,12 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
 
     def _resource_fields(self, resource: str) -> list[str] | None:
         """Select API inputs while excluding synthetic outputs and credentials."""
-        fields = {"device": {"name", "oid", "vdom"}, "interface": {"name", "vdom"}, "zone": {"name"}}[resource]
+        fields = {
+            "device": {"name", "oid", "vdom"},
+            "interface": {"name", "vdom"},
+            "zone": {"name"},
+            "package": {"name", "type", "scope member"},
+        }[resource]
         environment = Environment(autoescape=False)  # parsed only, never rendered
         FortimanagersyncModel._add_custom_filters(environment, {})
         del environment.globals["record"]  # Keep whole-row access visible during input discovery.
@@ -317,7 +325,17 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
             outputs = {transform.field.split(".")[0] for transform in element.transforms or []} - inputs
             mapped = {field.mapping.split(".")[0] for field in element.fields if field.mapping}
             fields |= inputs | (mapped - outputs)
-        synthetic = {"adom", "local_id", "record", "mapped_interfaces", "mapped_zones"}
+        synthetic = {
+            "adom",
+            "local_id",
+            "record",
+            "mapped_interfaces",
+            "mapped_zones",
+            "path",
+            "folder_path",
+            "install_targets",
+            "protected_vdoms",
+        }
         if resource in {"interface", "zone"}:
             synthetic.add("device")
         if resource == "zone":
@@ -388,10 +406,94 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
                     )
         elif resource == "normalized_interface":
             rows = self._normalized_interface_rows()
+        elif resource == "package":
+            rows = self._package_rows()
         else:
-            msg = "FortiManager: mapping must be status, adom, device, vdom, interface, zone or normalized_interface"
+            msg = "FortiManager: mapping must be status, adom, device, vdom, interface, zone, normalized_interface or package"
             raise ValueError(msg)
         self._records[resource] = deepcopy(rows)
+        return rows
+
+    def _package_nodes(
+        self, nodes: list[dict[str, Any]], adom: dict[str, Any], folders: tuple[str, ...] = ()
+    ) -> list[dict[str, Any]]:
+        """Flatten folder children while preserving each package's original fields."""
+        rows = []
+        for node in nodes:
+            parts = (*folders, node["name"])
+            if node.get("type") == "folder":
+                rows.extend(self._package_nodes(node.get("subobj") or [], adom, parts))
+                continue
+            path = "/".join(parts)
+            rows.append(
+                {
+                    **node,
+                    "adom": adom["name"],
+                    "path": path,
+                    "folder_path": "/".join(folders) or None,
+                    "local_id": f"{adom['oid']}/{path}",
+                }
+            )
+        return rows
+
+    def _package_rows(self) -> list[dict[str, Any]]:
+        """Resolve install targets and use ADOM package status to disambiguate shared VDOMs."""
+        rows: list[dict[str, Any]] = []
+        conflicts = resolved = groups = 0
+        examples: list[dict[str, Any]] = []
+        devices: set[tuple[str, str]] | None = None
+        for adom in self._fetch("adom"):
+            name = adom["name"]
+            encoded = quote(name, safe="")
+            packages = self._package_nodes(self.client.rows(f"pm/pkg/adom/{encoded}"), adom)
+            status = {
+                (row["dev"], row["vdom"]): row["pkg"]
+                for row in self.client.rows(f"pm/config/adom/{encoded}/_package/status")
+            }
+            targets: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for package in packages:
+                package["install_targets"] = []
+                for member in package.get("scope member") or []:
+                    device, vdom = member["name"], member.get("vdom")
+                    if not vdom:
+                        if devices is None:
+                            devices = {(row["adom"], row["name"]) for row in self._fetch("device")}
+                        if (name, device) not in devices:
+                            groups += 1
+                            continue
+                        vdom = "root"
+                    pair = [device, vdom]
+                    if pair not in package["install_targets"]:
+                        package["install_targets"].append(pair)
+                        targets.setdefault((device, vdom), []).append(package)
+                package["protected_vdoms"] = deepcopy(package["install_targets"])
+            for pair, candidates in targets.items():
+                if len(candidates) < 2:
+                    continue
+                conflicts += 1
+                selected = [p for p in candidates if status.get(pair) in {p["name"], p["path"]}]
+                kept = selected or candidates
+                dropped = [p for p in candidates if p not in kept]
+                resolved += bool(selected)
+                for package in dropped:
+                    package["protected_vdoms"].remove(list(pair))
+                if len(examples) < 5:
+                    examples.append(
+                        {
+                            "vdom": f"{name}/{pair[0]}/{pair[1]}",
+                            "kept": [p["path"] for p in kept],
+                            "dropped": [p["path"] for p in dropped],
+                        }
+                    )
+            rows.extend(packages)
+        if conflicts or groups:
+            log.warning(
+                "FortiManager package target conflicts",
+                conflicts=conflicts,
+                resolved=resolved,
+                device_groups=groups,
+                examples=examples,
+            )
         return rows
 
     def _normalized_interface_rows(self) -> list[dict[str, Any]]:
