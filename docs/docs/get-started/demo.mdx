@@ -142,7 +142,17 @@ Open Infrahub at `http://127.0.0.1:8000`, log in with `admin` and `infrahub`, an
 
 Create a plan for the same branch again, in the tab that you used before. After a successful apply, the new plan lists no creates, because the branch already holds the data of the dataset.
 
-To import again into an empty branch, run `uv run infrahub-sync demo prepare netbox` with a new `--branch` name and the same addresses as before. The command reports `unchanged` for a schema and a sync configuration that Infrahub already holds. See [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) for its options, and for how to prepare a Sync service and an Infrahub that you already run instead of the local demo.
+To import again into an empty branch, export the variables that the end of the `dev.demo` output printed, then prepare a new branch:
+
+```bash
+uv run infrahub-sync demo prepare netbox \
+  --netbox-url http://netbox:8080 \
+  --infrahub-url http://infrahub-server:8000 \
+  --infrahub-address http://127.0.0.1:8000 \
+  --branch netbox-demo-2
+```
+
+`--netbox-url` and `--infrahub-url` are the addresses that the worker uses on the container network; `dev.demo` registered the sync configuration with these two addresses. `--infrahub-address` is the address of Infrahub from your machine, the `INFRAHUB_ADDRESS` value of the output. The command reports `unchanged` for the schema and the sync configuration, which it loaded and registered before, and creates the branch `netbox-demo-2`. Then create a plan for `netbox-demo-2`. See [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) for its options, and for how to prepare a Sync service and an Infrahub that you already run instead of the local demo.
 
 If a sync fails, see [Recover a failed sync](../history-and-recovery/recover.mdx).
 
