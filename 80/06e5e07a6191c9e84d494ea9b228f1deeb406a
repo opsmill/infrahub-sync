@@ -1,0 +1,83 @@
+tests/test_rust_core_packaging.py
+  s_b7e7dfd2f0ad03::t_c13a74fe1eb9e7 16,18,105-129
+  s_b7e7dfd2f0ad03::t_a5564d41b104c0 9-11
+  s_b7e7dfd2f0ad03::t_74440f0d93cd2a 17
+  s_b7e7dfd2f0ad03::t_4d5d8ec95a6eea 130-131
+dev/specs/039-table-comparison-core/contracts/rust-core.md
+  s_b7e7dfd2f0ad03::t_6bfc8529bb5990 206,209-227,229-230,233-242,245-271,273-297,305-307,313-332
+rust/infrahub-sync-core/pyproject.toml
+  s_b7e7dfd2f0ad03::t_5940893bf29e4a 33-34,42-43
+dev/specs/039-table-comparison-core/tasks.md
+  s_b7e7dfd2f0ad03::t_966a5503304a0f 186-189
+tests/helpers/scripted_infrahub.py
+  s_b7e7dfd2f0ad03::t_f6ac768b295a20 1-172
+dev/specs/039-table-comparison-core/research.md
+  s_b7e7dfd2f0ad03::t_fa8a80473d0808 1301-1371
+rust/infrahub-sync-core/src/read.rs
+  s_b7e7dfd2f0ad03::t_23872fd559bea8 847,851
+  s_b7e7dfd2f0ad03::t_9c4466037f0b20 133-137,172-175,224-227,238-241,273-277,620,782-786,808-811,873-875,887-893,903-907,921-924,1113-1115,1199-1202,1267-1270,1298-1303,1315-1317,1357-1361,1364-1372,1418-1421,1425-1427,1453-1457,1532-1535,1545-1548,1550-1553,1556-1559
+  s_b7e7dfd2f0ad03::t_4c770d1adafacc 1384,1386-1393
+  s_b7e7dfd2f0ad03::t_923e18b4363ed6 1-132,138-171,177-223,228-237,242-272,278-619,621-781,787-807,812-846,848-850,852-872,876-886,894-902,908-920,925-1112,1116-1198,1203-1266,1271-1297,1304-1314,1318-1356,1362-1363,1373-1383,1385,1394-1417,1422-1424,1428-1452,1458-1531,1536-1544,1549,1554-1555,1560-1569
+  s_b7e7dfd2f0ad03::t_6f9c5ed1cd1119 176
+infrahub_sync/infrahub_errors.py
+  s_b7e7dfd2f0ad03::t_68ab24639f733f 407-408,411-412
+  s_b7e7dfd2f0ad03::t_a0e9c27df7703b 21,29,88-89,91-96,173,179-183,300-335,337-339,341-346,348-350,352-354,356-406,409-410,413-459
+  s_b7e7dfd2f0ad03::t_74440f0d93cd2a 336,340,347,351,355
+rust/infrahub-sync-core/infrahub_sync_core.pyi
+  s_b7e7dfd2f0ad03::t_74440f0d93cd2a 263,266,272,275
+  s_b7e7dfd2f0ad03::t_3e7aca5f627495 7,189-200,244-262,264-265,267-271,273-274,276-484
+rust/infrahub-sync-core/src/lib.rs
+  s_b7e7dfd2f0ad03::t_e5b03dc1d4d56a 9,16,42-44
+rust/infrahub-sync-core/src/python.rs
+  s_b7e7dfd2f0ad03::t_e5b03dc1d4d56a 9,21,46,309-311,475-494
+  s_b7e7dfd2f0ad03::t_9c4466037f0b20 94-108,323-327,340-347,360-367,377-382,387-392,402-414,420-423,434-449,454-457,462-467,498-510,533-547,588-593,598-601,671-683,685-703
+  s_b7e7dfd2f0ad03::t_454f64114667d5 495
+infrahub_sync/potenda/__init__.py
+  s_b7e7dfd2f0ad03::t_e88a5a07a61e84 22,185-189,191-195
+rust/infrahub-sync-core/src/store.rs
+  s_b7e7dfd2f0ad03::t_9c4466037f0b20 977-980
+  s_b7e7dfd2f0ad03::t_2fce3a83f0c720 969-976,981-998,1154-1160
+  s_b7e7dfd2f0ad03::t_03653629b874ea 1161
+tests/records/test_infrahub_read_binding.py
+  s_b7e7dfd2f0ad03::t_74440f0d93cd2a 16
+  s_b7e7dfd2f0ad03::t_a71556ecedf639 41,44
+  s_b7e7dfd2f0ad03::t_bd0c6c48fdb0cf 1-15,17-40,42-43,45-71,73-94,96-146,148-226,228-337,339-429,434-447,452-531
+  s_b7e7dfd2f0ad03::t_1a065bf4327c73 72,95,147,227,338,430-433,448-451
+rust/infrahub-sync-core/Cargo.toml
+  s_b7e7dfd2f0ad03::t_d82621b9a59c2b 27-28
+infrahub_sync/records.py
+  s_b7e7dfd2f0ad03::t_e5b03dc1d4d56a 52
+infrahub_sync/service/failure_cause.py
+  s_b7e7dfd2f0ad03::t_74440f0d93cd2a 243-246
+  s_b7e7dfd2f0ad03::t_d0982d237634e5 53-56,252-256,258,265,598
+tests/service/test_infrahub_read_failures.py
+  s_b7e7dfd2f0ad03::t_031f2a769b2655 195-196
+  s_b7e7dfd2f0ad03::t_74440f0d93cd2a 16,49-52,73-77
+  s_b7e7dfd2f0ad03::t_9b2b9d4a5ce46a 1-15,17-48,53-72,78-194,197-267
+rust/Cargo.lock
+  s_cb226eb39af0e3::t_194aab2b5e2e30 641
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8006e5e07a6191c9e84d494ea9b228f1deeb406a",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cb226eb39af0e3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a7cc34b059754278b",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
