@@ -36,11 +36,35 @@ proven by a live test):
   default filter and no human-friendly ID. The time of the apply comes from one request for each operation,
   not from the kind of mutation.
 
+**What the independent review read in the server code** ([independent review](critiques/critique-independent-20261214.md),
+E5, E8 and P2; read at `infrahub-v1.11.9` and at `v1.12.5-55-g52a00dea28`; code reading, not a live test):
+
+- graphql-core runs the root fields of a mutation one after the other (`execute_fields_serially`,
+  `graphql/execution/execute.py`). So the aliases of one group run in the order of the request.
+- Each mutation opens its own database transaction (`core/node/create.py`, `mutations/main.py`), and the
+  mutation fields are nullable (`graphql/manager.py`). So a refused alias answers `null` and an error whose
+  `path[0]` is that alias, and the other aliases keep what they wrote. This is fact 3, read from the code.
+- Infrahub sends the answer's `data` beside its `errors` (`backend/infrahub/graphql/app.py` at 1.12.5). Whether
+  1.11.9 does the same is checked by the live test.
+- `find_object`, which `<Kind>Update` uses, falls back to the kind's default filter for an id that is not a
+  UUID (`core/manager.py`). The upsert does not. The apply always sends a recorded or found UUID.
+- `mutate_update` and `mutate_upsert` are decorated with `@retry_db_transaction`; `mutate_create` is not, at
+  either tag (`graphql/mutations/main.py`). A create sent through the upsert was retried by the server after
+  a transient database error; a `<Kind>Create` is not, and the apply then stops. How often this happens with
+  5 groups of creates at the same time is not known.
+
 **Decision**: a new opt-in test file `tests/integration/test_infrahub_grouped_write_integration.py` checks
-the three facts, on the development Infrahub (1.11.9, the version `development/docker-compose.infrahub.yml`
-and `tasks/bench.py` pin) and on 1.12.5 (`VERSION=1.12.5`). The existing shrink test and keyed-write test
-are changed to send `Update`. These tests run before the update path is written (tasks, phase 2), and their
-outcome is recorded in this file:
+the three facts, and two more (independent review E5 and P2), on the development Infrahub (1.11.9, the
+version `development/docker-compose.infrahub.yml` and `tasks/bench.py` pin) and on 1.12.5
+(`VERSION=1.12.5`):
+
+- the answer to a partly refused group holds `data` with the id of each alias that succeeded, read from the
+  raw response (R4), and each error's `path[0]` names its alias, in the order of the request;
+- 5 groups of 20 creates of one kind, sent at the same time, 10 times: the count of transient database
+  errors. The result goes into the new ADR (R13).
+
+The existing shrink test and keyed-write test are changed to send `Update`. These tests run before the update
+path is written (tasks, phase 2), and their outcome is recorded in this file:
 
 - if `Update` replaces the list: updates send the list as today (spec D4);
 - if it merges: every update with a cardinality-many relationship reads the node's current peers and writes
@@ -48,7 +72,11 @@ outcome is recorded in this file:
 - if the stale-id answer differs: `_refuse_stale_destination_id` matches the new answer; if no answer proves
   that nothing was written, the operation is recorded as not proven;
 - if a refused mutation of a group can have written: it is recorded with `wrote = None`, which is the
-  default of this plan anyway (R8).
+  default of this plan anyway (R8);
+- if 1.11.9 does not send `data` beside `errors`: the aliases without an error in such an answer are
+  recorded as not confirmed, as the spec recorded them before the independent review (P2);
+- if creates sent at the same time meet transient database errors: the count goes into the new ADR, and
+  the documentation of the settings names it; the apply does not send a refused `Create` again (FR-021).
 
 **Alternatives**: keep the upsert for updates only. Rejected: the product owner's decision covers both.
 
@@ -60,8 +88,8 @@ new, so that no unmapped optional one-peer relationship renders as `null` (ADR 0
 the id is set on the node as today (`node.id = operation.destination_id`), which the SDK renders as
 `data.id`. The selection of the answer is `ok` and `object { id }`.
 
-In the one-at-a-time path, the adapter sends the same rendered mutation with `client.execute_graphql`, not
-`node.save`, because `save` chooses the mutation from the node's state and would send an upsert or an
+In the one-at-a-time path, the adapter sends the same rendered mutation as a group of one, through the raw
+request of R4, not with `node.save`, because `save` chooses the mutation from the node's state and would send an upsert or an
 update of a node marked existing. The checks before the write (`UnkeyedCreateRefusedError`,
 `UnaccountedIdentityComponentError`, `ReviewedPayloadFieldMissingError`, `NullRelationshipValueError`, the
 emptied one-peer render check) stay, unchanged.
@@ -79,8 +107,9 @@ emptied one-peer render check) stay, unchanged.
 With `Create`, Infrahub refuses a create whose key exists. In a first apply this happens when the node was
 created outside Sync after the plan, or by an earlier run that failed. **Decision**: the apply stops and
 names the operation with Infrahub's message, `wrote = None` unless R1 shows a refused mutation writes
-nothing; the operator makes a new plan, which records the node as an update. A resume does not hit this
-case for nodes it wrote itself, because of R10. This changes the behavior described in
+nothing; the operator makes a new plan, which records the node as an update. A resume does not send a `Create` for a
+node whose key it finds (R10). It updates such a node only when the node's lineage shows that this import
+wrote it; otherwise it refuses the operation before any write, as a first apply stops on it. This changes the behavior described in
 [planned-write-and-apply.md](../../knowledge/planned-write-and-apply.md) ("a create whose identity already
 exists converges onto the existing object"), and the documentation says so (FR-022).
 
@@ -92,17 +121,49 @@ exists converges onto the existing object"), and the documentation says so (FR-0
 - each mutation is rendered with `render_input_block` and `render_query_block` of
   `infrahub_sdk.graphql.renderers`, from `_generate_input_data` and `_generate_mutation_query`;
 - the variables of all mutations are declared once (the SDK names each with a unique identifier);
-- the request is sent with `client.execute_graphql(..., branch_name=client.default_branch,
-  tracker="mutation-planned-group")`.
+- the request is sent as a raw request, not with `client.execute_graphql`: the adapter keeps a second SDK
+  client, built from a copy of the adapter client's `Config` with `rate_limit_retry_enabled` false and
+  `retry_on_failure` false, and calls its `_post(url=_graphql_url(branch_name=default_branch),
+  payload={"query", "variables"}, headers=_request_headers(tracker="mutation-planned-group"))`. `_post` keeps
+  the SDK's login, its new login after an expired token and its recorder, and returns the `httpx.Response`
+  without reading it. The delta mutations of R5 go through the same path.
 
-`_generate_mutation_query` is a private SDK call, as `_generate_input_data` already is in
-`apply_planned_operation`. ADR 0012 removed three private calls; this design brings back one of them. The new
-ADR records it (R13). A test pins the rendered request for one create and one update, so an SDK change
-that alters the render fails a unit test.
+Why a raw request (independent review P2 and E3; read in infrahub-sdk 1.24.0 as installed,
+`infrahub_sdk/client.py`):
 
-**Answer**: on success, `data["m<i>"]["object"]["id"]` is each node's id. When the answer holds errors,
-SDK 1.24 raises `GraphQLError` with `errors` only (`graphql_error_from_response` in
-`infrahub_sdk/exceptions/factory.py`); the response data are dropped. Each error's `path[0]` names its alias.
+- `execute_graphql` raises `graphql_error_from_response(errors=...)` as soon as the answer holds `errors`,
+  and returns `response["data"]` only when it holds none (lines 2747-2758). The ids of the aliases that
+  succeeded in a partly refused group are therefore lost.
+- The SDK's resend after HTTP 429 (`RateLimitRetryHandler.send`, `infrahub_sdk/rate_limit.py`) is a property
+  of the client: `_request` wraps every request of the client in it (lines 4435-4441). It sleeps with
+  `time.sleep` and cannot read a stop signal (R8). No argument of one request turns it off, so a second
+  client is needed.
+- With the resend turned off, `execute_graphql` lets an HTTP 429 fall through to the JSON decoding of its
+  body (lines 2736-2745), so the caller cannot read the status or the `Retry-After` and
+  `X-Infrahub-Admission` headers. `_post` returns them.
+
+Private SDK calls: `_generate_input_data` is called today; `_generate_mutation_query`, `_post`,
+`_graphql_url` and `_request_headers` are added. ADR 0012 removed three private calls; this design brings
+back one of them and adds three more. The new ADR records them (R13). A test pins the rendered request for
+one create and one update, and a test pins the four private names, so an SDK change that alters them fails a
+unit test. Whether `Config` accepts a copy with changed fields (`model_copy(update=...)`) is checked by T002.
+
+**Answer**: the adapter reads the status, then the JSON body:
+
+- HTTP 429: R8, "HTTP 429".
+- A body that is not JSON, or a status other than 200 without a GraphQL body: every write of the group is
+  not confirmed.
+- A JSON body: `data["m<i>"]["object"]["id"]` confirms the write of alias `m<i>`; an error whose `path[0]` is
+  `m<i>` refuses it; an alias with neither (`null` without its own error, or an error that names no alias)
+  is not confirmed. The error messages of the answer are kept per alias, never the request's variables.
+
+**Alternatives**:
+
+- Keep `execute_graphql` and record the other aliases of a partly refused group as not confirmed (the design
+  before the independent review). Rejected: a refused alias of 20 would leave 19 written operations
+  unconfirmed, hold back the saved position, and send 19 more operations to the resume check.
+- Turn off the SDK's 429 resend on the adapter's only client. Rejected: the reads of the plan and of peer
+  resolution can be sent again safely, and keep the SDK's resend.
 
 ## R5. Operations sent alone, and the ADR 0074 delta
 
@@ -116,15 +177,18 @@ SDK 1.24 raises `GraphQLError` with `errors` only (`graphql_error_from_response`
   `Update` in the same way as below.
 - An update whose current peers are read only because an owner is set (fewer than 10 peers to resolve)
   stays in a group. Its current-node read happens in the preparation, on the dispatching thread.
+- The delta of an ADR 0074 update: its `RelationshipRemove` and `RelationshipAdd` mutations are sent by the
+  worker thread of its group, after the group's answer confirmed its `Update`, one page per mutation as
+  today, through the raw request of R4. This holds also when another alias of the same group was refused:
+  a confirmed `Update` still gets its deltas. The worker thread checks the stop signal of R8 before each
+  page. The operation counts as applied only when every delta mutation was answered without error. A
+  failed delta mutation makes the operation failed with `wrote = None`; a delta not sent because the stop
+  signal was set makes the operation not confirmed.
 - File objects: whether an operation of a saved plan can carry file content is not known. Its payload is a
   reviewed mapping of values, and #485 says that only `save` uploads a file. Before such an operation moves
   from `save` to the new mutation, a task reads the SDK's `save` path for a node with file object support and
   records whether it uploads anything for a planned payload; if it does, such operations keep a `save` of
-  their own, with `Create` semantics for a create, and the update path is decided then. Its `RelationshipRemove` and
-  `RelationshipAdd` mutations are sent by the worker thread of its group, after the group's answer confirmed
-  its `Update`, one page per mutation as today. The operation counts as applied only when every delta
-  mutation was answered without error. A failed delta mutation makes the operation failed with `wrote =
-  None`.
+  their own, with `Create` semantics for a create, and the update path is decided then.
 
 **Alternative**: group the delta mutations too. Rejected for this spec: the `changed` scenario's figures do
 not show the deltas as a cost; measured cost first.
@@ -160,9 +224,11 @@ operation id, a hash, so the kinds of one tier alternate and such groups would h
 - `write_group_limits() -> WriteGroupLimits`: the batch size and the number of groups in flight;
 - `prepare_planned_write(operation, peers, existing_id) -> PreparedWrite`: every check and the render, on
   the dispatching thread; raises the same refusals as today;
-- `send_planned_group(writes) -> GroupOutcome`: one request and its deltas; safe to call from a worker
-  thread; touches no resolver and no store;
-- `existing_create_ids(operations, peers) -> Mapping[str, ExistingNode]`: the resume's existence read (R10).
+- `send_planned_group(writes, stop) -> GroupOutcome`: one request and its deltas; safe to call from a worker
+  thread; touches no resolver and no store; `stop` is the engine's stop signal (a `threading.Event`, R8),
+  read before each request it sends;
+- `existing_create_ids(operations, peers) -> Mapping[str, ExistingNode]`: the resume's existence read and
+  lineage check (R10).
 
 `Potenda.apply_plan` uses `grouped_apply.apply_in_groups` whenever the destination is a
 `GroupedWriteDestination`, at every limit: with limits 1 and 1 each group holds one operation and one group
@@ -187,18 +253,67 @@ Infrahub path, and Peering Manager (#479) and every destination without the capa
   `kind_finished` is called as today, in stored order, as commits are reported.
 - On the first failure, or when `should_stop()` returns true, or when the lock check raises, the engine
   submits no new group, waits for every group in flight, records their outcomes, calls `stopped(index)` with
-  the first position not applied, and raises. The SDK client's HTTP client is shared by the threads, as
-  #485's `_WriteQueue` does.
+  the first position not applied, and raises. The worker threads share the SDK client object, as #485's
+  `_WriteQueue` does; the SDK 1.24.0 opens a new `httpx.Client` for each request
+  (`_default_request_method`, `infrahub_sdk/client.py`), so no HTTP connection is shared.
+- A group is not sent when it would put more than `write_batch_size × write_concurrency` creates and updates
+  between the first operation not yet answered and the last operation sent (independent review E4). The
+  limit on groups in flight alone does not bound that distance: when one group waits, for example on HTTP
+  429, later groups are answered and free their places while the saved position stays behind the waiting
+  group. With this rule, rule 3 of the uncertain window (data-model.md, 500 creates or updates plus
+  `group_span`) is a real bound.
 
 The progress observer saves after 500 commits or 30 s, as today; the number of saves does not change.
 
-**Interrupts and defects** (critique E2): any exception on the dispatching thread that is not an operational
-failure (a cancellation of the flow, `KeyboardInterrupt`, a defect in Sync) stops the loop at once. The engine
-records every operation of a group in flight as unconfirmed, sets `last_sent_position`, calls
-`executor.shutdown(wait=False, cancel_futures=True)` so that no queued group starts, calls `stopped`, and
-re-raises the original exception with `apply_record` attached, as the current loop does. A group already in
-a worker thread can still complete at Infrahub; its operations stay unconfirmed in the record, and the
-uncertain window covers them because it ends at `last_sent_position`.
+**Interrupts and defects** (first critique E2, independent review E3): any exception on the dispatching
+thread that is not an operational failure (a cancellation of the flow, `KeyboardInterrupt`, a defect in Sync)
+stops the loop at once. The engine then:
+
+1. cancels the groups that are queued and not started;
+2. sets the stop signal, a `threading.Event` that each worker thread reads before every request it sends: the
+   group's request, each page of its delta mutations, and each resend after HTTP 429;
+3. waits for the groups already running (`executor.shutdown(wait=True)`), and records their outcomes; a
+   group whose request was not sent because of the signal is recorded as failed with `wrote = False`, and an
+   operation whose delta pages were cut short by the signal as not confirmed;
+4. sets `last_sent_position`, calls `stopped`, and re-raises the original exception with `apply_record`
+   attached, as the current loop does.
+
+The write lock is released only after that wait: the stage leaves its write-lock block
+(`infrahub_sync/service/flow.py`, [apply-guard.md](../../knowledge/apply-guard.md)) only when `apply_plan`
+returns or raises, and `apply_plan` raises only after step 3. So no worker thread of this execution sends a
+request after a resume can take the lock. The wait lasts at most one request for each running thread: a
+thread finishes the request it is sending, which the SDK client's `timeout` bounds (60 s by default), and
+sends no other. A wait before a resend after HTTP 429 ends at once when the signal is set (`stop.wait(delay)`,
+not `time.sleep`).
+
+The same signal is set on an operational failure, a lost lock or `should_stop()`, so that no thread starts a
+new resend or delta page after the engine decided to stop. A request already sent is answered and recorded.
+
+**HTTP 429** (independent review E3 and E6): the SDK's resend after HTTP 429 cannot read the stop signal
+(R4), so it is off for group requests, and the adapter resends itself:
+
+- It resends only an HTTP 429 that carries the header `X-Infrahub-Admission: shed`. Infrahub's admission
+  layer writes that answer before any handler runs, and its source says that a client may resend a request
+  that is not idempotent against a 429 "only if the handler never ran, and the body alone cannot promise
+  that" (`backend/infrahub/api/admission/middleware.py`, present at `infrahub-v1.11.9` and at
+  `v1.12.5-55-g52a00dea28`; the oldest tag that holds it is `infrahub-v1.11.3`).
+- An HTTP 429 without that header, for example from a proxy in front of Infrahub, is not resent: every write
+  of the group is not confirmed, and the apply stops.
+- The wait before each resend is the `Retry-After` of the answer, at most `rate_limit_backoff_max`, or the
+  SDK's jittered backoff from `rate_limit_backoff_base` when the header is absent; the same rule as
+  `RateLimitRetryHandler.next_delay`.
+- The bound: at most `rate_limit_max_retries` resends for one group, each after a wait of at most
+  `rate_limit_backoff_max`. At the defaults (30 and 60 s) a group waits at most 30 × 60 s = 1,800 s, plus
+  the time of its requests. This is a decision of this spec, from the settings of #485; the write lock gives
+  no other bound, because it is a PostgreSQL session lock with no time limit (apply-guard.md).
+- When the resends are used up, the last answer was still a shed 429, so no handler ran: every write of the
+  group is refused with `wrote = False`, and the apply stops.
+- `rate_limit_retry_enabled: false` turns the adapter's resend off: a shed 429 then refuses the group at once,
+  with `wrote = False`.
+
+During that wait the dispatching thread runs no write-lock check for the waiting group: the check that
+authorized it stays the last one until the next group is submitted, as today, where one upsert could wait in
+the SDK's loop (10 × 60 s at the SDK's defaults). The new ADR records the longest wait (R13).
 
 **Log line** (critique E6): at the end of a grouped apply, successful or not, one `structlog` line gives
 the run id, the number of groups sent, `batch_size`, `concurrency`, and the counts of applied, failed and
@@ -212,8 +327,11 @@ after the other, while groups wait. The profile of the `changed` apply (R12) mea
 **Decision**: `ApplyRecord` gains three fields (data-model.md, contracts/apply-record.md):
 
 - `failed_operations`: each operation Infrahub refused, or a check refused, with `wrote` and the message;
-- `unconfirmed_operations`: each operation sent whose outcome is not known (a group that failed as a whole,
-  or a successful alias in a request with errors, spec D6);
+- `unconfirmed_operations`: each operation sent whose outcome is not known: a group that failed as a whole
+  (timeout, lost connection, a body that is not JSON, an HTTP 429 without Infrahub's shed marker), an alias
+  that the answer neither confirms nor refuses, or an `Update` whose delta pages were cut short (spec D6). An
+  alias that answered with its node's id is applied, even when another alias of its group was refused
+  (independent review P2);
 - `last_sent_position`: the highest plan position sent to Infrahub by this execution.
 
 `failed_operation` stays, naming the first operation of `failed_operations` or `unconfirmed_operations` in
@@ -227,7 +345,8 @@ The uncertain window (`resume_view.uncertain_window`) ends at `last_sent_positio
 of the latest write execution carries it, and at the failing operation otherwise (records written before
 this change). When the last save is known to have succeeded and no failure record names a position, the
 window runs through the 500th create or update plus `group_span` (`write_batch_size × write_concurrency`),
-which the observer adds to the progress document. `_last_save_succeeded` compares the marker with the
+which the observer adds to the progress document; the distance rule of R8 keeps the operations sent within
+that span. `_last_save_succeeded` compares the marker with the
 highest applied position below the first failed or unconfirmed one, instead of `applied[-1]`.
 
 **Alternatives**: keep one `failed_operation`. Rejected: a group can fail on several operations, and the
@@ -242,20 +361,69 @@ its first save after 500 commits or 30 s), and such a resume starts at the first
 true, the engine asks `existing_create_ids` for the creates of each group before it prepares them, one query
 per kind of the group.
 
-The key is the one the create coverage check proves (`writable_convergence_reason`,
-`refuse_unkeyed_create_coverage`): the human-friendly ID when the kind has one, which Infrahub keeps unique;
-otherwise the uniqueness constraint the create covers, with each relationship component filtered on
-`<relationship>__ids` of the resolved peer. `verify`'s create key is not reused as it is: for a kind without a
-human-friendly ID it leaves out a constraint component that is a relationship
+The value crosses three calls between the stage and the engine (independent review E10), and each passes it
+on:
+
+1. `execute_run` and `_execute_apply_operation` in `infrahub_sync/execution.py`, which the resume stage of
+   `infrahub_sync/service/flow.py` calls;
+2. the plan applier's `apply_plan` in `infrahub_sync/utils.py`, which calls the engine;
+3. `Potenda.apply_plan` in `infrahub_sync/potenda/__init__.py`.
+
+A test checks that the resume stage reaches `Potenda.apply_plan` with `resume=True`: a value lost on the way
+would leave `resume` false, and the resume would send `Create`.
+
+**The key** (independent review E1) is the first key that the create coverage check finds complete, in the
+order the check reads them: the human-friendly ID, then each uniqueness constraint
+(`infrahub_sync/plan/keying.py`; `writable_convergence_reason`, `refuse_unkeyed_create_coverage`). A kind whose
+human-friendly ID holds a value that the server allocates (`_has_unwritable_hfid_component`) is therefore keyed
+on the constraint its create covers. Each relationship component is filtered on `<relationship>__ids` of the
+resolved peer. `verify`'s create key is not reused as it is: for a kind without a human-friendly ID it leaves
+out a constraint component that is a relationship
 ([planned-write-and-apply.md](../../knowledge/planned-write-and-apply.md#the-progress-marker-and-resume)), so
-one match could be another parent's node and the resume would update the wrong node. A key that cannot be
-expressed as filters is refused before any write (`CreateKeyUnfilterableError`, `wrote = False`), and the
-operator makes a new plan.
+one match could be another parent's node and the resume would update the wrong node.
+
+The read reuses `_create_filters` and `_node_create_key` of `infrahub_sync/adapters/infrahub.py`, which already
+read the keys of many creates of one kind in one query and match each node on its whole key. A key with a
+component that has no value, or whose peer resolves to no node, cannot be filtered: the resume refuses it
+before any write (`CreateKeyUnfilterableError`, `wrote = False`) and the operator makes a new plan. It is
+never read as "no node". The reader `_planned_create_key` returns `None` for that case today, which means "no
+node can match" in `verify`; in a resume, that reading would send `Create`.
+
+**The lineage of a found node** (independent review P1, decided when the review was applied). A create of the
+plan writes the run's source on every attribute value and relationship edge it sends
+([ADR 0031](../../adr/0031-an-import-writes-as-the-account-of-its-token.md); `source=lineage.source.id` in
+`apply_planned_operation`). The source is always set: it is the node the package names in `source`, or the
+import account when it names none (`ResolvedLineage.source`; the manifest records its kind and name in
+`PlanLineageRecord.source`). The owner is not used, because it is `None` when the package names no owner. So
+the existence read asks for the properties of the key's attribute values (`property=True` of the SDK's
+`filters`), and compares the `source` id of each with `lineage.source.id`, which the apply resolved before its
+first write:
 
 - No node: the create is sent as `<Kind>Create`.
-- One node: the create is prepared as an update with that id (`existing_id`), and sent as `<Kind>Update`.
-  Its record entry keeps its original operation id and action.
+- One node whose key attributes all hold the run's source: the create is prepared as an update with that id
+  (`existing_id`), and sent as `<Kind>Update`. Its record entry keeps its original operation id and action.
+- One node with another source, or none: the resume refuses the operation before any write
+  (`CreateNodeExistsError`, `wrote = False`), as a first apply stops on it. The message names the kind, the
+  key and the node's id, says that the node exists in Infrahub and was not written by this import, and that a
+  new plan records it as an update.
 - Several nodes: the operation is refused before any write (`CreateKeyAmbiguousError`, `wrote = False`).
+
+For a key with no attribute (only relationship components), the source of the key's relationship edges is
+read instead. Whether the SDK's `property=True` returns the source of an edge in this read is not verified;
+T027 checks it, and if it does not, such a create is refused as `CreateKeyUnfilterableError`.
+
+Limits of the lineage check:
+
+- It shows that a run with the same source wrote the node, not that the stopped execution did. An earlier run
+  of the same configuration, or another configuration whose package names the same source or uses a token of
+  the same account, also matches.
+- Whether an edit of a value in Infrahub changes its source is not known. If it does, such a node is refused,
+  and a new plan settles it.
+
+**A found create is prepared as an update** (independent review E2): the owner goes only on the edges it adds,
+and the current-peer read and the delta of ADR 0074 apply, as for an update of the plan. In
+`apply_planned_operation` today these depend on `operation.action == "update"`; `prepare_planned_write` takes
+them from `existing_id` as well. The record entry keeps the action `create`.
 
 Every create of the resume is checked, not only those of the uncertain window: the engine does not hold the
 window, and the window can run to the end of the plan after a killed worker. The cost is one read per kind
@@ -265,6 +433,9 @@ and group in a resume only. A first apply sends no read.
 
 - Send `Create` and, on a "node exists" refusal, read the node and send `Update`. Rejected: the refusal
   would have to be recognized from Infrahub's message text.
+- Update every node the check finds, whatever its lineage (the design before the independent review).
+  Rejected: a resume would then update a node created outside Sync, while a first apply of the same plan
+  stops on it (spec D2).
 - Use the `verify` report. Rejected: it is stored for at most 2,000 operations and can be stale.
 
 ## R11. Settings
@@ -281,6 +452,8 @@ and group in a resume only. A first apply sends no read.
 - `rate_limit_retry_enabled`, `rate_limit_max_retries`, `rate_limit_backoff_base`, `rate_limit_backoff_max`:
   passed by `infrahub_sdk_config` to the SDK's `Config`, which has these four fields in SDK 1.24 (defaults
   true, 10, 0.5, 60.0). Sync sets `rate_limit_max_retries` to 30 when the setting is absent, as #485 does.
+  The SDK's resend applies them to the reads; the adapter's own resend of group requests (R8) applies the
+  same four values, and the client of group requests has the SDK's resend off.
 - `retry_on_failure` is not set and stays at the SDK's default, false: a group of creates sent again after a
   timeout could create nodes twice.
 
@@ -300,13 +473,31 @@ The `changed` apply takes about 140 ms per write before this change, for a reaso
 A py-spy profile of one `changed` apply, before and after the change, with the method of
 [measurements/v3-apply-profile.md](measurements/v3-apply-profile.md), records where the time goes.
 
+**A baseline at the base commit** (independent review P5). The `cold` baseline of
+[measurements/baseline-tier-m.json](measurements/baseline-tier-m.json) mixes 7 repetitions at three commits,
+none of them `d014c3420`. The first task measures `cold` and `changed` three times each at `d014c3420`, before
+any code change, and writes `measurements/baseline-d014c3420.json`. The runner at `d014c3420` does not install
+the NetBox adapter, so that measurement uses a temporary worktree at `d014c3420` whose only change is the
+install step of `tasks/bench.py` (`dev.install_demo_adapter` after `start_sync`, the step that T038 adds); its
+diff is stored beside the result. The success criteria SC-001, SC-002 and SC-008 compare with this baseline
+when it exists, and with `baseline-tier-m.json` otherwise; the report says which one it used.
+
+**The default settings are timed too** (independent review P4). Until the product owner answers, the
+shipped default is 1 and 1, which already changes the mutation and runs the grouped loop. SC-008 compares its
+`cold` and `changed` apply times with the baseline, three repetitions each (T043).
+
 ## R13. Documents
 
 **Decision**:
 
 - A new ADR, "A planned write is a Create or an Update, sent in groups", numbered when written. It
-  supersedes ADR 0012, amends ADR 0027 (the resume relies on the existence check, not on the upsert) and
-  ADR 0074 (the delta follows an `Update`, not an upsert).
+  supersedes ADR 0012, amends ADR 0027 (the resume relies on the existence check and the lineage check, not
+  on the upsert) and ADR 0074 (the delta follows an `Update`, not an upsert). It also records:
+    - the reading of constitution principle I in plan.md's constitution check, row I, and the product
+      owner's answer to it (independent review X1);
+    - the private SDK calls of R4;
+    - the longest wait of a group after HTTP 429 (R8) and the wait of an interrupt;
+    - the count of transient database errors of the live check of R1 (independent review E5).
 - `dev/knowledge/planned-write-and-apply.md`: the steps of one operation, the group loop, the record, the
   window, the resume check; `dev/knowledge/apply-guard.md`: one check per group.
 - `docs/docs/adapters/infrahub.mdx`: the settings, a section on the load on the Infrahub server, how to

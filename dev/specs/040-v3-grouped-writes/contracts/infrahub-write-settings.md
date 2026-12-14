@@ -29,8 +29,14 @@ destination:
 
 - `write_batch_size: 1` and `write_concurrency: 1`: each create and update is one request, sent after the
   answer to the previous one.
-- Only an HTTP 429 answer is sent again, after the wait Infrahub gives in `Retry-After` or the backoff.
-  A timeout, a lost connection or an HTTP 5xx answer to a mutation is never sent again (`retry_on_failure`
-  stays off).
+- Only an HTTP 429 answer with the header `X-Infrahub-Admission: shed` is sent again, after the wait
+  Infrahub gives in `Retry-After` or the backoff, at most `rate_limit_backoff_max` each time, and at most
+  `rate_limit_max_retries` times. A group therefore waits at most 30 × 60 s = 1,800 s at the defaults. The
+  adapter sends these resends itself, with the four `rate_limit_*` values, and stops them when the apply
+  stops; the SDK's own resend is off for mutation requests and stays on for reads.
+- A timeout, a lost connection, an HTTP 5xx answer, or an HTTP 429 without the shed header, to a mutation is
+  never sent again (`retry_on_failure` stays off).
+- `rate_limit_retry_enabled: false` turns the resend off for reads and mutations: a shed HTTP 429 then stops
+  the apply, with the group's operations proven not written.
 - The settings are part of the configuration version. A plan applies only with the version it was made
   with, so a new value needs a new version and a new plan.

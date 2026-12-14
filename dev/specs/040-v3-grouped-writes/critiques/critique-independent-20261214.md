@@ -217,3 +217,41 @@ Not verified:
 Sources as read: the #485 code from a local reference of `perf/infrahub-grouped-writes` (the fetch failed);
 the SDK from the main checkout's environment (1.24.0); the Infrahub line numbers at `v1.12.5-55-g52a00dea28`,
 55 commits after the tag the links name.
+
+---
+
+## Actions taken
+
+Applied on 2026-12-14. A baseline task was inserted first, so every task number above is one lower than in
+[tasks.md](../tasks.md) now: T002 here is T003 there, T038 here is T039 there, and so on.
+
+- E3: applied. Stop signal, wait for the running groups, lock released after the wait: spec FR-011a,
+  research R8, contracts/grouped-write-surface.md. The SDK's 429 resend is off for group requests; the
+  adapter resends itself, checks the signal before each resend, and waits at most `rate_limit_max_retries` ×
+  `rate_limit_backoff_max` (30 × 60 s = 1,800 s at the defaults): spec FR-021, research R8. Cases in T018 and
+  T019, implementation in T020 and T021 (new numbers).
+- X1: applied. Plan, constitution check row I; spec, "Decisions left open"; ADR task T039. The reading
+  needs the product owner's confirmation in the pull request description. The constitution's Governance
+  section has an amendment procedure and no exception procedure, so no exception is proposed; what follows
+  a rejection is recorded as not decided.
+- E4: applied. Distance limit in spec FR-004, research R8 and the data model; test in T009.
+- P1: decided. A found node is updated only when its key values hold the run's `source` (ADR 0031,
+  `lineage.source.id`); otherwise `CreateNodeExistsError`. Spec FR-015, D13 and US3; research R3 and R10;
+  data model `ExistingNode`; tests in T026, error in T007, read in T027.
+- P2: adopted. Raw request through a second SDK client (`_post`), because `execute_graphql` drops `data`;
+  research R4, R5 and R9, spec D6, data model, both contracts; T011, T018, T019, T021.
+- P3: applied. Spec US1 scenarios 3 and 4; test in T009.
+- P4: applied. Spec SC-008; T043 now runs three repetitions of `cold` and `changed`.
+- P5: applied. New task T001 at `d014c3420`; research R12; spec, success criteria; quickstart.
+- E1: applied. Spec FR-015; research R10; tests in T026, implementation in T027.
+- E2: applied. Spec FR-015 and edge cases; research R10; data model `known_id`; tests in T026.
+- E5: applied. Research R1 and R13; spec FR-016; live check in T003; ADR task T039.
+- E6: applied. Spec assumptions, FR-021 and FR-022; research R8; only a 429 with
+  `X-Infrahub-Admission: shed` is resent (verified present at `infrahub-v1.11.9`; oldest tag holding it is
+  `infrahub-v1.11.3`, not 1.11.0); docs task T045.
+- E7: applied. Contract, T015 and T019.
+- E8: applied. Research R1; assertions in T003.
+- E9: applied. Spec US3 and SC-007; T031.
+- E10: applied. Research R10; T028 names the three steps and adds the test.
+- X2: all six applied. Data model defaults and `group_span`; spec US4; spec FR-011; tasks.md US4
+  independent test; research R5.

@@ -34,7 +34,7 @@ New keys, always present:
 
 | Set | The operation is ... |
 | --- | --- |
-| `applied_operations` | written: Infrahub answered with its node id (and confirmed its deltas). |
+| `applied_operations` | written: Infrahub answered with its node id (and confirmed its deltas), also when another operation of its group was refused. |
 | `failed_operations` with `wrote: false` | not written, proven. |
 | `failed_operations` with `wrote: null` | refused by Infrahub; whether it wrote is not proven. |
 | `unconfirmed_operations` | sent; outcome not known. |

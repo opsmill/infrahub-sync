@@ -9,8 +9,8 @@ apply, in the run's summary and failure record, and in the progress document.
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `batch_size` | int | At least 1. From `write_batch_size`, default 20. |
-| `concurrency` | int | At least 1. From `write_concurrency`, default `max_concurrent_execution` (5). |
+| `batch_size` | int | At least 1. From `write_batch_size`, default 1 until the product owner answers (spec, "Decisions left open"); 20 if grouped writes become the default. |
+| `concurrency` | int | At least 1. From `write_concurrency`, default 1 until the product owner answers; `max_concurrent_execution` (5 when not set) if grouped writes become the default. |
 
 With both at 1, each group holds one operation and one group is in flight; the grouped loop still runs,
 so a resume checks its creates.
@@ -28,29 +28,47 @@ What `prepare_planned_write` returns for one operation, on the dispatching threa
 | `query` | dict | The selection of the answer: `ok`, `object { id }`. |
 | `deltas` | tuple | The ADR 0074 relationship deltas to send after the `Update`, or empty. |
 | `alone` | bool | The operation is sent in a request of its own (file objects, pool edges, 10 or more peers to resolve). |
-| `known_id` | str or None | The recorded id of an update, or the id found by the resume check. |
+| `known_id` | str or None | The recorded id of an update, or the id found by the resume check. A create with a `known_id` is prepared as an update (owner on added edges only, ADR 0074 read and delta). |
 
 ### GroupOutcome
 
-What `send_planned_group` returns, one entry for each prepared write of the group.
+What `send_planned_group` returns, one entry for each prepared write of the group. The adapter reads the
+raw answer: its status, its headers, `data` and `errors` (research R4).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `confirmed` | Mapping[position, str] | The node id Infrahub answered for each confirmed write, deltas included. |
-| `refused` | Mapping[position, Refusal] | Infrahub's message for each refused alias, and `wrote` (`False` only when proven, see research R1). |
-| `unconfirmed` | Mapping[position, str] | The writes whose outcome is not known, with the reason (transport failure, timeout, error that names no alias, success in a request with errors). |
+| `confirmed` | Mapping[position, str] | The node id Infrahub answered in `data` for each confirmed write, deltas included, also when another alias of the group was refused. |
+| `refused` | Mapping[position, Refusal] | Infrahub's message for each alias an error's `path[0]` names, and `wrote` (`False` only when proven, see research R1). A group whose resends after a shed HTTP 429 are used up, or whose request was not sent because the stop signal was set, is refused with `wrote = False`. |
+| `unconfirmed` | Mapping[position, str] | The writes whose outcome is not known, with the reason: transport failure, timeout, a body that is not JSON, an HTTP 429 without the shed marker, an alias that the answer neither confirms nor refuses, an error that names no alias, delta pages cut short by the stop signal. |
 
 A defect (an error that is neither an `infrahub_sdk.exceptions.Error` nor an HTTP or transport error)
 propagates to the dispatching thread unchanged, as today.
 
+### ExistingNode
+
+What `existing_create_ids` returns for each create of a resume (research R10).
+
+| Value | Meaning | What the engine does |
+| --- | --- | --- |
+| `none` | No node holds the key. | Sends `<Kind>Create`. |
+| `one(id)` | One node holds the key, and its key values hold the run's source. | Prepares the create as an update with `known_id = id`. |
+| `not_imported(id)` | One node holds the key, and its key values hold another source or none. | Refuses: `CreateNodeExistsError`, `wrote = False`. |
+| `several(count)` | Several nodes hold the key. | Refuses: `CreateKeyAmbiguousError`, `wrote = False`. |
+| `unfilterable` | The key cannot be expressed as a filter, or a component has no value. | Refuses: `CreateKeyUnfilterableError`, `wrote = False`. |
+
 ### Group state transitions
 
 ```text
-open --(full, tier change, alone, peer in flight)--> submitted --(answer)--> answered
+open --(full, tier change, alone, peer in flight)--> waits while the distance limit is reached --> submitted --(answer)--> answered
 answered: each position goes to applied, failed or unconfirmed
 applied positions --(contiguous from the last reported)--> committed(index) reported in stored order
-any failed or unconfirmed position --> no new submit; wait for in-flight; stopped(first not applied); raise
+any failed or unconfirmed position --> no new submit; stop signal set; wait for in-flight; stopped(first not applied); raise
+interrupt or defect --> cancel queued; stop signal set; wait for running; stopped(first not applied); re-raise
 ```
+
+The distance limit (spec FR-004): a group is not submitted when it would put more than
+`batch_size × concurrency` creates and updates between the first operation not yet answered and the last
+operation sent.
 
 ## ApplyRecord (`infrahub_sync/plan/models.py`)
 
@@ -73,7 +91,8 @@ Derived values:
 - `may_have_partially_written`: true when any failed operation has `wrote` other than `False`, or any
   operation is unconfirmed.
 - `applied_operations`: every confirmed operation, in plan order. With groups, it can hold operations after
-  `failed_operation`.
+  `failed_operation`, including the other operations of a partly refused group whose alias answered with a
+  node id (research R4).
 
 Invariant on a completed apply: unchanged (`applied ∪ skipped deletes` equals the plan's operations after
 `start_after`).
@@ -91,7 +110,7 @@ Existing keys: `position`, `operation_id`, `total`, `start_after`, `saved_at`. N
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `group_span` | int | `batch_size × concurrency` of the apply that saved it: how many operations past `position` it could have sent. Absent for a one-at-a-time apply and for documents saved before this change (read as 1). |
+| `group_span` | int | `batch_size × concurrency` of the apply that saved it: how many operations past `position` it could have sent (the distance limit bounds it). The grouped loop always writes it, so at 1 and 1 it is 1. Absent for a destination without the grouped capability and for documents saved before this change (read as 1). |
 
 The column is JSON, so no migration.
 
@@ -102,7 +121,7 @@ The column is JSON, so no migration.
     1. `last_sent_position` of the latest write execution's own failure record;
     2. the failing operation of that record (records written before this change);
     3. when the last save is known to have succeeded: the 500th create or update after the start, plus
-       `group_span` more;
+       `group_span` more; the distance limit of the grouped loop makes this a bound (independent review E4);
     4. otherwise every remaining operation.
 
 ## Settings of the Infrahub destination

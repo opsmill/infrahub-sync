@@ -44,8 +44,13 @@ today.
 
 Not decided yet: whether grouped writes are on by default or only when an operator turns them on (see
 [Decisions left open](#decisions-left-open-for-the-product-owner)). Not known yet, until the live checks of
-this spec run: how `<Kind>Update` treats a peer list on Infrahub, how it answers a stale id, and whether
-Infrahub 1.11.9 keeps the mutations that succeed in a request where another one fails.
+this spec run: how `<Kind>Update` treats a peer list on Infrahub, how it answers a stale id, whether
+Infrahub 1.11.9 keeps the mutations that succeed in a request where another one fails and sends their ids
+beside the errors, and how often creates sent at the same time meet a transient database error, which
+`<Kind>Create` does not retry on the server.
+
+Also not decided yet: whether the move from the upsert to `Create` and `Update`, which applies at every
+setting, falls under constitution principle I (see [Decisions left open](#decisions-left-open-for-the-product-owner)).
 
 ## Sources
 
@@ -116,7 +121,11 @@ of [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
 2. Given that first sync, when the operator runs a second sync with no change in NetBox, then the second
    plan has no operation.
 3. Given a plan whose creates include a node and its parent of the same kind (a location and its parent
-   location), when the apply runs, then the parent's create is answered before the child's create is sent.
+   location), and the parent comes before the child in the plan's stored order, when the apply runs, then
+   the parent's create is answered before the child's create is sent.
+4. Given the same plan, but the child comes before its parent in the stored order (the order sorts by write
+   tier, then by operation id), when the apply runs, then it stops on the child with `PeerNotFoundError`, as
+   before this change. Whether the tier M benchmark holds such a pair is not verified.
 
 ### US2 — A failure in a group stops the apply and names each operation it concerns (P1)
 
@@ -134,8 +143,8 @@ answers a group with a transport error; one live test that refuses one mutation 
 **Acceptance scenarios**:
 
 1. Given a group of 20 creates in which Infrahub refuses one, when the apply handles the answer, then the
-   refused operation is listed as failed with Infrahub's message, the other 19 are listed as not confirmed,
-   and no later group is sent.
+   refused operation is listed as failed with Infrahub's message, each of the other 19 whose alias the
+   answer's `data` confirms with a node id is listed as applied, and no later group is sent.
 2. Given three groups in flight and a transport error on the second, when the apply stops, then the
    operations of the first and third groups that Infrahub confirmed are listed as applied, and every
    operation of the second group is listed as not confirmed.
@@ -146,8 +155,9 @@ answers a group with a transport error; one live test that refuses one mutation 
 
 The worker of a grouped apply stops, or a group partly fails. The operator runs `verify` and `runs resume`,
 or the Sync API resumes the run by itself (ADR 0056). The resume sends the remaining operations of the same
-plan. A create whose node already exists in Infrahub is sent as an update of that node, not as a second
-create.
+plan. A create whose node already exists in Infrahub, written by this import, is sent as an update of that
+node, not as a second create. A create whose node exists but was not written by this import stops the
+resume, as it stops a first apply.
 
 **Why this priority**: with `Create`, sending a create again for a node that exists fails, where the upsert
 converged. The resume of ADR 0027 depends on writes that can be repeated.
@@ -159,17 +169,23 @@ stop in the middle of a grouped apply.
 
 1. Given an apply that stopped after Infrahub created operations past the saved position, when the
    operator resumes the run, then each create of the resume is checked against Infrahub before it is sent,
-   a found node is updated by its id, and the run ends `applied` with no duplicate node.
+   a found node whose values hold this run's source is updated by its id, the run ends `applied`, and each
+   resumed node holds the plan's values and peers.
 2. Given a create whose key two Infrahub nodes hold, when the resume checks it, then the resume refuses
    that operation before any write and names the two nodes' kind and key.
-3. Given an interrupted apply, when the run reports its uncertain operations, then they include every
+3. Given a create whose key one Infrahub node holds, and that node's values hold another source than this
+   run's, or none (a node created outside Sync), when the resume checks it, then the resume refuses that
+   operation before any write, names the kind, the key and the node's id, and says that a new plan records
+   the node as an update.
+4. Given an interrupted apply, when the run reports its uncertain operations, then they include every
    operation that the stopped execution may have sent, including those after the failing operation.
 
 ### US4 — An operator controls the load on Infrahub and can return to one write at a time (P2)
 
 An operator who shares Infrahub with other users sets the group size and the number of groups at the same
-time in the destination settings, or sets both to 1 to send each operation alone, one after the other, as
-before this change.
+time in the destination settings, or sets both to 1 to send each operation alone, one after the other. At 1
+and 1 the number and order of the requests are those before this change, but each request is a
+`<Kind>Create` or a `<Kind>Update`, not an upsert, and a resume checks its creates (FR-015).
 
 **Why this priority**: #485 measured about 4.4 CPUs on the Infrahub server at 20×16, and HTTP 429 answers.
 Other users of the same Infrahub can then see slower answers.
@@ -183,9 +199,11 @@ one mutation per request, one request at a time.
    is one request, and the next request is sent after the answer.
 2. Given `write_batch_size: 0`, or a value that is not an integer, when the configuration is registered,
    then the registration is refused with a finding that names the setting.
-3. Given an Infrahub that answers some requests with HTTP 429, when the apply sends them, then each is sent
-   again after the wait Infrahub asks for, up to `rate_limit_max_retries` times, and the apply ends
-   `applied`.
+3. Given an Infrahub that sheds some requests with HTTP 429 and the header `X-Infrahub-Admission: shed`,
+   when the apply sends them, then each is sent again after the wait Infrahub asks for, up to
+   `rate_limit_max_retries` times, and the apply ends `applied`.
+4. Given an HTTP 429 answer without that header, when the apply receives it, then the group is not sent
+   again, its operations are listed as not confirmed, and the apply stops.
 
 ### US5 — A sync with a few changes is not slower (P2)
 
@@ -230,6 +248,8 @@ stack starts.
   only call that uploads a file. A task checks it before such operations move to the new mutation.
 - A recorded delete is never sent (ADR 0004); it does not close a group.
 - A group whose request times out: every operation of the group is not confirmed.
+- A group that waits on HTTP 429 while later groups are answered: no group is sent past the distance limit
+  of FR-004, so the apply does not run further ahead of its saved position.
 - The write lock is lost between two groups: no further group is sent; the groups in flight are awaited and
   recorded.
 - The progress cannot be saved for 5 minutes: no further group is sent (unchanged rule).
@@ -238,9 +258,11 @@ stack starts.
 - An update whose recorded id no longer exists in Infrahub: refused as `StaleDestinationIdError` when
   Infrahub's answer to `Update` carries the same proof as the upsert's (to be checked, FR-016).
 - A plan with one operation, or none: one group, or no request.
-- A resume finds the node of a create by its key and sends an update: an update sends the owner only on the
-  edges it adds, so the node's values keep the owner they hold. For a node the stopped execution created,
-  that is the run's owner; for a node created outside Sync, the values get no owner from this run.
+- A resume finds the node of a create by its key, and the node's values hold this run's source: the create
+  is prepared as an update (FR-015), so it sends the owner only on the edges it adds, and the node's values
+  keep the owner they hold, which is the run's owner when this import created them.
+- A resume finds the node of a create by its key, and the node's values hold another source or none: the
+  resume refuses the operation before any write, as a first apply stops on that node.
 
 ## Requirements
 
@@ -259,7 +281,9 @@ Grouping and order
     - the next operation must be sent alone (FR-006).
 - **FR-003**: Before a new tier starts, and before an operation whose peer is written by a group in flight,
   the apply MUST wait until every group in flight is answered.
-- **FR-004**: At most `write_concurrency` groups MUST be in flight at the same time.
+- **FR-004**: At most `write_concurrency` groups MUST be in flight at the same time. A group MUST NOT be sent
+  when it would put more than `write_batch_size × write_concurrency` creates and updates between the first
+  operation not yet answered and the last operation sent.
 - **FR-005**: The peers of an operation MUST be resolved before its group is sent, with the resolver of the
   apply, as today.
 - **FR-006**: These operations MUST be sent alone, each in its own request:
@@ -284,12 +308,21 @@ Failure, record and position
 
 - **FR-011**: When a group's answer names a refused operation, or a group fails as a whole, the apply MUST
   send no new group, wait for the groups in flight, and stop with an error that lists each refused operation
-  with its kind, identity and Infrahub's message. The error MUST say that a create refused because its node
-  exists needs a new plan.
+  with its kind, identity and Infrahub's message. Sync does not recognize from Infrahub's message that a
+  create was refused because its node exists (research R10), so the error MUST say, for every refused
+  create, that if its node already exists in Infrahub, a new plan records it as an update.
 - **FR-011a**: When an interrupt or a defect reaches the dispatching thread while groups are in flight (a
-  cancelled flow, a stopped worker), the apply MUST record every operation of those groups as not confirmed,
-  send no new group, and re-raise the original error with the apply record attached, as the current loop
-  does.
+  cancelled flow, a stopped worker), the engine MUST:
+    - cancel the queued groups;
+    - set a stop signal that each worker thread checks before every request it sends: a group's request,
+      a page of its delta mutations, or a resend after HTTP 429;
+    - wait for the running groups, and record their outcomes; an operation whose outcome is not known is
+      not confirmed;
+    - re-raise the original error with the apply record attached, as the current loop does.
+  The write lock MUST be released only after that wait. The wait lasts at most one request for each running
+  thread, which the SDK client's `timeout` bounds (60 s by default); a wait before a resend ends at once when
+  the signal is set. The SDK's resend after HTTP 429 cannot read the signal, so it MUST be off for group
+  requests, and the adapter resends them itself (FR-021).
 - **FR-012**: The apply record MUST name:
     - as applied, each operation whose mutation Infrahub confirmed with the node's id, and whose delta
       mutations, if any, were all confirmed;
@@ -305,20 +338,30 @@ Failure, record and position
   record names it; every remaining operation otherwise.
 - **FR-015**: A resume MUST check each create against Infrahub before sending it. The apply knows that it
   runs as a resume from the stage, not from a saved position: a resume whose earlier execution saved no
-  position starts at the first operation and still checks. The key is the one the create's coverage check
-  proves: the kind's human-friendly ID, or, for a kind without one, the uniqueness constraint the create
-  covers, relationship components included (filtered on the resolved peers' ids):
+  position starts at the first operation and still checks. The key is the first key, the human-friendly ID
+  and then each uniqueness constraint, that the create's coverage check finds complete, relationship
+  components included (filtered on the resolved peers' ids). The check reads the `source` of the found
+  node's key values and compares it with the run's source (ADR 0031):
     - no node: send `<Kind>Create`;
-    - one node: send `<Kind>Update` with that node's id;
+    - one node whose key values hold the run's source: send `<Kind>Update` with that node's id. A create
+      found by the check is prepared as an update: the owner goes only on the edges it adds, and the
+      current-peer read and the delta of ADR 0074 apply;
+    - one node with another source, or none: refuse the operation before any write, as proven not written,
+      as a first apply stops on it; the message names the kind, the key and the node's id;
     - several nodes: refuse the operation before any write, as proven not written;
-    - a key that cannot be expressed as a filter: refuse the operation before any write, as proven not
-      written, and name the kind; the operator makes a new plan.
+    - a key that cannot be expressed as a filter, including a key with a component that has no value: refuse
+      the operation before any write, as proven not written, and name the kind; such a key never counts as
+      "no node". The operator makes a new plan.
 - **FR-016**: Before the design is final, live tests against the development Infrahub (1.11.9) and against
   1.12.5 MUST establish:
     - whether `<Kind>Update` replaces a cardinality-many peer list, and empties it with `[]`;
     - Infrahub's answer to `<Kind>Update` with an id that matches no node;
     - whether Infrahub keeps the mutations that succeed in a request where another mutation fails, and
-      whether a refused mutation of a group wrote nothing.
+      whether a refused mutation of a group wrote nothing;
+    - whether the answer to such a request holds `data` with the ids of the mutations that succeeded, beside
+      its `errors`, and whether each error's `path[0]` names its alias;
+    - how many transient database errors 5 groups of 20 creates of one kind meet when they are sent at the
+      same time: `<Kind>Create` has no database retry on the server, where the upsert had one (research R1).
 
 Write lock and progress
 
@@ -336,11 +379,17 @@ Settings and load
   confirms grouped writes by default, and 1 and 1 until then (see "Decisions left open").
 - **FR-020**: The Infrahub destination MUST accept the settings `rate_limit_retry_enabled` (boolean),
   `rate_limit_max_retries` (integer of at least 0, default 30), `rate_limit_backoff_base` and
-  `rate_limit_backoff_max` (positive numbers), and pass them to the Infrahub SDK's client.
-- **FR-021**: The apply MUST NOT send a mutation request again after a timeout, a lost connection or an HTTP
-  5xx answer. Only an HTTP 429 answer is sent again.
+  `rate_limit_backoff_max` (positive numbers). They govern the Infrahub SDK client's resend of reads, and the
+  adapter's own resend of group requests (FR-021).
+- **FR-021**: The apply MUST NOT send a mutation request again after a timeout, a lost connection, an HTTP
+  5xx answer, or an HTTP 429 answer without the header `X-Infrahub-Admission: shed`. Only an HTTP 429 answer
+  with that header, which Infrahub writes before any handler runs, is sent again: at most
+  `rate_limit_max_retries` times, after a wait of at most `rate_limit_backoff_max` each, so at most
+  30 × 60 s = 1,800 s for one group at the defaults. When the resends are used up, the group's operations are
+  refused as proven not written.
 - **FR-022**: The adapter documentation MUST describe the settings, the load they put on Infrahub, how to
-  return to one write at a time, and the change that a create of a node that already exists now fails.
+  return to one write at a time, the longest wait of a group after HTTP 429 (FR-021), and the change that a
+  create of a node that already exists now fails.
 
 Other destinations and engine boundary
 
@@ -388,13 +437,18 @@ Benchmark
   relies on "a convergent upsert keyed by the recorded destination ID or the complete human-friendly ID".
   The new record states the existence check of the resume (FR-015) instead. It also records that a grouped
   request uses the SDK's private render calls that ADR 0012 removed (`_generate_input_data`,
-  `_generate_mutation_query`), as #485 does. Its number is taken when it is written, because the 039 branch
+  `_generate_mutation_query`), as #485 does, and the private request calls of D6 (`_post`, `_graphql_url`,
+  `_request_headers`). Its number is taken when it is written, because the 039 branch
   may take the next one.
-- **D6. Successful mutations in a request with errors are "not confirmed".** The SDK 1.24
+- **D6. The adapter reads the `data` of a partly refused group** (independent review P2). The SDK 1.24
   `execute_graphql` raises `GraphQLError` with the errors only when a response holds errors, and drops the
-  response data, so the ids of the mutations that succeeded in that request are not known (#485 notes the
-  same). They are recorded as not confirmed, not as applied: a record must not claim a write it cannot show.
-  The resume's existence check (FR-015) then settles them.
+  response data (#485 notes the same). Infrahub sends `data` beside `errors` (read in the server code at
+  1.12.5; checked live on 1.11.9 by FR-016). So the adapter sends a group as a raw request through a second
+  SDK client whose resend after HTTP 429 is off, and reads the status, the headers, `data` and `errors`
+  (research R4). An alias that answered with its node's id is applied; an alias that an error names is
+  refused; an alias with neither is not confirmed: a record must not claim a write it cannot show. If the
+  live check finds no `data` beside `errors` on 1.11.9, the aliases without an error of such an answer are
+  not confirmed, and the resume's existence check (FR-015) settles them.
 - **D7. Uncertain window.** With groups in flight, writes can exist past the failing operation. The
   uncertain window runs through the last operation sent, which the failure record names (FR-014).
 - **D8. Recommended defaults 20 and `max_concurrent_execution` (5).** These are the defaults of #485, and
@@ -402,9 +456,12 @@ Benchmark
   grouped writes by default; until then the defaults are 1 and 1. The load at these defaults on V3 is not known; the benchmark of
   this spec records the CPU of the Infrahub server (SC-006).
 - **D9. The four HTTP 429 settings come in this spec.** Parallel groups are what makes Infrahub answer
-  HTTP 429 (#485 at 20×16). SDK 1.24 already has the four fields; the adapter passes them through and raises
-  the default number of retries from 10 to 30, as #485 does. `retry_on_failure` stays off, because sending a
-  group of creates again after a timeout is not safe (FR-021).
+  HTTP 429 (#485 at 20×16). SDK 1.24 already has the four fields; the adapter passes them to the SDK for
+  reads, applies them in its own resend of group requests, and raises the default number of retries from 10
+  to 30, as #485 does. `retry_on_failure` stays off, because sending a group of creates again after a timeout
+  is not safe (FR-021). The adapter resends only Infrahub's shed answer (independent review E3 and E6):
+  Infrahub's admission code says that a client may resend a request that is not idempotent against a 429
+  only if the handler never ran, which only the `X-Infrahub-Admission: shed` header shows.
 - **D10. Out of this spec, from #485:**
     - member changes without a read: a V3 plan records the planned peers, not the current peers, so the
       removals cannot be computed without the read of ADR 0074;
@@ -416,6 +473,11 @@ Benchmark
   Manager (#479). This meets the constitution's principle VII.
 - **D12. The benchmark runner installs the NetBox adapter in this spec** (FR-025), so that the success
   criteria can be measured again from the repository.
+- **D13. A resume updates a found node only when this import wrote it** (independent review P1, decided on
+  2026-12-14 when the review was applied). A create's values carry the run's source, which is always set
+  (ADR 0031). A node found by the resume check whose key values hold another source, or none, is refused
+  before any write, as a first apply stops on it (D2). The check cannot tell the stopped execution from an
+  earlier run, or from another configuration, with the same source (research R10).
 
 ## Decisions left open for the product owner
 
@@ -426,6 +488,14 @@ Benchmark
   is written. The other choice is a default of 1 and 1, with grouped writes turned on by the operator. The
   plan and the tasks work with either default. Until the product owner answers, the implementation ships
   the default 1 and 1, and the benchmark sets 20 and 5 explicitly (critique X1).
+- **Principle I and the move from the upsert to `Create` and `Update`** (independent review X1). The move
+  applies at every setting, with no setting that returns to the upsert. This spec reads it as outside "new
+  mutating behavior" in the sense of principle I: it writes the same operations of the same reviewed plan,
+  under the same checksum, and adds no new kind of write. It changes how a write fails: a repeated create
+  fails where the upsert converged, which the resume's existence check covers (FR-015). Grouping, which
+  changes the load on Infrahub, stays behind its settings with a default of 1 and 1. This reading needs the
+  product owner's confirmation, asked in the pull request description, and the new ADR records it. What
+  follows if the product owner does not confirm it is not decided.
 
 ## Success criteria
 
@@ -455,17 +525,26 @@ median of the repetitions. The baseline is [measurements/baseline-tier-m.json](m
 - **SC-006**: The median and highest CPU of the Infrahub server and of its database during the `cold` apply,
   and the count of HTTP 429 answers, are recorded at the default settings. No threshold is set: the load at
   these settings is not known.
-- **SC-007**: A resume after a stop in the middle of a grouped apply ends `applied`, with no node created
-  twice and the node counts of SC-004.
+- **SC-007**: A resume after a stop in the middle of a grouped apply ends `applied`, with the node counts of
+  SC-004, and each resumed node holds the plan's values and peers.
+- **SC-008**: At `write_batch_size: 1` and `write_concurrency: 1`, the median `cold` and `changed` apply times
+  are not above the baseline's (independent review P4).
+
+SC-001, SC-002 and SC-008 compare with the baseline measured at `d014c3420` by the first task
+(`measurements/baseline-d014c3420.json`, research R12) when it exists, and with
+[measurements/baseline-tier-m.json](measurements/baseline-tier-m.json) otherwise; the report says which.
 
 ## Assumptions
 
 - Infrahub applies each aliased mutation of a request on its own, and saves the ones that succeed when
-  another fails. #485 states this for Infrahub 1.12.5; for 1.11.9 it is to be checked (FR-016).
+  another fails. #485 states this for Infrahub 1.12.5, and the independent review read it in the server code
+  at 1.11.9 and 1.12.5 (research R1); a live test checks it (FR-016).
 - The Infrahub SDK's synchronous client can send requests from several threads at the same time, as #485's
   `_WriteQueue` does.
-- An HTTP 429 answer means that Infrahub refused the request before it applied any mutation, so sending it
-  again is safe. #485 states that the SDK retries it; this spec relies on the same.
+- An HTTP 429 answer with the header `X-Infrahub-Admission: shed` means that Infrahub refused the request
+  before any handler ran, so sending it again is safe: Infrahub's admission code says so, at 1.11.9 and at
+  1.12.5 (research R8). For an HTTP 429 without that header, for example from a proxy in front of Infrahub,
+  this is not proven, so the apply does not send it again (FR-021).
 - The benchmark machine and NetBox dumps are those of the baseline.
 
 ## Out of scope
