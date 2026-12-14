@@ -1,0 +1,23 @@
+docs/docs/media/architecture.svg
+  s_8c20acb0977a2d::t_1dbc9d09e7ee3b 1
+  s_8c20acb0977a2d::t_f4f3013bf70f48 78
+docs/docs/introduction/architecture.mdx
+  s_8c20acb0977a2d::t_326701c7eedeb1 17
+  s_8c20acb0977a2d::t_084103a2f03a79 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6b619e7aadba7224ebd1f45df0d954ad4e4ec89f",
+  "prompts": {},
+  "sessions": {
+    "s_8c20acb0977a2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e840938-df90-46ba-8121-e89f698c36b4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
