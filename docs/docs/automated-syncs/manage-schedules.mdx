@@ -66,8 +66,8 @@ with SyncClient.from_environment(timeout=30) as client:
   <TabItem value="api" label="HTTP API">
 
 ```bash
-curl --request POST http://127.0.0.1:8000/api/schedules/<schedule_id>/change \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
+curl --request POST http://127.0.0.1:8001/api/schedules/<schedule_id>/change \
+  --header "Authorization: Bearer $INFRAHUB_SYNC_API_TOKEN" \
   --header "Idempotency-Key: change-from-netbox-nightly-1" \
   --header "Content-Type: application/json" \
   --data '{"cron": "0 2,14 * * *"}'
