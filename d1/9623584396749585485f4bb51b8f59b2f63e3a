@@ -1,0 +1,19 @@
+docs/docs/deploy/observe/health.mdx
+  s_8c20acb0977a2d::t_a3d2b3f7a55bdc 114-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d19623584396749585485f4bb51b8f59b2f63e3a",
+  "prompts": {},
+  "sessions": {
+    "s_8c20acb0977a2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e840938-df90-46ba-8121-e89f698c36b4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
