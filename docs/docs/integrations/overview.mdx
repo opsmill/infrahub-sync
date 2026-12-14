@@ -7,6 +7,17 @@ An adapter is the part of Infrahub Sync that connects to one system. A source ad
 
 Choose the adapter before you write the sync configuration. Registration refuses a block that has a setting its adapter does not declare, and each adapter declares which fields the stored credential of its block holds.
 
+## A new deployment has only the Infrahub adapter {#add-an-adapter}
+
+Infrahub Sync includes one adapter, the [Infrahub adapter](./infrahub.mdx). A new deployment has no other adapter: the list of maintained adapters of this release is empty, so the Sync API installs nothing when it starts. Before a sync configuration can name another adapter, add that adapter from a Git repository:
+
+1. An administrator records the `opsmill/infrahub-sync-adapters` repository, which holds the adapters that OpsMill maintains, as an adapter source. The repository is private today, so the adapter source needs a token that can read it. In the web interface, open **Adapters** and choose **Add a source**. With the CLI, run `infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters`. See [Record an adapter source](../deploy/install/adapters.mdx#record-an-adapter-source).
+2. An Adapter Manager or an administrator installs a version of the adapter from that adapter source, with a tag of the form `<adapter>/v<version>`, such as `netbox/v1.0.1`, and the directory of the adapter, such as `adapters/netbox`. The web interface, the CLI, the Python client and the HTTP API can each install a version. See [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version).
+
+{/* TODO(release): when opsmill/infrahub-sync-adapters is public, remove the sentence about the token, and name **Add the OpsMill repository** for the web interface. */}
+
+Until a version of the adapter is active, registration refuses a sync configuration that names it, with the finding `missing-adapter`. The table below gives the directory of each adapter, and the page of each adapter gives its install command. The IP Fabric adapter also needs an additional package index, which [IP Fabric](./ipfabric.mdx) names. [Install and manage adapters](../deploy/install/adapters.mdx) describes who can record an adapter source and install a version, and what an install refuses.
+
 ## How to choose
 
 Answer these questions in order:
@@ -17,27 +28,23 @@ Answer these questions in order:
 
 ## The adapters
 
-Every adapter in the table reads one kind of system. The roles column says which block of a sync configuration may name the adapter: registration refuses a sync configuration that names an adapter in a role its declaration does not allow, with the finding `adapter-role-mismatch`.
+Every adapter in the table reads one kind of system. The roles column says which block of a sync configuration may name the adapter: registration refuses a sync configuration that names an adapter in a role its declaration does not allow, with the finding `adapter-role-mismatch`. The last column gives the directory of the `opsmill/infrahub-sync-adapters` repository that an install of the adapter names; only the Infrahub adapter is included in Infrahub Sync ([A new deployment has only the Infrahub adapter](#add-an-adapter)).
 
-| Adapter, and its name in a sync configuration | What it reads | Roles | Fields of the stored credential |
-| --- | --- | --- | --- |
-| [NetBox](./netbox.mdx), `netbox` | Records from the NetBox REST API, including the endpoints of NetBox plugins | Source | `token` |
-| [Nautobot](./nautobot.mdx), `nautobot` | Records from the REST API of Nautobot 2.x, including the endpoints of Nautobot apps | Source | `token` |
-| [IP Fabric](./ipfabric.mdx), `ipfabricsync` | The tables of an IP Fabric 8 server, from the latest snapshot | Source | `token` |
-| [Slurp’it](./slurpit.mdx), `slurpitsync` | Devices, sites and planning results | Source | `token` |
-| [Cisco ACI](./aci.mdx), `aci` | Objects from the REST API of an APIC | Source | `username` and `password` |
-| [Prometheus](./prometheus.mdx), `prometheus` | Metric samples from an exporter or a Prometheus server | Source | By `auth_method`: none, `username` and `password`, or `token` |
-| [Peering Manager](./peering-manager.mdx), `peeringmanager` | Records from list endpoints of the Peering Manager REST API | Source; destination when the installed version declares the role | By `auth_method`: `token`, `username` and `password`, or none |
-| [Webex](./webex.mdx), `webex` | Locations, workspaces, devices and other JSON resources from the Webex API | Source | `token` |
-| [Microsoft Graph](./msgraph.mdx), `msgraphsync` | Users, groups and group membership from a Microsoft Entra ID tenant | Source | `token`, which holds the client secret |
-| [Infrahub](./infrahub.mdx), `infrahub` | The kinds of another Infrahub instance or branch, as a source; the destination that a plan writes to | Source and destination | `token` |
-| [Generic REST API](./genericrestapi.mdx), `genericrestapi` | JSON records from a REST API that has no adapter | Source | By `auth_method`: `token`, `username` and `password`, or none |
+| Adapter, and its name in a sync configuration | What it reads | Roles | Fields of the stored credential | Where it comes from |
+| --- | --- | --- | --- | --- |
+| [NetBox](./netbox.mdx), `netbox` | Records from the NetBox REST API, including the endpoints of NetBox plugins | Source | `token` | `adapters/netbox` of `opsmill/infrahub-sync-adapters` |
+| [Nautobot](./nautobot.mdx), `nautobot` | Records from the REST API of Nautobot 2.x, including the endpoints of Nautobot apps | Source | `token` | `adapters/nautobot` of `opsmill/infrahub-sync-adapters` |
+| [IP Fabric](./ipfabric.mdx), `ipfabricsync` | The tables of an IP Fabric 8 server, from the latest snapshot | Source | `token` | `adapters/ipfabricsync` of `opsmill/infrahub-sync-adapters` |
+| [Slurp’it](./slurpit.mdx), `slurpitsync` | Devices, sites and planning results | Source | `token` | `adapters/slurpitsync` of `opsmill/infrahub-sync-adapters` |
+| [Cisco ACI](./aci.mdx), `aci` | Objects from the REST API of an APIC | Source | `username` and `password` | `adapters/aci` of `opsmill/infrahub-sync-adapters` |
+| [Prometheus](./prometheus.mdx), `prometheus` | Metric samples from an exporter or a Prometheus server | Source | By `auth_method`: none, `username` and `password`, or `token` | `adapters/prometheus` of `opsmill/infrahub-sync-adapters` |
+| [Peering Manager](./peering-manager.mdx), `peeringmanager` | Records from list endpoints of the Peering Manager REST API | Source; destination when the installed version declares the role | By `auth_method`: `token`, `username` and `password`, or none | `adapters/peeringmanager` of `opsmill/infrahub-sync-adapters` |
+| [Webex](./webex.mdx), `webex` | Locations, workspaces, devices and other JSON resources from the Webex API | Source | `token` | `adapters/webex` of `opsmill/infrahub-sync-adapters` |
+| [Microsoft Graph](./msgraph.mdx), `msgraphsync` | Users, groups and group membership from a Microsoft Entra ID tenant | Source | `token`, which holds the client secret | `adapters/msgraphsync` of `opsmill/infrahub-sync-adapters` |
+| [Infrahub](./infrahub.mdx), `infrahub` | The kinds of another Infrahub instance or branch, as a source; the destination that a plan writes to | Source and destination | `token` | Included in Infrahub Sync; nothing to install |
+| [Generic REST API](./genericrestapi.mdx), `genericrestapi` | JSON records from a REST API that has no adapter | Source | By `auth_method`: `token`, `username` and `password`, or none | `adapters/genericrestapi` of `opsmill/infrahub-sync-adapters` |
 
 [Store source credentials](./credentials.mdx) lists the exact fields for each authentication method. A sync configuration holds no token and no password: each block names a stored credential that a Credential Manager or an administrator creates first.
-
-## Install the adapter
-
-Infrahub Sync includes only the Infrahub adapter. The list of maintained adapters in this release is empty, so the Sync API installs no other adapter when it starts. An Adapter Manager or an administrator installs each other adapter before a sync configuration names it, from an adapter source such as the `opsmill/infrahub-sync-adapters` repository. A Git tag of the form `<adapter>/v<version>` identifies a version there. The IP Fabric adapter also needs an additional package index; [Install and manage adapters](../deploy/install/adapters.mdx) describes the install, and [IP Fabric](./ipfabric.mdx) names the index.
 
 ## Sync from a system with no adapter
 

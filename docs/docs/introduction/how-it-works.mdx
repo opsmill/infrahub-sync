@@ -13,7 +13,7 @@ Below, you find the parts of a sync and the stages that one sync goes through, f
 
 ## What a sync configuration names
 
-A sync configuration names the source system and its adapter, the destination, the mapping between the two data models, the stored credentials the sync uses, and, optionally, the order in which kinds are written. A configuration holds no credential value; it names stored credentials, and the Sync API holds their values ([Store source credentials](../integrations/credentials.mdx)).
+A sync configuration names the source system and its adapter, the destination, the mapping between the two data models, the stored credentials the sync uses, and, optionally, the order in which kinds are written. A configuration holds no credential value; it names stored credentials, and the Sync API holds their values ([Store source credentials](../integrations/credentials.mdx)). A new deployment has only the Infrahub adapter: the adapter of the source system is installed before a configuration can name it ([Add an adapter](../integrations/overview.mdx#add-an-adapter)).
 
 You register a configuration with Infrahub Sync. A registered version never changes. When you edit the file, you register it as a new version of the same configuration, and every sync runs one registered version, not the file ([Update a sync configuration](../mapping/update.mdx#change-the-mapping)).
 

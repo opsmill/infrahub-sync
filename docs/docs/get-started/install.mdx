@@ -115,7 +115,7 @@ To view the Sync web interface, open `http://127.0.0.1:8001` in a browser and si
 
 ### What happens at the first start {#after-the-first-start}
 
-At the first start, the bootstrap jobs create the two databases and their owner roles, the product schema, the artifact bucket, the Prefect work pool and the Prefect deployment. A second `up` creates none of them twice. The bootstrap registers nothing: the service starts with no sync configuration, no stored credential and no destination. To check a registered sync configuration, run `configs validate`. The first sync that uses a configuration shows whether its destination answers.
+At the first start, the bootstrap jobs create the two databases and their owner roles, the product schema, the artifact bucket, the Prefect work pool and the Prefect deployment. A second `up` creates none of them twice. The bootstrap registers nothing: the service starts with no sync configuration, no stored credential, no destination and no adapter other than the Infrahub adapter. To check a registered sync configuration, run `configs validate`. The first sync that uses a configuration shows whether its destination answers.
 
 `sync-api` and `sync-worker` start only after `sync-bootstrap` has completed. The last step of `sync-bootstrap` records the Sync version and the name of the work pool that it set up. When `sync-api` or `sync-worker` starts, it reads that record, and when the record is missing or names another version or work pool, it stops and logs a line that starts with `refusing to start:`.
 
@@ -377,6 +377,7 @@ In the commands of the other pages, replace `CONFIG_ID`, `RUN_ID` and `CHECKSUM`
 
 ## Next steps
 
+- Install the adapter of your source system, because a new deployment has only the Infrahub adapter: [Add an adapter](../integrations/overview.mdx#add-an-adapter).
 - Go from a registered sync configuration to a reviewed plan and an apply: [Run your first sync](./first-sync.mdx).
 - See a sync with sample data before you connect your own systems: [Try Infrahub Sync with the NetBox demo](./demo.mdx).
 - Compare Docker Compose with Kubernetes: [Choose Docker Compose or Kubernetes](../deploy/install/overview.mdx).

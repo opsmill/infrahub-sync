@@ -9,6 +9,15 @@ To write to Infrahub, name this adapter in the destination block of the sync con
 
 A sync configuration can also write from Infrahub to Peering Manager, when the installed version of the Peering Manager adapter declares the role `destination`; see [Write to Peering Manager](./peering-manager.mdx#write-to-peering-manager).
 
+## The adapter is part of Infrahub Sync
+
+The Infrahub adapter is the only adapter that Infrahub Sync includes, so a new deployment can name it without any install. Every other adapter is installed from a Git repository; see [A new deployment has only the Infrahub adapter](./overview.mdx#add-an-adapter).
+
+- A sync uses the adapter of the installed Infrahub Sync release. The adapter has no adapter version, so the adapter list of the CLI and the **Adapters** page do not show it, and there is no version to install, update or remove.
+- The name `infrahub` is reserved. The Sync API refuses to install another adapter with that name, with `adapter-name-reserved`.
+- The adapter can be the source or the destination of a sync configuration.
+- It is the only destination that has branches. A sync to any other destination, such as Peering Manager, writes to no branch.
+
 ## Direction
 
 The adapter can be the source or the destination of a sync configuration. Registration refuses any other role.
@@ -22,7 +31,7 @@ As a source, the adapter does not read the `mapping` key of a `schema_mapping` e
 
 ## Requirements
 
-The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. A sync uses the adapter included in the installed Infrahub Sync release. The Sync API refuses to install another adapter named `infrahub`, with `adapter-name-reserved`. The adapter uses the [Infrahub SDK](https://pypi.org/project/infrahub-sdk), a dependency of Infrahub Sync.
+The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. The adapter uses the [Infrahub SDK](https://pypi.org/project/infrahub-sdk), a dependency of Infrahub Sync.
 
 {/* TODO(spec 031): the Infrahub adapter is expected to move to opsmill/infrahub-sync-adapters. When it does, this section describes installing a version from Git, as on the other adapter pages. */}
 
