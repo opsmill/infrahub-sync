@@ -10,7 +10,7 @@
 ## 1. Offline checks
 
 ```bash
-uv run --no-sync pytest tests/potenda/test_grouped_apply.py tests/adapters/test_infrahub_grouped_writes.py \
+uv run --no-sync pytest tests/plan/test_grouped_apply.py tests/adapters/test_infrahub_grouped_writes.py \
   tests/service/test_resume_view.py tests/configuration/test_infrahub_write_settings.py
 uv run --no-sync invoke tests.tests-unit      # at the checkpoint
 ```
