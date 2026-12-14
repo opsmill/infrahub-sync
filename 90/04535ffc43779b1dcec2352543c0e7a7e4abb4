@@ -1,0 +1,50 @@
+dev/knowledge/repository-tour.md
+  s_b7e7dfd2f0ad03::t_314a59f863ab89 578
+  s_b7e7dfd2f0ad03::t_32734fdb3ebeb5 586-588,591-599
+  s_b7e7dfd2f0ad03::t_80e58201305cee 555-561
+  s_b7e7dfd2f0ad03::t_431e8e44cd4b51 452-458
+tests/test_potenda_plan_artifact.py
+  s_b7e7dfd2f0ad03::t_e87133e29f306f 1375-1385
+dev/guidelines/secret-redaction.md
+  s_b7e7dfd2f0ad03::t_c497abda130341 342-372
+dev/adr/0077-the-infrahub-destination-is-read-into-its-tables-through-a-rust-client.md
+  s_b7e7dfd2f0ad03::t_ca71151b4fcff0 117
+  s_b7e7dfd2f0ad03::t_b43e62f42d33a5 1-95,97-116,118-160
+  s_b7e7dfd2f0ad03::t_12d3e55241b8a0 96
+changelog/+infrahub-table-read.changed.md
+  s_b7e7dfd2f0ad03::t_f7cb4cdc9cf2e8 1
+docs/docs/adapters/infrahub.mdx
+  s_b7e7dfd2f0ad03::t_4b6d9bb0d88947 167,192
+  s_b7e7dfd2f0ad03::t_7052f083d94434 175
+  s_b7e7dfd2f0ad03::t_79f879fd73e2af 158-166,168-174,176-185,187-191,193-211
+  s_b7e7dfd2f0ad03::t_522755a7d5900a 21
+  s_b7e7dfd2f0ad03::t_bba99ef88b6baa 125-126
+  s_b7e7dfd2f0ad03::t_f7a0577525c0fb 137
+  s_b7e7dfd2f0ad03::t_ab7f119142c7d5 186
+dev/adr/README.md
+  s_b7e7dfd2f0ad03::t_189136a2f1d2d4 278-282
+tasks/utils.py
+  s_b7e7dfd2f0ad03::t_e87133e29f306f 18-21
+dev/knowledge/sync-architecture.md
+  s_b7e7dfd2f0ad03::t_e7524ad4abcee2 384
+  s_b7e7dfd2f0ad03::t_7f563c091a4f41 46-47
+  s_b7e7dfd2f0ad03::t_203a04c2a530a3 360-383,385-386
+dev/specs/039-table-comparison-core/tasks.md
+  s_b7e7dfd2f0ad03::t_7c9932949fffbb 205-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9004535ffc43779b1dcec2352543c0e7a7e4abb4",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
