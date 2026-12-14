@@ -5,7 +5,7 @@ description: Find which Infrahub Sync service connects to the source system, to 
 
 import ArchitectureDiagram from '../media/architecture.svg';
 
-Infrahub Sync runs as a set of services. The Sync API, the worker, the Prefect server, the bootstrap jobs and the CLI run from one container image, and PostgreSQL and S3-compatible object storage hold the data that survives a restart. When you plan an installation, use this page to find which container opens connections to the source system and to Infrahub, and which container needs to trust a private certificate authority.
+Infrahub Sync runs as a set of services. The Sync API, the worker, the Prefect server, the `sync-bootstrap` job and the CLI run from the Infrahub Sync container image. PostgreSQL and S3-compatible object storage run from their own images and hold the data that survives a restart. When you plan an installation, use this page to find which container opens connections to the source system and to Infrahub, and which container needs to trust a private certificate authority.
 
 ## The services
 

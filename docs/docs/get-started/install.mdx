@@ -6,7 +6,7 @@ description: Install the Infrahub Sync service on one server with Docker Compose
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-Infrahub Sync runs as one service on one server: the Sync API, a worker, Prefect, PostgreSQL and object storage, all started from one container image. The server needs Docker, and needs no copy of the source code and no Python. On this page you install the service, install the `infrahub-sync` CLI on any machine that can reach it, and sign in. The service then has no sync configuration and no stored credential. To register the first, follow [Run your first sync](./first-sync.mdx).
+Infrahub Sync runs as one service on one server: the Sync API, a worker, Prefect, PostgreSQL and object storage. The Sync API, the worker and Prefect start from the Infrahub Sync container image, and PostgreSQL and object storage start from their own images. The server needs Docker, and needs no copy of the source code and no Python. On this page you install the service, install the `infrahub-sync` CLI on any machine that can reach it, and sign in. The service then has no sync configuration and no stored credential. To register the first, follow [Run your first sync](./first-sync.mdx).
 
 To see a sync work before you install it for your own systems, follow [Try Infrahub Sync with the NetBox demo](./demo.mdx).
 
