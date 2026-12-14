@@ -32,8 +32,8 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Integrations',
+      link: {type: 'doc', id: 'integrations/overview'},
       items: [
-        'integrations/overview',
         'integrations/aci',
         'integrations/genericrestapi',
         'integrations/infrahub',
