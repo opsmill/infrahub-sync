@@ -20,14 +20,14 @@ implementation), Recommendation, Question (needs the product owner).
 
 The measurement supports the need, and the server code supports the design's main assumptions: Infrahub runs
 the aliased mutations of one request one after the other, each in its own database transaction, and keeps
-the ones that succeed when another fails. Three problems remain before the implementation:
+the ones that succeed when another fails. Two problems remain before the implementation:
 
 - On an interrupt, the plan lets worker threads keep sending requests after the stage releases the
   configuration's write lock.
-- The limit on groups in flight does not limit how far the apply runs ahead of its saved position, so the
-  uncertain window of a killed worker can be too short.
 - The move from the upsert to `Create` and `Update` ships at every setting, without a flag, and the
   constitution check does not mention it.
+
+The limit on groups in flight also does not limit how far the apply runs ahead of its saved position.
 
 The product owner's decision also creates risks that the documents do not record:
 
@@ -60,7 +60,7 @@ need.
 
 | ID | Severity | Finding | Suggestion |
 |----|----------|---------|------------|
-| P3 | Recommendation | US1 acceptance 3 ([spec.md:118-119](../spec.md)) promises that a parent's create is answered before its child's. The stored order sorts by tier, then by operation id (`infrahub_sync/plan/writer.py:177-178`). FR-002 only closes a group for a peer that an earlier operation writes. When the child sorts first, nothing reorders it, and the apply fails with `PeerNotFoundError`, as today ([planned-write-and-apply.md:322-326](../../../knowledge/planned-write-and-apply.md)). Tier M has no kind that refers to itself (the baseline's `infrahub_counts`), so the benchmark does not exercise this case. | Change the scenario to "when the parent comes before the child in the stored order", and add "when the child comes first, the apply stops with `PeerNotFoundError`, as before this change". |
+| P3 | Recommendation | US1 acceptance 3 ([spec.md:118-119](../spec.md)) promises that a parent's create is answered before its child's. The stored order sorts by tier, then by operation id (`infrahub_sync/plan/writer.py:177-178`). FR-002 only closes a group for a peer that an earlier operation writes. When the child sorts first, nothing reorders it, and the apply fails with `PeerNotFoundError`, as today ([planned-write-and-apply.md:322-326](../../../knowledge/planned-write-and-apply.md)). Whether tier M holds a kind that refers to itself is not verified, so the benchmark may not exercise this case. | Change the scenario to "when the parent comes before the child in the stored order", and add "when the child comes first, the apply stops with `PeerNotFoundError`, as before this change". |
 
 ### Success Measurement
 
@@ -84,8 +84,8 @@ need.
 
 | ID | Severity | Finding | Suggestion |
 |----|----------|---------|------------|
-| E3 | Must-Address | On an interrupt or a defect, R8 calls `executor.shutdown(wait=False, cancel_futures=True)` and re-raises ([research.md:195-201](../research.md)). The stage then leaves the write-lock block (`infrahub_sync/service/flow.py:1733`, released before line 1771; [apply-guard.md:171-176](../../../knowledge/apply-guard.md)). A running worker thread can still send requests: resends after HTTP 429 (the SDK's `rate_limit.py:151-169` loop), and `RelationshipRemove` and `RelationshipAdd` pages (`infrahub_sync/adapters/infrahub.py:2593-2600`). A resume can then take the lock and write while the old threads still write. The V2 `_WriteQueue` waits for its threads (`with ThreadPoolExecutor`). | R8 and FR-011a: "On an interrupt or a defect, the engine cancels the queued groups, sets a stop signal that each worker thread checks before every request it sends (a delta page or the group itself), and waits for the running groups before it re-raises. The write lock is released only after that wait." Add the case to T017. |
-| E4 | Must-Address | FR-004 limits the groups waiting for an answer, not the distance between the saved position and the last operation sent. If one group waits (a 429 backoff can last up to 30 × 60 s), later groups are answered, free their slots, and new groups go out, while `committed` stays behind the waiting group. A killed worker has no failure record, and `_last_save_succeeded` returns true while `terminal_at` is empty (`infrahub_sync/service/resume_view.py:132-153`). So the window "500 creates or updates plus `group_span`" ([data-model.md:104-105](../data-model.md)) can end before operations that were written. `verify` then reports a short window. The resume check still prevents a second create. | FR-004: "A group MUST NOT be sent when it would put more than `write_batch_size × write_concurrency` creates and updates between the first operation not yet answered and the last operation sent." Add a test to T008: the first group does not answer, and the apply sends nothing past that bound. |
+| E3 | Must-Address | On an interrupt or a defect, R8 calls `executor.shutdown(wait=False, cancel_futures=True)` and re-raises ([research.md:195-201](../research.md)). The stage then leaves the write-lock block (`infrahub_sync/service/flow.py:1733`, released before line 1771; [apply-guard.md:171-176](../../../knowledge/apply-guard.md)). A running worker thread can still send requests: resends after HTTP 429 (the SDK's `rate_limit.py:151-169` loop), and `RelationshipRemove` and `RelationshipAdd` pages (`infrahub_sync/adapters/infrahub.py:2593-2600`). A resume can then take the lock and write while the old threads still write. The V2 `_WriteQueue` waits for its threads (`with ThreadPoolExecutor`). | R8 and FR-011a: "On an interrupt or a defect, the engine cancels the queued groups, sets a stop signal that each worker thread checks before every request it sends (a delta page, the group, or a resend after HTTP 429), and waits for the running groups before it re-raises. The write lock is released only after that wait." The SDK's 429 loop cannot read that signal, so the adapter turns the SDK's 429 resend off for group requests and resends itself, or the plan states the longest wait (30 × 60 s). Add the case to T017. |
+| E4 | Recommendation | FR-004 limits the groups waiting for an answer, not the distance between the saved position and the last operation sent. If one group waits (a 429 backoff can last up to 30 × 60 s), later groups are answered, free their slots, and new groups go out, while `committed` stays behind the waiting group. So rule 3 of the window, "500 creates or updates plus `group_span`" ([data-model.md:104-105](../data-model.md)), is not a real bound. The harm is limited today: once liveness ends a killed worker's execution (`infrahub_sync/service/liveness.py:618`), `_last_save_succeeded` returns false and the window holds every remaining operation (`infrahub_sync/service/resume_view.py:132-153`). | FR-004: "A group MUST NOT be sent when it would put more than `write_batch_size × write_concurrency` creates and updates between the first operation not yet answered and the last operation sent." Add a test to T008: the first group does not answer, and the apply sends nothing past that bound. Or remove rule 3. |
 | E5 | Recommendation | `mutate_create` has no database retry, while `mutate_update` and `mutate_upsert` have one (`@retry_db_transaction`, [`mutations/main.py:254, 328, 410`](https://github.com/opsmill/infrahub/blob/infrahub-v1.12.5/backend/infrahub/graphql/mutations/main.py); `core/node/create.py` has none at either tag). A create sent through the upsert was retried after a transient database error; a `Create` is not, and the apply stops. With 5 groups at the same time this can happen more often. Not measured. | Add to R1 and FR-016 a live check of 5 groups of creates of one kind sent at the same time, counting transient database errors. Record the result in the new ADR. |
 | E6 | Recommendation | The assumption at [spec.md:467-469](../spec.md) says every HTTP 429 means that nothing ran. The server proves it only for its own shed answer, marked `X-Infrahub-Admission: shed` (`api/admission/middleware.py:34-40`, present since 1.11.0). The SDK resends any 429 and does not read the marker (`rate_limit.py:151-169`). A 429 from a proxy in front of Infrahub is not proven. A resent `Create` that had run then fails as "node exists". Each group can also wait for up to 30 retries of 60 s after the write-lock check that authorized it. | Change the assumption to say what is proven and what is not. State the longest wait of a group in FR-022 and in the new ADR. |
 | E7 | Recommendation | `_refuse_stale_destination_id` applies to the whole exception (`any(...)` over every error, `infrahub_sync/adapters/infrahub.py:318-322`). T014 reuses it for one alias. The SDK can also raise a subclass chosen from the code of the first error. | T014: "Match `NODE_NOT_FOUND` and HTTP status 404 only in the error whose `path[0]` is the alias of an `Update`; never use the exception's class." Add the case to T018. |
@@ -145,8 +145,8 @@ Contradictions (X2):
 
 | Metric | Count |
 |--------|-------|
-| Must-Address | 3 (E3, E4, X1) |
-| Recommendations | 13 |
+| Must-Address | 2 (E3, X1) |
+| Recommendations | 14 |
 | Questions | 1 (P1) |
 | Product findings | 5 |
 | Engineering findings | 10 |
@@ -159,8 +159,8 @@ Contradictions (X2):
 | ID | Lens | Severity | Category | Finding | Suggestion |
 |----|------|----------|----------|---------|------------|
 | E3 | Engineering | Must-Address | Failure modes | Threads write after the lock is released on an interrupt | Stop signal before each request; wait before re-raising |
-| E4 | Engineering | Must-Address | Failure modes | Apply runs ahead of its saved position without limit | Limit the distance from the first unanswered operation |
 | X1 | Cross-lens | Must-Address | Constitution I | `Create`/`Update` ships without a flag; check silent | Record it in the plan's check and the ADR |
+| E4 | Engineering | Recommendation | Failure modes | Apply runs ahead of its saved position without limit | Limit the distance from the first unanswered operation |
 | P1 | Product | Question | User value | Resume updates nodes created outside Sync | Product owner decides |
 | P2 | Product | Recommendation | Alternatives | Response `data` dropped, 19 left unconfirmed | Consider reading `data` |
 | P3 | Product | Recommendation | Edge cases | Parent-before-child order not guaranteed | Restate US1 acceptance 3 |
@@ -184,18 +184,18 @@ Contradictions (X2):
 
 1. **E3**: in research.md R8 and spec FR-011a, replace the `shutdown(wait=False, cancel_futures=True)` rule
    with the rule in E3. Add the case to T017 and T019.
-2. **E4**: in spec FR-004 and research R8, add the limit in E4. Add the test to T008. In data-model.md, keep
-   rule 3 of the window, which then holds.
-3. **X1**: add the sentence in X1 to plan.md, row I of the constitution check, and the principle I statement to
+2. **X1**: add the sentence in X1 to plan.md, row I of the constitution check, and the principle I statement to
    T038.
 
 ### Recommendations (Strongly Suggested)
 
-1. **E1, E2, E10**: amend FR-015, R10, T025 and T027 as stated.
-2. **E5, E6, E8**: extend R1, FR-016 and T002, and restate the 429 assumption.
-3. **E7, E9**: amend T014, T018 and T030.
-4. **P2, P3, P4, P5**: amend R4, US1 acceptance 3, the success criteria and the measurement tasks.
-5. **X2**: fix the six contradictions.
+1. **E4**: add the limit to FR-004 and R8 and the test to T008, or remove rule 3 of the window from
+   data-model.md.
+2. **E1, E2, E10**: amend FR-015, R10, T025 and T027 as stated.
+3. **E5, E6, E8**: extend R1, FR-016 and T002, and restate the 429 assumption.
+4. **E7, E9**: amend T014, T018 and T030.
+5. **P2, P3, P4, P5**: amend R4, US1 acceptance 3, the success criteria and the measurement tasks.
+6. **X2**: fix the six contradictions.
 
 ### Questions (Need Stakeholder Input)
 
@@ -204,6 +204,16 @@ Contradictions (X2):
 
 ---
 
-Not verified: thread safety of the SDK's synchronous client beyond what #485 used, the server's uniqueness
-check for constraints with a relationship component under concurrent requests, ADR 0056 and spec 037 beyond
-the code paths cited, and whether a Prefect cancellation reaches the dispatching thread as an exception.
+Not verified:
+
+- the thread safety of the SDK's synchronous client beyond what #485 used;
+- the server's uniqueness check for constraints with a relationship component under concurrent requests;
+- kinds with only a default filter, and the generic-peer group check of R6;
+- ADR 0027, ADR 0056 and spec 037 beyond the code paths cited;
+- whether a Prefect cancellation reaches the dispatching thread as an exception;
+- what `execute_graphql` raises for an HTTP 5xx whose body is not JSON, and whether T020's catch list
+  covers it (`RateLimitError` is an `infrahub_sdk.exceptions.Error`, so it is covered).
+
+Sources as read: the #485 code from a local reference of `perf/infrahub-grouped-writes` (the fetch failed);
+the SDK from the main checkout's environment (1.24.0); the Infrahub line numbers at `v1.12.5-55-g52a00dea28`,
+55 commits after the tag the links name.
