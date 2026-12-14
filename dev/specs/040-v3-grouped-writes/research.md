@@ -16,6 +16,26 @@ No development stack ran during the preparation of this spec, so three facts are
 3. Whether Infrahub 1.11.9 keeps the mutations that succeed in a request where another mutation fails, and
    whether a refused mutation wrote nothing. #485 states the first for 1.12.5.
 
+**What the server code shows** (read on 2026-12-14 in the Infrahub repository at `v1.12.5-55-g52a00dea28`,
+`backend/infrahub/graphql/mutations/main.py`, and in infrahub-sdk 1.24.0, `infrahub_sdk/node/node.py`; not yet
+proven by a live test):
+
+- `<Kind>Update` and `<Kind>Upsert` with an `id` end in the same server code. `mutate_update` finds the node
+  with `NodeManager.find_object`, which calls `get_one(id=…)` with the metadata options `LINKED_NODES` and
+  `TRACKING_POOL`; `mutate_upsert` calls `get_one(id=…)` with the same options. Both then call
+  `_call_mutate_update`, which reads the node a second time to compute its locks, and `mutate_update_object`.
+  So an `Update` writes a cardinality-many peer list exactly as the upsert does, and fact 1 is expected to
+  hold; the live test confirms it.
+- A create through the upsert: the SDK sends `<Kind>Upsert` with `exclude_hfid=True`, so the payload holds
+  no `hfid` key. For a kind with a human-friendly ID, or with neither a human-friendly ID nor a default
+  filter, the server goes straight to `mutate_create`, the code of `<Kind>Create`. For a kind with a default
+  filter and no human-friendly ID, the upsert first looks the node up by that filter, one more read than a
+  `Create`. When the node exists, the create fails on the human-friendly ID constraint and the upsert reads
+  the node and updates it.
+- So the upsert costs no more server work than `Create` and `Update`, except one lookup for kinds with a
+  default filter and no human-friendly ID. The time of the apply comes from one request for each operation,
+  not from the kind of mutation.
+
 **Decision**: a new opt-in test file `tests/integration/test_infrahub_grouped_write_integration.py` checks
 the three facts, on the development Infrahub (1.11.9, the version `development/docker-compose.infrahub.yml`
 and `tasks/bench.py` pin) and on 1.12.5 (`VERSION=1.12.5`). The existing shrink test and keyed-write test
