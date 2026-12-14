@@ -211,25 +211,3 @@ The web interface refuses a V2 `config.yml` that you drop on it, with a message 
 | Write an adapter of your own | Build an adapter project and install it | [Build an adapter](../../automate/build-an-adapter.mdx) |
 | Check that the installation is running | | [Check health](../observe/health.mdx) |
 | Move data from NetBox or Nautobot to Infrahub | | [Migrate from NetBox or Nautobot](../../guides/migrate-from-netbox-nautobot.mdx) |
-
-## Wrapper equivalents
-
-This section is for readers of an earlier 3.0 alpha, not for V2 users. That alpha shipped the
-`infrahub-sync-compose` wrapper script. It no longer exists, and each of its commands has a `docker compose`
-equivalent.
-
-| Wrapper command | `docker compose` equivalent |
-| --- | --- |
-| `init` | Write `.env` by hand, or generate it as shown in [An example `.env`](../install/configure.mdx#an-example-env). The Compose project name, which defaults to the directory name, replaces the instance identity. |
-| `preflight` | `docker compose version --short`, which must show 2.24 or later, then `docker compose config --quiet`, which names the first missing credential. |
-| `start` | `docker compose up -d --wait`, then check the worker as in [Check health](../observe/health.mdx#the-status-procedure-of-a-compose-deployment). |
-| `status` | `docker compose ps`, then `curl -s http://127.0.0.1:8001/api/health`. |
-| `logs` | `docker compose logs --no-color --tail 200 [service]` |
-| `stop` | `docker compose stop` |
-| `restart` | `docker compose restart sync-api sync-worker`, then check the worker. It does not apply a changed `.env`. |
-| `reset` | `docker compose down --volumes --remove-orphans`. This deletes every registered configuration, run, retained plan and artifact, and nothing asks for confirmation. See [Reset the deployment](./upgrade.mdx#reset-the-deployment). |
-| `cli` | `docker compose run --rm --no-deps -T cli ARGS`. For a sync configuration file, add a read-only mount, as in [Registering a sync configuration](../../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration). |
-
-The image binding file, the `.instance` file, `operator.env` and the `secrets/` directory have no
-replacement. The PostgreSQL administrator password that `secrets/` held is now
-`INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` in `.env`.

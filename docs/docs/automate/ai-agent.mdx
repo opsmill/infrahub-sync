@@ -26,7 +26,7 @@ Releases do not include the skills. The only copy is the revision `50a3724200795
 
 - The `infrahub-sync-configuration` skill tells the assistant to write a top-level `credentials` block and `$credential` references. Infrahub Sync refuses both. A block names a stored credential with `credential: <name>`.
 - The same skill says that only a registered version can be validated. `configs check` validates a file that is not registered; see [Check the draft](#check-the-draft).
-- The `infrahub-sync-deployment` skill is written for the removed Compose bundle. It names the `infrahub-sync-compose` wrapper and its `READY`, `DEGRADED` and `STOPPED` states. The [wrapper equivalents](../deploy/maintain/v2-to-v3.mdx#wrapper-equivalents) give the `docker compose` form of each wrapper command.
+- The `infrahub-sync-deployment` skill is written for the removed Compose bundle. It names the `infrahub-sync-compose` wrapper and its `READY`, `DEGRADED` and `STOPPED` states. The wrapper no longer exists: a Docker Compose deployment runs `docker compose` commands, as [Check health](../deploy/observe/health.mdx) and [Upgrade Infrahub Sync](../deploy/maintain/upgrade.mdx) show.
 - Both skills call the sync configuration a "configuration package".
 
 Until updated skills exist, state the 3.0 format in your prompt, as the prompt below does, and treat what a skill says about commands as unconfirmed.
