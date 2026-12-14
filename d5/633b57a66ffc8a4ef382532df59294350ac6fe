@@ -1,0 +1,22 @@
+dev/specs/039-table-comparison-core/research.md
+  s_b7e7dfd2f0ad03::t_d899d1f0f020d8 1333-1339
+  s_b7e7dfd2f0ad03::t_0cf27c79c7ec98 1340-1345,1380-1383
+rust/infrahub-sync-core/src/read.rs
+  s_b7e7dfd2f0ad03::t_0cf27c79c7ec98 1519-1525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d5633b57a66ffc8a4ef382532df59294350ac6fe",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
