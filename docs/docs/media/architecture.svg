@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" role="img" aria-label="The clients send requests to the Sync API. The Sync API and the worker share the Prefect server, PostgreSQL and object storage. The Sync API connects to Infrahub to validate against a branch, and to the Git server and the package indexes to install adapters. The worker reads the source system, reads and writes Infrahub, installs adapters from the package indexes, and asks the Sync API for credential values. The worker never connects to the Git server." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" role="img" aria-label="The clients send requests to the Sync API. The Sync API and the worker share the Prefect server, PostgreSQL and object storage. The Sync API connects to Infrahub to read the state of earlier Proposed Changes, and to the Git server and the package indexes to install adapters. The worker reads the source system, reads and writes Infrahub, checks a sync configuration against a branch, installs adapters from the package indexes, and asks the Sync API for credential values. The worker never connects to the Git server." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
   <defs>
     <marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
@@ -75,7 +75,7 @@
     <text x="440" y="383">stores the state of a sync</text>
     <text x="215" y="202" text-anchor="middle">asks for credential values</text>
     <text x="650" y="96" text-anchor="middle">installs adapters</text>
-    <text x="630" y="157" text-anchor="middle">validates against a branch</text>
+    <text x="630" y="157" text-anchor="middle">reads Proposed Change states</text>
     <text x="630" y="424" text-anchor="middle">reads and writes</text>
     <text x="650" y="449" text-anchor="middle">reads</text>
     <text x="700" y="509" text-anchor="middle">installs adapters</text>
