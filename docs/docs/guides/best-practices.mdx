@@ -18,7 +18,7 @@ The reason is what a sync does to a node that matches a source record:
 - It sets a mapped relationship to the peers in the source, so a peer that someone added in Infrahub is removed.
 - It does not delete a node whose source record is gone. The plan lists the delete, and apply does not run it.
 
-To record which values a sync wrote, set the `protect` setting of the Infrahub adapter. It is off by default, and with `protect: true` the sync marks every value it creates or changes as protected. See [Protection](../integrations/infrahub.mdx#protection).
+To record which values a sync wrote, use the `source` setting of the Infrahub adapter: Infrahub Sync records the node it names as the source of every value the sync writes, and records the import account when you set no `source`. To protect those values, set `protect: true`, which marks every value the sync creates or changes as protected; it is off by default. See [Where each value came from](../integrations/infrahub.mdx#where-each-value-came-from).
 
 A plan records the Infrahub account whose token the sync uses, and apply refuses a plan when it runs with a different account. Create the plan and apply it with the same account.
 
