@@ -13,7 +13,7 @@ unfinished task.
 
 ## Phase 0: Baseline at the base commit
 
-- [ ] T001 Before any code change, measure the NetBox tier M benchmark at `d014c3420` (research R12,
+- [X] T001 Before any code change, measure the NetBox tier M benchmark at `d014c3420` (research R12,
   independent review P5):
     - in a temporary worktree at `d014c3420` whose only change is the adapter install step of `tasks/bench.py`
       (`dev.install_demo_adapter` after `start_sync`, the step that T038 adds), after checking which checkout
@@ -23,6 +23,9 @@ unfinished task.
     - write the records to `dev/specs/040-v3-grouped-writes/measurements/baseline-d014c3420.json`, with the
       diff of the install step beside them, and the medians of `apply_seconds` against
       `measurements/baseline-tier-m.json`
+    - result, on 2026-12-14 (macOS, Docker, Infrahub 1.11.9): `apply_seconds` median 262.2 s for `cold`
+      (265.1 s in `baseline-tier-m.json`) and 12.9 s for `changed` (12.8 s); the digests and counts of the
+      earlier tier M runs; the diff is `measurements/baseline-d014c3420-install-step.diff`
 
 ## Phase 1: Setup
 

@@ -1,0 +1,16 @@
+diff --git a/tasks/bench.py b/tasks/bench.py
+index fb1e9828a..92e128965 100644
+--- a/tasks/bench.py
++++ b/tasks/bench.py
+@@ -653,6 +653,11 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
+                 registered = ("", 0)
+                 if line == "v3":
+                     stack.start_sync()
++                    dev.install_demo_adapter(
++                        dev.API_URL,
++                        os.environ["INFRAHUB_SYNC_API_TOKEN"],
++                        os.environ.get(dev.DEMO_ADAPTER_TOKEN_VARIABLE) or None,
++                    )
+                     with SyncClient(dev.API_URL, os.environ["INFRAHUB_SYNC_API_TOKEN"]) as client:
+                         resource = client.register_config(
+                             ConfigMutationRequest(
