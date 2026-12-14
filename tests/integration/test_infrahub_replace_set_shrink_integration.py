@@ -1,12 +1,14 @@
-"""Pin the destination Upsert mutation's replace semantics, live.
+"""Pin the destination Update mutation's replace semantics, live.
 
-A planned operation is written by exactly one destination mutation: the convergent upsert,
-carrying the plan's cardinality-many peer set (ADR-0012). Nothing about a peer *removal* ever
-reaches the wire — the SDK renders only the surviving peer list, with no removal directive —
-so surplus peers are removed **iff the destination's Upsert mutation replaces a relationship
-list rather than merging it**. That is a fact about the server no offline harness can settle,
-and this test is what pins it: it shrinks a cardinality-many peer set N → fewer and N → 0
-through the planned-write surface and asserts the surplus peers are gone at the destination.
+A planned operation is written by exactly one destination mutation (spec 040): a create by
+`<Kind>Create`, an update by `<Kind>Update` keyed by its recorded id, carrying the plan's
+cardinality-many peer set (ADR-0012). Nothing about a peer *removal* ever reaches the wire — the
+SDK renders only the surviving peer list, with no removal directive — so surplus peers are
+removed **iff the destination's Update mutation replaces a relationship list rather than merging
+it**. That is a fact about the server no offline harness can settle, and this test is what pins
+it: it shrinks a cardinality-many peer set N → fewer and N → 0 through the planned-write surface
+and asserts the surplus peers are gone at the destination. Each test also asserts, from the raw
+requests the adapter sent, which mutation wrote.
 
 **If this test ever fails on the peer-set assertions, Infrahub has been proven to merge
 rather than replace**, and the named escalation applies: implement explicit per-peer
@@ -69,9 +71,9 @@ PROTECTION_PROPERTY = "is_protected"
 # destination. It carries an explicit identifier because both relationships point at the same
 # peer kind and would otherwise be generated the same one.
 #
-# Both kinds carry an all-direct human-friendly ID so the convergent upsert is keyed and every
-# apply converges on one destination object — without which "the surplus peers are gone" could
-# be true of a fresh duplicate instead.
+# Both kinds carry an all-direct human-friendly ID, so a create is keyed, and each update is sent
+# by the id the create returned, so every apply writes one destination object — without which
+# "the surplus peers are gone" could be true of a fresh duplicate instead.
 _SCHEMA = {
     "version": "1.0",
     "nodes": [
@@ -175,8 +177,7 @@ def _team_operation(
     Built the way the artifact records one — canonical identity, derived identifier. `action`
     is passed in rather than inferred from the peer count: a shrink to zero peers is an update
     of an existing team, not a create, and inferring it from `tag_names` would have made the
-    N → 0 apply claim otherwise. The write surface routes create and update through the same
-    convergent upsert either way.
+    N → 0 apply claim otherwise. A create is sent as `<Kind>Create`, an update as `<Kind>Update`.
 
     `destination_id` is absent for the create — there is no destination object yet — and is the
     id that create returned for each update, which is what plan format 3 records and what the
@@ -201,6 +202,20 @@ def _team_operation(
             )
         ],
     )
+
+
+def _record_mutations(adapter: InfrahubAdapter) -> list[str]:
+    """Record the query of every raw mutation request the adapter sends, in order (spec 040, research R4)."""
+    mutation_client = adapter._mutation_client()
+    sent = mutation_client._post
+    queries: list[str] = []
+
+    def recording_post(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — SDK passthrough
+        queries.append(kwargs["payload"]["query"])
+        return sent(*args, **kwargs)
+
+    mutation_client._post = recording_post
+    return queries
 
 
 def _destination_peer_ids(client: InfrahubClientSync, team_id: str, branch: str) -> set[str]:
@@ -306,6 +321,7 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
     """
     client, adapter, tag_ids, team_name, branch = live_shrink_fixture
     names = sorted(tag_ids)
+    queries = _record_mutations(adapter)
 
     # N = 3: the starting state, written through the same planned-write surface.
     team_id = adapter.apply_planned_operation(
@@ -314,6 +330,7 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
     assert _destination_peer_ids(client, team_id, branch) == set(tag_ids.values()), (
         "Precondition: the destination must hold all three peers before any shrink is measured."
     )
+    assert f"m0: {TEAM_KIND}Create(" in queries[-1], "The create is sent as a `Create` (spec 040)."
 
     # The per-peer write metadata the planned write sends must be at the destination.
     protection = _destination_peer_protection(client, team_id, branch)
@@ -347,7 +364,7 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
     observed = _destination_peer_ids(client, team_id, branch)
     assert observed == {tag_ids[kept]}, (
         f"Shrinking members from 3 peers to 1 left {sorted(observed)} at the destination, expected "
-        f"exactly {{{tag_ids[kept]!r}}}. The destination Upsert mutation did NOT replace the "
+        f"exactly {{{tag_ids[kept]!r}}}. The destination Update mutation did NOT replace the "
         "relationship list — ADR-0012's pinned semantics do not hold, and the escalation "
         "(explicit per-peer removal mutations) applies."
     )
@@ -355,6 +372,8 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
         "The shrinking apply maps only `members`, so it must leave `lead` exactly as it found it. "
         "An unmapped optional cardinality-one relationship was cleared by the write."
     )
+    assert f"m0: {TEAM_KIND}Update(" in queries[-1], "The shrink is sent as an `Update` (spec 040)."
+    assert f'id: "{team_id}"' in queries[-1], "The `Update` is keyed by the recorded id."
 
     # N -> 0: `peers: []` empties the set (AD085).
     emptied_id = adapter.apply_planned_operation(
@@ -365,8 +384,9 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
     observed = _destination_peer_ids(client, team_id, branch)
     assert observed == set(), (
         f"Emptying members left {sorted(observed)} at the destination. `peers: []` must remove "
-        "every remaining peer (AD085) under the Upsert mutation's replace semantics."
+        "every remaining peer (AD085) under the Update mutation's replace semantics."
     )
+    assert f"m0: {TEAM_KIND}Update(" in queries[-1], "The emptying apply is sent as an `Update` (spec 040)."
     assert _destination_lead_id(client, team_id, branch) == lead_id, (
         "The emptying apply maps only `members`, so it must leave `lead` exactly as it found it. "
         "An unmapped optional cardinality-one relationship was cleared by the write."
@@ -378,6 +398,7 @@ def test_planned_create_and_update_write_a_reviewed_null_attribute(
 ) -> None:
     """Read back a null attribute from the destination after both planned writes."""
     client, adapter, _, team_name, branch = live_shrink_fixture
+    queries = _record_mutations(adapter)
 
     def read_description(team_id: str) -> str | None:
         node = client.get(kind=TEAM_KIND, id=team_id, branch=branch)
@@ -401,3 +422,4 @@ def test_planned_create_and_update_write_a_reviewed_null_attribute(
     update = update.model_copy(update={"payload": {"name": team_name, "description": None}})
     adapter.apply_planned_operation(operation=update, peers=adapter.new_peer_resolver())
     assert read_description(team_id) is None
+    assert [query.split("(", 1)[0].split()[-1] for query in queries] == [f"{TEAM_KIND}Create", f"{TEAM_KIND}Update"]

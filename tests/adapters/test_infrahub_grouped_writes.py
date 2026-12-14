@@ -1,0 +1,581 @@
+"""The grouped write surface of the Infrahub destination (spec 040, tasks T008 and T015).
+
+`prepare_planned_write` checks and renders one operation as `<Kind>Create` or `<Kind>Update`;
+`send_planned_group` sends the mutations of a group as aliases `m0`, `m1`, ... in one raw request
+of a second SDK client, reads `data` and `errors` of the answer, and sends the ADR 0074 deltas of
+each confirmed `Update` through the same raw request (research R2, R4, R5).
+
+The client of mutation requests is replaced by `MutationTransport`, which records each request
+and answers with the bodies a case gives it, so the rendered request and the reading of the
+answer are both decidable offline.
+"""
+
+from __future__ import annotations
+
+import inspect
+import threading
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+import httpx
+import pytest
+from infrahub_sdk import InfrahubClientSync
+from infrahub_sdk.exceptions import GraphQLError
+from infrahub_sdk.graphql import renderers
+from infrahub_sdk.node import InfrahubNodeSync
+from infrahub_sdk.schema.main import BranchSchema
+
+from infrahub_sync.adapters.infrahub import (
+    DEFAULT_WRITE_BATCH_SIZE,
+    DEFAULT_WRITE_CONCURRENCY,
+    InfrahubAdapter,
+    PeerResolver,
+)
+from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
+from infrahub_sync.plan.errors import StaleDestinationIdError
+from infrahub_sync.plan.write_surface import PreparedWrite, Refusal, WriteGroupLimits
+from tests.adapters.test_infrahub_large_relationships import TagDestination
+from tests.adapters.test_infrahub_planned_write import (
+    DEFAULT_DESTINATION_ID,
+    IMPORT_ACCOUNT_ID,
+    SITE_KIND,
+    SITE_SCHEMA,
+    TAG_KIND,
+    TEAM_KIND,
+    RecordingClient,
+    make_adapter,
+    make_operation,
+    rendered_relationship_ids,
+)
+
+if TYPE_CHECKING:
+    from infrahub_sync.plan.models import PlannedOperation
+
+OWNER_ID = "owner-group-1"
+LONG_TOKEN = "a-long-api-token-value-0123456789"  # noqa: S105  # a test value
+
+
+class MutationTransport:
+    """The client of mutation requests: records each raw request and answers with the next body.
+
+    Each answer is a JSON body (a mapping), or an exception raised as `_post` raises a
+    transport failure. When the answers run out, every alias of the request is confirmed.
+    """
+
+    default_branch = "main"
+
+    def __init__(self, *answers: Any) -> None:  # noqa: ANN401
+        self.answers = list(answers)
+        self.requests: list[dict[str, Any]] = []
+
+    def _graphql_url(self, branch_name: str | None = None, at: str | None = None) -> str:  # noqa: PLR6301
+        del at
+        return f"http://infrahub.test/graphql/{branch_name}"
+
+    def _request_headers(self, tracker: str | None = None, priority: object = None) -> dict[str, Any]:  # noqa: PLR6301
+        del priority
+        return {"X-Infrahub-Tracker": tracker}
+
+    def _post(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        headers: dict[str, Any] | None = None,
+        timeout: int | None = None,
+        retry_state: object = None,
+    ) -> httpx.Response:
+        del timeout, retry_state
+        self.requests.append({"url": url, "payload": payload, "headers": headers})
+        answer = self.answers.pop(0) if self.answers else None
+        if isinstance(answer, BaseException):
+            raise answer
+        if answer is None:
+            aliases = [line.split(":")[0].strip() for line in payload["query"].splitlines() if line.startswith("    m")]
+            answer = (
+                {"data": {alias: {"ok": True, "object": {"id": f"id-{alias}"}} for alias in aliases}}
+                if aliases
+                else {"data": {"RelationshipAdd": {"ok": True}, "RelationshipRemove": {"ok": True}}}
+            )
+        return httpx.Response(200, json=answer, request=httpx.Request("POST", url))
+
+    @property
+    def queries(self) -> list[str]:
+        """The query text of each request, in the order it was sent."""
+        return [request["payload"]["query"] for request in self.requests]
+
+
+def adapter_with(
+    client: RecordingClient | None = None,
+    transport: MutationTransport | None = None,
+    *,
+    owner: str | None = None,
+    protect: bool = False,
+    source: str = IMPORT_ACCOUNT_ID,
+) -> tuple[InfrahubAdapter, MutationTransport, PeerResolver]:
+    """An adapter whose reads go to a recording client and whose mutation requests go to `transport`."""
+    client = client or RecordingClient()
+    adapter = make_adapter(client, source=source, owner=owner, protect=protect)
+    transport = transport or MutationTransport()
+    adapter._group_client = transport  # ty: ignore[invalid-assignment]
+    return adapter, transport, PeerResolver(adapter)
+
+
+def site_create(name: str = "site-a") -> PlannedOperation:
+    return make_operation(kind=SITE_KIND, identity={"name": name}, payload={"name": name})
+
+
+def site_update(name: str = "site-b") -> PlannedOperation:
+    return make_operation(
+        kind=SITE_KIND, action="update", identity={"name": name}, payload={"name": name, "description": "core"}
+    )
+
+
+def prepare(
+    adapter: InfrahubAdapter,
+    operation: PlannedOperation,
+    peers: PeerResolver,
+    position: int = 0,
+    *,
+    existing_id: str | None = None,
+) -> PreparedWrite:
+    return adapter.prepare_planned_write(operation=operation, position=position, peers=peers, existing_id=existing_id)
+
+
+PINNED_REQUEST = """mutation {
+    m0: TestSiteCreate(
+        data: {
+            name: {
+                value: "site-a"
+                source: "import-account-1"
+            }
+        }
+    ){
+        ok
+        object {
+            id
+        }
+    }
+    m1: TestSiteUpdate(
+        data: {
+            name: {
+                value: "site-b"
+                source: "import-account-1"
+            }
+            description: {
+                value: "core"
+                source: "import-account-1"
+            }
+            id: "18d52a8a-7e7d-9bf5-3967-c51149d169da"
+        }
+    ){
+        ok
+        object {
+            id
+        }
+    }
+}
+"""
+
+
+# ---------------------------------------------------------------------------------------
+# The request (T008)
+# ---------------------------------------------------------------------------------------
+
+
+def test_the_rendered_request_of_one_create_and_one_update_is_pinned() -> None:
+    """Aliases `m0` and `m1`, `<Kind>Create` and `<Kind>Update`, `data.id` for the update, `ok object { id }`."""
+    adapter, transport, peers = adapter_with()
+    writes = [prepare(adapter, site_create(), peers, 4), prepare(adapter, site_update(), peers, 7)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert [write.mutation for write in writes] == [f"{SITE_KIND}Create", f"{SITE_KIND}Update"]
+    assert len(transport.requests) == 1, "One request for the group."
+    request = transport.requests[0]
+    assert request["payload"]["query"] == PINNED_REQUEST
+    assert "variables" not in request["payload"], "No SDK variable in this input, so none is sent."
+    assert request["headers"] == {"X-Infrahub-Tracker": "mutation-planned-group"}
+    assert request["url"] == "http://infrahub.test/graphql/main"
+    assert outcome.confirmed == {4: "id-m0", 7: "id-m1"}
+
+
+def test_the_private_sdk_calls_of_the_raw_request_keep_their_names_and_parameters() -> None:
+    """Research R4: an SDK change to one of these names or signatures fails here, not in production."""
+    assert list(inspect.signature(InfrahubClientSync._post).parameters) == [
+        "self",
+        "url",
+        "payload",
+        "headers",
+        "timeout",
+        "retry_state",
+    ]
+    assert list(inspect.signature(InfrahubClientSync._graphql_url).parameters)[:2] == ["self", "branch_name"]
+    assert list(inspect.signature(InfrahubClientSync._request_headers).parameters)[:2] == ["self", "tracker"]
+    assert "exclude_hfid" in inspect.signature(InfrahubNodeSync._generate_input_data).parameters
+    assert list(inspect.signature(InfrahubNodeSync._generate_mutation_query).parameters) == ["self"]
+    for name in ("render_input_block", "render_query_block", "render_variables_to_string"):
+        assert callable(getattr(renderers, name))
+
+
+def test_the_client_of_mutation_requests_has_the_sdk_resends_off() -> None:
+    """Research R4 and R11: no SDK resend after HTTP 429 or a timeout for a mutation; reads keep theirs."""
+    client = RecordingClient()
+    adapter = InfrahubAdapter.__new__(InfrahubAdapter)
+    adapter.client = client
+
+    mutation_client = adapter._mutation_client()
+
+    assert mutation_client is not client
+    assert mutation_client.config.rate_limit_retry_enabled is False
+    assert mutation_client.config.retry_on_failure is False
+    assert mutation_client.config.address == client.config.address
+    assert client.config.rate_limit_retry_enabled is True, "The adapter's own client keeps its resends."
+    assert adapter._mutation_client() is mutation_client, "One client, built once."
+
+
+def test_an_update_renders_no_null_for_an_unmapped_optional_one_peer_relationship() -> None:
+    """FR-008: `TestTeam.owner` is mapped by no operation, and the `Update` does not name it."""
+    client = RecordingClient()
+    adapter, transport, peers = adapter_with(client)
+    peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[
+            _members(["tag-b"]),
+        ],
+    )
+
+    adapter.send_planned_group([prepare(adapter, operation, peers)], threading.Event())
+
+    query = transport.queries[0]
+    assert f"m0: {TEAM_KIND}Update(" in query
+    assert "owner" not in query, query
+    assert rendered_relationship_ids(query, "members") == ["tag-id-2"]
+
+
+def test_an_answer_without_errors_confirms_each_write_with_its_id_and_the_lineage_of_the_upsert() -> None:
+    """FR-010: the source, owner and protection are the ones the upsert sent: owner on a create's values only."""
+    answer = {
+        "data": {
+            "m0": {"ok": True, "object": {"id": "created-1"}},
+            "m1": {"ok": True, "object": {"id": DEFAULT_DESTINATION_ID}},
+        }
+    }
+    adapter, transport, peers = adapter_with(
+        transport=MutationTransport(answer), source=IMPORT_ACCOUNT_ID, owner=OWNER_ID, protect=True
+    )
+    writes = [prepare(adapter, site_create(), peers, 0), prepare(adapter, site_update(), peers, 1)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert outcome.confirmed == {0: "created-1", 1: DEFAULT_DESTINATION_ID}
+    assert outcome.refused == {}
+    assert outcome.unconfirmed == {}
+    create, update = transport.queries[0].split("m1:")
+    assert create.count(f'source: "{IMPORT_ACCOUNT_ID}"') == 1
+    assert create.count(f'owner: "{OWNER_ID}"') == 1
+    assert create.count("is_protected: true") == 1
+    assert update.count(f'source: "{IMPORT_ACCOUNT_ID}"') == 2
+    assert update.count("owner:") == 0, "An update sends the owner on no attribute (FR-002)."
+    assert update.count("is_protected: true") == 2
+
+
+def _members(names: list[str]) -> Any:  # noqa: ANN401
+    from infrahub_sync.plan.models import RelationshipReference
+
+    return RelationshipReference(
+        field="members", peer_kind=TAG_KIND, cardinality="many", peers=[{"name": name} for name in names]
+    )
+
+
+def test_an_adr_0074_update_sends_its_deltas_after_its_confirmed_update_through_the_raw_request() -> None:
+    """Research R5: the current peers were read for the owner, so `members` is a delta after the `Update`."""
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1", "tag-id-2"]
+    adapter, transport, peers = adapter_with(client, owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-b", "tag-c"])],
+    )
+    write = prepare(adapter, operation, peers, 3)
+
+    outcome = adapter.send_planned_group([write], threading.Event())
+
+    assert [delta.field for delta in write.deltas] == ["members"]
+    assert not write.alone, "Peers read only because an owner is set: the update stays in a group."
+    assert len(transport.requests) == 3
+    assert f"m0: {TEAM_KIND}Update(" in transport.queries[0]
+    assert rendered_relationship_ids(transport.queries[0], "members") is None, "The `Update` leaves `members` out."
+    assert "RelationshipRemove(" in transport.queries[1]
+    assert transport.requests[1]["payload"]["variables"]["data"]["nodes"] == [{"id": "tag-id-1"}]
+    assert "RelationshipAdd(" in transport.queries[2]
+    added = transport.requests[2]["payload"]["variables"]["data"]["nodes"]
+    assert [edge["id"] for edge in added] == ["tag-id-3"]
+    assert added[0]["_relation__owner"] == OWNER_ID
+    assert all(request["headers"]["X-Infrahub-Tracker"].startswith("mutation-") for request in transport.requests)
+    assert outcome.confirmed == {3: "id-m0"}
+
+
+def test_a_failed_delta_takes_back_the_confirmation_and_records_the_operation_as_maybe_written() -> None:
+    """Research R5: a delta answered with an error makes the operation failed with `wrote = None`."""
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
+    refused_delta = {"data": None, "errors": [{"message": "Relationship refused"}]}
+    adapter, transport, peers = adapter_with(client, MutationTransport(None, refused_delta), owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-c"])],
+    )
+
+    outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], threading.Event())
+
+    assert outcome.confirmed == {}
+    assert outcome.refused[5].wrote is None
+    assert "Relationship refused" in outcome.refused[5].message
+    assert len(transport.requests) == 2, "No delta page after the failed one."
+
+
+def test_the_stop_signal_sends_no_request() -> None:
+    """Research R8: a set stop signal is read before the request, and the group is refused unsent."""
+    adapter, transport, peers = adapter_with()
+    stop = threading.Event()
+    stop.set()
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 2)], stop)
+
+    assert transport.requests == []
+    assert outcome.refused == {2: Refusal(message="Not sent: the apply stopped before this request.", wrote=False)}
+
+
+# ---------------------------------------------------------------------------------------
+# Operations sent alone (T008, research R5)
+# ---------------------------------------------------------------------------------------
+
+
+def test_an_operation_with_ten_or_more_peers_to_resolve_is_sent_alone() -> None:
+    client = TagDestination()
+    adapter, _transport, peers = adapter_with(client)
+    operation = make_operation(
+        kind=TEAM_KIND,
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members([f"tag-{index:02d}" for index in range(10)])],
+    )
+
+    assert prepare(adapter, operation, peers).alone
+
+
+def test_an_operation_with_nine_peers_to_resolve_is_not_sent_alone() -> None:
+    client = TagDestination()
+    adapter, _transport, peers = adapter_with(client)
+    operation = make_operation(
+        kind=TEAM_KIND,
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members([f"tag-{index:02d}" for index in range(9)])],
+    )
+
+    assert not prepare(adapter, operation, peers).alone
+
+
+def test_an_operation_of_a_kind_with_file_objects_is_sent_alone() -> None:
+    file_schema = SITE_SCHEMA.model_copy(update={"inherit_from": ["CoreFileObject"]})
+    client = RecordingClient()
+    client.live_schema = BranchSchema(hash="file", nodes={SITE_KIND: file_schema})
+    client.schema.set_cache(client.live_schema)
+    adapter, _transport, peers = adapter_with(client)
+    adapter.schema = {SITE_KIND: file_schema}
+
+    assert prepare(adapter, site_create(), peers).alone
+
+
+def test_an_operation_with_a_pool_edge_is_sent_alone() -> None:
+    client = RecordingClient()
+    adapter, _transport, peers = adapter_with(client)
+    peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
+    real = client.schema.generate_payload_create
+
+    def allocate_from_a_pool(**kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
+        payload = real(**kwargs)
+        payload["members"][0]["from_pool"] = {"id": "pool-1"}
+        return payload
+
+    operation = make_operation(
+        kind=TEAM_KIND, identity={"name": "team-a"}, payload={"name": "team-a"}, relationships=[_members(["tag-b"])]
+    )
+    with patch.object(client.schema, "generate_payload_create", allocate_from_a_pool):
+        write = prepare(adapter, operation, peers)
+
+    assert write.alone
+
+
+def test_an_ordinary_create_is_not_sent_alone() -> None:
+    adapter, _transport, peers = adapter_with()
+
+    assert not prepare(adapter, site_create(), peers).alone
+
+
+# ---------------------------------------------------------------------------------------
+# The write limits (T012)
+# ---------------------------------------------------------------------------------------
+
+
+def test_the_write_limits_default_to_one_operation_and_one_group() -> None:
+    adapter = InfrahubAdapter.__new__(InfrahubAdapter)
+
+    assert adapter.write_group_limits() == WriteGroupLimits(batch_size=1, concurrency=1)
+    assert (DEFAULT_WRITE_BATCH_SIZE, DEFAULT_WRITE_CONCURRENCY) == (1, 1)
+
+
+def test_the_write_limits_are_read_from_the_settings() -> None:
+    adapter = InfrahubAdapter.__new__(InfrahubAdapter)
+    adapter.write_settings = {"write_batch_size": 20, "write_concurrency": 5}
+
+    assert adapter.write_group_limits() == WriteGroupLimits(batch_size=20, concurrency=5)
+
+
+@pytest.mark.parametrize("value", [0, -1, True, "20"])
+def test_a_write_limit_that_is_not_an_integer_of_at_least_one_is_refused(value: object) -> None:
+    adapter = InfrahubAdapter.__new__(InfrahubAdapter)
+    adapter.write_settings = {"write_batch_size": value, "write_concurrency": None}
+
+    with pytest.raises(ValueError, match="write_batch_size"):
+        adapter.write_group_limits()
+
+
+# ---------------------------------------------------------------------------------------
+# A stale destination id, and the id an Update is sent with (T015)
+# ---------------------------------------------------------------------------------------
+
+
+def _not_found(alias: str) -> dict[str, Any]:
+    return {
+        "message": f"Unable to find the node {DEFAULT_DESTINATION_ID} / {SITE_KIND} in the database.",
+        "path": [alias],
+        "extensions": {"code": "NODE_NOT_FOUND", "http_status": 404},
+    }
+
+
+def test_node_not_found_on_the_update_alias_is_a_stale_id_proven_not_written() -> None:
+    answer = {"data": {"m0": {"ok": True, "object": {"id": "created-1"}}, "m1": None}, "errors": [_not_found("m1")]}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+    writes = [prepare(adapter, site_create(), peers, 0), prepare(adapter, site_update(), peers, 1)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert outcome.confirmed == {0: "created-1"}
+    assert outcome.refused[1].wrote is False
+    assert DEFAULT_DESTINATION_ID in outcome.refused[1].message
+    assert "created nothing" in outcome.refused[1].message
+
+
+def test_node_not_found_on_another_alias_does_not_mark_the_update_stale() -> None:
+    """Critique E7: only the error whose `path[0]` is the alias of the `Update` is read for it."""
+    other_error = {"message": "Something else", "path": ["m1"], "extensions": {"code": "UNDEFINED_ERROR"}}
+    answer = {"data": {"m0": None, "m1": None}, "errors": [_not_found("m0"), other_error]}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+    writes = [prepare(adapter, site_create(), peers, 0), prepare(adapter, site_update(), peers, 1)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert outcome.refused[0].wrote is None, "A refused create keeps `wrote = None`, whatever its code."
+    assert outcome.refused[1] == Refusal(message="Something else", wrote=None)
+
+
+def test_apply_planned_operation_raises_the_stale_id_refusal_for_its_update() -> None:
+    answer = {"data": {"m0": None}, "errors": [_not_found("m0")]}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+
+    with pytest.raises(StaleDestinationIdError, match="matches no node") as raised:
+        adapter.apply_planned_operation(operation=site_update(), peers=peers)
+
+    assert isinstance(raised.value.__cause__, GraphQLError)
+
+
+def test_a_create_answered_not_found_is_infrahubs_refusal_not_a_stale_id() -> None:
+    answer = {"data": {"m0": None}, "errors": [_not_found("m0")]}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+
+    with pytest.raises(GraphQLError) as raised:
+        adapter.apply_planned_operation(operation=site_create(), peers=peers)
+
+    assert not isinstance(raised.value, StaleDestinationIdError)
+
+
+@pytest.mark.parametrize("recorded_id", [DEFAULT_DESTINATION_ID, "not-a-uuid"])
+def test_an_update_is_sent_with_exactly_the_id_the_plan_recorded(recorded_id: str) -> None:
+    """Research R1: `find_object` falls back to the default filter for an id that is not a UUID, so the id is sent as recorded."""
+    adapter, _transport, peers = adapter_with()
+    operation = site_update().model_copy(update={"destination_id": recorded_id})
+
+    write = prepare(adapter, operation, peers)
+
+    assert write.mutation == f"{SITE_KIND}Update"
+    assert write.known_id == recorded_id
+    assert write.input_data["data"]["data"]["id"] == recorded_id
+
+
+def test_a_create_the_resume_found_is_sent_as_an_update_with_the_found_id() -> None:
+    """FR-015: a create with `existing_id` is an `Update` by that id; its operation keeps the action `create`."""
+    adapter, _transport, peers = adapter_with()
+
+    write = prepare(adapter, site_create(), peers, existing_id="found-node-1")
+
+    assert write.mutation == f"{SITE_KIND}Update"
+    assert write.known_id == "found-node-1"
+    assert write.input_data["data"]["data"]["id"] == "found-node-1"
+    assert write.operation.action == "create"
+
+
+def test_a_create_renders_no_id() -> None:
+    adapter, _transport, peers = adapter_with()
+
+    write = prepare(adapter, site_create(), peers)
+
+    assert write.mutation == f"{SITE_KIND}Create"
+    assert write.known_id is None
+    assert "id" not in write.input_data["data"]["data"]
+
+
+# ---------------------------------------------------------------------------------------
+# The message of a refusal
+# ---------------------------------------------------------------------------------------
+
+
+def test_a_refusal_message_holds_no_token_and_is_capped() -> None:
+    """`dev/guidelines/secret-redaction.md`: Infrahub's message is redacted, then capped."""
+    message = f"Refused {LONG_TOKEN} " + "x" * 5000
+    answer = {"data": {"m0": None}, "errors": [{"message": message, "path": ["m0"]}]}
+    client = RecordingClient()
+    client.config.api_token = LONG_TOKEN
+    adapter, _transport, peers = adapter_with(client, MutationTransport(answer))
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers)], threading.Event())
+
+    refusal = outcome.refused[0]
+    assert LONG_TOKEN not in refusal.message
+    assert refusal.message.startswith("Refused ***")
+    assert len(refusal.message) <= MAX_REJECTED_WRITE_MESSAGE
+
+
+def test_a_transport_failure_leaves_every_write_unconfirmed() -> None:
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(httpx.ConnectError("refused")))
+    writes = [prepare(adapter, site_create(), peers, 0), prepare(adapter, site_update(), peers, 1)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert set(outcome.unconfirmed) == {0, 1}
+    assert outcome.confirmed == {}
+    assert outcome.refused == {}

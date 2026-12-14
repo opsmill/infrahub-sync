@@ -80,7 +80,7 @@ unfinished task.
 **Goal**: creates and updates go out as aliased `<Kind>Create` and `<Kind>Update` mutations in groups, in
 the plan's order. **Independent test**: the tests of T008 and T009, then the `cold` benchmark (T042).
 
-- [ ] T008 [P] [US1] Write failing adapter tests in `tests/adapters/test_infrahub_grouped_writes.py`:
+- [X] T008 [P] [US1] Write failing adapter tests in `tests/adapters/test_infrahub_grouped_writes.py`:
     - the rendered request of one create and one update is pinned (aliases `m0`, `m1`, `<Kind>Create`,
       `<Kind>Update`, `data.id` for the update, selection `ok object { id }`);
     - the names of the private SDK calls of research R4 are pinned;
@@ -107,7 +107,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
       and `kind_finished` as today;
     - `ownership.before_operation()` and `should_stop()` run once per group, on the dispatching thread;
     - limits 1 and 1 give one operation per group and one group in flight
-- [ ] T010 [US1] Split `apply_planned_operation` in `infrahub_sync/adapters/infrahub.py` into
+- [X] T010 [US1] Split `apply_planned_operation` in `infrahub_sync/adapters/infrahub.py` into
   `prepare_planned_write` (every existing check, peer resolution, the current-node read of ADR 0074, the
   render from `_planned_write_node` and `_generate_input_data(exclude_hfid=True)`, the mutation name
   `<Kind>Create` or `<Kind>Update`, the `alone` flag) and keep `apply_planned_operation` as a prepare and a
@@ -116,7 +116,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
   start after T002; the update part waits for T004. Before moving operations of a kind with file object
   support off `save`, read the SDK's `save` path and record in research.md R5 whether it uploads anything for
   a planned payload
-- [ ] T011 [US1] Implement `send_planned_group` in `infrahub_sync/adapters/infrahub.py` (research R4, R5, R8):
+- [X] T011 [US1] Implement `send_planned_group` in `infrahub_sync/adapters/infrahub.py` (research R4, R5, R8):
     - one request rendered with the public renderers of `infrahub_sdk.graphql.renderers` and
       `_generate_mutation_query`, sent through the raw request of a second SDK client whose
       `rate_limit_retry_enabled` and `retry_on_failure` are false, with `tracker="mutation-planned-group"`;
@@ -125,7 +125,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
       request;
     - read the stop signal before every request it sends;
     - touch no resolver, store or lock
-- [ ] T012 [US1] Implement `write_group_limits` in `infrahub_sync/adapters/infrahub.py` from
+- [X] T012 [US1] Implement `write_group_limits` in `infrahub_sync/adapters/infrahub.py` from
   `write_batch_size` and `write_concurrency`, with the constants `DEFAULT_WRITE_BATCH_SIZE = 1` and
   `DEFAULT_WRITE_CONCURRENCY = 1` until the product owner answers (T047)
 - [ ] T013 [US1] Implement `apply_in_groups` in `infrahub_sync/potenda/grouped_apply.py` (research R6, R8):
@@ -137,7 +137,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
   whenever the destination is a `GroupedWriteDestination`, at every limit (FR-023); keep the current loop for
   other destinations; when T004 found that `Update` merges a peer list, make every update with a
   cardinality-many relationship use the ADR 0074 read and delta in `prepare_planned_write` (FR-009)
-- [ ] T015 [US1] Map a `NODE_NOT_FOUND` answer to an `Update` alias to `StaleDestinationIdError` in
+- [X] T015 [US1] Map a `NODE_NOT_FOUND` answer to an `Update` alias to `StaleDestinationIdError` in
   `infrahub_sync/adapters/infrahub.py`, with the answer T004 recorded: match `NODE_NOT_FOUND` and HTTP status
   404 only in the error whose `path[0]` is the alias of an `Update`, never through the class of an exception
   or the other errors of the answer (`_refuse_stale_destination_id` reads every error today); when no answer

@@ -244,6 +244,16 @@ unit test. Whether `Config` accepts a copy with changed fields (`model_copy(upda
   records whether it uploads anything for a planned payload; if it does, such operations keep a `save` of
   their own, with `Create` semantics for a create, and the update path is decided then.
 
+**The SDK's `save` path for a kind with file object support (T010, 2026-12-15)**, read in infrahub-sdk 1.24.0
+as installed (`infrahub_sdk/node/node.py`, `InfrahubNodeSync.save` and `InfrahubNodeSync.create`): the apply
+called `save(allow_upsert=True)`, which always goes to `create()`. For a node with file object support,
+`create()` raises `ValueError` ("Cannot create … without file content") when no content was set with
+`upload_from_path` or `upload_from_bytes`, before any request. The apply never sets file content: a planned
+payload is a mapping of values. So `save` uploaded nothing for a planned payload; it refused every planned
+create and update of such a kind on the client, before any request. The raw path of R4 has no such client-side
+refusal: an operation of such a kind is now sent alone as `<Kind>Create` or `<Kind>Update` without a file, and
+Infrahub answers it. What Infrahub answers to a `Create` without a file is not known; no live test sent one.
+
 **Alternative**: group the delta mutations too. Rejected for this spec: the `changed` scenario's figures do
 not show the deltas as a cost; measured cost first.
 

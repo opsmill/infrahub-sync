@@ -29,7 +29,6 @@ import pytest
 from infrahub_sdk import Config, InfrahubClientSync
 from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, NodeNotFoundError, ServerNotResponsiveError
 from infrahub_sdk.node import InfrahubNodeSync
-from infrahub_sdk.node.attribute import Attribute
 from infrahub_sdk.schema import NodeSchemaAPI
 from infrahub_sdk.schema.main import (
     AttributeKind,
@@ -69,6 +68,7 @@ from infrahub_sync.plan.models import ApplyRecord, PlannedOperation, Relationshi
 from infrahub_sync.plan.review import read_saved_plan
 from infrahub_sync.plan.write_surface import PlannedWriteDestination
 from infrahub_sync.potenda import Potenda
+from tests.helpers.infrahub_group_post import use_recording_client
 from tests.plan.artifact_fixtures import CONFIG_VERSION, SYNC_NAME, operation_record
 from tests.plan.artifact_fixtures import write_artifact as write_fixture_artifact
 from tests.plan.ownership_fixtures import granted_ownership
@@ -471,6 +471,7 @@ def make_adapter(
     adapter.client = client
     adapter.lineage = resolved_lineage(source=source, owner=owner, protect=protect)
     adapter.schema = dict(SCHEMAS)
+    use_recording_client(adapter, client)
     return adapter
 
 
@@ -631,7 +632,7 @@ def test_the_write_is_client_create_then_an_upsert_of_payload_plus_resolved_peer
     node_id = adapter.apply_planned_operation(operation=server_operation("server-a"), peers=peers)
 
     assert node_id == NODE_ID
-    assert client.mutation_names == [f"{SERVER_KIND}Upsert"], (
+    assert client.mutation_names == [f"{SERVER_KIND}Create"], (
         "A create with no cardinality-many relationship is exactly one convergent upsert."
     )
     _, query = client.mutations[0]
@@ -926,7 +927,11 @@ def test_sdk_node_input_omission_refuses_the_operation_before_the_mutation() -> 
 
 @pytest.mark.parametrize("action", ["create", "update"])
 def test_null_direct_scalar_is_written_and_read_back(action: str) -> None:
-    """A reviewed null is sent explicitly and remains null in the SDK's saved node."""
+    """A reviewed null is sent explicitly, and the write is confirmed with the node's id.
+
+    Spec 040: the write is a raw `Create` or `Update` request, not `node.save`, so the SDK's
+    store no longer holds the written node; the rendered request is what proves the null.
+    """
     client = RecordingClient()
     adapter = make_adapter(client)
     operation = make_operation(
@@ -938,12 +943,9 @@ def test_null_direct_scalar_is_written_and_read_back(action: str) -> None:
 
     node_id = adapter.apply_planned_operation(operation=operation, peers=PeerResolver(adapter))
 
+    assert node_id == NODE_ID
     assert len(client.mutations) == 1
     assert re.search(r"description:\s*\{\s*value:\s*null", client.mutations[0][1])
-    saved_node = client.store.get(key=node_id, kind=SITE_KIND)
-    assert isinstance(saved_node, InfrahubNodeSync)
-    assert isinstance(saved_node.description, Attribute)
-    assert saved_node.description.value is None
 
 
 def test_null_direct_scalar_on_later_operation_does_not_fail_apply(tmp_path: Path) -> None:
@@ -1311,7 +1313,7 @@ def test_the_upsert_carries_exactly_the_plans_peer_set_with_no_destination_read(
 
     adapter.apply_planned_operation(operation=team_operation(["tag-b", "tag-c"]), peers=peers)
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"], (
+    assert client.mutation_names == [f"{TEAM_KIND}Update"], (
         "A planned operation is exactly one destination write, and it is the convergent upsert."
     )
     _, upsert = client.mutations[0]
@@ -1333,7 +1335,7 @@ def test_an_empty_peer_list_empties_the_set_in_the_issued_upsert() -> None:
 
     adapter.apply_planned_operation(operation=team_operation([]), peers=PeerResolver(adapter))
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update"]
     _, upsert = client.mutations[0]
     assert rendered_relationship_ids(upsert, "members") == [], (
         f"The upsert must carry an empty `members` list, not omit the key. Rendered:\n{upsert}"
@@ -1350,7 +1352,7 @@ def test_a_peer_set_the_destination_already_holds_is_written_unchanged() -> None
 
     adapter.apply_planned_operation(operation=team_operation(["tag-b"]), peers=peers)
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update"]
     _, upsert = client.mutations[0]
     assert rendered_relationship_ids(upsert, "members") == ["tag-id-2"]
     assert issued_reads(client) == []
@@ -1371,7 +1373,7 @@ def test_the_upsert_carries_the_per_peer_write_metadata() -> None:
 
     adapter.apply_planned_operation(operation=create, peers=peers)
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert client.mutation_names == [f"{TEAM_KIND}Create"]
     _, upsert = client.mutations[0]
     members_block = re.search(r"members:\s*\[(.*?)\]", upsert, flags=re.DOTALL)
     assert members_block is not None, f"The upsert must render the `members` peer list:\n{upsert}"
@@ -1409,7 +1411,7 @@ def test_one_write_is_issued_per_operation_not_one_per_relationship() -> None:
     )
     adapter.apply_planned_operation(operation=operation, peers=peers)
 
-    assert client.mutation_names == [f"{GROUP_KIND}Upsert"], (
+    assert client.mutation_names == [f"{GROUP_KIND}Update"], (
         "Two cardinality-many relationships are still one write: the convergent upsert carries both."
     )
     _, upsert = client.mutations[0]
@@ -1436,7 +1438,7 @@ def test_a_completed_operation_resolves_a_later_reference_with_no_destination_qu
         "The peer was created by this same apply, so its identity must resolve from the memo."
     )
     (site_mutation, _site_query), (server_mutation, server_query) = client.mutations
-    assert [site_mutation, server_mutation] == [f"{SITE_KIND}Upsert", f"{SERVER_KIND}Upsert"], (
+    assert [site_mutation, server_mutation] == [f"{SITE_KIND}Create", f"{SERVER_KIND}Create"], (
         "Each operation is one convergent upsert, issued in the order the operations were applied."
     )
     assert rendered_related_id(server_query, "site") == NODE_ID
@@ -1794,7 +1796,7 @@ def test_a_refused_operation_stops_the_apply_and_leaves_the_prior_write_recorded
 
     assert state == "failed"
     assert isinstance(outcome, OperationApplyFailedError)
-    assert client.mutation_names == [f"{SITE_KIND}Upsert"], (
+    assert client.mutation_names == [f"{SITE_KIND}Create"], (
         "The keyed operation wrote, the refused one made zero mutation calls, and the operation after it never ran."
     )
     record = outcome.apply_record
@@ -2309,7 +2311,7 @@ def test_an_update_sends_the_owner_only_on_the_cardinality_many_edges_it_adds() 
 
     # The current peers were read for the owner, so `members` is written as a delta: the
     # upsert leaves it out, the edge the node keeps is not sent, and the added edge has the owner.
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert", "RelationshipAdd"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update", "RelationshipAdd"]
     upsert, added = client.mutations[0][1], client.mutations[1][1]
     assert rendered_relationship_ids(upsert, "members") is None, upsert
     assert _owner_count(upsert) == (0, 0), upsert
