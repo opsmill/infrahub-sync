@@ -81,6 +81,59 @@ path is written (tasks, phase 2), and their outcome is recorded in this file:
 
 **Alternatives**: keep the upsert for updates only. Rejected: the product owner's decision covers both.
 
+**Outcome of the live checks (T004, 2026-12-14 UTC)**. The four tests of
+`tests/integration/test_infrahub_grouped_write_integration.py` ran against the development stack started
+from this worktree, each time from an empty Infrahub (`dev.destroy`, then `dev.infrahub`, then
+`dev.start --preset infrahub` with `VERSION=1.12.5`). The server's `/api/info` answered `1.11.9` and `1.12.5`,
+and the images were `registry.opsmill.io/opsmill/infrahub:1.11.9` and `:1.12.5`. Every request was rendered
+with `_generate_input_data(exclude_hfid=True)` and `_generate_mutation_query()` and sent with `_post` of a
+client whose `Config` copy turns off the SDK's resends (R4). The tests write to a branch they create and
+delete.
+
+| Fact and test | 1.11.9 | 1.12.5 |
+|---|---|---|
+| 1. `test_update_replaces_and_empties_a_cardinality_many_peer_list` | `Update` replaces: 3 → 1 → 0 peers; the unmapped `lead` is kept | Same |
+| 2. `test_update_with_an_unknown_id_is_refused_as_not_found_and_writes_nothing` | HTTP 200; one error, `path` `["m0"]`, `extensions.code` `NODE_NOT_FOUND`, `extensions.http_status` 404; `data.m0` is `null`; no node created | Same |
+| 3. `test_a_refused_alias_keeps_the_others_and_the_answer_holds_data_beside_errors` | HTTP 200; `data` holds `m0` and `m2` with their ids and `m1` `null`; one error, `path` `["m1"]`, `extensions.code` `UNDEFINED_ERROR`, `extensions.http_status` 422; `m0` and `m2` written, `m1` wrote nothing | Same, except `extensions.code` `UNIQUENESS_VIOLATION` (with `data.fields` `["name"]`) |
+| 4. `test_five_groups_of_creates_sent_at_the_same_time_count_transient_database_errors` | 1,000 creates in 50 requests: 1,000 confirmed, 0 refused, 0 transient database errors, every answer HTTP 200, 2.6 s | 1,000 confirmed, 0 refused, 0 transient database errors, every answer HTTP 200, 2.9 s |
+
+What each fact proves, and its limits:
+
+- Fact 1 holds on both versions: updates send the peer list as today (spec D4). The merge branch does not
+  apply.
+- Fact 2 holds on both versions, inside an HTTP 200 answer: `_refuse_stale_destination_id`'s signature
+  (`NODE_NOT_FOUND` and 404 in the same error) is unchanged, and T015 matches it in the error whose `path[0]`
+  is the alias of the `Update`.
+- Fact 3 holds on both versions, including 1.11.9: the answer sends `data` beside `errors`, so the aliases
+  without an error are confirmed from `data` (R4); the P2 fallback does not apply. In the test, `m1` creates
+  the name that `m0` created: its refusal shows that `m0` was committed before `m1` ran. `m2` refers to the
+  tag of `m0` by its human-friendly ID, which shows that `m0` ran before `m2`. That `m1` ran before `m2` rests
+  on graphql-core's serial execution, read in the code, not on this test. That a refused mutation wrote
+  nothing is shown for a `Create` refused by a uniqueness constraint only; a refusal of another kind is not
+  tested, so a refused operation keeps `wrote = None` (R8).
+- The code of a refused create differs: `UNDEFINED_ERROR` on 1.11.9 and `UNIQUENESS_VIOLATION` on 1.12.5,
+  both with HTTP status 422. R3 therefore cannot rely on a specific code to name a create of an existing node;
+  it keeps Infrahub's message.
+- Fact 4: no transient database error in 1,000 creates of one kind with a unique name each, on a branch. The
+  kind locks do not depend on the branch at 1.11.9 (`get_lock_names_on_object_mutation` and its callers,
+  read in the image's `/source/backend`), but the count was measured on a branch, not on the default branch,
+  and for a kind without relationships. Whether writes to the default branch, or of kinds with
+  relationships, meet transient errors is not known.
+
+So the decision of this section that applies is: updates send the list as today; the stale-id refusal keeps
+its signature; the aliases of a partly refused group are confirmed from `data`; a refused operation is
+recorded with `wrote = None`; the count of transient database errors for the new ADR is 0 of 1,000.
+
+The existing shrink and keyed-write tests passed on both versions unchanged (13 tests each). They still send
+the upsert through `apply_planned_operation`, so they say nothing about `Update`; T016 moves them to the
+`Create` and `Update` path.
+
+**T002 (2026-12-14)**: `uv.lock` pins `infrahub-sdk` 1.24.0; `render_input_block`, `render_query_block` and
+`render_variables_to_string` exist; `InfrahubClientSync._post(url, payload, headers=None, timeout=None,
+retry_state=None)`, `_graphql_url(branch_name=None, at=None)` and `_request_headers(tracker=None,
+priority=None)` match R4; `Config.model_copy(update={"rate_limit_retry_enabled": False, "retry_on_failure":
+False})` returns a copy with both false, and a client built from it keeps them.
+
 ## R2. The mutation of each operation
 
 **Decision**: a create renders `<Kind>Create`, an update `<Kind>Update`. Both take the input that

@@ -29,7 +29,7 @@ unfinished task.
 
 ## Phase 1: Setup
 
-- [ ] T002 Run `uv sync --extra dev --extra prefect --extra service` in the worktree and confirm:
+- [X] T002 Run `uv sync --extra dev --extra prefect --extra service` in the worktree and confirm:
     - `uv.lock` pins `infrahub-sdk` 1.24.0;
     - `infrahub_sdk.graphql.renderers` exports `render_input_block`, `render_query_block` and
       `render_variables_to_string`;
@@ -40,7 +40,7 @@ unfinished task.
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 Write the opt-in live checks of research R1 in
+- [X] T003 Write the opt-in live checks of research R1 in
   `tests/integration/test_infrahub_grouped_write_integration.py` (marker `integration`), sending raw
   GraphQL through the raw request of research R4:
     - `<Kind>Update` with a cardinality-many list shrinks 3 → 1 → 0 peers, read back from Infrahub;
@@ -52,7 +52,7 @@ unfinished task.
       `m1`, and that the mutations ran in the order of the request;
     - 5 groups of 20 creates of one kind sent at the same time, 10 times: count and record the transient
       database errors (independent review E5)
-- [ ] T004 Run T003 against the development Infrahub 1.11.9 and against 1.12.5 (`VERSION=1.12.5`), after
+- [X] T004 Run T003 against the development Infrahub 1.11.9 and against 1.12.5 (`VERSION=1.12.5`), after
   checking which checkout started a running stack; record the answers in research.md R1 with the date and
   versions, and state which branch of R1 applies (gate for the update part of T010, and for T014 and T015)
 - [ ] T005 [P] Add `failed_operations` (tuple of `FailedOperation`: `operation_id`, `wrote` `False` or
