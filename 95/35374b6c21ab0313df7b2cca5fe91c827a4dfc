@@ -1,0 +1,31 @@
+docs/docs/automated-syncs/overview.mdx
+  s_8c20acb0977a2d::t_694b56c20ddf45 42,57
+docs/docs/deploy/install/container-image.mdx
+  s_8c20acb0977a2d::t_ae36643f1a252d 6-9
+docs/docs/deploy/install/overview.mdx
+  s_8c20acb0977a2d::t_e646f09152208b 6
+docs/docs/deploy/install/private-ca.mdx
+  s_8c20acb0977a2d::t_c0050a633d6cf9 19-20
+docs/docs/guides/best-practices.mdx
+  s_8c20acb0977a2d::t_b4a14b01c2e7d1 17,74
+docs/docs/plan-and-apply/create-review-apply.mdx
+  s_8c20acb0977a2d::t_797ddb842a9d9a 405,431,504-505
+docs/docs/plan-and-apply/proposed-change.mdx
+  s_8c20acb0977a2d::t_615f3246fc6410 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9535374b6c21ab0313df7b2cca5fe91c827a4dfc",
+  "prompts": {},
+  "sessions": {
+    "s_8c20acb0977a2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e840938-df90-46ba-8121-e89f698c36b4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
