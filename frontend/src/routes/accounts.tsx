@@ -548,7 +548,7 @@ function CreateAccountDialog({
           className="items-start gap-2.5 text-foreground"
         >
           <span className="min-w-0 text-pretty">
-            Administrator: can manage accounts and register configurations
+            Administrator: can do everything, including what no role allows
           </span>
         </Checkbox>
       )}
@@ -572,8 +572,8 @@ function LevelDialog({ account, onClose }: { account: Account; onClose: () => vo
       ariaLabel={title}
       description={
         raise
-          ? `From its next request, ${account.name} can manage accounts, register configurations and act on every run.`
-          : `From its next request, ${account.name} can no longer manage accounts or register configurations.`
+          ? `From its next request, ${account.name} can do everything that a role allows, and the actions that need an administrator.`
+          : `From its next request, ${account.name} keeps only the actions of the roles it holds.`
       }
       error={update.error ? <AccountError error={update.error} /> : undefined}
       submitLabel={raise ? "Make administrator" : "Remove administrator rights"}
