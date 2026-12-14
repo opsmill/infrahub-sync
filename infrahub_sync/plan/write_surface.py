@@ -14,12 +14,15 @@ harden it; what it fixes is the static boundary, where `ty` verifies every call 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
 from infrahub_sync.plan.last_changes import LastChangeCollector
 from infrahub_sync.plan.models import PlanLineageRecord
 
 if TYPE_CHECKING:
+    import threading
     from collections.abc import Collection, Sequence
 
     from infrahub_sync.plan.last_changes import LastChange
@@ -46,6 +49,191 @@ class PlannedWriteDestination(Protocol):
 
     def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolver) -> str:
         """Execute one planned operation convergently, returning the destination node id (FR-013)."""
+
+
+@dataclass(frozen=True)
+class WriteGroupLimits:
+    """How an apply groups its writes (spec 040, data-model.md).
+
+    `batch_size` is the number of operations in one group, and `concurrency` the number of
+    groups in flight; each is at least 1. With both at 1, each group holds one operation and one
+    group is in flight.
+    """
+
+    batch_size: int
+    concurrency: int
+
+    def __post_init__(self) -> None:
+        """Refuse a limit below 1, or a value that is not an integer."""
+        for name in ("batch_size", "concurrency"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                msg = f"WriteGroupLimits: {name} must be an integer of at least 1."
+                raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class PreparedWrite:  # pylint: disable=too-many-instance-attributes
+    """What `prepare_planned_write` returns for one operation, on the dispatching thread (spec 040).
+
+    `position` is the operation's position in the plan's stored order and `operation` the
+    operation, unchanged. `mutation` is `<Kind>Create` or `<Kind>Update`; `input_data` the SDK's
+    rendered input and variables; `query` the selection of the answer (`ok`, `object { id }`).
+    `deltas` are the ADR 0074 relationship deltas sent after the `Update`, or empty. `alone`
+    marks an operation sent in a request of its own (file objects, pool edges, 10 or more peers
+    to resolve). `known_id` is the recorded id of an update, or the id the resume check found; a
+    create with a `known_id` is prepared as an update.
+    """
+
+    position: int
+    operation: PlannedOperation
+    mutation: str
+    input_data: Mapping[str, Any]
+    query: Mapping[str, Any]
+    deltas: tuple[Any, ...] = ()
+    alone: bool = False
+    known_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Infrahub's refusal of one write of a group (spec 040, data-model.md).
+
+    `message` is Infrahub's message for the alias, never the request's variables. `wrote` is
+    `False` only when it is proven that the write wrote nothing (research R1), and `None`
+    otherwise; `True` is never set.
+    """
+
+    message: str
+    wrote: bool | None
+
+    def __post_init__(self) -> None:
+        """Refuse `wrote = True`."""
+        if self.wrote is not None and self.wrote is not False:
+            msg = f"Refusal: wrote must be False or None, not {self.wrote!r}."
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class GroupOutcome:
+    """What `send_planned_group` returns, one entry for each prepared write of the group (spec 040).
+
+    Each mapping is keyed by the write's plan position. `confirmed` holds the node id Infrahub
+    answered for each confirmed write, deltas included, also when another alias of the group
+    was refused. `refused` holds Infrahub's refusal of each alias an error's `path[0]` names.
+    `unconfirmed` holds each write whose outcome is not known, with the reason. A position is in
+    at most one of the three.
+    """
+
+    confirmed: Mapping[int, str] = dataclass_field(default_factory=dict)
+    refused: Mapping[int, Refusal] = dataclass_field(default_factory=dict)
+    unconfirmed: Mapping[int, str] = dataclass_field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Refuse a position named by more than one of the three mappings."""
+        confirmed, refused, unconfirmed = set(self.confirmed), set(self.refused), set(self.unconfirmed)
+        repeated = sorted((confirmed & refused) | (confirmed & unconfirmed) | (refused & unconfirmed))
+        if repeated:
+            msg = f"GroupOutcome: positions {repeated} are in more than one of confirmed, refused and unconfirmed."
+            raise ValueError(msg)
+
+
+ExistingNodeState = Literal["none", "one", "not_imported", "several", "unfilterable"]
+
+
+@dataclass(frozen=True)
+class ExistingNode:
+    """What `existing_create_ids` returns for each create of a resume (spec 040, research R10).
+
+    - `ExistingNode.none`: no node holds the key; the engine sends `<Kind>Create`.
+    - `ExistingNode.one(id)`: one node holds the key, and its key values hold the run's source;
+      the create is prepared as an update with that id.
+    - `ExistingNode.not_imported(id)`: one node holds the key, and its key values hold another
+      source or none; the engine refuses with `CreateNodeExistsError`.
+    - `ExistingNode.several(count)`: several nodes hold the key; `CreateKeyAmbiguousError`.
+    - `ExistingNode.unfilterable`: the key cannot be expressed as a filter, or a component has no
+      value; `CreateKeyUnfilterableError`.
+
+    `none` and `unfilterable` are values; `one`, `not_imported` and `several` are called.
+    """
+
+    state: ExistingNodeState
+    node_id: str | None = None
+    count: int | None = None
+
+    none: ClassVar[ExistingNode]
+    unfilterable: ClassVar[ExistingNode]
+
+    def __post_init__(self) -> None:
+        """Refuse a node id or a count that does not match the state."""
+        needs_id = self.state in ("one", "not_imported")
+        valid = (
+            (needs_id and bool(self.node_id) and self.count is None)
+            or (self.state == "several" and self.node_id is None and isinstance(self.count, int) and self.count >= 2)
+            or (self.state in ("none", "unfilterable") and self.node_id is None and self.count is None)
+        )
+        if not valid:
+            msg = (
+                f"ExistingNode: state {self.state!r} does not match node_id {self.node_id!r} and count {self.count!r}."
+            )
+            raise ValueError(msg)
+
+    @classmethod
+    def one(cls, node_id: str) -> ExistingNode:
+        """One node holds the key, and this import wrote it."""
+        return cls(state="one", node_id=node_id)
+
+    @classmethod
+    def not_imported(cls, node_id: str) -> ExistingNode:
+        """One node holds the key, and this import did not write it."""
+        return cls(state="not_imported", node_id=node_id)
+
+    @classmethod
+    def several(cls, count: int) -> ExistingNode:
+        """Several nodes hold the key."""
+        return cls(state="several", count=count)
+
+
+ExistingNode.none = ExistingNode(state="none")
+ExistingNode.unfilterable = ExistingNode(state="unfilterable")
+
+
+@runtime_checkable
+class GroupedWriteDestination(Protocol):
+    """A destination that writes a saved plan's operations in groups (spec 040, contracts/grouped-write-surface.md).
+
+    Optional: `PlannedWriteDestination` is unchanged, and the engine applies in groups only
+    through a destination that is one of these. The `isinstance` check is presence-only, like
+    `PlannedWriteDestination`'s.
+    """
+
+    def write_group_limits(self) -> WriteGroupLimits:
+        """The batch size and the number of groups in flight."""
+
+    def prepare_planned_write(
+        self, *, operation: PlannedOperation, position: int, peers: PeerResolver, existing_id: str | None
+    ) -> PreparedWrite:
+        """Check and render one operation, on the dispatching thread; send no mutation.
+
+        Performs every check `apply_planned_operation` performs before a write and raises the
+        same errors, each proven not written, and resolves the operation's peers. An update
+        that reads its current peers (ADR 0074) sends that read. `existing_id` is `None` in a
+        first apply; in a resume it is the id `existing_create_ids` found for a create whose
+        node this import wrote, and the create is then prepared as an update with that id.
+        """
+
+    def send_planned_group(self, writes: Sequence[PreparedWrite], stop: threading.Event) -> GroupOutcome:
+        """Send one request with one aliased mutation per write, then the deltas of each confirmed `Update`.
+
+        May run on a worker thread. Reads `stop` before every request it sends and sends
+        nothing once it is set. Touches no resolver, progress observer or write lock. Returns an
+        outcome for every write it received; raises only for a defect.
+        """
+
+    def existing_create_ids(
+        self, operations: Sequence[PlannedOperation], peers: PeerResolver
+    ) -> Mapping[str, ExistingNode]:
+        """For each create operation id of a resume, whether a node already holds its key (research R10)."""
 
 
 @runtime_checkable

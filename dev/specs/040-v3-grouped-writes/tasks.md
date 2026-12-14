@@ -55,17 +55,17 @@ unfinished task.
 - [X] T004 Run T003 against the development Infrahub 1.11.9 and against 1.12.5 (`VERSION=1.12.5`), after
   checking which checkout started a running stack; record the answers in research.md R1 with the date and
   versions, and state which branch of R1 applies (gate for the update part of T010, and for T014 and T015)
-- [ ] T005 [P] Add `failed_operations` (tuple of `FailedOperation`: `operation_id`, `wrote` `False` or
+- [X] T005 [P] Add `failed_operations` (tuple of `FailedOperation`: `operation_id`, `wrote` `False` or
   `None`, `message`, `action`, `kind`, `identity`), `unconfirmed_operations` (tuple of str, plan order) and
   `last_sent_position` (int or None) to `ApplyRecord` in `infrahub_sync/plan/models.py`; derive
   `failed_operation`, `failed_operation_wrote` and `may_have_partially_written` as data-model.md states;
   add the three keys to `as_summary_keys()`, always present; tests in `tests/plan/test_apply_record.py`
-- [ ] T006 [P] Add the protocol `GroupedWriteDestination` and the types `WriteGroupLimits`, `PreparedWrite`,
+- [X] T006 [P] Add the protocol `GroupedWriteDestination` and the types `WriteGroupLimits`, `PreparedWrite`,
   `GroupOutcome`, `Refusal` and `ExistingNode` (with `not_imported`) to `infrahub_sync/plan/write_surface.py`
   as contracts/grouped-write-surface.md and data-model.md define them (`WriteGroupLimits`: `batch_size` and
   `concurrency`, each "At least 1"; `send_planned_group` takes the stop signal); presence test in
   `tests/plan/test_write_surface.py`
-- [ ] T007 [P] Add to `infrahub_sync/plan/errors.py`, each a `PlanArtifactError` with `wrote = False`, so they
+- [X] T007 [P] Add to `infrahub_sync/plan/errors.py`, each a `PlanArtifactError` with `wrote = False`, so they
   are in `OPERATIONAL_APPLY_FAILURES`:
     - `CreateKeyAmbiguousError`, naming the kind, the key and the count of nodes;
     - `CreateKeyUnfilterableError`, naming the kind and the component;

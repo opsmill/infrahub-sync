@@ -16,12 +16,12 @@ outside `PlanArtifactError` so no caller reads it as an error or asks it for a r
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from infrahub_sync.client.models import SCHEMA_CHANGED_NEXT_ACTION
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from infrahub_sync.plan.models import ApplyRecord, CheckName
 
@@ -414,6 +414,80 @@ class StaleDestinationIdError(PlanArtifactError):
         "Re-run `plan` for this sync to record the destination's current ids, then review and apply the "
         "new plan. This operation wrote nothing; any operation applied before it stays written."
     )
+
+
+def _render_key(key: Mapping[str, Any]) -> str:
+    """A create key as `component=value` pairs, in the order the key lists them."""
+    return ", ".join(f"{component}={value}" for component, value in key.items())
+
+
+class CreateKeyAmbiguousError(PlanArtifactError):
+    """A resume found several nodes that hold the key of one of its creates (spec 040, research R10).
+
+    The resume cannot tell which node the stopped execution wrote, so it refuses the create
+    before any write.
+    """
+
+    wrote = False
+
+    next_action = (
+        "Remove the duplicate nodes in Infrahub, or re-run `plan` for this sync, then review and apply the new plan."
+    )
+
+    def __init__(self, *, kind: str, key: Mapping[str, Any], count: int, next_action: str | None = None) -> None:
+        message = (
+            f"The resume found {count} nodes of kind {kind} with the key {_render_key(key)}, so it cannot "
+            "tell which one to update. This operation wrote nothing."
+        )
+        super().__init__(message, next_action=next_action)
+        self.kind = kind
+        self.key = dict(key)
+        self.count = count
+
+
+class CreateKeyUnfilterableError(PlanArtifactError):
+    """A resume cannot read whether the node of one of its creates exists (spec 040, research R10).
+
+    A component of the create's key cannot be expressed as a filter, has no value, or names a
+    peer that resolves to no node. The resume never reads that as "no node", which would send
+    a second create, so it refuses the create before any write.
+    """
+
+    wrote = False
+
+    next_action = "Re-run `plan` for this sync, then review and apply the new plan."
+
+    def __init__(self, *, kind: str, component: str, next_action: str | None = None) -> None:
+        message = (
+            f"The resume cannot check whether a node of kind {kind} exists: the key component {component} "
+            "cannot be used as a filter. This operation wrote nothing."
+        )
+        super().__init__(message, next_action=next_action)
+        self.kind = kind
+        self.component = component
+
+
+class CreateNodeExistsError(PlanArtifactError):
+    """A resume found the node of one of its creates, written by someone else (spec 040, D13, research R10).
+
+    The node's key values do not hold the run's source, so this import did not write it. A
+    resume updates a found node only when this import wrote it; a first apply of the same plan
+    stops on such a node too.
+    """
+
+    wrote = False
+
+    next_action = "Re-run `plan` for this sync, then review and apply the new plan."
+
+    def __init__(self, *, kind: str, key: Mapping[str, Any], node_id: str, next_action: str | None = None) -> None:
+        message = (
+            f"The node {node_id} of kind {kind} with the key {_render_key(key)} exists in Infrahub and was "
+            "not written by this import. A new plan records it as an update. This operation wrote nothing."
+        )
+        super().__init__(message, next_action=next_action)
+        self.kind = kind
+        self.key = dict(key)
+        self.node_id = node_id
 
 
 class NullRelationshipValueError(PlanArtifactError):
