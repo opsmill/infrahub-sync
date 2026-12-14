@@ -39,7 +39,7 @@ See [Start syncs from cron, CI or an orchestrator](./external-schedulers.mdx).
 - What you maintain: the handler, the check of the result, and the alert on a failure.
 - When it fits: the data must be current within minutes of a change, or the source system sends events.
 
-A schedule starts syncs by time, and an event handler starts them by a change. Starting a sync from an Infrahub event, built into Infrahub Sync, is planned (INFP-658). It is not in this release.
+A schedule starts syncs by time, and an event handler starts them by a change. Starting a sync from an Infrahub event, built into Infrahub Sync, is planned. It is not in this release.
 
 {/* TODO: the plan places INFP-657 and INFP-658 in 3.x. Confirm whether planned pages are named here. This page names them in prose only and links no page for them. */}
 
@@ -54,7 +54,7 @@ A schedule can also save a plan and write nothing, so that you read what the nex
 
 ## How often to sync
 
-Each sync reads the source system and Infrahub in full, then writes only the differences. Syncing only the records that changed is planned (INFP-657). Choose the interval from two numbers: how fast the source data changes, and how old the data in Infrahub may be. A large source limits how often you can sync, because each sync must end before the next one starts. The shortest cadence of a schedule is one minute.
+Each sync reads the source system and Infrahub in full, then writes only the differences. Syncing only the records that changed is planned. Choose the interval from two numbers: how fast the source data changes, and how old the data in Infrahub may be. A large source limits how often you can sync, because each sync must end before the next one starts. The shortest cadence of a schedule is one minute.
 
 - **Every few minutes**: for a source that changes often and whose data must be current within minutes. Check that each sync ends before the next start. With a schedule, the overlap policy skips the start or makes it wait.
 - **Hourly**: for data that changes during the working day, when a delay of up to an hour does not matter.

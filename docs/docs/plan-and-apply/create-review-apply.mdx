@@ -402,7 +402,7 @@ Send `POST /api/runs/RUN_ID/cancel` with an `Idempotency-Key` header and the opt
   </TabItem>
 </Tabs>
 
-The run's phase becomes `cancelled`. Nothing is written to the destination or sent to Prefect. After that, `apply` refuses the run (`run-cancelled`); to try again, create a new plan run. A plan is withdrawn only while the run is in phase `planned` and no write was admitted. Cancelling a run that is already cancelled is refused (`run-already-cancelled`), and cancelling a run in any other finished phase is refused (`execution-terminal`).
+The run's phase becomes `cancelled`. Nothing is written to the destination, and no worker receives the run. After that, `apply` refuses the run (`run-cancelled`); to try again, create a new plan run. A plan is withdrawn only while the run is in phase `planned` and no write was admitted. Cancelling a run that is already cancelled is refused (`run-already-cancelled`), and cancelling a run in any other finished phase is refused (`execution-terminal`).
 
 ## Wait for a command and read its output
 
@@ -428,7 +428,7 @@ The run's phase becomes `cancelled`. Nothing is written to the destination or se
 
 ### Output fields
 
-- `runs show RUN_ID` prints the run's phase, outcome, execution state, and Prefect correlation.
+- `runs show RUN_ID` prints the run's phase, outcome and execution state, the ID of its Prefect flow run, and a link to that flow run in the Prefect UI when the Sync API has the address of the UI.
 - `runs results RUN_ID` prints the results that the service recorded for the run, as JSON.
 
 For every command and option, see the [Sync CLI reference](../reference/cli.mdx).
@@ -501,8 +501,8 @@ infrahub-sync configs version CONFIG_ID edited-sync-configuration.yml --reason '
 ```
 
 `CONFIG_ID`, `RUN_ID` and `CHECKSUM` are results the previous commands printed.
-`runs show` reports the run's phase, outcome and Prefect correlation; `runs
-results` prints what the service recorded for it as JSON.
+`runs show` reports the run's phase, outcome, the ID of its Prefect flow run and
+a link to that flow run in the Prefect UI; `runs results` prints what the service recorded for it as JSON.
 
 `configs validate` takes a registered identifier and version, never a file path.
 It re-checks that version against the adapters installed now. Each finding has a

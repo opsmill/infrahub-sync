@@ -16,8 +16,8 @@ that you install on the host where you run the CLI does not fix a sync.
 | Part | Connects to |
 | --- | --- |
 | CLI | The Sync API only |
-| Worker | The source systems, Infrahub and the object storage. It also connects to the Sync API to receive stored credential values, and trusts the certificate authority there when `INFRAHUB_SYNC_API_URL` of the worker is an `https://` address. |
-| Sync API | The object storage, and Infrahub when it validates a sync configuration against a branch or reads the states of earlier Proposed Changes for a scheduled sync. It also connects to the Git server and the package indexes of an adapter install. |
+| Worker | The source systems, Infrahub and the object storage. A worker also runs the check of a sync configuration against an Infrahub branch. It also connects to the Sync API to receive stored credential values, and trusts the certificate authority there when `INFRAHUB_SYNC_API_URL` of the worker is an `https://` address. |
+| Sync API | The object storage, and Infrahub when it reads the states of earlier Proposed Changes for a scheduled sync. It also connects to the Git server and the package indexes of an adapter install. |
 | Start-up job | The object storage |
 
 Each worker also connects to the package indexes of an adapter install. See

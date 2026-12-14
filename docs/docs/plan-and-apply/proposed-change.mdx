@@ -85,7 +85,7 @@ The account of the Infrahub token of the destination needs the following. The to
 - The object permissions `create` on `CoreProposedChange` and `CoreChangeComment`, and `update` on `CoreProposedChange`, for branches other than the default branch. Without them, the run writes the branch and records a failure when it opens or closes a Proposed Change.
 - The global permission `delete_branch`, only for a branch that another account created.
 
-These permissions come from the Infrahub source code. The branch and Proposed Change requests were run against Infrahub 1.11.9 with an administrator account only. {/* TODO: a maintainer to test an account limited to these permissions. Not known whether it works. */} The [deployment configuration](../deploy/install/configure.mdx) lists the permissions again.
+These permissions come from the Infrahub source code. They were not tested with an account limited to them. {/* TODO: a maintainer to test an account limited to these permissions. Not known whether it works. */} The [deployment configuration](../deploy/install/configure.mdx) lists the permissions again.
 
 ## Related pages
 

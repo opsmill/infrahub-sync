@@ -3,9 +3,10 @@ title: Container image
 description: Find the tag to pull, the supported platforms, the paths the image writes to, and the commands that check the signature and the bills of materials.
 ---
 
-Every part of an Infrahub Sync installation runs one container image: the Sync API, which also serves
-the web interface, the Prefect server, the worker, the start-up jobs, the CLI and Python. You approve
-and pin one image, and that approval covers each part. Look here for the tag to pull, the platforms,
+The Sync API, which also serves the web interface, the Prefect server, the worker, the `sync-bootstrap`
+job and the CLI run from the Infrahub Sync container image. PostgreSQL, its `db-bootstrap` job, the
+object storage and its `object-store-init` job run from their own images. You approve and pin the
+Infrahub Sync image, and that approval covers each part that runs from it. Look here for the tag to pull, the platforms,
 the paths the image writes to, and the commands that check who built it.
 
 ## Pull the image
