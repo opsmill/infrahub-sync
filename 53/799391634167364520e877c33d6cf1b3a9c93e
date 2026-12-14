@@ -1,0 +1,28 @@
+dev/specs/040-v3-grouped-writes/critiques/critique-independent-20261214.md
+  s_b7e7dfd2f0ad03::t_2a8bc6c4f9d7e5 148-149
+  s_b7e7dfd2f0ad03::t_60380645c85aab 63
+  s_b7e7dfd2f0ad03::t_8997e806ba836e 195-198
+  s_b7e7dfd2f0ad03::t_4b12da303167d7 88
+  s_b7e7dfd2f0ad03::t_96a637347ab791 187,192-194
+  s_b7e7dfd2f0ad03::t_d9177480318f4d 87
+  s_b7e7dfd2f0ad03::t_a3ae760529754a 163
+  s_b7e7dfd2f0ad03::t_6c0f0c4df76021 23,30
+  s_b7e7dfd2f0ad03::t_b9c5e4d951ff64 207-219
+  s_b7e7dfd2f0ad03::t_561c365f82b122 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "53799391634167364520e877c33d6cf1b3a9c93e",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
