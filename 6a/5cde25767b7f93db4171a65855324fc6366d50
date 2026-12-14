@@ -1,0 +1,108 @@
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_0fd6ff04afb0eb 75-79
+  s_b7e7dfd2f0ad03::t_f38f39695e47aa 494-500
+  s_b7e7dfd2f0ad03::t_e8fd41062b3ea2 227-231
+  s_b7e7dfd2f0ad03::t_438db562290c6d 39-55,57-67
+  s_b7e7dfd2f0ad03::t_16b09998206f10 455-456
+  s_b7e7dfd2f0ad03::t_1540e59969c8b3 180-186,191
+  s_b7e7dfd2f0ad03::t_624da9d294a3b2 91-92
+  s_b7e7dfd2f0ad03::t_cf02b31972be6d 348-349
+  s_b7e7dfd2f0ad03::t_eaedfc6adc3e60 420-421
+  s_b7e7dfd2f0ad03::t_50ad21506371ce 110-112
+  s_b7e7dfd2f0ad03::t_1a38e026266430 330-334
+  s_b7e7dfd2f0ad03::t_136796d361e8ee 476-488
+  s_b7e7dfd2f0ad03::t_ec7dd38227d759 124-158,160,162-166
+  s_b7e7dfd2f0ad03::t_9927005d8d1cc4 256-264,268-274,278-316
+  s_b7e7dfd2f0ad03::t_61995301307f40 275-277
+  s_b7e7dfd2f0ad03::t_0026654e789527 364-381,383-400,403-408,411-419,422-426
+  s_b7e7dfd2f0ad03::t_e08be3adf4ebe6 436-438
+  s_b7e7dfd2f0ad03::t_d2e94422fc3f51 427
+dev/specs/040-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_b7e7dfd2f0ad03::t_cfb771ac2e73d4 71-74
+  s_b7e7dfd2f0ad03::t_077597885117d2 24-26,28-32,35-38
+  s_b7e7dfd2f0ad03::t_0d6be64516dcb9 12
+  s_b7e7dfd2f0ad03::t_e21d06dee4eabc 49-63
+dev/specs/040-v3-grouped-writes/spec.md
+  s_b7e7dfd2f0ad03::t_0dea2c91bdb219 528-535
+  s_b7e7dfd2f0ad03::t_3baca68e36de3d 540-541,544-547
+  s_b7e7dfd2f0ad03::t_6e4e766ac4d40e 491-498
+  s_b7e7dfd2f0ad03::t_f55940dde22ac3 124-128
+  s_b7e7dfd2f0ad03::t_f63cb7d7e77f8e 459-464
+  s_b7e7dfd2f0ad03::t_fdaf2f10f7e361 202-206
+  s_b7e7dfd2f0ad03::t_11d3a6e1001b5c 158-160
+  s_b7e7dfd2f0ad03::t_e2b8ace6e798e6 172-173,176-179
+  s_b7e7dfd2f0ad03::t_30339b6f6b8d0b 443,445-451
+  s_b7e7dfd2f0ad03::t_5474d385ab1a26 360-364
+  s_b7e7dfd2f0ad03::t_12d6cb5f648286 341-344,346-350,352-354
+  s_b7e7dfd2f0ad03::t_33f0e585354950 251-252
+  s_b7e7dfd2f0ad03::t_a0c2fcb71fd597 261-265
+  s_b7e7dfd2f0ad03::t_b8b6be25d4f40d 180
+  s_b7e7dfd2f0ad03::t_85fe7fb2e4c9b7 284-286
+  s_b7e7dfd2f0ad03::t_d1070b9151cb13 311-313,315-325
+  s_b7e7dfd2f0ad03::t_d5329b78be9250 146-147
+  s_b7e7dfd2f0ad03::t_0d0c80423d7ccf 382-389,391-392
+  s_b7e7dfd2f0ad03::t_f5f936e8787d1e 47-53
+  s_b7e7dfd2f0ad03::t_23bd44320823aa 186-188
+  s_b7e7dfd2f0ad03::t_28767a8b5f0f45 476-480
+  s_b7e7dfd2f0ad03::t_7258686d4d8e3f 440-441
+dev/specs/040-v3-grouped-writes/data-model.md
+  s_b7e7dfd2f0ad03::t_728e2ee33425b5 94-95
+  s_b7e7dfd2f0ad03::t_8fefacc69e3f2d 113
+  s_b7e7dfd2f0ad03::t_90007e0b6bd33f 124
+  s_b7e7dfd2f0ad03::t_37042c35a8e561 12-13
+  s_b7e7dfd2f0ad03::t_762bd2dbee21a2 31,35-36,40-42,47-57
+  s_b7e7dfd2f0ad03::t_bcec7df86b7728 62
+  s_b7e7dfd2f0ad03::t_f5bf33ce4b754c 65-66,69-71
+  s_b7e7dfd2f0ad03::t_9561ea851b4b22 58
+  s_b7e7dfd2f0ad03::t_28c7ff9d0e44e1 72
+dev/specs/040-v3-grouped-writes/plan.md
+  s_b7e7dfd2f0ad03::t_22147e6327b144 38-40
+  s_b7e7dfd2f0ad03::t_5b28ed974959c0 104-105
+  s_b7e7dfd2f0ad03::t_8046de15e242b3 77-78
+  s_b7e7dfd2f0ad03::t_453f62b97468ad 29-30,33-35
+  s_b7e7dfd2f0ad03::t_099d148c9087b7 19-21,23-24
+  s_b7e7dfd2f0ad03::t_10521bbeec3975 49,51-53
+  s_b7e7dfd2f0ad03::t_72a350225ba662 83
+  s_b7e7dfd2f0ad03::t_3e6351a6a179c4 147-158
+dev/specs/040-v3-grouped-writes/critiques/critique-independent-20261214.md
+  s_b7e7dfd2f0ad03::t_f74ff9815cffea 220-257
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_2269f2e8796c4b 4-5,14-26,29-36,40,42,47-55,60-73,78,80,83,87-88,91,95-97,100-102,107,111-125,127-133,135,137-142,145,154,156-158,163-171,173-199,202,211,213,216-248,251,253-255,272-274,280,282,288,290,294-295,299-308,311-314,317,320-325,327-334,336-337,339,345-346,348-352,366-367
+  s_b7e7dfd2f0ad03::t_bb206bb68f832c 365
+  s_b7e7dfd2f0ad03::t_ac6b24059b37af 271
+  s_b7e7dfd2f0ad03::t_fb409b0919f3a0 353-354
+  s_87fbf699892345::t_9b0593f842e30a 262,264,269,358-361,369
+dev/specs/040-v3-grouped-writes/quickstart.md
+  s_b7e7dfd2f0ad03::t_0b722fb8cbbbc2 41-45,47-50
+  s_b7e7dfd2f0ad03::t_30e9177762dd59 80-81
+  s_b7e7dfd2f0ad03::t_046aece902befb 18-30
+  s_b7e7dfd2f0ad03::t_6eb5287b6182a6 64-66
+dev/specs/040-v3-grouped-writes/contracts/apply-record.md
+  s_b7e7dfd2f0ad03::t_c7f2bff80d2ff4 37
+dev/specs/040-v3-grouped-writes/contracts/infrahub-write-settings.md
+  s_b7e7dfd2f0ad03::t_ba5c403a7943e4 32-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6a5cde25767b7f93db4171a65855324fc6366d50",
+  "prompts": {},
+  "sessions": {
+    "s_87fbf699892345": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a2255b2d25ce8c914",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
