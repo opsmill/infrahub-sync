@@ -21,14 +21,13 @@ from infrahub_sdk import (
     Config,
     InfrahubClientSync,
 )
+from infrahub_sdk import exceptions as sdk_exceptions
 from infrahub_sdk.exceptions import (
     AuthenticationError,
     GraphQLError,
     NodeNotFoundError,
     SchemaNotFoundError,
     URLNotFoundError,
-    authentication_error_from_response,
-    graphql_error_from_response,
 )
 from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.graphql.renderers import render_input_block, render_query_block, render_variables_to_string
@@ -2736,7 +2735,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             if node_id is not None:
                 answer.confirm(write, node_id)
             elif alias_errors:
-                error = graphql_error_from_response(errors=alias_errors, query=query, variables=variables)
+                error = _graphql_error(errors=alias_errors, query=query, variables=variables)
                 if write.mutation.endswith("Update") and write.known_id and _proves_node_not_found(alias_errors):
                     message = _stale_destination_id_message(write)
                     stale = StaleDestinationIdError(message)
@@ -2746,7 +2745,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                     message = "; ".join(str(alias_error.get("message", "")) for alias_error in alias_errors)
                     answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=None), error)
             elif unplaced:
-                error = graphql_error_from_response(errors=unplaced, query=query, variables=variables)
+                error = _graphql_error(errors=unplaced, query=query, variables=variables)
                 answer.leave_unconfirmed(write, "The answer holds an error that names no write.", error)
             else:
                 msg = f"The destination returned no node id for operation {write.operation.operation_id!r}."
@@ -2807,7 +2806,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 )
                 body = _decode_mutation_answer(response)
                 if body.get("errors"):
-                    raise graphql_error_from_response(errors=body["errors"], query=query, variables=variables)
+                    raise _graphql_error(errors=body["errors"], query=query, variables=variables)
                 data = body.get("data")
                 result = data.get(mutation) if isinstance(data, Mapping) else None
                 if not isinstance(result, Mapping) or result.get("ok") is not True:
@@ -3195,6 +3194,26 @@ def _render_group_request(writes: Sequence[PreparedWrite]) -> tuple[str, dict[st
     return "\n".join([first_line, *lines, "}"]) + "\n", variables
 
 
+def _graphql_error(errors: list[dict[str, Any]], query: str, variables: Mapping[str, Any]) -> GraphQLError:
+    """The error `execute_graphql` raises for these errors: the SDK's typed class when it has the factory.
+
+    `graphql_error_from_response` is in infrahub-sdk 1.24 and not in 1.23 or older, which the
+    dependency range still allows; there, a plain `GraphQLError`.
+    """
+    factory = getattr(sdk_exceptions, "graphql_error_from_response", None)
+    if factory is None:
+        return GraphQLError(errors=errors, query=query, variables=dict(variables))
+    return factory(errors=errors, query=query, variables=dict(variables))
+
+
+def _authentication_error(response: httpx.Response) -> AuthenticationError:
+    """The error `execute_graphql` raises for an HTTP 401 or 403, built as `_graphql_error` is."""
+    factory = getattr(sdk_exceptions, "authentication_error_from_response", None)
+    if factory is None:
+        return AuthenticationError(message=f"Infrahub answered HTTP {response.status_code}.")
+    return factory(response=response)
+
+
 def _decode_mutation_answer(response: httpx.Response) -> Mapping[str, Any]:
     """Read a raw answer as `execute_graphql` reads it, without dropping `data` beside `errors`.
 
@@ -3204,7 +3223,7 @@ def _decode_mutation_answer(response: httpx.Response) -> Mapping[str, Any]:
         JsonDecodeError: a body that is not JSON.
     """
     if response.status_code in {401, 403}:
-        raise authentication_error_from_response(response=response)
+        raise _authentication_error(response)
     if response.status_code == 404:
         raise URLNotFoundError(url=str(response.request.url))
     body = decode_json(response=response)

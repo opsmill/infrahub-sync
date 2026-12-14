@@ -579,3 +579,17 @@ def test_a_transport_failure_leaves_every_write_unconfirmed() -> None:
     assert set(outcome.unconfirmed) == {0, 1}
     assert outcome.confirmed == {}
     assert outcome.refused == {}
+
+
+def test_a_refusal_is_raised_as_a_graphql_error_with_an_sdk_without_the_error_factory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """infrahub-sdk 1.23 and older have no `graphql_error_from_response`; the module still imports and raises."""
+    from infrahub_sdk import exceptions as sdk_exceptions
+
+    monkeypatch.delattr(sdk_exceptions, "graphql_error_from_response")
+    answer = {"data": {"m0": None}, "errors": [{"message": "Refused", "path": ["m0"]}]}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+
+    with pytest.raises(GraphQLError, match="Refused"):
+        adapter.apply_planned_operation(operation=site_create(), peers=peers)
