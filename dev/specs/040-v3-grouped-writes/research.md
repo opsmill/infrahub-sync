@@ -47,7 +47,8 @@ E5, E8 and P2; read at `infrahub-v1.11.9` and at `v1.12.5-55-g52a00dea28`; code 
 - Infrahub sends the answer's `data` beside its `errors` (`backend/infrahub/graphql/app.py` at 1.12.5). Whether
   1.11.9 does the same is checked by the live test.
 - `find_object`, which `<Kind>Update` uses, falls back to the kind's default filter for an id that is not a
-  UUID (`core/manager.py`). The upsert does not. The apply always sends a recorded or found UUID.
+  UUID (`core/manager.py`). The upsert does not. Whether every recorded destination id of a plan is a UUID is
+  not verified; T015 checks that an `Update` is sent only with the id the plan recorded or the resume found.
 - `mutate_update` and `mutate_upsert` are decorated with `@retry_db_transaction`; `mutate_create` is not, at
   either tag (`graphql/mutations/main.py`). A create sent through the upsert was retried by the server after
   a transient database error; a `<Kind>Create` is not, and the apply then stops. How often this happens with
@@ -286,11 +287,19 @@ thread finishes the request it is sending, which the SDK client's `timeout` boun
 sends no other. A wait before a resend after HTTP 429 ends at once when the signal is set (`stop.wait(delay)`,
 not `time.sleep`).
 
-The same signal is set on an operational failure, a lost lock or `should_stop()`, so that no thread starts a
-new resend or delta page after the engine decided to stop. A request already sent is answered and recorded.
+The signal is also set when the write-lock check raises, because another execution may then hold the lock.
+It is not set on an operational failure of a group or when `should_stop()` returns true: the lock is still
+held, so the running groups finish their resends and delta pages, and their operations end applied or
+refused rather than half written. This is a decision of this spec; independent review E3 asked for the
+signal on an interrupt and a defect.
+
+A group whose wait before a resend ends on the signal received only shed HTTP 429 answers, so none of its
+mutations ran: its operations are refused with `wrote = False`.
 
 **HTTP 429** (independent review E3 and E6): the SDK's resend after HTTP 429 cannot read the stop signal
-(R4), so it is off for group requests, and the adapter resends itself:
+(R4), so it is off for group requests, and the adapter resends itself. Which 429 answers it resends is a
+decision of this spec, from Infrahub's admission code; independent review E6 asked only to restate the
+assumption and to state the longest wait.
 
 - It resends only an HTTP 429 that carries the header `X-Infrahub-Admission: shed`. Infrahub's admission
   layer writes that answer before any handler runs, and its source says that a client may resend a request
@@ -298,13 +307,15 @@ new resend or delta page after the engine decided to stop. A request already sen
   that" (`backend/infrahub/api/admission/middleware.py`, present at `infrahub-v1.11.9` and at
   `v1.12.5-55-g52a00dea28`; the oldest tag that holds it is `infrahub-v1.11.3`).
 - An HTTP 429 without that header, for example from a proxy in front of Infrahub, is not resent: every write
-  of the group is not confirmed, and the apply stops.
+  of the group is not confirmed, and the apply stops. An Infrahub older than `infrahub-v1.11.3` sends no
+  marker, so against it every HTTP 429 to a group stops the apply.
 - The wait before each resend is the `Retry-After` of the answer, at most `rate_limit_backoff_max`, or the
   SDK's jittered backoff from `rate_limit_backoff_base` when the header is absent; the same rule as
   `RateLimitRetryHandler.next_delay`.
 - The bound: at most `rate_limit_max_retries` resends for one group, each after a wait of at most
   `rate_limit_backoff_max`. At the defaults (30 and 60 s) a group waits at most 30 × 60 s = 1,800 s, plus
-  the time of its requests. This is a decision of this spec, from the settings of #485; the write lock gives
+  the time of its requests. This is the same bound as the SDK's own resend at the defaults of #485, and the
+  two settings have no upper limit; what changes is that the stop signal ends the wait. The write lock gives
   no other bound, because it is a PostgreSQL session lock with no time limit (apply-guard.md).
 - When the resends are used up, the last answer was still a shed 429, so no handler ran: every write of the
   group is refused with `wrote = False`, and the apply stops.
@@ -409,8 +420,11 @@ first write:
 - Several nodes: the operation is refused before any write (`CreateKeyAmbiguousError`, `wrote = False`).
 
 For a key with no attribute (only relationship components), the source of the key's relationship edges is
-read instead. Whether the SDK's `property=True` returns the source of an edge in this read is not verified;
-T027 checks it, and if it does not, such a create is refused as `CreateKeyUnfilterableError`.
+read instead. In infrahub-sdk 1.24.0, `property=True` adds `source { id }` to the query of each attribute
+(`Attribute._generate_query_data`, `infrahub_sdk/node/attribute.py`) and to the `properties` of each
+relationship edge (`RelatedNode._generate_query_data`, `infrahub_sdk/node/related_node.py`). That is the query
+the SDK builds; the answer of a live Infrahub is checked by the tests of T026 against a double and by T031
+live.
 
 Limits of the lineage check:
 

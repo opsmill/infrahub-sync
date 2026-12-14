@@ -51,8 +51,8 @@ mutation ($v1: ..., $v2: ...) {
   headers=_request_headers(tracker="mutation-planned-group"))`, which returns the `httpx.Response` (research
   R4). `execute_graphql` is not used, because it drops `data` when the answer holds `errors`.
 - HTTP 429 with `X-Infrahub-Admission: shed`: sent again after `Retry-After` (at most
-  `rate_limit_backoff_max`), at most `rate_limit_max_retries` times; when the resends are used up, every write
-  of the group is refused with `wrote = False`. HTTP 429 without that header: every write is unconfirmed.
+  `rate_limit_backoff_max`), at most `rate_limit_max_retries` times; when the resends are used up, or the
+  stop signal ends the wait, every write of the group is refused with `wrote = False`. HTTP 429 without that header: every write is unconfirmed.
 - A JSON answer: each alias whose `data["m<i>"]["object"]["id"]` is set confirms its write, whether or not
   the answer holds errors. Each error whose `path[0]` is an alias of the group refuses that write. An alias
   with neither is unconfirmed, and an error that names no alias makes every write without an id unconfirmed.
@@ -69,6 +69,7 @@ GroupedWriteDestination)` holds, at every limit; with limits 1 and 1 each group 
 current loop runs only for a destination without the capability. Both return the same `ApplyRecord` type and
 raise the same errors.
 
-The engine owns the stop signal. It sets it on the first failure, a lost lock, `should_stop()`, an interrupt
-or a defect, and returns or raises only after every running group returned (spec FR-011a). It submits no
+The engine owns the stop signal. It sets it on an interrupt, a defect or a lost write lock, not on an
+operational failure of a group or `should_stop()` (research R8), and returns or raises only after every
+running group returned (spec FR-011a). It submits no
 group past the distance limit of spec FR-004.

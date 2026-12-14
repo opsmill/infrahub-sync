@@ -138,7 +138,9 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
   `infrahub_sync/adapters/infrahub.py`, with the answer T004 recorded: match `NODE_NOT_FOUND` and HTTP status
   404 only in the error whose `path[0]` is the alias of an `Update`, never through the class of an exception
   or the other errors of the answer (`_refuse_stale_destination_id` reads every error today); when no answer
-  proves nothing was written, record the operation with `wrote = None`
+  proves nothing was written, record the operation with `wrote = None`. Test that an `Update` is sent only
+  with the id the plan recorded or the resume found (research R1, `find_object` falls back to the default
+  filter for an id that is not a UUID)
 - [ ] T016 [US1] Change `tests/integration/test_infrahub_replace_set_shrink_integration.py` and
   `tests/integration/test_infrahub_keyed_write_integration.py` to the `Create` and `Update` path, and add a
   grouped case (20 and 5) to `tests/integration/test_saved_plan_apply_integration.py`
@@ -160,13 +162,14 @@ T018 and T019.
       operations applied, the second's unconfirmed;
     - a later group fails while an earlier one succeeds: `committed` stops at the first position not
       applied;
-    - a lost write lock and `should_stop()` true between groups: the stop signal is set, in-flight groups
-      awaited and recorded;
+    - a lost write lock between groups: the stop signal is set, in-flight groups awaited and recorded;
+    - `should_stop()` true, and a refused alias in another group: the stop signal is not set, and the running
+      groups finish their resends and delta pages before they are recorded;
     - an interrupt (`KeyboardInterrupt`) and a defect (`TypeError`) with groups in flight: queued groups
       cancelled, the stop signal set before the wait, the original exception re-raised with `apply_record`
       only after every running group returned, `last_sent_position` set (FR-011a);
     - an interrupt while a group waits before a resend after HTTP 429: the wait ends, the thread sends no
-      resend, and the group's operations are recorded;
+      resend, and the group's operations are refused with `wrote = False`;
     - an interrupt while an `Update` has delta pages left: no page is sent after the signal, and the
       operation is unconfirmed;
     - a refusal before any request keeps `wrote = False`
@@ -180,11 +183,12 @@ T018 and T019.
       `rate_limit_max_retries` times, then refused with `wrote = False`; each wait at most
       `rate_limit_backoff_max`;
     - an HTTP 429 without the header: not sent again, every write unconfirmed;
-    - the stop signal set during the wait before a resend: no resend;
+    - the stop signal set during the wait before a resend: no resend, every write refused with `wrote = False`;
     - messages that never contain the request's variables
 - [ ] T020 [US2] Implement the stop rules in `infrahub_sync/potenda/grouped_apply.py` (research R8, FR-011a):
-    - no new group after a failure, a lost lock or `should_stop()`, and the stop signal set;
-    - on an operational failure, wait for the groups in flight;
+    - no new group after a failure, a lost lock or `should_stop()`;
+    - on an operational failure or `should_stop()`, wait for the groups in flight without the stop signal;
+    - on a lost lock, set the stop signal, then wait for the groups in flight;
     - on an interrupt or a defect, cancel the queued groups, set the stop signal, wait for the running groups
       (`executor.shutdown(wait=True)`), record their outcomes;
     - `stopped(first not applied)`, then raise `OperationApplyFailedError` with the record, or the original

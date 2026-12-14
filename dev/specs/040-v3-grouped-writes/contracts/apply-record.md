@@ -53,8 +53,8 @@ unconfirmed operation.
 operation" line:
 
 ```text
-refused operations: 2 (first: op-… create DcimDevice name=edge-01)
-operations not confirmed: 18
+refused operations: 1 (first: op-… create DcimDevice name=edge-01)
+operations not confirmed: 20
 ```
 
 No new flag.

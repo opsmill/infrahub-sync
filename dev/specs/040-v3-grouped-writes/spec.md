@@ -49,8 +49,8 @@ Infrahub 1.11.9 keeps the mutations that succeed in a request where another one 
 beside the errors, and how often creates sent at the same time meet a transient database error, which
 `<Kind>Create` does not retry on the server.
 
-Also not decided yet: whether the move from the upsert to `Create` and `Update`, which applies at every
-setting, falls under constitution principle I (see [Decisions left open](#decisions-left-open-for-the-product-owner)).
+This spec reads the move from the upsert to `Create` and `Update`, which applies at every setting, as
+outside constitution principle I (D14); the product owner's confirmation is pending.
 
 ## Sources
 
@@ -77,6 +77,11 @@ setting, falls under constitution principle I (see [Decisions left open](#decisi
   [ADR 0056](../../adr/0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md) and
   [ADR 0074](../../adr/0074-a-large-relationship-update-is-written-as-a-delta.md).
 - The [constitution](../../constitution.md), version 4.1.0.
+- The reviews of this spec: [critiques/critique-2026-12-14.md](critiques/critique-2026-12-14.md) and the
+  independent review [critiques/critique-independent-20261214.md](critiques/critique-independent-20261214.md).
+- Infrahub's admission layer, `backend/infrahub/api/admission/middleware.py` (the `X-Infrahub-Admission: shed`
+  marker), read at `infrahub-v1.11.9` and at `v1.12.5-55-g52a00dea28`, and infrahub-sdk 1.24.0 as installed
+  (`infrahub_sdk/client.py`, `infrahub_sdk/rate_limit.py`).
 
 **Infrahub versions.** The V3 figures above were measured on Infrahub 1.11.9: the profile and
 `netbox-tiers.json` say so, and the benchmark runner pins 1.11.9 (`INFRAHUB_VERSION` in
@@ -459,9 +464,11 @@ Benchmark
   HTTP 429 (#485 at 20×16). SDK 1.24 already has the four fields; the adapter passes them to the SDK for
   reads, applies them in its own resend of group requests, and raises the default number of retries from 10
   to 30, as #485 does. `retry_on_failure` stays off, because sending a group of creates again after a timeout
-  is not safe (FR-021). The adapter resends only Infrahub's shed answer (independent review E3 and E6):
-  Infrahub's admission code says that a client may resend a request that is not idempotent against a 429
-  only if the handler never ran, which only the `X-Infrahub-Admission: shed` header shows.
+  is not safe (FR-021). The adapter resends only Infrahub's shed answer, a decision of this spec when the
+  independent review was applied (its E3 asked for a resend that reads the stop signal, its E6 for the
+  assumption to be restated): Infrahub's admission code says that a client may resend a request that is not
+  idempotent against a 429 only if the handler never ran, which only the `X-Infrahub-Admission: shed` header
+  shows. An Infrahub older than 1.11.3 sends no such header, so every HTTP 429 to a group stops the apply.
 - **D10. Out of this spec, from #485:**
     - member changes without a read: a V3 plan records the planned peers, not the current peers, so the
       removals cannot be computed without the read of ADR 0074;
@@ -477,7 +484,18 @@ Benchmark
   2026-12-14 when the review was applied). A create's values carry the run's source, which is always set
   (ADR 0031). A node found by the resume check whose key values hold another source, or none, is refused
   before any write, as a first apply stops on it (D2). The check cannot tell the stopped execution from an
-  earlier run, or from another configuration, with the same source (research R10).
+  earlier run, or from another configuration, with the same source (research R10). The review addressed this
+  question to the product owner; the product owner's confirmation is to be asked in the pull request
+  description with D14.
+- **D14. The move from the upsert to `Create` and `Update` is read as outside principle I** (independent
+  review X1; the product owner's confirmation is pending). The move applies at every setting, with no setting
+  that returns to the upsert. It writes the same operations of the same reviewed plan, under the same
+  checksum, and adds no new kind of write, so this spec reads it as outside "new mutating behavior" in the
+  sense of principle I. It changes how a write fails: a repeated create fails where the upsert converged,
+  which the resume's existence check covers (FR-015). Grouping, which changes the load on Infrahub, stays
+  behind its settings with a default of 1 and 1. The pull request description asks the product owner to
+  confirm this reading, and the new ADR records it with the answer. What follows if the product owner does
+  not confirm it is not decided.
 
 ## Decisions left open for the product owner
 
@@ -488,14 +506,8 @@ Benchmark
   is written. The other choice is a default of 1 and 1, with grouped writes turned on by the operator. The
   plan and the tasks work with either default. Until the product owner answers, the implementation ships
   the default 1 and 1, and the benchmark sets 20 and 5 explicitly (critique X1).
-- **Principle I and the move from the upsert to `Create` and `Update`** (independent review X1). The move
-  applies at every setting, with no setting that returns to the upsert. This spec reads it as outside "new
-  mutating behavior" in the sense of principle I: it writes the same operations of the same reviewed plan,
-  under the same checksum, and adds no new kind of write. It changes how a write fails: a repeated create
-  fails where the upsert converged, which the resume's existence check covers (FR-015). Grouping, which
-  changes the load on Infrahub, stays behind its settings with a default of 1 and 1. This reading needs the
-  product owner's confirmation, asked in the pull request description, and the new ADR records it. What
-  follows if the product owner does not confirm it is not decided.
+- **Confirmation of D13 and D14.** Both are decided in this spec and wait for the product owner's
+  confirmation in the pull request description.
 
 ## Success criteria
 

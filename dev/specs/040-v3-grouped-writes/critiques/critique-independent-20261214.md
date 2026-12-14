@@ -229,15 +229,17 @@ Applied on 2026-12-14. A baseline task was inserted first, so every task number 
   research R8, contracts/grouped-write-surface.md. The SDK's 429 resend is off for group requests; the
   adapter resends itself, checks the signal before each resend, and waits at most `rate_limit_max_retries` ×
   `rate_limit_backoff_max` (30 × 60 s = 1,800 s at the defaults): spec FR-021, research R8. Cases in T018 and
-  T019, implementation in T020 and T021 (new numbers).
-- X1: applied. Plan, constitution check row I; spec, "Decisions left open"; ADR task T039. The reading
+  T019, implementation in T020 and T021 (new numbers). The signal is also set on a lost write lock, and not on
+  an operational failure or `should_stop()`, so healthy groups finish their deltas (research R8).
+- X1: applied. Plan, constitution check row I; spec D14; ADR task T039. The reading
   needs the product owner's confirmation in the pull request description. The constitution's Governance
   section has an amendment procedure and no exception procedure, so no exception is proposed; what follows
   a rejection is recorded as not decided.
 - E4: applied. Distance limit in spec FR-004, research R8 and the data model; test in T009.
 - P1: decided. A found node is updated only when its key values hold the run's `source` (ADR 0031,
   `lineage.source.id`); otherwise `CreateNodeExistsError`. Spec FR-015, D13 and US3; research R3 and R10;
-  data model `ExistingNode`; tests in T026, error in T007, read in T027.
+  data model `ExistingNode`; tests in T026, error in T007, read in T027. The product owner's confirmation is
+  to be asked in the pull request description.
 - P2: adopted. Raw request through a second SDK client (`_post`), because `execute_graphql` drops `data`;
   research R4, R5 and R9, spec D6, data model, both contracts; T011, T018, T019, T021.
 - P3: applied. Spec US1 scenarios 3 and 4; test in T009.
@@ -246,8 +248,8 @@ Applied on 2026-12-14. A baseline task was inserted first, so every task number 
 - E1: applied. Spec FR-015; research R10; tests in T026, implementation in T027.
 - E2: applied. Spec FR-015 and edge cases; research R10; data model `known_id`; tests in T026.
 - E5: applied. Research R1 and R13; spec FR-016; live check in T003; ADR task T039.
-- E6: applied. Spec assumptions, FR-021 and FR-022; research R8; only a 429 with
-  `X-Infrahub-Admission: shed` is resent (verified present at `infrahub-v1.11.9`; oldest tag holding it is
+- E6: applied. Spec assumptions, FR-021 and FR-022; research R8. Beyond the suggestion, a decision of the
+  spec: only a 429 with `X-Infrahub-Admission: shed` is resent (verified present at `infrahub-v1.11.9`; oldest tag holding it is
   `infrahub-v1.11.3`, not 1.11.0); docs task T045.
 - E7: applied. Contract, T015 and T019.
 - E8: applied. Research R1; assertions in T003.
