@@ -15,6 +15,7 @@ class _Device(DiffSyncModel):
 
     name: str
     description: str | None = None
+    local_id: str | None = None
 
 
 class _StubAdapter(Adapter):
@@ -44,6 +45,10 @@ class _StubAdapter(Adapter):
     def list_changed_since(self, _model_name: str, cursor: CursorState) -> list[dict]:
         self.calls.append(("delta", cursor))
         return list(self.deltas)
+
+    def list_existing_local_ids(self, model_name: str) -> list[str]:
+        """The id-only read: every stored node still exists, so a warm read drops nothing."""
+        return [item.local_id for item in self.get_all(model_name) if item.local_id]  # ty: ignore[unresolved-attribute]
 
 
 def _make_potenda(tmp_path: Path):
@@ -84,6 +89,8 @@ def test_uses_incremental_when_prior_run_matches(tmp_path: Path) -> None:
     prev_run = tmp_path / "2026-05-17T10-00-00Z"
     prev_run.mkdir(parents=True)
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     (prev_run / "cursors.json").write_text(json.dumps({"A": {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"}}))
     write_resource_side(
@@ -112,11 +119,14 @@ def test_side_full_extract_answers_per_side_on_a_mixed_run(tmp_path: Path) -> No
     """FR-015 needs a per-side answer; `_did_full_extract` keeps its OR-accumulated one."""
     import json
 
+    from infrahub_sync.cache.incremental import destination_identity_metadata
     from infrahub_sync.cache.parquet_io import write_resource_side
 
     prev_run = tmp_path / "2026-05-17T10-00-00Z"
     prev_run.mkdir(parents=True)
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
+    # A full plan, so the count of `full_resync_every` allows the next plan to read warm.
+    (prev_run / "read-modes.json").write_text(json.dumps({"A": "full", "B": "full"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")
     (prev_run / "cursors.json").write_text(json.dumps({"B": {"InfraDevice": "safe-v1:TIMESTAMP:2026-05-17T10:00:00Z"}}))
     write_resource_side(
@@ -126,6 +136,7 @@ def test_side_full_extract_answers_per_side_on_a_mixed_run(tmp_path: Path) -> No
         rows=[{"name": "leaf-existing", "description": "old", "local_id": "dest-id-1"}],
         source_ids=["leaf-existing"],
         extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
+        metadata=destination_identity_metadata(ambiguous=False),
     )
 
     pot, src, dst = _make_potenda(tmp_path)

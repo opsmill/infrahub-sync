@@ -143,8 +143,9 @@ def test_projected_lag_members_resolve_to_their_own_device(*, missing_device: bo
     expected = {item["name"]: "__".join(item["bundle"]) for item in objects["BenchMember"]}
     assert identities == expected
     assert len(set(identities.values())) == 2
-    if member_component:
-        assert all((name, "bundle") in adapter.last_changes for name in expected)
+    # The full read records no last change: they are read after the comparison, for the
+    # fields the plan's updates change (`read_last_changes`).
+    assert adapter.last_changes == {}
     assert Counter(call.kwargs["id"] for call in rescue.call_args_list) == (
         Counter(full_bundles.keys()) if missing_device else {}
     )

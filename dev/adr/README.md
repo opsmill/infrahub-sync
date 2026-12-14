@@ -38,7 +38,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   exempt from redaction, and how an untrusted archive is bounded and validated.
 - [0012 — The convergent upsert is the replace-set write](0012-the-convergent-upsert-is-the-replace-set-write.md)
   — why the targeted relationship flush was deleted, what the live shrink test now pins on the
-  Upsert mutation, and the escalation that is unchanged. Supersedes 0003.
+  Upsert mutation, and the escalation that is unchanged. Supersedes 0003. **Partly amended by 0074.**
 - [0013 — Writes are keyed by a recorded id and a complete human-friendly ID](0013-writes-are-keyed-by-recorded-id-and-complete-hfid.md)
   — why the private-render gate was retired, how an update is keyed by an id recorded at plan
   time and a create by proving its own payload, and what plan format 3 carries. Closes AD067.
@@ -260,6 +260,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
   why every other local source stays refused, how the stored source and its checksum hold each directory, and
   how a worker installs it. Partly amends 0067 and 0069.
+- [0074 — A large relationship update is written as a delta](0074-a-large-relationship-update-is-written-as-a-delta.md)
+  — why an update whose node's current peers were read writes each cardinality-many relationship
+  with `RelationshipRemove` and `RelationshipAdd` instead of the full peer list, and what changes
+  for events, permissions and a partial write. Partly amends 0012.
 
 ## Related
 

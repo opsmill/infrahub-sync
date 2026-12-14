@@ -1,0 +1,1 @@
+Prepare the Infrahub destination's incremental read: renamed, deleted and ambiguous nodes are handled. Built-in kinds, and kinds that refer to a renamed or deleted node, are read in full. Plans still read Infrahub in full.

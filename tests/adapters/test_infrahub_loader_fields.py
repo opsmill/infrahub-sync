@@ -235,8 +235,12 @@ class FakeSdkStore:
         self._nodes[node.get_kind(), key] = node
         self.set_calls.append((node.get_kind(), key))
 
-    def get(self, *, key: str, kind: str, raise_when_missing: bool = True) -> StrictNode | None:
-        node = self._nodes.get((kind, key))
+    def get(self, *, key: str, kind: str | None = None, raise_when_missing: bool = True) -> StrictNode | None:
+        # Like the SDK store, a lookup without a kind finds the key under any kind.
+        if kind is None:
+            node = next((stored for (_, stored_key), stored in self._nodes.items() if stored_key == key), None)
+        else:
+            node = self._nodes.get((kind, key))
         if node is None and raise_when_missing:
             msg = f"{kind} {key} not in store"
             raise KeyError(msg)

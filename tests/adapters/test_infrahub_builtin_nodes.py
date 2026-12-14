@@ -218,12 +218,13 @@ def test_a_node_without_a_creator_is_not_built_in() -> None:
 
 
 def test_the_mark_adds_no_read() -> None:
-    """The mark comes from the reads that already ask for metadata; no request is added."""
+    """The mark comes from the full read of a built-in kind, the only full read that asks for metadata."""
     client = ProbeClient(version="1.11.9", rows=_probe_rows())
     _load(client)
 
     assert [read["kind"] for read in client.reads] == list(LOAD_ORDER)
-    assert all(read["include_metadata"] is True for read in client.reads)
+    assert all(read["include_metadata"] is (read["kind"] in INFRAHUB_BUILTIN_NODE_KINDS) for read in client.reads)
+    assert any(read["include_metadata"] for read in client.reads)
 
 
 def test_without_metadata_no_node_is_built_in() -> None:

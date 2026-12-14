@@ -13,7 +13,7 @@ To confirm this for a run, view it with `infrahub-sync runs show`, which prints 
 
 ## The `incremental` setting
 
-`incremental` accepts `full_resync_every` (integer, default `10`). No code reads the value. A sync configuration that declares `incremental` is registered and runs, and every `plan` and `sync` stage reads in full.
+`incremental` accepts `full_resync_every` (integer, default `10`). No 3.0 stage reads the value: only the engine's incremental path, which no 3.0 stage uses, counts plans against it (see [How incremental reads work in the engine](#how-incremental-reads-work-in-the-engine)). A sync configuration that declares `incremental` is registered and runs, and every `plan` and `sync` stage reads in full.
 
 Validation reports the warning `optional-feature-unqualified` when the source adapter does not declare support for incremental extraction in its capability declaration (`incremental_extraction`). A warning does not prevent a sync. See [Validation messages](./validation-messages.mdx). The declarations of these adapters set `incremental_extraction` to `true`:
 
@@ -52,4 +52,8 @@ Direct, non-service execution keeps the engine's cache layout under the run's ca
 
 No product code writes `cursors.json`: `Potenda.persist_cursors_for_run` has no caller. Every kind therefore also reads in full on this path. No adapter supplies a safe cursor either.
 
-The product store records `runs_since_full_extract` for each configuration after a successful write. The service always records a full extract, so the value stays `0`, and no code compares it with `full_resync_every`.
+On this path, each run records in its folder whether it read the source and the destination in full. With `incremental.full_resync_every` set to N, at most N - 1 plans read incrementally after a plan that read both sides in full, so every Nth plan reads both sides in full. `1` makes every plan read in full, and `0` or a negative value turns the count off. When an earlier run does not record how it read, the next plan reads in full once. Because no cursor is written, every plan on this path still reads each kind in full, whatever the value.
+
+When the engine does read the source incrementally, the saved plan records `delete_operations_computed: false`, because a read of only the changed records can miss deleted source records. A plan that read the source in full records `true` when the destination was read in full, or when every destination kind read incrementally also read the IDs of all its nodes. It records `false` when a destination kind read incrementally has a relationship among its `identifiers`: Infrahub does not update `updated_at` for every relationship change, so the plan can hold a node under an old identity.
+
+The product store records `runs_since_full_extract` for each configuration after a successful write. The service always records a full extract, so the value stays `0`, and no code compares this value with `full_resync_every`.

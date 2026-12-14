@@ -17,6 +17,7 @@ asserted in `tests/plan/test_apply_conformance.py`, against a fixture kind decla
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from contextlib import contextmanager
@@ -307,6 +308,8 @@ class RecordingClient(InfrahubClientSync):
         self.events: list[tuple[str, Any]] = []
         # Destination peer sets answered by the relationship re-read, per (kind, relationship).
         self.existing_peers: dict[tuple[str, str], list[str]] = {}
+        # The human-friendly ID the re-read returns for a peer id, when a case sets one.
+        self.peer_hfids: dict[str, list[str]] = {}
         # Successive answers to the resolver's destination query; the last one repeats.
         self.filter_results: list[list[InfrahubNodeSync]] = [[]]
         self.write_error: Exception | None = None
@@ -341,6 +344,18 @@ class RecordingClient(InfrahubClientSync):
             # The server version a plan reads after resolving its lineage.
             self.events.append(("version", None))
             return {"InfrahubInfo": {"version": "1.11.9"}}
+        delta = re.search(r"\{\s*(Relationship(?:Add|Remove))\(", query)
+        if delta is not None:
+            # A relationship delta: rendered as text, each edge as the SDK renders an upsert's
+            # edge, so the edge helpers below read it the same way.
+            data = kwargs["variables"]["data"]
+            edges = " ".join(
+                "{ " + " ".join(f"{key}: {json.dumps(value)}" for key, value in edge.items()) + " }"
+                for edge in data["nodes"]
+            )
+            rendered = f'mutation {{ {delta.group(1)}(id: "{data["id"]}" {data["name"]}: [ {edges} ]) }}'
+            self.events.append(("mutation", (delta.group(1), rendered)))
+            return {delta.group(1): {"ok": True}}
         match = re.search(r"mutation\s*\{\s*(\w+)", query)
         if match is None:
             msg = f"Unrecognised mutation rendered by the SDK: {query!r}"
@@ -362,6 +377,21 @@ class RecordingClient(InfrahubClientSync):
         kind = kwargs["kind"]
         schema = SCHEMAS[kind]
         data: dict[str, Any] = {"id": kwargs.get("id")}
+        only = kwargs.get("only")
+        if only is not None:
+            # A read with `only` returns exactly the relationships it names, as peer references.
+            for rel in schema.relationships:
+                seeded = self.existing_peers.get((kind, rel.name), [])
+                if rel.name not in only:
+                    continue
+                if rel.cardinality == RelationshipCardinality.MANY:
+                    data[rel.name] = [
+                        {"id": peer_id, "hfid": self.peer_hfids.get(peer_id), "__typename": rel.peer}
+                        for peer_id in seeded
+                    ]
+                elif seeded:
+                    data[rel.name] = {"id": seeded[0], "hfid": self.peer_hfids.get(seeded[0]), "__typename": rel.peer}
+            return InfrahubNodeSync(client=self, schema=schema, data=data)
         for rel_name in kwargs.get("include") or ():
             peer_kind = next(rel.peer for rel in schema.relationships if rel.name == rel_name)
             data[rel_name] = [
@@ -1336,8 +1366,10 @@ def test_the_upsert_carries_the_per_peer_write_metadata() -> None:
     adapter = make_adapter(client, source="source-account-1", owner="owner-account-1", protect=True)
     peers = PeerResolver(adapter)
     peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
+    # A create: an update whose current peers are read writes them as a delta instead.
+    create = team_operation(["tag-b"]).model_copy(update={"action": "create", "destination_id": None})
 
-    adapter.apply_planned_operation(operation=team_operation(["tag-b"]), peers=peers)
+    adapter.apply_planned_operation(operation=create, peers=peers)
 
     assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
     _, upsert = client.mutations[0]
@@ -2227,7 +2259,7 @@ def _applied_with_owner(operation: PlannedOperation, client: RecordingClient | N
     peers.remember(SITE_KIND, {"name": "site-a"}, "site-id-1")
     peers.remember(SITE_KIND, {"name": "site-b"}, "site-id-2")
     adapter.apply_planned_operation(operation=operation, peers=peers)
-    assert len(client.mutations) == 1
+    assert client.mutations, "The operation writes."
     return client
 
 
@@ -2275,15 +2307,18 @@ def test_an_update_sends_the_owner_only_on_the_cardinality_many_edges_it_adds() 
 
     _applied_with_owner(operation, client)
 
-    rendered = client.mutations[0][1]
-    assert _owner_count(rendered) == (0, 1), rendered
-    assert "_relation__owner" not in _edge_block(rendered, "tag-id-2"), rendered
-    assert f'_relation__owner: "{OWNER_ID}"' in _edge_block(rendered, "tag-id-3"), rendered
+    # The current peers were read for the owner, so `members` is written as a delta: the
+    # upsert leaves it out, the edge the node keeps is not sent, and the added edge has the owner.
+    assert client.mutation_names == [f"{TEAM_KIND}Upsert", "RelationshipAdd"]
+    upsert, added = client.mutations[0][1], client.mutations[1][1]
+    assert rendered_relationship_ids(upsert, "members") is None, upsert
+    assert _owner_count(upsert) == (0, 0), upsert
+    assert rendered_relationship_ids(added, "members") == ["tag-id-3"], added
+    assert f'_relation__owner: "{OWNER_ID}"' in _edge_block(added, "tag-id-3"), added
     reads = issued_reads(client)
     assert len(reads) == 1, "One read of the node's current peers for the update."
     assert reads[0]["id"] == DEFAULT_DESTINATION_ID
-    assert reads[0]["include"] == ["members"]
-    assert {"name", "description"} <= set(reads[0]["exclude"]), "The read selects no attribute value."
+    assert reads[0]["only"] == ["members"], "The read selects the written relationship and no attribute value."
 
 
 @pytest.mark.parametrize(
@@ -2311,8 +2346,7 @@ def test_an_update_sends_the_owner_on_a_cardinality_one_edge_only_when_the_peer_
     assert _owner_count(rendered) == (0, 1 if owner_on_edge else 0), rendered
     reads = issued_reads(client)
     assert len(reads) == 1
-    assert reads[0]["include"] == [], "A cardinality-one relationship is selected without being included."
-    assert "site" not in reads[0]["exclude"]
+    assert reads[0]["only"] == ["site"], "The read selects the written relationship and no attribute value."
 
 
 def test_an_update_with_no_named_owner_reads_no_current_peers() -> None:

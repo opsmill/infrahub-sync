@@ -271,7 +271,10 @@ def test_each_read_end_logs_one_info_line_without_exception_text(caplog: pytest.
     end_lines = [
         record.getMessage()
         for record in caplog.records
-        if record.name == "infrahub_sync.potenda" and " read " in record.getMessage()
+        # The `Kind read` line of each kind (spec 038) is not a read-end line.
+        if record.name == "infrahub_sync.potenda"
+        and record.getMessage().startswith("Load: ")
+        and " read " in record.getMessage()
     ]
     assert end_lines == [
         "Load: source read succeeded (full): 5 nodes; DcimDevice 3, LocationSite 2",

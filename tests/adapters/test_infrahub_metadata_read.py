@@ -35,8 +35,14 @@ from infrahub_sync.adapters.infrahub import (
     metadata_read_supported,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier, capture_safe_cursors
+from infrahub_sync.plan.identity import canonical_identity, operation_id
 from infrahub_sync.plan.last_changes import LastChange
-from infrahub_sync.plan.models import LineageAccountRecord, RecordedAccountRecord
+from infrahub_sync.plan.models import (
+    LineageAccountRecord,
+    PlannedOperation,
+    RecordedAccountRecord,
+    RelationshipReference,
+)
 
 DEVICE_KIND = "LabDevice"
 SITE_KIND = "LabSite"
@@ -297,6 +303,40 @@ def _plan(client: MetadataClient) -> Destination:
     return destination
 
 
+DEVICE_FIELDS = ("name", "description", "site", "tags")
+
+
+def _device_update(device_id: str, name: str, fields: tuple[str, ...] = DEVICE_FIELDS) -> PlannedOperation:
+    """An update of one device that changes `fields`."""
+    identity = canonical_identity({"name": name}, kind=DEVICE_KIND)
+    relationships = [
+        RelationshipReference(field=field, peer_kind=peer, cardinality=cardinality, peers=[])
+        for field, peer, cardinality in (("site", SITE_KIND, "one"), ("tags", TAG_KIND, "many"))
+        if field in fields
+    ]
+    return PlannedOperation(
+        operation_id=operation_id("update", DEVICE_KIND, identity),
+        action="update",
+        kind=DEVICE_KIND,
+        identity=identity,
+        tier=0,
+        # The payload always carries the identity component, `name`.
+        payload={"name": name, **({"description": "from the source"} if "description" in fields else {})},
+        relationships=relationships or None,
+        destination_id=device_id,
+    )
+
+
+UPDATES = [_device_update("device-1", "edge-01"), _device_update("device-2", "edge-02")]
+
+
+def _plan_and_read(client: MetadataClient, updates: list[PlannedOperation] | None = None) -> Destination:
+    """Load the destination, then read the last changes of the plan's updates, as a plan does after comparing."""
+    destination = _plan(client)
+    destination.read_last_changes(UPDATES if updates is None else updates)
+    return destination
+
+
 def _person_changed_rows() -> dict[str, list[dict[str, Any]]]:
     return _rows(description_by=BOB, description_at="2026-10-04T08:00:00+00:00")
 
@@ -324,30 +364,48 @@ def test_metadata_is_read_from_infrahub_1_7_0(version: str | None, *, supported:
     assert metadata_read_supported(version) is supported
 
 
-def test_on_1_7_0_or_later_the_existing_reads_ask_for_metadata_and_no_read_is_added() -> None:
-    """One version read per plan; the same `all` reads, each with `include_metadata=True`."""
+def test_on_1_7_0_or_later_the_full_reads_ask_for_no_metadata_and_the_updates_are_read_once() -> None:
+    """One version read per plan; the full reads carry no metadata, then one read of the updated nodes does."""
     with_metadata = MetadataClient(version="1.11.9", rows=_person_changed_rows())
     without_metadata = MetadataClient(version="1.6.0", rows=_person_changed_rows())
 
-    assert _plan(with_metadata).metadata_read is True
-    assert _plan(without_metadata).metadata_read is False
+    assert _plan_and_read(with_metadata).metadata_read is True
+    assert _plan_and_read(without_metadata).metadata_read is False
 
     reads = [call for call in with_metadata.calls if call[0] == "all"]
     assert [kwargs["kind"] for _, kwargs in reads] == list(LOAD_ORDER)
-    assert all(kwargs["include_metadata"] is True for _, kwargs in reads)
-    # The cardinality-many relationship comes back in the same read: it is in `include`.
-    (device_read,) = [kwargs for _, kwargs in reads if kwargs["kind"] == DEVICE_KIND]
-    assert device_read.get("only", device_read.get("include")) == ["name", "description", "site", "tags"]
-
-    assert [name for name, _ in with_metadata.calls] == [name for name, _ in without_metadata.calls], (
-        "metadata adds no request"
-    )
+    assert all(kwargs["include_metadata"] is False for _, kwargs in reads)
     assert [name for name, _ in with_metadata.calls].count("version") == 1
-    assert [{key: value for key, value in kwargs.items() if key != "include_metadata"} for _, kwargs in reads] == [
-        {key: value for key, value in kwargs.items() if key != "include_metadata"}
-        for name, kwargs in without_metadata.calls
-        if name == "all"
-    ], "the reads differ only by the metadata flag"
+    # After the comparison: one read of the updated devices, by id, of the fields they change.
+    (last_change_read,) = [kwargs for name, kwargs in with_metadata.calls if name == "filters"]
+    assert last_change_read["kind"] == DEVICE_KIND
+    assert last_change_read["ids"] == ["device-1", "device-2"]
+    assert last_change_read["include_metadata"] is True
+    assert last_change_read["only"] == sorted(DEVICE_FIELDS)
+    assert not [name for name, _ in without_metadata.calls if name == "filters"], "no metadata, no read"
+
+
+def test_the_last_change_read_selects_only_the_changed_fields() -> None:
+    """With the changed fields of each update, the read selects them, and skips an update with none."""
+    client = MetadataClient(version="1.11.9", rows=_person_changed_rows())
+    destination = _plan(client)
+    first, second = UPDATES
+
+    destination.read_last_changes(UPDATES, {first.operation_id: {"description"}, second.operation_id: set()})
+
+    (last_change_read,) = [kwargs for name, kwargs in client.calls if name == "filters"]
+    assert last_change_read["ids"] == ["device-1"]
+    assert last_change_read["only"] == ["description"]
+    assert {field for _, field in destination.last_changes} == {"description"}
+
+
+def test_a_plan_with_no_update_reads_no_last_change() -> None:
+    client = MetadataClient(rows=_person_changed_rows())
+
+    destination = _plan_and_read(client, updates=[])
+
+    assert not [name for name, _ in client.calls if name == "filters"]
+    assert destination.last_changes == {}
 
 
 @pytest.mark.parametrize(
@@ -363,6 +421,7 @@ def test_before_1_7_0_or_with_an_unreadable_version_no_read_asks_for_metadata(ve
 
     assert destination.metadata_read is False
     assert all(kwargs["include_metadata"] is False for name, kwargs in client.calls if name == "all")
+    destination.read_last_changes(UPDATES)
     assert destination.last_changes == {}
 
 
@@ -438,7 +497,7 @@ def test_an_apply_does_not_read_the_server_version() -> None:
 
 def test_a_value_infrahub_returns_with_updated_by_is_recorded_for_it() -> None:
     """Attributes, a cardinality-one edge and cardinality-many edges, from the one read."""
-    destination = _plan(MetadataClient(rows=_person_changed_rows()))
+    destination = _plan_and_read(MetadataClient(rows=_person_changed_rows()))
 
     alice = RecordedAccountRecord(id="account-alice", display_label="Alice")
     bob = RecordedAccountRecord(id="account-bob", display_label="Bob")
@@ -457,7 +516,7 @@ def test_a_value_infrahub_returns_with_updated_by_is_recorded_for_it() -> None:
 
 def test_each_account_is_validated_once_per_load_and_its_record_shared() -> None:
     """Values one account changed share one frozen record, so a load does not validate per field."""
-    destination = _plan(MetadataClient(rows=_person_changed_rows()))
+    destination = _plan_and_read(MetadataClient(rows=_person_changed_rows()))
 
     changes = destination.last_changes
     alice_name = changes["device-1", "name"].updated_by
@@ -500,28 +559,24 @@ def test_two_edges_changed_within_one_microsecond_are_ordered_by_their_nanosecon
 
 def test_a_value_infrahub_holds_no_metadata_for_is_recorded_as_empty() -> None:
     """A field with no `updated_by` in the answer is kept as `None`, which the plan shows as not recorded."""
-    destination = _plan(MetadataClient(rows=_person_changed_rows()))
+    destination = _plan_and_read(MetadataClient(rows=_person_changed_rows()))
 
     empty = LastChange(updated_by=None, updated_at=None)
     for field in ("name", "description", "site", "tags"):
         assert destination.last_changes["device-2", field] == empty
 
 
-def test_only_mapped_fields_of_the_loaded_nodes_are_recorded() -> None:
-    destination = _plan(MetadataClient(rows=_person_changed_rows()))
+def test_only_the_fields_the_updates_change_are_recorded() -> None:
+    updates = [_device_update("device-1", "edge-01", fields=("description", "tags"))]
 
-    assert sorted(destination.last_changes) == sorted(
-        [
-            ("site-1", "name"),
-            ("tag-1", "name"),
-            ("tag-2", "name"),
-            *(
-                (device, field)
-                for device in ("device-1", "device-2")
-                for field in ("name", "description", "site", "tags")
-            ),
-        ]
-    )
+    destination = _plan_and_read(MetadataClient(rows=_person_changed_rows()), updates=updates)
+
+    # `name` is the identity component every update payload carries.
+    assert sorted(destination.last_changes) == [
+        ("device-1", "description"),
+        ("device-1", "name"),
+        ("device-1", "tags"),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -537,10 +592,12 @@ def _operations(destination: Destination) -> dict[str, Any]:
 
 def test_metadata_does_not_enter_the_models_so_two_plans_give_the_same_operations() -> None:
     """A value a person changed is compared by its value only, so two plans give the same operations."""
-    first = _plan(MetadataClient(rows=_person_changed_rows()))
+    first = _plan_and_read(MetadataClient(rows=_person_changed_rows()))
     # Between the two plans another person touched the description again, leaving the same value.
-    second = _plan(MetadataClient(rows=_rows(description_by=ALICE, description_at="2026-10-06T08:00:00+00:00")))
-    without = _plan(MetadataClient(version="1.6.0", rows=_person_changed_rows()))
+    second = _plan_and_read(
+        MetadataClient(rows=_rows(description_by=ALICE, description_at="2026-10-06T08:00:00+00:00"))
+    )
+    without = _plan_and_read(MetadataClient(version="1.6.0", rows=_person_changed_rows()))
 
     assert first.last_changes["device-1", "description"] != second.last_changes["device-1", "description"]
     assert first.dict() == second.dict() == without.dict()
@@ -555,23 +612,26 @@ def test_metadata_does_not_enter_the_models_so_two_plans_give_the_same_operation
 # ---------------------------------------------------------------------------
 
 
-def test_with_metadata_the_destination_is_loaded_in_full() -> None:
-    """No incremental load while metadata is read: unchanged nodes would come from a snapshot without it.
+def test_with_metadata_a_mapped_kind_has_the_timestamp_tier_and_no_safe_cursor() -> None:
+    """A kind that is not built in can be read warm whether or not metadata is read (spec 038 FR-004).
 
-    So when metadata is read, every kind reports no cursor tier, no cursor is captured, and the
-    engine loads each kind with `model_loader` (the `client.all` read that carries metadata).
+    `read_last_changes` reads the last changes after the comparison, so the metadata read no
+    longer forces a full read. The product adapter defines no `safe_cursor_before_load`, so no
+    cursor is captured and the engine still reads each kind in full (FR-016).
     """
     destination = _plan(MetadataClient(rows=_person_changed_rows()))
 
-    assert {destination.cursor_tier_for(kind) for kind in LOAD_ORDER} == {CursorTier.NONE}
+    assert destination.metadata_read
+    assert {destination.cursor_tier_for(kind) for kind in LOAD_ORDER} == {CursorTier.TIMESTAMP}
     assert capture_safe_cursors(destination, LOAD_ORDER) == {}
 
     older = _plan(MetadataClient(version="1.6.0", rows=_person_changed_rows()))
     assert {older.cursor_tier_for(kind) for kind in LOAD_ORDER} == {CursorTier.TIMESTAMP}
 
 
-def test_the_incremental_read_asks_for_metadata_when_metadata_is_read() -> None:
+def test_the_changed_node_read_asks_for_no_metadata_and_records_no_last_change() -> None:
     destination = _plan(MetadataClient(rows=_person_changed_rows()))
+    assert destination.metadata_read
     client = destination.client
     assert isinstance(client, MetadataClient)
     client.calls.clear()
@@ -582,5 +642,6 @@ def test_the_incremental_read_asks_for_metadata_when_metadata_is_read() -> None:
 
     ((name, kwargs),) = client.calls
     assert name == "filters"
-    assert kwargs["include_metadata"] is True
-    assert ("site-1", "name") in destination.last_changes
+    assert not kwargs.get("include_metadata", False)
+    assert kwargs["node_metadata__updated_at__after"] == cursor.value
+    assert destination.last_changes == {}
