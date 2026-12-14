@@ -1,0 +1,32 @@
+dev/specs/039-table-comparison-core/measurements/README.md
+  s_b7e7dfd2f0ad03::t_e86fd64272799d 529-531
+  s_b7e7dfd2f0ad03::t_52615c4fdb2a22 498-528,532-534
+dev/specs/039-table-comparison-core/research.md
+  s_b7e7dfd2f0ad03::t_1af2e4c7f8aead 1526-1535
+dev/specs/039-table-comparison-core/measurements/netbox-tiers.json
+  s_83f645c8861163::t_be41a32626899f 2154-4416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8d5ce6c87fde9eaf559f2793e3c6c795123a4687",
+  "prompts": {},
+  "sessions": {
+    "s_83f645c8861163": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a86d52b415640166e",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
