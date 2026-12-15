@@ -1,0 +1,21 @@
+tests/plan/test_grouped_apply.py
+  s_b7e7dfd2f0ad03::t_5b2bb4b986b61c 284
+  s_b7e7dfd2f0ad03::t_d0d89a1b51dc2d 34,182-185,187,189,192,197-198,207,209,231,291-292,297,301,470-511
+  s_b7e7dfd2f0ad03::t_c2d714c4b229f5 512-513
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6b8bd1e4da45bf56293cd6ab2967d733dc131673",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

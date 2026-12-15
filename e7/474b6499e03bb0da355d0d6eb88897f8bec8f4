@@ -1,0 +1,37 @@
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_63daf738252235 306,318,321,324,329,334,341
+dev/knowledge/planned-write-and-apply.md
+  s_b7e7dfd2f0ad03::t_394a869ef6a1cc 58-62,66-75,90-97,109-111,118-124,174-175,249-251,253-255,286,355,364-366,375,379,381-382,384,439-441,444-447,456-460,467,471-472,486-544,669-676,717-753,808-811
+dev/adr/README.md
+  s_b7e7dfd2f0ad03::t_394a869ef6a1cc 40,82,266-271
+dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md
+  s_b7e7dfd2f0ad03::t_394a869ef6a1cc 3-4,141-158
+dev/knowledge/apply-guard.md
+  s_b7e7dfd2f0ad03::t_394a869ef6a1cc 42-52
+dev/adr/0074-a-large-relationship-update-is-written-as-a-delta.md
+  s_b7e7dfd2f0ad03::t_394a869ef6a1cc 3,56-65
+dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md
+  s_b7e7dfd2f0ad03::t_394a869ef6a1cc 1-134
+changelog/+v3-grouped-writes.changed.md
+  s_b7e7dfd2f0ad03::t_21d2d8e3224c0e 1
+dev/specs/040-v3-grouped-writes/contracts/infrahub-write-settings.md
+  s_b7e7dfd2f0ad03::t_21d2d8e3224c0e 24
+dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md
+  s_b7e7dfd2f0ad03::t_394a869ef6a1cc 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e7474b6499e03bb0da355d0d6eb88897f8bec8f4",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+dev/specs/040-v3-grouped-writes/data-model.md
+  s_b7e7dfd2f0ad03::t_cbce162b1b687d 41
+  s_b7e7dfd2f0ad03::t_56f70c90d8e3f4 65-66
+dev/specs/040-v3-grouped-writes/plan.md
+  s_b7e7dfd2f0ad03::t_6f7dbc86f6e295 78
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_87bb5040945e7d 172
+  s_b7e7dfd2f0ad03::t_e710a64d61a6ad 186
+  s_b7e7dfd2f0ad03::t_61b6575c482ee2 141-143
+  s_b7e7dfd2f0ad03::t_10a980692fce0a 165-167
+  s_b7e7dfd2f0ad03::t_3faa6a7bc71423 189-191
+dev/specs/040-v3-grouped-writes/contracts/apply-record.md
+  s_b7e7dfd2f0ad03::t_fd374fcb98f886 56-57
+dev/specs/040-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_b7e7dfd2f0ad03::t_37822116f6eea3 54-55
+  s_b7e7dfd2f0ad03::t_f87190156cef0d 72-74
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_440fb039736fec 290-297,300-302
+  s_b7e7dfd2f0ad03::t_f5c136a0c76602 423-427
+  s_b7e7dfd2f0ad03::t_3f63b337175124 310-311
+  s_b7e7dfd2f0ad03::t_fd5e992cad9713 50-51
+  s_b7e7dfd2f0ad03::t_8973e9797e76ee 317-318
+dev/specs/040-v3-grouped-writes/spec.md
+  s_b7e7dfd2f0ad03::t_2fe11ccb1bfd89 487-498
+  s_b7e7dfd2f0ad03::t_ef972dcb0ca773 509-510
+  s_b7e7dfd2f0ad03::t_2e15771cb59995 52-53
+  s_b7e7dfd2f0ad03::t_6d51851893feea 467-471
+  s_b7e7dfd2f0ad03::t_4020510ec36c90 80-84
+dev/specs/040-v3-grouped-writes/critiques/critique-independent-20261214.md
+  s_87fbf699892345::t_8fc9761e74e851 232-234,241-242,251-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7ea170137f7cef873380c5d915b865bcab0c82a5",
+  "prompts": {},
+  "sessions": {
+    "s_87fbf699892345": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a2255b2d25ce8c914",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+pyproject.toml
+  s_b7e7dfd2f0ad03::t_3db2138ea1a778 17,132
+uv.lock
+  s_b7e7dfd2f0ad03::t_f4a4a994126694 1017-1018
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "52c9047ed204e7780df73a01b9fb01c41837e902",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

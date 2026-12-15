@@ -1,0 +1,27 @@
+tests/integration/test_saved_plan_apply_integration.py
+  s_b7e7dfd2f0ad03::t_e3535b5ec06077 240-245,259-261,286,291,1092-1130,1133-1146,1158-1190
+  s_b7e7dfd2f0ad03::t_21806ddbf6b0c4 1132,1147-1157
+infrahub_sync/adapters/infrahub.py
+  s_b7e7dfd2f0ad03::t_4418c6379fe3c0 3256-3262
+tests/adapters/test_infrahub_grouped_writes.py
+  s_b7e7dfd2f0ad03::t_6bf99a52375419 23,34,61-62,92-93,601-618
+  s_b7e7dfd2f0ad03::t_efd00533aa9242 619-620
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_bde9b8ec982aa3 222-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c83e32cfcfb231198149c83b0997f27068bf4928",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

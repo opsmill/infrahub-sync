@@ -1,0 +1,167 @@
+dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md
+  s_b7e7dfd2f0ad03::t_b48c388ae8720f 4
+dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md
+  s_b7e7dfd2f0ad03::t_8023e6d74bca7b 3,144
+dev/adr/0074-a-large-relationship-update-is-written-as-a-delta.md
+  s_b7e7dfd2f0ad03::t_bbbdde14817ad3 3,59
+dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md
+  s_b7e7dfd2f0ad03::t_37dd7f5f3bcead 1,5,15,18,70,83,87,97-98
+dev/adr/README.md
+  s_b7e7dfd2f0ad03::t_2d49d8f0550c73 40,82,266-267
+dev/knowledge/adapter-anatomy.md
+  s_b7e7dfd2f0ad03::t_673dca63ca6e78 139
+dev/knowledge/apply-guard.md
+  s_b7e7dfd2f0ad03::t_9dc4f5d94dfc34 44
+dev/knowledge/planned-write-and-apply.md
+  s_b7e7dfd2f0ad03::t_93f8c3b5737553 59,66,111,119,140,367,381,442,458,493,532,687,735,738,824,826
+dev/specs/039-v3-grouped-writes/alignment-check.md
+  s_b7e7dfd2f0ad03::t_700a165f0edea1 1
+dev/specs/039-v3-grouped-writes/checklists/requirements.md
+  s_b7e7dfd2f0ad03::t_dca80faf57fdba 35
+dev/specs/039-v3-grouped-writes/measurements/baseline-d014c3420.json
+  s_b7e7dfd2f0ad03::t_980df9e1d2228f 2
+dev/specs/039-v3-grouped-writes/measurements/baseline-tier-m.json
+  s_b7e7dfd2f0ad03::t_a9389efd49557b 2-3,5,279,742,855,970
+dev/specs/039-v3-grouped-writes/measurements/changed-apply-profile-after.md
+  s_b7e7dfd2f0ad03::t_5e9ccd4619532e 3,68
+dev/specs/039-v3-grouped-writes/measurements/changed-apply-profile-before.md
+  s_b7e7dfd2f0ad03::t_9d5f96ab9e73e1 3,71
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-1x1.json
+  s_b7e7dfd2f0ad03::t_03b00930210b6b 13
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-20x5.json
+  s_b7e7dfd2f0ad03::t_a5e34ab16e339d 13
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-default.json
+  s_b7e7dfd2f0ad03::t_fa9e3b20497084 15
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-report.md
+  s_b7e7dfd2f0ad03::t_5810d30151f947 1,102,162,179
+dev/specs/039-v3-grouped-writes/plan.md
+  s_b7e7dfd2f0ad03::t_4694d202172902 3,92,103-104
+dev/specs/039-v3-grouped-writes/spec.md
+  s_b7e7dfd2f0ad03::t_0aac952c1ec7c5 3,61-69,450,536-539
+dev/specs/039-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_cebcb18bedaf81 23,290,322,327
+development/bench/records.py
+  s_b7e7dfd2f0ad03::t_8390be1af785c7 267
+infrahub_sync/adapters/infrahub.py
+  s_b7e7dfd2f0ad03::t_2b176cc56c77ad 184,221,226,247,2572,2600,2647,2858,2920,2955,3105
+infrahub_sync/cli.py
+  s_b7e7dfd2f0ad03::t_a3975ba70870bb 2057
+infrahub_sync/client/models.py
+  s_b7e7dfd2f0ad03::t_f47921c84c236f 1554,1627
+infrahub_sync/configuration/capabilities.py
+  s_b7e7dfd2f0ad03::t_4648d435603411 196
+infrahub_sync/configuration/infrahub_write_settings.py
+  s_b7e7dfd2f0ad03::t_711bbc20fe4053 1,33,104
+infrahub_sync/execution.py
+  s_b7e7dfd2f0ad03::t_d63d92b9b8421e 1267
+infrahub_sync/plan/errors.py
+  s_b7e7dfd2f0ad03::t_6e8d2f8a7434a5 420,443,467,489,718
+infrahub_sync/plan/keying.py
+  s_b7e7dfd2f0ad03::t_916025653daa53 292
+infrahub_sync/plan/models.py
+  s_b7e7dfd2f0ad03::t_f1a19bca23e94e 776,845,857,934,945
+infrahub_sync/plan/write_surface.py
+  s_b7e7dfd2f0ad03::t_83e250ec2ed97f 56,77,103,122,159,228,266
+infrahub_sync/potenda/__init__.py
+  s_b7e7dfd2f0ad03::t_8784493f0e82e9 741,798,829,1885,1921,2022,2117
+infrahub_sync/potenda/grouped_apply.py
+  s_b7e7dfd2f0ad03::t_a04ff06a1474ed 1,635
+infrahub_sync/product_store/models.py
+  s_b7e7dfd2f0ad03::t_4b5450147d8b20 96,98
+infrahub_sync/service/apply_progress.py
+  s_b7e7dfd2f0ad03::t_32c83b4a70d2df 93,97
+infrahub_sync/service/failure_cause.py
+  s_b7e7dfd2f0ad03::t_1a484652095b1b 1250
+infrahub_sync/service/flow.py
+  s_b7e7dfd2f0ad03::t_041f8eb2485e41 1778,2257,2439
+infrahub_sync/service/resume_view.py
+  s_b7e7dfd2f0ad03::t_32a3f526b54fd6 54,58,156
+infrahub_sync/utils.py
+  s_b7e7dfd2f0ad03::t_e0db03f04a4ea7 397
+tests/adapters/test_infrahub_grouped_writes.py
+  s_b7e7dfd2f0ad03::t_71e20939903d53 1,432
+tests/adapters/test_infrahub_keyed_write.py
+  s_b7e7dfd2f0ad03::t_68a01e2828f2c3 271
+tests/adapters/test_infrahub_planned_write.py
+  s_b7e7dfd2f0ad03::t_677fc4750d7693 482,942,1841,1896
+tests/adapters/test_infrahub_rate_limit_settings.py
+  s_b7e7dfd2f0ad03::t_a30af6f8c997b6 1
+tests/cli/test_stopped_apply_output.py
+  s_b7e7dfd2f0ad03::t_2833e21d6d9877 79,105
+tests/client/test_models.py
+  s_b7e7dfd2f0ad03::t_d31a780da7a3ef 1046
+tests/configuration/test_infrahub_write_settings.py
+  s_b7e7dfd2f0ad03::t_27cf7f0c87a3d5 1
+tests/helpers/infrahub_group_post.py
+  s_b7e7dfd2f0ad03::t_08af49bcff721a 1
+tests/integration/test_infrahub_grouped_write_integration.py
+  s_b7e7dfd2f0ad03::t_052225cfc9d071 1,3
+tests/integration/test_infrahub_keyed_write_integration.py
+  s_b7e7dfd2f0ad03::t_0fc3c5c5dadf4a 4,13,80,404,491,560
+tests/integration/test_infrahub_replace_set_shrink_integration.py
+  s_b7e7dfd2f0ad03::t_a9d7aaca2ff537 3,208,333,375,389
+tests/integration/test_saved_plan_apply_integration.py
+  s_b7e7dfd2f0ad03::t_3c72f12943d244 261,1095,1103,1120
+tests/plan/test_apply_conformance.py
+  s_b7e7dfd2f0ad03::t_df43a45c350688 779
+tests/plan/test_apply_gate.py
+  s_b7e7dfd2f0ad03::t_26025df4bd91c3 190
+tests/plan/test_apply_record.py
+  s_b7e7dfd2f0ad03::t_9ea22cd3baf641 1
+tests/plan/test_destination_binding.py
+  s_b7e7dfd2f0ad03::t_a5e6d8de84b52e 337
+tests/plan/test_errors.py
+  s_b7e7dfd2f0ad03::t_b850d8b23e39bf 1
+tests/plan/test_grouped_apply.py
+  s_b7e7dfd2f0ad03::t_ca30d70ad06ff2 1
+tests/plan/test_grouped_apply_peer_reads.py
+  s_b7e7dfd2f0ad03::t_10b47fc1d9c69d 1
+tests/plan/test_write_surface.py
+  s_b7e7dfd2f0ad03::t_0eed29a7406b87 1
+tests/service/test_apply_progress_observer.py
+  s_b7e7dfd2f0ad03::t_81f9f7b27f873d 273
+tests/service/test_branch_review_operations.py
+  s_b7e7dfd2f0ad03::t_753c9f9bda5a01 195
+tests/service/test_failure_cause.py
+  s_b7e7dfd2f0ad03::t_5ddc49b8f177e2 1302
+tests/service/test_flow_and_prefect.py
+  s_b7e7dfd2f0ad03::t_adce023d351b7c 1428,1439,1465
+tests/service/test_read_progress.py
+  s_b7e7dfd2f0ad03::t_49949b2c4ab802 482
+tests/service/test_resume_run.py
+  s_b7e7dfd2f0ad03::t_b215ac8a54c933 799,824,1318
+tests/service/test_resume_view.py
+  s_b7e7dfd2f0ad03::t_77fe5a3320fe30 1,5
+tests/service/test_verify_destination.py
+  s_b7e7dfd2f0ad03::t_447b713e9a0be5 146
+tests/service/test_verify_destination_report.py
+  s_b7e7dfd2f0ad03::t_3a5e9f208a9bee 191,216,295,613
+tests/test_execution_surface.py
+  s_b7e7dfd2f0ad03::t_8ddb9b74517d93 1878
+dev/specs/039-v3-grouped-writes/measurements/v3-apply-profile.md
+  s_919e7ea86fbdb5::t_b0c706d7ebbb8c 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf2ddbcf5a443ccb66029cba8957ac5b59bfe572",
+  "prompts": {},
+  "sessions": {
+    "s_919e7ea86fbdb5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa7d83af377c32b48",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

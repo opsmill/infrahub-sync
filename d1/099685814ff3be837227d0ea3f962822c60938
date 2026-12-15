@@ -1,0 +1,33 @@
+dev/specs/040-v3-grouped-writes/critiques/critique-2026-12-14.md
+  s_b7e7dfd2f0ad03::t_7e86f8a3a327ec 1-157
+dev/specs/040-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_b7e7dfd2f0ad03::t_cc468c03bc28ff 56-59
+dev/specs/040-v3-grouped-writes/contracts/infrahub-write-settings.md
+  s_b7e7dfd2f0ad03::t_b29f13a8b8f29e 12,21-22
+dev/specs/040-v3-grouped-writes/data-model.md
+  s_b7e7dfd2f0ad03::t_1f2971f62a4d5d 15-16,30
+dev/specs/040-v3-grouped-writes/plan.md
+  s_b7e7dfd2f0ad03::t_34215d4a438f3e 30-32,37-38,70,130-138
+dev/specs/040-v3-grouped-writes/quickstart.md
+  s_b7e7dfd2f0ad03::t_1683e8b3ec29b2 37-40,48-51
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_104a36227105aa 93-95,141-145,169-183,238-241,253-256,260-263
+dev/specs/040-v3-grouped-writes/spec.md
+  s_b7e7dfd2f0ad03::t_0af12be842e639 114-115,240-242,267-268,286-291,327-330,341-344,349-350,394-396,421-422,432-434,436-437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1099685814ff3be837227d0ea3f962822c60938",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

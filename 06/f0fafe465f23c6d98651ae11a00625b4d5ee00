@@ -1,0 +1,60 @@
+dev/specs/040-v3-grouped-writes/spec.md
+  s_b7e7dfd2f0ad03::t_d15767fd350d8a 45
+  s_b7e7dfd2f0ad03::t_3d2851d3a717d0 368-369,383,389-391,462-463,497-498,502-521,574-576
+dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md
+  s_b7e7dfd2f0ad03::t_ebba843d8e5784 4
+dev/knowledge/adapter-anatomy.md
+  s_b7e7dfd2f0ad03::t_0444c2d848c91f 117,138-139
+dev/specs/040-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_b7e7dfd2f0ad03::t_b6a457338bbd60 30,70-78
+dev/adr/0074-a-large-relationship-update-is-written-as-a-delta.md
+  s_b7e7dfd2f0ad03::t_ebba843d8e5784 3,59
+dev/knowledge/plan-artifact.md
+  s_b7e7dfd2f0ad03::t_0444c2d848c91f 149
+dev/knowledge/schema-mapping.md
+  s_b7e7dfd2f0ad03::t_0444c2d848c91f 99,102,104,110
+dev/specs/040-v3-grouped-writes/data-model.md
+  s_b7e7dfd2f0ad03::t_43252278578368 12-13,32,45
+  s_b7e7dfd2f0ad03::t_02850084338920 95,117
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_5a44ca2c97cc4b 343
+dev/specs/040-v3-grouped-writes/contracts/infrahub-write-settings.md
+  s_b7e7dfd2f0ad03::t_c3e2bebce0211e 21-22,39-40
+dev/knowledge/planned-write-and-apply.md
+  s_b7e7dfd2f0ad03::t_ebba843d8e5784 66,381,738,824,826
+  s_b7e7dfd2f0ad03::t_0444c2d848c91f 113-116,133,135-137,139-140,144,148,252-253
+  s_b7e7dfd2f0ad03::t_38f15de372cefa 492-493,530-542
+infrahub_sync/plan/write_surface.py
+  s_b7e7dfd2f0ad03::t_0444c2d848c91f 51
+dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md
+  s_b7e7dfd2f0ad03::t_ebba843d8e5784 1-4,6-36,39-58,66-72,75-94,97-101,117-156
+  s_b7e7dfd2f0ad03::t_9d079958040417 5,37-38,59-65,73-74,95-96,102-116
+dev/adr/README.md
+  s_b7e7dfd2f0ad03::t_ebba843d8e5784 40,82,266-267
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_0d310546a9a143 55-58,84,136-177
+  s_b7e7dfd2f0ad03::t_d15767fd350d8a 701-704,762-763
+  s_b7e7dfd2f0ad03::t_4d85d0c3d19c48 178
+dev/specs/040-v3-grouped-writes/contracts/apply-record.md
+  s_b7e7dfd2f0ad03::t_c3e2bebce0211e 23-24,30-31,67-68
+changelog/+v3-grouped-writes.changed.md
+  s_b7e7dfd2f0ad03::t_c87280ece7647a 1
+dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md
+  s_b7e7dfd2f0ad03::t_ebba843d8e5784 3,144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "06f0fafe465f23c6d98651ae11a00625b4d5ee00",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
