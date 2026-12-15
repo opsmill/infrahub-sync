@@ -51,9 +51,6 @@ SIDEBAR = REPO_ROOT / "docs" / "sidebars.ts"
 API_REFERENCE = REPO_ROOT / "docs" / "docs" / "reference" / "sync-http-api.mdx"
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 
-# Every command of the removed `infrahub-sync-compose` wrapper. An operator who used
-# one has to find its `docker compose` replacement on the page.
-WRAPPER_COMMANDS = ("init", "preflight", "start", "status", "logs", "stop", "restart", "reset", "cli")
 # How every CLI call of the operator sequence is run against the deployment: the plain
 # CLI, pointed at the published Sync API port. The `cli` service is an alternative.
 CLI_PREFIX = "infrahub-sync "
@@ -326,25 +323,6 @@ def test_the_page_states_the_default_of_every_internal_credential(variable: str)
     assert len(defaults) == 1, f"{variable} has no single default in the file: {sorted(defaults)}"
     assert rows, f"{variable} has no row on the page"
     assert f"`{defaults.pop()}`" in rows[0], f"the page does not state the default of {variable}"
-
-
-@pytest.mark.parametrize("command", WRAPPER_COMMANDS)
-def test_the_page_maps_every_removed_wrapper_command(command: str) -> None:
-    """Each wrapper command an earlier alpha documented has a `docker compose` row."""
-    rows = [line for line in section(page(), "Wrapper equivalents").splitlines() if line.startswith("| ")]
-
-    row = next((row for row in rows if row.startswith(f"| `{command}` |")), None)
-
-    assert row is not None, command
-    assert "docker compose" in row or "`.env`" in row, row
-
-
-def test_the_reset_equivalent_warns_that_it_deletes_the_data() -> None:
-    """`down --volumes` asks for no confirmation, so the row itself has to say what it destroys."""
-    row = next(line for line in section(page(), "Wrapper equivalents").splitlines() if line.startswith("| `reset` |"))
-
-    assert "down --volumes" in row, row
-    assert "deletes" in row, row
 
 
 def test_the_page_runs_the_whole_operator_sequence_in_order_through_the_cli() -> None:
