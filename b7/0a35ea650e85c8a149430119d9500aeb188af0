@@ -1,0 +1,34 @@
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_03a5a5e7128e11 350-365
+dev/specs/040-v3-grouped-writes/measurements/grouped-writes-report.md
+  s_b7e7dfd2f0ad03::t_249d03cd56072d 3-41
+  s_b7e7dfd2f0ad03::t_1309f63bed3d0d 234-235
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_5741b1d57787c8 830-926
+dev/specs/040-v3-grouped-writes/measurements/follow-ups-2026-12-15.json
+  s_75c769f800cc81::t_02f496db777462 1-1417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b70a35ea650e85c8a149430119d9500aeb188af0",
+  "prompts": {},
+  "sessions": {
+    "s_75c769f800cc81": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aefd0032db318aadb",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
