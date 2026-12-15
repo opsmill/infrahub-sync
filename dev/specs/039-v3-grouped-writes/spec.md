@@ -488,8 +488,7 @@ Benchmark
   (ADR 0031). A node found by the resume check whose key values hold another source, or none, is refused
   before any write, as a first apply stops on it (D2). The check cannot tell the stopped execution from an
   earlier run, or from another configuration, with the same source (research R10). The review addressed this
-  question to the product owner; the product owner's confirmation is to be asked in the pull request
-  description.
+  question to the product owner, who confirmed this decision on 2026-12-15.
 - **D14. The move from the upsert to `Create` and `Update` is read as outside principle I** (independent
   review X1; confirmed by the product owner on 2026-12-15). The move applies at every setting, with no setting
   that returns to the upsert. It writes the same operations of the same reviewed plan, under the same
@@ -521,8 +520,7 @@ Benchmark
 
 ## Decisions left open for the product owner
 
-- **Confirmation of D13.** It is decided in this spec and waits for the product owner's confirmation in the
-  pull request description.
+None. The product owner confirmed D13 and D14 on 2026-12-15.
 
 ## Success criteria
 

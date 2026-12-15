@@ -73,8 +73,8 @@ a write fails: a repeated create fails where the upsert converged, which the res
 which changes the load on Infrahub, stays behind its two settings. Their default was 1 and 1 until the
 product owner chose 20 and 5 on 2026-12-15 (spec D16).
 
-The product owner confirmed this reading on 2026-12-15. The product owner's confirmation of spec D13 (a
-resume updates a found node only when this import wrote it) is asked in the pull request description.
+The product owner confirmed this reading on 2026-12-15. The product owner also confirmed spec D13 on the same day: a
+resume updates a found node only when this import wrote it.
 
 ## Consequences
 
