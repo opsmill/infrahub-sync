@@ -2741,7 +2741,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 continue
             node_schema = self.client.schema.all().get(operation.kind)
             if not isinstance(node_schema, NodeSchemaAPI):
-                found[operation.operation_id] = ExistingNode.unfilterable_on(operation.kind)
+                found[operation.operation_id] = ExistingNode.unfilterable_on(
+                    "(none: the destination does not declare the kind)"
+                )
                 continue
             keyed = self._resume_key(operation, node_schema, peers)
             if isinstance(keyed, ExistingNode):
@@ -2805,7 +2807,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             check_values=_has_unwritable_hfid_component(node_schema),
         )
         if not paths:
-            return ExistingNode.unfilterable_on("no complete key")
+            return ExistingNode.unfilterable_on("(none: no key of the kind is complete for this create)")
         cardinality = {relationship.name: relationship.cardinality for relationship in node_schema.relationships}
         references = {reference.field: reference for reference in operation.relationships or ()}
         components: list[_KeyComponent] = []

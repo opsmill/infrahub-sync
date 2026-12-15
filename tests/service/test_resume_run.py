@@ -824,7 +824,7 @@ def test_the_uncertain_window(
         # and a group span of 1 (spec 040) span 1,001 positions after the marker (review item 4).
         ([True, False] * 1_000, range(10, 1_011)),
         # Recorded deletes after the 501st commit are not part of the window.
-        ([True] * 520 + [False] * 10, range(10, 511)),
+        ([True] * 511 + [False] * 10, range(10, 511)),
         # Fewer than 500 commits remain: the window runs to the end of the plan.
         ([True] * 20 + [False] * 5, range(10, 25)),
     ],

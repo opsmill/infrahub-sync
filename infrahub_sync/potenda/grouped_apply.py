@@ -138,7 +138,9 @@ def _existing_id(operation: PlannedOperation, existing: ExistingNode) -> str | N
         raise CreateNodeExistsError(kind=operation.kind, key=key, node_id=existing.node_id)
     if existing.state == "several" and existing.count is not None:
         raise CreateKeyAmbiguousError(kind=operation.kind, key=key, count=existing.count)
-    raise CreateKeyUnfilterableError(kind=operation.kind, component=existing.component or "of its key")
+    raise CreateKeyUnfilterableError(
+        kind=operation.kind, component=existing.component or "(not named by the destination)"
+    )
 
 
 def _wrote(exc: BaseException) -> bool | None:

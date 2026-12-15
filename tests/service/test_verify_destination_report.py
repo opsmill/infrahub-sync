@@ -607,3 +607,35 @@ def test_a_defect_in_the_destination_read_records_its_class_and_never_its_text(
     assert LEAKED_ADDRESS not in json.dumps(stored.results)
     assert LEAKED_ADDRESS not in caplog.text
     assert harness.writes == []
+
+
+def test_the_window_of_a_grouped_failure_record_ends_at_its_last_sent_position() -> None:
+    """Spec 040, T030: the record the worker stores (`as_summary_keys`) ends the window past the failing operation."""
+    from infrahub_sync.plan.models import ApplyRecord, FailedOperation
+
+    operations = _operations(60)
+    failing = operations[14]
+    record = ApplyRecord(
+        applied_operations=tuple(
+            operation.operation_id for index, operation in enumerate(operations[:40]) if index != 14
+        ),
+        failed_operation=failing.operation_id,
+        operations_total=len(operations),
+        failed_operations=(
+            FailedOperation(
+                operation_id=failing.operation_id,
+                wrote=None,
+                message="Refused",
+                action="create",
+                kind=KIND,
+                identity=dict(failing.identity),
+            ),
+        ),
+        last_sent_position=39,
+    )
+    failure = {"error_type": "OperationApplyFailedError", **record.as_summary_keys()}
+    run = _interrupted_run(operations, marker=9, failure=failure)
+
+    report = _report(run, operations, _Reader())
+
+    assert _reported_positions(report, operations) == list(range(10, 40))
