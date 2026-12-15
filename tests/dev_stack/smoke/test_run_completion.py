@@ -25,7 +25,7 @@ from infrahub_sync.client import APIError, SyncClient
 from infrahub_sync.client.models import CancelRunRequest, ConfigMutationRequest, CreateRunRequest, RunResource
 from tasks.smoke_dataset import SHARED_DEVICE_NAME, SMOKE_BRANCH
 from tests.dev_stack.smoke.evidence import canary_leaks
-from tests.dev_stack.smoke.test_cli_client import package_file, run_cli
+from tests.dev_stack.smoke.test_cli_client import configuration_file, run_cli
 from tests.dev_stack.smoke.test_service_api import (
     authenticated_client,
     create_run_request,
@@ -34,7 +34,7 @@ from tests.dev_stack.smoke.test_service_api import (
     infrahub_client,
     register_request,
     seed_source_branch,
-    smoke_package,
+    smoke_configuration,
     wait_for_phase,
 )
 
@@ -102,7 +102,7 @@ def test_the_cli_synchronizes_in_one_run(smoke_env: dict[str, Any], tmp_path: Pa
         smoke_env,
         "configs",
         "register",
-        str(package_file(smoke_env, tmp_path)),
+        str(configuration_file(smoke_env, tmp_path)),
         "--reason",
         SYNC_REASON,
         artifacts=artifacts,
@@ -151,7 +151,7 @@ def test_the_python_client_synchronizes_in_one_run(smoke_env: dict[str, Any]) ->
 
     with SyncClient(smoke_env["urls"]["sync_api"], smoke_env["bearer_token"], timeout=30.0) as client:
         registered = client.register_config(
-            ConfigMutationRequest(package=smoke_package(smoke_env["urls"]["infrahub"]), reason=SYNC_REASON),
+            ConfigMutationRequest(configuration=smoke_configuration(smoke_env["urls"]["infrahub"]), reason=SYNC_REASON),
             idempotency_headers("smoke-completion")["Idempotency-Key"],
         )
         accepted = client.sync(
@@ -228,7 +228,9 @@ def test_the_python_client_cancels_a_run_it_has_just_admitted(smoke_env: dict[st
 
     with SyncClient(smoke_env["urls"]["sync_api"], smoke_env["bearer_token"], timeout=30.0) as client:
         registered = client.register_config(
-            ConfigMutationRequest(package=smoke_package(smoke_env["urls"]["infrahub"]), reason=CANCEL_REASON),
+            ConfigMutationRequest(
+                configuration=smoke_configuration(smoke_env["urls"]["infrahub"]), reason=CANCEL_REASON
+            ),
             idempotency_headers("smoke-completion")["Idempotency-Key"],
         )
         accepted = client.plan(

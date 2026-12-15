@@ -80,7 +80,7 @@ documentation_all:
 
 # What the image gate (`ci-docker-image.yml`) rebuilds for: every build-context
 # input the Dockerfile copies (README.md and LICENSE.txt go into the wheel's
-# metadata; the NetBox demo's schema and package go into the wheel itself;
+# metadata; the NetBox demo's schema and sync configuration go into the wheel itself;
 # `frontend/**` covers the web interface and its submodule, whose
 # address `.gitmodules` sets), the dependency set it installs, the root Compose file, and the smoke
 # suite with the helper that names its image. The last three entries are the
@@ -94,7 +94,7 @@ image_inputs:
   - "LICENSE.txt"
   - "infrahub_sync/**"
   - "opsmill_prefect_extras/**"
-  - "examples/netbox_to_infrahub/package.yml"
+  - "examples/netbox_to_infrahub/sync-configuration.yml"
   - "tests/data/nightly_schema/traditional-infrastructure-sot/**"
   - "frontend/**"
   - ".gitmodules"

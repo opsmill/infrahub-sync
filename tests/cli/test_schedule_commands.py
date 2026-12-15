@@ -719,7 +719,7 @@ def _public_run(**extra: object) -> PublicRunResource:
         "configuration_reference": "from-netbox@3",
         "config_id": "from-netbox",
         "registry_version": 3,
-        "package_checksum": "a" * 64,
+        "configuration_checksum": "a" * 64,
         "actor": "operator",
         "started_at": NOW,
         "phase": "applied",

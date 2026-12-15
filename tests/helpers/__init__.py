@@ -1,1 +1,1 @@
-"""Helpers shared by several test packages."""
+"""Helpers shared by several test sync configurations."""

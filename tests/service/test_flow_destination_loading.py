@@ -29,7 +29,7 @@ pytest.importorskip("prefect")
 
 from infrahub_sync.adapter_files import loading as loading_module
 from infrahub_sync.adapter_files.loading import AdapterLoadError, release_loaded_adapters
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store.models import AdapterVersionRef
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.service import flow as service_flow
@@ -82,10 +82,10 @@ def _install_target(site: Site, version: str) -> None:
 def _configuration(site: Site) -> ConfigurationVersion:
     """Register a configuration whose source is `sample` and whose destination is the test adapter."""
     site.register("1.0.0")
-    data = site.package().model_dump(mode="json", exclude_none=True)
+    data = site.sync_configuration().model_dump(mode="json", exclude_none=True)
     data["configuration"]["destination"] = {"name": TARGET, "settings": {"url": "https://target.example.com"}}
     return site.projection.create_configuration(
-        ConfigurationPackage.model_validate(data),
+        SyncConfiguration.model_validate(data),
         registered_by=ADMIN,
         declarations=cast("Any", RegistrationDeclarations()),
     )

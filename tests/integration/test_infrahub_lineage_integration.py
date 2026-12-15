@@ -85,14 +85,14 @@ from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel, Name
 from infrahub_sync.cache.cursors import CursorTier
 from infrahub_sync.cache.paths import cache_root_for
 from infrahub_sync.cli import NOT_RECORDED, app
-from infrahub_sync.configuration import CredentialConfigurationError, validate_package_credentials
+from infrahub_sync.configuration import CredentialConfigurationError, validate_configuration_credentials
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import classify_infrahub_error
 from infrahub_sync.plan.errors import ImportAccountMismatchError, OperationApplyFailedError
 from infrahub_sync.plan.review import read_saved_plan
 from infrahub_sync.potenda import Potenda
 from infrahub_sync.service.failure_cause import operator_cause
-from tests.configuration.validation_packages import package, package_data
+from tests.configuration.validation_configurations import configuration_data, sync_configuration
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
 from tests.plan.ownership_fixtures import granted_ownership
 
@@ -440,7 +440,7 @@ def _attribute(node: InfrahubNodeSync, name: str) -> Attribute:
 class NamedNode:
     """A node a test names as `source` or `owner`, which the test can rename and restore.
 
-    `name` is the name the package gives, which differs from the node's name once the test
+    `name` is the name the sync configuration gives, which differs from the node's name once the test
     renames the node.
     """
 
@@ -495,10 +495,10 @@ def named_nodes(lineage_branch: LineageBranch) -> Iterator[Callable[..., NamedNo
 
 @dataclass(frozen=True, slots=True)
 class LineageSettings:
-    """The destination settings a package gives for lineage; `None` leaves that setting out.
+    """The destination settings a sync configuration gives for lineage; `None` leaves that setting out.
 
     `source` and `owner` become the settings `source: {kind, name}` and `owner: {kind, name}`
-    with the node's kind and the name the package gives; `protect` becomes `protect: <protect>`.
+    with the node's kind and the name the sync configuration gives; `protect` becomes `protect: <protect>`.
     """
 
     source: NamedNode | None = None
@@ -1076,7 +1076,7 @@ def test_a_missing_named_node_stops_the_plan_before_the_source_is_read_and_the_a
 ) -> None:
     """A `source` or `owner` naming a group that does not exist: the same cause in plan and in apply.
 
-    The group is renamed, so the name the package gives matches no group. The plan stops before
+    The group is renamed, so the name the sync configuration gives matches no group. The plan stops before
     the engine starts the source load. With the group restored, a plan is saved; the group is
     renamed again, and the apply stops before any write with the cause the plan recorded.
     """
@@ -1605,12 +1605,12 @@ def _detail_blocks(shown: str, operation_ids: Sequence[str]) -> dict[str, list[s
 
 
 def test_registration_refuses_an_owner_given_as_a_bare_name() -> None:
-    """`owner: network-team`, a bare name, is refused when the package is registered."""
-    data = package_data()
+    """`owner: network-team`, a bare name, is refused when the sync configuration is registered."""
+    data = configuration_data()
     data["configuration"]["destination"]["settings"]["owner"] = "network-team"
 
     with pytest.raises(CredentialConfigurationError) as raised:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     message = str(raised.value)
     assert "/configuration/destination/settings/owner" in message

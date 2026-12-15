@@ -63,7 +63,7 @@ def test_ty_check_command_checks_every_tree() -> None:
     assert linter._ty_check_command() == "uv run ty check ."
 
 
-def test_pylint_command_checks_every_tree_of_the_package() -> None:
+def test_pylint_command_checks_every_tree_of_the_configuration() -> None:
     assert linter._pylint_command() == "pylint --output-format=json2 infrahub_sync/"
 
 

@@ -27,7 +27,7 @@ from tests.compose.lifecycle import (
     inspect,
     plant_pending_update,
     register,
-    smoke_package,
+    smoke_configuration,
 )
 from tests.compose.redaction import SECRETS
 
@@ -92,7 +92,7 @@ def test_a_registered_plan_runs_through_the_deployed_worker(
     """
     with api_client(deployment, canaries["principal"]) as client:
         config_id, registry_version = register(
-            client, smoke_package(destination_url), "compose suite: register the qualification configuration"
+            client, smoke_configuration(destination_url), "compose suite: register the qualification configuration"
         )
         created = client.post(
             "/runs",

@@ -45,9 +45,9 @@ from tests.adapters.test_infrahub_planned_write import (
 )
 from tests.helpers.external_destination import PeeringmanagerAdapter
 from tests.helpers.registered_destination import (
+    peeringmanager_configuration,
     peeringmanager_declarations,
     peeringmanager_instance,
-    peeringmanager_package,
     registered_destination,
 )
 from tests.sync_instances import get_instance
@@ -728,7 +728,7 @@ def test_the_ambiguous_arm_still_raises_against_the_real_store() -> None:
 def conflicting_duplicate_entry(references: Sequence[str | None]) -> SchemaMappingModel:
     """One entry declaring `name` once per item in `references`, each with that `reference`.
 
-    `SchemaMappingModel` accepts a `fields` list that names one field twice and package
+    `SchemaMappingModel` accepts a `fields` list that names one field twice and sync configuration
     validation does not reject it, so a proof over those declarations cannot let list order
     decide which one it reads.
     """
@@ -769,11 +769,11 @@ PEERINGMANAGER_KINDS: tuple[str, ...] = ("InfraBGPCommunity", "InfraAutonomousSy
 
 def _peeringmanager_config(tmp_path: Path, *, registered: bool) -> SyncInstance:
     """The configuration of a run to the test destination, with or without its runtime model plan."""
-    package = peeringmanager_package()
-    instance = peeringmanager_instance(package, tmp_path)
+    sync_configuration = peeringmanager_configuration()
+    instance = peeringmanager_instance(sync_configuration, tmp_path)
     if registered:
         instance._runtime_models = build_runtime_model_plan(
-            package=package,
+            sync_configuration=sync_configuration,
             instance=instance,
             run_branch=None,
             scope="destination",

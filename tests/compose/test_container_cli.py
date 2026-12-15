@@ -27,9 +27,9 @@ if TYPE_CHECKING:
 # The service and the profile it sits behind.
 CLI_SERVICE = "cli"
 CLI_PROFILE = "cli"
-# Where the documented recipe mounts a declared package for one call, and the
+# Where the documented recipe mounts a declared sync configuration for one call, and the
 # image user that has to be able to read it.
-MOUNT_TARGET = "/input/package.yaml"
+MOUNT_TARGET = "/input/sync-configuration.yaml"
 IMAGE_UID = 10001
 
 
@@ -197,17 +197,19 @@ def test_the_cli_service_reaches_the_deployment_with_the_token_its_env_file_carr
 
 
 @pytest.mark.compose
-def test_a_package_mounted_read_only_is_readable_by_the_image_user(deployment: Deployment, tmp_path: Path) -> None:
-    """The documented recipe for `--package`: one file, mounted read-only for one call.
+def test_a_configuration_mounted_read_only_is_readable_by_the_image_user(
+    deployment: Deployment, tmp_path: Path
+) -> None:
+    """The documented recipe for `--sync_configuration`: one file, mounted read-only for one call.
 
-    The image's own user runs the CLI, so a package the caller's account alone
+    The image's own user runs the CLI, so a sync configuration the caller's account alone
     can read would be refused inside the container. The recipe's `chmod 0644`
     is what this proves sufficient.
     """
-    package = tmp_path / "package.yml"
-    package.write_text("format_version: 1\nconfiguration:\n  name: mounted-example\n", encoding="utf-8")
-    package.chmod(0o644)
-    expected = hashlib.sha256(package.read_bytes()).hexdigest()
+    sync_configuration = tmp_path / "sync-configuration.yml"
+    sync_configuration.write_text("format_version: 1\nconfiguration:\n  name: mounted-example\n", encoding="utf-8")
+    sync_configuration.chmod(0o644)
+    expected = hashlib.sha256(sync_configuration.read_bytes()).hexdigest()
 
     read = deployment.compose(
         [
@@ -218,7 +220,7 @@ def test_a_package_mounted_read_only_is_readable_by_the_image_user(deployment: D
             "--no-deps",
             "-T",
             "--volume",
-            f"{package}:{MOUNT_TARGET}:ro",
+            f"{sync_configuration}:{MOUNT_TARGET}:ro",
             "--entrypoint",
             "python",
             CLI_SERVICE,

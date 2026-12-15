@@ -10,9 +10,9 @@ can reach the conversion, and every output is scanned for it.
 - An address holds the canary as its password, with or without a scheme, in the value v2
   used or in the value that lost to it.
 - A setting the adapter does not accept holds the canary, whatever its name.
-- A V3 package, a list and a scalar that hold the canary are given to the command.
+- A V3 sync configuration, a list and a scalar that hold the canary are given to the command.
 
-The outputs scanned are the written package, standard output, standard error and the logs
+The outputs scanned are the written sync configuration, standard output, standard error and the logs
 captured at DEBUG. A control test plants the canary in a copied key to show that the scans
 find a value that is there.
 """
@@ -183,13 +183,13 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 def _result_text(result: ConversionResult) -> str:
     """Everything the command can print or write from ``result``."""
     lines = [repr(result)]
-    if result.package is None:
+    if result.sync_configuration is None:
         lines += refusal_lines("config.yml", result.refusals)
     else:
         lines += [
-            yaml.safe_dump(dict(result.package), sort_keys=False),
+            yaml.safe_dump(dict(result.sync_configuration), sort_keys=False),
             *report_lines("config.yml", "canary", result),
-            *next_step_lines("package.yml", result),
+            *next_step_lines("sync-configuration.yml", result),
         ]
     return "\n".join(lines)
 
@@ -205,12 +205,12 @@ def _convert_with_function(
 def _convert_with_command(
     tmp_path: Path, data: dict[str, Any], environment: dict[str, str], *args: str
 ) -> tuple[int, str, str, str]:
-    """Run ``configs convert --yes``; return the exit code, stdout, stderr and the written package."""
+    """Run ``configs convert --yes``; return the exit code, stdout, stderr and the written sync configuration."""
     source = tmp_path / "config.yml"
     source.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     result = _RUNNER.invoke(app, ["configs", "convert", str(source), "--yes", *args], env=environment)
-    package = tmp_path / "package.yml"
-    written = package.read_text(encoding="utf-8") if package.exists() else ""
+    sync_configuration = tmp_path / "sync-configuration.yml"
+    written = sync_configuration.read_text(encoding="utf-8") if sync_configuration.exists() else ""
     return result.exit_code, result.stdout, result.stderr, written
 
 
@@ -241,7 +241,7 @@ def test_function_output_never_holds_the_canary(
         _with_literal_credentials(_example(example)), _environment(example), _EXAMPLE_SOURCE_URL.get(example)
     )
 
-    assert result.package is not None, result.refusals
+    assert result.sync_configuration is not None, result.refusals
     captured = capsys.readouterr()
     assert CANARY not in _result_text(result)
     assert CANARY not in captured.out + captured.err
@@ -254,20 +254,20 @@ def test_command_output_never_holds_the_canary(example: str, tmp_path: Path, cap
     source_url = _EXAMPLE_SOURCE_URL.get(example)
     args = ("--source-url", source_url) if source_url else ()
 
-    code, stdout, stderr, package = _convert_with_command(
+    code, stdout, stderr, sync_configuration = _convert_with_command(
         tmp_path, _with_literal_credentials(_example(example)), _environment(example), *args
     )
 
     assert code == 0, stderr
-    assert package
-    assert CANARY not in package
+    assert sync_configuration
+    assert CANARY not in sync_configuration
     assert CANARY not in stdout
     assert CANARY not in stderr
     assert CANARY not in caplog.text
-    # The literal values are left out, not moved: the package names stored credentials only.
-    assert "credentials" not in yaml.safe_load(package)
-    assert "$credential" not in package
-    assert "INFRAHUB_SYNC_CREDENTIAL_" not in package + stdout
+    # The literal values are left out, not moved: the sync configuration names stored credentials only.
+    assert "credentials" not in yaml.safe_load(sync_configuration)
+    assert "$credential" not in sync_configuration
+    assert "INFRAHUB_SYNC_CREDENTIAL_" not in sync_configuration + stdout
     assert "infrahub-sync credentials create infrahub-token" in stdout
 
 
@@ -281,7 +281,7 @@ def test_refused_input_never_shows_the_canary_from_the_function(
 
     result = _convert_with_function(refused.make(), {**_environment(), **refused.variables})
 
-    assert result.package is None
+    assert result.sync_configuration is None
     assert any(refusal.location == refused.location for refusal in result.refusals)
     captured = capsys.readouterr()
     assert CANARY not in _result_text(result)
@@ -295,13 +295,13 @@ def test_refused_input_never_shows_the_canary_from_the_command(
 ) -> None:
     caplog.set_level(logging.DEBUG)
 
-    code, stdout, stderr, package = _convert_with_command(
+    code, stdout, stderr, sync_configuration = _convert_with_command(
         tmp_path, refused.make(), {**_environment(), **refused.variables}
     )
 
     assert code == 1
     assert refused.location in stderr
-    assert not package
+    assert not sync_configuration
     assert CANARY not in stdout
     assert CANARY not in stderr
     assert CANARY not in caplog.text
@@ -314,7 +314,7 @@ def test_refused_input_never_shows_the_canary_from_the_command(
         [CANARY, {"token": CANARY}],
         CANARY,
     ],
-    ids=["v3-package", "list", "scalar"],
+    ids=["v3-configuration", "list", "scalar"],
 )
 def test_input_the_conversion_cannot_read_never_shows_the_canary(
     data: object, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -337,8 +337,8 @@ def test_canary_scans_detect_a_planted_copied_value(tmp_path: Path) -> None:
     data = _with_literal_credentials(_example("netbox_to_infrahub"))
     data["name"] = CANARY
 
-    code, stdout, stderr, package = _convert_with_command(tmp_path, data, _environment())
+    code, stdout, stderr, sync_configuration = _convert_with_command(tmp_path, data, _environment())
 
     assert code == 0, stderr
-    assert CANARY in package
+    assert CANARY in sync_configuration
     assert CANARY in stdout

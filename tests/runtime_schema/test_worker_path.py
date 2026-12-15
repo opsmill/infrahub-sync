@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.execution import RunResult, redaction_scope
 from infrahub_sync.plan.models import PlanManifest
@@ -30,7 +30,7 @@ from infrahub_sync.runtime_schema import (
 )
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.utils import get_potenda_from_instance
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, credential_package_data
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, credential_configuration_data
 from tests.runtime_schema.override_refusals import (
     assert_registration_refuses_the_override,
     assert_run_start_refuses_the_override,
@@ -85,15 +85,15 @@ _MAPPING = [
 ]
 
 
-def _package_content(**overrides: object) -> dict[str, Any]:
-    content = credential_package_data()
+def _configuration_content(**overrides: object) -> dict[str, Any]:
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = copy.deepcopy(_MAPPING)
     content["configuration"].update(overrides)
     return content
 
 
-def _package(**overrides: object) -> ConfigurationPackage:
-    return parse_configuration_package(_package_content(**overrides))
+def _configuration(**overrides: object) -> SyncConfiguration:
+    return parse_sync_configuration(_configuration_content(**overrides))
 
 
 class _SnapshotSpy:
@@ -103,8 +103,8 @@ class _SnapshotSpy:
         self.snapshot = _SNAPSHOT if snapshot is None else snapshot
         self.branches: list[str] = []
 
-    def __call__(self, package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
-        del package
+    def __call__(self, sync_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
+        del sync_configuration
         self.branches.append(branch)
         return self.snapshot
 
@@ -116,7 +116,7 @@ def _spy(monkeypatch: pytest.MonkeyPatch) -> _SnapshotSpy:
     return spy
 
 
-# The fields that the Sync API releases to a run for each block of the package.
+# The fields that the Sync API releases to a run for each block of the sync configuration.
 _RELEASED = {"source": {"token": "netbox-worker-canary"}, "destination": {"token": "infrahub-worker-canary"}}
 
 
@@ -146,24 +146,24 @@ def _netbox_driver(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "pynetbox", driver)
 
 
-def _instance(package: ConfigurationPackage, tmp_path: Path) -> SyncInstance:
+def _instance(sync_configuration: SyncConfiguration, tmp_path: Path) -> SyncInstance:
     from infrahub_sync.configuration.runtime import resolve_runtime_instance
 
     return resolve_runtime_instance(
-        package, directory=str(tmp_path), released=_RELEASED, declarations=PACKAGED_DECLARATIONS
+        sync_configuration, directory=str(tmp_path), released=_RELEASED, declarations=PACKAGED_DECLARATIONS
     )
 
 
 def _plan(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     tmp_path: Path,
     *,
     run_branch: str | None = None,
     scope: RuntimeModelScope = "both",
 ) -> RuntimeModelPlan:
     return build_runtime_model_plan(
-        package=package,
-        instance=_instance(package, tmp_path),
+        sync_configuration=sync_configuration,
+        instance=_instance(sync_configuration, tmp_path),
         run_branch=run_branch,
         scope=scope,
         declarations=PACKAGED_DECLARATIONS,
@@ -174,7 +174,7 @@ def _plan(
 
 
 def test_the_plan_carries_fresh_model_classes_for_both_sides(spy: _SnapshotSpy, tmp_path: Path) -> None:
-    plan = _plan(_package(), tmp_path)
+    plan = _plan(_configuration(), tmp_path)
 
     assert plan.source is not None
     assert set(plan.source.models) == {"BuiltinTag", "LocationSite"}
@@ -192,13 +192,13 @@ def test_registered_plan_refuses_a_server_allocated_only_identity(
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", _SnapshotSpy(snapshot))
 
     with pytest.raises(UnwritableConvergenceIdentityError, match="name__value"):
-        _plan(_package(), tmp_path)
+        _plan(_configuration(), tmp_path)
 
 
 def test_registered_composition_attaches_the_plan_to_the_runtime_instance(spy: _SnapshotSpy) -> None:
-    package = _package()
-    binding = ("cfg-runtime-models", 1, package.checksum())
-    projection = _StubProjection(package, binding)
+    sync_configuration = _configuration()
+    binding = ("cfg-runtime-models", 1, sync_configuration.checksum())
+    projection = _StubProjection(sync_configuration, binding)
 
     _, instance, name = service_flow._worker_execution_context(
         "run-runtime-models",
@@ -209,7 +209,7 @@ def test_registered_composition_attaches_the_plan_to_the_runtime_instance(spy: _
         credentials=_run_credentials("run-runtime-models"),
     )
 
-    assert name == package.configuration.name
+    assert name == sync_configuration.configuration.name
     assert instance._runtime_models is not None
     assert set(instance._runtime_models.destination.models) == {"BuiltinTag", "LocationSite"}
     assert spy.branches == ["main"]
@@ -229,15 +229,15 @@ def test_registered_composition_carries_generic_peers_into_ordering(
     snapshot["LocationSite"]["relationships"]["tags"]["peer"] = "BuiltinLabel"
     spy = _SnapshotSpy(snapshot)
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", spy)
-    content = _package_content()
+    content = _configuration_content()
     content["configuration"]["schema_mapping"][1]["fields"][1]["reference"] = "BuiltinLabel"
-    package = parse_configuration_package(content)
-    binding = ("cfg-generic-order", 1, package.checksum())
+    sync_configuration = parse_sync_configuration(content)
+    binding = ("cfg-generic-order", 1, sync_configuration.checksum())
 
     _, instance, _ = service_flow._worker_execution_context(
         "run-generic-order",
         binding,
-        projection=cast("ProductProjection", _StubProjection(package, binding)),
+        projection=cast("ProductProjection", _StubProjection(sync_configuration, binding)),
         run_branch=None,
         stage="plan",
         credentials=_run_credentials("run-generic-order"),
@@ -261,11 +261,11 @@ def test_a_registered_stage_reaches_execution_with_its_models_bound(
         "relationships": {},
     }
     spy.snapshot["LocationSite"]["relationships"]["tags"]["peer"] = "BuiltinLabel"
-    content = _package_content()
+    content = _configuration_content()
     content["configuration"]["schema_mapping"][1]["fields"][1]["reference"] = "BuiltinLabel"
-    package = parse_configuration_package(content)
-    binding = ("cfg-runtime-models", 1, package.checksum())
-    projection = _StubProjection(package, binding)
+    sync_configuration = parse_sync_configuration(content)
+    binding = ("cfg-runtime-models", 1, sync_configuration.checksum())
+    projection = _StubProjection(sync_configuration, binding)
     seen: list[SyncInstance] = []
 
     def _record(instance: SyncInstance, **kwargs: object) -> SavedPlan | RunResult:
@@ -322,9 +322,9 @@ def test_a_registered_stage_reaches_execution_with_its_models_bound(
 def test_only_stages_that_construct_adapters_read_the_schema(
     spy: _SnapshotSpy, stage: str, expected_reads: int
 ) -> None:
-    package = _package()
-    binding = ("cfg-runtime-models", 1, package.checksum())
-    projection = _StubProjection(package, binding)
+    sync_configuration = _configuration()
+    binding = ("cfg-runtime-models", 1, sync_configuration.checksum())
+    projection = _StubProjection(sync_configuration, binding)
 
     _, instance, _ = service_flow._worker_execution_context(
         f"run-{stage}",
@@ -342,9 +342,9 @@ def test_only_stages_that_construct_adapters_read_the_schema(
 def test_a_saved_plan_apply_builds_no_source_requirements(spy: _SnapshotSpy) -> None:
     # Apply constructs the destination only, so requiring the source plugin would
     # reintroduce the source dependency a no-source apply exists to avoid.
-    package = _package()
-    binding = ("cfg-runtime-models", 1, package.checksum())
-    projection = _StubProjection(package, binding)
+    sync_configuration = _configuration()
+    binding = ("cfg-runtime-models", 1, sync_configuration.checksum())
+    projection = _StubProjection(sync_configuration, binding)
 
     _, instance, _ = service_flow._worker_execution_context(
         "run-apply",
@@ -390,7 +390,7 @@ def test_an_apply_scoped_plan_resolves_only_destination_requirements(
 ) -> None:
     calls = _recording_resolution(monkeypatch)
 
-    plan = _plan(_package(), tmp_path, scope="destination")
+    plan = _plan(_configuration(), tmp_path, scope="destination")
 
     assert plan.source is None
     assert calls == [("destination", "infrahub")]
@@ -403,7 +403,7 @@ def test_a_two_sided_plan_resolves_both_sides_so_the_oracle_can_tell_them_apart(
     # Without this the apply case above would pass against a plan that resolves nothing.
     calls = _recording_resolution(monkeypatch)
 
-    _plan(_package(), tmp_path, scope="both")
+    _plan(_configuration(), tmp_path, scope="both")
 
     assert calls == [("destination", "infrahub"), ("source", "netbox")]
     assert spy.branches == ["main"]
@@ -412,9 +412,9 @@ def test_a_two_sided_plan_resolves_both_sides_so_the_oracle_can_tell_them_apart(
 def test_engine_assembly_refuses_a_destination_only_plan(spy: _SnapshotSpy, tmp_path: Path) -> None:
     # Assembling a two-sided engine from an apply-scoped plan is a wrong-stage request,
     # refused where the classes are selected rather than by loading a source adapter.
-    package = _package()
-    instance = _instance(package, tmp_path)
-    instance._runtime_models = _plan(package, tmp_path, scope="destination")
+    sync_configuration = _configuration()
+    instance = _instance(sync_configuration, tmp_path)
+    instance._runtime_models = _plan(sync_configuration, tmp_path, scope="destination")
 
     with pytest.raises(RuntimeModelScopeError):
         get_potenda_from_instance(sync_instance=instance)
@@ -426,7 +426,7 @@ def test_engine_assembly_refuses_a_destination_only_plan(spy: _SnapshotSpy, tmp_
 
 
 def test_one_read_feeds_both_sides_and_the_fingerprint(spy: _SnapshotSpy, tmp_path: Path) -> None:
-    plan = _plan(_package(), tmp_path)
+    plan = _plan(_configuration(), tmp_path)
 
     assert len(spy.branches) == 1
     assert len(plan.schema_fingerprint) == 64
@@ -439,10 +439,10 @@ def test_one_read_feeds_both_sides_and_the_fingerprint(spy: _SnapshotSpy, tmp_pa
 def test_discovery_and_the_destination_binding_use_the_same_branch(
     spy: _SnapshotSpy, tmp_path: Path, declared: str | None, run_branch: str | None, expected: str
 ) -> None:
-    content = _package_content()
+    content = _configuration_content()
     if declared is not None:
         content["configuration"]["destination"]["settings"]["branch"] = declared
-    plan = _plan(parse_configuration_package(content), tmp_path, run_branch=run_branch)
+    plan = _plan(parse_sync_configuration(content), tmp_path, run_branch=run_branch)
 
     assert spy.branches == [expected]
     assert plan.branch == expected
@@ -452,7 +452,7 @@ def test_discovery_and_the_destination_binding_use_the_same_branch(
 
 
 def test_a_non_infrahub_destination_refuses_before_any_schema_read(spy: _SnapshotSpy, tmp_path: Path) -> None:
-    content = _package_content()
+    content = _configuration_content()
     content["configuration"]["destination"] = {
         "name": "peeringmanager",
         "credential": DESTINATION_CREDENTIAL,
@@ -460,7 +460,7 @@ def test_a_non_infrahub_destination_refuses_before_any_schema_read(spy: _Snapsho
     }
 
     with pytest.raises(UnsupportedDestinationProfileError):
-        _plan(parse_configuration_package(content), tmp_path)
+        _plan(parse_sync_configuration(content), tmp_path)
 
     assert spy.branches == []
 
@@ -481,12 +481,12 @@ def test_a_source_adapter_override_is_refused_at_registration_and_at_run_start(
     A registered run loads the registered adapter file of its configuration. The test of that
     route, with the adapter file of the test adapter, is `tests/service/test_flow_adapter_loading.py`.
     """
-    content = _package_content()
+    content = _configuration_content()
     content["configuration"]["source"]["adapter"] = source_adapter
-    package = parse_configuration_package(content)
+    sync_configuration = parse_sync_configuration(content)
 
-    assert_registration_refuses_the_override(package)
-    assert_run_start_refuses_the_override(package, tmp_path)
+    assert_registration_refuses_the_override(sync_configuration)
+    assert_run_start_refuses_the_override(sync_configuration, tmp_path)
     # Refused before the destination schema is read.
     assert spy.branches == []
 
@@ -497,16 +497,16 @@ def test_the_worker_refuses_a_stored_version_that_sets_source_adapter_before_any
     """The same refusal through the context of a stage, with the reads that the worker performs."""
     from infrahub_sync.adapter_files.loading import AdapterLoadError
 
-    content = _package_content()
+    content = _configuration_content()
     content["configuration"]["source"]["adapter"] = "workerpkg.adapter:WheelAdapter"
-    package = parse_configuration_package(content)
-    binding = ("cfg-override", 1, package.checksum())
+    sync_configuration = parse_sync_configuration(content)
+    binding = ("cfg-override", 1, sync_configuration.checksum())
 
     with pytest.raises(AdapterLoadError) as refused:
         service_flow._worker_execution_context(
             "run-override",
             binding,
-            projection=cast("Any", _StubProjection(package, binding)),
+            projection=cast("Any", _StubProjection(sync_configuration, binding)),
             run_branch=None,
             stage="plan",
             scratch=tmp_path,
@@ -519,15 +519,15 @@ def test_the_worker_refuses_a_stored_version_that_sets_source_adapter_before_any
 def test_a_failed_schema_read_becomes_a_typed_failure_carrying_only_its_reason(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def _refuse(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
-        del package, branch
+    def _refuse(sync_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
+        del sync_configuration, branch
         msg = "third-party text with infrahub-worker-canary inside"
         raise DestinationSchemaReadError(msg, reason="timeout")
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", _refuse)
 
     with pytest.raises(DestinationSchemaUnavailableError) as caught:
-        _plan(_package(), tmp_path)
+        _plan(_configuration(), tmp_path)
 
     assert caught.value.reason == "timeout"
     assert "third-party text" not in str(caught.value)
@@ -542,7 +542,7 @@ def test_a_mapped_kind_the_schema_does_not_declare_refuses(monkeypatch: pytest.M
     )
 
     with pytest.raises(MissingMappedKindError) as caught:
-        _plan(_package(), tmp_path)
+        _plan(_configuration(), tmp_path)
 
     assert "LocationSite" in str(caught.value)
 
@@ -551,9 +551,9 @@ def test_a_mapped_kind_the_schema_does_not_declare_refuses(monkeypatch: pytest.M
 
 
 def test_two_configurations_sharing_kinds_get_distinct_bound_classes(spy: _SnapshotSpy, tmp_path: Path) -> None:
-    first = _plan(_package(), tmp_path)
+    first = _plan(_configuration(), tmp_path)
     assert spy.branches == ["main"]
-    second = _plan(_package(name="second-configuration"), tmp_path)
+    second = _plan(_configuration(name="second-configuration"), tmp_path)
 
     assert spy.branches == ["main", "main"]
     assert first.destination.models["BuiltinTag"] is not second.destination.models["BuiltinTag"]
@@ -565,7 +565,7 @@ def test_a_rebuild_after_a_schema_change_leaves_the_earlier_classes_untouched(
 ) -> None:
     spy = _SnapshotSpy()
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", spy)
-    before = _plan(_package(), tmp_path)
+    before = _plan(_configuration(), tmp_path)
 
     grown = copy.deepcopy(_SNAPSHOT)
     grown["BuiltinTag"]["attributes"]["colour"] = {
@@ -575,7 +575,7 @@ def test_a_rebuild_after_a_schema_change_leaves_the_earlier_classes_untouched(
         "unique": False,
     }
     spy.snapshot = grown
-    after = _plan(_package(), tmp_path)
+    after = _plan(_configuration(), tmp_path)
 
     assert "colour" not in before.destination.models["BuiltinTag"].model_fields
     assert after.destination.models["BuiltinTag"] is not before.destination.models["BuiltinTag"]
@@ -604,7 +604,7 @@ def test_the_plan_binds_onto_adapters_without_reading_generated_python(
     monkeypatch.setattr(utils_module, "render_adapter", _forbidden)
     monkeypatch.setattr(utils_module, "import_adapter", _forbidden)
 
-    plan = _plan(_package(), tmp_path)
+    plan = _plan(_configuration(), tmp_path)
     adapter = _RecordingAdapter()
     worker_module.bind_runtime_models(adapter, plan.destination.models)
 
@@ -655,10 +655,10 @@ class _StubProjection:
 
     def __init__(
         self,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         binding: tuple[str, int, str],
     ) -> None:
-        self._package = package
+        self._configuration = sync_configuration
         self._binding = binding
 
     def lookup_run(self, run_id: str) -> LookupResult[ProductRun]:
@@ -669,7 +669,7 @@ class _StubProjection:
                 configuration_reference=f"{self._binding[0]}@{self._binding[1]}",
                 config_id=self._binding[0],
                 registry_version=self._binding[1],
-                package_checksum=self._binding[2],
+                configuration_checksum=self._binding[2],
                 actor="owner",
                 started_at=datetime.now(UTC),
                 phase="reserved",
@@ -699,15 +699,15 @@ class _StubProjection:
             value=ConfigurationVersion(
                 config_id=config_id,
                 registry_version=registry_version,
-                package_checksum=self._binding[2],
-                declared_content=self._package.model_dump(mode="json"),
+                configuration_checksum=self._binding[2],
+                declared_content=self._configuration.model_dump(mode="json"),
                 created_at=datetime.now(UTC),
             )
         )
 
 
 @pytest.mark.parametrize(("name", "classes"), [("infrahub", ("InfrahubAdapter", "InfrahubModel"))])
-def test_a_source_of_the_sync_package_takes_its_classes_from_the_sync_package(
+def test_a_source_of_the_sync_configuration_takes_its_classes_from_the_sync_configuration(
     name: str, classes: tuple[str, str]
 ) -> None:
     """`infrahub` is part of Sync (spec 031, FR-022b): no adapter is loaded for it."""
@@ -720,7 +720,7 @@ def test_a_source_of_the_sync_package_takes_its_classes_from_the_sync_package(
 
 
 @pytest.mark.parametrize("name", ["aci", "webex", "peeringmanager", "genericrestapi"])
-def test_a_source_outside_the_sync_package_has_no_class_of_the_sync_package(name: str) -> None:
+def test_a_source_outside_the_sync_configuration_has_no_class_of_the_sync_configuration(name: str) -> None:
     from infrahub_sync import SyncAdapter
     from infrahub_sync.runtime_schema import UnsupportedSourceAdapterError
 

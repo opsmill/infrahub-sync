@@ -93,11 +93,11 @@ def test_success_prints_the_text_summary(monkeypatch: pytest.MonkeyPatch) -> Non
     _assert_no_token(output)
 
 
-def test_the_registered_package_holds_neither_token(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_registered_configuration_holds_neither_token(monkeypatch: pytest.MonkeyPatch) -> None:
     client, _ = _invoke(FakeSchemaLoader(), monkeypatch)
 
     assert len(client.requests) == 1
-    _assert_no_token(json.dumps(client.requests[0].package))
+    _assert_no_token(json.dumps(client.requests[0].configuration))
 
 
 def test_json_prints_one_object(monkeypatch: pytest.MonkeyPatch) -> None:

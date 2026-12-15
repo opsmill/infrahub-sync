@@ -7,7 +7,7 @@ Sync API, the registration, the install and the health check never call it.
 :func:`load_registered_adapter` does these steps in this order, and refuses with one
 :class:`AdapterLoadError` whose ``code`` is a cause code of ``contracts/http-api.md``:
 
-1. Refuse a stored package that sets ``source.adapter`` (``adapter-override-not-supported``),
+1. Refuse a stored sync configuration that sets ``source.adapter`` (``adapter-override-not-supported``),
    also when its source names an adapter of the Sync package.
 2. Read the active version of the adapter that the source names (FR-026). An adapter with no
    active version is refused (``adapter-not-installed``). The Sync package holds only the
@@ -143,7 +143,7 @@ if TYPE_CHECKING:
     from infrahub_sync.adapter_files.declaration import AdapterFileDeclaration
     from infrahub_sync.adapter_files.libraries import ProvidedLibraries
     from infrahub_sync.configuration.capabilities import DeclarationSource
-    from infrahub_sync.configuration.models import ConfigurationPackage
+    from infrahub_sync.configuration.models import SyncConfiguration
     from infrahub_sync.configuration.validation import AdapterValidation
     from infrahub_sync.product_store.adapter_installs import ActiveVersion, InstallSource
     from infrahub_sync.product_store.adapter_sources_stored import StoredSource
@@ -459,7 +459,7 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
     run_id: str,
     config_id: str,
     registry_version: int,
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     scratch: Path,
     settings: AdapterLoadSettings,
     declarations: DeclarationSource | None = None,
@@ -468,7 +468,7 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
 ) -> LoadedAdapter | None:
     """Load the active version of the adapter of a run's source, and return its classes.
 
-    ``package`` is the stored package of the configuration version ``registry_version``, whose
+    ``sync_configuration`` is the stored sync configuration of the configuration version ``registry_version``, whose
     checksum the caller verified. ``scratch`` is the scratch directory of the stage; the directory
     of the version is kept below ``settings.unpack_directory`` when that is set. ``declarations`` gives the
     declaration of a destination adapter of the Sync package to the validation of step 4; the
@@ -489,7 +489,7 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
     key = (run_id, SOURCE_ROLE)
     if key in _RECORD.results:
         return _RECORD.results[key]
-    source = package.configuration.source
+    source = sync_configuration.configuration.source
     # Before the check on the adapters of the Sync package: a stored version that sets the field is refused
     # whatever adapter its source names (FR-024a). This refusal reads nothing, logs nothing and
     # imports nothing, so it has no loading time to report.
@@ -532,7 +532,7 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
     store: AdapterLoadStore,
     *,
     run_id: str | None,
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     scratch: Path,
     settings: AdapterLoadSettings,
     recorded: bool = False,
@@ -560,7 +560,7 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
     pass is recorded once (``validate_version_for_destination``). ``declarations`` gives the
     declarations of the other adapters to that validation.
 
-    ``package`` is the stored package whose checksum the caller verified. ``scratch``,
+    ``sync_configuration`` is the stored sync configuration whose checksum the caller verified. ``scratch``,
     ``settings``, ``sync_version`` and ``provided`` are those of :func:`load_registered_adapter`.
     The first result for the destination of ``run_id`` in this process is returned again by a
     later call. Call :func:`release_loaded_adapters` when the stage ends.
@@ -580,13 +580,13 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
     if recorded and run_id is None:
         msg = "an apply, a verify or a resume loads the destination adapter version of its run"
         raise ValueError(msg)
-    destination = package.configuration.destination
+    destination = sync_configuration.configuration.destination
     if destination.name in SYNC_ADAPTER_NAMES:
         return None
     key = None if run_id is None else (run_id, DESTINATION_ROLE)
     if key is not None and key in _RECORD.results:
         return _RECORD.results[key]
-    # A package that sets `destination.adapter` does not parse, so no override reaches this step.
+    # A sync configuration that sets `destination.adapter` does not parse, so no override reaches this step.
     times = _LoadTimes(run_id)
     times.adapter, times.role = destination.name, DESTINATION_ROLE
     try:

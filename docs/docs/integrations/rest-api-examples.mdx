@@ -1,0 +1,72 @@
+---
+title: Example mappings for the Generic REST API adapter
+description: Find the source settings, the data mapped and the example file for PeeringDB, LibreNMS, Observium or Device42, and start a sync from the one for your system.
+---
+
+PeeringDB, LibreNMS, Observium and Device42 have no adapter of their own. The repository holds an example mapping for each, which the [Generic REST API adapter](./genericrestapi.mdx) reads. The four differ in a few settings of the source block and in the data they map, so you can start from the example for your system instead of an empty file.
+
+{/* TODO: the situation above is reasoned from the messaging brief ("Connecting to a system without a pre-configured adapter"). The product owner confirms or replaces it. */}
+
+## The systems
+
+- [PeeringDB](https://www.peeringdb.com/) is a free, public, user-maintained database of network peering information. It catalogs autonomous systems, internet exchanges, points of presence and facilities.
+- LibreNMS is an open-source network monitoring system that discovers, monitors and alerts on network devices.
+- Observium is a network monitoring platform with auto-discovery, performance metrics and visualizations.
+- [Device42](https://www.device42.com/) is a commercial IT infrastructure and asset management platform. It inventories physical and virtual infrastructure and tracks the dependencies between the items.
+
+The Generic REST API adapter is a source only: it reads from each of these systems and writes nothing back to them. PeeringDB is a community-maintained reference database, and writing to it is not supported.
+
+## The settings that differ
+
+Only four settings of the source block change from one system to the next, plus the fields of the stored credential that `auth_method` needs. A Credential Manager or an administrator creates the credential; see [Store source credentials](./credentials.mdx).
+
+| System | `api_endpoint` | `auth_method` | Fields of the credential | `response_key_pattern` |
+| --- | --- | --- | --- | --- |
+| PeeringDB | `api` | `api-key`, or `none` | `token` | `data` |
+| LibreNMS | `api/v0` | `x-auth-token` | `token` | not set |
+| Observium | `api/v0` | `basic` | `username` and `password` | not set |
+| Device42 | `/api/1.0` | `basic` | `username` and `password` | `objects` |
+
+`url` is the address of the system: `https://www.peeringdb.com` for PeeringDB, and the address of your own installation for the other three. PeeringDB also answers requests without a key, with lower rate limits. To read it that way, set `auth_method: none` and name no credential: registration refuses a source block that names a credential its method does not use, with `credential-not-used`. The default of `api_endpoint` is `/api/v0`; see the [settings of the adapter](./genericrestapi.mdx#configuration-parameters).
+
+To read LibreNMS, use this source block:
+
+```yaml
+source:
+  name: genericrestapi
+  credential: librenms-token
+  settings:
+    url: "https://librenms.example.com"
+    api_endpoint: "api/v0"
+    auth_method: "x-auth-token"
+```
+
+## The data each example maps
+
+- PeeringDB: networks (`net`) to `InfraAutonomousSystem`. The sync configuration keeps the networks with an AS number up to 1000; remove its filter to map all of them.
+- LibreNMS: device groups, locations and devices to `CoreStandardGroup`, `LocationSite`, `IpamIPAddress` and `InfraDevice`. The `InfraDevice` mapping keeps devices whose host name contains the placeholder `xxx`; change the filter.
+- Observium: groups and devices to `CoreStandardGroup`, `IpamIPAddress` and `InfraDevice`. The `IpamIPAddress` and `InfraDevice` mappings keep devices whose host name matches `^pe-[0-9]{3}$`, the `IpamIPAddress` mapping keeps addresses within `10.0.0.0/8`, and the `InfraDevice` mapping keeps device identifiers above 100 up to 200; change the filters. The example expects `InfraPlatform` and `OrganizationManufacturer` nodes to exist before the sync.
+- Device42: tags, customers and buildings to `BuiltinTag`, `OrganizationTenant` and `LocationSite`.
+
+{/* TODO: which Infrahub schema each example expects is not stated in any source. Only the PeeringDB sync configuration has a schema file. The adapter owner can supply it. */}
+
+The adapter reads only the first page of a response that is split into pages, so a system that returns more records than one response holds gives the sync only part of them. See the [limits of the adapter](./genericrestapi.mdx#limits).
+
+{/* TODO: whether LibreNMS, Observium and Device42 return paged responses is not known. The adapter owner can confirm. */}
+
+## Start from an example
+
+- PeeringDB: [`examples/genericrestapi_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/genericrestapi_to_infrahub/sync-configuration.yml) is a sync configuration that registers, with its schema in `schema.yml`. The older file [`examples/peeringdb_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/peeringdb_to_infrahub/config.yml) is a `config.yml` file that registration refuses as it is. See [Example sync configuration](./genericrestapi.mdx#example-sync-configuration) for the mapping.
+- LibreNMS: [`examples/librenms_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/librenms_to_infrahub/config.yml).
+- Observium: [`examples/observium_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/observium_to_infrahub/config.yml).
+- Device42: [`examples/device42_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/device42_to_infrahub/config.yml).
+
+The LibreNMS, Observium and Device42 examples are `config.yml` files with the token, or the user name and password, in the source settings, and registration refuses them as they are. Convert one to a sync configuration and replace each inline value with `credential: <name>`; see [Convert a config.yml file](../mapping/register-and-validate.mdx#convert-a-configyml-file) and [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx).
+
+{/* TODO: whether the LibreNMS, Observium and Device42 examples become 3.0 sync configurations before the release is not known. The product owner decides; then this section links the sync configurations. */}
+
+## Related pages
+
+- [Generic REST API adapter](./genericrestapi.mdx): settings, limits and troubleshooting.
+- [Sync from a system with a REST API and no adapter](../guides/rest-api-without-adapter.mdx): the steps for a system that has no example.
+- [Store source credentials](./credentials.mdx): create the credential the source block names.

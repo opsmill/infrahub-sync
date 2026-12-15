@@ -33,7 +33,7 @@ from tests.plan.artifact_fixtures import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-# A registered plan carries two bindings: the configuration package version it was planned
+# A registered plan carries two bindings: the sync configuration version it was planned
 # from, and the consumed destination-schema semantics it was planned against.
 BINDING = ("config-001", 1, "a" * 64)
 FINGERPRINT = "b" * 64
@@ -95,7 +95,7 @@ def _registered(**overrides: Any) -> dict[str, Any]:  # noqa: ANN401 — a raw m
     return _raw_manifest(
         config_id=BINDING[0],
         registry_version=BINDING[1],
-        package_checksum=BINDING[2],
+        configuration_checksum=BINDING[2],
         **overrides,
     )
 
@@ -194,7 +194,7 @@ def test_a_registered_artifact_missing_its_schema_binding_reads_as_torn(tmp_path
         run_id=RUN_ID,
         config_id=BINDING[0],
         registry_version=BINDING[1],
-        package_checksum=BINDING[2],
+        configuration_checksum=BINDING[2],
     )
 
     with pytest.raises(PlanArtifactTornError, match="schema_fingerprint"):
@@ -209,7 +209,7 @@ def test_a_registered_artifact_with_a_malformed_schema_binding_reads_as_torn(tmp
         run_id=RUN_ID,
         config_id=BINDING[0],
         registry_version=BINDING[1],
-        package_checksum=BINDING[2],
+        configuration_checksum=BINDING[2],
         schema_fingerprint="not-a-digest",
     )
 

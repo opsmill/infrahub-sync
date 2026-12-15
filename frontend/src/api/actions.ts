@@ -379,8 +379,8 @@ export const createAdapterSource = (
     })
   );
 
-/** Checks a package that is not registered. It writes nothing, so nothing is read again. */
-export function useCheckPackage() {
+/** Checks a sync configuration that is not registered. It writes nothing, so nothing is read again. */
+export function useCheckConfiguration() {
   return $api.useMutation("post", "/configs/validate");
 }
 
@@ -395,7 +395,7 @@ function useInvalidateConfigs() {
 }
 
 /**
- * Registers a package as the next version of a configuration. The caller passes the
+ * Registers a sync configuration as the next version of a configuration. The caller passes the
  * `Idempotency-Key` header and keeps it for the whole review, so a retry after a lost answer
  * cannot register a second version.
  */
@@ -405,7 +405,7 @@ export function useCreateConfigVersion() {
 }
 
 /**
- * Registers a package as a new configuration with its first version. The caller passes the
+ * Registers a sync configuration as a new configuration with its first version. The caller passes the
  * `Idempotency-Key` header and keeps it for the whole review, so a retry after a lost answer
  * cannot register a second configuration.
  */

@@ -2,7 +2,7 @@
 
 NetBox has seven device statuses (`DeviceStatusChoices` in `netbox/dcim/choices.py`, NetBox
 v4.7). The `DcimDevice.status` Dropdown of the pinned schema library has five choices. The two
-`DcimDevice` entries of `examples/netbox_to_infrahub/package.yml` (racked and unracked devices)
+`DcimDevice` entries of `examples/netbox_to_infrahub/sync-configuration.yml` (racked and unracked devices)
 translate each NetBox status to one of those choices.
 
 The choices are read from the snapshot of the schema library that the `from-netbox` check
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from tests.plan.conftest import PlanProblemFixture
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PACKAGE_PATH = REPO_ROOT / "examples" / "netbox_to_infrahub" / "package.yml"
+CONFIGURATION_PATH = REPO_ROOT / "examples" / "netbox_to_infrahub" / "sync-configuration.yml"
 PINNED_DCIM_SCHEMA = REPO_ROOT / "tests" / "data" / "nightly_schema" / "traditional-infrastructure-sot" / "dcim.yml"
 
 # NetBox `DeviceStatusChoices` (netbox/dcim/choices.py, NetBox v4.7).
@@ -54,8 +54,8 @@ def _pinned_device_status_choices() -> list[str]:
 
 
 def _device_entries() -> list[SchemaMappingModel]:
-    """The two `DcimDevice` entries of the shipped package, racked first."""
-    configuration = yaml.safe_load(PACKAGE_PATH.read_text(encoding="utf-8"))["configuration"]
+    """The two `DcimDevice` entries of the shipped sync configuration, racked first."""
+    configuration = yaml.safe_load(CONFIGURATION_PATH.read_text(encoding="utf-8"))["configuration"]
     entries = [entry for entry in SyncConfig(**configuration).schema_mapping if entry.name == "DcimDevice"]
     assert [entry.filters[1].operation for entry in entries if entry.filters] == ["is_not_empty", "is_empty"]
     return entries

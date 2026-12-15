@@ -111,7 +111,7 @@ def test_every_library_states_its_modules_and_namespaces_have_paths(provided: Pr
     assert provided.namespace_paths.keys().isdisjoint(provided.regular_modules)
 
 
-def test_the_sync_package_carries_the_file() -> None:
+def test_the_sync_configuration_carries_the_file() -> None:
     assert packaged_provided_libraries().libraries == parse_provided_libraries(PROVIDED_PATH.read_bytes()).libraries
 
 

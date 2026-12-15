@@ -552,7 +552,7 @@ def deployment(
             "the deployment reporting a live worker",
             lambda: worker_state(started) in {"ready", "busy"},
         )
-        # The credential the smoke package names, stored before any test registers it.
+        # The credential the smoke sync configuration names, stored before any test registers it.
         started.store_destination_token(infrahub_fixture["token"])
         yield started
     finally:

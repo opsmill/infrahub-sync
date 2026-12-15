@@ -3,7 +3,7 @@
 "Changes to existing routes": a configuration version is validated with the active version of the
 adapter that its source names; the resources carry that active version and the validations; an
 install between the validation and the registration answers
-``409 config-adapter-changed``; a new version may name another adapter; a refused package carries
+``409 config-adapter-changed``; a new version may name another adapter; a refused sync configuration carries
 its findings. A request names no adapter version: ``adapter_version`` of
 ``POST /configs/{config_id}/versions`` is removed (T138).
 """
@@ -20,8 +20,8 @@ pytest.importorskip("cryptography")
 
 from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store.adapter_versions import ConfigurationAdapterChangedError
-from tests.configuration.validation_packages import package_data
-from tests.product_store.sample_adapters import SAMPLE, install_samples, sample_package_data
+from tests.configuration.validation_configurations import configuration_data
+from tests.product_store.sample_adapters import SAMPLE, install_samples, sample_configuration_data
 from tests.service.account_api import AccountApi, build_account_api
 
 if TYPE_CHECKING:
@@ -58,14 +58,14 @@ def _get(api: AccountApi, path: str) -> dict[str, Any]:
     return response.json()
 
 
-def _register(api: AccountApi, package: dict[str, Any]) -> dict[str, Any]:
-    response = _post(api, "/configs", {"package": package})
+def _register(api: AccountApi, sync_configuration: dict[str, Any]) -> dict[str, Any]:
+    response = _post(api, "/configs", {"configuration": sync_configuration})
     assert response.status_code == 201, response.text
     return response.json()
 
 
-def _version(api: AccountApi, config_id: str, package: dict[str, Any], **body: Any) -> Response:  # noqa: ANN401
-    return _post(api, f"/configs/{config_id}/versions", {"package": package, **body})
+def _version(api: AccountApi, config_id: str, sync_configuration: dict[str, Any], **body: Any) -> Response:  # noqa: ANN401
+    return _post(api, f"/configs/{config_id}/versions", {"configuration": sync_configuration, **body})
 
 
 def _versions(api: AccountApi, config_id: str) -> list[dict[str, Any]]:
@@ -78,7 +78,7 @@ def _versions(api: AccountApi, config_id: str) -> list[dict[str, Any]]:
 def test_a_registered_configuration_shows_the_active_version_and_its_validation(api: AccountApi) -> None:
     install_samples(api.store)
 
-    registered = _register(api, sample_package_data())
+    registered = _register(api, sample_configuration_data())
 
     config_id = registered["configuration"]["config_id"]
     assert registered["configuration"]["adapter"] == _V110
@@ -91,13 +91,13 @@ def test_a_registered_configuration_shows_the_active_version_and_its_validation(
 
 @pytest.mark.registered_declarations_only
 @pytest.mark.parametrize("path", ["/configs", "/configs/validate"])
-def test_a_package_whose_source_adapter_has_no_active_version_is_refused_with_missing_adapter(
+def test_a_configuration_whose_source_adapter_has_no_active_version_is_refused_with_missing_adapter(
     api: AccountApi, path: str
 ) -> None:
     """The Sync package holds no source adapter to fall back on (spec 031, FR-025, T073)."""
     install_samples(api.store)
 
-    response = _post(api, path, {"package": package_data()})
+    response = _post(api, path, {"configuration": configuration_data()})
 
     assert _findings(response) == [("missing-adapter", "/configuration/source")]
     assert "'netbox'" in response.json()["error"]["details"]["findings"][0]["message"]
@@ -109,11 +109,11 @@ def test_a_package_whose_source_adapter_has_no_active_version_is_refused_with_mi
 
 def test_a_new_version_is_validated_with_the_version_that_an_install_made_active(api: AccountApi) -> None:
     install_samples(api.store, "1.0.0")
-    config_id = _register(api, sample_package_data(encoding="utf-8"))["configuration"]["config_id"]
+    config_id = _register(api, sample_configuration_data(encoding="utf-8"))["configuration"]["config_id"]
     install_samples(api.store, "1.1.0")
 
-    refused = _version(api, config_id, sample_package_data(encoding="utf-8"))
-    accepted = _version(api, config_id, sample_package_data())
+    refused = _version(api, config_id, sample_configuration_data(encoding="utf-8"))
+    accepted = _version(api, config_id, sample_configuration_data())
 
     assert _findings(refused) == [("undeclared-setting", "/configuration/source/settings/encoding")]
     assert accepted.status_code == 201, accepted.text
@@ -124,9 +124,9 @@ def test_a_new_version_is_validated_with_the_version_that_an_install_made_active
 def test_a_new_version_whose_source_names_another_adapter_is_registered(api: AccountApi) -> None:
     """No `config-uses-another-adapter` (removed on 2026-11-30): the new version is validated for its own adapter."""
     install_samples(api.store)
-    config_id = _register(api, sample_package_data())["configuration"]["config_id"]
+    config_id = _register(api, sample_configuration_data())["configuration"]["config_id"]
 
-    response = _version(api, config_id, package_data("sample-prod"))
+    response = _version(api, config_id, configuration_data("sample-prod"))
 
     assert response.status_code == 201, response.text
     assert response.json()["version"]["registry_version"] == 2
@@ -136,7 +136,7 @@ def test_a_new_version_whose_source_names_another_adapter_is_registered(api: Acc
 def test_a_new_configuration_does_not_take_an_adapter_version(api: AccountApi) -> None:
     install_samples(api.store)
 
-    response = _post(api, "/configs", {"package": sample_package_data(), "adapter_version": "1.0.0"})
+    response = _post(api, "/configs", {"configuration": sample_configuration_data(), "adapter_version": "1.0.0"})
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "request-invalid"
@@ -146,9 +146,9 @@ def test_a_new_configuration_does_not_take_an_adapter_version(api: AccountApi) -
 def test_a_new_version_does_not_take_an_adapter_version(api: AccountApi) -> None:
     """The field is removed (T138): the request is refused as invalid whatever version it names, and nothing is stored."""
     install_samples(api.store)
-    config_id = _register(api, sample_package_data())["configuration"]["config_id"]
+    config_id = _register(api, sample_configuration_data())["configuration"]["config_id"]
 
-    response = _version(api, config_id, sample_package_data("renamed"), adapter_version="1.0.0")
+    response = _version(api, config_id, sample_configuration_data("renamed"), adapter_version="1.0.0")
 
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "request-invalid"
@@ -160,7 +160,7 @@ def test_an_install_during_the_request_answers_409_and_the_key_can_be_sent_again
 ) -> None:
     """The service validated with 1.0.0; an install made 1.1.0 active before the transaction of the store."""
     install_samples(api.store, "1.0.0")
-    config_id = _register(api, sample_package_data())["configuration"]["config_id"]
+    config_id = _register(api, sample_configuration_data())["configuration"]["config_id"]
     records = api.store._records
     add = records.add_configuration_version
     calls: list[str] = []
@@ -172,7 +172,7 @@ def test_an_install_during_the_request_answers_409_and_the_key_can_be_sent_again
         return add(*arguments, **named)
 
     monkeypatch.setattr(records, "add_configuration_version", install_first)
-    body = {"package": sample_package_data("renamed")}
+    body = {"configuration": sample_configuration_data("renamed")}
 
     refused = _post(api, f"/configs/{config_id}/versions", body, key="config-adapter-race")
     accepted = _post(api, f"/configs/{config_id}/versions", body, key="config-adapter-race")
@@ -187,7 +187,7 @@ def test_a_refused_change_during_the_request_answers_409_and_stores_nothing(
     api: AccountApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_samples(api.store)
-    config_id = _register(api, sample_package_data())["configuration"]["config_id"]
+    config_id = _register(api, sample_configuration_data())["configuration"]["config_id"]
     records = api.store._records
 
     def changed(*_arguments: Any, **_named: Any) -> Any:  # noqa: ANN401
@@ -195,7 +195,7 @@ def test_a_refused_change_during_the_request_answers_409_and_stores_nothing(
 
     monkeypatch.setattr(records, "add_configuration_version", changed)
 
-    refused = _post(api, f"/configs/{config_id}/versions", {"package": sample_package_data("renamed")})
+    refused = _post(api, f"/configs/{config_id}/versions", {"configuration": sample_configuration_data("renamed")})
 
     assert refused.status_code == 409, refused.text
     assert refused.json()["error"]["code"] == "config-adapter-changed"
@@ -203,7 +203,7 @@ def test_a_refused_change_during_the_request_answers_409_and_stores_nothing(
     assert len(_versions(api, config_id)) == 1
 
 
-# --- The findings of a refused package (FR-024, FR-025) -----------------------------------------
+# --- The findings of a refused sync configuration (FR-024, FR-025) -----------------------------------------
 
 
 def _findings(response: Response) -> list[tuple[str, str]]:
@@ -216,7 +216,7 @@ def _findings(response: Response) -> list[tuple[str, str]]:
 def test_a_refused_registration_carries_its_findings_and_no_value_of_a_setting(api: AccountApi) -> None:
     install_samples(api.store)
 
-    response = _post(api, "/configs", {"package": sample_package_data(encoding=SETTING_VALUE)})
+    response = _post(api, "/configs", {"configuration": sample_configuration_data(encoding=SETTING_VALUE)})
 
     assert _findings(response) == [("undeclared-setting", "/configuration/source/settings/encoding")]
     assert SETTING_VALUE not in response.text
@@ -224,11 +224,11 @@ def test_a_refused_registration_carries_its_findings_and_no_value_of_a_setting(a
 
 
 @pytest.mark.parametrize("path", ["/configs", "/configs/validate"])
-def test_a_package_that_sets_source_adapter_is_refused_with_the_finding(api: AccountApi, path: str) -> None:
-    package = package_data()
-    package["configuration"]["source"]["adapter"] = "installed_adapters.netbox"
+def test_a_configuration_that_sets_source_adapter_is_refused_with_the_finding(api: AccountApi, path: str) -> None:
+    sync_configuration = configuration_data()
+    sync_configuration["configuration"]["source"]["adapter"] = "installed_adapters.netbox"
 
-    response = _post(api, path, {"package": package})
+    response = _post(api, path, {"configuration": sync_configuration})
 
     assert ("adapter-override-not-supported", "/configuration/source/adapter") in _findings(response)
     assert "installed_adapters.netbox" not in response.text
@@ -236,12 +236,12 @@ def test_a_package_that_sets_source_adapter_is_refused_with_the_finding(api: Acc
 
 
 @pytest.mark.parametrize("path", ["/configs", "/configs/validate"])
-def test_a_package_that_sets_destination_adapter_is_refused_when_it_is_read(api: AccountApi, path: str) -> None:
+def test_a_configuration_that_sets_destination_adapter_is_refused_when_it_is_read(api: AccountApi, path: str) -> None:
     """The parser refuses the setting on the destination, as before: no version can hold it."""
-    package = package_data()
-    package["configuration"]["destination"]["adapter"] = "installed_adapters.infrahub"
+    sync_configuration = configuration_data()
+    sync_configuration["configuration"]["destination"]["adapter"] = "installed_adapters.infrahub"
 
-    response = _post(api, path, {"package": package})
+    response = _post(api, path, {"configuration": sync_configuration})
 
     assert response.status_code == 400, response.text
     assert response.json()["error"]["code"] == "configs-request"
@@ -250,20 +250,20 @@ def test_a_package_that_sets_destination_adapter_is_refused_when_it_is_read(api:
 
 def test_a_new_version_that_is_refused_carries_its_findings(api: AccountApi) -> None:
     install_samples(api.store)
-    config_id = _register(api, sample_package_data())["configuration"]["config_id"]
+    config_id = _register(api, sample_configuration_data())["configuration"]["config_id"]
 
-    response = _version(api, config_id, sample_package_data(encoding=SETTING_VALUE))
+    response = _version(api, config_id, sample_configuration_data(encoding=SETTING_VALUE))
 
     assert _findings(response) == [("undeclared-setting", "/configuration/source/settings/encoding")]
     assert SETTING_VALUE not in response.text
 
 
-def test_the_check_of_a_package_uses_the_active_version(api: AccountApi) -> None:
+def test_the_check_of_a_configuration_uses_the_active_version(api: AccountApi) -> None:
     install_samples(api.store)
 
-    refused = _post(api, "/configs/validate", {"package": sample_package_data(encoding="utf-8")})
+    refused = _post(api, "/configs/validate", {"configuration": sample_configuration_data(encoding="utf-8")})
     install_samples(api.store, "1.0.0")
-    accepted = _post(api, "/configs/validate", {"package": sample_package_data(encoding="utf-8")})
+    accepted = _post(api, "/configs/validate", {"configuration": sample_configuration_data(encoding="utf-8")})
 
     assert _findings(refused) == [("undeclared-setting", "/configuration/source/settings/encoding")]
     assert accepted.status_code == 200, accepted.text
@@ -272,7 +272,7 @@ def test_the_check_of_a_package_uses_the_active_version(api: AccountApi) -> None
 
 def test_the_validation_of_a_stored_version_uses_the_active_version(api: AccountApi) -> None:
     install_samples(api.store, "1.0.0")
-    config_id = _register(api, sample_package_data(encoding="utf-8"))["configuration"]["config_id"]
+    config_id = _register(api, sample_configuration_data(encoding="utf-8"))["configuration"]["config_id"]
     path = f"/configs/{config_id}/versions/1/validate"
 
     before = _post(api, path, {})

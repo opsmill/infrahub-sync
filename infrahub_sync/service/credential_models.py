@@ -140,7 +140,7 @@ class ReleasedCheckCredentials(BaseModel):
     """The answer of ``POST /worker/destination-checks/{check_id}/credentials`` (spec 036, T032).
 
     ``blocks`` holds at most the block ``destination``: the stored credential that the destination of
-    the checked package names, with the fields its adapter needs. It is empty when the destination
+    the checked sync configuration names, with the fields its adapter needs. It is empty when the destination
     names no stored credential, or its adapter needs no field.
     """
 

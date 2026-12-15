@@ -22,7 +22,7 @@ import pytest
 pytest.importorskip("prefect")
 
 from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
-from infrahub_sync.configuration import ConfigurationPackageParseError
+from infrahub_sync.configuration import SyncConfigurationParseError
 from infrahub_sync.plan.errors import PlanArtifactError
 from infrahub_sync.product_store import ProductRun, ProductStoreProviderError
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
@@ -92,7 +92,7 @@ def test_a_refused_vendor_client_request_of_a_run_that_loaded_the_adapter_file_k
 
 
 @pytest.mark.parametrize("name", sorted(REFUSED_REQUESTS))
-def test_the_sync_package_alone_does_not_know_the_request_errors_of_the_vendor_client(name: str) -> None:
+def test_the_sync_configuration_alone_does_not_know_the_request_errors_of_the_vendor_client(name: str) -> None:
     declarations = _declarations(_Projection(name, recorded=False))
 
     assert declarations is service_flow._DECLARATIONS
@@ -100,7 +100,7 @@ def test_the_sync_package_alone_does_not_know_the_request_errors_of_the_vendor_c
     assert failure_class(REFUSED_REQUESTS[name](401, "refused"), declarations=declarations) != "token_rejected"
 
 
-def test_a_stored_declaration_that_cannot_be_read_gives_the_declarations_of_the_sync_package() -> None:
+def test_a_stored_declaration_that_cannot_be_read_gives_the_declarations_of_the_sync_configuration() -> None:
     declarations = _declarations(_Projection("netbox", recorded=True, declaration={"format_version": 1}))
 
     assert declarations is service_flow._DECLARATIONS
@@ -250,7 +250,7 @@ _FAILED_RUN = SimpleNamespace(config_id="cfg_" + "a" * 32, registry_version=1)
         pytest.param(ProductStoreProviderError(sqlstate="08006"), id="provider-error"),
         pytest.param(sqlite3.OperationalError("database is locked"), id="local-store-error"),
         pytest.param(LookupError("no version"), id="lookup-error"),
-        pytest.param(ConfigurationPackageParseError("not a package"), id="not-a-package"),
+        pytest.param(SyncConfigurationParseError("not a sync configuration"), id="not-a-configuration"),
     ],
 )
 def test_a_failed_read_of_the_destination_gives_no_destination(error: Exception) -> None:

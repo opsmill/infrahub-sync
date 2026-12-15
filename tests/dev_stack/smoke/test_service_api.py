@@ -4,7 +4,7 @@ The shipped API is registered-only: a run names a registered configuration versi
 a directory on the worker's disk. So the smoke registers its own package first, through
 `POST /configs`, and drives plan → review → apply against that exact version.
 
-The package is Infrahub-to-Infrahub against the development stack's own instance — `main` as the
+The sync configuration is Infrahub-to-Infrahub against the development stack's own instance — `main` as the
 source, the disposable smoke branch as the destination — because the registered path
 resolves adapters through the installed loader and admits no filesystem adapter.
 
@@ -50,7 +50,7 @@ pytestmark = pytest.mark.smoke
 
 POLL_TIMEOUT_SECONDS = 240
 
-# The fields the package maps. A mirror has to carry all of them, or the mirrored device
+# The fields the sync configuration maps. A mirror has to carry all of them, or the mirrored device
 # becomes an update rather than a match. The kind and the shared device's name come from
 # `tasks.smoke_dataset`, whose loader (`invoke dev.seed`) puts that device on `main` before the branch forks.
 SMOKE_FIELDS = ("name", "type")
@@ -59,15 +59,15 @@ SMOKE_FIELDS = ("name", "type")
 def unique_config_name(prefix: str = "smoke-registered") -> str:
     """A configuration name no other registration uses, on this run or on an earlier one.
 
-    A name belongs to one configuration: `POST /configs` refuses a package whose name another
+    A name belongs to one configuration: `POST /configs` refuses a sync configuration whose name another
     configuration has, with 409 `configuration-name-in-use`. The stack keeps every configuration
     the suite registered on earlier runs, so a fixed name would be refused from the second run on.
     """
     return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
-def smoke_package(infrahub_url: str, name: str | None = None) -> dict[str, Any]:
-    """The declared package the smoke registers, as `POST /configs` accepts it.
+def smoke_configuration(infrahub_url: str, name: str | None = None) -> dict[str, Any]:
+    """The declared sync configuration the smoke registers, as `POST /configs` accepts it.
 
     Both adapters are the `infrahub` adapter of the Sync package, so the registered worker
     imports its classes by module and class name, with nothing generated and nothing on the
@@ -76,8 +76,8 @@ def smoke_package(infrahub_url: str, name: str | None = None) -> dict[str, Any]:
     Sync API. The Sync API releases its value to the worker for a run, so no secret value is
     ever posted or recorded here.
 
-    Without `name`, every call returns a package with a new unique name, so two calls give
-    two packages for two configurations. Pass the same `name` to build a package that is a
+    Without `name`, every call returns a sync configuration with a new unique name, so two calls give
+    two sync configurations for two configurations. Pass the same `name` to build a sync configuration that is a
     new version of a configuration already registered under it.
     """
     return {
@@ -109,11 +109,14 @@ def smoke_package(infrahub_url: str, name: str | None = None) -> dict[str, Any]:
 
 
 def register_request(infrahub_url: str, name: str | None = None) -> dict[str, Any]:
-    """The `POST /configs` body: a declared package plus its audit reason.
+    """The `POST /configs` body: a declared sync configuration plus its audit reason.
 
-    The package has a new unique name unless `name` is given; see `smoke_package`.
+    The sync configuration has a new unique name unless `name` is given; see `smoke_configuration`.
     """
-    return {"package": smoke_package(infrahub_url, name), "reason": "smoke: register the smoke configuration"}
+    return {
+        "configuration": smoke_configuration(infrahub_url, name),
+        "reason": "smoke: register the smoke configuration",
+    }
 
 
 def create_run_request(config_id: str, registry_version: int) -> dict[str, Any]:
@@ -197,7 +200,7 @@ def wait_for_phase(client: httpx.Client, run_id: str, target_phase: str) -> dict
 
 
 def _registered_version(client: httpx.Client, smoke_env: dict[str, Any]) -> tuple[str, int]:
-    """Register the smoke package and prove the returned version validates cleanly."""
+    """Register the smoke sync configuration and prove the returned version validates cleanly."""
     registered = client.post(
         "/configs", headers=idempotency_headers(), json=register_request(smoke_env["urls"]["infrahub"])
     )

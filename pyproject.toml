@@ -160,7 +160,7 @@ packages = ["infrahub_sync", "opsmill_prefect_extras"]
 # source distribution includes both source paths by default, so a wheel built from it
 # finds them too. See dev/adr/0048-demo-assets-ship-in-the-wheel.md.
 [tool.hatch.build.targets.wheel.force-include]
-"examples/netbox_to_infrahub/package.yml" = "infrahub_sync/demo/assets/netbox/package.yml"
+"examples/netbox_to_infrahub/sync-configuration.yml" = "infrahub_sync/demo/assets/netbox/sync-configuration.yml"
 "tests/data/nightly_schema/traditional-infrastructure-sot" = "infrahub_sync/demo/assets/schema"
 
 [tool.hatch.metadata]

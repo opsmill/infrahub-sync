@@ -7,19 +7,19 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError, build_runtime_model_plan
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.runtime_schema.errors import DestinationBranchNotFoundError
-from tests.configuration.validation_packages import credential_package_data
+from tests.configuration.validation_configurations import credential_configuration_data
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-# The NetBox source of the package has no registered adapter file in these tests: the fixture
+# The NetBox source of the sync configuration has no registered adapter file in these tests: the fixture
 # gives the run the classes of the NetBox project (spec 031, T073).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
@@ -32,19 +32,19 @@ _MAPPING = [
 ]
 
 
-# The fields that the Sync API released to the run for each block of the package.
+# The fields that the Sync API released to the run for each block of the sync configuration.
 _RELEASED = {"source": {"token": "netbox-branch-canary"}, "destination": {"token": "infrahub-branch-canary"}}
 
 
-def _package() -> ConfigurationPackage:
-    content = credential_package_data()
+def _configuration() -> SyncConfiguration:
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = copy.deepcopy(_MAPPING)
-    return parse_configuration_package(content)
+    return parse_sync_configuration(content)
 
 
-def _refuse_with(reason: str, detail: str | None = None) -> Callable[[ConfigurationPackage, str], dict[str, Any]]:
-    def _refuse(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
-        del package, branch
+def _refuse_with(reason: str, detail: str | None = None) -> Callable[[SyncConfiguration, str], dict[str, Any]]:
+    def _refuse(sync_configuration: SyncConfiguration, branch: str, **_declarations: object) -> dict[str, Any]:
+        del sync_configuration, branch
         msg = "third-party text with infrahub-branch-canary inside"
         raise DestinationSchemaReadError(msg, reason=reason, detail=detail)
 
@@ -52,11 +52,11 @@ def _refuse_with(reason: str, detail: str | None = None) -> Callable[[Configurat
 
 
 def _plan_on(branch: str, tmp_path: Path) -> None:
-    package = _package()
+    sync_configuration = _configuration()
     build_runtime_model_plan(
-        package=package,
+        sync_configuration=sync_configuration,
         instance=resolve_runtime_instance(
-            package, directory=str(tmp_path), released=_RELEASED, declarations=PACKAGED_DECLARATIONS
+            sync_configuration, directory=str(tmp_path), released=_RELEASED, declarations=PACKAGED_DECLARATIONS
         ),
         run_branch=branch,
         scope="both",

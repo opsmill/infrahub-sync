@@ -47,7 +47,7 @@ from infrahub_sync.service.orchestration import Observation, PoolStatus, PoolWor
 from infrahub_sync.service.resume_view import automatic_resume_count, automatic_resume_view
 from infrahub_sync.service.service import RunService, ServiceAPIError
 from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
 from tests.service.test_http_api import (
@@ -55,7 +55,7 @@ from tests.service.test_http_api import (
     OWNER_TOKEN,
     _create,
     _FakeOrchestration,
-    _registered_package,
+    _registered_configuration,
     _settle_open_executions,
 )
 from tests.service.test_liveness_policy import _Orchestration
@@ -446,7 +446,7 @@ def step_api(tmp_path) -> _StepAPI:
     ).resolver
     orchestration = _LiveOrchestration()
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_registered_package())
+    version = projection.create_configuration(_registered_configuration())
     service = RunService(projection, orchestration, secrets=resolver.secret_values)
     client = TestClient(create_app(service, resolver))
     client.app.state.run_binding = version

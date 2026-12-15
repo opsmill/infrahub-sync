@@ -1,0 +1,241 @@
+---
+title: View sync history
+description: Find a past sync in the web interface, the CLI, the Python client or the HTTP API, and read who started it, which version of the sync configuration it used, what it planned and how it ended.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+Find a past sync, and read who started it, which version of the sync configuration it used, what it planned and how it ended. Read the history to audit who started which sync, to read what a sync planned and wrote when someone reports wrong data in Infrahub, or to confirm that scheduled syncs ran.
+
+## What the history holds
+
+Infrahub Sync records every sync, whether a person, a schedule or another system started it. For each sync, it records the sync configuration and its version (written `CONFIG_ID@VERSION`), the destination branch, the phase and the outcome, the account that started it, whether a person or a schedule started it, and when it started. It also keeps the saved plan, the results, the stored credentials that the sync used and the log. The web interface and the commands call each sync a run.
+
+A sync has no destination branch when its destination is not Infrahub, because only Infrahub has branches. `runs list` then shows `-` for the branch, and the page of the sync in the web interface has no **Destination branch** row. A sync that was created before Infrahub Sync recorded the branch shows the same.
+
+## Find a sync
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Open **Runs**. The tabs **All**, **Needs action**, **Running**, **Failed** and **Applied** limit the list by state. **Needs action** lists the newest sync of a configuration when it failed or waits for review. Filter the list by **Configuration**, or by **Schedule** to list the syncs that one schedule started; every signed-in account sees the **Schedule** filter. Search by configuration, version, run ID, branch, state or the account that started the sync. Each row shows the version, the run ID, whether a schedule started the sync, and **Started by** with the account.
+
+![The Runs page with interrupted, failed, applied and planned syncs](../media/web-interface/runs.png)
+
+The page loads 50 syncs at a time, newest first. The search and the tabs work only on the syncs that are loaded, and the page says so: "Older runs are not loaded, so search and filters do not cover them." Select **Load older runs** to load the next 50. The **Configuration** and **Schedule** filters ask the Sync API for the matching syncs, so they apply to every sync.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync runs list
+infrahub-sync runs list --config CONFIG --version 2
+infrahub-sync runs list --schedule SCHEDULE
+infrahub-sync runs list --trigger-type scheduled
+```
+
+`runs list` prints one line per sync, newest first: the `run_id`, the configuration and version, the destination branch, the trigger type (`manual` or `scheduled`), the phase, the outcome, the account and the start time. A sync that Infrahub Sync resumed without a person adds `auto resumes: N`, the number of automatic resumes.
+
+- `--config` limits the list to one configuration, given by its ID or its name. `--version` limits it to one version of that configuration, and requires `--config`.
+- `--schedule` limits the list to the syncs that one schedule started.
+- `--trigger-type` limits the list to the syncs that a person started (`manual`) or that a schedule started (`scheduled`).
+- The command prints one page of up to 50 syncs. When more syncs exist, it prints `more runs: rerun with --all, or --limit up to 200` on standard error. `--limit` sets the page size, from 1 to 200, and `--all` reads every page.
+
+`configs list` takes the same `--limit` and `--all` options, and `configs list --name NAME` lists only the configurations with one exact name.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import SyncClient
+
+with SyncClient("https://sync.example.com", "API_TOKEN") as client:
+    for run in client.iter_runs(config_id="CONFIG_ID", registry_version=2):
+        print(run.run_id, run.phase, run.outcome, run.actor, run.started_at)
+```
+
+`iter_runs` reads every page, newest first. `list_runs` reads one page and returns its `next_cursor`. Both accept `config_id`, `registry_version`, `trigger_type` and `schedule_id`, and a `limit` from 1 to 200. They take a configuration ID, not a name. See the [Python client reference](../reference/python-api.mdx).
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+Send `GET /runs`. The query parameters are `config_id`, `registry_version` (requires `config_id`), `trigger_type` (`manual` or `scheduled`), `schedule_id`, `limit` (from 1 to 200, 50 by default) and `cursor`. The answer lists the syncs in `items`, newest first, and gives a `next_cursor` that is `null` on the last page. See [List runs and configurations](../reference/sync-http-api.mdx#list-runs-and-configurations).
+
+  </TabItem>
+</Tabs>
+
+### Find the latest sync of each version
+
+The list of syncs does not show the latest applied sync of a version, because you can apply an older plan after a newer one. List the versions of a configuration to read both:
+
+```bash
+infrahub-sync configs versions CONFIG
+```
+
+For each version, the command prints who registered it, the reason, `registered_without_validation` and `validated_with`, and its `latest_run` and `latest_applied_run`. Each of the two has its run ID, phase and outcome. `latest_run` is the sync created most recently, with its start time (`started_at`). `latest_applied_run` is the sync applied most recently, which can be an older plan, with the time its apply finished (`finished_at`). The command prints one page of versions, newest first; `--limit` sets the page size, up to 200, and `--all` reads every page. When more versions follow, it says so on standard error.
+
+The Python client has `iter_config_versions(config_id)`, and the HTTP API has `GET /configs/{config_id}/versions`. To find out what `registered_without_validation` means, see [Versions registered without validation](../mapping/register-and-validate.mdx#versions-registered-without-validation).
+
+## Read one sync's record
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Open a sync from **Runs**. Its page has these sections:
+
+- **Timeline**: the steps of the sync, each with a **Log**.
+- **Files kept for this run**: the saved plan and the other files that Infrahub Sync kept.
+- **Credentials used**: the name and the revision of each stored credential that a stage received. No value is shown.
+- **Details**: the configuration and its version, the source system, the destination, the destination branch, when the sync started and finished, **Started by**, and the checksum of the sync configuration.
+
+![The page of a sync with its run summary, timeline, credentials used and details](../media/web-interface/run-plan-ready.png)
+
+For a sync that a schedule started, **Started by** reads "Started by schedule NAME, scheduled for TIME", with a link to the schedule, and names the account that the sync ran as: the owner of the schedule.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+infrahub-sync runs artifacts RUN_ID
+infrahub-sync runs plan RUN_ID
+```
+
+- `runs show` prints the configuration and version, the phase, the outcome, the execution state and the Prefect correlation. It also prints `trigger_type`, and for a scheduled sync the `schedule_id` and the `scheduled_start_at`. For a sync that wrote, it prints the progress of the write and one line for each resume. For a failed stage, it prints the `cause:` and the `hint:`.
+- `runs results` prints the results that Infrahub Sync recorded, as JSON.
+- `runs artifacts` lists the files that Infrahub Sync kept.
+- `runs plan` prints the saved plan.
+
+`runs show` does not print the account that started the sync. Read the account in the `runs list` line of the sync, or in the account column of `events --run-id RUN_ID`. A `resume N:` line of `runs show` names the account that resumed the sync. To cancel a sync, or to finish a sync that stopped, see [Recover a failed sync](./recover.mdx).
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+resource = client.get_run("RUN_ID")
+print(resource.run.actor, resource.run.phase, resource.run.outcome)
+
+plan = client.get_plan("RUN_ID")
+results = client.get_results("RUN_ID")
+artifacts = client.list_artifacts("RUN_ID")
+```
+
+`get_run` returns the record of the sync, `get_plan` the saved plan with its checksum, `get_results` the recorded results and `list_artifacts` the references to the files that Infrahub Sync kept.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+Send `GET /runs/{run_id}` for the record, which names the account in `actor`. Send `GET /runs/{run_id}/plan` for the saved plan, `GET /runs/{run_id}/results` for the results and `GET /runs/{run_id}/artifacts` for the files. See [Routes](../reference/sync-http-api.mdx#routes).
+
+  </TabItem>
+</Tabs>
+
+## Read the log and the events
+
+When the record does not explain the result, read the log that Infrahub Sync wrote during the sync, and the events about it. An event records one request that Infrahub Sync accepted or refused, or one result of a stage, with the account. You need no access to Prefect to read either of them.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Open the sync from **Runs**, and select **Log** on a step of its **Timeline**. The web interface shows no list of the events of a sync. The **History** of a schedule shows the events of that schedule; see [Manage schedules](../automated-syncs/manage-schedules.mdx#the-schedules-page-in-the-web-interface).
+
+![The log of the Plan step of a sync, filtered by a search](../media/web-interface/run-step-log.png)
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync runs logs RUN_ID --stage apply --follow
+infrahub-sync events --run-id RUN_ID
+```
+
+`runs logs` prints one line for each log line, oldest first: the time, the stage, the level and the message. `--stage` limits the log to one stage (`plan`, `verify`, `apply`, `sync` or `resume`). `--follow` reads new lines every 2 seconds until the sync ends.
+
+`events` prints one line for each event, oldest first: the time, the event type, the resource, the account, the outcome and the facts of the event. `events --run-id RUN_ID` limits the list to one sync. `--config`, `--type` and `--schedule` limit it by configuration, event type and schedule, and `--follow` reads new events until you stop it.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+page = client.read_run_logs("RUN_ID", stage="apply")
+for line in page.items:
+    print(line.timestamp, line.stage, line.level, line.message)
+
+for event in client.iter_events(run_id="RUN_ID"):
+    print(event.occurred_at, event.event_type, event.actor, event.outcome, event.reason)
+```
+
+`read_run_logs` reads one page of the log. To read only new lines, pass `offset` with the number of lines that you have read.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+Send `GET /runs/{run_id}/logs` for the log, with the optional parameters `stage`, `limit` and `offset`, and `GET /events?run_id={run_id}` for the events. See [Read a run's log](../reference/sync-http-api.mdx#read-a-runs-log) and [List events](../reference/sync-http-api.mdx#list-events).
+
+  </TabItem>
+</Tabs>
+
+Infrahub Sync records an event for each request that starts a plan, a sync, a verify or an apply, for each request to cancel a sync, and for each registration of a configuration or a version. Each event names the account that sent the request. When you give a reason with `--reason` on `configs register`, `configs version`, `plan`, `verify`, `sync`, `apply`, `runs resume` or `runs cancel`, Infrahub Sync records the reason with the request. `GET /events` returns the reason as `reason`. The `events` command does not print it, and the web interface shows it in the **History** of a schedule.
+
+The log of a sync stays available until Prefect deletes the flow runs of that sync; after that, `runs logs` fails with `log-expired`. See [How long the log of a sync is kept](../deploy/observe/logs.mdx#how-long-run-logs-are-kept).
+
+## Find the Prefect flow runs of a sync
+
+Each stage of a sync runs as one Prefect flow run. The record of a failed stage contains the error class and a failure type. When you need the error text, read it on the flow run: Infrahub Sync writes the cause and the next step to the flow run's log, and for a failure without a recorded cause, the flow run's state contains the error class and the message, with credentials removed.
+
+In the Prefect UI or API, filter the flow runs by the tag `run:RUN_ID`, or by `stage:STAGE` (`plan`, `verify`, `apply`, `sync` or `resume`). You can also filter by `config:CONFIG_ID` and by `config-version:CONFIG_ID@VERSION`; these tags exist only on the flow runs of a sync of a registered configuration. When the Sync API has a Prefect UI address, `runs show` prints a `prefect_flow_run_url` line that opens the flow run. Without a Prefect UI address, the line reads `prefect_flow_run_url: <none>`.
+
+### What a flow run of Infrahub Sync shows in Prefect
+
+Each line that Infrahub Sync writes to the flow run's log starts with the name of the Infrahub Sync logger that wrote it, then ` | `, for example `infrahub_sync.service.flow |`. Lines that Prefect writes, such as `Finished in state Completed()`, have no such prefix.
+
+You do not need access to Prefect to read these lines. `infrahub-sync runs logs <run_id>` and
+`GET /runs/{run_id}/logs` read them through the Sync API and leave out Prefect's own lines;
+`--follow` prints new lines until the sync ends. See
+[Read a run's log](../reference/sync-http-api.mdx#read-a-runs-log).
+
+When a stage fails with an error that Infrahub Sync knows, such as a destination branch that does not exist, the worker writes one ERROR line with the cause and the next step, without a Python traceback, and the flow run ends `Failed` with the same text as its state message.
+
+When the stage ends, the worker writes its last INFO line to the flow run's log. Prefect then adds its own line with the flow run's final state.
+
+```text
+infrahub_sync.service.flow | service run <run_id> stage=<stage> outcome=<outcome>; next step: <action>
+```
+
+The next step is the next action that the sync recorded for its failure, when there is one. Otherwise it is `` `infrahub-sync runs show <run_id>` ``. A stage that fails without a recorded outcome reports `outcome=failed`.
+
+After that line, the worker publishes a markdown artifact on the flow run, in the flow run's Artifacts tab. Its key is `sync-run-<run_id>-<stage>`, in lowercase, for example `sync-run-20261105t1514-f62dfb83-plan`. A later flow run of the same stage adds a version to the same key. The artifact contains:
+
+- the run ID, the stage and the outcome;
+- the configuration and its version, and the destination branch, when the sync has them;
+- the number of operations by action and by kind, when the sync has them;
+- for a `plan` or `sync` stage, the number of records that the plan left out, with how many have a problem and how many depend on one, and the number of problems, when the sync records them;
+- the next steps: `infrahub-sync runs show <run_id>`, then `infrahub-sync runs plan <run_id> --detail` when the sync saved a plan review, then `infrahub-sync runs plan <run_id> --problems` and `--left-out` when the plan left out records, then the next action that the sync recorded, when there is one.
+
+A `sync` whose plan leaves out records stops after the plan, before any write. Its last log line reads `stage=sync outcome=left-out-review-required`, and its next step names the review commands and `infrahub-sync apply <run_id> --expected-checksum <checksum> --confirm-left-out`.
+
+The artifact is built from named fields of the sync's record and fixed text only, and the stage's secrets are removed from it. It never contains an error message. If the artifact cannot be published, the worker logs one WARNING line, `run summary artifact for run <run_id> stage <stage> could not be published (<ErrorType>)`, and the outcome of the sync does not change.
+
+Infrahub Sync does not replay a sync from Prefect. The worker refuses a flow run that the Sync API did not submit and is not waiting for: a Prefect Retry, a flow run started by hand from the deployment, or an execution whose admission expired. The refused flow run reads and writes nothing, logs one ERROR line without a Python traceback, then ends `Failed` with the same text as its state message. The line reads, on one line in the log:
+
+```text
+service worker execution claim was refused: this Prefect flow run is not an execution the Sync API submitted
+for run <run_id> and is waiting for. A Prefect Retry, a run started by hand from the deployment, and an
+execution whose admission expired are refused. Nothing was read or written. A Sync run is not replayed from
+Prefect: check it with `infrahub-sync runs show <run_id>`, then start a new run with `infrahub-sync plan` or
+`infrahub-sync sync`, or apply a reviewed plan with
+`infrahub-sync apply <run_id> --expected-checksum <checksum>`.
+```
+
+A refused flow run gets no artifact and no `service run ... next step:` line.
+
+## How long the history is kept
+
+Infrahub Sync does not delete the record of a sync, its saved plan or its files by itself, and no setting limits how long it keeps them. The log is the exception: it stays available until Prefect deletes the flow runs of the sync. A reset deletes the history, together with the retained plans, the registered configurations and the artifacts. See [Sync history and recovery](./overview.mdx#the-history-of-every-sync).
+
+## Next steps
+
+- [Recover a failed sync](./recover.mdx): find why a sync failed, then resume it, replace it with a new plan, or cancel it.
+- [Manage schedules](../automated-syncs/manage-schedules.mdx#check-a-schedule-in-every-interface): list the syncs of a schedule, and read its history of skipped and missed starts.

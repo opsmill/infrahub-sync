@@ -112,7 +112,7 @@ credential settings are supplied for the local services. If a release cannot run
 mapping or flags, the cell fails; the runner never changes sync behavior to obtain a
 benchmark result.
 
-For v3, the registered package names the stored credentials `netbox-token` and
+For v3, the registered sync configuration names the stored credentials `netbox-token` and
 `infrahub-token`. Once the Sync API runs, the runner stores both through it, with the tokens of
 the benchmark's NetBox and Infrahub; no Sync service receives either token in a variable. For
 v2, the runner removes the `credential` key from each block and passes `NETBOX_TOKEN` and

@@ -55,7 +55,7 @@ from infrahub_sync.service.resume_view import automatic_resume_view
 from infrahub_sync.service.schedules import ScheduleService
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
 from tests.adapter_files.archives import adapter_members, zip_bytes
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
 from tests.product_store.sample_adapters import install_adapter_file
 from tests.service.health_fixtures import fake_health_checker
@@ -272,7 +272,7 @@ def _register(api: _Api, *, key: str = "register-1") -> Response:
     return api.client.post(
         "/configs",
         headers={**api.administrator_headers, "Idempotency-Key": key},
-        json={"package": package_data(), "reason": "register this package"},
+        json={"configuration": configuration_data(), "reason": "register this sync configuration"},
     )
 
 
@@ -288,7 +288,7 @@ def _planned_run(api: _Api, *, actor: str | None = None, run_id: str = _RUN_ID) 
             configuration_reference=f"{config_id}@1",
             config_id=config_id,
             registry_version=1,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=api.owner.account_id if actor is None else actor,
             started_at=_T0,
             phase="planned",
@@ -594,7 +594,7 @@ def test_an_answer_reads_its_accounts_with_one_store_call(api: _Api) -> None:
             configuration_reference=f"{config_id}@1",
             config_id=config_id,
             registry_version=1,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=api.administrator.account_id,
             started_at=_T0,
             phase="planned",

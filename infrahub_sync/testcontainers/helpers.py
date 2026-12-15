@@ -105,7 +105,7 @@ def infrahub_admin_token(environ: Mapping[str, str] | None = None) -> str:
     It is the exported `INFRAHUB_TESTING_INITIAL_ADMIN_TOKEN`, else the default of
     `infrahub-testcontainers`. No Sync service is given it: a test that writes to Infrahub
     stores it as a credential through the Sync API (`POST /api/credentials`) and names that
-    credential in its package.
+    credential in its sync configuration.
     """
     environ = os.environ if environ is None else environ
     return environ.get(INFRAHUB_ADMIN_TOKEN_VARIABLE) or PROJECT_ENV_VARIABLES[INFRAHUB_ADMIN_TOKEN_VARIABLE]

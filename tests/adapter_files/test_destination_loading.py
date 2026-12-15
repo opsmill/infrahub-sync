@@ -27,7 +27,7 @@ from infrahub_sync.adapter_files.loading import (
     load_registered_adapter,
     release_loaded_adapters,
 )
-from infrahub_sync.configuration import ConfigurationPackage, parse_stored_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_stored_sync_configuration
 from infrahub_sync.product_store import ProductProjection, ProductRun
 from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
@@ -46,7 +46,7 @@ from tests.product_store.sample_adapters import (
     SAMPLE,
     install_adapter_file,
     recover_sample_directory,
-    sample_package_data,
+    sample_configuration_data,
 )
 
 if TYPE_CHECKING:
@@ -95,11 +95,11 @@ class Site:
         )
         return run_id
 
-    def load(self, package: ConfigurationPackage, *, run_id: str | None = RUN_ID, **changes: Any) -> Any:  # noqa: ANN401
-        """Call the loading step of the destination for one package."""
+    def load(self, sync_configuration: SyncConfiguration, *, run_id: str | None = RUN_ID, **changes: Any) -> Any:  # noqa: ANN401
+        """Call the loading step of the destination for one sync configuration."""
         arguments: dict[str, Any] = {
             "run_id": run_id,
-            "package": package,
+            "sync_configuration": sync_configuration,
             "scratch": self.scratch,
             "settings": self.settings,
         }
@@ -107,10 +107,10 @@ class Site:
         return load_destination_adapter(self.projection, **arguments)
 
 
-def _package(destination: str = TARGET) -> ConfigurationPackage:
-    data = sample_package_data()
+def _sync_configuration(destination: str = TARGET) -> SyncConfiguration:
+    data = sample_configuration_data()
     data["configuration"]["destination"]["name"] = destination
-    return ConfigurationPackage.model_validate(data)
+    return SyncConfiguration.model_validate(data)
 
 
 def _module_file(loaded: LoadedAdapter) -> Path:
@@ -127,9 +127,9 @@ def site(tmp_path: Path) -> Iterator[Site]:
     assert not [name for name in sys.modules if name.split(".")[0] in {TARGET_MODULE, SAMPLE_MODULE}]
 
 
-def _refusal(site: Site, package: ConfigurationPackage, **changes: Any) -> AdapterLoadError:  # noqa: ANN401
+def _refusal(site: Site, sync_configuration: SyncConfiguration, **changes: Any) -> AdapterLoadError:  # noqa: ANN401
     with pytest.raises(AdapterLoadError) as refused:
-        site.load(package, **changes)
+        site.load(sync_configuration, **changes)
     return refused.value
 
 
@@ -147,7 +147,7 @@ def test_an_infrahub_destination_loads_nothing_and_reads_nothing(site: Site, *, 
     loaded = load_destination_adapter(
         _NoStore(),  # ty: ignore[invalid-argument-type] - any read of the store fails the test
         run_id=RUN_ID,
-        package=_package("infrahub"),
+        sync_configuration=_sync_configuration("infrahub"),
         scratch=site.scratch,
         settings=site.settings,
         recorded=recorded,
@@ -165,7 +165,7 @@ def test_a_plan_loads_the_active_destination_version_from_its_directory_and_reco
     row = site.install("1.0.0")
     site.run()
 
-    loaded = site.load(_package())
+    loaded = site.load(_sync_configuration())
 
     assert (loaded.name, loaded.version, loaded.sha256) == (TARGET, "1.0.0", row.sha256)
     assert (loaded.adapter_class.__name__, loaded.model_base.__name__) == ("TargetAdapter", "TargetModel")
@@ -188,10 +188,10 @@ def test_a_second_call_for_the_run_returns_the_first_result(site: Site) -> None:
     site.install("1.0.0")
     site.run()
 
-    first = site.load(_package())
+    first = site.load(_sync_configuration())
     path_after_first = list(sys.path)
 
-    assert site.load(_package()) is first
+    assert site.load(_sync_configuration()) is first
     assert sys.path == path_after_first
 
 
@@ -200,7 +200,7 @@ def test_a_load_with_no_run_loads_the_active_version_and_records_nothing(site: S
     site.install("1.0.0")
     site.run()
 
-    loaded = site.load(_package(), run_id=None)
+    loaded = site.load(_sync_configuration(), run_id=None)
 
     assert (loaded.name, loaded.version) == (TARGET, "1.0.0")
     assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None
@@ -209,7 +209,7 @@ def test_a_load_with_no_run_loads_the_active_version_and_records_nothing(site: S
 def test_a_destination_adapter_with_no_active_version_is_refused_with_adapter_not_installed(site: Site) -> None:
     site.run()
 
-    refused = _refusal(site, _package())
+    refused = _refusal(site, _sync_configuration())
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == ("adapter-not-installed", TARGET, None)
     assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None
@@ -222,7 +222,7 @@ def test_a_plan_records_its_destination_version_once_and_refuses_a_run_that_reco
         RUN_ID, adapter_name=TARGET, adapter_version="0.9.0", sha256_hex="d" * 64, role=DESTINATION_ROLE
     )
 
-    refused = _refusal(site, _package())
+    refused = _refusal(site, _sync_configuration())
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == ("adapter-version-changed", TARGET, "1.0.0")
     assert not [name for name in sys.modules if name.split(".")[0] == TARGET_MODULE]
@@ -234,11 +234,11 @@ def test_a_plan_records_its_destination_version_once_and_refuses_a_run_that_reco
 def test_a_saved_plan_stage_loads_the_recorded_version_also_after_a_newer_install(site: Site) -> None:
     planned = site.install("1.0.0")
     site.run()
-    site.load(_package())
+    site.load(_sync_configuration())
     release_loaded_adapters()
     site.install("1.1.0")
 
-    loaded = site.load(_package(), recorded=True)
+    loaded = site.load(_sync_configuration(), recorded=True)
 
     assert (loaded.version, loaded.sha256) == ("1.0.0", planned.sha256)
     assert sys.modules[loaded.adapter_class.__module__].VERSION == "1.0.0"
@@ -251,12 +251,12 @@ def test_a_saved_plan_stage_loads_the_recorded_version_also_after_a_newer_instal
 def test_a_saved_plan_stage_whose_recorded_version_was_removed_is_refused(site: Site) -> None:
     site.install("1.0.0")
     site.run()
-    site.load(_package())
+    site.load(_sync_configuration())
     release_loaded_adapters()
     site.install("1.1.0")
     assert site.projection.remove_adapter_version(TARGET, "1.0.0", actor=ADMIN).outcome == "removed"
 
-    refused = _refusal(site, _package(), recorded=True)
+    refused = _refusal(site, _sync_configuration(), recorded=True)
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == ("adapter-version-removed", TARGET, "1.0.0")
     assert not [name for name in sys.modules if name.split(".")[0] == TARGET_MODULE]
@@ -265,10 +265,10 @@ def test_a_saved_plan_stage_whose_recorded_version_was_removed_is_refused(site: 
 def test_a_saved_plan_stage_whose_recorded_version_does_not_run_on_this_sync_is_refused(site: Site) -> None:
     site.install("1.0.0")
     site.run()
-    site.load(_package())
+    site.load(_sync_configuration())
     release_loaded_adapters()
 
-    refused = _refusal(site, _package(), recorded=True, sync_version="4.0.0")
+    refused = _refusal(site, _sync_configuration(), recorded=True, sync_version="4.0.0")
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == (
         "adapter-sync-version-unsupported",
@@ -282,7 +282,7 @@ def test_a_saved_plan_stage_with_no_recorded_destination_version_is_refused(site
     site.install("1.0.0")
     site.run()
 
-    refused = _refusal(site, _package(), recorded=True)
+    refused = _refusal(site, _sync_configuration(), recorded=True)
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == ("adapter-version-changed", TARGET, None)
     assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None
@@ -295,38 +295,38 @@ def test_a_saved_plan_stage_whose_recorded_row_names_another_adapter_is_refused(
         RUN_ID, adapter_name="other", adapter_version="1.0.0", sha256_hex="e" * 64, role=DESTINATION_ROLE
     )
 
-    refused = _refusal(site, _package(), recorded=True)
+    refused = _refusal(site, _sync_configuration(), recorded=True)
 
     assert (refused.code, refused.adapter_name) == ("adapter-version-changed", TARGET)
 
 
 def test_a_saved_plan_stage_needs_a_run(site: Site) -> None:
     with pytest.raises(ValueError, match="run"):
-        site.load(_package(), run_id=None, recorded=True)
+        site.load(_sync_configuration(), run_id=None, recorded=True)
 
 
 # --- A source and a destination outside Sync in one process ---------------------------------------
 
 
-def _sample_package_with_destination(site: Site, destination: str) -> tuple[ConfigurationPackage, Any]:
-    """Install the test source adapter `sample`, register its configuration, and return the package and version."""
+def _sample_configuration_with_destination(site: Site, destination: str) -> tuple[SyncConfiguration, Any]:
+    """Install the test source adapter `sample`, register its configuration, and return the sync configuration and version."""
     install_adapter_file(site.projection, project_adapter_file(SAMPLE_ADAPTER_PROJECTS / "1.0.0"))
     version = site.projection.create_configuration(
-        ConfigurationPackage.model_validate(sample_package_data()), registered_by=ADMIN
+        SyncConfiguration.model_validate(sample_configuration_data()), registered_by=ADMIN
     )
-    package = parse_stored_configuration_package(version.declared_content).package
-    data = package.model_dump(mode="json", exclude_none=True)
+    sync_configuration = parse_stored_sync_configuration(version.declared_content).sync_configuration
+    data = sync_configuration.model_dump(mode="json", exclude_none=True)
     data["configuration"]["destination"]["name"] = destination
-    return ConfigurationPackage.model_validate(data), version
+    return SyncConfiguration.model_validate(data), version
 
 
-def _load_source(site: Site, version: Any, package: ConfigurationPackage) -> LoadedAdapter:  # noqa: ANN401
+def _load_source(site: Site, version: Any, sync_configuration: SyncConfiguration) -> LoadedAdapter:  # noqa: ANN401
     loaded = load_registered_adapter(
         site.projection,
         run_id=RUN_ID,
         config_id=version.config_id,
         registry_version=version.registry_version,
-        package=package,
+        sync_configuration=sync_configuration,
         scratch=site.scratch,
         settings=site.settings,
     )
@@ -336,12 +336,12 @@ def _load_source(site: Site, version: Any, package: ConfigurationPackage) -> Loa
 
 def test_a_source_and_a_destination_outside_sync_load_in_one_process_each_from_its_own_directory(site: Site) -> None:
     site.run()
-    package, version = _sample_package_with_destination(site, TARGET)
+    sync_configuration, version = _sample_configuration_with_destination(site, TARGET)
     site.install("1.0.0")
     before = list(sys.path)
 
-    source = _load_source(site, version, package)
-    destination = site.load(package)
+    source = _load_source(site, version, sync_configuration)
+    destination = site.load(sync_configuration)
 
     assert source.directory != destination.directory
     assert _module_file(source).is_relative_to(source.directory)
@@ -361,10 +361,10 @@ def test_a_source_and_a_destination_outside_sync_load_in_one_process_each_from_i
 
 def test_one_adapter_that_is_both_the_source_and_the_destination_loads_once(site: Site) -> None:
     site.run()
-    package, version = _sample_package_with_destination(site, SAMPLE)
+    sync_configuration, version = _sample_configuration_with_destination(site, SAMPLE)
 
-    source = _load_source(site, version, package)
-    destination = site.load(package)
+    source = _load_source(site, version, sync_configuration)
+    destination = site.load(sync_configuration)
 
     assert destination.directory == source.directory
     assert destination.adapter_class is source.adapter_class
@@ -383,12 +383,12 @@ def test_a_destination_whose_top_level_module_clashes_with_the_source_never_gets
     source class.
     """
     site.run()
-    package, version = _sample_package_with_destination(site, TARGET)
+    sync_configuration, version = _sample_configuration_with_destination(site, TARGET)
     site.install("1.0.0", module=SAMPLE_MODULE)
-    source = _load_source(site, version, package)
+    source = _load_source(site, version, sync_configuration)
 
     with pytest.raises(AdapterLoadStepError) as failed:
-        site.load(package)
+        site.load(sync_configuration)
 
     assert not isinstance(failed.value, AdapterLoadError)
     assert failed.value.error_type == "AdapterEntryOutsideDirectoryError"
@@ -398,20 +398,20 @@ def test_a_destination_whose_top_level_module_clashes_with_the_source_never_gets
 # --- The configuration version is validated with the destination version (T278, decided 2026-12-08) ---
 
 
-def _registered(site: Site, **settings: Any) -> tuple[ConfigurationPackage, Any]:  # noqa: ANN401
-    """Register a configuration whose destination is the test adapter, and return its package and version."""
+def _registered(site: Site, **settings: Any) -> tuple[SyncConfiguration, Any]:  # noqa: ANN401
+    """Register a configuration whose destination is the test adapter, and return its sync configuration and version."""
     install_adapter_file(site.projection, project_adapter_file(SAMPLE_ADAPTER_PROJECTS / "1.0.0"))
-    data = sample_package_data("to-target")
+    data = sample_configuration_data("to-target")
     data["configuration"]["destination"] = {
         "name": TARGET,
         "settings": {"url": "https://target.example.com", **settings},
     }
     version = site.projection.create_configuration(
-        ConfigurationPackage.model_validate(data),
+        SyncConfiguration.model_validate(data),
         registered_by=ADMIN,
         declarations=cast("Any", RegistrationDeclarations()),
     )
-    return parse_stored_configuration_package(version.declared_content).package, version
+    return parse_stored_sync_configuration(version.declared_content).sync_configuration, version
 
 
 def test_a_plan_validates_its_configuration_version_with_the_destination_version_once(
@@ -419,7 +419,7 @@ def test_a_plan_validates_its_configuration_version_with_the_destination_version
 ) -> None:
     declare_destination_role(monkeypatch)
     site.install("1.0.0")
-    package, version = _registered(site)
+    sync_configuration, version = _registered(site)
     site.run()
     validated: list[object] = []
     validate = site.projection.validate_version_for_destination
@@ -431,13 +431,13 @@ def test_a_plan_validates_its_configuration_version_with_the_destination_version
 
     monkeypatch.setattr(site.projection, "validate_version_for_destination", counted)
 
-    loaded = site.load(package, config_id=version.config_id, registry_version=version.registry_version)
+    loaded = site.load(sync_configuration, config_id=version.config_id, registry_version=version.registry_version)
 
     assert loaded.version == "1.0.0"
     assert len(validated) == 1
     # A saved-plan stage loads the version that the plan validated and validates nothing.
     release_loaded_adapters()
-    site.load(package, recorded=True, config_id=version.config_id, registry_version=version.registry_version)
+    site.load(sync_configuration, recorded=True, config_id=version.config_id, registry_version=version.registry_version)
     assert len(validated) == 1
 
 
@@ -450,11 +450,11 @@ def test_a_plan_whose_configuration_version_is_not_valid_for_the_destination_ver
     # 1.0.0, which does not, is installed after it. Not `branch`: a destination without branches
     # refuses it at registration (FR-012).
     site.install("0.9.0", allowed_settings=("url", "verify_ssl"))
-    package, version = _registered(site, verify_ssl=False)
+    sync_configuration, version = _registered(site, verify_ssl=False)
     site.install("1.0.0", allowed_settings=("url",))
     site.run()
 
-    refused = _refusal(site, package, config_id=version.config_id, registry_version=version.registry_version)
+    refused = _refusal(site, sync_configuration, config_id=version.config_id, registry_version=version.registry_version)
 
     assert (refused.code, refused.adapter_name, refused.adapter_version, refused.role) == (
         "adapter-version-not-validated",
@@ -475,7 +475,7 @@ def test_a_saved_plan_stage_whose_recorded_checksum_differs_from_the_version_is_
     )
     assert row.sha256 != "f" * 64
 
-    refused = _refusal(site, _package(), recorded=True)
+    refused = _refusal(site, _sync_configuration(), recorded=True)
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == (
         "adapter-checksum-mismatch",
@@ -491,7 +491,7 @@ def _withdrawn_plan_with_an_expired_destination(site: Site) -> None:
     """Plan with 1.0.0, withdraw the plan, then install 1.1.0: the expiry task removes 1.0.0."""
     site.install("1.0.0")
     site.run()
-    site.load(_package())
+    site.load(_sync_configuration())
     release_loaded_adapters()
     site.projection.finish_run(RUN_ID, phase="cancelled", outcome="cancelled", summary={}, results={})
     site.install("1.1.0")
@@ -504,7 +504,7 @@ def test_a_verify_of_a_withdrawn_plan_loads_a_destination_version_that_the_expir
     """As the Sync API admits that verify, the worker loads the directory that it still holds."""
     _withdrawn_plan_with_an_expired_destination(site)
 
-    loaded = site.load(_package(), recorded=True)
+    loaded = site.load(_sync_configuration(), recorded=True)
 
     assert loaded.version == "1.0.0"
     assert sys.modules[loaded.adapter_class.__module__].VERSION == "1.0.0"
@@ -518,6 +518,6 @@ def test_an_expired_destination_version_whose_directory_is_gone_is_refused_with_
     # The installed directory is read-only; moving it away stands for a worker that never held it.
     (site.scratch / "installed" / TARGET / "1.0.0").rename(site.root / "gone")
 
-    refused = _refusal(site, _package(), recorded=True)
+    refused = _refusal(site, _sync_configuration(), recorded=True)
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == ("adapter-version-removed", TARGET, "1.0.0")

@@ -87,7 +87,7 @@ Adapters are the primary extension point; every connector MUST honor the same co
 - It MUST provide a `diff` pathway before `sync` is enabled.
 - It MUST ship a connection configuration schema and a sanitized example under `examples/`.
 - It MUST document required environment variables and expected error cases, and add a page
-  under `docs/docs/adapters/`.
+  under `docs/docs/integrations/`.
 - `diff` / `sync` / `apply` MUST flow through the core sync engine (`potenda`);
   no ad-hoc per-adapter sync logic that bypasses it.
 

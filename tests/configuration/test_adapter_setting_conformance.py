@@ -25,14 +25,14 @@ def _source_file(module: str) -> Path:
 _CHECKED = tuple(sorted(_CAPABILITIES))
 _RUNTIME_MODULES = {adapter_name: (adapter_name,) for adapter_name in _CHECKED}
 
-# Runtime knobs that are intentionally unavailable to registered packages, by the module that reads them.
+# Runtime knobs that are intentionally unavailable to registered sync configurations, by the module that reads them.
 _DELIBERATELY_REFUSED_BY_MODULE: dict[str, frozenset[str]] = {}
 
 # Deprecated settings that registration still accepts and the runtime ignores, by the module that ignores them.
 _ACCEPTED_WITHOUT_EFFECT_BY_MODULE: dict[str, frozenset[str]] = {"infrahub": frozenset({"parallel_read_kinds"})}
 
 
-def test_the_guard_reads_every_adapter_of_the_sync_package() -> None:
+def test_the_guard_reads_every_adapter_of_the_sync_configuration() -> None:
     """The parametrized tests below must not loop over nothing."""
     assert _CHECKED
     assert all(_source_file(name).is_file() for name in _CAPABILITIES)
@@ -165,5 +165,5 @@ def test_incremental_qualification_matches_the_runtime_overrides(adapter_name: s
 
 
 @pytest.mark.parametrize("adapter_name", _CHECKED)
-def test_no_adapter_of_the_sync_package_forwards_its_settings(adapter_name: str) -> None:
+def test_no_adapter_of_the_sync_configuration_forwards_its_settings(adapter_name: str) -> None:
     assert _settings_forwarding_targets(adapter_name) == frozenset()

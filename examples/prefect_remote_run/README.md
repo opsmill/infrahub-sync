@@ -189,9 +189,9 @@ Set both credential variables **before** starting the serve process — it passe
 environment to each run. Keep their real values in your shell or secret manager only:
 never in a file, a flow parameter, or a request body.
 
-This direct Prefect flow runs a `config.yml` file outside a registered package, so it uses no
+This direct Prefect flow runs a `config.yml` file outside a registered sync configuration, so it uses no
 stored credential. The Sync API and its worker are different: they read no such variable for a
-registered package, whose blocks name stored credentials with `credential: <name>`.
+registered sync configuration, whose blocks name stored credentials with `credential: <name>`.
 
 ## 4. Start the Prefect server
 
@@ -454,6 +454,6 @@ What was left on disk:
 
 ## Reference
 
-- Reference page: [Prefect remote run](../../docs/docs/reference/prefect-remote-run.mdx)
+- Reference page: Prefect remote run
 - The sync project this example runs: [`examples/custom_adapter`](../custom_adapter)
 - The REST corpus: [`requests/README.md`](requests/README.md)

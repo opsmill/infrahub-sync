@@ -32,10 +32,10 @@ from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_crypto import CredentialCipher
 from infrahub_sync.service.orchestration import Submission
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.installed_destination import PEERINGMANAGER, destination_declaration, install_peeringmanager
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
-from tests.product_store.sample_adapters import install_samples, sample_package_data
+from tests.product_store.sample_adapters import install_samples, sample_configuration_data
 from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
 
@@ -66,9 +66,9 @@ def _holds_a_value(text: str) -> bool:
     return any(marker in text for marker in MARKERS)
 
 
-def _package() -> dict[str, Any]:
-    """Return a package whose source and destination each name a stored credential."""
-    data = package_data()
+def _configuration() -> dict[str, Any]:
+    """Return a sync configuration whose source and destination each name a stored credential."""
+    data = configuration_data()
     data.pop("credentials", None)
     for block, name in (("source", SOURCE_CREDENTIAL), ("destination", DESTINATION_CREDENTIAL)):
         data["configuration"][block]["settings"].pop("token", None)
@@ -90,17 +90,20 @@ class Released:
         create_stored_credential(self.api.store, DESTINATION_CREDENTIAL, {"token": DESTINATION_TOKEN})
 
     def run(
-        self, *, stage: str = "plan", claimed: bool = True, package: dict[str, Any] | None = None
+        self, *, stage: str = "plan", claimed: bool = True, sync_configuration: dict[str, Any] | None = None
     ) -> tuple[str, str]:
         """Create a plan run, and return its identifier and the identifier of its execution.
 
-        The first call registers ``package``, by default the package of :func:`_package`.
+        The first call registers ``sync_configuration``, by default the sync configuration of :func:`_configuration`.
         """
         if self._version is None:
             registered = self.api.client.post(
                 "/configs",
                 headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-release"},
-                json={"package": _package() if package is None else package, "reason": "register"},
+                json={
+                    "configuration": _configuration() if sync_configuration is None else sync_configuration,
+                    "reason": "register",
+                },
             )
             assert registered.status_code == 201, registered.json()["error"]["code"]
             self._version = registered.json()["version"]
@@ -208,7 +211,7 @@ def test_another_execution_proof_cannot_release_run_credentials(released: Releas
 
 
 def _claimed_check(released: Released, flow_run_id: str) -> str:
-    """Queue a destination check of the registered package and claim it for ``flow_run_id`` (spec 036, T032)."""
+    """Queue a destination check of the registered sync configuration and claim it for ``flow_run_id`` (spec 036, T032)."""
     store = released.api.store
     admin = store.lookup_account_by_name("admin")
     assert admin is not None
@@ -217,11 +220,11 @@ def _claimed_check(released: Released, flow_run_id: str) -> str:
         DestinationCheckJob(
             check_id=check_id,
             actor=admin.account_id,
-            kind="package",
+            kind="configuration",
             config_id=None,
             registry_version=None,
-            package=_package(),
-            package_checksum="a" * 64,
+            sync_configuration=_configuration(),
+            configuration_checksum="a" * 64,
             destination_name="infrahub",
             credential_name=DESTINATION_CREDENTIAL,
             branch="main",
@@ -574,13 +577,13 @@ def test_the_credential_of_an_installed_destination_is_released_with_the_fields_
     install_samples(store, "1.1.0")
     install_peeringmanager(store)
     create_stored_credential(store, DESTINATION_CREDENTIAL, {"username": "sync", "password": DESTINATION_TOKEN})
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {
         "name": PEERINGMANAGER,
         "credential": DESTINATION_CREDENTIAL,
         "settings": {"url": "https://peering-manager.example", "auth_method": "basic"},
     }
-    run_id, flow_run_id = released.run(package=data)
+    run_id, flow_run_id = released.run(sync_configuration=data)
 
     response = released.release(run_id, flow_run_id)
 
@@ -606,13 +609,13 @@ def test_a_run_whose_installed_destination_names_a_stored_credential_gets_the_fi
     loaded = install_peeringmanager(store).version
     assert loaded is not None
     create_stored_credential(store, DESTINATION_CREDENTIAL, {"username": "sync", "password": DESTINATION_TOKEN})
-    data = sample_package_data("to-peering-manager")
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {
         "name": PEERINGMANAGER,
         "credential": DESTINATION_CREDENTIAL,
         "settings": {"url": "https://peering-manager.example", "auth_method": "basic"},
     }
-    run_id, flow_run_id = released.run(package=data)
+    run_id, flow_run_id = released.run(sync_configuration=data)
     store.record_run_adapter_use(
         run_id,
         adapter_name=PEERINGMANAGER,

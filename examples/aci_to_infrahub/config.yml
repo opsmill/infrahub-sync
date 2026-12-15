@@ -1,8 +1,8 @@
 ---
 name: from-cisco-aci
 
-# The configuration body of package.yml, kept identical for reference. Register
-# package.yml. For direct adapter use, CISCO_APIC_URL, CISCO_APIC_USERNAME,
+# The configuration body of sync-configuration.yml, kept identical for reference. Register
+# sync-configuration.yml. For direct adapter use, CISCO_APIC_URL, CISCO_APIC_USERNAME,
 # CISCO_APIC_PASSWORD, CISCO_APIC_VERIFY, INFRAHUB_ADDRESS, and INFRAHUB_API_TOKEN
 # in the environment take precedence over the settings below.
 source:

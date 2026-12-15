@@ -125,7 +125,7 @@ def install_custom_ca_bundle(directory: Path | None = None) -> Path | None:
     Raises:
         TrustStoreError: when a file holds a private key or is not a readable certificate.
     """
-    # Every Sync process calls this function first, so it is where the package's INFO lines
+    # Every Sync process calls this function first, so it is where the sync configuration's INFO lines
     # are switched on: the certificate count and bundle path are this module's whole report.
     configure_service_logging()
     if directory is None:

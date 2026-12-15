@@ -80,7 +80,7 @@ def _run(run_id: str, *, config_id: str) -> ProductRun:
         configuration_reference=f"{config_id}@1",
         config_id=config_id,
         registry_version=1,
-        package_checksum="a" * 64,
+        configuration_checksum="a" * 64,
         actor="operator@example.com",
         started_at=_STARTED_AT,
         phase="accepted",

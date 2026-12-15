@@ -54,9 +54,9 @@ from tests.helpers.external_destination import (
     write_error,
 )
 from tests.helpers.registered_destination import (
+    peeringmanager_configuration,
     peeringmanager_declarations,
     peeringmanager_instance,
-    peeringmanager_package,
     registered_destination,
 )
 from tests.plan.ownership_fixtures import granted_ownership
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from infrahub_sync import SyncInstance
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.plan.models import PlannedOperation
     from infrahub_sync.runtime_schema import RuntimeModelPlan
 
@@ -103,8 +103,8 @@ class _PlannedPeeringmanager(PeeringmanagerAdapter):
         self.instances.append(self)
 
     @classmethod
-    def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
-        del package
+    def read_destination_schema(cls, sync_configuration: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
+        del sync_configuration
         assert branch is None
         return copy.deepcopy(dict(cls.snapshot))
 
@@ -153,10 +153,10 @@ def _destination_class() -> type[_PlannedPeeringmanager]:
 
 
 def _runtime_models(
-    package: ConfigurationPackage, instance: SyncInstance, adapter_class: type[Any]
+    sync_configuration: SyncConfiguration, instance: SyncInstance, adapter_class: type[Any]
 ) -> RuntimeModelPlan:
     return build_runtime_model_plan(
-        package=package,
+        sync_configuration=sync_configuration,
         instance=instance,
         run_branch=None,
         scope="destination",
@@ -167,10 +167,10 @@ def _runtime_models(
 
 def _instance(tmp_path: Path, adapter_class: type[Any]) -> SyncInstance:
     """The run's configuration, with the runtime models built from the destination's own schema read."""
-    package = peeringmanager_package()
-    instance = peeringmanager_instance(package, tmp_path)
-    instance._runtime_models = _runtime_models(package, instance, adapter_class)
-    instance._configuration_binding = (*CONFIGURATION_BINDING, package.checksum())
+    sync_configuration = peeringmanager_configuration()
+    instance = peeringmanager_instance(sync_configuration, tmp_path)
+    instance._runtime_models = _runtime_models(sync_configuration, instance, adapter_class)
+    instance._configuration_binding = (*CONFIGURATION_BINDING, sync_configuration.checksum())
     return instance
 
 
@@ -522,16 +522,16 @@ def test_a_snapshot_changed_between_plan_and_apply_is_refused_as_schema_drift(
 
     instance, run_dir = _plan(tmp_path, destination_class)
     manifest = load_plan_artifact(run_dir).manifest
-    package = peeringmanager_package()
+    sync_configuration = peeringmanager_configuration()
 
     # The check of a registered apply, before it constructs the destination (`service/flow.py`).
-    unchanged = _runtime_models(package, instance, destination_class)
+    unchanged = _runtime_models(sync_configuration, instance, destination_class)
     service_flow._require_planned_schema(run_id=RUN_ID, manifest=manifest, models=unchanged)
 
     changed = copy.deepcopy(SCHEMA_SNAPSHOT)
     changed["InfraAutonomousSystem"]["attributes"]["name"]["optional"] = True
     destination_class.snapshot = changed
-    drifted = _runtime_models(package, instance, destination_class)
+    drifted = _runtime_models(sync_configuration, instance, destination_class)
 
     with pytest.raises(PlanSchemaChangedError):
         service_flow._require_planned_schema(run_id=RUN_ID, manifest=manifest, models=drifted)

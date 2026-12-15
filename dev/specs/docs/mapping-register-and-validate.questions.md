@@ -1,0 +1,5 @@
+# Open questions: register-and-validate.mdx
+
+1. Can the configuration validator that an adapter adds contact the source system? The Sync checks make no request to the source (`infrahub_sync/configuration/validation.py` imports no HTTP client). An adapter-owned validator runs inside validation (`validation.py` lines 391-415), and nothing documents whether it may open a connection. Who can answer: the adapter authors. The page keeps a TODO comment.
+2. `docs/docs/reference/validation-messages.mdx` line 24 says "Without a branch name, the check reads the destination branch that the configuration declares". The CLI reads no destination without `--branch` or `--destination` (`infrahub_sync/cli.py` lines 1017-1019). Who can answer: the owner of the Validation messages page.
+3. The plan places "Retry keys" and the manual conversion steps on other pages ("Call the Sync HTTP API", "Move from V2 to V3"). Seven pages link to anchors on this page. Should those anchors move, and which page should own "Choose the destination branch"? Who can answer: the documentation plan owner.

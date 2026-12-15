@@ -56,7 +56,7 @@ def service_sync_run(
     stage: Literal["plan", "verify", "apply", "sync"],
     config_id: str | None = None,
     registry_version: int | None = None,
-    package_checksum: str | None = None,
+    configuration_checksum: str | None = None,
     branch: str | None = None,
     expected_checksum: str | None = None,
     confirm_writes: bool = False,
@@ -100,17 +100,17 @@ first, with the title and tags it was created with. Sync does not read or update
 creation, so no tagging call can fail after Prefect accepted the run.
 
 Registered execution supplies all three configuration fields: `config_id`,
-`registry_version` and `package_checksum`. The worker checks them against the product run
-and registered package. The worker refuses a partial binding. It also refuses, with one
+`registry_version` and `configuration_checksum`. The worker checks them against the product run
+and registered sync configuration. The worker refuses a partial binding. It also refuses, with one
 fixed message, an execution in which all three fields are unset and a stored run that has
 no registered configuration, before it resolves a configuration or contacts a source or
 destination system. By then the worker has contacted Prefect and claimed the execution.
 
-The worker reads endpoint settings from the package. It gets the values of the stored
-credentials that the package names from the Sync API, through
+The worker reads endpoint settings from the sync configuration. It gets the values of the stored
+credentials that the sync configuration names from the Sync API, through
 `POST /api/worker/runs/{run_id}/credentials`, after it claimed the execution, and reads no
 source or destination credential from its environment. The direct Prefect flow is different:
-it runs a v2 file outside a registered package, and its adapters still read variables such as
+it runs a v2 file outside a registered sync configuration, and its adapters still read variables such as
 `NETBOX_TOKEN` from the environment of the serving process. Each stage uses private
 temporary files and exchanges plans through object storage; it reads no shared cache
 location. See the [registered-run lifecycle](sync-architecture.md#one-registered-run) for
@@ -439,4 +439,4 @@ for the optional-package boundary.
 - [The shared execution surface](execution-surface.md) — what the flow actually calls.
 - [Quality gates](quality-gates.md) — the two CI test legs this integration adds.
 - [Direct-flow example](https://github.com/opsmill/infrahub-sync/tree/f98a845986d1f03503d321ce5561b65a3946bf74/examples/prefect_remote_run) — the schema and sample requests.
-- [Direct Prefect reference](../../docs/docs/reference/prefect-remote-run.mdx) — configure and call the direct integration.
+- Direct Prefect reference — configure and call the direct integration.

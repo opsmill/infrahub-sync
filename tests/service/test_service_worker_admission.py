@@ -228,7 +228,7 @@ async def test_a_flow_run_without_a_deployment_is_refused() -> None:
             id="foreign-flow-name",
         ),
         pytest.param(
-            _service_deployment(entrypoint="other_package.flows:other"),
+            _service_deployment(entrypoint="other_configuration.flows:other"),
             {SERVICE_FLOW_ID: SERVICE_DEFINITION.flow_name},
             id="changed-entrypoint",
         ),
@@ -376,7 +376,7 @@ async def test_a_real_server_run_of_a_foreign_deployment_is_crashed_and_never_st
             client,
             ("foreign-flow", "run"),
             pool,
-            entrypoint="foreign_package.flows.run",
+            entrypoint="foreign_configuration.flows.run",
             pull_steps=[{"prefect.deployments.steps.run_shell_script": {"script": "true"}}],
         )
         admitted = await client.create_flow_run_from_deployment(service)

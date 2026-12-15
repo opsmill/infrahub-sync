@@ -2,8 +2,8 @@
 
 Two classes, each with its own Infrahub and its own Sync project:
 
-- `TestPlanAndApply` checks what a package author relies on: the worker reaches
-  `infrahub-server`, a registered package plans and applies against that Infrahub, and the
+- `TestPlanAndApply` checks what a sync configuration author relies on: the worker reaches
+  `infrahub-server`, a registered sync configuration plans and applies against that Infrahub, and the
   Prefect server runs the same Prefect version as the worker, because both run from the
   Sync image.
 - `TestSettingsReachTheProject` checks the two ways a test changes the Sync project: an
@@ -52,7 +52,7 @@ OVERRIDE_VALUE = "set-by-the-override-file"
 # change if the project's `.env` held it unquoted. Not a real credential.
 LITERAL_VARIABLE = "INFRAHUB_SYNC_WORKER_TOKEN"
 LITERAL_VALUE = "dummy-$token $$double ${NAME} it's"
-# The stored credential both blocks of the package name.
+# The stored credential both blocks of the sync configuration name.
 INFRAHUB_CREDENTIAL = "infrahub-token"
 
 # `sync-worker` joins the Infrahub project's network and reaches the server by its
@@ -75,12 +75,12 @@ def run_in(project: InfrahubSyncDockerCompose, service: str, command: list[str])
     return stdout.strip()
 
 
-def tag_package(name: str) -> dict[str, object]:
-    """An Infrahub-to-Infrahub package over `BuiltinTag`, a kind every Infrahub has.
+def tag_configuration(name: str) -> dict[str, object]:
+    """An Infrahub-to-Infrahub sync configuration over `BuiltinTag`, a kind every Infrahub has.
 
     `SOURCE_BRANCH` is the source and `main` the destination. Both blocks name the stored
     credential `infrahub-token`, which the test creates through the Sync API with the
-    administrator token of the Infrahub test deployment before it registers the package.
+    administrator token of the Infrahub test deployment before it registers the sync configuration.
     """
     settings = {"url": INFRAHUB_INTERNAL_URL}
     block = {"name": "infrahub", "credential": INFRAHUB_CREDENTIAL}
@@ -103,7 +103,7 @@ def tag_package(name: str) -> dict[str, object]:
 
 
 class TestPlanAndApply(sync_testcontainers.TestInfrahubSyncDocker):
-    """A package plans and applies through the Sync project the class starts."""
+    """A sync configuration plans and applies through the Sync project the class starts."""
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
@@ -156,18 +156,18 @@ class TestPlanAndApply(sync_testcontainers.TestInfrahubSyncDocker):
         assert server == worker
 
     @staticmethod
-    def test_a_package_plans_and_applies(
+    def test_a_configuration_plans_and_applies(
         sync_api_url: str, sync_api_token: str, planted_tag: str, infrahub_port: int
     ) -> None:
         with httpx.Client(
             base_url=f"{sync_api_url}/api", headers={"Authorization": f"Bearer {sync_api_token}"}, timeout=60
         ) as client:
-            # The Sync API refuses a package that names a credential it does not hold.
+            # The Sync API refuses a sync configuration that names a credential it does not hold.
             create_credentials_through_api(
                 sync_api_url, sync_api_token, {INFRAHUB_CREDENTIAL: {"token": INFRAHUB_TOKEN}}
             )
             config_id, registry_version = register(
-                client, tag_package("testcontainers-tags"), "testcontainers: register the tag package"
+                client, tag_configuration("testcontainers-tags"), "testcontainers: register the tag sync configuration"
             )
             created = client.post(
                 "/runs",
@@ -177,7 +177,7 @@ class TestPlanAndApply(sync_testcontainers.TestInfrahubSyncDocker):
                     "config_id": config_id,
                     "registry_version": registry_version,
                     "branch": "main",
-                    "reason": "testcontainers: plan the tag package",
+                    "reason": "testcontainers: plan the tag sync configuration",
                 },
             )
             assert created.status_code == 202, created.text

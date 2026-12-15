@@ -1,0 +1,206 @@
+---
+title: Create API tokens
+description: Create an API token for a script, CI job or integration, store it, check which account it belongs to, and delete it without affecting other people or scripts.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+An API token is a value that a script sends to Infrahub Sync instead of a password. The token acts as the account that created it, and Infrahub Sync records each change that the script makes with the name of that account. The CLI, the Python client and the HTTP API accept a token. The web interface does not; people sign in with a password.
+
+Create one token for each script, CI job or integration. A run that the script starts then names the account behind it, and you delete one token without affecting other people or scripts. Earlier releases defined the callers of the Sync API in the variable `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`, which the Sync API no longer reads.
+
+A token has no scope of its own. It holds every permission of its account, and the Sync API reads the roles of the account at each request, so a role that you revoke no longer applies from the next request of each token of that account.
+{/* TODO: whether tokens will get a scope of their own is not known. Who can supply it: the product owner. The question is already on the open-questions page. */}
+
+## Choose the account for the token
+
+A script that must keep working when a person leaves needs an account of its own, such as `ci-nightly`, because disabling an account deletes all its tokens. Create the account and sign in as it. [Manage accounts](./accounts.mdx) describes both steps.
+
+A new account has no role and needs none to plan and apply. Grant a role only when the script manages a resource, for example the Configuration Manager role for a script that registers versions of sync configurations. See [Built-in roles](./accounts.mdx#built-in-roles).
+
+An Account Manager who creates the account, or sets its password, knows that password. [Complete a credential handoff](./accounts.mdx#complete-a-credential-handoff) describes how an administrator replaces it with one that only the owner of the account knows.
+
+Two accounts cannot create tokens:
+
+- `admin`. Its token comes from `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` in the environment of the Sync API, and the Sync API refuses a token request for it with `environment-managed-account`. See [Recover or rotate the `admin` account](../install/configure.mdx#recover-or-rotate-the-admin-account).
+- `worker`. It calls only the routes of the workers.
+
+## Create a token
+
+A token name is unique in its account, has 1 to 64 printable characters, and cannot contain a secret value or either of the prefixes `ifs_pat_` and `ifs_ses_`. A token that has no expiry date does not expire.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Sign in as the account, and open **My account** from the account menu in the header. Under **API tokens**, select **Create a token**. Enter the **Name**, and optionally an **Expiry date** and an **Expiry time**. A date alone means the end of that day, 23:59:59 UTC. A time is read in the time zone of your browser. Select **Create token**.
+
+![The Create an API token dialog on My account](../../media/web-interface/my-account-tokens.png)
+
+The page shows the value once, with a **Copy** button. The value is gone when you select **Dismiss**, reload the page or leave it, so copy it first.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+Sign in as the account with `infrahub-sync login --name ci-nightly`, and leave `INFRAHUB_SYNC_API_TOKEN` unset. Then create the token:
+
+```bash
+TOKEN=$(infrahub-sync tokens create ci-nightly --expires 2027-01-31)
+```
+
+The value is the only line that `tokens create` prints on standard output, so the command above stores it in `TOKEN`. The token ID, the name and the expiry date go to standard error. A date alone means the end of that day in UTC. A date and a time need a time zone, such as `2027-01-31T12:00:00+00:00`.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+The client needs a credential of the account: an existing API token, or the session token that `sign_in(name, password)` returns. Set `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN`, then create the token:
+
+```python
+from datetime import datetime, timezone
+
+from infrahub_sync.client import SyncClient
+
+with SyncClient.from_environment() as client:
+    created = client.create_token(
+        "ci-nightly",
+        expires_at=datetime(2027, 1, 31, 23, 59, 59, tzinfo=timezone.utc),
+    )
+    value = created.token  # Store it in your secret store. It is not shown again.
+```
+
+`expires_at` is optional and must carry a time zone.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+`POST /api/me/tokens` takes a session token or an API token of the account, and needs no `Idempotency-Key` header. [Call the Sync HTTP API](../../automate/http-api.mdx#sign-in-and-keep-the-token-private) shows how to keep the credential out of the command line. `POST /api/auth/sign-in` returns a session token for an account name and a password.
+
+```bash
+curl --request POST "$SYNC_URL/api/me/tokens" \
+  --config "$CURL_CONFIG" \
+  --header "Content-Type: application/json" \
+  --data '{"name": "ci-nightly", "expires_at": "2027-01-31T23:59:59+00:00"}'
+```
+
+The answer is `201` with `token_id`, `name`, `created_at`, `expires_at`, `last_used_at` and `token`, the value. `expires_at` is optional and needs a time zone. A name that the account already uses answers `409` with `token-name-taken`, and an expiry date in the past answers `422` with `expiry-in-the-past`.
+
+  </TabItem>
+</Tabs>
+
+Infrahub Sync does not show the value again. Store it in the secret store of the system that runs the script.
+
+## Use the token
+
+The CLI and the Python client read the token from `INFRAHUB_SYNC_API_TOKEN` and the address of the Sync service from `INFRAHUB_SYNC_API_URL`. The Python client also takes the token as an argument: `SyncClient(service_url, token)`. The HTTP API takes the token in the `Authorization` header, as `Bearer` followed by the token.
+
+```bash
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+export INFRAHUB_SYNC_API_TOKEN=<the token value>
+infrahub-sync whoami
+```
+
+`whoami` prints the account that owns the token, whether it is an administrator, and its roles and permissions. While `INFRAHUB_SYNC_API_TOKEN` is set and not empty, every CLI command sends the token and not a saved session. See the [Python client reference](../../reference/python-api.mdx#create-a-client) and the [Sync HTTP API reference](../../reference/sync-http-api.mdx#accounts-and-api-tokens).
+
+## View and delete your tokens
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+**My account** lists your tokens with the name, the creation date, the expiry date and the date of last use, never the value. Select **Delete** in the row of a token, and confirm with **Delete token**.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync tokens list
+infrahub-sync tokens delete TOKEN_ID
+```
+
+`tokens list` shows the name, the token ID that `tokens delete` takes, the creation date, the expiry date and the date of last use, never the value.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+with SyncClient.from_environment() as client:
+    for token in client.list_tokens():
+        print(token.token_id, token.name, token.expires_at, token.last_used_at)
+    client.delete_token("TOKEN_ID")
+```
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl "$SYNC_URL/api/me/tokens" --config "$CURL_CONFIG"
+curl --request DELETE "$SYNC_URL/api/me/tokens/TOKEN_ID" --config "$CURL_CONFIG"
+```
+
+The list shows no values. The deletion answers `204`, and a token ID that the account does not have answers `404` with `token-not-found`.
+
+  </TabItem>
+</Tabs>
+
+After a deletion, a script that sends the token is refused from its next request.
+
+## Delete the token of another account
+
+When a token of another account may be known to someone else, an administrator or an Account Manager views the tokens of that account and deletes the one concerned, without signing in as the account. The other tokens and the sessions of the account keep working.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+On **Accounts**, open **Actions** in the row of the account and select **View API tokens**. Select **Delete** in the row of the token, and confirm with **Delete token**.
+
+![The API tokens of an account, opened from the Accounts page](../../media/web-interface/account-api-tokens.png)
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync accounts tokens ci-nightly
+infrahub-sync accounts delete-token ci-nightly TOKEN_ID
+```
+
+`accounts tokens` shows the same columns as `tokens list`.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+with SyncClient.from_environment() as client:
+    tokens = client.list_account_tokens("ci-nightly")
+    client.delete_account_token("ci-nightly", "TOKEN_ID")
+```
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl "$SYNC_URL/api/accounts/ci-nightly/tokens" --config "$CURL_CONFIG"
+curl --request DELETE "$SYNC_URL/api/accounts/ci-nightly/tokens/TOKEN_ID" --config "$CURL_CONFIG"
+```
+
+  </TabItem>
+</Tabs>
+
+An Account Manager can do this only for an account that is not an administrator, `admin` or `worker`, that is not the Account Manager's own account, and whose roles grant only operations that the Account Manager also holds. For any other account, an administrator does it. Nobody can delete the token of `admin` this way; change `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` and restart the Sync API.
+
+## When a token stops working
+
+Infrahub Sync refuses a token, with `401`, in each of these cases:
+
+- The token was deleted.
+- The token passed its expiry date. The answer carries the code `token-expired`.
+- The account was disabled. Disabling deletes every token of the account, and enabling the account again does not restore them. See [Disable an account](./accounts.mdx#disable-an-account).
+- The account was deleted.
+- An administrator completed a credential handoff for the account, or an Account Manager set its password. Both delete every token of the account. When you change your own password, or an administrator sets the password of another account, the tokens keep working.
+
+Infrahub Sync records the date each token was last used, and `tokens list` shows it.
+
+## Related pages
+
+- [Manage accounts](./accounts.mdx): create accounts and grant roles.
+- [Call the Sync HTTP API](../../automate/http-api.mdx): send a request with a token.
+- [Script syncs with the Python client](../../automate/python-client.mdx): start a sync from Python code.
+- [Sync HTTP API reference](../../reference/sync-http-api.mdx#accounts-and-api-tokens): every route and error code for accounts and tokens.

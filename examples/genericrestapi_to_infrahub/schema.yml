@@ -1,0 +1,35 @@
+---
+# yaml-language-server: $schema=https://schema.infrahub.app/infrahub/schema/latest.json
+# The destination schema of sync-configuration.yml: one node kind for the networks that PeeringDB lists.
+# Load it into Infrahub before you register the sync configuration:
+#   infrahubctl schema load examples/genericrestapi_to_infrahub/schema.yml
+version: "1.0"
+
+nodes:
+  - name: AutonomousSystem
+    namespace: Infra
+    description: A network registered in PeeringDB, identified by its AS number.
+    label: Autonomous System
+    icon: mdi:domain
+    human_friendly_id:
+      - asn__value
+    order_by:
+      - asn__value
+    display_labels:
+      - name__value
+    attributes:
+      - name: asn
+        kind: Number
+        unique: true
+        optional: false
+      - name: name
+        kind: Text
+        optional: false
+      - name: ipv4_max_prefixes
+        label: IPv4 maximum prefixes
+        kind: Number
+        optional: true
+      - name: ipv6_max_prefixes
+        label: IPv6 maximum prefixes
+        kind: Number
+        optional: true

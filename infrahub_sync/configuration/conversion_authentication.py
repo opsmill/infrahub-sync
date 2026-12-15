@@ -2,7 +2,7 @@
 
 ``configs convert`` references only the credential settings that the v2 configuration used
 (spec FR-006, research R4): V3 refuses a referenced variable that is missing or empty, so a
-reference to a credential v2 never read would stop the converted package from running.
+reference to a credential v2 never read would stop the converted sync configuration from running.
 """
 
 from __future__ import annotations

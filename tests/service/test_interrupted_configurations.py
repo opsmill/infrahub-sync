@@ -29,7 +29,7 @@ from infrahub_sync.product_store import MutationReceipt, ProductProjection
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from infrahub_sync.service import config_routes
 from infrahub_sync.service.events import CONFIG_REGISTERED, CONFIG_VERSION_REGISTERED, CONFIG_VERSION_RETRIEVED
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.product_store.receipt_helpers import ProcessStop, killed_process
 from tests.service.account_api import AccountApi, build_account_api
 from tests.service.adapter_access_api import admin_headers
@@ -46,8 +46,8 @@ _FIRST_URL = "https://first.netbox.example"
 _SECOND_URL = "https://second.netbox.example"
 
 
-def _package(url: str) -> dict[str, Any]:
-    data = package_data(_NAME)
+def _configuration(url: str) -> dict[str, Any]:
+    data = configuration_data(_NAME)
     data["configuration"]["source"]["settings"]["url"] = url
     return data
 
@@ -70,7 +70,9 @@ def _nothing(_api: AccountApi) -> None:
 
 def _register_first(api: AccountApi) -> str:
     response = api.client.post(
-        "/configs", headers=admin_headers("register-first"), json={"package": _package(_FIRST_URL), "reason": "first"}
+        "/configs",
+        headers=admin_headers("register-first"),
+        json={"configuration": _configuration(_FIRST_URL), "reason": "first"},
     )
     assert response.status_code == 201, response.text
     return str(response.json()["configuration"]["config_id"])
@@ -78,7 +80,9 @@ def _register_first(api: AccountApi) -> str:
 
 def _send_register(api: AccountApi, _config_id: str | None) -> Response:
     return api.client.post(
-        "/configs", headers=admin_headers(_KEY), json={"package": _package(_FIRST_URL), "reason": "register"}
+        "/configs",
+        headers=admin_headers(_KEY),
+        json={"configuration": _configuration(_FIRST_URL), "reason": "register"},
     )
 
 
@@ -86,7 +90,7 @@ def _send_version(api: AccountApi, config_id: str | None) -> Response:
     return api.client.post(
         f"/configs/{config_id}/versions",
         headers=admin_headers(_KEY),
-        json={"package": _package(_SECOND_URL), "reason": "second version"},
+        json={"configuration": _configuration(_SECOND_URL), "reason": "second version"},
     )
 
 

@@ -2,8 +2,8 @@
 
 The source adapter of a v2 configuration is an installed adapter in V3, so the conversion reads
 its declaration from the Sync API: the declaration of the active version of the adapter, which is
-the version that registration of the converted package validates it with
-(``RegistryDeclarationSource.for_package``). A destination adapter other than Infrahub is an
+the version that registration of the converted sync configuration validates it with
+(``RegistryDeclarationSource.for_configuration``). A destination adapter other than Infrahub is an
 installed adapter too, and the conversion reads the declaration of its active version the same
 way, as registration does. The option ``--adapter-file`` is removed with the adapter file (spec
 031, T220, T222).
@@ -52,7 +52,7 @@ class AdapterVersionReader(Protocol):
 class NoSupportedAdapterVersionError(Exception):
     """The active version of the adapter does not support the version of the Sync API.
 
-    A run of the converted package would be refused, so the conversion does not fall back on the
+    A run of the converted sync configuration would be refused, so the conversion does not fall back on the
     Sync package. ``versions`` holds the active version.
     """
 

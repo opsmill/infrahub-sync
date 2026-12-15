@@ -23,19 +23,19 @@ def test_the_http_reference_documents_the_events_and_logs_routes(expected: str) 
     "expected",
     ["`PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED`", "`PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD`"],
 )
-def test_the_deployment_page_names_prefects_retention_settings(expected: str) -> None:
-    assert expected in _page("compose-deployment.mdx")
+def test_the_logs_page_names_prefects_retention_settings(expected: str) -> None:
+    assert expected in _page("deploy/observe/logs.mdx")
 
 
-def test_the_deployment_page_says_event_order_needs_the_containers_clocks_to_agree() -> None:
-    text = " ".join(_page("compose-deployment.mdx").split()).lower()
+def test_the_logs_page_says_event_order_needs_the_containers_clocks_to_agree() -> None:
+    text = " ".join(_page("deploy/observe/logs.mdx").split()).lower()
 
     assert "clocks" in text
     assert "event order" in text or "order of events" in text
 
 
-def test_the_orchestration_page_says_logs_are_read_through_the_sync_api() -> None:
-    text = _page("orchestration.mdx")
+def test_the_history_page_says_logs_are_read_through_the_sync_api() -> None:
+    text = _page("history-and-recovery/history.mdx")
 
     assert "`infrahub-sync runs logs <run_id>`" in text
     assert "`GET /runs/{run_id}/logs`" in text

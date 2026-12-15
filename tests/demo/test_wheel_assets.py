@@ -1,4 +1,4 @@
-"""The wheel carries the NetBox demo's schema and package, byte-identical to their sources.
+"""The wheel carries the NetBox demo's schema and sync configuration, byte-identical to their sources.
 
 An editable install reads the repository paths instead (`tests/demo/test_assets.py`), so
 only a built wheel proves the bundled path. No Docker is needed. The test needs `uv` on
@@ -16,13 +16,13 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_SCHEMA_DIR = REPO_ROOT / "tests" / "data" / "nightly_schema" / "traditional-infrastructure-sot"
-SOURCE_PACKAGE = REPO_ROOT / "examples" / "netbox_to_infrahub" / "package.yml"
+SOURCE_CONFIGURATION = REPO_ROOT / "examples" / "netbox_to_infrahub" / "sync-configuration.yml"
 BUNDLED_ROOT = "infrahub_sync/demo/assets"
 EXPECTED_SCHEMA_FILES = 16
 
 
 @pytest.mark.timeout(120)
-def test_the_wheel_carries_the_demo_schema_and_package(tmp_path: Path) -> None:
+def test_the_wheel_carries_the_demo_schema_and_configuration(tmp_path: Path) -> None:
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv is not on PATH; the wheel build needs it")
@@ -44,13 +44,13 @@ def test_the_wheel_carries_the_demo_schema_and_package(tmp_path: Path) -> None:
         expected = sorted(
             [
                 *(f"{BUNDLED_ROOT}/schema/{source.name}" for source in sources),
-                f"{BUNDLED_ROOT}/netbox/package.yml",
+                f"{BUNDLED_ROOT}/netbox/sync-configuration.yml",
             ]
         )
         assert bundled == expected
         for source in sources:
             assert archive.read(f"{BUNDLED_ROOT}/schema/{source.name}") == source.read_bytes(), source.name
-        assert archive.read(f"{BUNDLED_ROOT}/netbox/package.yml") == SOURCE_PACKAGE.read_bytes()
+        assert archive.read(f"{BUNDLED_ROOT}/netbox/sync-configuration.yml") == SOURCE_CONFIGURATION.read_bytes()
         # The signing keys are removed (decision F of 2026-11-30). The list of maintained adapters of
         # spec 031 (FR-032a, T272) is a data file of the package, so Sync installed with `pip` carries it.
         listed = REPO_ROOT / "infrahub_sync" / "maintained_adapters.json"

@@ -1,0 +1,55 @@
+---
+title: Run Infrahub alongside NetBox or Nautobot
+description: Decide which system owns each model while NetBox or Nautobot and Infrahub run at the same time, and set up the sync that copies the data you keep in NetBox or Nautobot into Infrahub.
+---
+
+Running Infrahub and NetBox or Nautobot at the same time is a normal stage of adoption, and the usual first stage of a gradual migration. One team is ready to use Infrahub while other teams, scripts or pipelines still read NetBox or Nautobot. Another team relies on features that Infrahub does not have, such as rack elevation and cable tracing. A third team evaluates Infrahub on production data. Without a sync, every script that needs the data queries both systems and reconciles the differences. With a sync, Infrahub holds the data of the models that NetBox or Nautobot owns, and you decide in which system each model is edited. Some teams keep both systems permanently.
+
+Two rules apply when you split the data:
+
+- A sync copies data one way, from NetBox or Nautobot into Infrahub. The NetBox and Nautobot adapters declare the role `source` only, so Infrahub Sync does not write Infrahub data back to NetBox or Nautobot.
+- At every sync, a node that matches a source record is overwritten with the values from the source. A node matches a record when its identifier values equal the record's, as [Map fields, identifiers and relationships](../mapping/map-data.mdx) describes. An edit made in Infrahub to a value that the mapping names is replaced at the next sync.
+
+## Decide which system owns each model
+
+Choose one of three ways before you write the mapping. The mapping names the models, and the fields of each model, that NetBox or Nautobot owns, and only those.
+
+| Way to split ownership | What each system owns | Use when |
+| --- | --- | --- |
+| NetBox or Nautobot owns all data | Every model is in the mapping, and Infrahub holds a copy of the source data | You evaluate Infrahub on production data, and nobody edits the synced models in Infrahub |
+| Infrahub owns the data you newly model there | NetBox or Nautobot owns the existing models and fields; the new models, such as intent, design objects and custom schemas, and the new fields you add to a synced model are outside the mapping | One team starts to model new data in Infrahub while the rest of the data stays where it is |
+| Each system owns specific models | NetBox or Nautobot owns, for example, racks and cables, which are in the mapping and copied into Infrahub; Infrahub owns, for example, device intent and IP allocations, which are not in the mapping | Ownership already divides by team or by feature, and each team edits its own models in one system |
+
+### Fields and nodes that a sync does not change
+
+For an Infrahub destination, an update writes only the fields that the mapping names, and the identifiers of the node. An attribute or a relationship that the mapping does not name keeps its value in Infrahub, also on a node of a mapped model. Edit those fields in Infrahub.
+
+Nodes that exist only in Infrahub also stay. The plan lists a deletion for a node of a mapped model that has no source record, for example a node whose source record was deleted or a node that someone created in Infrahub, and an apply never applies a deletion. The plan lists deletions only when the sync read the source and the destination in full.
+
+### Edits that the next sync replaces
+
+Make no direct edits in Infrahub to the fields that the mapping names. To find an edit that an update would replace, review the plan before you apply it: for each field that an update changes, the detailed plan (`infrahub-sync runs plan RUN_ID --detail`) shows the account that last changed the value and when, for Infrahub 1.7.0 and later. [Who last changed a value](../integrations/infrahub.mdx#who-last-changed-a-value) describes it.
+
+To record which values a sync wrote and which team is responsible for them, set `source` and `owner` on the Infrahub destination, as [Where each value came from](../integrations/infrahub.mdx#where-each-value-came-from) describes.
+
+## Schema differences to expect
+
+Some NetBox and Nautobot features, such as rack elevation and cable tracing, differ in Infrahub or have no equivalent. Before you decide which models stay in NetBox or Nautobot, check each feature that your teams use in [NetBox features and their Infrahub equivalents](./netbox-feature-equivalents.mdx), which describes the current options for each.
+
+## Set up the sync
+
+1. Choose one of the three ways above.
+2. Map only the models and fields that NetBox or Nautobot owns. Start from `examples/netbox_to_infrahub/sync-configuration.yml` or, for Nautobot 2.x, `examples/nautobot_to_infrahub/sync-configuration.yml`, as [Map NetBox and Nautobot data](./map-netbox-nautobot-data.mdx) describes.
+3. [Create, review and apply the first plan](../plan-and-apply/create-review-apply.mdx).
+4. Start the sync on a schedule, as [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx) describes.
+
+## Move to a full migration
+
+The sync can stay in place as long as you need it. Move to a full migration when the workflows that only NetBox or Nautobot supported have been replaced, your pipelines read Infrahub, and the split of ownership has stopped changing. [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx) describes the phases.
+
+## Related pages
+
+- [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx): move all of your data, one model at a time.
+- [NetBox features and their Infrahub equivalents](./netbox-feature-equivalents.mdx): check a feature before you decide which models stay.
+- [Write a sync configuration](../mapping/write-a-configuration.mdx): the file that holds the mapping.
+- [NetBox adapter](../integrations/netbox.mdx) and [Nautobot adapter](../integrations/nautobot.mdx): the settings and the supported versions.

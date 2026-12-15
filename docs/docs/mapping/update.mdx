@@ -1,0 +1,197 @@
+---
+title: Update a sync configuration
+description: Register a new version of a sync configuration after you change the mapping, move its schedules to that version, and find out what an Infrahub schema change requires.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A registered version of a sync configuration never changes. To change the mapping, you register a new version of the same configuration. A schedule starts the version it names until you change it to the new one, so scheduled syncs use the new mapping only after that step.
+
+While setting up a sync, a team often changes its Infrahub schema, and the mapping then has to match the changed schema. Each plan and each sync reads the schema of the destination when it starts, so a schema change needs no generated file and no step of its own. You change the mapping only when it no longer fits the schema. Two triggers lead to a new version: a change you make to the mapping, and a change to the Infrahub schema.
+
+## Change the mapping
+
+The order of these steps matters: each one needs the one before it. Registering a version needs the Configuration Manager role or an administrator.
+
+1. Edit the file and register it as a new version of the same configuration. The Sync API adds no new version when the file is identical to a registered version.
+
+   <Tabs groupId="interface" queryString>
+   <TabItem value="web" label="Web interface" default>
+
+   Open the page of the configuration and drop the file on **Add a version**. Select **Register** when the review step shows "Valid against branch B". See [Register and validate a sync configuration](./register-and-validate.mdx).
+
+   ![The review step of a dropped sync configuration file, valid against branch main](../media/web-interface/register-configuration-review.png)
+
+   </TabItem>
+   <TabItem value="cli" label="CLI">
+
+   ```shell
+   infrahub-sync configs version CONFIG_ID sync-configuration.yml --reason "update the device mapping"
+   ```
+
+   Do not use `configs register` for an edited file. It creates a separate configuration with a new `config_id`.
+
+   </TabItem>
+   <TabItem value="python" label="Python client">
+
+   ```python
+   from pathlib import Path
+
+   from infrahub_sync.client import ConfigMutationRequest, SyncClient
+
+   with SyncClient.from_environment() as client:
+       registered = client.create_config_version(
+           "CONFIG_ID",
+           ConfigMutationRequest(
+               document=Path("sync-configuration.yml").read_text(encoding="utf-8"),
+               reason="update the device mapping",
+           ),
+           idempotency_key="update-device-mapping-1",
+       )
+       print(registered.version.registry_version, registered.created)
+   ```
+
+   `created` is `False` when the file is identical to a registered version.
+
+   </TabItem>
+   <TabItem value="api" label="HTTP API">
+
+   `POST /configs/{config_id}/versions` needs an `Idempotency-Key` header. The body holds the text of the file in `document`. The answer is `201` for a new version and `200` for a version that already exists.
+
+   ```shell
+   jq -n --rawfile document sync-configuration.yml --arg reason "update the device mapping" \
+     '{document: $document, reason: $reason}' \
+     | curl --request POST "$INFRAHUB_SYNC_API_URL/api/configs/CONFIG_ID/versions" \
+       --header "Authorization: Bearer $INFRAHUB_SYNC_API_TOKEN" \
+       --header "Idempotency-Key: update-device-mapping-1" \
+       --header "Content-Type: application/json" \
+       --data @-
+   ```
+
+   </TabItem>
+   </Tabs>
+
+2. Validate the new version against the branch that the sync writes to, and fix each finding by registering another version. For a destination without branches, pass `--destination` instead of `--branch`.
+
+   <Tabs groupId="interface" queryString>
+   <TabItem value="web" label="Web interface" default>
+
+   The review step in step 1 has already validated the file against the branch that you set in **Validation branch**, and **Register** is enabled only when the result is valid. No separate step is needed.
+
+   </TabItem>
+   <TabItem value="cli" label="CLI">
+
+   ```shell
+   infrahub-sync configs validate CONFIG_ID NEW_VERSION --branch BRANCH_NAME
+   ```
+
+   The command exits with code 1 when a finding on the printed page is an error.
+
+   </TabItem>
+   <TabItem value="python" label="Python client">
+
+   ```python
+   from infrahub_sync.client import SyncClient
+
+   with SyncClient.from_environment() as client:
+       report = client.validate_config("CONFIG_ID", NEW_VERSION, branch="BRANCH_NAME")
+       for finding in report.findings:
+           print(finding.severity, finding.code, finding.location, finding.message)
+   ```
+
+   </TabItem>
+   <TabItem value="api" label="HTTP API">
+
+   `POST /configs/{config_id}/versions/{registry_version}/validate?branch=BRANCH_NAME` answers `202` with a destination check job. Read its result with `GET /configs/checks/{check_id}` until the job ends. See the [Sync HTTP API reference](../reference/sync-http-api.mdx).
+
+   </TabItem>
+   </Tabs>
+
+3. Create a plan from the new version and read it. Set `--version` to the new version number. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan).
+
+   ```shell
+   infrahub-sync plan --config-id CONFIG_ID --version NEW_VERSION --reason "review the new mapping"
+   ```
+
+4. Change each schedule that uses the configuration to the new version. To list them, run `infrahub-sync schedules list --config CONFIG_ID`.
+
+   <Tabs groupId="interface" queryString>
+   <TabItem value="web" label="Web interface" default>
+
+   Open the page of the schedule and select **Change to version N**, then **Save changes**. The button appears for an active schedule when a newer version of the configuration is registered and the schedule has no failed runs in a row. In any other case the status card offers **Change version** for the same form.
+
+   ![The page of a schedule that starts version 2, with Change to version 3](../media/web-interface/schedule-detail.png)
+
+   </TabItem>
+   <TabItem value="cli" label="CLI">
+
+   ```shell
+   infrahub-sync schedules change SCHEDULE --version NEW_VERSION
+   ```
+
+   </TabItem>
+   <TabItem value="python" label="Python client">
+
+   ```python
+   from infrahub_sync.client import ChangeScheduleRequest, SyncClient
+
+   with SyncClient.from_environment() as client:
+       schedule = client.change_schedule(
+           "SCHEDULE_ID",
+           ChangeScheduleRequest(registry_version=NEW_VERSION),
+           idempotency_key="change-schedule-version-1",
+       )
+       print(schedule.registry_version, schedule.next_start_at)
+   ```
+
+   </TabItem>
+   <TabItem value="api" label="HTTP API">
+
+   `POST /schedules/{schedule_id}/change` needs an `Idempotency-Key` header and takes the version as `registry_version`.
+
+   ```shell
+   curl --request POST "$INFRAHUB_SYNC_API_URL/api/schedules/SCHEDULE_ID/change" \
+     --header "Authorization: Bearer $INFRAHUB_SYNC_API_TOKEN" \
+     --header "Idempotency-Key: change-schedule-version-1" \
+     --header "Content-Type: application/json" \
+     --data '{"registry_version": NEW_VERSION}'
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   Changing an active schedule makes you its owner, so the next scheduled syncs run as your account. The Sync API refuses the change with `422 schedule-version-not-valid-for-adapter` when the version has an error finding with the installed version of its adapter; the answer lists each finding.
+
+While a schedule names an older version, `schedules list` and `schedules show` print `warning: a newer version of this configuration exists: <config_id> version <n>` on standard error. A schedule changes its version only when you change it.
+
+## After a change of the Infrahub schema
+
+A schema change affects a configuration in two ways, and only the second one needs your action:
+
+- A plan or sync that starts after the change reads the changed schema, so nothing is regenerated or repackaged.
+- The Sync API refuses to apply a plan that you saved before the change, with the error `PlanSchemaChangedError`. Nothing is written. The hint reads "create and review a new plan before applying again".
+
+The refusal applies only to schema that the configuration uses: the mapped kinds and their identifiers, the properties of every mapped field, and every mandatory field without a default on those kinds, mapped or not. A new kind that the mapping does not name, and an optional or defaulted field that it does not map, leave saved plans valid.
+
+If the mapping names a kind that the schema no longer declares, a plan or sync stops with `MissingMappedKindError` and writes nothing.
+
+To find out whether the mapping still fits the changed schema, validate the current version against the branch. Validation reports a mapped kind, attribute or relationship that the schema does not declare as a `destination-schema-mismatch` finding.
+
+```shell
+infrahub-sync configs validate CONFIG_ID CURRENT_VERSION --branch BRANCH_NAME
+```
+
+If it reports findings, change the mapping as in the steps above. Then create and review a new plan.
+
+{/* TODO: state what a new plan does when a mapped attribute or relationship, not a whole kind, is no longer in the schema. The code shows the stop only for a missing kind (runtime_schema/worker.py, the mapped kinds check); a maintainer can confirm what the plan reports for a missing field. */}
+
+## Check the result
+
+Every schedule that uses the configuration names the new version, and `schedules list --config CONFIG_ID` prints no warning. Every plan you apply was created after the last change of the schema that the configuration uses.
+
+Next:
+
+- [Register and validate a sync configuration](./register-and-validate.mdx), for the findings of a validation.
+- [Manage schedules](../automated-syncs/manage-schedules.mdx#change-a-schedule-to-a-newer-version), for the other settings of a schedule.
+- [Resume an interrupted apply](../history-and-recovery/recover.mdx#resume-the-sync), when applying stopped partway because the schema changed.

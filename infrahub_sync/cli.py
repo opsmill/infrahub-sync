@@ -42,13 +42,13 @@ from infrahub_sync.client import (
     CompatibilityError,
     ConfigMutationRequest,
     ConfigsAPIError,
+    ConfigurationCheckRequest,
+    ConfigurationCheckResource,
     CreateRunRequest,
     CreateScheduleRequest,
     DestinationCheckFailedError,
     DestinationCheckPendingError,
     NotSyncAPIError,
-    PackageCheckRequest,
-    PackageCheckResource,
     PlanResource,
     ProtocolError,
     RefusedFinding,
@@ -143,9 +143,9 @@ OWNER_SCOPE_NOTICE = "The owner setting applies only to values this run creates.
 # Shown for an `updated_by` or `updated_at` Infrahub holds no value for.
 NOT_RECORDED = "not recorded"
 _REQUEST_ARG = "request"
-_PACKAGE_ARG = "package"
+_CONFIGURATION_ARG = "configuration"
 # The client operation that `configs check` reports when the Sync API breaks the paging contract.
-_CHECK_PACKAGE = "check_package"
+_CHECK_CONFIGURATION = "check_configuration"
 _GET_ADAPTER_VERSION = "get_adapter_version"
 _KIND_ARG = "kind"
 _ACTION_ARG = "action"
@@ -192,7 +192,7 @@ app = typer.Typer(
     # A local variable of a command can hold a typed password or a token; a traceback shows none.
     pretty_exceptions_show_locals=False,
 )
-configs_app = typer.Typer(help="Register and inspect configuration packages.")
+configs_app = typer.Typer(help="Register and inspect sync configurations.")
 runs_app = typer.Typer(help="Inspect service-owned runs.")
 schedules_app = typer.Typer(help="Start `sync` runs of a configuration version on a cron cadence.")
 demo_app = typer.Typer(help="Prepare a Sync deployment and an Infrahub for a demo import.")
@@ -383,7 +383,7 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
                 ("family", error.family),
                 ("reason", error.reason),
                 ("mutation_id", error.mutation_id),
-                # The findings of a package that validation refused, one line each, in the form
+                # The findings of a sync configuration that validation refused, one line each, in the form
                 # of the findings of `configs check` (spec 031, contracts/cli.md).
                 *(("finding", _finding_text(finding)) for finding in error.findings),
             ),
@@ -570,15 +570,15 @@ def _request(model: type[Any], **values: object) -> Any:
         raise ClientInputError(_REQUEST_ARG) from None
 
 
-def _package(path: Path) -> dict[str, Any]:
+def _configuration(path: Path) -> dict[str, Any]:
     try:
         value = yaml.safe_load(path.read_text(encoding="utf-8"))
     # `ValueError` covers a decode error and a date the YAML parser cannot build, such as
-    # `2024-13-45`; the Sync API refuses the same document as `invalid_package`.
+    # `2024-13-45`; the Sync API refuses the same document as `invalid_configuration`.
     except (OSError, ValueError, RecursionError, yaml.YAMLError):
-        raise ClientInputError(_PACKAGE_ARG) from None
+        raise ClientInputError(_CONFIGURATION_ARG) from None
     if not isinstance(value, dict) or not all(isinstance(key, str) for key in value) or _contains_itself(value):
-        raise ClientInputError(_PACKAGE_ARG)
+        raise ClientInputError(_CONFIGURATION_ARG)
     return cast("dict[str, Any]", value)
 
 
@@ -766,7 +766,7 @@ def _echo_config_version_summary(resource: ConfigurationVersionSummaryResource) 
         (
             ("config_id", resource.config_id),
             ("registry_version", resource.registry_version),
-            ("package_checksum", resource.package_checksum),
+            ("configuration_checksum", resource.configuration_checksum),
             ("created_at", resource.created_at.isoformat()),
             ("registered_by", resource.registered_by),
             ("registration_reason", resource.registration_reason),
@@ -785,7 +785,7 @@ def _echo_config_version_reference(
         (
             ("config_id", resource.config_id),
             ("registry_version", resource.registry_version),
-            ("package_checksum", resource.package_checksum),
+            ("configuration_checksum", resource.configuration_checksum),
             ("created_at", resource.created_at.isoformat()),
             ("registered_without_validation", resource.registered_without_validation),
             # Each adapter version that the configuration version was validated with (spec 031).
@@ -815,7 +815,7 @@ def _echo_validation(resource: ValidationReportResource) -> None:
         (
             ("config_id", resource.config_id),
             ("registry_version", resource.registry_version),
-            ("package_checksum", resource.package_checksum),
+            ("configuration_checksum", resource.configuration_checksum),
             ("destination_schema_fingerprint", resource.destination_schema_fingerprint),
             ("offset", resource.offset),
             ("limit", resource.limit),
@@ -826,11 +826,11 @@ def _echo_validation(resource: ValidationReportResource) -> None:
     _echo_findings(resource)
 
 
-def _echo_package_check(resource: PackageCheckResource) -> None:
-    """Print the check of an unregistered package as `configs validate` prints a version, with the read outcome."""
+def _echo_configuration_check(resource: ConfigurationCheckResource) -> None:
+    """Print the check of an unregistered sync configuration as `configs validate` prints a version, with the read outcome."""
     _echo_fields(
         (
-            ("package_checksum", resource.package_checksum),
+            ("configuration_checksum", resource.configuration_checksum),
             ("destination_read", resource.destination_read),
             ("destination_schema_fingerprint", resource.destination_schema_fingerprint),
             ("offset", resource.offset),
@@ -847,7 +847,7 @@ def _finding_text(finding: ValidationFindingResource | RefusedFinding) -> str:
     return f"code={finding.code} severity={finding.severity} location={finding.location} message={finding.message}"
 
 
-def _echo_findings(resource: ValidationReportResource | PackageCheckResource) -> None:
+def _echo_findings(resource: ValidationReportResource | ConfigurationCheckResource) -> None:
     for finding in resource.findings:
         typer.echo(_display(f"finding: {_finding_text(finding)}"))
 
@@ -855,7 +855,7 @@ def _echo_findings(resource: ValidationReportResource | PackageCheckResource) ->
 @configs_app.command("register")
 def configs_register(
     ctx: typer.Context,
-    package: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
+    configuration: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
     reason: str | None = typer.Option(None, "--reason", help="Optional audit reason for the mutation."),
     idempotency_key: str | None = typer.Option(
         None,
@@ -863,24 +863,24 @@ def configs_register(
         help="Retry key. A new key is generated and printed when omitted.",
     ),
 ) -> None:
-    """Register a JSON or YAML configuration package.
+    """Register a JSON or YAML sync configuration.
 
-    The name of the package must not be the name of another configuration. A refusal prints the
-    command that adds the package as a new version of that configuration instead.
+    The name of the sync configuration must not be the name of another configuration. A refusal prints the
+    command that adds the sync configuration as a new version of that configuration instead.
     """
 
     def add_as_a_version(error: SyncClientError) -> str | None:
         named = _configuration_with_the_name(error)
         if named is None:
             return None
-        return f"infrahub-sync configs version {shlex.quote(named[0])} {shlex.quote(str(package))}"
+        return f"infrahub-sync configs version {shlex.quote(named[0])} {shlex.quote(str(configuration))}"
 
     with _client_errors(hint=add_as_a_version):
         key = _idempotency_key(idempotency_key)
         _echo_idempotency_key(key)
         request = cast(
             "ConfigMutationRequest",
-            _request(ConfigMutationRequest, package=_package(package), reason=reason),
+            _request(ConfigMutationRequest, configuration=_configuration(configuration), reason=reason),
         )
         _echo_registered_config(_client(ctx).register_config(request, key))
 
@@ -889,7 +889,7 @@ def configs_register(
 def configs_version(
     ctx: typer.Context,
     config: str = typer.Argument(..., metavar="CONFIG", help=_CONFIG_HELP),
-    package: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
+    configuration: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
     reason: str | None = typer.Option(None, "--reason", help="Optional audit reason for the mutation."),
     idempotency_key: str | None = typer.Option(
         None,
@@ -904,10 +904,10 @@ def configs_version(
     with _client_errors():
         request = cast(
             "ConfigMutationRequest",
-            _request(ConfigMutationRequest, package=_package(package), reason=reason),
+            _request(ConfigMutationRequest, configuration=_configuration(configuration), reason=reason),
         )
-        # The name follows the newest version's package, so a first attempt that registered a
-        # package with a new name leaves the old name unresolvable. The config_id is printed
+        # The name follows the newest version's sync configuration, so a first attempt that registered a
+        # sync configuration with a new name leaves the old name unresolvable. The config_id is printed
         # with the key, before the mutation, so a retry can name the configuration by it.
         hint = (
             None
@@ -1068,8 +1068,8 @@ def _read_v2_configuration(path: Path) -> object:
         _convert_fail(f"error: {path.name} is not valid YAML", 2)
 
 
-class _PackageDumper(yaml.SafeDumper):
-    """Write every value in full: a YAML anchor in config.yml does not become ``&id001`` in the package."""
+class _ConfigurationDumper(yaml.SafeDumper):
+    """Write every value in full: a YAML anchor in config.yml does not become ``&id001`` in the sync configuration."""
 
     def ignore_aliases(self, data: Any) -> bool:  # noqa: ARG002 - PyYAML's signature.
         return True
@@ -1078,7 +1078,7 @@ class _PackageDumper(yaml.SafeDumper):
 def _create_exclusively(output: Path, text: str) -> None:
     """Create ``output`` with ``text``, failing with ``FileExistsError`` when it exists.
 
-    A write that fails removes the file it created, so no partial package is left behind.
+    A write that fails removes the file it created, so no partial sync configuration is left behind.
     """
     handle = output.open("x", encoding="utf-8")
     try:
@@ -1089,7 +1089,7 @@ def _create_exclusively(output: Path, text: str) -> None:
         raise
 
 
-def _write_package(output: Path, package: Mapping[str, Any], *, replace: bool) -> None:
+def _write_configuration(output: Path, sync_configuration: Mapping[str, Any], *, replace: bool) -> None:
     """Write through a temporary file in the target directory, then move it in place (research R8).
 
     With ``replace``, the move is a rename that replaces ``output``. Without it, the move is a
@@ -1098,7 +1098,11 @@ def _write_package(output: Path, package: Mapping[str, Any], *, replace: bool) -
     system without hard links, the file is created exclusively instead, which keeps that rule.
     """
     text = yaml.dump(
-        dict(package), Dumper=_PackageDumper, sort_keys=False, default_flow_style=False, allow_unicode=True
+        dict(sync_configuration),
+        Dumper=_ConfigurationDumper,
+        sort_keys=False,
+        default_flow_style=False,
+        allow_unicode=True,
     )
     handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed before the move below.
         "w", encoding="utf-8", dir=output.parent, prefix=f".{output.name}.", suffix=".tmp", delete=False
@@ -1132,16 +1136,16 @@ def _is_same_file(first: Path, second: Path) -> bool:
 def _with_live_schema(
     path: Path, result: ConversionResult, declarations: ConversionDeclarations
 ) -> tuple[ConversionResult, Mapping[str, Any]]:
-    """Fill IP namespaces from the live Infrahub schema; a filled package that fails a check is refused."""
+    """Fill IP namespaces from the live Infrahub schema; a filled sync configuration that fails a check is refused."""
     # Imported here: the schema reader pulls in the Infrahub SDK, which no other convert path needs.
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.configuration.conversion_live_schema import with_live_schema
 
     filled = with_live_schema(result, declarations=declarations)
-    if filled.package is None:
+    if filled.sync_configuration is None:
         _echo_lines(refusal_lines(path.name, filled.refusals), err=True)
         raise typer.Exit(1)
-    return filled, filled.package
+    return filled, filled.sync_configuration
 
 
 def _live_schema_result(
@@ -1158,7 +1162,7 @@ def _live_schema_result(
         f"the {destination_name} schema is checked at the first plan"
     )
     noted = dataclasses.replace(result, notes=(*result.notes, note))
-    return noted, cast("Mapping[str, Any]", noted.package)
+    return noted, cast("Mapping[str, Any]", noted.sync_configuration)
 
 
 def _v2_adapters(path: Path, data: object) -> tuple[str, str]:
@@ -1198,7 +1202,7 @@ def _conversion_declarations(ctx: typer.Context, source_name: str, destination_n
 @configs_app.command("check")
 def configs_check(
     ctx: typer.Context,
-    package: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
+    configuration: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
     *,
     offset: int = typer.Option(0, "--offset", help="Finding offset."),
     limit: int = typer.Option(256, "--limit", help="Maximum findings to return."),
@@ -1229,37 +1233,40 @@ def configs_check(
         ),
     ),
 ) -> None:
-    """Validate a JSON or YAML configuration package without registering it.
+    """Validate a JSON or YAML sync configuration without registering it.
 
     Prints the requested page of findings. Exits 1 when any page has an error finding: when the
     printed page has none, the command reads the following pages until it finds one or reaches
     the end. A warning does not change the exit code.
     """
     with _client_errors():
-        request = cast("PackageCheckRequest", _request(PackageCheckRequest, package=_package(package)))
+        request = cast(
+            "ConfigurationCheckRequest",
+            _request(ConfigurationCheckRequest, configuration=_configuration(configuration)),
+        )
         client = _client(ctx)
         check_id: str | None = None
         if branch is None and not destination:
-            report = client.check_package(request, offset=offset, limit=limit)
+            report = client.check_configuration(request, offset=offset, limit=limit)
         else:
             # Spec 036, FR-022: one destination check job; its later pages are read from the job.
-            check_id = client.start_package_check(
+            check_id = client.start_configuration_check(
                 request, offset=offset, limit=limit, branch=branch, destination=destination
             ).check_id
-            report = _finished_package_check(client, check_id, wait_seconds)
-        _echo_package_check(report)
+            report = _finished_configuration_check(client, check_id, wait_seconds)
+        _echo_configuration_check(report)
         # contracts/sync-api.md (spec 025, decision D-10): an error finding exits 1, on whichever
         # page it is, so `configs check pkg && configs register pkg` never registers one.
         page, page_offset = report, offset
         while not _has_error_finding(page) and page.next_offset is not None:
             # A `next_offset` that does not move forward would read the same page forever.
             if page.next_offset <= page_offset:
-                raise ProtocolError(_CHECK_PACKAGE)
+                raise ProtocolError(_CHECK_CONFIGURATION)
             page_offset = page.next_offset
             page = (
-                client.check_package(request, offset=page_offset, limit=limit)
+                client.check_configuration(request, offset=page_offset, limit=limit)
                 if check_id is None
-                else _package_check_page(client, check_id, page_offset, limit)
+                else _configuration_check_page(client, check_id, page_offset, limit)
             )
     if _has_error_finding(page):
         if page is not report:
@@ -1267,8 +1274,8 @@ def configs_check(
         raise typer.Exit(code=1)
 
 
-def _finished_package_check(client: SyncClient, check_id: str, wait_seconds: float) -> PackageCheckResource:
-    """Wait for the destination check job of a package and return the first page of its result.
+def _finished_configuration_check(client: SyncClient, check_id: str, wait_seconds: float) -> ConfigurationCheckResource:
+    """Wait for the destination check job of a sync configuration and return the first page of its result.
 
     Raises:
         DestinationCheckPendingError: the job did not end before the wait ended.
@@ -1277,21 +1284,21 @@ def _finished_package_check(client: SyncClient, check_id: str, wait_seconds: flo
     latest = client.wait_for_destination_check(check_id, wait_seconds=wait_seconds)
     if latest.state == "failed":
         raise DestinationCheckFailedError(check_id, failure=latest.failure or "internal_error", detail=latest.message)
-    if latest.state != "done" or latest.package_check is None:
+    if latest.state != "done" or latest.configuration_check is None:
         raise DestinationCheckPendingError(check_id, state=latest.state, worker_seen=latest.worker_seen)
-    return latest.package_check
+    return latest.configuration_check
 
 
-def _package_check_page(client: SyncClient, check_id: str, offset: int, limit: int) -> PackageCheckResource:
+def _configuration_check_page(client: SyncClient, check_id: str, offset: int, limit: int) -> ConfigurationCheckResource:
     """Return one page of the findings of a finished destination check job."""
-    page = client.read_destination_check(check_id, offset=offset, limit=limit).package_check
+    page = client.read_destination_check(check_id, offset=offset, limit=limit).configuration_check
     if page is None:
-        raise ProtocolError(_CHECK_PACKAGE)
+        raise ProtocolError(_CHECK_CONFIGURATION)
     return page
 
 
-def _has_error_finding(report: PackageCheckResource) -> bool:
-    """Return whether one page of a package check holds an `error` finding."""
+def _has_error_finding(report: ConfigurationCheckResource) -> bool:
+    """Return whether one page of a sync configuration check holds an `error` finding."""
     return any(finding.severity == "error" for finding in report.findings)
 
 
@@ -1301,7 +1308,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     path: Path = typer.Argument(..., help="The v1 or v2 config.yml to read."),
     *,
     output: Path | None = typer.Option(
-        None, "--output", help="Where to write the package. Defaults to package.yml next to PATH."
+        None, "--output", help="Where to write the sync configuration. Defaults to sync-configuration.yml next to PATH."
     ),
     force: bool = typer.Option(False, "--force", help="Replace an existing output file."),  # noqa: FBT003
     yes: bool = typer.Option(False, "--yes", help="Write without asking."),  # noqa: FBT003
@@ -1320,7 +1327,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
         ),
     ),
 ) -> None:
-    """Convert a v1 or v2 config.yml into a V3 configuration package.
+    """Convert a v1 or v2 config.yml into a V3 sync configuration.
 
     \b
     The command reads the declarations of the source adapter and of the
@@ -1342,12 +1349,12 @@ def configs_convert(  # pylint: disable=too-many-arguments
     terminal unless --yes is given.
 
     \b
-    The package names one stored credential in each block that uses
+    The sync configuration names one stored credential in each block that uses
     authentication, with `credential: <name>`, and holds no credential setting.
     The report lists each stored credential to create, with the fields it needs
     (a token, or a username and a password) and its command, for example
     `infrahub-sync credentials create netbox-token`. A Credential Manager runs each
-    command before the package is registered; the command asks for the value.
+    command before the sync configuration is registered; the command asks for the value.
     The report also lists each address with its origin (a flag, a v2 variable,
     or config.yml), each dropped key with its reason, and notes. It warns when
     config.yml still holds a literal credential, when an address is localhost
@@ -1356,7 +1363,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     \b
     Exit status 1, nothing written, when the configuration has any of:
     - a source or destination name that is not a registered adapter
-    - a custom adapter (INFP-654, planned for 3.0)
+    - an `adapter` value other than the v2 module of the named adapter
     - a destination adapter whose declaration does not state the role destination
     - a setting the registered adapter does not accept
     - an `auth_method` value v2 did not accept
@@ -1367,11 +1374,11 @@ def configs_convert(  # pylint: disable=too-many-arguments
 
     \b
     Exit status 1 also when:
-    - the package fails a registration check
+    - the sync configuration fails a registration check
     - the output file exists and --force is not given
     - --output names the input file, even with --force
     - there is no terminal and --yes is not given
-    - the package cannot be written
+    - the sync configuration cannot be written
     - the Sync API cannot be reached or refuses the request
     - the active version of the source or destination adapter does not
       support the version of the Sync API
@@ -1386,7 +1393,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     """
     data = _read_v2_configuration(path)
     source_name, destination_name = _v2_adapters(path, data)
-    target = output if output is not None else path.parent / "package.yml"
+    target = output if output is not None else path.parent / "sync-configuration.yml"
     if not target.parent.is_dir():
         _convert_fail(f"error: the directory of {target} does not exist", 2)
     if _is_same_file(target, path):
@@ -1406,12 +1413,12 @@ def configs_convert(  # pylint: disable=too-many-arguments
         )
     except ConversionInputError as error:
         _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
-    if result.package is None:
+    if result.sync_configuration is None:
         _echo_lines(refusal_lines(path.name, result.refusals), err=True)
         raise typer.Exit(1)
-    package = result.package
+    sync_configuration = result.sync_configuration
     if live_schema:
-        result, package = _live_schema_result(path, result, declarations, destination_name)
+        result, sync_configuration = _live_schema_result(path, result, declarations, destination_name)
     _echo_lines([*report_lines(path.name, cast("dict[str, Any]", data)["name"], result), ""])
     if not yes:
         if not _stdin_is_terminal():
@@ -1420,7 +1427,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
             typer.echo("nothing written")
             raise typer.Exit(0)
     try:
-        _write_package(target, package, replace=force)
+        _write_configuration(target, sync_configuration, replace=force)
     except FileExistsError:
         _convert_fail(f"{target} exists; pass --force to replace it", 1)
     except OSError as error:
@@ -1439,7 +1446,7 @@ def _echo_run(resource: RunResource) -> None:
             ("operation", run.operation),
             ("config_id", run.config_id),
             ("registry_version", run.registry_version),
-            ("package_checksum", run.package_checksum),
+            ("configuration_checksum", run.configuration_checksum),
             ("phase", run.phase),
             ("outcome", run.outcome),
             # Printed for both values. Absent when false, an operator could not
@@ -3667,10 +3674,10 @@ def demo_prepare_netbox_cmd(
     ctx: typer.Context,
     *,
     netbox_url: str = typer.Option(
-        ..., "--netbox-url", help="NetBox address written into the package: the address the worker uses."
+        ..., "--netbox-url", help="NetBox address written into the sync configuration: the address the worker uses."
     ),
     infrahub_url: str = typer.Option(
-        ..., "--infrahub-url", help="Infrahub address written into the package: the address the worker uses."
+        ..., "--infrahub-url", help="Infrahub address written into the sync configuration: the address the worker uses."
     ),
     infrahub_address: str | None = typer.Option(
         None,

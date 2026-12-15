@@ -53,7 +53,7 @@ line and no event: no value leaves the Sync API, and ``run_credential_uses`` nee
 
 Release to a destination check job: ``CredentialActions.release_check`` answers the worker route of a
 destination check job (spec 036, T032; constitution 4.1.0, Principle VI). It releases only the stored
-credential that the destination of the checked package names, to the worker execution that holds the
+credential that the destination of the checked sync configuration names, to the worker execution that holds the
 active claim of the job, with its proof, and only while the account that started the check may still
 manage configurations. It writes one ``credential.released`` event, with no run, in the transaction
 of the claim check. The Sync API itself no longer reads a destination schema.
@@ -72,7 +72,7 @@ import structlog
 
 from infrahub_sync.account_roles import Permission
 from infrahub_sync.client.models import DEFAULT_LIMIT
-from infrahub_sync.configuration import ConfigurationPackageParseError, parse_stored_configuration_package
+from infrahub_sync.configuration import SyncConfigurationParseError, parse_stored_sync_configuration
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
     UnknownCredentialMethodError,
@@ -132,7 +132,7 @@ if TYPE_CHECKING:
 
     from pydantic import SecretStr
 
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.product_store import (
         AuditEvent,
         PrefectExecutionLink,
@@ -194,7 +194,7 @@ _PROPOSED_CHANGE_READ_FAILED_MESSAGE = (
 )
 # The branch rows whose proposed change a scheduled start reads before it creates its run.
 _EARLIER_BRANCH_STATES: Final = ("pending", "open")
-# A registered package reads nothing from a directory (`flow._NO_CONFIGURATION_DIRECTORY`).
+# A registered sync configuration reads nothing from a directory (`flow._NO_CONFIGURATION_DIRECTORY`).
 _NO_CONFIGURATION_DIRECTORY: Final = ""
 # The declarations that this module gives to each reader of adapter facts: the ones stored in the
 # Sync package. This module is an entry point, so it names the source; no reader names one.
@@ -543,7 +543,7 @@ class CredentialActions:
 
         Constitution 4.1.0, Principle VI: the value goes only to a sync worker that holds an active
         claim of a check job that an account holding manage-configurations started, bound to the
-        proof of that claim, and only the credential that the destination of the checked package
+        proof of that claim, and only the credential that the destination of the checked sync configuration
         names (``credential_name`` of the job, read when the check was queued). The caller is the
         ``worker`` account: the route checks it. Every check passes before a value is decrypted, and
         the release event commits with the claim check in one transaction.
@@ -581,7 +581,7 @@ class CredentialActions:
         job = authorized(self._access.now())
         if job.credential_name is None:
             return ReleasedCheckCredentials(check_id=check_id, blocks={})
-        entry = self._checked_block("destination", job.credential_name, self._checked_package(job))
+        entry = self._checked_block("destination", job.credential_name, self._checked_configuration(job))
         if entry is None:
             return ReleasedCheckCredentials(check_id=check_id, blocks={})
         credential = entry.credential
@@ -615,21 +615,21 @@ class CredentialActions:
             },
         )
 
-    def _checked_package(self, job: DestinationCheckJob) -> ConfigurationPackage:
-        """Return the package that a destination check job checks: its own package, or the stored version.
+    def _checked_configuration(self, job: DestinationCheckJob) -> SyncConfiguration:
+        """Return the sync configuration that a destination check job checks: its own sync configuration, or the stored version.
 
         Raises:
             ServiceAPIError: ``500 configuration-version-unavailable``.
         """
-        content = job.package
+        content = job.sync_configuration
         if content is None and job.config_id is not None and job.registry_version is not None:
             version = self._access.projection.lookup_configuration_version(job.config_id, job.registry_version).value
             content = None if version is None else version.declared_content
         if content is None:
             raise ServiceAPIError(500, "configuration-version-unavailable", _VERSION_UNAVAILABLE_MESSAGE)
         try:
-            return parse_stored_configuration_package(dict(content)).package
-        except ConfigurationPackageParseError as error:
+            return parse_stored_sync_configuration(dict(content)).sync_configuration
+        except SyncConfigurationParseError as error:
             raise stored_version_refusal(error, _VERSION_UNAVAILABLE_MESSAGE) from None
 
     def proposed_change_states(self, schedule_id: str) -> ProposedChangeStates:
@@ -639,7 +639,7 @@ class CredentialActions:
         and ``open`` branch rows of the schedule that have a proposed change, the rows that
         the admission of a scheduled start reads. The token is decrypted here, added to the
         redaction registry of the request, used for the reads on ``main``, and returned in no
-        answer. The address is the one of the stored version: a registered package pins the
+        answer. The address is the one of the stored version: a registered sync configuration pins the
         Infrahub client to it, so no variable of this process changes the address or the token.
 
         Raises:
@@ -661,12 +661,12 @@ class CredentialActions:
         if version is None:
             raise ServiceAPIError(500, "configuration-version-unavailable", _SCHEDULE_VERSION_UNAVAILABLE_MESSAGE)
         try:
-            package = parse_stored_configuration_package(version.declared_content).package
-        except ConfigurationPackageParseError as error:
+            sync_configuration = parse_stored_sync_configuration(version.declared_content).sync_configuration
+        except SyncConfigurationParseError as error:
             # The parse error can quote the declared content; the answer names the fact only.
             raise stored_version_refusal(error, _SCHEDULE_VERSION_UNAVAILABLE_MESSAGE) from None
-        name = package.configuration.destination.credential
-        entry = None if name is None else self._checked_block("destination", name, package)
+        name = sync_configuration.configuration.destination.credential
+        entry = None if name is None else self._checked_block("destination", name, sync_configuration)
         if entry is None:
             # Refused before any client is built: without a stored token, the client would
             # read a token from the variables of this process.
@@ -682,7 +682,7 @@ class CredentialActions:
         states: dict[str, str] = {}
         try:
             instance = resolve_runtime_instance(
-                package,
+                sync_configuration,
                 directory=_NO_CONFIGURATION_DIRECTORY,
                 resolve_source_credentials=False,
                 released={"destination": fields},
@@ -718,13 +718,13 @@ class CredentialActions:
 
     def _named(
         self, run: ProductRun, stage: CredentialStage
-    ) -> list[tuple[CredentialBlock, str, ConfigurationPackage, str]]:
+    ) -> list[tuple[CredentialBlock, str, SyncConfiguration, str]]:
         """Return the blocks of the stage that name a credential, read from the run's stored version.
 
-        Each entry holds the block, the credential name, the package and the run.
+        Each entry holds the block, the credential name, the sync configuration and the run.
 
         The stored version is the source: the names are part of its declared content, which the
-        package checksum covers. A run without a registered version names no stored credential.
+        sync configuration checksum covers. A run without a registered version names no stored credential.
         """
         if run.config_id is None or run.registry_version is None:
             return []
@@ -732,22 +732,22 @@ class CredentialActions:
         if version is None:
             raise ServiceAPIError(500, "configuration-version-unavailable", _VERSION_UNAVAILABLE_MESSAGE)
         try:
-            package = parse_stored_configuration_package(version.declared_content).package
-        except ConfigurationPackageParseError as error:
+            sync_configuration = parse_stored_sync_configuration(version.declared_content).sync_configuration
+        except SyncConfigurationParseError as error:
             # The parse error can quote the declared content; the answer names the fact only.
             raise stored_version_refusal(error, _VERSION_UNAVAILABLE_MESSAGE) from None
-        named: list[tuple[CredentialBlock, str, ConfigurationPackage, str]] = []
+        named: list[tuple[CredentialBlock, str, SyncConfiguration, str]] = []
         for block in STAGE_BLOCKS[stage]:
-            name = getattr(package.configuration, block).credential
+            name = getattr(sync_configuration.configuration, block).credential
             if name is not None:
-                named.append((block, name, package, run.run_id))
+                named.append((block, name, sync_configuration, run.run_id))
         return named
 
     def _checked_block(
         self,
         block: CredentialBlock,
         name: str,
-        package: ConfigurationPackage,
+        sync_configuration: SyncConfiguration,
         run_id: str | None = None,
     ) -> _BlockCredential | None:
         """Return the block with its credential and the fields it needs, or ``None`` when it needs none.
@@ -764,11 +764,11 @@ class CredentialActions:
                 ``422 credential-method-unknown``. The details name the block, the credential
                 and the missing fields, never a value.
         """
-        adapter = getattr(package.configuration, block)
+        adapter = getattr(sync_configuration.configuration, block)
         declarations = declarations_of_configuration(
             self._access.projection,
-            package.configuration.source.name,
-            destination_name=package.configuration.destination.name,
+            sync_configuration.configuration.source.name,
+            destination_name=sync_configuration.configuration.destination.name,
             run_id=run_id,
             fallback=_DECLARATIONS,
         )

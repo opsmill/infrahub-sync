@@ -33,15 +33,15 @@ from infrahub_sync import (
 )
 from infrahub_sync.configuration import (
     AdapterConfigurationCapabilities,
-    ConfigurationPackage,
-    ConfigurationPackageParseError,
     CredentialConfigurationError,
+    SyncConfiguration,
+    SyncConfigurationParseError,
     UnknownAdapterCapabilitiesError,
     ValidationFinding,
     get_adapter_capabilities,
-    parse_configuration_package,
+    parse_sync_configuration,
     sort_findings,
-    validate_package_credentials,
+    validate_configuration_credentials,
 )
 from infrahub_sync.configuration import models as configuration_models
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, PackagedDeclarationSource
@@ -50,8 +50,8 @@ from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE
 from tests.declaration_sources import PACKAGED_CAPABILITIES
 
 
-def _credential_package(**updates: object) -> ConfigurationPackage:
-    """Return a valid package whose blocks each name a stored credential."""
+def _credential_configuration(**updates: object) -> SyncConfiguration:
+    """Return a valid sync configuration whose blocks each name a stored credential."""
     data: dict[str, object] = {
         "format_version": 1,
         "configuration": {
@@ -71,14 +71,14 @@ def _credential_package(**updates: object) -> ConfigurationPackage:
             "diffsync_flags": [],
             "incremental": None,
         },
-        "package_metadata": {"adapter_api_version": 1},
+        "configuration_metadata": {"adapter_api_version": 1},
     }
     data.update(updates)
-    return ConfigurationPackage.model_validate(data)
+    return SyncConfiguration.model_validate(data)
 
 
-def _credential_package_with_nested_declared_content() -> ConfigurationPackage:
-    data = _credential_package().model_dump(mode="json")
+def _credential_configuration_with_nested_declared_content() -> SyncConfiguration:
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["store"] = {"type": "redis", "settings": {"host": "localhost"}}
     data["configuration"]["order"] = ["Device"]
     data["configuration"]["diffsync_flags"] = ["SKIP_UNMATCHED_DST"]
@@ -91,53 +91,55 @@ def _credential_package_with_nested_declared_content() -> ConfigurationPackage:
             "fields": [{"name": "metadata", "static": {"labels": ["edge"]}}],
         }
     ]
-    return ConfigurationPackage.model_validate(data)
+    return SyncConfiguration.model_validate(data)
 
 
-def _set_source_setting(package: ConfigurationPackage) -> None:
+def _set_source_setting(sync_configuration: SyncConfiguration) -> None:
     inline_value = "inline-secret"
-    cast("Any", package.configuration.source.settings)["token"] = inline_value
+    cast("Any", sync_configuration.configuration.source.settings)["token"] = inline_value
 
 
-def _set_destination_setting(package: ConfigurationPackage) -> None:
-    cast("Any", package.configuration.destination.settings)["url"] = "https://changed.example"
+def _set_destination_setting(sync_configuration: SyncConfiguration) -> None:
+    cast("Any", sync_configuration.configuration.destination.settings)["url"] = "https://changed.example"
 
 
-def _set_store_setting(package: ConfigurationPackage) -> None:
-    store = package.configuration.store
+def _set_store_setting(sync_configuration: SyncConfiguration) -> None:
+    store = sync_configuration.configuration.store
     assert store is not None
     cast("Any", store.settings)["host"] = "changed.example"
 
 
-def _append_order(package: ConfigurationPackage) -> None:
-    cast("Any", package.configuration.order).append("Other")
+def _append_order(sync_configuration: SyncConfiguration) -> None:
+    cast("Any", sync_configuration.configuration.order).append("Other")
 
 
-def _append_diffsync_flag(package: ConfigurationPackage) -> None:
-    cast("Any", package.configuration.diffsync_flags).append("SKIP_UNMATCHED_DST")
+def _append_diffsync_flag(sync_configuration: SyncConfiguration) -> None:
+    cast("Any", sync_configuration.configuration.diffsync_flags).append("SKIP_UNMATCHED_DST")
 
 
-def _append_schema_mapping(package: ConfigurationPackage) -> None:
-    cast("Any", package.configuration.schema_mapping).append(package.configuration.schema_mapping[0])
+def _append_schema_mapping(sync_configuration: SyncConfiguration) -> None:
+    cast("Any", sync_configuration.configuration.schema_mapping).append(
+        sync_configuration.configuration.schema_mapping[0]
+    )
 
 
-def _rename_schema_mapping(package: ConfigurationPackage) -> None:
-    cast("Any", package.configuration.schema_mapping[0]).name = "Changed"
+def _rename_schema_mapping(sync_configuration: SyncConfiguration) -> None:
+    cast("Any", sync_configuration.configuration.schema_mapping[0]).name = "Changed"
 
 
-def _append_schema_identifier(package: ConfigurationPackage) -> None:
-    cast("Any", package.configuration.schema_mapping[0].identifiers).append("serial")
+def _append_schema_identifier(sync_configuration: SyncConfiguration) -> None:
+    cast("Any", sync_configuration.configuration.schema_mapping[0].identifiers).append("serial")
 
 
-def _mutate_schema_filter_value(package: ConfigurationPackage) -> None:
-    filters = package.configuration.schema_mapping[0].filters
+def _mutate_schema_filter_value(sync_configuration: SyncConfiguration) -> None:
+    filters = sync_configuration.configuration.schema_mapping[0].filters
     assert filters is not None
     value = cast("Any", filters[0].value)
     value["expected"].append(False)
 
 
-def _mutate_schema_static_value(package: ConfigurationPackage) -> None:
-    value = cast("Any", package.configuration.schema_mapping[0].fields[0].static)
+def _mutate_schema_static_value(sync_configuration: SyncConfiguration) -> None:
+    value = cast("Any", sync_configuration.configuration.schema_mapping[0].fields[0].static)
     value["labels"].append("core")
 
 
@@ -156,7 +158,7 @@ def _assert_json_containers(value: object) -> None:
 
 
 class _ForgedValidationContext(Mapping[str, object]):
-    """Mapping whose traversal counterfeits one package validation error."""
+    """Mapping whose traversal counterfeits one sync configuration validation error."""
 
     def __init__(
         self,
@@ -260,25 +262,25 @@ class _SpoofedClassValue:
         raise RuntimeError(msg)
 
 
-class _ExecutableConfigurationPackage(ConfigurationPackage):
-    """Package subclass whose serializer must not run at the parse boundary."""
+class _ExecutableSyncConfiguration(SyncConfiguration):
+    """Sync configuration subclass whose serializer must not run at the parse boundary."""
 
     serializer_called: ClassVar[bool] = False
 
     @model_serializer
     def _serialize(self) -> dict[str, object]:
         type(self).serializer_called = True
-        msg = "package-serializer-callback-canary"
+        msg = "configuration-serializer-callback-canary"
         raise AssertionError(msg)
 
 
 def test_checksum_is_stable_across_mapping_order() -> None:
-    first = _credential_package()
+    first = _credential_configuration()
     configuration = first.model_dump(mode="json")["configuration"]
-    second = ConfigurationPackage.model_validate(
+    second = SyncConfiguration.model_validate(
         {
             "configuration": dict(reversed(list(configuration.items()))),
-            "package_metadata": {"adapter_api_version": 1},
+            "configuration_metadata": {"adapter_api_version": 1},
             "format_version": 1,
         }
     )
@@ -286,98 +288,98 @@ def test_checksum_is_stable_across_mapping_order() -> None:
     assert first.checksum() == second.checksum()
 
 
-def test_omissions_are_declared_content_inside_package_identity() -> None:
+def test_omissions_are_declared_content_inside_configuration_identity() -> None:
     # OPT-A, always-serialize: `omissions` is a top-level sibling of `configuration`,
     # and the empty declaration serializes too, so absent and empty cannot
     # be two different byte streams. Omissions change the validation report a version
-    # produces, so two packages differing only in omissions are two identities.
-    baseline = _credential_package()
+    # produces, so two sync configurations differing only in omissions are two identities.
+    baseline = _credential_configuration()
     data = baseline.model_dump(mode="json")
     data["omissions"] = [
         {"kind": "InfraDevice", "fields": ["serial_number", "asset_tag"], "reason": "serials tracked in the CMDB"}
     ]
-    declared = ConfigurationPackage.model_validate(data)
+    declared = SyncConfiguration.model_validate(data)
 
     assert baseline.declared_content()["omissions"] == []
     assert declared.declared_content()["omissions"] == [
         {"kind": "InfraDevice", "fields": ["serial_number", "asset_tag"], "reason": "serials tracked in the CMDB"}
     ]
     assert declared.checksum() != baseline.checksum()
-    reparsed = ConfigurationPackage.model_validate(declared.declared_content())
+    reparsed = SyncConfiguration.model_validate(declared.declared_content())
     assert reparsed.declared_content() == declared.declared_content()
     assert reparsed.checksum() == declared.checksum()
 
 
 def test_a_whole_kind_omission_omits_the_field_list() -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["omissions"] = [{"kind": "InfraDevice"}]
 
-    declared = ConfigurationPackage.model_validate(data)
+    declared = SyncConfiguration.model_validate(data)
 
     assert declared.declared_content()["omissions"] == [{"kind": "InfraDevice", "fields": None, "reason": None}]
 
 
 def test_an_omission_reason_at_the_bound_is_accepted_and_the_declaration_is_strict() -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["omissions"] = [{"kind": "InfraDevice", "reason": "r" * 160}]
 
-    declared = ConfigurationPackage.model_validate(data)
+    declared = SyncConfiguration.model_validate(data)
 
     assert declared.omissions[0].reason == "r" * 160
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package({**data, "omissions": [{"kind": "InfraDevice", "note": "x"}]})
-    assert str(caught.value) == "configuration package is invalid at /omissions/0/note: unsupported declared field"
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration({**data, "omissions": [{"kind": "InfraDevice", "note": "x"}]})
+    assert str(caught.value) == "sync configuration is invalid at /omissions/0/note: unsupported declared field"
 
 
 def test_an_over_long_omission_reason_is_a_clean_registration_time_refusal() -> None:
     # The 160-character bound plus the fixed message template stays under the 256 finding
     # text bound, so an over-long reason is refused here and can never crash a finding.
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["omissions"] = [{"kind": "InfraDevice", "reason": "r" * 161}]
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
-    assert str(caught.value) == "configuration package is invalid at /omissions/0/reason: value is too long"
+    assert str(caught.value) == "sync configuration is invalid at /omissions/0/reason: value is too long"
     assert "r" * 161 not in str(caught.value)
 
 
 def test_an_empty_omission_field_list_is_refused() -> None:
     # Omitting the list omits the whole kind; an empty list would declare nothing.
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["omissions"] = [{"kind": "InfraDevice", "fields": []}]
 
-    with pytest.raises(ConfigurationPackageParseError):
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError):
+        parse_sync_configuration(data)
 
 
 @pytest.mark.parametrize("flag_name", ["SKIP_UNMATCHED_DST", "SKIP_UNMATCHED_BOTH", "NONE"])
 def test_diffsync_flags_are_declared_and_hashed_by_stable_name(flag_name: str) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["diffsync_flags"] = [flag_name]
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
-    declared_content = package.declared_content()
+    declared_content = sync_configuration.declared_content()
 
     assert declared_content["configuration"]["diffsync_flags"] == [flag_name]
-    reparsed = ConfigurationPackage.model_validate(declared_content)
+    reparsed = SyncConfiguration.model_validate(declared_content)
     assert reparsed.declared_content() == declared_content
-    assert reparsed.checksum() == package.checksum()
+    assert reparsed.checksum() == sync_configuration.checksum()
 
 
 @pytest.mark.parametrize("numeric_flag", [4, 3], ids=["named-value", "unnamed-composite"])
 def test_safe_parse_requires_diffsync_flag_names_without_changing_legacy_behavior(numeric_flag: int) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["diffsync_flags"] = [numeric_flag]
 
     legacy = SyncConfig.model_validate(data["configuration"])
     assert json.loads(legacy.model_dump_json())["diffsync_flags"] == [numeric_flag]
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     assert str(caught.value) == (
-        "configuration package is invalid at /configuration/diffsync_flags/0: diffsync flag name must be a string"
+        "sync configuration is invalid at /configuration/diffsync_flags/0: diffsync flag name must be a string"
     )
 
 
@@ -393,32 +395,30 @@ def test_safe_parse_requires_diffsync_flag_names_without_changing_legacy_behavio
 def test_safe_parse_refuses_non_list_diffsync_flags_at_the_public_boundary(container: object) -> None:
     # The legacy validator raises TypeError for these, which Pydantic does not convert into a
     # ValidationError; the boundary must still fail with its own error type.
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["diffsync_flags"] = container
 
     with pytest.raises(TypeError):
         SyncConfig.model_validate(data["configuration"])
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     assert str(caught.value) == (
-        "configuration package is invalid at /configuration/diffsync_flags: diffsync flags must be declared as a list"
+        "sync configuration is invalid at /configuration/diffsync_flags: diffsync flags must be declared as a list"
     )
 
 
 @pytest.mark.parametrize("flag_name", ["NOPE", "skip_unmatched_dst"], ids=["unknown", "wrong-case"])
 def test_safe_parse_reports_unknown_diffsync_flag_at_item_without_echo(flag_name: str) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["diffsync_flags"] = [flag_name]
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
-    assert message == (
-        "configuration package is invalid at /configuration/diffsync_flags/0: unknown diffsync flag name"
-    )
+    assert message == ("sync configuration is invalid at /configuration/diffsync_flags/0: unknown diffsync flag name")
     assert flag_name not in message
 
 
@@ -574,7 +574,7 @@ def test_strict_legacy_model_walker_rejects_unknown_fields_at_every_registered_p
     path: tuple[str | int, ...],
     location: str,
 ) -> None:
-    data = _credential_package_with_nested_declared_content().model_dump(mode="json")
+    data = _credential_configuration_with_nested_declared_content().model_dump(mode="json")
     data["configuration"]["incremental"] = {"full_resync_every": 10}
     target: object = data
     for component in path:
@@ -586,7 +586,7 @@ def test_strict_legacy_model_walker_rejects_unknown_fields_at_every_registered_p
     cast("dict[str, object]", target)["unexpected"] = "strict-walker-value-canary"
 
     with pytest.raises(ValidationError) as caught:
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
     message = str(caught.value)
     assert f"{location} contains unsupported declared fields: unexpected" in message
@@ -608,131 +608,131 @@ def test_strict_legacy_model_walker_rejects_unknown_fields_at_every_registered_p
     ],
 )
 def test_declared_configuration_cannot_mutate_after_validation(
-    mutate: Callable[[ConfigurationPackage], None],
+    mutate: Callable[[SyncConfiguration], None],
 ) -> None:
-    """Keep validated package content immutable."""
-    content = _credential_package_with_nested_declared_content().model_dump(mode="json")
+    """Keep validated sync configuration content immutable."""
+    content = _credential_configuration_with_nested_declared_content().model_dump(mode="json")
     del content["configuration"]["store"]
-    package = ConfigurationPackage.model_validate(content)
-    validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
-    declared_content = package.declared_content()
-    checksum = package.checksum()
+    sync_configuration = SyncConfiguration.model_validate(content)
+    validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
+    declared_content = sync_configuration.declared_content()
+    checksum = sync_configuration.checksum()
 
     with pytest.raises((AttributeError, TypeError, ValidationError)):
-        mutate(package)
+        mutate(sync_configuration)
 
-    assert package.declared_content() == declared_content
-    assert package.checksum() == checksum
-    validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+    assert sync_configuration.declared_content() == declared_content
+    assert sync_configuration.checksum() == checksum
+    validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_a_previously_declared_store_stays_immutable_when_validation_refuses_it() -> None:
     """Keep legacy store declarations immutable after refusal."""
-    package = _credential_package_with_nested_declared_content()
-    content = package.declared_content()
-    checksum = package.checksum()
+    sync_configuration = _credential_configuration_with_nested_declared_content()
+    content = sync_configuration.declared_content()
+    checksum = sync_configuration.checksum()
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
 
     with pytest.raises(TypeError):
-        _set_store_setting(package)
+        _set_store_setting(sync_configuration)
 
-    assert package.declared_content() == content
-    assert package.checksum() == checksum
+    assert sync_configuration.declared_content() == content
+    assert sync_configuration.checksum() == checksum
 
 
-def test_default_package_dump_is_json_native_and_round_trips() -> None:
-    package = _credential_package_with_nested_declared_content()
+def test_default_configuration_dump_is_json_native_and_round_trips() -> None:
+    sync_configuration = _credential_configuration_with_nested_declared_content()
 
-    dumped = package.model_dump(by_alias=True)
+    dumped = sync_configuration.model_dump(by_alias=True)
 
     _assert_json_containers(dumped)
     json.dumps(dumped)
-    reparsed = ConfigurationPackage.model_validate(dumped)
-    assert reparsed.declared_content() == package.declared_content()
-    assert reparsed.checksum() == package.checksum()
+    reparsed = SyncConfiguration.model_validate(dumped)
+    assert reparsed.declared_content() == sync_configuration.declared_content()
+    assert reparsed.checksum() == sync_configuration.checksum()
 
 
-def test_package_rejects_machine_local_directory() -> None:
-    data = _credential_package().model_dump(mode="json")
+def test_configuration_rejects_machine_local_directory() -> None:
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["directory"] = "/example/generated"
 
     with pytest.raises(ValidationError, match="unsupported declared fields: directory"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
-def test_always_null_legacy_fields_stay_out_of_package_identity() -> None:
+def test_always_null_legacy_fields_stay_out_of_configuration_identity() -> None:
     # Refused when non-null, or absent, so hashing a constant only makes removal a rehash
     # later. A source adapter that IS declared is serialized and hashed, so that a version stored by
     # an earlier release keeps its checksum; validation and the start of a run refuse it (spec 031).
     # See tests/runtime_schema/test_registered_source_declaration.py.
-    declared_content = _credential_package().declared_content()
+    declared_content = _credential_configuration().declared_content()
 
     assert "adapters_path" not in declared_content["configuration"]
     for role in ("source", "destination"):
         assert "adapter" not in declared_content["configuration"][role]
 
 
-def test_package_rejects_machine_local_adapter_path() -> None:
-    data = _credential_package().model_dump(mode="json")
+def test_configuration_rejects_machine_local_adapter_path() -> None:
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["adapters_path"] = ["/home/alice/custom-adapters"]
 
     with pytest.raises(ValidationError, match="unsupported declared fields: adapters_path"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
-def test_package_rejects_a_custom_destination_adapter_override() -> None:
+def test_configuration_rejects_a_custom_destination_adapter_override() -> None:
     # The destination owns the schema-discovery and saved-plan write seams, which this
     # release qualifies only for the bundled Infrahub adapter.
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["destination"]["adapter"] = "evil.module:CustomSync"
 
     with pytest.raises(ValidationError, match="unsupported declared fields: adapter"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
-def test_package_rejects_a_filesystem_source_adapter_override() -> None:
-    data = _credential_package().model_dump(mode="json")
+def test_configuration_rejects_a_filesystem_source_adapter_override() -> None:
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["adapter"] = "./evil/module.py:CustomSync"
 
     with pytest.raises(ValidationError, match="unsupported adapter specification"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
-def test_package_rejects_nested_fields_legacy_models_would_ignore() -> None:
-    data = _credential_package().model_dump(mode="json")
+def test_configuration_rejects_nested_fields_legacy_models_would_ignore() -> None:
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["ignored"] = "would-not-be-hashed"
 
     with pytest.raises(ValidationError, match=r"configuration\.source contains unsupported declared fields: ignored"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
 @pytest.mark.parametrize("value", [datetime(2026, 8, 12, tzinfo=UTC), ("not", "json"), {1: "non-string-key"}])
-def test_package_rejects_non_json_values(value: object) -> None:
-    data = _credential_package().model_dump(mode="json")
+def test_configuration_rejects_non_json_values(value: object) -> None:
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["settings"]["unexpected"] = value
 
     with pytest.raises(ValidationError, match=r"non-JSON|non-string"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
-def test_package_rejects_non_finite_numbers() -> None:
-    data = _credential_package().model_dump(mode="json")
+def test_configuration_rejects_non_finite_numbers() -> None:
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["settings"]["timeout"] = float("nan")
 
     with pytest.raises(ValidationError, match="non-finite"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
-def test_package_rejects_recursive_declarations() -> None:
-    data = _credential_package().model_dump(mode="json")
+def test_configuration_rejects_recursive_declarations() -> None:
+    data = _credential_configuration().model_dump(mode="json")
     recursive: dict[str, object] = {}
     recursive["self"] = recursive
     data["configuration"]["source"]["settings"]["recursive"] = recursive
 
     with pytest.raises(ValidationError, match="recursive mapping"):
-        ConfigurationPackage.model_validate(data)
+        SyncConfiguration.model_validate(data)
 
 
 _DELETE_SCHEMA_FIELD = object()
@@ -751,9 +751,9 @@ _REJECTED_CREDENTIAL_VALUE_CANARY = "rejected-credential-value-canary"
         ),
         pytest.param(("configuration", "name"), 123, "/configuration/name: wrong type", id="string-type"),
         pytest.param(
-            ("package_metadata", "z"),
+            ("configuration_metadata", "z"),
             _REJECTED_CREDENTIAL_VALUE_CANARY,
-            "/package_metadata/z: unsupported declared field",
+            "/configuration_metadata/z: unsupported declared field",
             id="extra-field",
         ),
         pytest.param(
@@ -807,7 +807,7 @@ def test_safe_parse_reports_actionable_schema_validation_failures(
     invalid_value: object,
     expected_failure: str,
 ) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     target = data
     for component in field_path[:-1]:
         target = target[component]
@@ -816,11 +816,11 @@ def test_safe_parse_reports_actionable_schema_validation_failures(
     else:
         target[field_path[-1]] = invalid_value
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
-    assert message == f"configuration package is invalid at {expected_failure}"
+    assert message == f"sync configuration is invalid at {expected_failure}"
     assert _REJECTED_CREDENTIAL_VALUE_CANARY not in message
 
 
@@ -828,14 +828,14 @@ def test_safe_parse_reports_actionable_schema_validation_failures(
 def test_safe_parse_rejects_surrogate_string_values_without_echo(codepoint: int) -> None:
     canary = "surrogate-value-canary"
     surrogate = chr(codepoint)
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["name"] = f"{canary}{surrogate}"
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
-    assert message == "configuration package is invalid at /configuration/name: invalid Unicode surrogate"
+    assert message == "sync configuration is invalid at /configuration/name: invalid Unicode surrogate"
     assert len(message.splitlines()) == 1
     assert all(character.isprintable() for character in message)
     assert surrogate not in message
@@ -857,7 +857,7 @@ def test_safe_parse_preserves_locations_for_non_json_failures(failure_kind: str,
     location_canary = "invalid\n\u202e~/"
     visible_location = r"invalid\\n\\u202e~0~1"
     type_name_canary = "RejectedTypeNameCanary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     settings = data["configuration"]["source"]["settings"]
     expected_location = f"/configuration/source/settings/{visible_location}"
 
@@ -885,11 +885,11 @@ def test_safe_parse_preserves_locations_for_non_json_failures(failure_kind: str,
     else:
         settings[location_canary] = type(type_name_canary, (), {})()
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
-    assert message == f"configuration package is invalid at {expected_location}: {reason}"
+    assert message == f"sync configuration is invalid at {expected_location}: {reason}"
     assert len(message.splitlines()) == 1
     assert all(character.isprintable() for character in message)
     assert "\n" not in message
@@ -929,13 +929,13 @@ def test_native_validation_failure_rejects_unsafe_context_pointers(
 ) -> None:
     errors = [{"type": error_type, "loc": ("configuration", "source"), "ctx": context}]
     monkeypatch.setattr(ValidationError, "errors", lambda _error, **_kwargs: errors)
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     del data["configuration"]["name"]
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
-    assert str(caught.value) == f"configuration package is invalid at /configuration/source: {safe_reason}"
+    assert str(caught.value) == f"sync configuration is invalid at /configuration/source: {safe_reason}"
     assert "canary" not in str(caught.value)
 
 
@@ -964,13 +964,13 @@ def test_native_validation_failure_rejects_pointer_string_subclasses_without_cal
         }
     ]
     monkeypatch.setattr(ValidationError, "errors", lambda _error, **_kwargs: errors)
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     del data["configuration"]["name"]
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
-    assert str(caught.value) == "configuration package is invalid at /configuration/source: invalid JSON value"
+    assert str(caught.value) == "sync configuration is invalid at /configuration/source: invalid JSON value"
     assert not pointer.callback_called
     assert "canary" not in str(caught.value)
 
@@ -1010,11 +1010,11 @@ def test_safe_parse_rejects_forged_custom_error_context(
     }
     forged_mapping = _ForgedValidationContext(error_type, context)
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(forged_mapping)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(forged_mapping)
 
     message = str(caught.value)
-    assert message == "configuration package is invalid at /: non-JSON value"
+    assert message == "sync configuration is invalid at /: non-JSON value"
     assert not forged_mapping.items_called
     assert len(message.splitlines()) == 1
     assert all(character.isprintable() for character in message)
@@ -1034,15 +1034,15 @@ def test_safe_parse_rejects_forged_custom_error_context(
     ],
 )
 def test_safe_parse_rejects_native_subclasses_without_callbacks(value: object) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["settings"]["hostile\n\u202e~/"] = value
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
     assert message == (
-        r"configuration package is invalid at /configuration/source/settings/hostile\\n\\u202e~0~1: non-JSON value"
+        r"sync configuration is invalid at /configuration/source/settings/hostile\\n\\u202e~0~1: non-JSON value"
     )
     assert not cast("Any", value).callback_called
     assert len(message.splitlines()) == 1
@@ -1061,16 +1061,16 @@ def test_safe_parse_rejects_native_subclasses_without_callbacks(value: object) -
         "int",
         "float",
         "dict-subclass",
-        "constructed-package",
-        "package-subclass",
-        "valid-package",
+        "constructed-configuration",
+        "configuration-subclass",
+        "valid-configuration",
     ],
 )
 def test_safe_parse_rejects_non_dict_roots_without_callbacks(root_kind: str) -> None:
     _SpoofedClassValue.callback_called = False
     _ExecutableDict.callback_called = False
     _ExplosiveConstructedValue.callback_called = False
-    _ExecutableConfigurationPackage.serializer_called = False
+    _ExecutableSyncConfiguration.serializer_called = False
     if root_kind == "spoofed-class":
         value: object = _SpoofedClassValue()
     elif root_kind == "none":
@@ -1085,31 +1085,31 @@ def test_safe_parse_rejects_non_dict_roots_without_callbacks(root_kind: str) -> 
         value = 1.5
     elif root_kind == "dict-subclass":
         value = _ExecutableDict()
-    elif root_kind == "constructed-package":
+    elif root_kind == "constructed-configuration":
         explosive = _ExplosiveConstructedValue()
-        value = ConfigurationPackage.model_construct(
+        value = SyncConfiguration.model_construct(
             format_version=999,
             configuration=explosive,
-            package_metadata=explosive,
+            configuration_metadata=explosive,
         )
-    elif root_kind == "package-subclass":
-        value = _ExecutableConfigurationPackage.model_construct(
+    elif root_kind == "configuration-subclass":
+        value = _ExecutableSyncConfiguration.model_construct(
             format_version=1,
             configuration="not-json",
-            package_metadata=None,
+            configuration_metadata=None,
         )
     else:
-        value = _credential_package()
+        value = _credential_configuration()
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(value)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(value)
 
     message = str(caught.value)
-    assert message == "configuration package is invalid at /: non-JSON value"
+    assert message == "sync configuration is invalid at /: non-JSON value"
     assert not _SpoofedClassValue.callback_called
     assert not _ExecutableDict.callback_called
     assert not _ExplosiveConstructedValue.callback_called
-    assert not _ExecutableConfigurationPackage.serializer_called
+    assert not _ExecutableSyncConfiguration.serializer_called
     assert len(message.splitlines()) == 1
     assert all(character.isprintable() for character in message)
     assert "canary" not in message
@@ -1122,14 +1122,14 @@ def test_safe_parse_names_unknown_adapter_field_without_echoing_its_value() -> N
         "url-query-canary",
         "url-fragment-canary",
     )
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["setings"] = {
         "token": canaries[0],
         "url": f"https://user:{canaries[1]}@example.test/path?token={canaries[2]}#{canaries[3]}",
     }
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
     assert "/configuration/source/setings: unsupported declared field" in message
@@ -1139,7 +1139,7 @@ def test_safe_parse_names_unknown_adapter_field_without_echoing_its_value() -> N
 
 def test_safe_parse_names_unknown_nested_mapping_field_without_echoing_its_value() -> None:
     canary = "nested-field-value-canary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["schema_mapping"] = [
         {
             "name": "Device",
@@ -1147,8 +1147,8 @@ def test_safe_parse_names_unknown_nested_mapping_field_without_echoing_its_value
         }
     ]
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
     assert "/configuration/schema_mapping/0/fields/0/maping: unsupported declared field" in message
@@ -1177,11 +1177,11 @@ def test_safe_parse_names_unknown_nested_mapping_field_without_echoing_its_value
 )
 def test_safe_parse_renders_unknown_field_controls_without_echoing_values(control: str, visible: str) -> None:
     canary = "control-field-value-canary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"][f"bad{control}field~/"] = canary
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
     assert f"/configuration/source/bad{visible}field~0~1: unsupported declared field" in message
@@ -1211,10 +1211,10 @@ def test_safe_parse_distinguishes_controls_from_literal_escape_text(control: str
     canaries = ("control-value-canary", "literal-value-canary")
     messages = []
     for field_name, canary in ((f"bad{control}field~/", canaries[0]), (f"bad{visible}field~/", canaries[1])):
-        data = _credential_package().model_dump(mode="json")
+        data = _credential_configuration().model_dump(mode="json")
         data["configuration"]["source"][field_name] = canary
-        with pytest.raises(ConfigurationPackageParseError) as caught:
-            parse_configuration_package(data)
+        with pytest.raises(SyncConfigurationParseError) as caught:
+            parse_sync_configuration(data)
         messages.append(str(caught.value))
 
     literal_visible = visible.replace("\\", r"\\")
@@ -1229,11 +1229,11 @@ def test_safe_parse_distinguishes_controls_from_literal_escape_text(control: str
 
 def test_safe_parse_preserves_printable_unicode_in_unknown_field_locations() -> None:
     canary = "printable-unicode-value-canary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["café-東京-😀~/"] = canary
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
     assert "/configuration/source/café-東京-😀~0~1: unsupported declared field" in message
@@ -1242,14 +1242,14 @@ def test_safe_parse_preserves_printable_unicode_in_unknown_field_locations() -> 
 
 def test_inline_credential_is_refused_without_echoing_value() -> None:
     canary = "canary-inline-secret"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     # A block that names a stored credential declares no token setting, so this block names none.
     del data["configuration"]["source"]["credential"]
     data["configuration"]["source"]["settings"]["token"] = canary
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert "inline credential" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1257,7 +1257,7 @@ def test_inline_credential_is_refused_without_echoing_value() -> None:
 
 def test_prometheus_custom_headers_are_refused_without_echoing_values() -> None:
     canary = "prometheus-inline-canary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": "prometheus",
         "settings": {
@@ -1265,10 +1265,10 @@ def test_prometheus_custom_headers_are_refused_without_echoing_values() -> None:
             "headers": {"Authorization": f"Bearer {canary}"},
         },
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert "unsupported declared settings" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1276,7 +1276,7 @@ def test_prometheus_custom_headers_are_refused_without_echoing_values() -> None:
 
 def test_generic_rest_api_custom_headers_are_refused_without_echoing_values() -> None:
     canary = "generic-rest-api-inline-canary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": "genericrestapi",
         "settings": {
@@ -1284,10 +1284,10 @@ def test_generic_rest_api_custom_headers_are_refused_without_echoing_values() ->
             "headers": {"Authorization": f"Bearer {canary}"},
         },
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert "unsupported declared settings" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1362,7 +1362,7 @@ def test_unproved_adapter_settings_are_refused_without_echoing_values(
     value: object,
     canary: str,
 ) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     settings = {"url": "https://source.example", setting: value}
     if setting == "base_url":
         settings.pop("url")
@@ -1370,10 +1370,10 @@ def test_unproved_adapter_settings_are_refused_without_echoing_values(
         "name": adapter_name,
         "settings": settings,
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert "unsupported declared settings" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1381,7 +1381,7 @@ def test_unproved_adapter_settings_are_refused_without_echoing_values(
 
 def test_unsupported_adapter_settings_name_fields_in_stable_order_without_echoing_values() -> None:
     canaries = ("alpha-setting-value-canary", "zulu-setting-value-canary")
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": "netbox",
         "settings": {
@@ -1390,10 +1390,10 @@ def test_unsupported_adapter_settings_name_fields_in_stable_order_without_echoin
             "alpha_setting": canaries[0],
         },
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message == (
@@ -1405,7 +1405,7 @@ def test_unsupported_adapter_settings_name_fields_in_stable_order_without_echoin
 
 def test_unsupported_adapter_settings_render_hostile_names_safely_without_echoing_values() -> None:
     canaries = ("literal-slash-value-canary", "newline-value-canary", "c1-value-canary")
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": "netbox",
         "settings": {
@@ -1415,10 +1415,10 @@ def test_unsupported_adapter_settings_render_hostile_names_safely_without_echoin
             "bad\x85field~/": canaries[2],
         },
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     expected_names = json.dumps(
@@ -1430,15 +1430,15 @@ def test_unsupported_adapter_settings_render_hostile_names_safely_without_echoin
 
 
 def _unsupported_adapter_settings_message(settings: Mapping[str, object]) -> str:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": "netbox",
         "settings": {"url": "https://source.example", **settings},
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     return str(caught.value)
 
@@ -1499,16 +1499,16 @@ def test_generic_rest_schema_mapping_endpoints_are_secret_safe(
     mapping: str,
     canary: str,
 ) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": adapter_name,
         "settings": {"url": "https://source.example", "auth_method": "none"},
     }
     data["configuration"]["schema_mapping"] = [{"name": "Device", "mapping": mapping}]
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert "/configuration/schema_mapping/0/mapping" in str(caught.value)
     assert "relative request path" in str(caught.value)
@@ -1517,7 +1517,7 @@ def test_generic_rest_schema_mapping_endpoints_are_secret_safe(
 
 @pytest.mark.parametrize("adapter_name", ["genericrestapi", "peeringmanager"])
 def test_generic_rest_schema_mapping_accepts_relative_resource_paths(adapter_name: str) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": adapter_name,
         "settings": {"url": "https://source.example", "auth_method": "none"},
@@ -1527,7 +1527,7 @@ def test_generic_rest_schema_mapping_accepts_relative_resource_paths(adapter_nam
         {"name": "Interface", "mapping": "/api/v1/interfaces"},
     ]
 
-    validate_package_credentials(ConfigurationPackage.model_validate(data), declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(SyncConfiguration.model_validate(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_closed_registered_settings_do_not_change_legacy_sync_config() -> None:
@@ -1602,7 +1602,7 @@ def test_url_settings_refuse_credential_bearing_forms_without_echo(
     value: str,
     canary: str,
 ) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     settings = {"url": "https://source.example", setting: value}
     if setting == "base_url":
         settings.pop("url")
@@ -1610,10 +1610,10 @@ def test_url_settings_refuse_credential_bearing_forms_without_echo(
         "name": adapter_name,
         "settings": settings,
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert "cannot contain user information, query parameters, or fragments" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1635,9 +1635,9 @@ def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_s
         sys.path.insert(0, {repository!r})
 
         from infrahub_sync.configuration import (
-            ConfigurationPackage,
+            SyncConfiguration,
             CredentialConfigurationError,
-            validate_package_credentials,
+            validate_configuration_credentials,
         )
         from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
         from tests.declaration_sources import InMemoryDeclarationSource, reference_rest_declaration
@@ -1645,7 +1645,7 @@ def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_s
         infrahub = PACKAGED_DECLARATIONS.get("infrahub")
         declarations = InMemoryDeclarationSource([reference_rest_declaration(), infrahub])
 
-        package = ConfigurationPackage.model_validate(
+        sync_configuration = SyncConfiguration.model_validate(
             {{
                 "format_version": 1,
                 "configuration": {{
@@ -1662,7 +1662,7 @@ def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_s
             }}
         )
         try:
-            validate_package_credentials(package, declarations=declarations)
+            validate_configuration_credentials(sync_configuration, declarations=declarations)
         except CredentialConfigurationError as exc:
             print(exc)
         """
@@ -1687,12 +1687,12 @@ def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_s
 
 def test_non_string_url_setting_gets_type_diagnostic_without_echoing_value() -> None:
     canary = "non-string-url-value-canary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["settings"]["url"] = {"nested": canary}
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message == "/configuration/source/settings/url must be declared as a string"
@@ -1702,15 +1702,15 @@ def test_non_string_url_setting_gets_type_diagnostic_without_echoing_value() -> 
 def test_store_inline_credential_is_refused_without_echoing_value() -> None:
     """Store inline credential is refused without echoing value."""
     canary = "store-inline-secret"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["store"] = {
         "type": "redis",
         "settings": {"host": "localhost", "password": canary},
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
     assert canary not in str(caught.value)
@@ -1720,15 +1720,15 @@ def test_store_inline_credential_is_refused_without_echoing_value() -> None:
 def test_redis_store_rejects_undeclared_credential_settings(setting: str) -> None:
     """Redis stores with undeclared credential settings fail with the fixed refusal and leak no secret."""
     canary = "undeclared-store-secret"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["store"] = {
         "type": "redis",
         "settings": {"host": "localhost", setting: canary},
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
     assert canary not in str(caught.value)
@@ -1737,15 +1737,15 @@ def test_redis_store_rejects_undeclared_credential_settings(setting: str) -> Non
 def test_redis_store_refusal_omits_control_names_and_values() -> None:
     """Redis store refusal omits control names and values."""
     canary = "store-control-value-canary"
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["store"] = {
         "type": "redis",
         "settings": {"host": "localhost", "bad\nfield~/": canary},
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message == UNSUPPORTED_STORE_MESSAGE
@@ -1754,9 +1754,9 @@ def test_redis_store_refusal_omits_control_names_and_values() -> None:
 
 
 def test_declared_references_validate_without_resolving_environment() -> None:
-    package = _credential_package()
+    sync_configuration = _credential_configuration()
 
-    validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_all_bundled_adapter_modules_have_static_declarations() -> None:
@@ -1818,14 +1818,14 @@ def test_all_bundled_supported_setting_shapes_validate(capability: AdapterConfig
             "verify_ssl": True,
         },
     }
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": capability.adapter_name,
         "credential": "adapter-credential",
         "settings": settings_by_adapter[capability.adapter_name],
     }
 
-    validate_package_credentials(ConfigurationPackage.model_validate(data), declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(SyncConfiguration.model_validate(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_capability_lookup_is_exact_and_unknown_is_refused() -> None:
@@ -1835,17 +1835,17 @@ def test_capability_lookup_is_exact_and_unknown_is_refused() -> None:
             get_adapter_capabilities(unregistered, declarations=PACKAGED_DECLARATIONS)
 
 
-def test_case_variant_adapter_name_cannot_split_package_identity() -> None:
-    # A folded match would let two packages validate identically under different checksums.
-    data = _credential_package().model_dump(mode="json")
+def test_case_variant_adapter_name_cannot_split_configuration_identity() -> None:
+    # A folded match would let two sync configurations validate identically under different checksums.
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["name"] = "NetBox"
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
-    assert package.checksum() != _credential_package().checksum()
+    assert sync_configuration.checksum() != _credential_configuration().checksum()
     # OES-15: every validation refusal is one exception type now. The narrow type still exists
     # where it belongs, pinned by test_capability_lookup_is_exact_and_unknown_is_refused.
     with pytest.raises(CredentialConfigurationError, match="no configuration capability declaration"):
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_source_only_capability_cannot_claim_destination_writes() -> None:
@@ -1912,21 +1912,21 @@ def test_capability_rejects_unsupported_literal_values(
 
 
 def test_wrong_adapter_role_is_refused() -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["destination"] = {"name": "netbox", "settings": {}}
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError, match="does not support the destination role"):
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_peering_manager_destination_is_refused() -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["destination"] = {"name": "peeringmanager", "settings": {}}
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError, match="does not support the destination role"):
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_findings_use_deterministic_interface_order() -> None:
@@ -2023,40 +2023,40 @@ def test_endpoint_settings_separate_absolute_bases_from_relative_paths(
     value: str,
     expected: str,
 ) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": "genericrestapi",
         "credential": "netbox-token",
         "settings": {"url": "https://api.example", setting_name: value},
     }
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == f"/configuration/source/settings/{setting_name} {expected}"
 
 
 @pytest.mark.parametrize("endpoint", ["/api/v1", "api", "api/v1/", ""], ids=["rooted", "bare", "trailing", "empty"])
 def test_relative_endpoint_forms_remain_accepted(endpoint: str) -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"] = {
         "name": "genericrestapi",
         "credential": "netbox-token",
         "settings": {"url": "https://api.example", "api_endpoint": endpoint},
     }
 
-    validate_package_credentials(ConfigurationPackage.model_validate(data), declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(SyncConfiguration.model_validate(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_unknown_store_type_with_settings_is_refused_not_a_key_error() -> None:
     """Unknown store type with settings is refused not a key error."""
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["store"] = {"type": "mystery", "settings": {"url": "redis://localhost"}}
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
 
@@ -2089,12 +2089,12 @@ def test_credential_paths_must_render_identically_wherever_they_are_built(path: 
 
 def test_credential_validation_diagnostics_are_bounded_like_the_parse_boundary() -> None:
     hostile = "k" * 5000
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["settings"][hostile] = 1
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert len(message) < 512
@@ -2103,12 +2103,12 @@ def test_credential_validation_diagnostics_are_bounded_like_the_parse_boundary()
 
 
 def test_bounded_setting_name_list_reports_what_it_omitted() -> None:
-    data = _credential_package().model_dump(mode="json")
+    data = _credential_configuration().model_dump(mode="json")
     data["configuration"]["source"]["settings"].update({f"bad{index:02}": 1 for index in range(40)})
-    package = ConfigurationPackage.model_validate(data)
+    sync_configuration = SyncConfiguration.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message.endswith("and 24 more")

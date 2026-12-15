@@ -46,7 +46,7 @@ CANDIDATE_VERSION = re.compile(
 CANDIDATE_NUMBER = re.compile(r"\bCandidate\s+\d+\b", re.IGNORECASE)
 
 # Literal PEP 440 parsing examples in container-image.mdx, not a candidate reference.
-CONTAINER_IMAGE_DOC = DOCS_ROOT / "container-image.mdx"
+CONTAINER_IMAGE_DOC = DOCS_ROOT / "deploy" / "install" / "container-image.mdx"
 CONTAINER_IMAGE_ALLOWED_VERSIONS = ("3.0.0-a1", "3.0.0alpha1", "v3.0.0a1", "3.0.0a1")
 
 # The range of Sync versions that the maintained adapter projects require, shown in examples.

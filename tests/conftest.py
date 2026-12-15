@@ -201,7 +201,7 @@ def netbox_runs_without_adapter_row(monkeypatch: pytest.MonkeyPatch) -> Iterator
 
     The loading step refuses such a run with `adapter-not-installed`, and a run takes its
     source classes from its loaded adapter file or, for the Infrahub adapter only, from the Sync
-    package (spec 031, T073). Tests of runs that use NetBox only as the example source do not
+    sync configuration (spec 031, T073). Tests of runs that use NetBox only as the example source do not
     register an adapter file. For them, this fixture:
 
     - lets the loading step return no adapter for a NetBox configuration whose adapter has no

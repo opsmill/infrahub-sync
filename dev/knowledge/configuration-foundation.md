@@ -5,17 +5,17 @@ title: "Configuration foundation"
 ## Configuration foundation
 
 The v3 configuration foundation separates declared configuration from runtime secrets.
-`infrahub_sync.configuration.ConfigurationPackage` is a strict versioned envelope. Its
+`infrahub_sync.configuration.SyncConfiguration` is a strict versioned envelope. Its
 checksum covers only declared JSON content, including the name of the stored credential that
-each adapter block declares and behavior-affecting package metadata. Generated code, local paths, registry identity, and
+each adapter block declares and behavior-affecting sync configuration metadata. Generated code, local paths, registry identity, and
 resolved secret values never enter the checksum.
 
 Durable or public callers parse untrusted declarations with
-`parse_configuration_package()`. This boundary converts Pydantic failures into locations
+`parse_sync_configuration()`. This boundary converts Pydantic failures into locations
 and reason codes without including rejected values. Calling Pydantic's low-level
-`ConfigurationPackage.model_validate()` directly is reserved for already-trusted data.
+`SyncConfiguration.model_validate()` directly is reserved for already-trusted data.
 
-A package never holds a credential value. Each adapter block names one stored credential with
+A sync configuration never holds a credential value. Each adapter block names one stored credential with
 the optional key `credential`, next to `name` and `settings`:
 
 ```yaml
@@ -27,7 +27,7 @@ source:
 ```
 
 The name matches `CREDENTIAL_NAME_PATTERN` in `configuration/models.py`. The key is serialized
-only when the block declares it, so a package that names no credential keeps the declared
+only when the block declares it, so a sync configuration that names no credential keeps the declared
 content and the checksum it had before the key existed. Pointing a block to another credential
 changes the checksum; changing the stored value does not.
 
@@ -40,7 +40,7 @@ records the decision. The parts in `infrahub_sync/configuration/` are:
   block needs and the setting each one fills. It reads `credential_fields` of the adapter's
   declaration. An adapter with an `auth_method` setting needs the fields of that method.
 - **A credential setting is refused in `settings`.** A block that names a credential and also
-  declares one of its credential settings is refused when the package is parsed. A block that
+  declares one of its credential settings is refused when the sync configuration is parsed. A block that
   names none and holds a value at a credential setting path gets the finding
   `inline-credential-value`. A block that names a credential that its adapter and `auth_method`
   do not use gets `credential-not-used`.
@@ -52,11 +52,11 @@ records the decision. The parts in `infrahub_sync/configuration/` are:
   settings as registered, and `select_runtime_credential` in `credentials.py` then reads the
   setting only, never an environment variable.
 
-Outside a registered package, `select_runtime_credential` still reads the adapter's environment
+Outside a registered sync configuration, `select_runtime_credential` still reads the adapter's environment
 variables, such as `NETBOX_TOKEN`, before the setting. The adapter code names the variables in
 each call. `run_remote_request`, the entry point of the retired direct Prefect flow, uses that branch: it builds its instance from
 a v2 file without the registered marker. The Sync service and its worker never take that branch
-for a registered package.
+for a registered sync configuration.
 
 ### The removed credential format
 
@@ -64,14 +64,14 @@ An earlier build declared a top-level `credentials` block with an `env` provider
 `{"$credential": "<name>"}` node at each credential setting. Both are removed
 (`removed_credential_format.py`):
 
-- `parse_configuration_package` refuses new input that holds a `credentials` key, empty or not,
+- `parse_sync_configuration` refuses new input that holds a `credentials` key, empty or not,
   or a `$credential` key in any mapping. The reason names `credential: <name>` and nothing of the
-  refused package.
-- Content read from the product store goes through `parse_stored_configuration_package` in
-  `stored_package.py`. The earlier build wrote an empty `credentials` block into every version,
+  refused sync configuration.
+- Content read from the product store goes through `parse_stored_sync_configuration` in
+  `stored_configuration.py`. The earlier build wrote an empty `credentials` block into every version,
   and the stored checksum covers it. The function ignores an empty block and returns the checksum
   of the content with the block, so such a version keeps the checksum that its runs and its saved
-  plans hold. Compare that checksum, not `package.checksum()`, with the stored
+  plans hold. Compare that checksum, not `configuration.checksum()`, with the stored
   one.
 - Stored content with a `credentials` block that holds an entry, or with a `$credential`
   reference, raises `RemovedCredentialFormatError`. The routes that start a stage answer
@@ -85,13 +85,13 @@ rather than formatting its own.
 
 The product store owns an append-only registry. A configuration has a server-generated
 `config_id` and immutable versions numbered by an integer `registry_version` starting at 1 and
-scoped to that `config_id`. A version row also carries the `package_checksum` and the declared
+scoped to that `config_id`. A version row also carries the `configuration_checksum` and the declared
 content that produced it. Nothing updates or deletes a version.
 
 `registry_version` is deliberately not called `config_version`. That name already belongs to the
 saved-plan value in `infrahub_sync/plan/config_version.py`: an opaque printable-ASCII string,
 compared for equality and never parsed, which `product_runs.configuration_reference` already
-stores. Runs and plans bind to `(config_id, registry_version, package_checksum)`; the saved-plan
+stores. Runs and plans bind to `(config_id, registry_version, configuration_checksum)`; the saved-plan
 manifest keeps its own `config_version` field. Two names, two concepts, one table — keep them
 apart.
 
@@ -99,7 +99,7 @@ Registering a checksum that already exists under a configuration returns the exi
 writes no row. A new checksum takes the next integer, allocated with the store's existing
 idiom: read `MAX + 1`, insert, catch the uniqueness violation, retry within a bounded budget,
 raise a typed error on exhaustion. Uniqueness is enforced by indexes on `(config_id,
-registry_version)` and `(config_id, package_checksum)`, so identical content under two different
+registry_version)` and `(config_id, configuration_checksum)`, so identical content under two different
 configurations is accepted — configurations are independent, not deduplicated against each other.
 Because a losing writer recomputes `MAX + 1` on a fresh connection and an exhausted one never
 commits, the sequence cannot develop gaps.
@@ -124,7 +124,7 @@ connection mid-DDL aborts the transaction and discards uncommitted `CREATE TABLE
 
 #### The run-binding columns are inert on purpose
 
-`product_runs` carries nullable `config_id`, `registry_version`, and `package_checksum` columns
+`product_runs` carries nullable `config_id`, `registry_version`, and `configuration_checksum` columns
 that **no code path reads or writes**, and `ProductRun` has no matching fields. They are not dead
 code and not an oversight: the columns exist so the write-time constraint below can exist before
 any writer does. The later change that binds registered runs owns the model fields and the
@@ -139,10 +139,10 @@ enforcement to hold, so the existence check requires both before it skips recrea
 
 ### Declaring adapter configuration capabilities
 
-Every adapter that a package names needs a declaration: one JSON document that Sync reads as
+Every adapter that a sync configuration names needs a declaration: one JSON document that Sync reads as
 data, without importing or running code of the adapter. It names the adapter's roles, its closed
 set of allowed settings, its credential setting paths, the stored fields that fill them, whether it
-extracts incrementally, the rules that Sync applies to a package, the entry of its classes, and
+extracts incrementally, the rules that Sync applies to a sync configuration, the entry of its classes, and
 the module prefixes of its request errors.
 Credential paths must be inside the allowed setting set. It never contains clients, connections,
 credentials, or orchestration objects. `infrahub_sync/adapter_files/declaration.py` reads it with
@@ -163,40 +163,40 @@ for that adapter. A rule that a declaration names, such as
 `relative-mapping-endpoints`, is applied by `apply_rules` in `declaration.py`.
 
 A reader of these facts takes a `DeclarationSource` from its caller and never chooses one.
-Registration and validation of a package use `RegistryDeclarationSource`
+Registration and validation of a sync configuration use `RegistryDeclarationSource`
 (`product_store/adapter_versions.py`): the declaration of the source adapter is the one of the
 adapter version that the configuration uses, the version that the request names, or, for a new
 configuration, the newest registered version that supports the running Sync version
 ([ADR 0060](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0060-a-configuration-uses-one-adapter-version.md)).
-The declaration of `infrahub` comes from the Sync package. Validation of a package whose source
+The declaration of `infrahub` comes from the Sync package. Validation of a sync configuration whose source
 names an adapter with no registered version gives the finding `missing-adapter`, because Sync
 cannot prove which of its settings are credentials.
 
 The version-1 envelope refuses `adapters_path` and per-role `adapter` overrides. Those
-fields select machine-local or arbitrary adapter code that no declaration describes. A package
+fields select machine-local or arbitrary adapter code that no declaration describes. A sync configuration
 that sets `source.adapter` gets the finding `adapter-override-not-supported`. Because the fields
-are always absent from an accepted package, they are excluded from the declared content the
+are always absent from an accepted sync configuration, they are excluded from the declared content the
 checksum covers. A configuration version registered with `source.adapter` before this rule stays
 readable.
 Adapter names match the registered declaration exactly: a case variant is refused rather
 than folded, because the name is hashed as declared and every consumer resolves it
 verbatim. V3 keeps sync data in memory and refuses every non-null `store` block,
 including Redis. Remove the block before registration. For an already registered
-package, register a new version without the block and use that version for new runs.
+sync configuration, register a new version without the block and use that version for new runs.
 
-Registered version-1 packages also refuse adapter settings
+Registered version-1 sync configurations also refuse adapter settings
 outside each adapter's declaration, including custom HTTP headers and request parameters
 on Prometheus, GenericRESTAPI, and its PeeringManager subclass. Declared URLs, base URLs,
 and endpoint paths cannot contain user information, query parameters, or fragments.
 Declared `url` and `base_url` must be absolute `http` or `https` URLs; `api_endpoint` and
 `endpoint` must be relative paths carrying neither scheme nor authority.
-GenericRESTAPI and PeeringManager packages cannot select alternate URL or credential
+GenericRESTAPI and PeeringManager sync configurations cannot select alternate URL or credential
 environment variables; their schema-mapping request endpoints must be relative paths
 without authority, user information, queries, or fragments. Name a stored credential in the
 block instead. These restrictions apply to the registered
-package contract without changing the legacy `SyncConfig` runtime surface.
+sync configuration contract without changing the legacy `SyncConfig` runtime surface.
 
-The `config.yml` files under `examples/` remain legacy filesystem `SyncConfig` inputs, not package
+The `config.yml` files under `examples/` remain legacy filesystem `SyncConfig` inputs, not sync configuration
 declarations ready for registration. Before registration, remove credential-bearing values
 and placeholders from `settings` and name a stored credential in each block. Convert non-secret settings and
 placeholders, such as ACI `url` and `verify`, to valid declared literal values or another

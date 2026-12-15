@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sync.configuration import CredentialConfigurationError, parse_configuration_package
+from infrahub_sync.configuration import CredentialConfigurationError, parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.credentials import is_registered_context
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,8 +33,8 @@ def _digest(value: object) -> str:
 
 
 def _content(source: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Return a package whose source names a stored credential; the destination names none."""
-    data = package_data()
+    """Return a sync configuration whose source names a stored credential; the destination names none."""
+    data = configuration_data()
     data["configuration"]["source"]["credential"] = "source-credential"
     if source is not None:
         data["configuration"]["source"] = {**source, "credential": "source-credential"}
@@ -42,25 +42,28 @@ def _content(source: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def test_a_released_token_fills_the_token_setting(tmp_path: Path) -> None:
-    package = parse_configuration_package(_content())
+    sync_configuration = parse_sync_configuration(_content())
 
     instance = resolve_runtime_instance(
-        package, directory=str(tmp_path), released={"source": {"token": TOKEN}}, declarations=PACKAGED_DECLARATIONS
+        sync_configuration,
+        directory=str(tmp_path),
+        released={"source": {"token": TOKEN}},
+        declarations=PACKAGED_DECLARATIONS,
     )
 
     settings = instance.source.settings
     assert settings is not None
     assert _digest(settings["token"]) == _digest(TOKEN)
     assert is_registered_context(settings)
-    # The runtime model has no `credential` key: the name belongs to the package.
+    # The runtime model has no `credential` key: the name belongs to the sync configuration.
     assert getattr(instance.source, "credential", None) is None
 
 
 def test_a_block_that_names_no_credential_takes_no_released_value(tmp_path: Path) -> None:
-    package = parse_configuration_package(_content())
+    sync_configuration = parse_sync_configuration(_content())
 
     instance = resolve_runtime_instance(
-        package,
+        sync_configuration,
         directory=str(tmp_path),
         released={"source": {"token": TOKEN}, "destination": {"token": TOKEN}},
         declarations=PACKAGED_DECLARATIONS,
@@ -95,10 +98,10 @@ def test_a_block_that_names_no_credential_takes_no_released_value(tmp_path: Path
 def test_the_field_map_of_the_adapter_decides_which_setting_a_field_fills(
     tmp_path: Path, source: dict[str, Any], released: dict[str, str], filled: dict[str, str]
 ) -> None:
-    package = parse_configuration_package(_content(source))
+    sync_configuration = parse_sync_configuration(_content(source))
 
     instance = resolve_runtime_instance(
-        package, directory=str(tmp_path), released={"source": released}, declarations=PACKAGED_DECLARATIONS
+        sync_configuration, directory=str(tmp_path), released={"source": released}, declarations=PACKAGED_DECLARATIONS
     )
 
     settings = instance.source.settings
@@ -109,10 +112,10 @@ def test_the_field_map_of_the_adapter_decides_which_setting_a_field_fills(
 
 
 def test_only_the_settings_of_the_field_map_are_written(tmp_path: Path) -> None:
-    package = parse_configuration_package(_content())
+    sync_configuration = parse_sync_configuration(_content())
 
     instance = resolve_runtime_instance(
-        package,
+        sync_configuration,
         directory=str(tmp_path),
         released={"source": {"token": TOKEN, "username": USERNAME}},
         declarations=PACKAGED_DECLARATIONS,
@@ -124,18 +127,18 @@ def test_only_the_settings_of_the_field_map_are_written(tmp_path: Path) -> None:
 
 
 def test_a_block_whose_values_were_not_released_is_refused(tmp_path: Path) -> None:
-    package = parse_configuration_package(_content())
+    sync_configuration = parse_sync_configuration(_content())
 
     with pytest.raises(CredentialConfigurationError, match="source block names a stored credential"):
-        resolve_runtime_instance(package, directory=str(tmp_path), declarations=PACKAGED_DECLARATIONS)
+        resolve_runtime_instance(sync_configuration, directory=str(tmp_path), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_released_values_without_a_needed_field_are_refused_and_show_no_value(tmp_path: Path) -> None:
-    package = parse_configuration_package(_content())
+    sync_configuration = parse_sync_configuration(_content())
 
     with pytest.raises(CredentialConfigurationError, match="do not hold the fields token") as refused:
         resolve_runtime_instance(
-            package,
+            sync_configuration,
             directory=str(tmp_path),
             released={"source": {"password": PASSWORD}},
             declarations=PACKAGED_DECLARATIONS,
@@ -146,10 +149,10 @@ def test_released_values_without_a_needed_field_are_refused_and_show_no_value(tm
 
 
 def test_a_source_that_is_not_resolved_takes_no_released_value(tmp_path: Path) -> None:
-    package = parse_configuration_package(_content())
+    sync_configuration = parse_sync_configuration(_content())
 
     instance = resolve_runtime_instance(
-        package,
+        sync_configuration,
         directory=str(tmp_path),
         resolve_source_credentials=False,
         released={"source": {"token": TOKEN}},

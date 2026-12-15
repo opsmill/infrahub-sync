@@ -129,7 +129,7 @@ they receive.
 Three families need more detail than the tables give:
 
 - **Saved-plan apply** plans and applies through the Sync API of the development stack: the
-  test registers a bounded package, and the worker of the stack runs it with the installed
+  test registers a bounded sync configuration, and the worker of the stack runs it with the installed
   NetBox adapter version. The test process resolves no source adapter. It needs a NetBox seeded with
   the fixed dataset the test module's own docstring describes (sites `site-a`/`site-b`/`site-c`,
   racks `rack-site-<x>-<n>`, devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`), which the worker
@@ -149,7 +149,7 @@ Three families need more detail than the tables give:
   [the `from-netbox` example check](#the-from-netbox-example-check). Each dataset replaces
   the whole NetBox database. Start the development stack after NetBox, so that `dev.infrahub`
   connects the worker to NetBox and stores the credentials `netbox-token` and `infrahub-token`,
-  which the package names. Point
+  which the sync configuration names. Point
   `INFRAHUB_ADDRESS` and
   `INFRAHUB_API_TOKEN` at the Infrahub of that stack with the schema library loaded, and
   `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN` at its Sync API (see step 4 of
@@ -320,7 +320,7 @@ point them at:
 
 ##### The `from-netbox` example check
 
-The `from-netbox` example check runs the shipped `examples/netbox_to_infrahub` package
+The `from-netbox` example check runs the shipped `examples/netbox_to_infrahub` sync configuration
 through the Sync API: register it, then `plan` and `sync` into an Infrahub branch. It is not a
 pytest test. Run it by hand when you change the example mapping, the NetBox adapter, or the
 pinned NetBox image, and record the result in the pull request. The nightly
@@ -342,7 +342,7 @@ Run these commands from the repository root:
    uv run invoke netbox.seed --dataset demo
    ```
 
-2. Start a fresh development stack. The package names the stored credentials `netbox-token`
+2. Start a fresh development stack. The sync configuration names the stored credentials `netbox-token`
    and `infrahub-token`. Once the Sync API runs, `dev.infrahub` stores both through it:
    `infrahub-token` with the stack's Infrahub admin token, and `netbox-token` with the local
    NetBox's development token, because the local NetBox runs. To store another value, export
@@ -381,15 +381,15 @@ Run these commands from the repository root:
    the same way. In that case, load the snapshot. If the Marketplace version differs from the
    snapshot, record the difference in the pull request.
 
-4. Write the local package and register it. The shipped package names the public NetBox
-   demo and an Infrahub on port 8000. `netbox.demo-package --dev-stack` writes
+4. Write the local sync configuration and register it. The shipped sync configuration names the public NetBox
+   demo and an Infrahub on port 8000. `netbox.demo-configuration --dev-stack` writes
    `.netbox/from-netbox.local.yml`, a copy that points at the addresses the worker container
    reaches: NetBox at `http://netbox:8080` and Infrahub at `http://infrahub-server:8000`. The
    mapping and the stored credential names stay the same. Pass `--infrahub-url` to use another
    Infrahub address.
 
    ```bash
-   uv run invoke netbox.demo-package --dev-stack
+   uv run invoke netbox.demo-configuration --dev-stack
    export INFRAHUB_SYNC_API_URL="http://127.0.0.1:8001"
    export INFRAHUB_SYNC_API_TOKEN="infrahub-sync-dev-token"
    uv run infrahub-sync configs register .netbox/from-netbox.local.yml --reason "register the local NetBox demo import"
@@ -439,9 +439,9 @@ The suite sets up the same services as the `from-netbox` check, then runs these 
    kinds that the loaded schema does not have.
 4. It converts the same `config.yml` with `configs convert --live-schema --yes`, using the host
    addresses of NetBox and Infrahub. The conversion reads the NetBox declaration from the stack's
-   Sync API, which needs an installed NetBox adapter version. It then sets the package's addresses to the ones the Sync
+   Sync API, which needs an installed NetBox adapter version. It then sets the sync configuration's addresses to the ones the Sync
    worker reaches on the stack's networks (`http://netbox:8080` and
-   `http://infrahub-server:8000`). It registers the package and runs `plan` on the `v2-gate`
+   `http://infrahub-server:8000`). It registers the sync configuration and runs `plan` on the `v2-gate`
    branch. NetBox does not change between the v2 sync and the plan.
 5. When the plan holds updates, it reads each updated node on the `v2-gate` branch by its kind
    and the destination ID that `runs plan --detail` prints, to get the values v2 wrote.
@@ -594,7 +594,7 @@ uv run invoke dev.smoke
 runs `pytest -m smoke tests/dev_stack/smoke -q` against the running stack. The install reads
 `opsmill/infrahub-sync-adapters` on GitHub at a pinned commit, so the stack needs access to the
 network, and `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` while that repository is private. The NetBox
-package rows of the suite register a package whose source is `netbox`, which registration refuses
+sync configuration rows of the suite register a sync configuration whose source is `netbox`, which registration refuses
 without an installed version. When the Sync API does not answer, `dev.smoke` installs nothing and the
 suite runs. When the Sync API refuses the install, `dev.smoke` stops before the suite runs. It writes: the seed creates a device on `main` and forks the
 `preview-smoke` branch, and the suite drives real plan and apply runs against that branch.
@@ -669,8 +669,8 @@ ordinary Docker and platform skips, so confirm what ran before claiming it passe
 The suite gives `sync-api` a test value of `INFRAHUB_SYNC_ENCRYPTION_KEY`, and gives `sync-api`
 and `sync-worker` a test value of `INFRAHUB_SYNC_WORKER_TOKEN`. The root file sets
 `INFRAHUB_SYNC_API_URL` of the worker itself. No service receives an
-`INFRAHUB_SYNC_CREDENTIAL_*` variable. A test that runs a package creates the stored credentials
-that the package names through the Sync API, with `create_credentials_through_api` in
+`INFRAHUB_SYNC_CREDENTIAL_*` variable. A test that runs a sync configuration creates the stored credentials
+that the sync configuration names through the Sync API, with `create_credentials_through_api` in
 `tests/helpers/stored_credentials.py` and the token of `admin`.
 
 The nightly workflow runs the Compose suite once on `linux/amd64` (`ubuntu-22.04`) and once on
@@ -696,7 +696,7 @@ The suite includes `tests/compose/test_testcontainers_fixture.py`, which needs t
 
 `infrahub_sync.testcontainers` is experimental: its fixture names and settings can change in
 any release. It gives a test class a running Infrahub and a running Sync deployment, so a
-test can register a configuration package, plan it and apply it against a real Infrahub.
+test can register a sync configuration, plan it and apply it against a real Infrahub.
 
 Install the `testcontainers` extra, on Python 3.11 or later:
 
@@ -706,7 +706,7 @@ pip install "infrahub-sync[testcontainers]"
 
 A test class inherits `TestInfrahubSyncDocker`. For each class, it starts Infrahub through
 `infrahub-testcontainers`, then the Sync deployment from the root `docker-compose.yml` that
-the package ships. It connects `sync-worker` to the Infrahub network, so a package reaches
+the package ships. It connects `sync-worker` to the Infrahub network, so a sync configuration reaches
 Infrahub at `http://infrahub-server:8000`. After the class, it stops both deployments and
 removes their volumes. When a test of the class fails, it reports the Sync services' logs
 as a warning.
@@ -764,7 +764,7 @@ publishes the Sync API on a free loopback port; export a port number to choose t
 yourself. The test values are not real credentials. They include a fixed
 `INFRAHUB_SYNC_ENCRYPTION_KEY` and a fixed `INFRAHUB_SYNC_WORKER_TOKEN`
 (`infrahub_sync/testcontainers/helpers.py`). A test creates the stored credentials that its
-package names through the Sync API before it registers the package.
+sync configuration names through the Sync API before it registers the sync configuration.
 
 The Infrahub version comes from `infrahub-testcontainers`: by default it is the version of
 the installed `infrahub-testcontainers` package. The `testcontainers` extra requires

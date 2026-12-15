@@ -4,8 +4,8 @@
 # `msgraphsync` adapter is a source only: it sends GET requests to Graph and
 # never writes to Entra ID.
 #
-# This file is the `configuration` of a configuration package. The example has no
-# package.yml yet: a version of the adapter must first be installed from adapters/msgraphsync/
+# This file is the `configuration` of a sync configuration. The example has no
+# sync-configuration.yml yet: a version of the adapter must first be installed from adapters/msgraphsync/
 # of opsmill/infrahub-sync-adapters (see README.md in this directory).
 #
 # Load schema.yml into Infrahub first: infrahubctl schema load schema.yml
@@ -14,7 +14,7 @@
 # `entra-application`, whose field `token` holds the client secret of the
 # application registration. The Sync API releases it to the worker for a run,
 # and the adapter receives it as the setting `client_secret`. An administrator
-# creates the two credentials before registering the package:
+# creates the two credentials before registering the sync configuration:
 #   infrahub-sync credentials create entra-application
 #   infrahub-sync credentials create infrahub-token
 #

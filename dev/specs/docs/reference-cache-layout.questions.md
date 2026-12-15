@@ -1,0 +1,5 @@
+# Questions: Run and plan resources
+
+1. `plan-and-apply/create-review-apply.mdx` (around line 227) says "When the destination side was not read in full, the plan contains no deletes". The code sets `delete_operations_computed` to true only when both the source and the destination were read in full (`infrahub_sync/potenda/__init__.py` 1159). The owner of that page should change "destination side" to "either side". Also, the Sync service always reads both sides in full (`service/flow.py` 543, `execution.py` 1223), so can `delete_operations_computed` be false for a plan that 3.0 creates? Who can say: the engine owner.
+2. Where does the "Deletes in a plan" text go when this page is removed? `reference/sync-http-api.mdx` has no section on it. Candidates: the "Create, review and apply" guide, or a new section in the HTTP API reference. Who decides: the documentation owner.
+3. `reference/incremental-extraction.mdx` (line 43, "What a saved plan records about deletes") repeats the same rule. It stays correct only if the service never reads incrementally; the plan moves that page to the contributor documentation.

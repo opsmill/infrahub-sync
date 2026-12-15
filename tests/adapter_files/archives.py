@@ -95,7 +95,7 @@ def dist_info(  # noqa: PLR0913 - each option is one file of a `*.dist-info` dir
 
 
 def adapter_members(**changes: object) -> dict[str, bytes | str]:
-    """Return the members of a valid adapter file of ``sample``: the declaration and its package."""
+    """Return the members of a valid adapter file of ``sample``: the declaration and its sync configuration."""
     return {
         "infrahub-sync-adapter.json": declaration_bytes(**changes),
         "infrahub_sync_sample/__init__.py": "",
@@ -147,7 +147,7 @@ def same_crc32(content: bytes, length: int) -> bytes:
 def project_adapter_file(project: Path) -> bytes:
     """Return the adapter file of a test adapter project, as the former build command wrote it.
 
-    The file holds the declaration of the project, each package directory of the project, and the
+    The file holds the declaration of the project, each sync configuration directory of the project, and the
     ``*.dist-info`` directory of the distribution ``infrahub-sync-<name>``, whose ``RECORD`` states
     the hash of each file. The members have a fixed date, so two calls give the same bytes. The
     project requires no library: no other library is in the file.
@@ -156,8 +156,8 @@ def project_adapter_file(project: Path) -> bytes:
     document = json.loads(declaration)
     name, version = document["name"], document["version"]
     files: dict[str, bytes] = {"infrahub-sync-adapter.json": declaration}
-    for package in sorted(path.parent for path in project.glob("*/__init__.py")):
-        for path in sorted(package.rglob("*.py")):
+    for sync_configuration in sorted(path.parent for path in project.glob("*/__init__.py")):
+        for path in sorted(sync_configuration.rglob("*.py")):
             files[path.relative_to(project).as_posix()] = path.read_bytes()
     directory = f"infrahub_sync_{name}-{version}.dist-info"
     files[f"{directory}/METADATA"] = (

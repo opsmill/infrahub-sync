@@ -1,6 +1,6 @@
 """What a worker does with a declared source credential, at the two boundaries that carry one.
 
-A registered package's stored credential, as the Sync API releases it to a run, is the
+A registered sync configuration's stored credential, as the Sync API releases it to a run, is the
 only credential the resolver gives the source settings, and nothing ambient is.
 
 Two boundaries, deliberately separate.
@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sync.configuration import collect_findings, parse_configuration_package
+from infrahub_sync.configuration import collect_findings, parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.credentials import CredentialConfigurationError, select_runtime_credential
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
@@ -67,7 +67,7 @@ NEEDS_SERVICE_PROFILE = pytest.mark.skipif(
 
 @dataclass(frozen=True)
 class Source:
-    """One maintained source adapter's declared shape, as a package names it."""
+    """One maintained source adapter's declared shape, as a sync configuration names it."""
 
     name: str
     url: str
@@ -113,10 +113,10 @@ MANAGED_ENVIRONMENT = (
 )
 
 
-def package_content(source: str) -> dict[str, Any]:
-    """One minimal single-kind package declaring `source` against Infrahub.
+def configuration_content(source: str) -> dict[str, Any]:
+    """One minimal single-kind sync configuration declaring `source` against Infrahub.
 
-    Sanitized and illustrative. It is the smallest package whose source names a
+    Sanitized and illustrative. It is the smallest sync configuration whose source names a
     stored credential, which is the only property this file reads from it.
     """
     profile = SOURCES[source]
@@ -163,14 +163,14 @@ def runtime_instance(
     resolve_source_credentials: bool = True,
     released: Mapping[str, Mapping[str, str]] | None = None,
 ) -> SyncInstance:
-    """Parse and resolve one package exactly as a registered worker run does.
+    """Parse and resolve one sync configuration exactly as a registered worker run does.
 
     ``released`` holds, for each block, the fields the Sync API released to the run. The default
     is the values of both blocks.
     """
-    package = parse_configuration_package(package_content(source))
+    sync_configuration = parse_sync_configuration(configuration_content(source))
     return resolve_runtime_instance(
-        package,
+        sync_configuration,
         directory="/nonexistent/pkg-r1",
         resolve_source_credentials=resolve_source_credentials,
         released={"source": RELEASED_SOURCE, "destination": RELEASED_DESTINATION} if released is None else released,
@@ -215,8 +215,8 @@ def test_a_refusal_names_the_block_and_never_a_value(source: str) -> None:
 
 
 @pytest.mark.parametrize("source", sorted(SOURCES))
-def test_the_source_a_package_does_not_select_may_be_absent(source: str) -> None:
-    """One deployment serves packages of both kinds; only the credential the package names is needed."""
+def test_the_source_a_configuration_does_not_select_may_be_absent(source: str) -> None:
+    """One deployment serves sync configurations of both kinds; only the credential the sync configuration names is needed."""
     instance = runtime_instance(source)
 
     token_is_released = (instance.source.settings or {})["token"] == DECLARED_SOURCE_TOKEN
@@ -237,9 +237,9 @@ def test_declared_validation_resolves_no_source_credential(source: str, monkeypa
         raise AssertionError(message)
 
     monkeypatch.setattr("infrahub_sync.configuration.runtime._fill_released_values", refuse)
-    package = parse_configuration_package(package_content(source))
+    sync_configuration = parse_sync_configuration(configuration_content(source))
 
-    assert collect_findings(package, declarations=PACKAGED_DECLARATIONS) == ()
+    assert collect_findings(sync_configuration, declarations=PACKAGED_DECLARATIONS) == ()
 
 
 @pytest.mark.parametrize("source", sorted(SOURCES))
@@ -261,7 +261,7 @@ def test_the_registered_url_and_token_beat_a_conflicting_ambient_pair(
     """A registered run reads its declared settings and its released values; the shell has no vote.
 
     Both halves matter. An ambient URL that won would send a stored credential
-    somewhere the package never named, and an ambient token that won would send
+    somewhere the sync configuration never named, and an ambient token that won would send
     a credential the operator did not store.
     """
     profile = SOURCES[source]
@@ -304,21 +304,21 @@ REMOVED_PREFIX = "INFRAHUB_SYNC_CREDENTIAL_"
 CONTAINER_PROBE = """
 import json, secrets, sys
 
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.credentials import CredentialConfigurationError
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 
-package_content = json.loads(sys.argv[1])
+configuration_content = json.loads(sys.argv[1])
 
 # The fields the Sync API would release to this run, generated here: they exist in this
 # process only, and nothing below prints one. The source credential is not released.
 released = {"destination": {"token": secrets.token_hex(24)}}
 
-package = parse_configuration_package(package_content)
+sync_configuration = parse_sync_configuration(configuration_content)
 try:
     instance = resolve_runtime_instance(
-        package, directory="/tmp/infrahub-sync/pkg-r1", released=released, declarations=PACKAGED_DECLARATIONS
+        sync_configuration, directory="/tmp/infrahub-sync/pkg-r1", released=released, declarations=PACKAGED_DECLARATIONS
     )
 except CredentialConfigurationError as refusal:
     rendered = str(refusal)
@@ -356,9 +356,9 @@ CONTAINER_TOKENS = {
 }
 
 
-def container_package(source: str) -> str:
-    """The package of `source` as the JSON text a probe takes, with the container's own source address."""
-    content = package_content(source)
+def container_configuration(source: str) -> str:
+    """The sync configuration of `source` as the JSON text a probe takes, with the container's own source address."""
+    content = configuration_content(source)
     content["configuration"]["source"]["settings"]["url"] = CONTAINER_DECLARED_URL[source]
     return json.dumps(content)
 
@@ -376,7 +376,7 @@ def test_the_container_probe_gives_its_verdict_in_this_interpreter(source: str) 
     A child process, as in the container: the declarations that the tests add do not reach it.
     """
     result = subprocess.run(  # noqa: S603 -- this interpreter, with the fixed probe text of this module
-        [sys.executable, "-c", CONTAINER_PROBE, container_package(source)],
+        [sys.executable, "-c", CONTAINER_PROBE, container_configuration(source)],
         capture_output=True,
         text=True,
         check=False,
@@ -413,7 +413,7 @@ def test_a_source_credential_that_is_not_released_fails_the_run_inside_the_conta
             "python",
             "-c",
             CONTAINER_PROBE,
-            container_package("netbox"),
+            container_configuration("netbox"),
         ],
         environment=container_environment(),
         env_files=(settings,),
@@ -429,12 +429,12 @@ def test_a_source_credential_that_is_not_released_fails_the_run_inside_the_conta
 # A credential with a user name and a password reaches the adapter settings (spec 015, SC-003)
 # ---------------------------------------------------------------------------
 
-ACI_PACKAGE = Path(__file__).resolve().parents[2] / "examples" / "aci_to_infrahub" / "package.yml"
+ACI_CONFIGURATION = Path(__file__).resolve().parents[2] / "examples" / "aci_to_infrahub" / "sync-configuration.yml"
 ACI_DECLARATION = (
     Path(__file__).resolve().parents[1] / "fixtures" / "maintained_adapters" / "aci" / "infrahub-sync-adapter.json"
 )
 
-# Resolves the shipped ACI package with the real resolver, inside the worker container, from
+# Resolves the shipped ACI sync configuration with the real resolver, inside the worker container, from
 # the fields the Sync API releases for a credential of the user name and password kind. The
 # values are generated in the container, and only a verdict is printed.
 #
@@ -447,7 +447,7 @@ ACI_PROBE = """
 import json, os, secrets, sys
 
 from infrahub_sync.adapter_files.declaration import parse_declaration
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, PackagedDeclarationSource
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 
@@ -466,9 +466,9 @@ released = {
     "source": {"username": secrets.token_hex(12), "password": secrets.token_hex(24)},
     "destination": {"token": secrets.token_hex(24)},
 }
-package = parse_configuration_package(json.loads(sys.argv[1]))
+sync_configuration = parse_sync_configuration(json.loads(sys.argv[1]))
 instance = resolve_runtime_instance(
-    package, directory="/tmp/infrahub-sync/spec021-aci", released=released, declarations=Declarations()
+    sync_configuration, directory="/tmp/infrahub-sync/spec021-aci", released=released, declarations=Declarations()
 )
 settings = instance.source.settings or {}
 checks = {
@@ -482,11 +482,11 @@ print("SPEC021-ACI PASS" if all(checks.values()) else "SPEC021-ACI FAIL " + ",".
 """
 
 
-def aci_package() -> str:
-    """The shipped ACI package as the JSON text the probe takes."""
+def aci_configuration() -> str:
+    """The shipped ACI sync configuration as the JSON text the probe takes."""
     import yaml
 
-    return json.dumps(yaml.safe_load(ACI_PACKAGE.read_text(encoding="utf-8")))
+    return json.dumps(yaml.safe_load(ACI_CONFIGURATION.read_text(encoding="utf-8")))
 
 
 def aci_declaration() -> str:
@@ -495,9 +495,9 @@ def aci_declaration() -> str:
 
 
 def test_the_aci_probe_passes_in_this_interpreter() -> None:
-    """The probe and the shipped package are checked on the unit tier; the `docker` case adds the image."""
+    """The probe and the shipped sync configuration are checked on the unit tier; the `docker` case adds the image."""
     result = subprocess.run(  # noqa: S603 -- this interpreter, with the fixed probe text of this module
-        [sys.executable, "-c", ACI_PROBE, aci_package(), aci_declaration()],
+        [sys.executable, "-c", ACI_PROBE, aci_configuration(), aci_declaration()],
         capture_output=True,
         text=True,
         check=False,
@@ -510,12 +510,25 @@ def test_the_aci_probe_passes_in_this_interpreter() -> None:
 
 
 @pytest.mark.docker
-def test_the_worker_container_resolves_the_shipped_aci_package_credentials(docker_daemon: None, tmp_path: Path) -> None:
+def test_the_worker_container_resolves_the_shipped_aci_configuration_credentials(
+    docker_daemon: None, tmp_path: Path
+) -> None:
     """The released user name and password reach the ACI settings in the image, and no variable carries one."""
     del docker_daemon
 
     result = compose(
-        ["run", "--rm", "--no-deps", "-T", "sync-worker", "python", "-c", ACI_PROBE, aci_package(), aci_declaration()],
+        [
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            "sync-worker",
+            "python",
+            "-c",
+            ACI_PROBE,
+            aci_configuration(),
+            aci_declaration(),
+        ],
         environment=container_environment(),
         env_files=(operator_file(tmp_path),),
     )

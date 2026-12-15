@@ -22,22 +22,22 @@ if TYPE_CHECKING:
 CREATED_AT = "2026-11-18T12:00:00+00:00"
 
 
-def _checksum(package: object) -> str:
-    return hashlib.sha256(json.dumps(package, sort_keys=True).encode()).hexdigest()
+def _checksum(sync_configuration: object) -> str:
+    return hashlib.sha256(json.dumps(sync_configuration, sort_keys=True).encode()).hexdigest()
 
 
-def _reference(config_id: str, version: int, package: object) -> dict[str, object]:
+def _reference(config_id: str, version: int, sync_configuration: object) -> dict[str, object]:
     return {
         "config_id": config_id,
         "registry_version": version,
-        "package_checksum": _checksum(package),
+        "configuration_checksum": _checksum(sync_configuration),
         "created_at": CREATED_AT,
     }
 
 
 @dataclass
 class FakeConfig:
-    """One registered configuration and its versions' packages, oldest first."""
+    """One registered configuration and its versions' sync configurations, oldest first."""
 
     config_id: str
     versions: list[dict[str, object]]
@@ -49,8 +49,8 @@ class FakeSyncClient:
 
     Like the Sync API, it stores the answer to each idempotency key: the same key with the
     same request replays the stored answer, and the same key with another request (another
-    operation, target, package or reason) raises the 409 `idempotency-conflict` error. A new
-    version whose package matches any stored version returns that version, as the store does.
+    operation, target, sync configuration or reason) raises the 409 `idempotency-conflict` error. A new
+    version whose sync configuration matches any stored version returns that version, as the store does.
     """
 
     configs: list[FakeConfig] = field(default_factory=list)
@@ -63,9 +63,9 @@ class FakeSyncClient:
     error: Exception | None = None
     _answers: dict[str, tuple[str, BaseModel]] = field(default_factory=dict)
 
-    def add(self, config_id: str, package: dict[str, object]) -> None:
+    def add(self, config_id: str, sync_configuration: dict[str, object]) -> None:
         """Make a configuration the newest one."""
-        self.configs.insert(0, FakeConfig(config_id, [package]))
+        self.configs.insert(0, FakeConfig(config_id, [sync_configuration]))
 
     def list_configs(
         self, name: str | None = None, limit: int | None = None, cursor: str | None = None
@@ -80,12 +80,12 @@ class FakeSyncClient:
                 {
                     "config_id": config.config_id,
                     "created_at": CREATED_AT,
-                    "name": package_name_of(config.versions[-1]),
+                    "name": configuration_name_of(config.versions[-1]),
                     "latest_version": len(config.versions),
                 }
             )
             for config in self.configs
-            if name is None or package_name_of(config.versions[-1]) == name
+            if name is None or configuration_name_of(config.versions[-1]) == name
         ]
         start = int(cursor or 0)
         end = len(items) if self.page_size is None else start + self.page_size
@@ -115,8 +115,8 @@ class FakeSyncClient:
         if self.error is not None:
             raise self.error
         self.requests.append(request)
-        package = _sent_package(request)
-        fingerprint = _checksum(["register", "", package, request.reason])
+        sync_configuration = _sent_configuration(request)
+        fingerprint = _checksum(["register", "", sync_configuration, request.reason])
         replayed = self._replay(idempotency_key, fingerprint)
         if replayed is not None:
             registered = cast("RegisteredConfigurationResource", replayed)
@@ -124,11 +124,11 @@ class FakeSyncClient:
             return registered
         config_id = f"cfg-{len(self.configs) + 1}"
         self.calls.append(("register_config", config_id, idempotency_key))
-        self.add(config_id, package)
+        self.add(config_id, sync_configuration)
         answer = RegisteredConfigurationResource.model_validate(
             {
                 "configuration": {"config_id": config_id, "created_at": CREATED_AT, "latest_version": 1},
-                "version": _reference(config_id, 1, package),
+                "version": _reference(config_id, 1, sync_configuration),
             }
         )
         self._answers[idempotency_key] = (fingerprint, answer)
@@ -137,34 +137,39 @@ class FakeSyncClient:
     def create_config_version(
         self, config_id: str, request: ConfigMutationRequest, idempotency_key: str
     ) -> RegisteredVersionResource:
-        """Add a version, or return the stored version that holds the same package."""
+        """Add a version, or return the stored version that holds the same sync configuration."""
         self.calls.append(("create_config_version", config_id, idempotency_key))
         if self.error is not None:
             raise self.error
         self.requests.append(request)
-        package = _sent_package(request)
-        fingerprint = _checksum(["version", config_id, package, request.reason])
+        sync_configuration = _sent_configuration(request)
+        fingerprint = _checksum(["version", config_id, sync_configuration, request.reason])
         replayed = self._replay(idempotency_key, fingerprint)
         if replayed is not None:
             return cast("RegisteredVersionResource", replayed)
         config = next(config for config in self.configs if config.config_id == config_id)
-        checksum = _checksum(package)
+        checksum = _checksum(sync_configuration)
         existing = next(
-            (number for number, package in enumerate(config.versions, 1) if _checksum(package) == checksum), None
+            (
+                number
+                for number, sync_configuration in enumerate(config.versions, 1)
+                if _checksum(sync_configuration) == checksum
+            ),
+            None,
         )
         if existing is None:
-            config.versions.append(package)
+            config.versions.append(sync_configuration)
         version = existing if existing is not None else len(config.versions)
         answer = RegisteredVersionResource.model_validate(
-            {"version": _reference(config_id, version, package), "created": existing is None}
+            {"version": _reference(config_id, version, sync_configuration), "created": existing is None}
         )
         self._answers[idempotency_key] = (fingerprint, answer)
         return answer
 
 
-def package_name_of(package: dict[str, object]) -> str:
-    """The `configuration.name` of a parsed package."""
-    configuration = package.get("configuration")
+def configuration_name_of(sync_configuration: dict[str, object]) -> str:
+    """The `configuration.name` of a parsed sync configuration."""
+    configuration = sync_configuration.get("configuration")
     assert isinstance(configuration, dict)
     return str(cast("dict[str, object]", configuration)["name"])
 
@@ -211,10 +216,10 @@ class FakeBranches:
         self.names[name] = "same-schema"
 
 
-__all__ = ["FakeBranches", "FakeSchemaLoader", "FakeSyncClient", "package_name_of"]
+__all__ = ["FakeBranches", "FakeSchemaLoader", "FakeSyncClient", "configuration_name_of"]
 
 
-def _sent_package(request: ConfigMutationRequest) -> dict[str, object]:
-    """The package a registration request sends; the CLI never sends a package file's text."""
-    assert request.package is not None, "the fake registers a package sent as JSON only"
-    return request.package
+def _sent_configuration(request: ConfigMutationRequest) -> dict[str, object]:
+    """The sync configuration a registration request sends; the CLI never sends a sync configuration file's text."""
+    assert request.configuration is not None, "the fake registers a sync configuration sent as JSON only"
+    return request.configuration

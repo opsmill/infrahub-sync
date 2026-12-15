@@ -3,14 +3,14 @@
 The value is **opaque**: it is compared for equality at apply time and never parsed
 (AD013). Three ways of obtaining one:
 
-- a registered instance's declared package checksum. An instance carrying a configuration
-  binding was resolved from one immutable registered package version, whose checksum
+- a registered instance's declared sync configuration checksum. An instance carrying a configuration
+  binding was resolved from one immutable registered sync configuration version, whose checksum
   already identifies that configuration exactly — so the binding answers the question the
   default rule exists to answer, without hashing resolved credential values. It has to: a
   saved-plan apply constructs the destination only and resolves no source credential, so a
   rule that hashed resolved settings would compute a different value on the apply host
   than the plan host recorded, and no reviewed registered plan could ever be applied. The
-  registry version and package checksum remain the immutable binding they were, recorded
+  registry version and sync configuration checksum remain the immutable binding they were, recorded
   separately in the manifest and compared separately; nothing here relaxes them.
 - the default rule, for every unregistered instance — `sha256` over the canonical JSON of
   the parsed configuration with `directory` excluded and `settings` included (PD-003).
@@ -20,7 +20,7 @@ The value is **opaque**: it is compared for equality at apply time and never par
   configuration; only the one-way digest is written, so no credential is disclosed
   (FR-018). The stated consequence: **rotating a credential invalidates every saved plan
   for that configuration** (AD041). A registered configuration expresses that same
-  invalidation by publishing a new package version, which changes the checksum.
+  invalidation by publishing a new sync configuration version, which changes the checksum.
 - a caller-supplied value, validated as non-empty printable ASCII and stored verbatim.
 """
 
@@ -48,7 +48,7 @@ def default_config_version(config: SyncConfig) -> str:
     """Compute the default configuration version for `config` (AD041, PD-003).
 
     A registered instance — one carrying a configuration binding — answers with that
-    binding's declared package checksum, which identifies its immutable package version
+    binding's declared sync configuration checksum, which identifies its immutable sync configuration version
     exactly and reads the same on the plan host and on an apply host that resolves no
     source credential.
 

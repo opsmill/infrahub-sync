@@ -278,7 +278,7 @@ def live_shrink_fixture() -> Iterator[tuple[InfrahubClientSync, InfrahubAdapter,
         adapter = InfrahubAdapter.__new__(InfrahubAdapter)
         adapter.client = client
         adapter.schema = client.schema.all(branch=branch)
-        # Protection is sent only when the package turns `protect` on, so the protection
+        # Protection is sent only when the sync configuration turns `protect` on, so the protection
         # assertion below needs it on; the source is the token's own account.
         adapter.lineage_settings = InfrahubLineageSettings(protect=True)
         adapter.resolve_lineage()

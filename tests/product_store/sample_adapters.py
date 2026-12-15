@@ -1,9 +1,9 @@
-"""Rows of the test adapter ``sample`` and packages whose source names it (spec 031).
+"""Rows of the test adapter ``sample`` and sync configurations whose source names it (spec 031).
 
 The row of an adapter version holds the declaration of its file and no byte of the file, so a
 test of the registry writes the row from the declaration of the fixture project, without
 building the adapter file. Version 1.0.0 allows the settings ``records_path`` and ``encoding``.
-Version 1.1.0 allows ``records_path`` only, so a package that sets ``encoding`` is valid with
+Version 1.1.0 allows ``records_path`` only, so a sync configuration that sets ``encoding`` is valid with
 1.0.0 and has an error finding with 1.1.0.
 """
 
@@ -23,7 +23,7 @@ from infrahub_sync.adapter_files.libraries import stored_libraries
 from infrahub_sync.product_store import InstallSource, NewAdapterVersion
 from infrahub_sync.product_store.adapter_installs import expire_sources
 from infrahub_sync.product_store.adapter_sources_stored import StoredSource, pack_source
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.conftest import SAMPLE_ADAPTER_PROJECTS
 
 if TYPE_CHECKING:
@@ -193,13 +193,18 @@ def registered_sample(projection: ProductProjection, version: str) -> AdapterVer
     return found
 
 
-def sample_package_data(name: str = "sample-prod", *, encoding: str | None = None, **settings: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return a valid package whose source names the test adapter, as mutable content.
+def sample_configuration_data(
+    name: str = "sample-prod",
+    *,
+    encoding: str | None = None,
+    **settings: Any,  # noqa: ANN401
+) -> dict[str, Any]:
+    """Return a valid sync configuration whose source names the test adapter, as mutable content.
 
     With ``encoding``, the source sets the setting that only version 1.0.0 allows. ``settings``
     adds other source settings.
     """
-    data = package_data(name)
+    data = configuration_data(name)
     source_settings: dict[str, Any] = {"records_path": "records.json", **settings}
     if encoding is not None:
         source_settings["encoding"] = encoding

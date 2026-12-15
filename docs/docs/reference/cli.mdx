@@ -7,7 +7,7 @@ Sign in with `infrahub-sync login`, which saves a session for the address in
 of an account. When `INFRAHUB_SYNC_API_TOKEN` is set and not empty, every command other than
 `login` and `logout` presents it and not the saved session. The CLI reads the token from the
 environment and never accepts it as a flag.
-See [Manage accounts](../guides/accounts.mdx) for accounts and tokens, and
+See [Manage accounts](../deploy/security/accounts.mdx) for accounts and tokens, and
 [Sync HTTP API — Accounts and API tokens](./sync-http-api.mdx#accounts-and-api-tokens).
 
 When the Sync API address is missing or invalid, or the token is missing, a command prints
@@ -46,7 +46,7 @@ $ infrahub-sync [OPTIONS] COMMAND [ARGS]...
 * `verify`: Check that the named run&#x27;s saved plan...
 * `whoami`: Show the account of the API token or the...
 * `events`: List typed events, oldest first: time,...
-* `configs`: Register and inspect configuration packages.
+* `configs`: Register and inspect sync configurations.
 * `runs`: Inspect service-owned runs.
 * `schedules`: Start `sync` runs of a configuration...
 * `demo`: Prepare a Sync deployment and an Infrahub...
@@ -242,7 +242,7 @@ $ infrahub-sync events [OPTIONS]
 
 ## `infrahub-sync configs`
 
-Register and inspect configuration packages.
+Register and inspect sync configurations.
 
 **Usage**:
 
@@ -256,31 +256,31 @@ $ infrahub-sync configs [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `register`: Register a JSON or YAML configuration...
+* `register`: Register a JSON or YAML sync configuration.
 * `version`: Create the next immutable version of a...
 * `list`: List registered configurations, newest first.
 * `show`: Show a configuration or one of its versions.
 * `versions`: List a configuration&#x27;s versions, newest...
 * `validate`: Validate a registered configuration version.
-* `check`: Validate a JSON or YAML configuration...
+* `check`: Validate a JSON or YAML sync configuration...
 * `convert`: Convert a v1 or v2 config.yml into a V3...
 
 ### `infrahub-sync configs register`
 
-Register a JSON or YAML configuration package.
+Register a JSON or YAML sync configuration.
 
-The name of the package must not be the name of another configuration. A refusal prints the
-command that adds the package as a new version of that configuration instead.
+The name of the sync configuration must not be the name of another configuration. A refusal prints the
+command that adds the sync configuration as a new version of that configuration instead.
 
 **Usage**:
 
 ```console
-$ infrahub-sync configs register [OPTIONS] {package}
+$ infrahub-sync configs register [OPTIONS] {configuration}
 ```
 
 **Arguments**:
 
-* `package`: [required]
+* `configuration`: [required]
 
 **Options**:
 
@@ -295,13 +295,13 @@ Create the next immutable version of a registered configuration.
 **Usage**:
 
 ```console
-$ infrahub-sync configs version [OPTIONS] {CONFIG} {package}
+$ infrahub-sync configs version [OPTIONS] {CONFIG} {configuration}
 ```
 
 **Arguments**:
 
 * `CONFIG`: Configuration ID or name. The ID is tried first, then the name.  [required]
-* `package`: [required]
+* `configuration`: [required]
 
 **Options**:
 
@@ -391,7 +391,7 @@ $ infrahub-sync configs validate [OPTIONS] {CONFIG} {version}
 
 ### `infrahub-sync configs check`
 
-Validate a JSON or YAML configuration package without registering it.
+Validate a JSON or YAML sync configuration without registering it.
 
 Prints the requested page of findings. Exits 1 when any page has an error finding: when the
 printed page has none, the command reads the following pages until it finds one or reaches
@@ -400,12 +400,12 @@ the end. A warning does not change the exit code.
 **Usage**:
 
 ```console
-$ infrahub-sync configs check [OPTIONS] {package}
+$ infrahub-sync configs check [OPTIONS] {configuration}
 ```
 
 **Arguments**:
 
-* `package`: [required]
+* `configuration`: [required]
 
 **Options**:
 
@@ -418,7 +418,7 @@ $ infrahub-sync configs check [OPTIONS] {package}
 
 ### `infrahub-sync configs convert`
 
-Convert a v1 or v2 config.yml into a V3 configuration package.
+Convert a v1 or v2 config.yml into a V3 sync configuration.
 
 
 The command reads the declarations of the source adapter and of the
@@ -440,12 +440,12 @@ prints a report, asks before it writes, and writes nothing without a
 terminal unless --yes is given.
 
 
-The package names one stored credential in each block that uses
+The sync configuration names one stored credential in each block that uses
 authentication, with `credential: &lt;name&gt;`, and holds no credential setting.
 The report lists each stored credential to create, with the fields it needs
 (a token, or a username and a password) and its command, for example
 `infrahub-sync credentials create netbox-token`. A Credential Manager runs each
-command before the package is registered; the command asks for the value.
+command before the sync configuration is registered; the command asks for the value.
 The report also lists each address with its origin (a flag, a v2 variable,
 or config.yml), each dropped key with its reason, and notes. It warns when
 config.yml still holds a literal credential, when an address is localhost
@@ -454,7 +454,7 @@ or 127.0.0.1, and when an address came from a generic variable name.
 
 Exit status 1, nothing written, when the configuration has any of:
 - a source or destination name that is not a registered adapter
-- a custom adapter (INFP-654, planned for 3.0)
+- an `adapter` value other than the v2 module of the named adapter
 - a destination adapter whose declaration does not state the role destination
 - a setting the registered adapter does not accept
 - an `auth_method` value v2 did not accept
@@ -465,11 +465,11 @@ Exit status 1, nothing written, when the configuration has any of:
 
 
 Exit status 1 also when:
-- the package fails a registration check
+- the sync configuration fails a registration check
 - the output file exists and --force is not given
 - --output names the input file, even with --force
 - there is no terminal and --yes is not given
-- the package cannot be written
+- the sync configuration cannot be written
 - the Sync API cannot be reached or refuses the request
 - the active version of the source or destination adapter does not
   support the version of the Sync API
@@ -494,7 +494,7 @@ $ infrahub-sync configs convert [OPTIONS] {path}
 
 **Options**:
 
-* `--output <path>`: Where to write the package. Defaults to package.yml next to PATH.
+* `--output <path>`: Where to write the sync configuration. Defaults to sync-configuration.yml next to PATH.
 * `--force`: Replace an existing output file.
 * `--yes`: Write without asking.
 * `--source-url <str>`: The source address. Overrides the file and the v2 variables.
@@ -1029,8 +1029,8 @@ $ infrahub-sync demo prepare netbox [OPTIONS]
 
 **Options**:
 
-* `--netbox-url <str>`: NetBox address written into the package: the address the worker uses.  [required]
-* `--infrahub-url <str>`: Infrahub address written into the package: the address the worker uses.  [required]
+* `--netbox-url <str>`: NetBox address written into the sync configuration: the address the worker uses.  [required]
+* `--infrahub-url <str>`: Infrahub address written into the sync configuration: the address the worker uses.  [required]
 * `--infrahub-address <str>`: Infrahub address this command uses to load the schema. Defaults to --infrahub-url.
 * `--schema-timeout <float>`: Seconds to wait for Infrahub to apply the schema.  [default: 120.0]
 * `--branch <str>`: Infrahub branch to create for the import, after the schema load. An existing branch is kept when it holds the schema of main, and refused otherwise.
@@ -1520,7 +1520,7 @@ $ infrahub-sync credentials show [OPTIONS] {name}
 
 **Arguments**:
 
-* `name`: Name of the credential, as a configuration package names it in `credential:`.  [required]
+* `name`: Name of the credential, as a sync configuration names it in `credential:`.  [required]
 
 **Options**:
 
@@ -1544,7 +1544,7 @@ $ infrahub-sync credentials create [OPTIONS] {name}
 
 **Arguments**:
 
-* `name`: Name of the credential, as a configuration package names it in `credential:`.  [required]
+* `name`: Name of the credential, as a sync configuration names it in `credential:`.  [required]
 
 **Options**:
 
@@ -1570,7 +1570,7 @@ $ infrahub-sync credentials set [OPTIONS] {name}
 
 **Arguments**:
 
-* `name`: Name of the credential, as a configuration package names it in `credential:`.  [required]
+* `name`: Name of the credential, as a sync configuration names it in `credential:`.  [required]
 
 **Options**:
 
@@ -1591,7 +1591,7 @@ $ infrahub-sync credentials describe [OPTIONS] {name} {text}
 
 **Arguments**:
 
-* `name`: Name of the credential, as a configuration package names it in `credential:`.  [required]
+* `name`: Name of the credential, as a sync configuration names it in `credential:`.  [required]
 * `text`: The new description. It replaces the earlier one.  [required]
 
 **Options**:
@@ -1615,7 +1615,7 @@ $ infrahub-sync credentials delete [OPTIONS] {name}
 
 **Arguments**:
 
-* `name`: Name of the credential, as a configuration package names it in `credential:`.  [required]
+* `name`: Name of the credential, as a sync configuration names it in `credential:`.  [required]
 
 **Options**:
 
@@ -1692,7 +1692,7 @@ $ infrahub-sync adapters show [OPTIONS] {name} [version]
 
 **Arguments**:
 
-* `name`: Name of the adapter, as a configuration package names it in `source.name`.  [required]
+* `name`: Name of the adapter, as a sync configuration names it in `source.name`.  [required]
 * `version`: Version of the adapter, for example 1.5.0.
 
 **Options**:
@@ -1717,7 +1717,7 @@ $ infrahub-sync adapters history [OPTIONS] {name}
 
 **Arguments**:
 
-* `name`: Name of the adapter, as a configuration package names it in `source.name`.  [required]
+* `name`: Name of the adapter, as a sync configuration names it in `source.name`.  [required]
 
 **Options**:
 
@@ -1791,7 +1791,7 @@ $ infrahub-sync adapters remove [OPTIONS] {name} {version}
 
 **Arguments**:
 
-* `name`: Name of the adapter, as a configuration package names it in `source.name`.  [required]
+* `name`: Name of the adapter, as a sync configuration names it in `source.name`.  [required]
 * `version`: Version of the adapter to remove, for example 1.4.0.  [required]
 
 **Options**:

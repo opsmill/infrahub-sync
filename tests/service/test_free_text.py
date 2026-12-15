@@ -25,7 +25,7 @@ from infrahub_sync.client.models import (
 )
 from infrahub_sync.service import credentials
 from infrahub_sync.service.service import is_free_text
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.service.account_api import (
     ADMIN_PASSWORD,
     ADMIN_TOKEN,
@@ -106,7 +106,7 @@ def test_a_run_route_refuses_a_branch_that_holds_a_token_prefix(api: AccountApi)
 @pytest.mark.parametrize("text", _SECRET_TEXTS)
 @pytest.mark.parametrize("path", ["/configs", "/configs/inventory/versions"], ids=["register", "create-version"])
 def test_a_configuration_route_refuses_a_reason_that_holds_a_token(api: AccountApi, path: str, text: str) -> None:
-    response = _post(api, path, bearer(ADMIN_TOKEN), {"package": package_data(), "reason": text})
+    response = _post(api, path, bearer(ADMIN_TOKEN), {"configuration": configuration_data(), "reason": text})
 
     _assert_refused(api, response, text, event_type="infrahub_sync.config.refused")
     assert api.client.get("/configs", headers=bearer(ADMIN_TOKEN)).json()["items"] == []
@@ -118,7 +118,7 @@ def test_the_refusal_of_a_configuration_route_for_an_account_that_is_not_an_admi
 ) -> None:
     text = f"asked with {credentials.new_api_token()}"
 
-    response = _post(api, path, api.token_headers("alice"), {"package": package_data(), "reason": text})
+    response = _post(api, path, api.token_headers("alice"), {"configuration": configuration_data(), "reason": text})
 
     assert response.status_code == 403
     assert text not in api.stored_text()
@@ -127,7 +127,7 @@ def test_the_refusal_of_a_configuration_route_for_an_account_that_is_not_an_admi
 
 
 def test_the_refusal_of_a_configuration_route_keeps_a_reason_that_holds_no_token(api: AccountApi) -> None:
-    body = {"package": package_data(), "reason": "asked by the network team"}
+    body = {"configuration": configuration_data(), "reason": "asked by the network team"}
 
     assert _post(api, "/configs", api.token_headers("alice"), body).status_code == 403
 
@@ -183,7 +183,7 @@ def test_a_reason_of_513_characters_is_refused_on_every_route(api: AccountApi) -
     answers = [_post(api, path, alice, {**body, "reason": too_long}) for path, body in _RUN_ROUTES]
     answers.extend(
         [
-            _post(api, "/configs", bearer(ADMIN_TOKEN), {"package": package_data(), "reason": too_long}),
+            _post(api, "/configs", bearer(ADMIN_TOKEN), {"configuration": configuration_data(), "reason": too_long}),
             api.call("POST", "/accounts/alice/unlock", root, json={"reason": too_long}),
             api.call("POST", "/me/tokens", alice, json={"name": "ci", "reason": too_long}),
             api.call("DELETE", "/me/tokens/any", alice, params={"reason": too_long}),

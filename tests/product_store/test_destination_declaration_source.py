@@ -39,7 +39,7 @@ from tests.product_store.sample_adapters import (
     install_sample,
     install_samples,
     new_sample_version,
-    sample_package_data,
+    sample_configuration_data,
     sample_stored_source,
 )
 
@@ -71,8 +71,8 @@ def projection(tmp_path: Path) -> Iterator[ProductProjection]:
     assert _adapter_modules() == before
 
 
-def _package(**destination_settings: Any) -> dict[str, Any]:  # noqa: ANN401
-    data = sample_package_data("to-peering-manager")
+def _sync_configuration(**destination_settings: Any) -> dict[str, Any]:  # noqa: ANN401
+    data = sample_configuration_data("to-peering-manager")
     data["configuration"]["destination"] = {
         "name": PEERINGMANAGER,
         "settings": {"url": "https://peering-manager.example", "auth_method": "none", **destination_settings},
@@ -82,7 +82,7 @@ def _package(**destination_settings: Any) -> dict[str, Any]:  # noqa: ANN401
 
 def _refusal(projection: ProductProjection, data: dict[str, Any]) -> list[tuple[str, str]]:
     with pytest.raises(configs_service.ConfigsValidationError) as refused:
-        configs_service.register(package=data, projection=projection)
+        configs_service.register(sync_configuration=data, projection=projection)
     return [(finding.code, finding.location) for finding in refused.value.findings if finding.severity == "error"]
 
 
@@ -91,9 +91,9 @@ def test_a_destination_that_declares_the_role_registers_without_an_error_finding
 ) -> None:
     install_peeringmanager(projection)
 
-    registered = configs_service.register(package=_package(), projection=projection)
-    check = configs_service.check_package(
-        package=_package(), projection=projection, destination_schema=DestinationSchemaOptions()
+    registered = configs_service.register(sync_configuration=_sync_configuration(), projection=projection)
+    check = configs_service.check_configuration(
+        sync_configuration=_sync_configuration(), projection=projection, destination_schema=DestinationSchemaOptions()
     )
 
     assert [finding for finding in check.findings if finding.severity == "error"] == []
@@ -102,7 +102,9 @@ def test_a_destination_that_declares_the_role_registers_without_an_error_finding
     assert [(ref.name, ref.version) for ref in registered.version.validated_with] == [(SAMPLE, "1.1.0")]
 
 
-def test_the_declarations_of_a_package_validate_with_the_source_version_only(projection: ProductProjection) -> None:
+def test_the_declarations_of_a_sync_configuration_validate_with_the_source_version_only(
+    projection: ProductProjection,
+) -> None:
     install_peeringmanager(projection)
 
     declarations = projection.new_configuration_declarations(SAMPLE, destination_name=PEERINGMANAGER)
@@ -187,7 +189,7 @@ def test_a_run_reads_the_destination_version_it_recorded_after_a_newer_install(
 
 
 def test_a_destination_with_no_active_version_is_a_missing_adapter(projection: ProductProjection) -> None:
-    assert _refusal(projection, _package()) == [("missing-adapter", "/configuration/destination")]
+    assert _refusal(projection, _sync_configuration()) == [("missing-adapter", "/configuration/destination")]
 
 
 def test_a_destination_whose_declaration_has_the_source_role_only_is_refused_for_the_role(
@@ -195,7 +197,7 @@ def test_a_destination_whose_declaration_has_the_source_role_only_is_refused_for
 ) -> None:
     install_peeringmanager(projection, source_only_declaration())
 
-    assert _refusal(projection, _package()) == [("adapter-role-mismatch", "/configuration/destination")]
+    assert _refusal(projection, _sync_configuration()) == [("adapter-role-mismatch", "/configuration/destination")]
 
 
 def test_a_requested_delete_is_an_unsupported_destination_write(
@@ -210,8 +212,8 @@ def test_a_requested_delete_is_an_unsupported_destination_write(
     )
     install_peeringmanager(projection)
 
-    check = configs_service.check_package(
-        package=_package(), projection=projection, destination_schema=DestinationSchemaOptions()
+    check = configs_service.check_configuration(
+        sync_configuration=_sync_configuration(), projection=projection, destination_schema=DestinationSchemaOptions()
     )
 
     assert [(finding.code, finding.location) for finding in check.findings if finding.severity == "error"] == [
@@ -237,7 +239,9 @@ def test_the_source_validation_of_a_stored_version_leaves_out_the_installed_dest
     destination problem is not reported as a problem of the source adapter.
     """
     install_peeringmanager(projection)
-    registered = configs_service.register(package=_package(verify_ssl=False), projection=projection)
+    registered = configs_service.register(
+        sync_configuration=_sync_configuration(verify_ssl=False), projection=projection
+    )
     _newer_peeringmanager_without_verify_ssl(projection)
     install_sample(projection, "1.1.0", as_version="1.2.0")
 
@@ -260,10 +264,12 @@ def test_the_source_validation_of_a_stored_version_keeps_the_infrahub_destinatio
     Both the install of a newer source version and the later validation of the stored version report
     the destination block that the declarations given to them refuse.
     """
-    registered = configs_service.register(package=sample_package_data("to-infrahub"), projection=projection)
+    registered = configs_service.register(
+        sync_configuration=sample_configuration_data("to-infrahub"), projection=projection
+    )
     infrahub = PACKAGED_DECLARATIONS.get("infrahub")
     assert infrahub is not None
-    # The destination block of the package sets `url`.
+    # The destination block of the sync configuration sets `url`.
     narrowed = infrahub.model_copy(
         update={"allowed_settings": tuple(name for name in infrahub.allowed_settings if name != "url")}
     )

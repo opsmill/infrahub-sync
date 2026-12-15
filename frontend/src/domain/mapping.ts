@@ -20,7 +20,7 @@ const OPERATION_WORDS: Record<string, string> = {
 /** A filter's operation in words: `is empty`, `equals`. An operation without words stays as declared. */
 export const filterOperation = (f: Filter) => OPERATION_WORDS[f.operation] ?? f.operation;
 
-/** A filter in words, as the package declares it: `rack is empty`, `type.value equals "lag"`. */
+/** A filter in words, as the sync configuration declares it: `rack is empty`, `type.value equals "lag"`. */
 export const filterWords = (f: Filter) =>
   `${f.field} ${filterOperation(f)}${f.value != null ? ` ${JSON.stringify(f.value)}` : ""}`;
 
@@ -97,7 +97,7 @@ function sortedKeys(value: unknown): unknown {
 
 /**
  * True when two declared values are equal. Key order is ignored: the store keeps a version with
- * its keys sorted, while a package check returns them in the order the package model declares.
+ * its keys sorted, while a sync configuration check returns them in the order the sync configuration model declares.
  */
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(sortedKeys(a ?? null)) === JSON.stringify(sortedKeys(b ?? null));

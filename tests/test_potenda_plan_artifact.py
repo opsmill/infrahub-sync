@@ -1367,7 +1367,7 @@ def test_two_plan_runs_over_identical_input_encode_identically(monkeypatch: pyte
 # Shared surface for derivation-failure plan runs
 # ---------------------------------------------------------------------------------------
 
-# The adapter package, scanned by T085 so its fixture is tied to the eight adapters the
+# The adapter sync configuration, scanned by T085 so its fixture is tied to the eight adapters the
 # regression is about rather than to one hand-written fake.
 ADAPTERS_DIR = Path(__file__).resolve().parent.parent / "infrahub_sync" / "adapters"
 
@@ -2488,6 +2488,6 @@ def test_a_registered_plan_run_records_the_runtime_snapshot_fingerprint(monkeypa
     assert set(manifest) == (MANIFEST_KEYS - {"dropdown_values_checked"}) | {
         "config_id",
         "registry_version",
-        "package_checksum",
+        "configuration_checksum",
         "schema_fingerprint",
     }

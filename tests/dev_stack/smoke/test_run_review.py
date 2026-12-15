@@ -23,14 +23,14 @@ from infrahub_sync.client import SyncClient
 from infrahub_sync.client.models import ConfigMutationRequest, CreateRunRequest, VerifyRunRequest
 from tasks.smoke_dataset import SHARED_DEVICE_NAME, SMOKE_BRANCH, SMOKE_KIND
 from tests.dev_stack.smoke.evidence import canary_leaks
-from tests.dev_stack.smoke.test_cli_client import ANSI, fields, package_file, run_cli, run_cli_command
+from tests.dev_stack.smoke.test_cli_client import ANSI, configuration_file, fields, run_cli, run_cli_command
 from tests.dev_stack.smoke.test_service_api import (
     authenticated_client,
     create_run_request,
     idempotency_headers,
     register_request,
     seed_source_branch,
-    smoke_package,
+    smoke_configuration,
     unwritten_plan_reasons,
     wait_for_phase,
 )
@@ -80,7 +80,7 @@ def test_the_cli_admits_a_run_without_waiting_then_reviews_its_saved_plan(
         smoke_env,
         "configs",
         "register",
-        str(package_file(smoke_env, tmp_path)),
+        str(configuration_file(smoke_env, tmp_path)),
         "--reason",
         REASON,
         artifacts=artifacts,
@@ -183,7 +183,7 @@ def test_the_cli_bounded_wait_expires_without_cancelling_the_run(
         smoke_env,
         "configs",
         "register",
-        str(package_file(smoke_env, tmp_path)),
+        str(configuration_file(smoke_env, tmp_path)),
         "--reason",
         REASON,
         artifacts=artifacts,
@@ -232,7 +232,7 @@ def test_the_python_client_verifies_a_plan_and_reads_its_artifact_and_results(
 
     with SyncClient(smoke_env["urls"]["sync_api"], smoke_env["bearer_token"], timeout=30.0) as client:
         registered = client.register_config(
-            ConfigMutationRequest(package=smoke_package(smoke_env["urls"]["infrahub"]), reason=REASON),
+            ConfigMutationRequest(configuration=smoke_configuration(smoke_env["urls"]["infrahub"]), reason=REASON),
             idempotency_headers("smoke-review")["Idempotency-Key"],
         )
         accepted = client.plan(

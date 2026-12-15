@@ -8,9 +8,9 @@ hold no create and no update.
 
 The test kills a worker, so it is opt-in twice: it is marked `integration`, and it skips unless
 `INFRAHUB_SYNC_RESUME_CHECK_CONFIG` names a registered configuration version as
-`CONFIG_ID@VERSION`. Register the local NetBox `demo` package for it by following steps 1 to 4
+`CONFIG_ID@VERSION`. Register the local NetBox `demo` sync configuration for it by following steps 1 to 4
 of "The `from-netbox` example check" in `dev/guidelines/testing-tiers.md`.
-The smoke package is too small: its apply ends before a progress marker is saved.
+The smoke sync configuration is too small: its apply ends before a progress marker is saved.
 
 The stack is the development stack (`invoke dev.start`), whose worker is the `sync-worker`
 container: the test kills it and starts it again with Docker Compose. It skips, never fails, when
@@ -58,7 +58,7 @@ def _configuration() -> tuple[str, str]:
     config_id, separator, version = value.partition("@")
     if not separator or not config_id or not version.isdigit():
         pytest.skip(
-            f"{CONFIG_VARIABLE} is not set to CONFIG_ID@VERSION; register the local NetBox demo package "
+            f"{CONFIG_VARIABLE} is not set to CONFIG_ID@VERSION; register the local NetBox demo sync configuration "
             "(testing-tiers.md, the from-netbox example check) and name it"
         )
     return config_id, version
@@ -130,7 +130,7 @@ def _plan(smoke_env: dict[str, Any], config: tuple[str, str], branch: str, artif
 def _has_saved_progress(resource: RunResource) -> bool:
     if resource.run.phase == "applied":
         pytest.fail(
-            f"the apply finished before a progress marker was saved; use a larger package than {CONFIG_VARIABLE} names"
+            f"the apply finished before a progress marker was saved; use a larger sync configuration than {CONFIG_VARIABLE} names"
         )
     progress = resource.apply_progress
     return progress is not None and progress.position is not None and progress.position > 0

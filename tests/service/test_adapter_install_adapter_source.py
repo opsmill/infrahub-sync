@@ -31,7 +31,7 @@ pytest.importorskip("cryptography")
 from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.source_archive import project_files
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.execution import redaction_scope
 from infrahub_sync.product_store.adapter_sources_stored import pack_source, unpack_source
 from infrahub_sync.service import adapter_actions, adapter_source_install
@@ -41,7 +41,7 @@ from tests.adapter_files.archives import adapter_members, declaration_bytes, zip
 from tests.adapter_files.chain_projects import CHAIN_DIRECTORY, CHAIN_LOCK, chain_repository, chain_source
 from tests.adapter_files.git_server import GIT, GitServer, TestRepository
 from tests.adapter_files.package_index import PackageIndexServer, TestAuthority, marker_library_wheel, unused_address
-from tests.product_store.sample_adapters import install_adapter_file, sample_package_data
+from tests.product_store.sample_adapters import install_adapter_file, sample_configuration_data
 from tests.service.account_api import Orchestration
 from tests.service.adapter_access_api import admin_headers, build_access_api, store_dump
 
@@ -757,7 +757,7 @@ def test_a_check_fetches_the_source_runs_every_check_and_stores_nothing(
     earlier = zip_bytes(adapter_members(version="0.9.0", allowed_settings=["records_path", "encoding"]))
     install_adapter_file(site.api.store, earlier)
     config = site.api.store.create_configuration(
-        ConfigurationPackage.model_validate(sample_package_data("sample-prod", encoding="utf-8"))
+        SyncConfiguration.model_validate(sample_configuration_data("sample-prod", encoding="utf-8"))
     )
     repository.commit(sample_project())
     repository.tag("adapter-sample/1.0.0")
@@ -853,8 +853,8 @@ def test_private_git_install_recovers_on_a_new_worker_and_reuses_the_verified_co
     removal = site.api.client.delete("/adapter-sources/acme", headers=admin_headers("remove-used-source"))
     assert removal.status_code == 204, removal.text
     assert site.api.store.read_adapter_source("acme") is None
-    package = ConfigurationPackage.model_validate(sample_package_data())
-    version = site.api.store.create_configuration(package, registered_by=site.api.identifier("admin"))
+    sync_configuration = SyncConfiguration.model_validate(sample_configuration_data())
+    version = site.api.store.create_configuration(sync_configuration, registered_by=site.api.identifier("admin"))
     adapter = site.api.store.read_adapter_version("sample", "1.0.0")
     assert adapter is not None
     requests_after_install = len(git_server.authorizations)
@@ -889,7 +889,7 @@ def test_private_git_install_recovers_on_a_new_worker_and_reuses_the_verified_co
                         run_id=run_id,
                         config_id=version.config_id,
                         registry_version=version.registry_version,
-                        package=package,
+                        sync_configuration=sync_configuration,
                         scratch=tmp_path,
                         settings=AdapterLoadSettings(
                             unpack_directory=settings.unpack_directory,
@@ -956,10 +956,10 @@ def _load_on_a_worker(site: Site, tmp_path: Path, adapter: str, run_key: str) ->
     from infrahub_sync.service import worker_install
     from infrahub_sync.service.settings import runtime_network
 
-    data = sample_package_data(f"{adapter}-prod")
+    data = sample_configuration_data(f"{adapter}-prod")
     data["configuration"]["source"]["name"] = adapter
-    package = ConfigurationPackage.model_validate(data)
-    version = site.api.store.create_configuration(package, registered_by=site.api.identifier("admin"))
+    sync_configuration = SyncConfiguration.model_validate(data)
+    version = site.api.store.create_configuration(sync_configuration, registered_by=site.api.identifier("admin"))
     created = site.api.client.post(
         "/runs",
         headers=admin_headers(run_key),
@@ -988,7 +988,7 @@ def _load_on_a_worker(site: Site, tmp_path: Path, adapter: str, run_key: str) ->
             run_id=run_id,
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package=package,
+            sync_configuration=sync_configuration,
             scratch=tmp_path,
             settings=AdapterLoadSettings(unpack_directory=settings.unpack_directory, install=install),
         )

@@ -1,7 +1,7 @@
 """The v2 ``2.0.2`` examples through ``convert_v2_configuration`` (spec SC-002, research R3).
 
 The 12 examples that read from a declared adapter and write to Infrahub convert, and each
-package parses and has no error finding, so it registers with no edit. ``custom_adapter`` and
+sync configuration parses and has no error finding, so it registers with no edit. ``custom_adapter`` and
 ``infrahub_to_peering-manager`` are refused with their reasons: the declaration of the Peering Manager
 project that the tests hold states the role ``source`` only. With a version that declares the role
 ``destination``, ``infrahub_to_peering-manager`` converts (spec 036, FR-021).
@@ -11,7 +11,7 @@ Two inputs need help from the person converting them, as a customer would give i
 - The ACI example holds ``url: ${CISCO_APIC_URL}`` and ``verify: ${CISCO_APIC_VERIFY}``. v2 read
   both variables before the file, so the test sets them in the visible variables (FR-029).
 - The Observium and Slurpit examples hold placeholder text instead of an address
-  (``url: "OBSERVIUM_URL"`` and ``url: "<URL>"``). The package check refuses that text as
+  (``url: "OBSERVIUM_URL"`` and ``url: "<URL>"``). The sync configuration check refuses that text as
   ``endpoint-not-absolute``, which is correct for that input. The test converts them with
   ``source_url``, as a customer would pass ``--source-url``, and a separate test asserts the
   refusal without it.
@@ -29,7 +29,7 @@ import yaml
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.conversion import ConversionResult, convert_v2_configuration
 from infrahub_sync.configuration.conversion_declarations import ConversionDeclarations
-from infrahub_sync.configuration.models import parse_configuration_package
+from infrahub_sync.configuration.models import parse_sync_configuration
 from infrahub_sync.configuration.validation import collect_findings
 from tests.helpers.installed_destination import PEERINGMANAGER, parsed_destination_declaration
 
@@ -60,7 +60,10 @@ CONVERTED = [
 REFUSED: dict[str, list[tuple[str, str]]] = {
     "custom_adapter": [
         ("source.name", "mockdb is not a registered adapter; the known adapters are "),
-        ("source.adapter", "custom adapters are not available in this release (INFP-654, planned for 3.0)"),
+        (
+            "source.adapter",
+            "an adapter value other than the v2 module of the named adapter is not supported; install the adapter from Git as an adapter version",
+        ),
     ],
     "infrahub_to_peering-manager": [
         ("destination.name", "the peeringmanager adapter does not declare the role destination"),
@@ -87,19 +90,19 @@ def test_the_lists_cover_the_14_v2_examples() -> None:
 
 
 @pytest.mark.parametrize("example", CONVERTED)
-def test_example_converts_and_its_package_has_no_error_finding(example: str) -> None:
+def test_example_converts_and_its_configuration_has_no_error_finding(example: str) -> None:
     data = _load(example)
 
     result = _convert(example)
 
     assert result.refusals == ()
-    assert result.package is not None
-    assert result.package["configuration"]["name"] == data["name"]
-    assert result.package["configuration"]["destination"]["name"] == "infrahub"
+    assert result.sync_configuration is not None
+    assert result.sync_configuration["configuration"]["name"] == data["name"]
+    assert result.sync_configuration["configuration"]["destination"]["name"] == "infrahub"
     errors = [
         finding
         for finding in collect_findings(
-            parse_configuration_package(copy.deepcopy(dict(result.package))), declarations=PACKAGED_DECLARATIONS
+            parse_sync_configuration(copy.deepcopy(dict(result.sync_configuration))), declarations=PACKAGED_DECLARATIONS
         )
         if finding.severity == "error"
     ]
@@ -130,11 +133,11 @@ def test_the_source_credentials_cover_the_converted_examples() -> None:
 
 
 @pytest.mark.parametrize("example", CONVERTED)
-def test_example_package_names_a_stored_credential_in_each_authenticated_block(example: str) -> None:
+def test_example_configuration_names_a_stored_credential_in_each_authenticated_block(example: str) -> None:
     """Each block that uses authentication names one stored credential (spec 027 FR-009, SC-005)."""
     result = _convert(example)
-    assert result.package is not None
-    configuration = result.package["configuration"]
+    assert result.sync_configuration is not None
+    configuration = result.sync_configuration["configuration"]
     expected = _SOURCE_CREDENTIAL[example]
 
     assert configuration["source"].get("credential") == (None if expected is None else expected[0])
@@ -145,14 +148,14 @@ def test_example_package_names_a_stored_credential_in_each_authenticated_block(e
 
 
 @pytest.mark.parametrize("example", CONVERTED)
-def test_example_package_has_no_credentials_block_no_env_reference_and_no_value(example: str) -> None:
+def test_example_configuration_has_no_credentials_block_no_env_reference_and_no_value(example: str) -> None:
     """The old format is not produced, and no credential setting stays in a block (SC-005)."""
     result = _convert(example)
-    assert result.package is not None
-    configuration = result.package["configuration"]
-    written = yaml.safe_dump(dict(result.package))
+    assert result.sync_configuration is not None
+    configuration = result.sync_configuration["configuration"]
+    written = yaml.safe_dump(dict(result.sync_configuration))
 
-    assert "credentials" not in result.package
+    assert "credentials" not in result.sync_configuration
     assert "$credential" not in written
     assert "provider: env" not in written
     assert "INFRAHUB_SYNC_CREDENTIAL_" not in written
@@ -164,7 +167,7 @@ def test_example_package_has_no_credentials_block_no_env_reference_and_no_value(
 def test_example_is_refused_with_its_reasons(example: str, reasons: list[tuple[str, str]]) -> None:
     result = convert_v2_configuration(_load(example), {}, declarations=PACKAGED_DECLARATIONS)
 
-    assert result.package is None
+    assert result.sync_configuration is None
     assert [refusal.location for refusal in result.refusals] == [location for location, _ in reasons]
     for refusal, (_, reason) in zip(result.refusals, reasons, strict=True):
         assert refusal.reason.startswith(reason)
@@ -174,7 +177,7 @@ def test_example_is_refused_with_its_reasons(example: str, reasons: list[tuple[s
 def test_placeholder_address_without_the_flag_is_refused_as_not_absolute(example: str) -> None:
     result = convert_v2_configuration(_load(example), {}, declarations=PACKAGED_DECLARATIONS)
 
-    assert result.package is None
+    assert result.sync_configuration is None
     assert [refusal.location for refusal in result.refusals] == ["/configuration/source/settings/url"]
     assert result.refusals[0].reason.startswith("endpoint-not-absolute: ")
 
@@ -186,12 +189,14 @@ def test_the_peering_manager_destination_example_converts_with_a_destination_dec
     result = convert_v2_configuration(_load("infrahub_to_peering-manager"), {}, declarations=declarations)
 
     assert result.refusals == ()
-    assert result.package is not None
-    destination = result.package["configuration"]["destination"]
+    assert result.sync_configuration is not None
+    destination = result.sync_configuration["configuration"]["destination"]
     assert destination["name"] == PEERINGMANAGER
     assert destination["credential"] == "peeringmanager-token"
     assert "token" not in destination["settings"]
-    package = parse_configuration_package(copy.deepcopy(dict(result.package)))
+    sync_configuration = parse_sync_configuration(copy.deepcopy(dict(result.sync_configuration)))
     assert [
-        finding for finding in collect_findings(package, declarations=declarations) if finding.severity == "error"
+        finding
+        for finding in collect_findings(sync_configuration, declarations=declarations)
+        if finding.severity == "error"
     ] == []

@@ -178,7 +178,7 @@ def test_from_netbox_accepts_cli_terminal_outcomes(runner: ModuleType, monkeypat
     checked: list[str] = []
 
     def cli(*command: str, **_kwargs: object) -> str:
-        if "netbox.demo-package" in command or "branch" in command:
+        if "netbox.demo-configuration" in command or "branch" in command:
             return ""
         if "register" in command:
             return "config_id: config-1\nregistry_version: 1\n"

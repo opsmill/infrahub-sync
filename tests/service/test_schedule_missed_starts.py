@@ -464,7 +464,7 @@ def _destination(monkeypatch: pytest.MonkeyPatch, reason: str | None) -> list[st
     """
     read: list[str] = []
 
-    def read_schema(_package: object, branch: str, **_declarations: object) -> dict[str, Any]:
+    def read_schema(_configuration: object, branch: str, **_declarations: object) -> dict[str, Any]:
         read.append(branch)
         if reason is not None:
             message = "the destination schema read failed"

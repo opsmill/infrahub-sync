@@ -22,12 +22,12 @@ import pytest
 from infrahub_sync.client import SyncClient
 from infrahub_sync.client.models import ConfigMutationRequest
 from tests.dev_stack.smoke.evidence import canary_leaks
-from tests.dev_stack.smoke.test_cli_client import ANSI, package_file, run_cli, run_cli_command
+from tests.dev_stack.smoke.test_cli_client import ANSI, configuration_file, run_cli, run_cli_command
 from tests.dev_stack.smoke.test_service_api import (
     authenticated_client,
     idempotency_headers,
     register_request,
-    smoke_package,
+    smoke_configuration,
     unique_config_name,
 )
 
@@ -39,18 +39,18 @@ pytestmark = pytest.mark.smoke
 REASON = "smoke qualification: exercise the configuration registry"
 
 
-def revised_package(infrahub_url: str, name: str) -> dict[str, Any]:
-    """The smoke package named `name` with one declared setting added, so its checksum differs.
+def revised_configuration(infrahub_url: str, name: str) -> dict[str, Any]:
+    """The smoke sync configuration named `name` with one declared setting added, so its checksum differs.
 
-    `create_version` answers 200 with the stored version for a package the configuration
-    already holds and 201 for a new one, so proving both needs two packages that differ in
+    `create_version` answers 200 with the stored version for a sync configuration the configuration
+    already holds and 201 for a new one, so proving both needs two sync configurations that differ in
     declared content and nothing else. `verify_ssl` is a declared `infrahub` setting and is
     inert against the stack's plain-HTTP endpoint. `name` has to be the name of the
     configuration the version is added to: another name would rename the configuration.
     """
-    package = smoke_package(infrahub_url, name)
-    package["configuration"]["destination"]["settings"]["verify_ssl"] = True
-    return package
+    sync_configuration = smoke_configuration(infrahub_url, name)
+    sync_configuration["configuration"]["destination"]["settings"]["verify_ssl"] = True
+    return sync_configuration
 
 
 def test_the_cli_drives_the_registry_and_checks_compatibility_first(  # noqa: PLR0914
@@ -58,9 +58,9 @@ def test_the_cli_drives_the_registry_and_checks_compatibility_first(  # noqa: PL
 ) -> None:
     """register, replay, version 200/201, list, show, versions, get-version, validate."""
     name = unique_config_name()
-    first = package_file(smoke_env, tmp_path, name)
+    first = configuration_file(smoke_env, tmp_path, name)
     second = tmp_path / "revised-package.json"
-    second.write_text(json.dumps(revised_package(smoke_env["urls"]["infrahub"], name)), encoding="utf-8")
+    second.write_text(json.dumps(revised_configuration(smoke_env["urls"]["infrahub"], name)), encoding="utf-8")
     artifacts: dict[str, object] = {}
     key = idempotency_headers("smoke-config")["Idempotency-Key"]
 
@@ -106,7 +106,7 @@ def test_the_cli_drives_the_registry_and_checks_compatibility_first(  # noqa: PL
     )
     assert identical["created"] == "false"
     assert identical["registry_version"] == "1"
-    assert identical["package_checksum"] == registered["package_checksum"]
+    assert identical["configuration_checksum"] == registered["configuration_checksum"]
     revised = run_cli(
         smoke_env,
         "configs",
@@ -150,7 +150,7 @@ def test_the_cli_drives_the_registry_and_checks_compatibility_first(  # noqa: PL
         artifacts=artifacts,
         artifact_name="config lifecycle show version",
     )
-    assert shown_version["package_checksum"] == registered["package_checksum"]
+    assert shown_version["configuration_checksum"] == registered["configuration_checksum"]
 
     versions = run_cli_command(
         smoke_env,
@@ -197,8 +197,8 @@ def test_the_python_client_drives_the_registry_and_both_public_resources(  # noq
     smoke_env: dict[str, Any],
 ) -> None:
     """`/version`, `/health`, and all seven registry methods through the typed client."""
-    package = smoke_package(smoke_env["urls"]["infrahub"])
-    revised = revised_package(smoke_env["urls"]["infrahub"], package["configuration"]["name"])
+    sync_configuration = smoke_configuration(smoke_env["urls"]["infrahub"])
+    revised = revised_configuration(smoke_env["urls"]["infrahub"], sync_configuration["configuration"]["name"])
     key = idempotency_headers("smoke-config")["Idempotency-Key"]
 
     with SyncClient(smoke_env["urls"]["sync_api"], smoke_env["bearer_token"], timeout=30.0) as client:
@@ -211,7 +211,7 @@ def test_the_python_client_drives_the_registry_and_both_public_resources(  # noq
         assert health.workers.state == "known", health.workers
         assert health.workers.live_workers, health.workers
 
-        request = ConfigMutationRequest(package=package, reason=REASON)
+        request = ConfigMutationRequest(configuration=sync_configuration, reason=REASON)
         registered = client.register_config(request, key)
         replayed = client.register_config(request, key)
         assert replayed == registered
@@ -219,14 +219,14 @@ def test_the_python_client_drives_the_registry_and_both_public_resources(  # noq
 
         identical = client.create_config_version(
             config_id,
-            ConfigMutationRequest(package=package, reason=REASON),
+            ConfigMutationRequest(configuration=sync_configuration, reason=REASON),
             idempotency_headers("smoke-config")["Idempotency-Key"],
         )
         assert identical.created is False
         assert identical.version.registry_version == 1
         created = client.create_config_version(
             config_id,
-            ConfigMutationRequest(package=revised, reason=REASON),
+            ConfigMutationRequest(configuration=revised, reason=REASON),
             idempotency_headers("smoke-config")["Idempotency-Key"],
         )
         assert created.created is True
@@ -240,7 +240,7 @@ def test_the_python_client_drives_the_registry_and_both_public_resources(  # noq
         assert [entry.registry_version for entry in versions.items] == [2, 1]
         assert versions.next_cursor is None
         fetched = client.get_config_version(config_id, 1)
-        # A registration answers with a reference to the version, without its package (spec 007).
+        # A registration answers with a reference to the version, without its sync configuration (spec 007).
         assert fetched.model_dump(include=set(type(registered.version).model_fields)) == registered.version.model_dump()
 
         report = client.validate_config(config_id, 1)
@@ -273,7 +273,7 @@ def test_the_python_client_drives_the_registry_and_both_public_resources(  # noq
 
 
 def _assert_reference_of(version: dict[str, Any], reference: dict[str, Any]) -> None:
-    """A registration answers with a reference to the version, without its package (spec 007)."""
+    """A registration answers with a reference to the version, without its sync configuration (spec 007)."""
     assert {key: version[key] for key in reference} == reference
     assert "declared_content" in version
 
@@ -282,8 +282,8 @@ def test_raw_http_drives_the_registry_and_records_the_transcript(smoke_env: dict
     """Every registry and public route over the wire, with the exchange captured."""
     transcript = evidence_dir / "config-lifecycle-http.jsonl"
     body = register_request(smoke_env["urls"]["infrahub"])
-    package = body["package"]
-    name = package["configuration"]["name"]
+    sync_configuration = body["configuration"]
+    name = sync_configuration["configuration"]["name"]
     key = idempotency_headers("smoke-config")
 
     with authenticated_client(smoke_env, transcript=transcript) as client:
@@ -302,14 +302,14 @@ def test_raw_http_drives_the_registry_and_records_the_transcript(smoke_env: dict
         identical = client.post(
             f"/configs/{config_id}/versions",
             headers=idempotency_headers("smoke-config"),
-            json={"package": package, "reason": REASON},
+            json={"configuration": sync_configuration, "reason": REASON},
         )
         assert identical.status_code == 200, identical.text
         assert identical.json()["created"] is False
         revised = client.post(
             f"/configs/{config_id}/versions",
             headers=idempotency_headers("smoke-config"),
-            json={"package": revised_package(smoke_env["urls"]["infrahub"], name), "reason": REASON},
+            json={"configuration": revised_configuration(smoke_env["urls"]["infrahub"], name), "reason": REASON},
         )
         assert revised.status_code == 201, revised.text
         assert revised.json()["version"]["registry_version"] == 2

@@ -33,7 +33,7 @@ from infrahub_sync.service.app import create_app
 from infrahub_sync.service.liveness import automatic_resume_key
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
 from tests.service.test_automatic_resume import (
@@ -50,7 +50,7 @@ from tests.service.test_automatic_resume import (
     _StepAPI,
     _verification,
 )
-from tests.service.test_http_api import ADMIN_TOKEN, OWNER_TOKEN, _registered_package
+from tests.service.test_http_api import ADMIN_TOKEN, OWNER_TOKEN, _registered_configuration
 from tests.service.test_resume_run import _headers, _publish_plan
 
 if TYPE_CHECKING:
@@ -81,7 +81,7 @@ def api(tmp_path: Path) -> _StepAPI:
     ).resolver
     orchestration = _LiveOrchestration()
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_registered_package())
+    version = projection.create_configuration(_registered_configuration())
     service = RunService(projection, orchestration, secrets=resolver.secret_values)
     client = TestClient(create_app(service, resolver))
     client.app.state.run_binding = version
@@ -125,7 +125,7 @@ def _scheduled_sync(api: _StepAPI, *, branch_review: bool = False) -> tuple[str,
             "configuration_reference": f"{version.config_id}@{version.registry_version}",
             "config_id": version.config_id,
             "registry_version": version.registry_version,
-            "package_checksum": version.package_checksum,
+            "configuration_checksum": version.configuration_checksum,
             "actor": owner.account_id,
             "started_at": now,
             "phase": "accepted",

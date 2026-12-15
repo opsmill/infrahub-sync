@@ -20,7 +20,7 @@ pytest.importorskip("opsmill_prefect_extras")
 from infrahub_sync.product_store import local_product_projection
 from infrahub_sync.service import bootstrap
 from infrahub_sync.service.orchestration import OrchestrationUnavailableError
-from tests.service.schedule_fixtures import ScheduleApi, package, schedule_api
+from tests.service.schedule_fixtures import ScheduleApi, schedule_api, sync_configuration
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -78,10 +78,10 @@ def test_after_the_bootstrap_job_every_stored_schedule_has_its_prefect_schedule_
     api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     active = api.create()
-    other_config = api.projection.create_configuration(package("from-nautobot")).config_id
+    other_config = api.projection.create_configuration(sync_configuration("from-nautobot")).config_id
     paused = api.create(name="from-nautobot-nightly", config_id=other_config, cron="15 4 * * *", timezone="UTC")
     assert api.post(paused["schedule_id"], "pause").status_code == 200
-    third_config = api.projection.create_configuration(package("from-peeringmanager")).config_id
+    third_config = api.projection.create_configuration(sync_configuration("from-peeringmanager")).config_id
     deleted = api.create(name="from-peeringmanager-nightly", config_id=third_config)
     assert api.post(deleted["schedule_id"], "delete").status_code == 200
     before = {slug: api.orchestration.by_slug(slug) for slug in api.orchestration.slugs()}

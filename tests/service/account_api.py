@@ -30,7 +30,7 @@ from infrahub_sync.service.config_routes import ConfigurationRoutes
 from infrahub_sync.service.orchestration import CancellationResult, Observation, PoolStatus, RunLogRead, Submission
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.settings import SESSION_IDLE_SECONDS_ENV
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -231,7 +231,7 @@ class AccountApi:
             registered = self.client.post(
                 "/configs",
                 headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-account-tests"},
-                json={"package": package_data(), "reason": reason},
+                json={"configuration": configuration_data(), "reason": reason},
             )
             assert registered.status_code == 201, registered.text
             self._version = registered.json()["version"]

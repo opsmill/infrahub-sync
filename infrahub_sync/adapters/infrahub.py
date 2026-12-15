@@ -115,7 +115,7 @@ def infrahub_sdk_config(settings: Mapping[str, Any], *, url: str, token: str, br
         sdk_config["tls_insecure"] = not verify_ssl
     sdk_config.update(_page_read_config(settings))
     if is_registered_context(settings):
-        # Direct use keeps the SDK's `INFRAHUB_*` fallbacks; a registered package does not.
+        # Direct use keeps the SDK's `INFRAHUB_*` fallbacks; a registered sync configuration does not.
         sdk_config = pin_infrahub_sdk_authority(sdk_config)
     return sdk_config
 
@@ -126,7 +126,7 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     A setting takes precedence over the SDK's environment variable (INFRAHUB_PAGINATION_SIZE,
     INFRAHUB_MAX_CONCURRENT_EXECUTION), which takes precedence over the default: a page size of
     500, and the SDK's concurrency of 5. An empty INFRAHUB_PAGINATION_SIZE is left for the SDK
-    to refuse. A registered package's address and credentials do not follow this rule: no
+    to refuse. A registered sync configuration's address and credentials do not follow this rule: no
     environment variable replaces them.
 
     Raises:
@@ -2517,7 +2517,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
 
         source_id = lineage.source.id
         # `None` leaves the `is_protected` key out of the payload, so a value protected earlier
-        # keeps its flag; the flag is sent only when the package turns `protect` on (FR-006).
+        # keeps its flag; the flag is sent only when the sync configuration turns `protect` on (FR-006).
         is_protected = True if lineage.protect else None
         # The owner goes on every value a create writes. An update sends it on no attribute,
         # so the server keeps the owner each value holds, including an empty one (FR-002);

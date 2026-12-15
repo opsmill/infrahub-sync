@@ -51,12 +51,12 @@ ROWS = (
 
 def _adapter_module(monkeypatch: pytest.MonkeyPatch, row: AdapterRow) -> types.ModuleType:
     """Load the adapter module with isolated test dependencies."""
-    package = importlib.import_module("infrahub_sync.adapters")
+    sync_configuration = importlib.import_module("infrahub_sync.adapters")
     module_name = f"infrahub_sync.adapters.{row.name}"
-    # Record both the prior sys.modules entry and package attribute. delitem
+    # Record both the prior sys.modules entry and sync configuration attribute. delitem
     # alone records nothing when the module was absent before this test.
     monkeypatch.setitem(sys.modules, module_name, types.ModuleType(module_name))
-    monkeypatch.setattr(package, row.name, types.ModuleType(module_name), raising=False)
+    monkeypatch.setattr(sync_configuration, row.name, types.ModuleType(module_name), raising=False)
     monkeypatch.delitem(sys.modules, module_name)
     return importlib.import_module(module_name)
 
@@ -194,7 +194,7 @@ def _construct(monkeypatch: pytest.MonkeyPatch, tmp_path: object, row: AdapterRo
 
 
 @pytest.mark.parametrize("execution", ["registered", "direct"])
-def test_infrahub_sdk_config_takes_authority_only_from_a_registered_package(
+def test_infrahub_sdk_config_takes_authority_only_from_a_registered_configuration(
     monkeypatch: pytest.MonkeyPatch, tmp_path: object, execution: str
 ) -> None:
     """The SDK's ``INFRAHUB_*`` settings cannot add credentials or disable TLS on a registered run."""

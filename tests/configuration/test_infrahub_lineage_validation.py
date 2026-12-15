@@ -10,15 +10,19 @@ from typing import Any
 
 import pytest
 
-from infrahub_sync.configuration import CredentialConfigurationError, collect_findings, validate_package_credentials
+from infrahub_sync.configuration import (
+    CredentialConfigurationError,
+    collect_findings,
+    validate_configuration_credentials,
+)
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
-from tests.configuration.validation_packages import credential_package, credential_package_data
+from tests.configuration.validation_configurations import credential_configuration, credential_configuration_data
 
 LINEAGE_CODE = "invalid-lineage-setting"
 
 
 def _with_destination_settings(**lineage: Any) -> dict[str, Any]:  # noqa: ANN401 — a setting's value is any declared value
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["destination"]["settings"].update(lineage)
     return data
 
@@ -52,7 +56,7 @@ def test_each_refused_input_gives_one_finding_at_the_settings_pointer(
 ) -> None:
     """The finding names the setting and sits at the setting's pointer."""
     findings = collect_findings(
-        credential_package(_with_destination_settings(**lineage)), declarations=PACKAGED_DECLARATIONS
+        credential_configuration(_with_destination_settings(**lineage)), declarations=PACKAGED_DECLARATIONS
     )
 
     assert [(finding.code, finding.location) for finding in findings] == [
@@ -63,10 +67,10 @@ def test_each_refused_input_gives_one_finding_at_the_settings_pointer(
 
 @pytest.mark.parametrize(("lineage", "setting", "message"), REFUSED)
 def test_registration_refuses_each_refused_input(lineage: dict[str, Any], setting: str, message: str) -> None:
-    """Registering the package raises, naming the setting's pointer and the refusal."""
+    """Registering the sync configuration raises, naming the setting's pointer and the refusal."""
     with pytest.raises(CredentialConfigurationError) as raised:
-        validate_package_credentials(
-            credential_package(_with_destination_settings(**lineage)), declarations=PACKAGED_DECLARATIONS
+        validate_configuration_credentials(
+            credential_configuration(_with_destination_settings(**lineage)), declarations=PACKAGED_DECLARATIONS
         )
 
     assert f"/configuration/destination/settings/{setting}" in str(raised.value)
@@ -74,9 +78,9 @@ def test_registration_refuses_each_refused_input(lineage: dict[str, Any], settin
 
 
 def test_each_refused_setting_gives_its_own_finding() -> None:
-    """Three refused settings in one package give three findings, one per pointer."""
+    """Three refused settings in one sync configuration give three findings, one per pointer."""
     findings = collect_findings(
-        credential_package(
+        credential_configuration(
             _with_destination_settings(source="netbox", owner={"kind": "CoreAccountGroup"}, protect="yes")
         ),
         declarations=PACKAGED_DECLARATIONS,
@@ -91,26 +95,26 @@ def test_each_refused_setting_gives_its_own_finding() -> None:
 
 def test_the_accepted_settings_register() -> None:
     """The accepted example of the contract gives no finding and registers."""
-    accepted = credential_package(
+    accepted = credential_configuration(
         _with_destination_settings(owner={"kind": "CoreAccountGroup", "name": "network-team"}, protect=False)
     )
 
     assert collect_findings(accepted, declarations=PACKAGED_DECLARATIONS) == ()
-    validate_package_credentials(accepted, declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(accepted, declarations=PACKAGED_DECLARATIONS)
 
 
 @pytest.mark.parametrize("protect", [pytest.param(True, id="protect-true"), pytest.param(False, id="protect-false")])
 def test_protect_registers_as_true_or_false_without_an_owner(*, protect: bool) -> None:
     """`protect` is accepted as `true` or `false`, and needs no owner: Infrahub accepts the flag alone."""
-    accepted = credential_package(_with_destination_settings(protect=protect))
+    accepted = credential_configuration(_with_destination_settings(protect=protect))
 
     assert collect_findings(accepted, declarations=PACKAGED_DECLARATIONS) == ()
-    validate_package_credentials(accepted, declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(accepted, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_lineage_settings_on_an_infrahub_source_are_not_judged_as_destination_settings() -> None:
     """The validator judges the destination role only; an Infrahub source gives no lineage finding."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"] = {
         "name": "infrahub",
         "credential": "netbox-token",
@@ -119,6 +123,6 @@ def test_lineage_settings_on_an_infrahub_source_are_not_judged_as_destination_se
 
     assert [
         finding
-        for finding in collect_findings(credential_package(data), declarations=PACKAGED_DECLARATIONS)
+        for finding in collect_findings(credential_configuration(data), declarations=PACKAGED_DECLARATIONS)
         if finding.code == LINEAGE_CODE
     ] == []

@@ -10,7 +10,7 @@ class RuntimeSchemaError(Exception):
 
 
 class UnsupportedDestinationProfileError(RuntimeSchemaError):
-    """The package's destination is outside the admitted runtime-model profile."""
+    """The sync configuration's destination is outside the admitted runtime-model profile."""
 
 
 class UnsupportedSourceAdapterError(RuntimeSchemaError):

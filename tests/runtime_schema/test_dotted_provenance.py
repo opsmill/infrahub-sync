@@ -40,7 +40,7 @@ def _no_distributions(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         pytest.param("diffsync.store", True, id="installed-distribution-package"),
         pytest.param("diffsync.enum", True, id="installed-distribution-module"),
-        pytest.param("infrahub_sync.adapters.infrahub", True, id="bundled-package"),
+        pytest.param("infrahub_sync.adapters.infrahub", True, id="bundled-configuration"),
         pytest.param(CHECKOUT_MODULE, False, id="checkout-module"),
         pytest.param("os.path", False, id="standard-library"),
         pytest.param("nowhere.at.all", False, id="absent"),
@@ -69,7 +69,7 @@ def test_an_installed_module_on_the_import_path_is_admitted(monkeypatch: pytest.
     assert PluginLoader.installed_only_loader().resolve(dotted).__name__ == "WheelAdapter"
 
 
-def test_the_bundled_package_stays_admitted_when_metadata_reports_nothing(
+def test_the_bundled_configuration_stays_admitted_when_metadata_reports_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # An editable or source checkout of this project ships no module files in its own
@@ -113,7 +113,7 @@ def test_a_local_module_shadowing_an_installed_distribution_refuses(
     assert dotted not in sys.modules
 
 
-def test_a_shadowing_package_refuses_even_without_the_shadowed_submodule(
+def test_a_shadowing_configuration_refuses_even_without_the_shadowed_submodule(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # A checkout package that merely occupies the name still shadows the installed copy,
@@ -184,19 +184,19 @@ def test_a_registered_run_refuses_a_checkout_dotted_source(tmp_path: Path) -> No
     registered adapter file of its configuration, so the dotted target is never resolved and
     never imported; the provenance rule above still guards the installed-only loader.
     """
-    from infrahub_sync.configuration import parse_configuration_package
-    from tests.configuration.validation_packages import credential_package_data
+    from infrahub_sync.configuration import parse_sync_configuration
+    from tests.configuration.validation_configurations import credential_configuration_data
     from tests.runtime_schema.override_refusals import (
         assert_registration_refuses_the_override,
         assert_run_start_refuses_the_override,
     )
 
-    content = credential_package_data()
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = [
         {"name": "BuiltinTag", "mapping": "extras.tags", "fields": [{"name": "name", "mapping": "name"}]}
     ]
     content["configuration"]["source"]["adapter"] = CHECKOUT_MODULE
-    package = parse_configuration_package(content)
+    sync_configuration = parse_sync_configuration(content)
 
-    assert_registration_refuses_the_override(package)
-    assert_run_start_refuses_the_override(package, tmp_path)
+    assert_registration_refuses_the_override(sync_configuration)
+    assert_run_start_refuses_the_override(sync_configuration, tmp_path)

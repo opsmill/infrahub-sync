@@ -18,7 +18,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import (
     AuditEvent,
     ExecutionMergeWriteback,
@@ -34,7 +34,7 @@ from infrahub_sync.service.events import RUN_CANCELLED
 from infrahub_sync.service.models import PlanOperationResource, PlanResource, PlanSummaryResource
 from infrahub_sync.service.orchestration import CancellationResult, Observation, PoolStatus, RunLogRead, Submission
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import account_identifier, seed_accounts
 from tests.service.schedule_fixtures import NoDeploymentSchedules
@@ -85,8 +85,8 @@ class _RecordingOrchestration(NoDeploymentSchedules):
         return RunLogRead(expired=False)
 
 
-def _registered_package() -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(
+def _registered_configuration() -> SyncConfiguration:
+    return SyncConfiguration.model_validate(
         {
             "format_version": 1,
             "configuration": {
@@ -126,7 +126,7 @@ def _api_fixture(tmp_path: Path) -> _Api:
     ).resolver
     orchestration = _RecordingOrchestration()
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_registered_package())
+    version = projection.create_configuration(_registered_configuration())
     service = RunService(projection, orchestration, secrets=resolver.secret_values)
     return TestClient(create_app(service, resolver)), projection, orchestration, version
 
@@ -195,7 +195,7 @@ def _stored_run(
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=account_identifier(projection, "owner"),
             started_at=datetime(2026, 11, 10, 12, tzinfo=UTC),
             phase=phase,

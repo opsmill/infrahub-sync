@@ -34,9 +34,8 @@ import { runsByConfig } from "#/domain/run-history";
 import { failureDetail, type RunState, stepNames } from "#/domain/run-state";
 import { StartRunDialog, type StartRunTarget } from "#/features/runs/StartRunDialog";
 import { useDocumentTitle } from "#/lib/title";
-
+import { ConfigurationRegistration } from "./ConfigurationReview";
 import { InSyncSection } from "./InSyncSection";
-import { PackageRegistration } from "./PackageReview";
 import { LIFT, SearchHint, SystemsLine } from "./row-parts";
 
 import {
@@ -618,7 +617,10 @@ export function ConfigurationsPage({
         {announcement}
       </output>
 
-      <PackageRegistration action="Register a configuration" target={{ kind: "configuration" }} />
+      <ConfigurationRegistration
+        action="Register a configuration"
+        target={{ kind: "configuration" }}
+      />
 
       <div ref={groupsRef} aria-busy={isPending}>
         {isPending ? (
@@ -632,10 +634,10 @@ export function ConfigurationsPage({
           <EmptyPanel title="No sync configurations yet">
             <p className="max-w-[52ch] text-pretty text-foreground-muted">
               A configuration says which data to read from a source system and how to write it to
-              the destination. Write it as a configuration package, a YAML file, then register that
+              the destination. Write it as a sync configuration, a YAML file, then register that
               file:
             </p>
-            <CopyCommand command="infrahub-sync configs register path/to/package.yml" />
+            <CopyCommand command="infrahub-sync configs register path/to/sync-configuration.yml" />
           </EmptyPanel>
         ) : (
           <>

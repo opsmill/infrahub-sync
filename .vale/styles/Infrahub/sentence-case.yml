@@ -54,11 +54,13 @@ exceptions:
   - LibreNMS
   - Namespace
   - NATS
+  - NetBox
   - Node
   - OAuth2
   - OIDC
   - Open ID Connect
   - OpsMill
+  - Peering Manager
   - Prometheus
   - Pydantic
   - Python

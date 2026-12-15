@@ -23,7 +23,7 @@ from infrahub_sync.adapter_files.declaration import (
     parse_declaration,
     parse_packaged_declaration,
 )
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.configuration.capabilities import UnknownCredentialMethodError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -422,7 +422,7 @@ def test_the_facts_of_a_declaration_are_the_ones_validation_reads() -> None:
     assert capabilities.destination_schema_validation is False
 
 
-def test_the_facts_of_a_declaration_hold_no_check_of_a_package() -> None:
+def test_the_facts_of_a_declaration_hold_no_check_of_a_configuration() -> None:
     declaration = parse_declaration(_document(rules=["relative-mapping-endpoints"]))
 
     assert not hasattr(declared_capabilities(declaration), "validator")
@@ -466,8 +466,8 @@ def test_a_value_that_the_adapter_does_not_accept_is_refused_with_the_accepted_v
 # --- The rule ------------------------------------------------------------------------------------
 
 
-def _package(mappings: list[dict[str, Any]]) -> ConfigurationPackage:
-    return ConfigurationPackage.model_validate(
+def _configuration(mappings: list[dict[str, Any]]) -> SyncConfiguration:
+    return SyncConfiguration.model_validate(
         {
             "format_version": 1,
             "configuration": {
@@ -481,7 +481,7 @@ def _package(mappings: list[dict[str, Any]]) -> ConfigurationPackage:
 
 
 def test_the_rule_refuses_each_endpoint_that_is_not_a_relative_path() -> None:
-    package = _package(
+    sync_configuration = _configuration(
         [
             {"name": "InfraDevice", "mapping": "api/devices"},
             {"name": "InfraSite", "mapping": "https://other.example/api/sites"},
@@ -490,7 +490,7 @@ def test_the_rule_refuses_each_endpoint_that_is_not_a_relative_path() -> None:
         ]
     )
 
-    findings = apply_rules(["relative-mapping-endpoints"], package, "source")
+    findings = apply_rules(["relative-mapping-endpoints"], sync_configuration, "source")
 
     assert [(item.code, item.severity, item.location) for item in findings] == [
         ("unsafe-rest-request-endpoint", "error", "/configuration/schema_mapping/1/mapping"),
@@ -503,9 +503,9 @@ def test_the_rule_refuses_each_endpoint_that_is_not_a_relative_path() -> None:
 
 
 def test_no_rule_gives_no_finding() -> None:
-    package = _package([{"name": "InfraSite", "mapping": "https://other.example/api/sites"}])
+    sync_configuration = _configuration([{"name": "InfraSite", "mapping": "https://other.example/api/sites"}])
 
-    assert apply_rules([], package, "source") == ()
+    assert apply_rules([], sync_configuration, "source") == ()
 
 
 # --- Reading a declaration runs no adapter code --------------------------------------------------
@@ -516,7 +516,7 @@ def test_the_module_is_imported_first_without_an_adapter_module() -> None:
     script = (
         "import sys\n"
         "import infrahub_sync.adapter_files.declaration as declaration\n"
-        # The package `infrahub_sync` loads shared helpers under `infrahub_sync.adapters` by itself.
+        # The sync configuration `infrahub_sync` loads shared helpers under `infrahub_sync.adapters` by itself.
         "before = {name for name in sys.modules if name.startswith('infrahub_sync.adapters')}\n"
         "declaration.parse_declaration(sys.stdin.buffer.read())\n"
         "after = {name for name in sys.modules if name.startswith('infrahub_sync.adapters')}\n"

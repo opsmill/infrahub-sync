@@ -172,7 +172,7 @@ def test_build_client_uses_the_run_branch_and_reads_nothing(monkeypatch: pytest.
     assert client.config.default_branch_from_git is False
 
 
-def test_build_client_of_a_registered_package_reads_no_worker_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_client_of_a_registered_configuration_reads_no_worker_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INFRAHUB_API_TOKEN", "worker-environment-token")
     monkeypatch.setenv("INFRAHUB_ADDRESS", "http://worker-environment.invalid")
     settings = {

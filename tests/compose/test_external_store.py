@@ -40,7 +40,7 @@ from tests.compose.lifecycle import (
     idempotency,
     operator_environment,
     register,
-    smoke_package,
+    smoke_configuration,
     wait_for,
     worker_state,
 )
@@ -65,7 +65,7 @@ STORE_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker")
 INFRAHUB_HOST = "infrahub.external.test"
 NETBOX_HOST = "netbox.external.test"
 FRONT_PORT = 8443
-# The stored credential the NetBox block of the private-CA package names.
+# The stored credential the NetBox block of the private-CA sync configuration names.
 NETBOX_CREDENTIAL = "netbox-token"
 # Where the Compose file mounts the CA directory in the three Sync services.
 CA_MOUNT = "/etc/infrahub-sync/ca"
@@ -465,7 +465,7 @@ def started(  # noqa: PLR0913, PLR0917 -- pytest injects each fixture by name
     try:
         assert launched.returncode == 0, launched.stderr[-3000:] + bootstrap_log(deployment)[-3000:]
         wait_for("the deployment reporting a live worker", lambda: worker_state(deployment) in {"ready", "busy"})
-        # The credential the smoke package names, stored before a test registers it.
+        # The credential the smoke sync configuration names, stored before a test registers it.
         deployment.store_destination_token(infrahub_fixture["token"])
         yield deployment
     finally:
@@ -494,7 +494,7 @@ def test_a_plan_and_an_apply_keep_their_files_in_the_external_bucket(
     principal = started.setting("INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN")
     with api_client(started, principal) as client:
         config_id, registry_version = register(
-            client, smoke_package(started.destination), "compose suite: external store configuration"
+            client, smoke_configuration(started.destination), "compose suite: external store configuration"
         )
         created = client.post(
             "/runs",
@@ -641,8 +641,8 @@ def front_log(store: ExternalStore) -> str:
     return docker(["logs", store.containers[-1]]).output
 
 
-def netbox_package(netbox_url: str, infrahub_url: str) -> dict[str, Any]:
-    """A NetBox to Infrahub package for the stand-in and the TLS front. No `verify_ssl`: checks stay on."""
+def netbox_configuration(netbox_url: str, infrahub_url: str) -> dict[str, Any]:
+    """A NetBox to Infrahub sync configuration for the stand-in and the TLS front. No `verify_ssl`: checks stay on."""
     return {
         "format_version": 1,
         "configuration": {
@@ -704,8 +704,8 @@ def test_a_plan_reaches_netbox_infrahub_and_the_store_behind_a_private_ca(
             assert "loaded 1 CA certificate(s)" in deployment.logs(name).output, name
         before = set(tls_store.keys())
         principal = deployment.setting("INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN")
-        package = netbox_package(f"https://{NETBOX_HOST}:{FRONT_PORT}", deployment.destination)
-        # Both credentials are stored through the Sync API before the package that names them
+        sync_configuration = netbox_configuration(f"https://{NETBOX_HOST}:{FRONT_PORT}", deployment.destination)
+        # Both credentials are stored through the Sync API before the sync configuration that names them
         # is registered; the worker reads their values from the Sync API for the plan.
         deployment.store_credentials(
             {
@@ -714,7 +714,9 @@ def test_a_plan_reaches_netbox_infrahub_and_the_store_behind_a_private_ca(
             }
         )
         with api_client(deployment, principal) as client:
-            config_id, registry_version = register(client, package, "compose suite: private CA configuration")
+            config_id, registry_version = register(
+                client, sync_configuration, "compose suite: private CA configuration"
+            )
             created = client.post(
                 "/runs",
                 headers=idempotency("compose-tls-plan"),

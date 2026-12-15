@@ -16,7 +16,7 @@
 - ``POST /worker/destination-checks/{check_id}/credentials``, for the ``worker`` account only (spec 036,
   T032; constitution 4.1.0, Principle VI). It answers the execution that holds the claim of a
   destination check job, with the claim proof, and releases only the credential that the destination
-  of the checked package names. Like the release to a run, it takes no ``Idempotency-Key``;
+  of the checked sync configuration names. Like the release to a run, it takes no ``Idempotency-Key``;
 - ``POST /worker/schedules/{schedule_id}/proposed-change-states``, for the ``worker`` account only.
   The Sync API reads the states of the schedule's earlier proposed changes from Infrahub itself,
   with the stored credential of the destination, and answers with the states only. The request
@@ -209,7 +209,7 @@ def credential_router(
         """Return the destination credential of one destination check job to the execution that claimed it.
 
         Spec 036, T032, constitution 4.1.0 Principle VI: the answer holds at most the credential
-        that the destination of the checked package names. It is built here and not checked
+        that the destination of the checked sync configuration names. It is built here and not checked
         against the model again, as for the release to a run.
         """
         released = actions.release_check(principal, check_id, body, proof=proof)

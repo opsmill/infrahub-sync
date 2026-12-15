@@ -50,33 +50,33 @@ def test_no_smoke_body_carries_a_retired_run_field(retired: str) -> None:
     assert all(retired not in body for body in bodies)
 
 
-def test_the_registered_package_parses_as_a_configuration_package() -> None:
-    """The package must be registrable before any of the rest of the lifecycle matters."""
-    from infrahub_sync.configuration import parse_configuration_package
+def test_the_registered_configuration_parses_as_a_sync_configuration() -> None:
+    """The sync configuration must be registrable before any of the rest of the lifecycle matters."""
+    from infrahub_sync.configuration import parse_sync_configuration
 
-    package = parse_configuration_package(smoke.smoke_package(INFRAHUB_URL))
+    sync_configuration = parse_sync_configuration(smoke.smoke_configuration(INFRAHUB_URL))
 
-    assert package.configuration.destination.name == "infrahub"
-    assert package.configuration.source.name == "infrahub"
+    assert sync_configuration.configuration.destination.name == "infrahub"
+    assert sync_configuration.configuration.source.name == "infrahub"
 
 
-def test_the_registered_package_uses_no_filesystem_adapter() -> None:
+def test_the_registered_configuration_uses_no_filesystem_adapter() -> None:
     """Registered execution resolves installed adapters only; a path would refuse."""
-    configuration = smoke.smoke_package(INFRAHUB_URL)["configuration"]
+    configuration = smoke.smoke_configuration(INFRAHUB_URL)["configuration"]
 
     for side in ("source", "destination"):
         assert "adapter" not in configuration[side], side
 
 
-def test_the_registered_package_declares_no_credential_value() -> None:
+def test_the_registered_configuration_declares_no_credential_value() -> None:
     """Only the name of a stored credential is posted; the Sync API releases the value to the worker."""
-    package = smoke.smoke_package(INFRAHUB_URL)
-    rendered = repr(package)
+    sync_configuration = smoke.smoke_configuration(INFRAHUB_URL)
+    rendered = repr(sync_configuration)
 
     for side in ("source", "destination"):
-        assert package["configuration"][side]["credential"] == "infrahub-token"
-        assert "token" not in package["configuration"][side]["settings"]
-    assert "credentials" not in package
+        assert sync_configuration["configuration"][side]["credential"] == "infrahub-token"
+        assert "token" not in sync_configuration["configuration"][side]["settings"]
+    assert "credentials" not in sync_configuration
     assert "$credential" not in rendered
     assert "INFRAHUB_SYNC_CREDENTIAL_" not in rendered
 
@@ -176,10 +176,11 @@ def test_mirroring_manufactures_no_value_of_its_own() -> None:
     assert len({payload["type"] for payload in payloads}) == len(payloads), "values collapsed to a constant"
 
 
-def test_mirroring_covers_exactly_the_fields_the_package_maps() -> None:
+def test_mirroring_covers_exactly_the_fields_the_configuration_maps() -> None:
     """A mapped field the mirror omits reappears as an update the plan cannot converge."""
     mapped = {
-        field["name"] for field in smoke.smoke_package(INFRAHUB_URL)["configuration"]["schema_mapping"][0]["fields"]
+        field["name"]
+        for field in smoke.smoke_configuration(INFRAHUB_URL)["configuration"]["schema_mapping"][0]["fields"]
     }
 
     assert set(smoke.SMOKE_FIELDS) == mapped
@@ -205,7 +206,7 @@ def test_every_run_mutates_to_a_value_no_earlier_run_used() -> None:
     assert len({smoke.mutated_device_type() for _ in range(50)}) == 50
 
 
-def test_the_mutation_covers_exactly_the_fields_the_package_maps() -> None:
+def test_the_mutation_covers_exactly_the_fields_the_configuration_maps() -> None:
     """A mapped field the mutation omits is one the destination sees cleared."""
     assert set(smoke.mutation_payload("smoke-smoke-abc123")) == set(smoke.SMOKE_FIELDS)
 

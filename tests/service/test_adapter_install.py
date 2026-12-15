@@ -24,7 +24,7 @@ pytest.importorskip("prefect")
 from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import ArchiveLimits
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store.adapter_installs import AdapterAction, InstallOutcome, InstallSource
 from infrahub_sync.service.adapter_actions import (
     AdapterActions,
@@ -37,7 +37,7 @@ from infrahub_sync.service.settings import (
     ADAPTER_UNPACKED_MAX_BYTES_ENV,
 )
 from tests.adapter_files.archives import adapter_members, zip_bytes
-from tests.product_store.sample_adapters import install_adapter_file, sample_package_data
+from tests.product_store.sample_adapters import install_adapter_file, sample_configuration_data
 from tests.service.account_api import AccountApi, build_account_api
 
 if TYPE_CHECKING:
@@ -204,8 +204,8 @@ def test_the_adapter_page_lists_removed_versions_and_the_configurations_that_are
 ) -> None:
     site = deployment()
     site.install(_file(allowed_settings=["records_path", "encoding"]))
-    package = sample_package_data("sample-prod", encoding="utf-8")
-    config = site.api.store.create_configuration(ConfigurationPackage.model_validate(package))
+    sync_configuration = sample_configuration_data("sample-prod", encoding="utf-8")
+    config = site.api.store.create_configuration(SyncConfiguration.model_validate(sync_configuration))
     # The install of 2.0.0 removes the stored source of 1.0.0, which no run uses (FR-096).
     site.install(_file(version="2.0.0"))
 
@@ -299,7 +299,7 @@ def test_the_viewed_version_says_whether_it_supports_this_sync_version(deploymen
 # --- The settings of the process ----------------------------------------------------------------
 
 
-def test_the_settings_of_the_process_come_from_the_environment_and_the_sync_package() -> None:
+def test_the_settings_of_the_process_come_from_the_environment_and_the_sync_configuration() -> None:
     settings = process_adapter_settings(
         {
             "INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES": "1000",

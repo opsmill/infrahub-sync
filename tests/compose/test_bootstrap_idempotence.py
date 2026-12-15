@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.compose.conftest import PROJECT_LABEL
-from tests.compose.lifecycle import api_client, docker, probe_json, register, run_bootstrap, smoke_package
+from tests.compose.lifecycle import api_client, docker, probe_json, register, run_bootstrap, smoke_configuration
 
 if TYPE_CHECKING:
     from tests.compose.lifecycle import Deployment
@@ -83,7 +83,7 @@ print(json.dumps({
 
 CONFIGURATIONS = """
 import json
-from infrahub_sync.configuration.models import parse_configuration_package
+from infrahub_sync.configuration.models import parse_sync_configuration
 from infrahub_sync.product_store import configs
 from infrahub_sync.service.storage import service_product_projection
 projection = service_product_projection()
@@ -92,9 +92,9 @@ for summary in projection.list_configurations():
     for version in projection.list_configuration_versions(summary.config_id):
         registry.append(
             [
-                parse_configuration_package(version.declared_content).configuration.name,
+                parse_sync_configuration(version.declared_content).configuration.name,
                 version.registry_version,
-                version.package_checksum,
+                version.configuration_checksum,
             ]
         )
 print(json.dumps(sorted(registry)))
@@ -219,7 +219,7 @@ def test_on_an_empty_silo_volume_the_bootstrap_creates_the_bucket_and_a_repeat_k
     assert probe_json(deployment, BUCKET) == first
 
 
-def test_a_repeated_bootstrap_leaves_an_explicitly_registered_package_alone(
+def test_a_repeated_bootstrap_leaves_an_explicitly_registered_configuration_alone(
     deployment: Deployment, canaries: dict[str, str], destination_url: str
 ) -> None:
     """The registry the operator filled is the state a repeat must not touch.
@@ -230,7 +230,7 @@ def test_a_repeated_bootstrap_leaves_an_explicitly_registered_package_alone(
     with api_client(deployment, canaries["principal"]) as client:
         _config_id, registry_version = register(
             client,
-            smoke_package(destination_url, PRESERVED_NAME),
+            smoke_configuration(destination_url, PRESERVED_NAME),
             "compose suite: a configuration a repeated bootstrap must preserve",
         )
     registered = probe_json(deployment, CONFIGURATIONS)

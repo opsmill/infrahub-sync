@@ -1,22 +1,22 @@
-"""Conversion of a v1 or v2 ``config.yml`` into a V3 configuration package.
+"""Conversion of a v1 or v2 ``config.yml`` into a V3 sync configuration.
 
 The conversion is pure: it takes the parsed v1 or v2 mapping, the v2 environment variables
 visible where the command runs, and the address flags, and returns a ``ConversionResult``. It
 reads no file, opens no network connection and prints nothing; the ``configs convert`` command
 owns the input file, the report layout, the confirmation and the write.
 
-A result holds either a package mapping or one or more refusals, never both. Every refusal in
+A result holds either a sync configuration mapping or one or more refusals, never both. Every refusal in
 the input is gathered before the result is returned. The registration checks run only when the
 input has no other refusal, so their errors appear once the other refusals are fixed.
 
-The package names one stored credential in each block that uses authentication
+The sync configuration names one stored credential in each block that uses authentication
 (``credential: <name>``) and holds no credential setting, no ``credentials`` block and no value
 (spec 027 FR-009). The report entries never carry a credential value. A ``CredentialEntry``
 names the stored credential to create, the fields it needs and where each v2 value came from;
 a ``RefusalEntry`` for a credential setting holds no value.
 
 ``ConversionInputError`` is raised for input that is not a v1 or v2 configuration at all (for
-example a package that already declares ``format_version``); the command maps it to exit
+example a sync configuration that already declares ``format_version``); the command maps it to exit
 status 2. A configuration that is a v1 or v2 configuration but cannot be converted is a
 refusal, not an exception.
 """
@@ -45,7 +45,7 @@ from .conversion_credentials import (
     check_origin_variable,
     credential_name,
 )
-from .models import CREDENTIAL_NAME_PATTERN, ConfigurationPackageParseError, parse_configuration_package
+from .models import CREDENTIAL_NAME_PATTERN, SyncConfigurationParseError, parse_sync_configuration
 from .validation import collect_findings
 
 if TYPE_CHECKING:
@@ -125,7 +125,7 @@ V2_ENVIRONMENT_FIRST: Mapping[str, tuple[EnvironmentSetting, ...]] = MappingProx
         "slurpitsync": (),
     }
 )
-"""The v2 settings each adapter of the v2 package read from the environment (research R2).
+"""The v2 settings each adapter of the v2 sync configuration read from the environment (research R2).
 
 For ``genericrestapi`` and ``peeringmanager`` the names are v2's defaults; a file's
 ``*_env_vars`` settings never extend this table (spec FR-030).
@@ -171,7 +171,7 @@ def visible_v2_variables(environ: Mapping[str, str]) -> Mapping[str, str]:
 class ConversionInputError(Exception):
     """The input is not a v1 or v2 configuration that the conversion can read.
 
-    Raised for a mapping that already declares ``format_version`` (a V3 package) or that does
+    Raised for a mapping that already declares ``format_version`` (a V3 sync configuration) or that does
     not have the shape of a v1 or v2 configuration. The message never holds a setting value.
     """
 
@@ -180,7 +180,7 @@ class ConversionInputError(Exception):
 class SettingOriginEntry:
     """One setting that v2 could read from the environment, with the value written and its origin.
 
-    ``value`` is the value written to the package and ``origin`` where it came from;
+    ``value`` is the value written to the sync configuration and ``origin`` where it came from;
     ``origin_variable`` names the variable for the ``variable`` origin. ``other_value`` is the
     value that lost when the file and the variable held different values.
     """
@@ -230,7 +230,7 @@ class VisibleVariablesEntry:
 
 @dataclass(frozen=True, slots=True)
 class DroppedEntry:
-    """One key left out of the package, with the reason it has no V3 equivalent."""
+    """One key left out of the sync configuration, with the reason it has no V3 equivalent."""
 
     location: str
     reason: str
@@ -262,13 +262,13 @@ class RefusalEntry:
 class ConversionResult:
     """What the conversion returns to the command.
 
-    ``package`` is the V3 package mapping, or ``None`` when ``refusals`` is not empty. The
+    ``sync_configuration`` is the V3 sync configuration mapping, or ``None`` when ``refusals`` is not empty. The
     report sections are kept in the order the command prints them: credentials, setting
     origins, visible variables, dropped keys, notes, then the warning findings from
     ``collect_findings``.
     """
 
-    package: Mapping[str, Any] | None
+    sync_configuration: Mapping[str, Any] | None
     refusals: tuple[RefusalEntry, ...] = ()
     credentials: tuple[CredentialEntry, ...] = ()
     setting_origins: tuple[SettingOriginEntry, ...] = ()
@@ -278,12 +278,12 @@ class ConversionResult:
     findings: tuple[ValidationFinding, ...] = ()
 
     def __post_init__(self) -> None:
-        """Reject a result that holds both a package and refusals, or neither."""
-        if self.refusals and self.package is not None:
-            msg = "a refused conversion has no package"
+        """Reject a result that holds both a sync configuration and refusals, or neither."""
+        if self.refusals and self.sync_configuration is not None:
+            msg = "a refused conversion has no sync configuration"
             raise ValueError(msg)
-        if not self.refusals and self.package is None:
-            msg = "a conversion without refusals has a package"
+        if not self.refusals and self.sync_configuration is None:
+            msg = "a conversion without refusals has a sync configuration"
             raise ValueError(msg)
 
 
@@ -302,7 +302,10 @@ _ENV_VARS_SUFFIX = "_env_vars"
 _ENV_VARS_ADAPTERS = frozenset({"genericrestapi", "peeringmanager"})
 _ADAPTER_BLOCK_KEYS = frozenset({"name", "adapter", "settings"})
 _CREDENTIAL_KEY = "credential"
-_CUSTOM_ADAPTER_REASON = "custom adapters are not available in this release (INFP-654, planned for 3.0)"
+_CUSTOM_ADAPTER_REASON = (
+    "an adapter value other than the v2 module of the named adapter is not supported; "
+    "install the adapter from Git as an adapter version"
+)
 _PLACEHOLDER_REASON = (
     "v2 did not read this setting from the environment and used the placeholder text as its value; "
     "write the value in config.yml"
@@ -313,12 +316,12 @@ _ROLE_ORDER: Mapping[str, int] = MappingProxyType({"source": 0, "destination": 1
 _DROP_REASONS: Mapping[str, str] = MappingProxyType(
     {
         "store": "V3 keeps sync data in memory during a run",
-        "adapters_path": "V3 runs only registered adapters; custom adapters are planned for 3.0 (INFP-654)",
+        "adapters_path": "V3 runs only installed adapters; install a custom adapter from Git as an adapter version",
     }
 )
 _ENV_VARS_REASON = (
     "V3 does not read the variables this setting names; credentials come from the stored credential "
-    "the block names and other settings from the package"
+    "the block names and other settings from the sync configuration"
 )
 _UNREAD_KEY_REASON = "v2 did not read this key"
 _GENERATION_NOTE = "V3 has no generation step; the generated adapter and model files are not needed"
@@ -340,8 +343,8 @@ class _Report:
     notes: list[NoteEntry] = field(default_factory=list)
     findings: list[ValidationFinding] = field(default_factory=list)
 
-    def result(self, package: dict[str, Any], visible_variables: VisibleVariablesEntry) -> ConversionResult:
-        """Return the result: the package only when nothing was refused.
+    def result(self, sync_configuration: dict[str, Any], visible_variables: VisibleVariablesEntry) -> ConversionResult:
+        """Return the result: the sync configuration only when nothing was refused.
 
         The refusals are ordered by location: the source first, then the destination, then
         the rest; within each, in the order they were found, which follows the file.
@@ -350,7 +353,7 @@ class _Report:
             self.refusals, key=lambda item: _ROLE_ORDER.get(item.location.split(".", 1)[0], len(_ROLE_ORDER))
         )
         return ConversionResult(
-            package=None if refusals else package,
+            sync_configuration=None if refusals else sync_configuration,
             refusals=tuple(refusals),
             credentials=tuple(self.credentials),
             setting_origins=tuple(self.setting_origins),
@@ -387,16 +390,16 @@ def convert_v2_configuration(
     destination_url: str | None = None,
     declarations: ListedDeclarationSource,
 ) -> ConversionResult:
-    """Convert a parsed v1 or v2 ``config.yml`` into a V3 configuration package.
+    """Convert a parsed v1 or v2 ``config.yml`` into a V3 sync configuration.
 
     ``visible`` holds the v2 address and setting variables set where the command runs, as
     returned by ``visible_v2_variables``; only the names of ``V2_ENVIRONMENT_FIRST`` are looked
     up in it. ``source_url`` and ``destination_url`` are the address flags, which override the
     file and the variables. The conversion reads no file and no environment and prints nothing.
-    ``declarations`` gives the declarations of the adapters that a converted package can name.
+    ``declarations`` gives the declarations of the adapters that a converted sync configuration can name.
 
     Raises:
-        ConversionInputError: ``data`` is a V3 package or not a v1 or v2 configuration.
+        ConversionInputError: ``data`` is a V3 sync configuration or not a v1 or v2 configuration.
     """
     _check_shape(data)
     report = _Report(declarations)
@@ -410,12 +413,12 @@ def convert_v2_configuration(
         else:
             _convert_top_level(key, value, data, configuration, report)
     report.notes.append(NoteEntry(_GENERATION_NOTE))
-    package: dict[str, Any] = {"format_version": 1, "configuration": configuration}
+    sync_configuration: dict[str, Any] = {"format_version": 1, "configuration": configuration}
     if not report.refusals:
-        _check_package(package, report)
+        _check_configuration(sync_configuration, report)
     names = tuple(name for name in V2_NON_CREDENTIAL_VARIABLES if visible.get(name))
     looked_up = _non_credential_variables((data["source"]["name"], data["destination"]["name"]))
-    return report.result(package, VisibleVariablesEntry(names, looked_up))
+    return report.result(sync_configuration, VisibleVariablesEntry(names, looked_up))
 
 
 def v2_source_name(data: object) -> str:
@@ -424,7 +427,7 @@ def v2_source_name(data: object) -> str:
     The command reads the declaration of this adapter before the conversion.
 
     Raises:
-        ConversionInputError: ``data`` is a V3 package or not a v1 or v2 configuration.
+        ConversionInputError: ``data`` is a V3 sync configuration or not a v1 or v2 configuration.
     """
     _check_shape(cast("Mapping[str, Any]", data))
     return cast("str", cast("Mapping[str, Any]", data)["source"]["name"])
@@ -437,7 +440,7 @@ def v2_destination_name(data: object) -> str:
     Infrahub (spec 036, FR-021).
 
     Raises:
-        ConversionInputError: ``data`` is a V3 package or not a v1 or v2 configuration.
+        ConversionInputError: ``data`` is a V3 sync configuration or not a v1 or v2 configuration.
     """
     _check_shape(cast("Mapping[str, Any]", data))
     return cast("str", cast("Mapping[str, Any]", data)["destination"]["name"])
@@ -449,7 +452,7 @@ def _check_shape(data: Mapping[str, Any]) -> None:
         msg = "the file is not a mapping of configuration keys"
         raise ConversionInputError(msg)
     if "format_version" in data:
-        msg = "format_version: the file is already a V3 configuration package"
+        msg = "format_version: the file is already a V3 sync configuration"
         raise ConversionInputError(msg)
     if not isinstance(data.get("name"), str):
         msg = "name: a v1 or v2 configuration has a name"
@@ -683,7 +686,7 @@ def _filled_settings(
     """Return the settings a stored credential fills in this block, and why it fills no other.
 
     The settings and their fields come from ``credential_field_map``, the map registration
-    checks a named credential against, so the package asks for the fields the report lists.
+    checks a named credential against, so the sync configuration asks for the fields the report lists.
     The reason comes from the v2 authentication method (spec 006 FR-006).
 
     Returns ``None`` when the ``auth_method`` is refused: one that v2 did not accept is refused
@@ -707,9 +710,9 @@ def _convert_block_credential(
 ) -> str | None:
     """Return the name of the stored credential the block names, or ``None`` when it uses none.
 
-    Every credential setting is left out of the package. A setting the authentication method
+    Every credential setting is left out of the sync configuration. A setting the authentication method
     does not use is noted, and the note says so when config.yml held a value for it: a block
-    whose method needs no credential cannot name one, so that value has no place in the package.
+    whose method needs no credential cannot name one, so that value has no place in the sync configuration.
     The values are read only for their kind.
     """
     location = f"{role}.{_CREDENTIAL_KEY}"
@@ -733,7 +736,7 @@ def _convert_block_credential(
         report.notes.append(
             NoteEntry(
                 f"{shared} and {location} name the same stored credential {credential}; to give them "
-                "different values, change one name in the package and create both credentials"
+                "different values, change one name in the sync configuration and create both credentials"
             )
         )
     report.credentials.append(
@@ -768,7 +771,9 @@ def _block_credential_name(
     if isinstance(given, str) and _CREDENTIAL_NAME.fullmatch(given) is not None:
         return given
     built = credential_name(name, filled, declarations=report.declarations)
-    report.dropped.append(DroppedEntry(location, f"the value is not a credential name; the package names {built}"))
+    report.dropped.append(
+        DroppedEntry(location, f"the value is not a credential name; the configuration names {built}")
+    )
     return built
 
 
@@ -978,12 +983,12 @@ def _is_loopback(address: str) -> bool:
 # --- The pre-write check (FR-020) -------------------------------------------------------
 
 
-def _check_package(package: dict[str, Any], report: _Report) -> None:
+def _check_configuration(sync_configuration: dict[str, Any], report: _Report) -> None:
     """Run the registration checks that need no connection; errors become refusals (research R6)."""
     try:
-        parsed = parse_configuration_package(copy.deepcopy(package))
-    except ConfigurationPackageParseError as exc:
-        report.refusals.append(RefusalEntry("package", f"the converted package does not register: {exc}"))
+        parsed = parse_sync_configuration(copy.deepcopy(sync_configuration))
+    except SyncConfigurationParseError as exc:
+        report.refusals.append(RefusalEntry("configuration", f"the converted configuration does not register: {exc}"))
         return
     for finding in collect_findings(parsed, declarations=report.declarations):
         if finding.severity == "error":

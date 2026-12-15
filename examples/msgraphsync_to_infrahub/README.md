@@ -3,18 +3,18 @@
 `config.yml` reads the enabled user accounts, the security groups and the group membership of a
 Microsoft Entra ID tenant through Microsoft Graph, and maps them to the kinds of `schema.yml`:
 `IdentityEmployee`, `IdentityServiceAccount` and `IdentityGroup`. The
-[Microsoft Graph adapter page](../../docs/docs/adapters/msgraphsync.mdx) explains each setting.
+[Microsoft Graph adapter page](../../docs/docs/integrations/msgraph.mdx) explains each setting.
 
-## Why this example has no `package.yml`
+## Why this example has no `sync-configuration.yml`
 
-`config.yml` is the `configuration` of a configuration package, in the form that a registered package
-has: the source block names a stored credential and states no secret. The example has no `package.yml`
+`config.yml` is the `configuration` of a sync configuration, in the form that a registered sync configuration
+has: the source block names a stored credential and states no secret. The example has no `sync-configuration.yml`
 yet, for two reasons:
 
 - The Sync package holds no declaration of the `msgraphsync` adapter. The Sync service accepts a
-  package that names `msgraphsync` only after a version of
-  [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/msgraphsync) of `opsmill/infrahub-sync-adapters` is installed from Git.
-- The tests of this repository validate every `examples/*/package.yml` with the copies of the adapter
+  sync configuration that names `msgraphsync` only after a version of
+  [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/main/adapters/msgraphsync) of `opsmill/infrahub-sync-adapters` is installed from Git.
+- The tests of this repository validate every `examples/*/sync-configuration.yml` with the copies of the adapter
   declarations in `tests/fixtures/maintained_adapters/`.
 
 No test of this repository validates `config.yml`. The parity tests that did were removed with the

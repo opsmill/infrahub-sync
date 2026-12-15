@@ -40,7 +40,7 @@ Carrier = tuple[str | None, int | None, str | None]
 def _stored_run(cache: Path, binding: tuple[str, int, str] | None, stage: str = "plan") -> ProductProjection:
     """Store one run with a claimed execution, bound to `binding` or to no configuration."""
     projection = local_product_projection(cache)
-    config_id, registry_version, package_checksum = binding or (None, None, None)
+    config_id, registry_version, configuration_checksum = binding or (None, None, None)
     projection.create_run(
         ProductRun(
             run_id=RUN_ID,
@@ -48,7 +48,7 @@ def _stored_run(cache: Path, binding: tuple[str, int, str] | None, stage: str = 
             configuration_reference="stored-config-version",
             config_id=config_id,
             registry_version=registry_version,
-            package_checksum=package_checksum,
+            configuration_checksum=configuration_checksum,
             actor="owner",
             started_at=datetime.now(UTC),
             phase="accepted",
@@ -131,8 +131,8 @@ def test_parameters_that_do_not_carry_the_stored_binding_refuse_before_runtime(
 def test_the_flow_keeps_its_binding_parameters_in_order_with_no_default_binding() -> None:
     """The deployment's parameter schema is unchanged; the worker refuses a missing binding."""
     parameters = inspect.signature(service_sync_run.fn).parameters
-    assert tuple(parameters)[:5] == ("run_id", "stage", "config_id", "registry_version", "package_checksum")
-    assert [parameters[name].default for name in ("config_id", "registry_version", "package_checksum")] == [
+    assert tuple(parameters)[:5] == ("run_id", "stage", "config_id", "registry_version", "configuration_checksum")
+    assert [parameters[name].default for name in ("config_id", "registry_version", "configuration_checksum")] == [
         None,
         None,
         None,

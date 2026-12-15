@@ -1,7 +1,7 @@
-"""Accumulating validation over one declared configuration package.
+"""Accumulating validation over one declared sync configuration.
 
-Every check the shipped ``validate_package_credentials`` performed lives here as a finding
-producer rather than a raise site, so a package carrying N independent defects yields N
+Every check the shipped ``validate_configuration_credentials`` performed lives here as a finding
+producer rather than a raise site, so a sync configuration carrying N independent defects yields N
 findings.
 
 Two orderings matter and they are deliberately different. ``_accumulate`` runs the checks in
@@ -30,7 +30,7 @@ from .credentials import (
 from .models import (
     _MAX_FINDING_TEXT_LENGTH,
     REDACTED,
-    ConfigurationPackage,
+    SyncConfiguration,
     ValidationFinding,
     safe_pointer_component,
     sort_findings,
@@ -57,7 +57,7 @@ _ABSOLUTE_URL_SETTING_NAMES = frozenset({"base_url", "url"})
 _RELATIVE_PATH_SETTING_NAMES = frozenset({"api_endpoint", "endpoint"})
 _URL_SETTING_NAMES = _ABSOLUTE_URL_SETTING_NAMES | _RELATIVE_PATH_SETTING_NAMES
 _ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
-# Matching models.py's own family of caps. A package with more findings than this is
+# Matching models.py's own family of caps. A sync configuration with more findings than this is
 # pathological, so bounding the work is not worth making the reported set depend on the
 # order the defects were declared in.
 _MAX_REPORTED_FINDINGS = 256
@@ -78,7 +78,7 @@ _CODE_SETTING_NOT_A_STRING = "setting-not-a-string"
 _CODE_UNDECLARED_SETTING = "undeclared-setting"
 
 ADAPTER_OVERRIDE_NOT_SUPPORTED = _CODE_ADAPTER_OVERRIDE_NOT_SUPPORTED
-"""The code of the finding for a package that sets ``source.adapter`` or ``destination.adapter``."""
+"""The code of the finding for a sync configuration that sets ``source.adapter`` or ``destination.adapter``."""
 
 # "~2" marks a truncated diagnostic pointer, and the finding pointer grammar refuses it: a "~"
 # there must introduce "~0" or "~1". This marker is legal and, in a finding as the core emits
@@ -103,7 +103,7 @@ _CHECK_OMISSIONS = "omissions"
 _CHECK_OPTIONAL_FEATURES = "features"
 
 # Where an adapter-owned validator has standing to report. Its own role's subtree, plus the
-# package content that belongs to no role: a schema mapping is declared once for the package
+# sync configuration content that belongs to no role: a schema mapping is declared once for the sync configuration
 # and the rule `relative-mapping-endpoints` of the REST adapter declarations legitimately reports
 # at it under either role.
 _ROLE_INDEPENDENT_VALIDATOR_PREFIXES = ("/configuration/schema_mapping",)
@@ -407,7 +407,7 @@ def _contained_validator_failure(
 
 
 def _accumulate_adapter_validator(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     capabilities: AdapterConfigurationCapabilities,
     validator: ConfigurationValidator | None,
     *,
@@ -428,7 +428,7 @@ def _accumulate_adapter_validator(
     # would be worse than the containment is worth.
     detail = "failed"
     try:
-        result = validator(package, role)
+        result = validator(sync_configuration, role)
         # Past the call, anything that goes wrong is about what came back, not about the run.
         detail = "returned an unsupported result"
         if not _is_finding_sequence(result):
@@ -447,13 +447,13 @@ def _accumulate_adapter_validator(
     except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         return [_contained_validator_failure(capabilities.adapter_name, role=role, detail=detail, secrets=secrets)]
     # One adapter can serve both roles, and a validator that cannot tell them apart reports the
-    # same package-level defect twice. Which of the two survives is decided at the presentation
+    # same configuration-level defect twice. Which of the two survives is decided at the presentation
     # boundary, never here: the wrapper's message is element zero of this list.
     return [_AccumulatedFinding(finding=item, legacy_message=legacy_message) for item in findings]
 
 
 def _accumulate_adapter(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     capabilities: AdapterConfigurationCapabilities,
     validator: ConfigurationValidator | None,
     *,
@@ -494,15 +494,17 @@ def _accumulate_adapter(
             continue
         location = _settings_pointer(prefix, setting_name, secrets)
         accumulated.extend(_accumulate_url_setting(value, setting_name=setting_name, location=location))
-    accumulated.extend(_accumulate_adapter_validator(package, capabilities, validator, role=role, secrets=secrets))
+    accumulated.extend(
+        _accumulate_adapter_validator(sync_configuration, capabilities, validator, role=role, secrets=secrets)
+    )
     paths = capabilities.credential_setting_paths
     accumulated.extend(_accumulate_credential_paths(settings, paths, prefix, secrets=secrets))
     return accumulated
 
 
-def _accumulate_store(package: ConfigurationPackage) -> list[_AccumulatedFinding]:
+def _accumulate_store(sync_configuration: SyncConfiguration) -> list[_AccumulatedFinding]:
     """Refuse a store block without inspecting or exposing its settings."""
-    if package.configuration.store is None:
+    if sync_configuration.configuration.store is None:
         return []
     return [
         _accumulated(
@@ -523,7 +525,7 @@ def _accumulate_unused_credential(
 ) -> list[_AccumulatedFinding]:
     """Refuse a named credential the block's adapter and ``auth_method`` never use.
 
-    A package that names a credential it does not use would keep that credential in use, and
+    A sync configuration that names a credential it does not use would keep that credential in use, and
     so undeletable, for nothing. An ``auth_method`` the adapter does not accept is not judged
     here: whether the block needs a credential is then unknown.
     """
@@ -552,7 +554,7 @@ def _accumulate_adapter_override(adapter: Any, *, role: AdapterRole) -> list[_Ac
     """Report a block that names the code of its adapter with the ``adapter`` setting (spec 031, FR-024).
 
     Sync loads a source adapter from the registered version of the adapter that ``name`` names,
-    so a package cannot name other code. The message names the setting and never its value. A
+    so a sync configuration cannot name other code. The message names the setting and never its value. A
     version that was stored with the setting still parses, and reports this finding.
     """
     if getattr(adapter, "adapter", None) is None:
@@ -591,16 +593,16 @@ def _accumulate_destination_branch(adapter: Any, *, secrets: Sequence[str]) -> l
 
 
 def _accumulate(
-    package: ConfigurationPackage, secrets: Sequence[str] = (), *, declarations: DeclarationSource
+    sync_configuration: SyncConfiguration, secrets: Sequence[str] = (), *, declarations: DeclarationSource
 ) -> tuple[_AccumulatedFinding, ...]:
     """Run every check in the shipped execution order, never raising for a declared defect.
 
     Each adapter is judged with its declaration from ``declarations``.
     """
     accumulated: list[_AccumulatedFinding] = []
-    accumulated.extend(_from_check(_CHECK_STORE, _accumulate_store(package)))
-    source = package.configuration.source
-    destination = package.configuration.destination
+    accumulated.extend(_from_check(_CHECK_STORE, _accumulate_store(sync_configuration)))
+    source = sync_configuration.configuration.source
+    destination = sync_configuration.configuration.destination
     roles: tuple[tuple[AdapterRole, Any, AdapterDeclaration | None], ...] = (
         ("source", source, declarations.get(source.name)),
         ("destination", destination, declarations.get(destination.name)),
@@ -609,7 +611,7 @@ def _accumulate(
         accumulated.extend(_from_check(role, _accumulate_adapter_override(adapter, role=role)))
         if declaration is None:
             # Settings cannot be judged against a surface that does not exist, so this role
-            # reports exactly one finding and the rest of the package is unaffected.
+            # reports exactly one finding and the rest of the sync configuration is unaffected.
             accumulated.extend(
                 _from_check(
                     role,
@@ -632,7 +634,7 @@ def _accumulate(
             _from_check(
                 role,
                 _accumulate_adapter(
-                    package,
+                    sync_configuration,
                     adapter_capabilities(declaration),
                     adapter_validator(declaration),
                     role=role,
@@ -647,13 +649,14 @@ def _accumulate(
             )
         )
     # The warning families run last, appended after the shipped execution order, so a
-    # package carrying any legacy defect keeps its shipped first-error message at the
+    # sync configuration carrying any legacy defect keeps its shipped first-error message at the
     # wrapper. Warnings before an error here are what the wrapper's first-*error* rule
     # exists for.
-    accumulated.extend(_from_module(_CHECK_OMISSIONS, accumulate_intentional_omissions(package, secrets)))
+    accumulated.extend(_from_module(_CHECK_OMISSIONS, accumulate_intentional_omissions(sync_configuration, secrets)))
     accumulated.extend(
         _from_module(
-            _CHECK_OPTIONAL_FEATURES, accumulate_unqualified_optional_features(package, declarations=declarations)
+            _CHECK_OPTIONAL_FEATURES,
+            accumulate_unqualified_optional_features(sync_configuration, declarations=declarations),
         )
     )
     return tuple(accumulated)
@@ -681,7 +684,7 @@ def _one_check_per_location(accumulated: tuple[_AccumulatedFinding, ...]) -> lis
 
 
 def collect_findings(
-    package: ConfigurationPackage, secrets: Sequence[str] = (), *, declarations: DeclarationSource
+    sync_configuration: SyncConfiguration, secrets: Sequence[str] = (), *, declarations: DeclarationSource
 ) -> tuple[ValidationFinding, ...]:
     """Return every declared defect as a finding, in the stable cross-interface order.
 
@@ -703,13 +706,15 @@ def collect_findings(
     # sort_findings orders by (location, severity, code), and _one_check_per_location has
     # already made (code, location) unique, so no two findings can tie there. Uniqueness is
     # structural, which is why nothing breaks a tie before the cut below.
-    findings = sort_findings(_one_check_per_location(_accumulate(package, secrets, declarations=declarations)))
+    findings = sort_findings(
+        _one_check_per_location(_accumulate(sync_configuration, secrets, declarations=declarations))
+    )
     if len(findings) <= _MAX_REPORTED_FINDINGS:
         return findings
     suppressed = findings[_MAX_REPORTED_FINDINGS:]
     # The maximum severity among the *suppressed* findings: a suppressed error must not
     # leave the presentation error-free, and warnings-only suppression must not turn an
-    # error-free package into a refused one.
+    # error-free sync configuration into a refused one.
     sentinel_severity: Literal["error", "warning"] = (
         "error" if any(item.severity == "error" for item in suppressed) else "warning"
     )
@@ -722,17 +727,19 @@ def collect_findings(
     return sort_findings([limit_reached, *findings[:_MAX_REPORTED_FINDINGS]])
 
 
-def validate_package_credentials(package: ConfigurationPackage, *, declarations: DeclarationSource) -> None:
-    """Prove that the declared package holds no credential value and no other declared defect.
+def validate_configuration_credentials(
+    sync_configuration: SyncConfiguration, *, declarations: DeclarationSource
+) -> None:
+    """Prove that the declared sync configuration holds no credential value and no other declared defect.
 
     Each adapter is judged with its declaration from ``declarations``.
     """
-    accumulated = _accumulate(package, declarations=declarations)
+    accumulated = _accumulate(sync_configuration, declarations=declarations)
     for item in accumulated:
         # The first *error* of the untruncated, execution-ordered accumulation: the defect
         # the raise-first code reported, so the message is the one it produced. Errors
         # prevent execution and warnings do not, so a warning is never raised on — a
-        # warning-only package passes.
+        # warning-only sync configuration passes.
         if item.finding.severity == "error":
             raise CredentialConfigurationError(item.legacy_message)
 
@@ -752,7 +759,7 @@ class _WithSourceDeclaration:
 
 @dataclass(frozen=True, slots=True)
 class AdapterValidation:
-    """What the validation of one package with one adapter declaration found.
+    """What the validation of one sync configuration with one adapter declaration found.
 
     ``findings`` holds every finding, in the stable cross-interface order: the findings of
     :func:`collect_findings` and one for each stored credential that cannot serve its block.
@@ -769,19 +776,19 @@ class AdapterValidation:
 
     @property
     def valid(self) -> bool:
-        """Return whether the package has no error finding: a run may use it with this adapter."""
+        """Return whether the sync configuration has no error finding: a run may use it with this adapter."""
         return not self.errors
 
 
 def validate_for_adapter(
-    package: ConfigurationPackage,
+    sync_configuration: SyncConfiguration,
     declaration: AdapterDeclaration | None,
     *,
     declarations: DeclarationSource,
     stored_fields: Callable[[str], Collection[str] | None],
     secrets: Sequence[str] = (),
 ) -> AdapterValidation:
-    """Validate a package with the declaration of one adapter version (spec 031, research R12).
+    """Validate a sync configuration with the declaration of one adapter version (spec 031, research R12).
 
     This function defines what "validated" means for a configuration version and an adapter
     version. The registration of a configuration version, an install, the check
@@ -803,9 +810,9 @@ def validate_for_adapter(
     that reads inside its own transaction, with the credentials locked. ``secrets`` are redacted
     from the declared keys that a finding names.
     """
-    source = _WithSourceDeclaration(package.configuration.source.name, declaration, declarations)
-    stored = stored_credential_findings(package, stored_fields, declarations=source)
-    declared = collect_findings(package, secrets, declarations=source)
+    source = _WithSourceDeclaration(sync_configuration.configuration.source.name, declaration, declarations)
+    stored = stored_credential_findings(sync_configuration, stored_fields, declarations=source)
+    declared = collect_findings(sync_configuration, secrets, declarations=source)
     return AdapterValidation(
         findings=sort_findings((*declared, *(item.finding for item in stored))),
         stored_credentials=stored,

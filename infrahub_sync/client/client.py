@@ -63,6 +63,8 @@ from .models import (
     ChangeScheduleRequest,
     ConfigErrorEnvelope,
     ConfigMutationRequest,
+    ConfigurationCheckRequest,
+    ConfigurationCheckResource,
     ConfigurationPage,
     ConfigurationSummaryResource,
     ConfigurationVersionPage,
@@ -82,8 +84,6 @@ from .models import (
     HealthResource,
     ListPage,
     OrchestrationSummary,
-    PackageCheckRequest,
-    PackageCheckResource,
     PlanReportPageResource,
     PlanResource,
     PrincipalResource,
@@ -128,7 +128,7 @@ DESTINATION_CHECK_WAIT_SECONDS = 120.0
 _VALIDATE_CONFIG = "validate_config"
 _CHECK_ID_ARG = "check_id"
 _DESTINATION_ARG = "destination"
-_CHECK_PACKAGE_OPERATION = "check_package"
+_CHECK_CONFIGURATION_OPERATION = "check_configuration"
 _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
 # 413 is the answer of the adapter registration to a file above the limit of the deployment.
 _ERROR_STATUSES = frozenset({401, 403, 404, 409, 410, 413, 422, 503})
@@ -255,8 +255,8 @@ def _refused_credentials(details: Mapping[str, object] | None) -> tuple[RefusedC
     return tuple(RefusedCredential(item.block, item.name, item.code, item.fields) for item in parsed.credentials)
 
 
-class _RefusedPackageDetails(BaseModel):
-    """The ``details`` of a refused package: ``findings`` is absent or a list of validation findings."""
+class _RefusedConfigurationDetails(BaseModel):
+    """The ``details`` of a refused sync configuration: ``findings`` is absent or a list of validation findings."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -264,7 +264,7 @@ class _RefusedPackageDetails(BaseModel):
 
 
 def _refused_findings(details: Mapping[str, object] | None) -> tuple[RefusedFinding, ...]:
-    """Return the findings that the ``details`` of a package refused by validation hold.
+    """Return the findings that the ``details`` of a sync configuration refused by validation hold.
 
     An answer without ``details``, or whose details hold no ``findings``, has none.
 
@@ -274,7 +274,7 @@ def _refused_findings(details: Mapping[str, object] | None) -> tuple[RefusedFind
     """
     if details is None:
         return ()
-    parsed = _RefusedPackageDetails.model_validate(details)
+    parsed = _RefusedConfigurationDetails.model_validate(details)
     return tuple(RefusedFinding(item.code, item.severity, item.location, item.message) for item in parsed.findings)
 
 
@@ -449,7 +449,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         raise error
 
     def register_config(self, request: ConfigMutationRequest, idempotency_key: str) -> RegisteredConfigurationResource:
-        """Register a configuration package idempotently."""
+        """Register a sync configuration idempotently."""
 
         return self._request_model(
             "register_config",
@@ -598,17 +598,17 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             raise ProtocolError(_VALIDATE_CONFIG)
         return result
 
-    def check_package(  # pylint: disable=too-many-arguments
+    def check_configuration(  # pylint: disable=too-many-arguments
         self,
-        request: PackageCheckRequest,
+        request: ConfigurationCheckRequest,
         *,
         offset: int = 0,
         limit: int = 256,
         branch: str | None = None,
         destination: bool = False,
         wait_seconds: float = DESTINATION_CHECK_WAIT_SECONDS,
-    ) -> PackageCheckResource:
-        """Validate a package without registering it and return one findings page.
+    ) -> ConfigurationCheckResource:
+        """Validate a sync configuration without registering it and return one findings page.
 
         The service stores nothing but the job of a destination check. With ``branch`` or
         ``destination``, the method queues a destination check job and waits for its result, as
@@ -621,20 +621,22 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         """
         if branch is None and not self._destination_flag(destination):
             return self._request_model(
-                "check_package",
+                "check_configuration",
                 "POST",
                 "/configs/validate",
-                model=PackageCheckResource,
+                model=ConfigurationCheckResource,
                 success={200},
                 body=request,
                 params=self._validation_params(offset, limit, None),
                 config_route=True,
             )
         self._positive_duration(wait_seconds, _WAIT_SECONDS_ARG)
-        queued = self.start_package_check(request, offset=offset, limit=limit, branch=branch, destination=destination)
-        result = self._finished_check(queued.check_id, wait_seconds).package_check
+        queued = self.start_configuration_check(
+            request, offset=offset, limit=limit, branch=branch, destination=destination
+        )
+        result = self._finished_check(queued.check_id, wait_seconds).configuration_check
         if result is None:
-            raise ProtocolError(_CHECK_PACKAGE_OPERATION)
+            raise ProtocolError(_CHECK_CONFIGURATION_OPERATION)
         return result
 
     def start_config_check(  # pylint: disable=too-many-arguments
@@ -663,18 +665,18 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             config_route=True,
         )
 
-    def start_package_check(
+    def start_configuration_check(
         self,
-        request: PackageCheckRequest,
+        request: ConfigurationCheckRequest,
         *,
         offset: int = 0,
         limit: int = 256,
         branch: str | None = None,
         destination: bool = False,
     ) -> DestinationCheckQueuedResource:
-        """Queue the destination check job of a package that is not registered, and return the job."""
+        """Queue the destination check job of a sync configuration that is not registered, and return the job."""
         return self._request_model(
-            "check_package",
+            "check_configuration",
             "POST",
             "/configs/validate",
             model=DestinationCheckQueuedResource,
@@ -949,10 +951,10 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     def take_over_schedule(
         self, schedule_id: str, request: ScheduleActionRequest, idempotency_key: str
     ) -> ScheduleResource:
-        """Make the calling administrator the owner of a schedule.
+        """Make the calling account the owner of a schedule.
 
-        A schedule stopped because its owner's account is disabled or deleted becomes active. The Sync API
-        refuses a caller who is not an administrator with ``403 forbidden``.
+        A schedule stopped because its owner's account is disabled or deleted becomes active. Every
+        account except ``worker`` can call it; the Sync API refuses ``worker`` with ``403 forbidden``.
         """
 
         return self._schedule_action("take_over_schedule", schedule_id, "take-over", request, idempotency_key)

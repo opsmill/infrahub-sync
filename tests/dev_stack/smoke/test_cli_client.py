@@ -35,7 +35,7 @@ from tests.dev_stack.smoke.test_service_api import (
     device_types,
     infrahub_client,
     seed_source_branch,
-    smoke_package,
+    smoke_configuration,
     unwritten_plan_reasons,
 )
 
@@ -125,13 +125,13 @@ def run_cli(
     return fields(completed.stdout)
 
 
-def package_file(smoke_env: dict[str, Any], directory: Path, name: str | None = None) -> Path:
-    """Write the smoke package where `configs register` can read it as an argument.
+def configuration_file(smoke_env: dict[str, Any], directory: Path, name: str | None = None) -> Path:
+    """Write the smoke sync configuration where `configs register` can read it as an argument.
 
-    The package has a new unique name unless `name` is given; see `smoke_package`.
+    The sync configuration has a new unique name unless `name` is given; see `smoke_configuration`.
     """
     path = directory / "smoke-package.json"
-    path.write_text(json.dumps(smoke_package(smoke_env["urls"]["infrahub"], name)), encoding="utf-8")
+    path.write_text(json.dumps(smoke_configuration(smoke_env["urls"]["infrahub"], name)), encoding="utf-8")
     return path
 
 
@@ -147,7 +147,7 @@ def test_cli_registers_plans_reviews_and_applies_against_the_service(  # noqa: P
         smoke_env,
         "configs",
         "register",
-        str(package_file(smoke_env, tmp_path)),
+        str(configuration_file(smoke_env, tmp_path)),
         "--reason",
         "CLI smoke: register the smoke configuration",
         "--idempotency-key",

@@ -28,7 +28,7 @@ from infrahub_sync.service.settings import (
     ADMIN_ACCOUNT_TOKEN_ENV,
     PASSWORD_MIN_LENGTH,
 )
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.service.account_api import (
     ADMIN_PASSWORD,
     ADMIN_TOKEN,
@@ -527,7 +527,7 @@ def _planned_run(api: AccountApi, actor: str, run_id: str = "run-us3-001") -> st
             configuration_reference=f"{config_id}@{registry_version}",
             config_id=config_id,
             registry_version=registry_version,
-            package_checksum=stored.package_checksum,
+            configuration_checksum=stored.configuration_checksum,
             actor=actor,
             started_at=T0,
             phase="planned",
@@ -668,10 +668,10 @@ def test_past_records_of_a_deleted_account_display_one_placeholder(api: AccountA
     assert created.status_code == 202, created.text
     # A configuration version registered by the account, which needs the administrator level.
     assert api.call("PATCH", "/accounts/alice", root, json={"administrator": True}).status_code == 200
-    package = package_data()
-    package["configuration"]["name"] = "registered-by-the-deleted-account"
+    sync_configuration = configuration_data()
+    sync_configuration["configuration"]["name"] = "registered-by-the-deleted-account"
     registered = api.client.post(
-        "/configs", headers={**alice, "Idempotency-Key": "register-us3"}, json={"package": package}
+        "/configs", headers={**alice, "Idempotency-Key": "register-us3"}, json={"configuration": sync_configuration}
     )
     assert registered.status_code == 201, registered.text
     config_id = registered.json()["configuration"]["config_id"]

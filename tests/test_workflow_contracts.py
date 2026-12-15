@@ -2355,7 +2355,9 @@ def test_the_version_guard_refuses_a_version_the_image_cannot_carry(version: str
 # ---------------------------------------------------------------------------
 
 RELEASE_IDENTITY = r"^https://github\.com/opsmill/infrahub-sync/\.github/workflows/ci-docker-image\.yml@refs/tags/"
-CONTAINER_IMAGE_PAGE = Path(__file__).resolve().parents[1] / "docs" / "docs" / "container-image.mdx"
+CONTAINER_IMAGE_PAGE = (
+    Path(__file__).resolve().parents[1] / "docs" / "docs" / "deploy" / "install" / "container-image.mdx"
+)
 STUB_GH = """#!/bin/sh
 case "$1 $2" in
   "release view") cat "$STUB_BODY" ;;

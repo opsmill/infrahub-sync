@@ -42,7 +42,7 @@ def _mapping(name: str, *, index: int = 0, config_path: Path = CONFIG_PATH):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "package.yml"])
+@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "sync-configuration.yml"])
 def test_netbox_example_vlan_name_carries_the_group(config_path: Path) -> None:
     """Render the group and VLAN name with an unambiguous boundary."""
     mapping = _mapping("IpamVLAN", config_path=config_path)
@@ -55,7 +55,7 @@ def test_netbox_example_vlan_name_carries_the_group(config_path: Path) -> None:
     assert get_value(transformed, name_field.mapping) == "6:Site A:Data"
 
 
-@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "package.yml"])
+@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "sync-configuration.yml"])
 def test_netbox_example_vlan_names_that_collide_in_netbox_dont_collide_in_infrahub(config_path: Path) -> None:
     """Distinct NetBox group/name pairs remain distinct with separators in either name."""
     mapping = _mapping("IpamVLAN", config_path=config_path)
@@ -76,7 +76,7 @@ def test_netbox_example_vlan_names_that_collide_in_netbox_dont_collide_in_infrah
     assert len(set(rendered_names)) == len(records)
 
 
-@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "package.yml"])
+@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "sync-configuration.yml"])
 def test_netbox_example_rack_name_carries_the_site(config_path: Path) -> None:
     """Distinct site/rack pairs produce distinct rack names in either example."""
     mapping = _mapping("LocationRack", config_path=config_path)
@@ -106,7 +106,7 @@ def test_netbox_example_rack_name_carries_the_site(config_path: Path) -> None:
 DEVICE_ENTRY_INDEXES = [0, 1]  # 0: rack-based devices, 1: site-based devices
 
 
-@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "package.yml"])
+@pytest.mark.parametrize("config_path", [CONFIG_PATH, EXAMPLE_DIR / "sync-configuration.yml"])
 @pytest.mark.parametrize(
     ("device_name", "expected_count"),
     [

@@ -20,7 +20,7 @@ export type Credential = Schemas["CredentialResource"];
 export type CredentialPage = Schemas["CredentialPage"];
 /** One stored credential that a stage of a run read, with the revision it read. */
 export type CredentialUsed = Schemas["CredentialUsedResource"];
-export type PackageCheck = Schemas["PackageCheckResource"];
+export type ConfigurationCheck = Schemas["ConfigurationCheckResource"];
 /** The answer `202` of a check that asked for the destination checks: a destination check job (spec 036). */
 export type DestinationCheckQueued = Schemas["DestinationCheckQueuedResource"];
 /** `GET /configs/checks/{check_id}`: the state of a destination check job, and its result when it is done. */
@@ -53,15 +53,15 @@ export type AdapterSource = Schemas["AdapterSourceItem"];
 export type AdapterAnswer = Schemas["AdapterActionAnswer"];
 /** One configuration of an answer that is not valid with the new version. */
 export type AdapterNotValid = Schemas["AdapterActionConfiguration"];
-/** A source or destination as a registered package declares it. */
+/** A source or destination as a registered sync configuration declares it. */
 export interface DeclaredAdapter {
   name: string;
-  /** The name of the stored credential the block reads; a package never holds a value. */
+  /** The name of the stored credential the block reads; a sync configuration never holds a value. */
   credential?: string | null;
   settings?: Record<string, unknown> | null;
 }
 
-/** One `schema_mapping` entry; the Sync API sends `null` for keys the package leaves out. */
+/** One `schema_mapping` entry; the Sync API sends `null` for keys the sync configuration leaves out. */
 export interface DeclaredMapping {
   name: string;
   mapping: string;
@@ -85,7 +85,7 @@ export interface DeclaredConfiguration {
 export interface ConfigurationVersion {
   config_id: string;
   registry_version: number;
-  package_checksum: string;
+  configuration_checksum: string;
   created_at: string;
   declared_content: {
     format_version: number;
@@ -93,7 +93,7 @@ export interface ConfigurationVersion {
   };
 }
 
-/** A package as the store keeps it: `PackageCheck.declared_content`, typed as an open object. */
+/** A sync configuration as the store keeps it: `ConfigurationCheck.declared_content`, typed as an open object. */
 export type DeclaredContent = ConfigurationVersion["declared_content"];
 
 /** `POST /configs/{config_id}/versions`; the OpenAPI document types its response as `unknown`. */
@@ -101,12 +101,12 @@ export interface RegisteredVersion {
   version: {
     config_id: string;
     registry_version: number;
-    package_checksum: string;
+    configuration_checksum: string;
     created_at: string;
     /** True when the version was registered while the destination could not be reached. */
     registered_without_validation: boolean;
   };
-  /** False when the package is the same as an existing version, which is returned instead. */
+  /** False when the sync configuration is the same as an existing version, which is returned instead. */
   created: boolean;
 }
 

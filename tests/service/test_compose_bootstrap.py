@@ -43,7 +43,7 @@ from infrahub_sync.service.bootstrap import (
     converge_work_pool,
 )
 from infrahub_sync.service.compatibility import installed_server_version
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -448,7 +448,7 @@ def test_a_repeated_bootstrap_changes_nothing_an_operator_registered(
 ) -> None:
     """Registered explicitly first: an empty registry is also what a wipe leaves."""
     projection = _projection(tmp_path)
-    registered = configs.register(package=package_data(), projection=projection)
+    registered = configs.register(sync_configuration=configuration_data(), projection=projection)
     _converged(monkeypatch, projection)
 
     assert bootstrap.main() == 0
@@ -456,7 +456,7 @@ def test_a_repeated_bootstrap_changes_nothing_an_operator_registered(
 
     versions = projection.list_configuration_versions(registered.version.config_id)
     assert [version.registry_version for version in versions] == [registered.version.registry_version]
-    assert [version.package_checksum for version in versions] == [registered.version.package_checksum]
+    assert [version.configuration_checksum for version in versions] == [registered.version.configuration_checksum]
     assert len(projection.list_configurations()) == 1
     assert len(projection.audit_events()) == 0
 
@@ -577,7 +577,9 @@ def test_no_registration_path_is_retained_for_a_configured_deployment() -> None:
     source = Path(bootstrap.__file__).read_text(encoding="utf-8")
 
     retained = [
-        name for name in ("configs.register", "load_package_content", "parse_configuration_package") if name in source
+        name
+        for name in ("configs.register", "load_configuration_content", "parse_sync_configuration")
+        if name in source
     ]
     assert retained == [], f"the bootstrap still carries the registration surface: {retained}"
 
@@ -808,7 +810,7 @@ def test_an_endpoint_the_s3_client_refuses_is_reported_without_its_value(
     assert "bad_host" not in caplog.text
 
 
-def test_run_as_a_module_the_bootstrap_logs_under_the_package_logger(
+def test_run_as_a_module_the_bootstrap_logs_under_the_configuration_logger(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """`python -m` names the module `__main__`, and its lines still come from the package logger.

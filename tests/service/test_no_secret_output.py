@@ -46,7 +46,7 @@ from infrahub_sync.service.auth import StoreAccountResolver, apply_admin_account
 from infrahub_sync.service.config_routes import ConfigurationRoutes
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.settings import SESSION_IDLE_SECONDS_ENV, AdminAccountSettings
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.service.account_api import Orchestration
 
 if TYPE_CHECKING:
@@ -266,7 +266,7 @@ def _run_the_flow(api: _Api, secrets: _Secrets) -> None:
         "/configs",
         token=_ADMIN_TOKEN,
         expected=201,
-        json={"package": package_data(), "reason": "register for the search of SC-005"},
+        json={"configuration": configuration_data(), "reason": "register for the search of SC-005"},
     ).json()["version"]
     api.call(
         "POST",
@@ -433,7 +433,7 @@ def test_the_search_finds_a_password_and_a_hash_in_the_store(
         "/configs",
         token=_ADMIN_TOKEN,
         expected=201,
-        json={"package": package_data(), "reason": f"planted {_FIRST_PASSWORD} scrypt$32768"},
+        json={"configuration": configuration_data(), "reason": f"planted {_FIRST_PASSWORD} scrypt$32768"},
     )
     corpus = _collect(api, caplog.records, [], capfd.readouterr())
 

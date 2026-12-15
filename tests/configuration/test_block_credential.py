@@ -8,14 +8,14 @@ from typing import Any
 import pytest
 
 from infrahub_sync.configuration import (
-    ConfigurationPackageParseError,
-    parse_configuration_package,
+    SyncConfigurationParseError,
+    parse_sync_configuration,
 )
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.models import CREDENTIAL_NAME_PATTERN, CREDENTIAL_SETTING_NAMES
 from infrahub_sync.configuration.validation import collect_findings
 from infrahub_sync.product_store.models import STORED_CREDENTIAL_NAME_PATTERN
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.declaration_sources import InMemoryDeclarationSource, capabilities_with_projects, project_declaration
 
 # The Microsoft Graph adapter never had a packaged declaration, and its module left the Sync package
@@ -30,14 +30,14 @@ def _capabilities_that_parsing_refuses() -> dict[str, Any]:
 
 _ROLES = ("source", "destination")
 _INLINE_VALUE = "credential-value-canary"
-# The checksum of the shared package when no block names a credential: the content that the
+# The checksum of the shared sync configuration when no block names a credential: the content that the
 # checksum covers holds no ``credential`` key and no ``credentials`` block.
-_CHECKSUM_WITHOUT_CREDENTIAL_KEY = "5f28cef30017a131051ad6fdf70ce7fda5f6e28326eed9a2b4d96eaf498b2020"
+_CHECKSUM_WITHOUT_CREDENTIAL_KEY = "5293efec83aefa94a493417336cf9c14c3f8f527f4863982f10fc995430916db"
 
 
 def _named_credential_data(**names: str) -> dict[str, Any]:
-    """Return the shared package with ``credential`` set on the given roles only, and no token setting."""
-    data = package_data()
+    """Return the shared sync configuration with ``credential`` set on the given roles only, and no token setting."""
+    data = configuration_data()
     for role, name in names.items():
         data["configuration"][role]["credential"] = name
     return data
@@ -45,7 +45,7 @@ def _named_credential_data(**names: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("role", _ROLES)
 def test_a_block_accepts_a_credential_name(role: str) -> None:
-    parsed = parse_configuration_package(_named_credential_data(**{role: "netbox-lab"}))
+    parsed = parse_sync_configuration(_named_credential_data(**{role: "netbox-lab"}))
 
     block = getattr(parsed.configuration, role)
     assert block.credential == "netbox-lab"
@@ -55,14 +55,14 @@ def test_a_block_accepts_a_credential_name(role: str) -> None:
 
 @pytest.mark.parametrize("role", _ROLES)
 def test_a_block_without_a_credential_name_keeps_its_declared_content(role: str) -> None:
-    parsed = parse_configuration_package(_named_credential_data())
+    parsed = parse_sync_configuration(_named_credential_data())
 
     assert getattr(parsed.configuration, role).credential is None
     assert "credential" not in parsed.declared_content()["configuration"][role]
 
 
-def test_a_package_without_the_credential_key_keeps_its_checksum() -> None:
-    parsed = parse_configuration_package(_named_credential_data())
+def test_a_configuration_without_the_credential_key_keeps_its_checksum() -> None:
+    parsed = parse_sync_configuration(_named_credential_data())
 
     assert "credentials" not in parsed.declared_content()
     assert parsed.checksum() == _CHECKSUM_WITHOUT_CREDENTIAL_KEY
@@ -80,8 +80,7 @@ def test_a_package_without_the_credential_key_keeps_its_checksum() -> None:
 @pytest.mark.parametrize("role", _ROLES)
 def test_the_credential_name_pattern_accepts(role: str, name: str) -> None:
     assert (
-        getattr(parse_configuration_package(_named_credential_data(**{role: name})).configuration, role).credential
-        == name
+        getattr(parse_sync_configuration(_named_credential_data(**{role: name})).configuration, role).credential == name
     )
 
 
@@ -99,11 +98,11 @@ def test_the_credential_name_pattern_accepts(role: str, name: str) -> None:
 )
 @pytest.mark.parametrize("role", _ROLES)
 def test_the_credential_name_pattern_refuses(role: str, name: str) -> None:
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(_named_credential_data(**{role: name}))
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(_named_credential_data(**{role: name}))
 
     assert str(caught.value) == (
-        f"configuration package is invalid at /configuration/{role}/credential: does not match required pattern"
+        f"sync configuration is invalid at /configuration/{role}/credential: does not match required pattern"
     )
 
 
@@ -112,8 +111,8 @@ def test_a_credential_name_that_is_not_a_string_is_refused(role: str) -> None:
     data = _named_credential_data()
     data["configuration"][role]["credential"] = 7
 
-    with pytest.raises(ConfigurationPackageParseError, match=f"/configuration/{role}/credential: wrong type"):
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError, match=f"/configuration/{role}/credential: wrong type"):
+        parse_sync_configuration(data)
 
 
 def test_the_stored_credential_name_pattern_is_the_block_pattern() -> None:
@@ -125,12 +124,12 @@ def test_a_block_that_names_a_credential_refuses_its_credential_settings(role: s
     data = _named_credential_data(**{role: "netbox-lab"})
     data["configuration"][role]["settings"]["token"] = _INLINE_VALUE
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
     assert message == (
-        f"configuration package is invalid at /configuration/{role}/settings/token: "
+        f"sync configuration is invalid at /configuration/{role}/settings/token: "
         "credential setting refused because the block names a credential"
     )
     assert "canary" not in message
@@ -152,8 +151,8 @@ def test_every_credential_setting_of_a_source_adapter_is_refused(adapter: str, s
         "settings": {setting: "credential-value-canary"},
     }
 
-    with pytest.raises(ConfigurationPackageParseError, match=re.escape(f"/configuration/source/settings/{setting}:")):
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError, match=re.escape(f"/configuration/source/settings/{setting}:")):
+        parse_sync_configuration(data)
 
 
 def test_the_refused_setting_names_are_the_declared_credential_settings() -> None:
@@ -188,7 +187,7 @@ def test_validation_refuses_the_microsoft_graph_client_secret_beside_a_named_cre
     ]
     declarations = InMemoryDeclarationSource([project_declaration("msgraphsync"), infrahub])
 
-    findings = collect_findings(parse_configuration_package(data), declarations=declarations)
+    findings = collect_findings(parse_sync_configuration(data), declarations=declarations)
 
     assert "client_secret" not in CREDENTIAL_SETTING_NAMES
     assert [(finding.code, finding.location) for finding in findings] == [
@@ -202,7 +201,7 @@ def test_a_block_without_a_credential_name_keeps_its_credential_setting_for_vali
     data = _named_credential_data()
     data["configuration"][role]["settings"]["token"] = _INLINE_VALUE
 
-    parsed = parse_configuration_package(data)
+    parsed = parse_sync_configuration(data)
 
     assert "token" in getattr(parsed.configuration, role).settings
     findings = collect_findings(parsed, declarations=PACKAGED_DECLARATIONS)
@@ -222,7 +221,7 @@ def test_a_block_without_a_credential_name_keeps_its_credential_setting_for_vali
     ],
 )
 def test_the_checksum_changes_when_the_credential_name_changes(first: dict[str, str], second: dict[str, str]) -> None:
-    first_checksum = parse_configuration_package(_named_credential_data(**first)).checksum()
-    second_checksum = parse_configuration_package(_named_credential_data(**second)).checksum()
+    first_checksum = parse_sync_configuration(_named_credential_data(**first)).checksum()
+    second_checksum = parse_sync_configuration(_named_credential_data(**second)).checksum()
 
     assert first_checksum != second_checksum

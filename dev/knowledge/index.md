@@ -6,7 +6,7 @@ title: "Knowledge"
 
 Understand the service components, execution stages and Python modules before changing
 infrahub-sync. A **registered run** is one the Sync HTTP API creates against a
-configuration package registered in PostgreSQL. The Sync worker runs registered runs only.
+sync configuration registered in PostgreSQL. The Sync worker runs registered runs only.
 The direct Prefect deployment, which resolved a configuration from a local configuration directory
 and created no registered run, is retired in 3.0 and refuses every request. See [Sync architecture](sync-architecture.md) for the
 lifecycle. Start there, or with the repository tour for a module to edit. For development
@@ -59,7 +59,7 @@ rules see [Guidelines](../guidelines/index.md); for step-by-step procedures see
 
 ### Configuration and execution {#running-a-sync-from-something-other-than-the-cli}
 
-- [Configuration foundation](configuration-foundation.md) — declared package identity,
+- [Configuration foundation](configuration-foundation.md) — declared sync configuration identity,
   the stored credential that each adapter block names, and the connection-free adapter
   capability declaration.
 - [V2 configuration conversion](v2-configuration-conversion.md) — how `configs convert` is
@@ -69,6 +69,8 @@ rules see [Guidelines](../guidelines/index.md); for step-by-step procedures see
   Prefect caller, plan/verify/apply inputs and return types, failure handling and filesystem locks.
 - [Prefect orchestration](orchestration-prefect.md) — registered service execution, its inputs, results and optional
   dependencies, the retirement of direct planning, and the Prefect behaviors that schedules depend on.
+- [Run the Sync service from source](service-from-source.md) — installing the service profile, deploying the
+  service flow, starting a worker and starting the API from a repository checkout.
 
 ### Repository workflow
 

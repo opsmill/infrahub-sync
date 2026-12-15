@@ -172,7 +172,7 @@ def test_expired_worker_claim_refusal_precedes_all_stage_runtime_construction(
     tmp_path: Path,
     stage: Literal["plan", "verify", "apply", "sync"],
 ) -> None:
-    """An expired admission cannot enter registry, package, adapter, cache, or artifact work."""
+    """An expired admission cannot enter registry, sync configuration, adapter, cache, or artifact work."""
     projection = _projection(tmp_path, submitted_at=datetime.now(UTC) - timedelta(seconds=2))
     constructed: list[str] = []
     monkeypatch.setenv("PREFECT__WORKER_ID", WORKER_ID)

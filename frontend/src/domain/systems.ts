@@ -26,7 +26,7 @@ export interface System {
   credential?: string;
   /**
    * Whether the system has branches to write to. Only the adapter named `infrahub` has them
-   * (spec 036, FR-012), the rule `PackageReview` applies too.
+   * (spec 036, FR-012), the rule `ConfigurationReview` applies too.
    */
   branches: boolean;
 }

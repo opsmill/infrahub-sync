@@ -45,7 +45,7 @@ from infrahub_sync.service.orchestration import CancellationResult, Observation,
 from infrahub_sync.service.paging import timestamp_cursor
 from infrahub_sync.service.serve import build_app
 from infrahub_sync.service.service import RunService, ServiceAPIError
-from tests.configuration.validation_packages import package, package_data
+from tests.configuration.validation_configurations import configuration_data, sync_configuration
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import account_identifier, seed_accounts
 from tests.service.schedule_fixtures import NoDeploymentSchedules
@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from infrahub_sync.configuration.models import ConfigurationPackage
+    from infrahub_sync.configuration.models import SyncConfiguration
     from infrahub_sync.product_store.models import ConfigurationVersion
     from infrahub_sync.product_store.store import ProductProjection
     from infrahub_sync.service.auth import PrincipalResolver
@@ -100,7 +100,7 @@ def test_configuration_routes_register_then_read(tmp_path: Path) -> None:
     response = client.post(
         "/configs",
         headers={"Authorization": "Bearer admin-token-canary-0003", "Idempotency-Key": "register-once"},
-        json={"package": package_data(), "reason": "register"},
+        json={"configuration": configuration_data(), "reason": "register"},
     )
     assert response.status_code == 201, response.text
     config_id = response.json()["configuration"]["config_id"]
@@ -145,7 +145,7 @@ def test_configuration_routes_use_the_injected_projection_for_services_receipts_
     )
 
     headers = {"Authorization": f"Bearer {bearer}", "Idempotency-Key": "injected-projection"}
-    body = {"package": package_data(), "reason": "register through one projection"}
+    body = {"configuration": configuration_data(), "reason": "register through one projection"}
     registered = client.post(
         "/configs",
         headers=headers,
@@ -198,7 +198,7 @@ def test_configuration_receipt_and_audit_provider_errors_are_storage_failures() 
             operation="register-config",
             resource_kind="configuration-registry",
             resource_id="configs",
-            package=package_data(),
+            sync_configuration=configuration_data(),
             reason="provider error",
         )
     with pytest.raises(ConfigurationAPIError) as audit_error:
@@ -245,8 +245,12 @@ def test_configuration_http_provider_errors_preserve_storage_and_internal_famili
     reader_headers = {"Authorization": f"Bearer {reader_token}", "Idempotency-Key": "audit-provider-error"}
     responses = (
         client.get("/configs", headers=admin_headers),
-        client.post("/configs", headers=admin_headers, json={"package": package_data(), "reason": "storage"}),
-        client.post("/configs", headers=reader_headers, json={"package": package_data(), "reason": "audit"}),
+        client.post(
+            "/configs", headers=admin_headers, json={"configuration": configuration_data(), "reason": "storage"}
+        ),
+        client.post(
+            "/configs", headers=reader_headers, json={"configuration": configuration_data(), "reason": "audit"}
+        ),
     )
     for response in responses:
         payload = response.json()["error"]
@@ -314,8 +318,8 @@ def test_every_configuration_storage_boundary_has_a_value_free_http_family(
             "reader": {"token": reader_token, "administrator": False},
         },
     ).resolver
-    # Another name than the package each request registers, which is unique among configurations.
-    version = delegate.create_configuration(package(name="registered-before"))
+    # Another name than the sync configuration each request registers, which is unique among configurations.
+    version = delegate.create_configuration(sync_configuration(name="registered-before"))
     dsn_canary = "postgresql://dsn-secret-canary@db/sync"
     driver_canary = "driver-secret-canary"
 
@@ -346,7 +350,7 @@ def test_every_configuration_storage_boundary_has_a_value_free_http_family(
     )
     admin_headers = {"Authorization": f"Bearer {admin_token}", "Idempotency-Key": f"failure-{boundary}"}
     reader_headers = {"Authorization": f"Bearer {reader_token}", "Idempotency-Key": f"failure-{boundary}"}
-    valid_body = {"package": package_data(), "reason": "boundary evidence"}
+    valid_body = {"configuration": configuration_data(), "reason": "boundary evidence"}
 
     if boundary == "list_configuration_page":
         response = client.get("/configs", headers=admin_headers)
@@ -360,7 +364,7 @@ def test_every_configuration_storage_boundary_has_a_value_free_http_family(
         response = client.post(
             "/configs",
             headers=admin_headers,
-            json={"package": {}, "reason": "pre-effect refusal"},
+            json={"configuration": {}, "reason": "pre-effect refusal"},
         )
     elif boundary == "record_audit":
         response = client.post("/configs", headers=reader_headers, json=valid_body)
@@ -395,7 +399,7 @@ def test_configuration_mutation_replays_exact_response_and_rejects_changed_conte
         )
     )
     headers = {"Authorization": "Bearer admin-token-canary-0003", "Idempotency-Key": "register-once"}
-    body = {"package": package_data(), "reason": "register this package"}
+    body = {"configuration": configuration_data(), "reason": "register this sync configuration"}
 
     first = client.post("/configs", headers=headers, json=body)
     replay = client.post("/configs", headers=headers, json=body)
@@ -424,11 +428,11 @@ def test_duplicate_configuration_version_checksum_returns_existing_version_witho
             ConfigurationRoutes(product_projection=local_product_projection(tmp_path), secrets=resolver.secret_values),
         )
     )
-    package = package_data()
+    sync_configuration = configuration_data()
     registration = client.post(
         "/configs",
         headers={"Authorization": f"Bearer {bearer}", "Idempotency-Key": "register-config"},
-        json={"package": package, "reason": "register"},
+        json={"configuration": sync_configuration, "reason": "register"},
     )
     config_id = registration.json()["configuration"]["config_id"]
     before = projection.list_configuration_versions(config_id)
@@ -436,7 +440,7 @@ def test_duplicate_configuration_version_checksum_returns_existing_version_witho
     response = client.post(
         f"/configs/{config_id}/versions",
         headers={"Authorization": f"Bearer {bearer}", "Idempotency-Key": "duplicate-version"},
-        json={"package": package, "reason": "duplicate checksum"},
+        json={"configuration": sync_configuration, "reason": "duplicate checksum"},
     )
 
     assert response.status_code == 200, response.text
@@ -460,7 +464,7 @@ def test_configuration_mutation_audits_accepted_replayed_and_refused_idempotency
         )
     )
     headers = {"Authorization": f"Bearer {bearer}", "Idempotency-Key": "audit-once"}
-    body = {"package": package_data(), "reason": "register audit proof"}
+    body = {"configuration": configuration_data(), "reason": "register audit proof"}
 
     assert client.post("/configs", headers=headers, json=body).status_code == 201
     assert client.post("/configs", headers=headers, json=body).status_code == 201
@@ -527,7 +531,7 @@ def test_configuration_mutation_releases_its_receipt_on_every_error_family(
         )
     )
     headers = {"Authorization": f"Bearer {bearer}", "Idempotency-Key": "retry-after-service-failure"}
-    body = {"package": package_data(), "reason": "retry after outage"}
+    body = {"configuration": configuration_data(), "reason": "retry after outage"}
 
     refused = client.post("/configs", headers=headers, json=body)
     reserved = projection.lookup_mutation(
@@ -554,11 +558,11 @@ def test_post_commit_readback_failure_replays_the_stored_answer_without_a_second
             return getattr(projection, name)
 
         def create_configuration(  # noqa: PLR6301
-            self, package: ConfigurationPackage, **registration: object
+            self, sync_configuration: SyncConfiguration, **registration: object
         ) -> ConfigurationVersion:
             nonlocal writes
             writes += 1
-            return projection.create_configuration(package, **registration)  # ty: ignore[invalid-argument-type]
+            return projection.create_configuration(sync_configuration, **registration)  # ty: ignore[invalid-argument-type]
 
         def lookup_configuration(self, _config_id: str) -> NoReturn:  # noqa: PLR6301
             message = "read-back failed after configuration commit"
@@ -571,7 +575,7 @@ def test_post_commit_readback_failure_replays_the_stored_answer_without_a_second
         "operation": "register-config",
         "resource_kind": "configuration-registry",
         "resource_id": "configs",
-        "package": package_data(),
+        "sync_configuration": configuration_data(),
         "reason": "prove conservative containment",
     }
 
@@ -617,7 +621,7 @@ def test_concurrent_configuration_mutation_does_not_invoke_service_twice(tmp_pat
                 "version": {
                     "config_id": "cfg",
                     "registry_version": 1,
-                    "package_checksum": "a" * 64,
+                    "configuration_checksum": "a" * 64,
                     "declared_content": {},
                     "created_at": datetime.now().astimezone(),
                 },
@@ -633,7 +637,7 @@ def test_concurrent_configuration_mutation_does_not_invoke_service_twice(tmp_pat
             operation="register-config",
             resource_kind="configuration-registry",
             resource_id="configs",
-            package=package_data(),
+            sync_configuration=configuration_data(),
             reason="test concurrent receipt",
         )
 
@@ -666,7 +670,7 @@ def test_configuration_receipts_use_semantic_resource_identities(tmp_path: Path)
         operation="register-config",
         resource_kind="configuration-registry",
         resource_id="configs",
-        package=package_data(),
+        sync_configuration=configuration_data(),
         reason="semantic registration",
     )
     config_id = register[1]["configuration"]["config_id"]
@@ -676,7 +680,7 @@ def test_configuration_receipts_use_semantic_resource_identities(tmp_path: Path)
         operation="create-config-version",
         resource_kind="configuration",
         resource_id=config_id,
-        package=package_data(),
+        sync_configuration=configuration_data(),
         reason="semantic version",
     )
 
@@ -726,7 +730,7 @@ def test_configuration_mutation_refuses_unauthenticated_and_non_admin_calls(tmp_
             ConfigurationRoutes(product_projection=local_product_projection(tmp_path), secrets=resolver.secret_values),
         )
     )
-    body = {"package": package_data(), "reason": "register this package"}
+    body = {"configuration": configuration_data(), "reason": "register this sync configuration"}
     assert client.post("/configs", headers={"Idempotency-Key": "missing-key"}, json=body).status_code == 401
     assert (
         client.post(
@@ -799,9 +803,9 @@ def test_configuration_route_grammar_refuses_hostile_values_before_service_class
         "Idempotency-Key": "grammar-key",
     }
     probes = [
-        ("post", "/configs", {"json": {"package": package_data(), "reason": "valid", "extra": True}}),
-        ("post", "/configs", {"content": '{"package":{"nested":[NaN]},"reason":"valid"}'}),
-        ("post", "/configs", {"json": {"package": package_data(), "reason": "invalid\nreason"}}),
+        ("post", "/configs", {"json": {"configuration": configuration_data(), "reason": "valid", "extra": True}}),
+        ("post", "/configs", {"content": '{"configuration":{"nested":[NaN]},"reason":"valid"}'}),
+        ("post", "/configs", {"json": {"configuration": configuration_data(), "reason": "invalid\nreason"}}),
         ("get", "/configs?limit=true", {}),
         ("get", "/configs?limit=1.0", {}),
         ("get", "/configs?limit=0", {}),
@@ -879,7 +883,7 @@ def test_validation_pages_are_bounded_and_concatenate_to_the_single_snapshot(tmp
         == {
             "config_id": "cfg",
             "registry_version": 1,
-            "package_checksum": "a" * 64,
+            "configuration_checksum": "a" * 64,
             "destination_schema_fingerprint": "b" * 64,
             "offset": [0, 256, 512][pages.index(page)],
             "limit": 256,
@@ -1308,8 +1312,8 @@ def test_configuration_mutation_without_a_reason_replays_by_reason(
     )
     headers = {"Authorization": "Bearer admin-token-canary-0003", "Idempotency-Key": "register-without-reason"}
 
-    first = client.post("/configs", headers=headers, json={"package": package_data()})
-    retry = client.post("/configs", headers=headers, json={"package": package_data(), **retry_reason})
+    first = client.post("/configs", headers=headers, json={"configuration": configuration_data()})
+    retry = client.post("/configs", headers=headers, json={"configuration": configuration_data(), **retry_reason})
 
     assert first.status_code == 201, first.text
     assert retry.status_code == (201 if replayed else 409)
@@ -1345,22 +1349,22 @@ def _discovery_client(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
     return client, projection
 
 
-def _named_package(name: str, url: str = "https://demo.netbox.dev") -> dict[str, object]:
-    data = package_data()
+def _named_configuration(name: str, url: str = "https://demo.netbox.dev") -> dict[str, object]:
+    data = configuration_data()
     data["configuration"]["name"] = name
     data["configuration"]["source"]["settings"]["url"] = url
     return data
 
 
 def _register(client: TestClient, data: dict[str, object], key: str) -> str:
-    response = client.post("/configs", headers={"Idempotency-Key": key}, json={"package": data, "reason": key})
+    response = client.post("/configs", headers={"Idempotency-Key": key}, json={"configuration": data, "reason": key})
     assert response.status_code == 201, response.text
     return str(response.json()["configuration"]["config_id"])
 
 
 def _add_version(client: TestClient, config_id: str, data: dict[str, object], key: str) -> None:
     response = client.post(
-        f"/configs/{config_id}/versions", headers={"Idempotency-Key": key}, json={"package": data, "reason": key}
+        f"/configs/{config_id}/versions", headers={"Idempotency-Key": key}, json={"configuration": data, "reason": key}
     )
     assert response.status_code == 201, response.text
 
@@ -1372,7 +1376,7 @@ def _bound_run(run_id: str, minutes: int, config_id: str, registry_version: int,
         configuration_reference=f"{config_id}@{registry_version}",
         config_id=config_id,
         registry_version=registry_version,
-        package_checksum="a" * 64,
+        configuration_checksum="a" * 64,
         started_at=_DISCOVERY_T0 + timedelta(minutes=minutes),
         phase=phase,
     )
@@ -1380,9 +1384,9 @@ def _bound_run(run_id: str, minutes: int, config_id: str, registry_version: int,
 
 def test_configuration_list_is_a_page_newest_first_with_name_and_latest_version(tmp_path: Path) -> None:
     client, _projection = _discovery_client(tmp_path)
-    netbox = _register(client, _named_package("netbox-inventory"), "register-netbox")
-    _add_version(client, netbox, _named_package("netbox-inventory", "https://second.netbox.test"), "version-2")
-    other = _register(client, _named_package("other-inventory"), "register-other")
+    netbox = _register(client, _named_configuration("netbox-inventory"), "register-netbox")
+    _add_version(client, netbox, _named_configuration("netbox-inventory", "https://second.netbox.test"), "version-2")
+    other = _register(client, _named_configuration("other-inventory"), "register-other")
 
     response = client.get("/configs")
 
@@ -1400,8 +1404,8 @@ def test_configuration_list_is_a_page_newest_first_with_name_and_latest_version(
 
 def test_name_filter_returns_the_configuration_with_the_name(tmp_path: Path) -> None:
     client, _projection = _discovery_client(tmp_path)
-    named = _register(client, _named_package("named"), "register-named")
-    _register(client, _named_package("other-name"), "register-other")
+    named = _register(client, _named_configuration("named"), "register-named")
+    _register(client, _named_configuration("other-name"), "register-other")
 
     response = client.get("/configs", params={"name": "named"})
 
@@ -1411,8 +1415,10 @@ def test_name_filter_returns_the_configuration_with_the_name(tmp_path: Path) -> 
 
 def test_configuration_summary_includes_name_and_latest_version(tmp_path: Path) -> None:
     client, _projection = _discovery_client(tmp_path)
-    config_id = _register(client, _named_package("netbox-inventory"), "register")
-    _add_version(client, config_id, _named_package("renamed-inventory", "https://second.netbox.test"), "version-2")
+    config_id = _register(client, _named_configuration("netbox-inventory"), "register")
+    _add_version(
+        client, config_id, _named_configuration("renamed-inventory", "https://second.netbox.test"), "version-2"
+    )
 
     response = client.get(f"/configs/{config_id}")
 
@@ -1422,9 +1428,9 @@ def test_configuration_summary_includes_name_and_latest_version(tmp_path: Path) 
 
 def test_version_list_returns_summaries_with_each_versions_latest_run_and_latest_applied_run(tmp_path: Path) -> None:
     client, projection = _discovery_client(tmp_path)
-    config_id = _register(client, _named_package("netbox-inventory"), "register")
-    _add_version(client, config_id, _named_package("netbox-inventory", "https://second.netbox.test"), "version-2")
-    _add_version(client, config_id, _named_package("netbox-inventory", "https://third.netbox.test"), "version-3")
+    config_id = _register(client, _named_configuration("netbox-inventory"), "register")
+    _add_version(client, config_id, _named_configuration("netbox-inventory", "https://second.netbox.test"), "version-2")
+    _add_version(client, config_id, _named_configuration("netbox-inventory", "https://third.netbox.test"), "version-3")
     for run in (
         _bound_run("run-v1-plan", 0, config_id, 1, "planned"),
         _bound_run("run-v1-apply", 1, config_id, 1, "applied"),
@@ -1460,10 +1466,12 @@ def test_version_list_returns_summaries_with_each_versions_latest_run_and_latest
 def test_limit_limits_each_page_and_cursor_returns_the_next_page(tmp_path: Path) -> None:
     """The paging parameters take effect on both lists; they were once accepted and ignored."""
     client, _projection = _discovery_client(tmp_path)
-    config_ids = {_register(client, _named_package(f"config-{index}"), f"register-{index}") for index in range(3)}
+    config_ids = {_register(client, _named_configuration(f"config-{index}"), f"register-{index}") for index in range(3)}
     config_id = next(iter(config_ids))
     for index in (2, 3):
-        _add_version(client, config_id, _named_package("config-v", f"https://v{index}.netbox.test"), f"version-{index}")
+        _add_version(
+            client, config_id, _named_configuration("config-v", f"https://v{index}.netbox.test"), f"version-{index}"
+        )
 
     first = client.get("/configs", params={"limit": 2}).json()
     rest = client.get("/configs", params={"limit": 2, "cursor": first["next_cursor"]}).json()
@@ -1506,8 +1514,8 @@ def test_version_list_of_an_unknown_configuration_is_404(tmp_path: Path) -> None
 def test_invalid_cursor_is_answered_with_422_in_the_error_envelope(tmp_path: Path) -> None:
     """A cursor that does not decode, or was issued for another list, is refused with 422."""
     client, _projection = _discovery_client(tmp_path)
-    config_id = _register(client, _named_package("netbox-inventory"), "register")
-    _add_version(client, config_id, _named_package("netbox-inventory", "https://second.netbox.test"), "version-2")
+    config_id = _register(client, _named_configuration("netbox-inventory"), "register")
+    _add_version(client, config_id, _named_configuration("netbox-inventory", "https://second.netbox.test"), "version-2")
     version_cursor = client.get(f"/configs/{config_id}/versions", params={"limit": 1}).json()["next_cursor"]
     expected = {
         "error": {
@@ -1531,9 +1539,9 @@ def test_invalid_cursor_is_answered_with_422_in_the_error_envelope(tmp_path: Pat
 def test_a_cursor_is_refused_by_another_filter_configuration_or_list(tmp_path: Path) -> None:
     """A cursor is bound to its list and its filters, even when both lists are unfiltered."""
     client, projection = _discovery_client(tmp_path)
-    alpha = _register(client, _named_package("alpha"), "register-alpha-1")
-    beta = _register(client, _named_package("beta"), "register-beta-1")
-    _add_version(client, alpha, _named_package("alpha", "https://alpha-v2.netbox.test"), "alpha-version-2")
+    alpha = _register(client, _named_configuration("alpha"), "register-alpha-1")
+    beta = _register(client, _named_configuration("beta"), "register-beta-1")
+    _add_version(client, alpha, _named_configuration("alpha", "https://alpha-v2.netbox.test"), "alpha-version-2")
     for index in range(2):
         projection.create_run(_bound_run(f"bound-run-{index:03d}", index, alpha, 1, "accepted"))
 
@@ -1600,27 +1608,29 @@ def test_configuration_decisions_record_typed_configuration_events(
     monkeypatch.setattr(projection, "record_audit", guarded)
 
     registered = client.post(
-        "/configs", headers={**admin, "Idempotency-Key": "register"}, json={"package": package_data(), "reason": "new"}
+        "/configs",
+        headers={**admin, "Idempotency-Key": "register"},
+        json={"configuration": configuration_data(), "reason": "new"},
     )
     assert registered.status_code == 201
     config_id = registered.json()["configuration"]["config_id"]
     version = client.post(
         f"/configs/{config_id}/versions",
         headers={**admin, "Idempotency-Key": "version"},
-        json={"package": _named_package("renamed"), "reason": "second"},
+        json={"configuration": _named_configuration("renamed"), "reason": "second"},
     )
     assert version.status_code == 201
     retrieved = client.post(
         f"/configs/{config_id}/versions",
         headers={**admin, "Idempotency-Key": "same-content"},
-        json={"package": _named_package("renamed"), "reason": "again"},
+        json={"configuration": _named_configuration("renamed"), "reason": "again"},
     )
     assert retrieved.status_code == 200
     assert (
         client.post(
             "/configs",
             headers={**admin, "Idempotency-Key": "register"},
-            json={"package": package_data(), "reason": "new"},
+            json={"configuration": configuration_data(), "reason": "new"},
         ).status_code
         == 201
     )
@@ -1646,7 +1656,7 @@ def test_configuration_refusals_record_configuration_refused_events(tmp_path: Pa
     client, projection = _event_client(tmp_path)
     admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
     viewer = {"Authorization": f"Bearer {OTHER_TOKEN}"}
-    body = {"package": package_data(), "reason": "new"}
+    body = {"configuration": configuration_data(), "reason": "new"}
     config_id = _register_with(client, admin, body)
 
     assert client.post("/configs", headers={**viewer, "Idempotency-Key": "v1"}, json=body).status_code == 403
@@ -1708,7 +1718,7 @@ def _spied_schema_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Replace the destination schema read with a fixed snapshot; return the branches it is asked for."""
     branches: list[str] = []
 
-    def accessor(_package: object, branch: str) -> dict[str, object]:
+    def accessor(_configuration: object, branch: str) -> dict[str, object]:
         branches.append(branch)
         return _BRANCH_SNAPSHOT
 
@@ -1740,12 +1750,12 @@ def _finished_check(
     assert done.status_code == 200, done.text
     body = done.json()
     assert body["state"] == "done"
-    return body["package_check"] or body["version_check"]
+    return body["configuration_check"] or body["version_check"]
 
 
-def _package_with_missing_kind_attribute_and_relationship() -> dict[str, object]:
-    """A package whose declared branch is `staging`, mapping one missing kind, attribute and relationship."""
-    data = package_data()
+def _configuration_with_missing_kind_attribute_and_relationship() -> dict[str, object]:
+    """A sync configuration whose declared branch is `staging`, mapping one missing kind, attribute and relationship."""
+    data = configuration_data()
     data["configuration"]["destination"]["settings"]["branch"] = "staging"
     data["configuration"]["schema_mapping"] = [
         {
@@ -1770,7 +1780,7 @@ def test_validate_with_a_branch_checks_the_mapping_against_that_branch(
     """FR-034: the named branch, not the declared one, is read; each missing kind and field is named."""
     branches = _spied_schema_reads(monkeypatch)
     client, projection = _discovery_client(tmp_path)
-    config_id = _register(client, _package_with_missing_kind_attribute_and_relationship(), "branch-validate")
+    config_id = _register(client, _configuration_with_missing_kind_attribute_and_relationship(), "branch-validate")
 
     response = client.post(f"/configs/{config_id}/versions/1/validate", params={"branch": "review"})
 
@@ -1803,7 +1813,7 @@ def test_validate_with_a_branch_refuses_a_caller_without_a_valid_token_before_an
     """FR-034: a branch validation reads Infrahub with the registered credential, so it needs a valid token."""
     branches = _spied_schema_reads(monkeypatch)
     client, _projection = _discovery_client(tmp_path)
-    config_id = _register(client, _package_with_missing_kind_attribute_and_relationship(), "branch-validate-auth")
+    config_id = _register(client, _configuration_with_missing_kind_attribute_and_relationship(), "branch-validate-auth")
     del client.headers["Authorization"]
     headers = {} if authorization is None else {"Authorization": authorization}
 
@@ -1819,7 +1829,7 @@ def test_validate_without_a_branch_reads_no_schema_and_is_unchanged(
     """FR-034: without a branch, validation judges declared content only, as before."""
     branches = _spied_schema_reads(monkeypatch)
     client, _projection = _discovery_client(tmp_path)
-    data = _package_with_missing_kind_attribute_and_relationship()
+    data = _configuration_with_missing_kind_attribute_and_relationship()
     config_id = _register(client, data, "plain-validate")
 
     response = client.post(f"/configs/{config_id}/versions/1/validate")
@@ -1830,7 +1840,7 @@ def test_validate_without_a_branch_reads_no_schema_and_is_unchanged(
     assert body["destination_schema_fingerprint"] is None
     assert body["findings"] == [
         finding.model_dump(mode="json")
-        for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+        for finding in collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
     ]
 
 
@@ -1844,9 +1854,9 @@ def _without_content(body: object) -> bool:
 
 
 def test_the_register_response_shows_the_checksum_and_no_declared_content(tmp_path: Path) -> None:
-    """FR-038 (SYNC-107): the response holds `package_checksum` and no redacted content beside it."""
+    """FR-038 (SYNC-107): the response holds `configuration_checksum` and no redacted content beside it."""
     client, projection = _discovery_client(tmp_path)
-    body = {"package": package_data(), "reason": "register"}
+    body = {"configuration": configuration_data(), "reason": "register"}
     headers = {"Idempotency-Key": "register-reference"}
 
     first = client.post("/configs", headers=headers, json=body)
@@ -1856,7 +1866,7 @@ def test_the_register_response_shows_the_checksum_and_no_declared_content(tmp_pa
     config_id = first.json()["configuration"]["config_id"]
     stored = projection.lookup_configuration_version(config_id, 1).value
     assert stored is not None
-    assert first.json()["version"]["package_checksum"] == stored.package_checksum
+    assert first.json()["version"]["configuration_checksum"] == stored.configuration_checksum
     assert _without_content(first.json())
     assert replay.json() == first.json()
     RegisteredConfigurationResource.model_validate(first.json())
@@ -1865,9 +1875,9 @@ def test_the_register_response_shows_the_checksum_and_no_declared_content(tmp_pa
 def test_the_new_version_response_shows_the_checksum_and_no_declared_content(tmp_path: Path) -> None:
     """FR-038: a created version (201), an identical version (200) and a replay hold no content."""
     client, projection = _discovery_client(tmp_path)
-    config_id = _register(client, package_data(), "register-first")
-    changed = _named_package("from-netbox", url="https://netbox.example.test")
-    body = {"package": changed, "reason": "second version"}
+    config_id = _register(client, configuration_data(), "register-first")
+    changed = _named_configuration("from-netbox", url="https://netbox.example.test")
+    body = {"configuration": changed, "reason": "second version"}
 
     created = client.post(f"/configs/{config_id}/versions", headers={"Idempotency-Key": "v2"}, json=body)
     replay = client.post(f"/configs/{config_id}/versions", headers={"Idempotency-Key": "v2"}, json=body)
@@ -1877,7 +1887,7 @@ def test_the_new_version_response_shows_the_checksum_and_no_declared_content(tmp
     stored = projection.lookup_configuration_version(config_id, 2).value
     assert stored is not None
     for response in (created, replay, same):
-        assert response.json()["version"]["package_checksum"] == stored.package_checksum
+        assert response.json()["version"]["configuration_checksum"] == stored.configuration_checksum
         assert _without_content(response.json())
         RegisteredVersionResource.model_validate(response.json())
     assert replay.json() == created.json()
@@ -1886,7 +1896,7 @@ def test_the_new_version_response_shows_the_checksum_and_no_declared_content(tmp
 def test_reading_a_version_still_returns_its_declared_content(tmp_path: Path) -> None:
     """FR-038 changes the registration responses only; `GET` of a version keeps the content."""
     client, _projection = _discovery_client(tmp_path)
-    config_id = _register(client, package_data(), "register-read")
+    config_id = _register(client, configuration_data(), "register-read")
 
     response = client.get(f"/configs/{config_id}/versions/1")
 
@@ -1894,7 +1904,7 @@ def test_reading_a_version_still_returns_its_declared_content(tmp_path: Path) ->
     assert response.json()["declared_content"]["configuration"]["name"] == "from-netbox"
 
 
-# Spec 025 User Story 1 (T006): `POST /configs/validate` checks a package without registering it.
+# Spec 025 User Story 1 (T006): `POST /configs/validate` checks a sync configuration without registering it.
 
 _EXAMPLES = Path(__file__).parents[2] / "examples"
 
@@ -1907,16 +1917,16 @@ def _check(
     )
 
 
-def test_an_administrator_checks_a_package_and_registers_nothing(tmp_path: Path) -> None:
+def test_an_administrator_checks_a_configuration_and_registers_nothing(tmp_path: Path) -> None:
     client, projection = _event_client(tmp_path)
-    data = _package_with_missing_kind_attribute_and_relationship()
+    data = _configuration_with_missing_kind_attribute_and_relationship()
 
-    response = _check(client, {"package": data})
+    response = _check(client, {"configuration": data})
 
     assert response.status_code == 200, response.text
     body = response.json()
-    checked = package(data)
-    assert body["package_checksum"] == checked.checksum()
+    checked = sync_configuration(data)
+    assert body["configuration_checksum"] == checked.checksum()
     assert body["declared_content"] == checked.declared_content()
     assert body["name"] == "from-netbox"
     assert body["destination_read"] == "not_requested"
@@ -1934,14 +1944,14 @@ def test_an_administrator_checks_a_package_and_registers_nothing(tmp_path: Path)
 @pytest.mark.parametrize(
     "document",
     [
-        yaml.safe_dump(_package_with_missing_kind_attribute_and_relationship()),
-        json.dumps(_package_with_missing_kind_attribute_and_relationship()),
+        yaml.safe_dump(_configuration_with_missing_kind_attribute_and_relationship()),
+        json.dumps(_configuration_with_missing_kind_attribute_and_relationship()),
     ],
     ids=["yaml", "json"],
 )
 def test_an_administrator_checks_a_document_in_yaml_or_json(tmp_path: Path, document: str) -> None:
     client, _projection = _event_client(tmp_path)
-    expected = _check(client, {"package": _package_with_missing_kind_attribute_and_relationship()}).json()
+    expected = _check(client, {"configuration": _configuration_with_missing_kind_attribute_and_relationship()}).json()
 
     response = _check(client, {"document": document})
 
@@ -1949,22 +1959,22 @@ def test_an_administrator_checks_a_document_in_yaml_or_json(tmp_path: Path, docu
     assert response.json() == expected
 
 
-def test_the_registered_example_package_document_is_checked(tmp_path: Path) -> None:
+def test_the_registered_example_configuration_document_is_checked(tmp_path: Path) -> None:
     client, projection = _event_client(tmp_path)
-    document = (_EXAMPLES / "netbox_to_infrahub" / "package.yml").read_text(encoding="utf-8")
+    document = (_EXAMPLES / "netbox_to_infrahub" / "sync-configuration.yml").read_text(encoding="utf-8")
     # The example names two stored credentials; registration and the check refuse it without them.
     create_stored_credential_names(projection, "netbox-token", "infrahub-token")
 
     response = _check(client, {"document": document})
 
     assert response.status_code == 200, response.text
-    assert response.json()["package_checksum"] == package(yaml.safe_load(document)).checksum()
+    assert response.json()["configuration_checksum"] == sync_configuration(yaml.safe_load(document)).checksum()
 
 
-def test_a_check_refuses_a_package_whose_stored_credential_does_not_exist(tmp_path: Path) -> None:
+def test_a_check_refuses_a_configuration_whose_stored_credential_does_not_exist(tmp_path: Path) -> None:
     """Registration refuses a missing stored credential (spec 027, FR-007), so the check does too."""
     client, _projection = _event_client(tmp_path)
-    document = (_EXAMPLES / "netbox_to_infrahub" / "package.yml").read_text(encoding="utf-8")
+    document = (_EXAMPLES / "netbox_to_infrahub" / "sync-configuration.yml").read_text(encoding="utf-8")
 
     response = _check(client, {"document": document})
 
@@ -1976,10 +1986,14 @@ def test_a_check_refuses_a_package_whose_stored_credential_does_not_exist(tmp_pa
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"package": package_data(), "document": "format_version: 1\n"}, {"package": None, "document": None}],
+    [
+        {},
+        {"configuration": configuration_data(), "document": "format_version: 1\n"},
+        {"configuration": None, "document": None},
+    ],
     ids=["neither", "both", "both-null"],
 )
-def test_a_check_needs_exactly_one_of_package_and_document(tmp_path: Path, body: dict[str, object]) -> None:
+def test_a_check_needs_exactly_one_of_configuration_and_document(tmp_path: Path, body: dict[str, object]) -> None:
     client, _projection = _event_client(tmp_path)
 
     response = _check(client, body)
@@ -1994,14 +2008,14 @@ def test_a_check_needs_exactly_one_of_package_and_document(tmp_path: Path, body:
     ["", "   \n", "# only a comment\n", "- a\n- b\n", "just text", "42", "{1: 2}", "{}", "key: [unclosed"],
     ids=["empty", "blank", "comment", "list", "scalar", "number", "integer-key", "empty-mapping", "invalid-yaml"],
 )
-def test_a_document_that_is_not_a_mapping_is_an_invalid_package(tmp_path: Path, document: str) -> None:
+def test_a_document_that_is_not_a_mapping_is_an_invalid_configuration(tmp_path: Path, document: str) -> None:
     client, _projection = _event_client(tmp_path)
 
     response = _check(client, {"document": document})
 
     assert response.status_code == 400, response.text
     error = response.json()["error"]
-    assert (error["family"], error["reason"]) == ("request", "invalid_package")
+    assert (error["family"], error["reason"]) == ("request", "invalid_configuration")
 
 
 def _alias_expansion_document() -> str:
@@ -2017,21 +2031,23 @@ def _alias_expansion_document() -> str:
     [_alias_expansion_document(), "format_version: 1\nconfiguration: &loop [*loop]\n"],
     ids=["alias-expansion", "self-reference"],
 )
-def test_a_document_whose_aliases_expand_past_the_limit_is_an_invalid_package(tmp_path: Path, document: str) -> None:
+def test_a_document_whose_aliases_expand_past_the_limit_is_an_invalid_configuration(
+    tmp_path: Path, document: str
+) -> None:
     client, _projection = _event_client(tmp_path)
 
     response = _check(client, {"document": document})
 
     assert response.status_code == 400, response.text
     error = response.json()["error"]
-    assert (error["family"], error["reason"]) == ("request", "invalid_package")
+    assert (error["family"], error["reason"]) == ("request", "invalid_configuration")
 
 
-@pytest.mark.parametrize("field", ["document", "package"])
+@pytest.mark.parametrize("field", ["document", "configuration"])
 def test_a_v2_configuration_is_refused_with_the_conversion_command(tmp_path: Path, field: str) -> None:
     client, _projection = _event_client(tmp_path)
     document = (_EXAMPLES / "netbox_to_infrahub" / "config.yml").read_text(encoding="utf-8")
-    body = {"document": document} if field == "document" else {"package": yaml.safe_load(document)}
+    body = {"document": document} if field == "document" else {"configuration": yaml.safe_load(document)}
 
     response = _check(client, body)
 
@@ -2044,18 +2060,18 @@ def test_a_v2_configuration_is_refused_with_the_conversion_command(tmp_path: Pat
 @pytest.mark.parametrize(
     "body",
     [
-        {"package": _package_with_missing_kind_attribute_and_relationship()},
-        {"document": "not: [a package"},
-        {"package": package_data(), "document": "both"},
+        {"configuration": _configuration_with_missing_kind_attribute_and_relationship()},
+        {"document": "not: [a sync configuration"},
+        {"configuration": configuration_data(), "document": "both"},
         {},
-        {"package": "not a mapping", "undeclared": True},
+        {"configuration": "not a mapping", "undeclared": True},
     ],
-    ids=["valid-package", "invalid-document", "both-fields", "neither-field", "schema-invalid"],
+    ids=["valid-configuration", "invalid-document", "both-fields", "neither-field", "schema-invalid"],
 )
 def test_a_check_by_a_non_administrator_is_refused_before_any_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: dict[str, object]
 ) -> None:
-    """Critique E1: with a branch, the service sends its destination credential to the package's URL."""
+    """Critique E1: with a branch, the service sends its destination credential to the sync configuration's URL."""
     branches = _spied_schema_reads(monkeypatch)
     client, projection = _event_client(tmp_path)
 
@@ -2066,7 +2082,7 @@ def test_a_check_by_a_non_administrator_is_refused_before_any_read(
     assert branches == []
     refusals = [event for event in projection.audit_events() if event.outcome.startswith("refused-")]
     assert [(event.event_type, event.operation, event.outcome, event.config_id) for event in refusals] == [
-        ("infrahub_sync.config.refused", "check-config-package", "refused-authorization", None),
+        ("infrahub_sync.config.refused", "check-sync-configuration", "refused-authorization", None),
     ]
 
 
@@ -2074,7 +2090,7 @@ def test_a_check_without_a_token_is_refused_before_any_read(tmp_path: Path, monk
     branches = _spied_schema_reads(monkeypatch)
     client, _projection = _event_client(tmp_path)
 
-    response = client.post("/configs/validate", json={"package": package_data()}, params={"branch": "main"})
+    response = client.post("/configs/validate", json={"configuration": configuration_data()}, params={"branch": "main"})
 
     assert response.status_code == 401, response.text
     assert branches == []
@@ -2085,7 +2101,9 @@ def test_a_check_with_a_branch_reads_that_branch(tmp_path: Path, monkeypatch: py
     client, projection = _event_client(tmp_path)
 
     response = _check(
-        client, {"package": _package_with_missing_kind_attribute_and_relationship()}, params={"branch": "review"}
+        client,
+        {"configuration": _configuration_with_missing_kind_attribute_and_relationship()},
+        params={"branch": "review"},
     )
 
     assert response.status_code == 202, response.text
@@ -2103,10 +2121,10 @@ def test_a_check_finds_what_validating_the_registered_version_finds(
     """FR-002, over HTTP: the check and the registered version's validation agree."""
     _spied_schema_reads(monkeypatch)
     client, projection = _discovery_client(tmp_path)
-    data = _package_with_missing_kind_attribute_and_relationship()
+    data = _configuration_with_missing_kind_attribute_and_relationship()
 
     checked = _finished_check(
-        client, projection, client.post("/configs/validate", json={"package": data}, params={"branch": "review"})
+        client, projection, client.post("/configs/validate", json={"configuration": data}, params={"branch": "review"})
     )
     config_id = _register(client, data, "check-then-register")
     validated = _finished_check(
@@ -2114,7 +2132,7 @@ def test_a_check_finds_what_validating_the_registered_version_finds(
     )
 
     assert checked["findings"] == validated["findings"]
-    assert checked["package_checksum"] == validated["package_checksum"]
+    assert checked["configuration_checksum"] == validated["configuration_checksum"]
     assert checked["destination_schema_fingerprint"] == validated["destination_schema_fingerprint"]
 
 
@@ -2131,7 +2149,7 @@ _READ_FAILURE_REASONS = (
 
 
 def _failing_schema_reads(monkeypatch: pytest.MonkeyPatch, reason: str, detail: str | None = None) -> None:
-    def accessor(_package: object, _branch: str) -> NoReturn:
+    def accessor(_configuration: object, _branch: str) -> NoReturn:
         msg = "the destination schema could not be read"
         raise DestinationSchemaReadError(msg, reason=reason, detail=detail)
 
@@ -2145,7 +2163,9 @@ def test_a_failed_destination_read_is_returned_by_its_reason(
     _failing_schema_reads(monkeypatch, reason)
     client, projection = _event_client(tmp_path)
 
-    body = _finished_check(client, projection, _check(client, {"package": package_data()}, params={"branch": "main"}))
+    body = _finished_check(
+        client, projection, _check(client, {"configuration": configuration_data()}, params={"branch": "main"})
+    )
 
     assert body["destination_read"] == reason
     assert body["destination_schema_fingerprint"] is None
@@ -2157,7 +2177,7 @@ def test_a_check_pages_findings_like_the_validation_of_a_version(
 ) -> None:
     _spied_schema_reads(monkeypatch)
     client, projection = _event_client(tmp_path)
-    body = {"package": _package_with_missing_kind_attribute_and_relationship()}
+    body = {"configuration": _configuration_with_missing_kind_attribute_and_relationship()}
     whole = _finished_check(client, projection, _check(client, body, params={"branch": "review"}))
     assert whole["total_findings"] >= 2
 
@@ -2195,7 +2215,7 @@ def test_a_check_discloses_no_collected_secret(tmp_path: Path, monkeypatch: pyte
         )
     )
 
-    queued = _check(client, {"package": package_data()}, params={"branch": ADMIN_TOKEN})
+    queued = _check(client, {"configuration": configuration_data()}, params={"branch": ADMIN_TOKEN})
     assert ADMIN_TOKEN not in queued.text
     check_id = queued.json()["check_id"]
 
@@ -2212,7 +2232,7 @@ def test_the_check_route_is_not_taken_for_a_configuration_id(tmp_path: Path) -> 
     client, _projection = _discovery_client(tmp_path)
 
     assert client.get("/configs/validate").status_code == 404
-    assert client.post("/configs/validate", json={"package": package_data()}).status_code == 200
+    assert client.post("/configs/validate", json={"configuration": configuration_data()}).status_code == 200
 
 
 # The "registered without validation" mark (spec 025, User Story 4).
@@ -2235,14 +2255,17 @@ def test_registration_accepts_the_mark_and_every_version_resource_returns_it(tmp
     registered = client.post(
         "/configs",
         headers={"Idempotency-Key": "register-unvalidated"},
-        json={"package": package_data(), "registered_without_validation": True},
+        json={"configuration": configuration_data(), "registered_without_validation": True},
     )
     assert registered.status_code == 201, registered.text
     config_id = registered.json()["configuration"]["config_id"]
     added = client.post(
         f"/configs/{config_id}/versions",
         headers={"Idempotency-Key": "version-unvalidated"},
-        json={"package": _named_package("second", "https://second.netbox.test"), "registered_without_validation": True},
+        json={
+            "configuration": _named_configuration("second", "https://second.netbox.test"),
+            "registered_without_validation": True,
+        },
     )
 
     assert added.status_code == 201, added.text
@@ -2254,11 +2277,11 @@ def test_registration_accepts_the_mark_and_every_version_resource_returns_it(tmp
 def test_the_mark_defaults_to_false(tmp_path: Path) -> None:
     client, _projection = _discovery_client(tmp_path)
 
-    config_id = _register(client, package_data(), "register-validated")
+    config_id = _register(client, configuration_data(), "register-validated")
     added = client.post(
         f"/configs/{config_id}/versions",
         headers={"Idempotency-Key": "version-validated"},
-        json={"package": _named_package("second", "https://second.netbox.test")},
+        json={"configuration": _named_configuration("second", "https://second.netbox.test")},
     )
 
     assert added.status_code == 201, added.text
@@ -2268,12 +2291,12 @@ def test_the_mark_defaults_to_false(tmp_path: Path) -> None:
 
 def test_an_identical_version_request_with_the_mark_returns_the_existing_version_unchanged(tmp_path: Path) -> None:
     client, _projection = _discovery_client(tmp_path)
-    config_id = _register(client, package_data(), "register-validated")
+    config_id = _register(client, configuration_data(), "register-validated")
 
     again = client.post(
         f"/configs/{config_id}/versions",
         headers={"Idempotency-Key": "identical-unvalidated"},
-        json={"package": package_data(), "registered_without_validation": True},
+        json={"configuration": configuration_data(), "registered_without_validation": True},
     )
 
     assert again.status_code == 200, again.text
@@ -2298,8 +2321,8 @@ def test_a_key_reused_with_a_different_mark_is_refused(
     client, projection = _discovery_client(tmp_path)
     headers = {"Idempotency-Key": "register-mark-conflict"}
 
-    first = client.post("/configs", headers=headers, json={"package": package_data(), **first_mark})
-    retry = client.post("/configs", headers=headers, json={"package": package_data(), **retry_mark})
+    first = client.post("/configs", headers=headers, json={"configuration": configuration_data(), **first_mark})
+    retry = client.post("/configs", headers=headers, json={"configuration": configuration_data(), **retry_mark})
 
     assert first.status_code == 201, first.text
     assert retry.status_code == 409, retry.text
@@ -2318,7 +2341,9 @@ def test_an_unmarked_request_keeps_the_fingerprint_of_receipts_stored_before_the
     client, projection = _discovery_client(tmp_path)
 
     response = client.post(
-        "/configs", headers={"Idempotency-Key": "pre-mark-receipt"}, json={"package": package_data(), **body_mark}
+        "/configs",
+        headers={"Idempotency-Key": "pre-mark-receipt"},
+        json={"configuration": configuration_data(), **body_mark},
     )
 
     assert response.status_code == 201, response.text
@@ -2332,7 +2357,7 @@ def test_an_unmarked_request_keeps_the_fingerprint_of_receipts_stored_before_the
                 "resource_kind": "configuration-registry",
                 "resource_id": "configs",
                 "operation": "register-config",
-                "package": package_data(),
+                "configuration": configuration_data(),
                 "reason": None,
             }
         )
@@ -2340,18 +2365,18 @@ def test_an_unmarked_request_keeps_the_fingerprint_of_receipts_stored_before_the
     assert receipt.request_fingerprint == pre_mark_fingerprint
 
 
-# Registering from the text of a package file (spec 025, decision D-12).
+# Registering from the text of a sync configuration file (spec 025, decision D-12).
 
 # More than 2**53, so a JavaScript number cannot hold it exactly.
 _LARGE_INTEGER = 2**60 + 1
 
 
 def _document_with_numbers(name: str, timeout: float = 30.0) -> str:
-    """Return a YAML package whose Prometheus source has the `timeout` setting ``timeout``.
+    """Return a YAML sync configuration whose Prometheus source has the `timeout` setting ``timeout``.
 
-    The package checks accept any number for that setting.
+    The sync configuration checks accept any number for that setting.
     """
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["name"] = name
     data["configuration"]["source"]["name"] = "prometheus"
     data["configuration"]["source"]["settings"]["timeout"] = timeout
@@ -2362,7 +2387,7 @@ def _register_document(client: TestClient, route: str, body: Mapping[str, object
     """Send ``body`` to the registration route: a new configuration, or a version of a registered one."""
     if route == "register":
         return client.post("/configs", headers={"Idempotency-Key": key}, json=body)
-    config_id = _register(client, package_data(), f"{key}-first")
+    config_id = _register(client, configuration_data(), f"{key}-first")
     return client.post(f"/configs/{config_id}/versions", headers={"Idempotency-Key": key}, json=body)
 
 
@@ -2380,7 +2405,7 @@ def test_a_document_is_registered_with_the_numbers_and_checksum_the_check_gave(
 
     assert response.status_code == 201, response.text
     version = response.json()["version"]
-    assert version["package_checksum"] == checked.json()["package_checksum"]
+    assert version["configuration_checksum"] == checked.json()["configuration_checksum"]
     stored = client.get(f"/configs/{version['config_id']}/versions/{version['registry_version']}")
     stored_timeout = stored.json()["declared_content"]["configuration"]["source"]["settings"]["timeout"]
     # `30.0 == 30` in Python, so the type is compared too.
@@ -2390,10 +2415,14 @@ def test_a_document_is_registered_with_the_numbers_and_checksum_the_check_gave(
 @pytest.mark.parametrize("route", ["register", "version"])
 @pytest.mark.parametrize(
     "body",
-    [{}, {"package": package_data(), "document": yaml.safe_dump(package_data())}, {"package": None, "document": None}],
+    [
+        {},
+        {"configuration": configuration_data(), "document": yaml.safe_dump(configuration_data())},
+        {"configuration": None, "document": None},
+    ],
     ids=["neither", "both", "both-null"],
 )
-def test_a_registration_needs_exactly_one_of_package_and_document(
+def test_a_registration_needs_exactly_one_of_configuration_and_document(
     tmp_path: Path, route: str, body: dict[str, object]
 ) -> None:
     client, projection = _discovery_client(tmp_path)
@@ -2412,7 +2441,7 @@ def test_a_registration_needs_exactly_one_of_package_and_document(
     ["", "- a\n- b\n", "{1: 2}", "key: [unclosed", _alias_expansion_document()],
     ids=["empty", "list", "integer-key", "invalid-yaml", "alias-expansion"],
 )
-def test_a_registered_document_that_is_not_a_package_is_an_invalid_package(
+def test_a_registered_document_that_is_not_a_configuration_is_an_invalid_configuration(
     tmp_path: Path, route: str, document: str
 ) -> None:
     client, projection = _discovery_client(tmp_path)
@@ -2421,7 +2450,7 @@ def test_a_registered_document_that_is_not_a_package_is_an_invalid_package(
 
     assert response.status_code == 400, response.text
     error = response.json()["error"]
-    assert (error["family"], error["reason"]) == ("request", "invalid_package")
+    assert (error["family"], error["reason"]) == ("request", "invalid_configuration")
     assert len(projection.list_configurations()) == (0 if route == "register" else 1)
 
 
@@ -2439,12 +2468,12 @@ def test_a_registered_v2_document_is_refused_with_the_conversion_command(tmp_pat
 
 
 @pytest.mark.parametrize("route", ["register", "version"])
-def test_a_registered_v2_package_is_refused_with_the_conversion_command(tmp_path: Path, route: str) -> None:
-    """The CLI sends a file as `package`: a v2 `config.yml` gets the cause the check route gives (spec 036 T031)."""
+def test_a_registered_v2_configuration_is_refused_with_the_conversion_command(tmp_path: Path, route: str) -> None:
+    """The CLI sends a file as `configuration`: a v2 `config.yml` gets the cause the check route gives (spec 036 T031)."""
     client, projection = _discovery_client(tmp_path)
     document = (_EXAMPLES / "netbox_to_infrahub" / "config.yml").read_text(encoding="utf-8")
 
-    response = _register_document(client, route, {"package": yaml.safe_load(document)}, "v2-package")
+    response = _register_document(client, route, {"configuration": yaml.safe_load(document)}, "v2-configuration")
 
     assert response.status_code == 422, response.text
     error = response.json()["error"]
@@ -2455,26 +2484,28 @@ def test_a_registered_v2_package_is_refused_with_the_conversion_command(tmp_path
 
 
 @pytest.mark.parametrize("route", ["register", "version"])
-def test_a_registered_package_that_does_not_parse_names_the_invalid_package_and_its_failures(
+def test_a_registered_configuration_that_does_not_parse_names_the_invalid_configuration_and_its_failures(
     tmp_path: Path, route: str
 ) -> None:
-    """A package the parser refuses gets `invalid_package` and one finding per place it names (spec 036 T031)."""
+    """A sync configuration the parser refuses gets `invalid_configuration` and one finding per place it names (spec 036 T031)."""
     client, _projection = _discovery_client(tmp_path)
-    package = package_data()
-    package["format_version"] = 7
+    sync_configuration = configuration_data()
+    sync_configuration["format_version"] = 7
 
-    response = _register_document(client, route, {"package": package}, "unparsed-package")
+    response = _register_document(client, route, {"configuration": sync_configuration}, "unparsed-configuration")
 
     assert response.status_code == 400, response.text
     error = response.json()["error"]
-    assert (error["family"], error["reason"]) == ("request", "invalid_package")
+    assert (error["family"], error["reason"]) == ("request", "invalid_configuration")
     findings = error["details"]["findings"]
-    assert [(finding["code"], finding["location"]) for finding in findings] == [("invalid-package", "/format_version")]
+    assert [(finding["code"], finding["location"]) for finding in findings] == [
+        ("invalid-configuration", "/format_version")
+    ]
     assert "7" not in findings[0]["message"]
 
 
 def test_a_refused_document_retried_with_its_key_is_refused_again_not_held(tmp_path: Path) -> None:
-    """A refused document does not hold its key, as for a refused package: the same text is refused again."""
+    """A refused document does not hold its key, as for a refused sync configuration: the same text is refused again."""
     client, _projection = _discovery_client(tmp_path)
     headers = {"Idempotency-Key": "refused-document"}
 
@@ -2495,20 +2526,24 @@ def test_a_document_retried_with_its_key_replays_and_a_different_body_conflicts(
     path = "/configs" if route == "register" else f"/configs/{first.json()['version']['config_id']}/versions"
     headers = {"Idempotency-Key": "document-retry"}
     replay = client.post(path, headers=headers, json=body)
-    # The same package, sent as different text or as JSON, is a different request.
+    # The same sync configuration, sent as different text or as JSON, is a different request.
     reformatted = client.post(path, headers=headers, json={**body, "document": f"# comment\n{document}"})
-    as_package = client.post(path, headers=headers, json={"package": yaml.safe_load(document), "reason": "retry"})
+    as_configuration = client.post(
+        path, headers=headers, json={"configuration": yaml.safe_load(document), "reason": "retry"}
+    )
 
     assert first.status_code == 201, first.text
     assert (replay.status_code, replay.json()) == (first.status_code, first.json())
-    for conflict in (reformatted, as_package):
+    for conflict in (reformatted, as_configuration):
         assert conflict.status_code == 409, conflict.text
         assert conflict.json()["error"]["code"] == "idempotency-conflict"
     assert len(projection.list_configurations()) == 1
 
 
 @pytest.mark.parametrize("route", ["check", "register", "version"])
-def test_a_document_with_a_lone_surrogate_is_an_invalid_package_on_every_route(tmp_path: Path, route: str) -> None:
+def test_a_document_with_a_lone_surrogate_is_an_invalid_configuration_on_every_route(
+    tmp_path: Path, route: str
+) -> None:
     """JSON can carry a lone surrogate; it is refused as text, not as a failure of the fingerprint."""
     client, _projection = _discovery_client(tmp_path)
     content = b'{"document": "format_version: 1\\nname: \\ud800\\n"}'
@@ -2517,13 +2552,13 @@ def test_a_document_with_a_lone_surrogate_is_an_invalid_package_on_every_route(t
     else:
         path = "/configs"
         if route == "version":
-            path = f"/configs/{_register(client, package_data(), 'surrogate-first')}/versions"
+            path = f"/configs/{_register(client, configuration_data(), 'surrogate-first')}/versions"
         headers = {"Content-Type": "application/json", "Idempotency-Key": "surrogate"}
         response = client.post(path, content=content, headers=headers)
 
     assert response.status_code == 400, response.text
     error = response.json()["error"]
-    assert (error["family"], error["reason"]) == ("request", "invalid_package")
+    assert (error["family"], error["reason"]) == ("request", "invalid_configuration")
 
 
 # --- A name is unique among configurations ------------------------------------------------------
@@ -2534,7 +2569,7 @@ def _name_in_use_body(config_id: str, name: str = "from-netbox") -> dict[str, ob
         "code": "configuration-name-in-use",
         "message": (
             f"A configuration named '{name}' already exists ({config_id}). Did you mean to add a new version "
-            "of it? Register the package as a new version of that configuration."
+            "of it? Register the sync configuration as a new version of that configuration."
         ),
         "status": 409,
         "run_id": None,
@@ -2545,8 +2580,8 @@ def _name_in_use_body(config_id: str, name: str = "from-netbox") -> dict[str, ob
 
 def test_registering_a_name_another_configuration_has_is_refused_with_that_configuration(tmp_path: Path) -> None:
     client, projection = _discovery_client(tmp_path)
-    existing = _register(client, package_data(), "register-first")
-    body = {"package": _named_package("from-netbox", "https://second.netbox.test"), "reason": "second"}
+    existing = _register(client, configuration_data(), "register-first")
+    body = {"configuration": _named_configuration("from-netbox", "https://second.netbox.test"), "reason": "second"}
 
     refused = client.post("/configs", headers={"Idempotency-Key": "register-second"}, json=body)
     # The refusal stores nothing, so the same request with the same key is decided again.
@@ -2564,13 +2599,13 @@ def test_registering_a_name_another_configuration_has_is_refused_with_that_confi
 
 def test_a_new_version_with_the_name_of_another_configuration_is_refused(tmp_path: Path) -> None:
     client, projection = _discovery_client(tmp_path)
-    existing = _register(client, package_data(), "register-first")
-    other = _register(client, _named_package("other-inventory"), "register-other")
+    existing = _register(client, configuration_data(), "register-first")
+    other = _register(client, _named_configuration("other-inventory"), "register-other")
 
     response = client.post(
         f"/configs/{other}/versions",
         headers={"Idempotency-Key": "version-taking-the-name"},
-        json={"package": _named_package("from-netbox", "https://second.netbox.test"), "reason": "rename"},
+        json={"configuration": _named_configuration("from-netbox", "https://second.netbox.test"), "reason": "rename"},
     )
 
     assert response.status_code == 409, response.text
@@ -2580,12 +2615,12 @@ def test_a_new_version_with_the_name_of_another_configuration_is_refused(tmp_pat
 
 def test_a_new_version_may_keep_its_name_or_take_a_free_one(tmp_path: Path) -> None:
     client, _projection = _discovery_client(tmp_path)
-    config_id = _register(client, package_data(), "register-first")
+    config_id = _register(client, configuration_data(), "register-first")
 
-    _add_version(client, config_id, _named_package("from-netbox", "https://second.netbox.test"), "same-name")
-    _add_version(client, config_id, _named_package("renamed-inventory", "https://second.netbox.test"), "rename")
+    _add_version(client, config_id, _named_configuration("from-netbox", "https://second.netbox.test"), "same-name")
+    _add_version(client, config_id, _named_configuration("renamed-inventory", "https://second.netbox.test"), "rename")
     # The name it gave up is free for another configuration.
-    other = _register(client, package_data(), "register-the-free-name")
+    other = _register(client, configuration_data(), "register-the-free-name")
 
     assert client.get(f"/configs/{config_id}").json()["name"] == "renamed-inventory"
     assert client.get(f"/configs/{other}").json()["name"] == "from-netbox"
@@ -2594,8 +2629,8 @@ def test_a_new_version_may_keep_its_name_or_take_a_free_one(tmp_path: Path) -> N
 def test_configurations_without_a_name_are_not_refused(tmp_path: Path) -> None:
     client, _projection = _discovery_client(tmp_path)
 
-    first = _register(client, _named_package(""), "register-unnamed-1")
-    second = _register(client, _named_package("", "https://second.netbox.test"), "register-unnamed-2")
+    first = _register(client, _named_configuration(""), "register-unnamed-1")
+    second = _register(client, _named_configuration("", "https://second.netbox.test"), "register-unnamed-2")
 
     assert first != second
 
@@ -2603,7 +2638,7 @@ def test_configurations_without_a_name_are_not_refused(tmp_path: Path) -> None:
 def test_a_replayed_registration_keeps_its_stored_answer_after_the_name_is_taken(tmp_path: Path) -> None:
     """The stored answer of an accepted request is replayed; the name check does not run again."""
     client, _projection = _discovery_client(tmp_path)
-    body = {"package": package_data(), "reason": "register"}
+    body = {"configuration": configuration_data(), "reason": "register"}
 
     first = client.post("/configs", headers={"Idempotency-Key": "register-once"}, json=body)
     replay = client.post("/configs", headers={"Idempotency-Key": "register-once"}, json=body)
@@ -2625,7 +2660,7 @@ def test_the_registration_routes_declare_the_conflict_refusal(tmp_path: Path) ->
 
 
 def test_the_registration_routes_declare_both_bodies_of_a_422(tmp_path: Path) -> None:
-    """A schema refusal is an `ErrorEnvelope`; a package refused by validation is a `ConfigErrorEnvelope`."""
+    """A schema refusal is an `ErrorEnvelope`; a sync configuration refused by validation is a `ConfigErrorEnvelope`."""
     client, _projection = _discovery_client(tmp_path)
     paths = client.get("/openapi.json").json()["paths"]
 

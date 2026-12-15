@@ -68,7 +68,7 @@ class NotSyncAPIError(SyncClientError):
         super().__init__("the address did not answer as a Sync API")
 
 
-# The refusal of a package whose name another configuration already has. The Sync API and the
+# The refusal of a sync configuration whose name another configuration already has. The Sync API and the
 # CLI write the same message: the CLI rebuilds it from the refusal's ``details``.
 CONFIGURATION_NAME_IN_USE = "configuration-name-in-use"
 
@@ -77,7 +77,7 @@ def configuration_name_in_use_message(name: str, config_id: str) -> str:
     """Return the message of a ``configuration-name-in-use`` refusal."""
     return (
         f"A configuration named {name!r} already exists ({config_id}). Did you mean to add a new version "
-        "of it? Register the package as a new version of that configuration."
+        "of it? Register the sync configuration as a new version of that configuration."
     )
 
 
@@ -110,7 +110,7 @@ class APIError(SyncClientError):
         self.configurations = configurations
         self.schedules = schedules
         # The structured context of a refusal, such as the configuration that already has the
-        # name of a package on `configuration-name-in-use`. Absent from most refusals.
+        # name of a sync configuration on `configuration-name-in-use`. Absent from most refusals.
         self.required_permissions = required_permissions
         self.details = details
         super().__init__("the Sync API refused the request")
@@ -134,7 +134,7 @@ class RefusedCredential:
 
 @dataclass(frozen=True, slots=True)
 class RefusedFinding:
-    """One finding of a package that validation refused, as a validation report states it.
+    """One finding of a sync configuration that validation refused, as a validation report states it.
 
     ``severity`` is ``error`` or ``warning``. ``location`` is the JSON Pointer of the field the
     finding is about. The Sync API redacts its own secrets from each text before it answers, as
@@ -165,7 +165,7 @@ class ConfigsAPIError(APIError):
         self.reason = reason
         # Set on a registration refused for the stored credentials it names; empty otherwise.
         self.credentials = credentials
-        # Set when validation refused the package (`details.findings`), in the order of a
+        # Set when validation refused the sync configuration (`details.findings`), in the order of a
         # validation report; empty otherwise.
         self.findings = findings
         super().__init__(status, code, mutation_id=mutation_id)

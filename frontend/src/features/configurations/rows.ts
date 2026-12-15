@@ -58,9 +58,9 @@ export interface ConfigurationRow {
   queuedAt?: string;
   /** True when a run used `latestVersion`. */
   latestVersionRun: boolean;
-  /** The latest version's package; undefined while it loads or when it failed. */
+  /** The latest version's sync configuration; undefined while it loads or when it failed. */
   version?: ConfigurationVersion;
-  /** The last read of the package failed; stays true while it is read again. */
+  /** The last read of the sync configuration failed; stays true while it is read again. */
   versionError: boolean;
   source?: System;
   destination?: System;

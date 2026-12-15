@@ -1,50 +1,26 @@
 ---
-title: Sync the public NetBox demo to a local Infrahub
-description: Start a local Infrahub and the Sync service, load a data model, and synchronize infrastructure data from the public NetBox demo.
+title: Sync the public NetBox demo into Infrahub
+description: Start a local Infrahub and the Sync service, install the NetBox adapter, and import the public NetBox demo into an Infrahub branch that you review in a Proposed Change.
 ---
 
-By the end of this tutorial you will have run a local Infrahub and the Sync service, loaded a
-schema that covers locations, devices, interfaces, IPAM, and organizations, and imported data
-from the [public NetBox demo](https://demo.netbox.dev) into an Infrahub branch that you can
-review as a proposed change. Sync runs in containers built from a checkout of Infrahub Sync.
-You start with no Infrahub instance and no schema.
+By the end of this tutorial, the data of the [public NetBox demo](https://demo.netbox.dev) is in the Infrahub branch `netbox-import`, and you have opened a Proposed Change to review it. You do each step once, with real data, so that you know which part of Infrahub Sync does what before you configure a sync of your own. You start with no Infrahub, no schema and no Sync service. The tutorial takes about 30 minutes.
 
-:::tip Other routes
-
-- To reach the same import without running each setup step, follow
-  [Import NetBox demo data in one command](try-the-netbox-demo). One command prepares a local
-  Infrahub, NetBox and Sync service, or a Sync service and an Infrahub you already run.
-- For an existing NetBox and Infrahub with a Compose Sync deployment, follow
-  [Preview NetBox data in an existing Infrahub](netbox-to-existing-infrahub).
-  That tutorial ends with a saved preview; this local demo continues through an import.
-- To import the same data from a local NetBox with a fixed dataset, which gives the same
-  result on every run, follow [Run a first sync](../development-stack.mdx#run-a-first-sync).
-
-:::
-
-**Time**: ~30 minutes
+To watch the same import without the setup steps, follow [Try Infrahub Sync with the NetBox demo](../get-started/demo.mdx). To sync your own system, follow [Run your first sync](../get-started/first-sync.mdx).
 
 **Prerequisites**:
 
 - [Docker](https://docs.docker.com/get-docker/) installed and running (Docker Desktop or OrbStack)
 - [Git](https://git-scm.com/downloads)
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) (Python package manager)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), the Python package manager
 - [Python](https://www.python.org/downloads/) 3.11 to 3.13
 
 :::warning Public demo data
-Anyone can edit the public NetBox demo, so object counts, names, and sample data differ from
-the examples in this tutorial. Other users also add records that stop a run, such as two
-devices with the same name or two identical addresses with no VRF.
-[When a run fails](#when-a-run-fails) shows how to find the record that caused it.
+Anyone can edit the public NetBox demo, so the counts, names and sample data differ from the examples in this tutorial. Other people also add records that the plan leaves out, such as two devices with the same name or two identical addresses with no VRF. [When a run fails](#when-a-run-fails) and [Troubleshooting](#troubleshooting) show how to find the record that caused it.
 :::
 
-## Start Infrahub
+## Step 1: Start Infrahub
 
-Infrahub publishes a Docker Compose file for a local instance. Put it in a directory of its
-own, outside the Infrahub Sync checkout that you clone in the next step, because that
-checkout already holds a `docker-compose.yml` of its own.
-
-1. Download the Compose file and start Infrahub:
+Infrahub publishes a Docker Compose file for a local instance. Put it in a directory of its own, outside the Infrahub Sync checkout that you clone in step 2, because that checkout already holds a `docker-compose.yml`.
 
 ```bash
 mkdir -p ~/infrahub-local && cd ~/infrahub-local
@@ -52,32 +28,19 @@ curl https://infrahub.opsmill.io > docker-compose.yml
 docker compose -p infrahub up -d --wait
 ```
 
-The first start takes a few minutes while Docker downloads the container images.
+The first start takes a few minutes while Docker downloads the images.
 
-Infrahub's Compose file publishes port 8000 on every network interface of your machine, and
-this tutorial uses Infrahub's published default admin token and `admin` / `infrahub` login.
-On a machine that other people can reach, export `INFRAHUB_INITIAL_ADMIN_TOKEN` and
-`INFRAHUB_INITIAL_ADMIN_PASSWORD` with values of your own before this first start, because
-Infrahub creates the admin account only when it initializes its database. Use your token
-wherever this tutorial shows the default token, and your password to log in.
+Infrahub's Compose file publishes port 8000 on every network interface of your machine, and this tutorial uses the published default admin token and the login `admin` / `infrahub`. On a machine that other people can reach, export `INFRAHUB_INITIAL_ADMIN_TOKEN` and `INFRAHUB_INITIAL_ADMIN_PASSWORD` with values of your own before this first start, because Infrahub creates the admin account only when it initializes its database. Use your token wherever this tutorial shows the default token, and your password to log in.
 
-2. Open your browser and go to [http://localhost:8000](http://localhost:8000).
+Open [http://localhost:8000](http://localhost:8000) and log in from the bottom-left corner with the username `admin` and the password `infrahub`.
 
-3. Log in from the bottom-left corner using the default credentials:
-
-    - Username: `admin`
-    - Password: `infrahub`
-
-:::success Verification
-You should see the Infrahub web interface with a navigation menu on the left side.
+:::success Check
+The Infrahub web interface opens with a navigation menu on the left.
 :::
 
-## Get Infrahub Sync
+## Step 2: Get Infrahub Sync
 
-The checkout provides the `infrahub-sync` command, `infrahubctl`, the Sync service image, and
-the example package this tutorial uses.
-
-1. Clone the V3 branch beside the Infrahub directory and install the development environment:
+The checkout provides the `infrahub-sync` command, `infrahubctl`, the Sync service image and the example sync configuration that this tutorial uses.
 
 ```bash
 cd ~
@@ -86,118 +49,86 @@ cd infrahub-sync
 uv sync --extra dev --extra prefect --extra service
 ```
 
-The repository's default branch is `main`, which is V2. Clone the V3 line explicitly, as
-shown above, or a pinned V3 tag once one exists. Run every remaining command from the
-`infrahub-sync` directory.
+{/* TODO(release): replace the branch with the tag of the release that this page documents. */}
 
-2. Verify the `infrahub-sync` command is available:
+{/* TODO: whether this tutorial starts the Sync service from the container image, as the demo is planned to (open question 14 of the documentation plan), or from a checkout is not decided. The product owner can say which. */}
+
+The default branch of the repository, `main`, is V2. Run every remaining command from the `infrahub-sync` directory.
+
+Check that the command is available:
 
 ```bash
 uv run infrahub-sync --help
 ```
 
-## Load a schema into Infrahub
+## Step 3: Load a schema into Infrahub
 
-Infrahub stores data according to its schema. Before Sync can import anything, Infrahub needs
-the kinds of objects that the sync creates.
+Infrahub stores data according to its schema, so Infrahub needs the kinds of nodes that the sync creates before Infrahub Sync can import anything. The schema of this tutorial covers locations, devices, interfaces, IPAM and organizations. It is not a copy of the NetBox data model. A real migration can keep the parts of NetBox that matter to you and adapt the model to your own workflows.
 
-The schema for this tutorial covers DCIM and IPAM features similar to NetBox's. It is
-not a copy of NetBox's data model. A real migration can keep the parts of NetBox that
-matter to you and adapt the model to your own workflows.
-
-1. Export the local Infrahub address and API token for `infrahubctl`:
+Export the address and the API token of the local Infrahub for `infrahubctl`:
 
 ```bash
 export INFRAHUB_ADDRESS="http://localhost:8000"
 export INFRAHUB_API_TOKEN="06438eb2-8019-4776-878c-0941b1f1d1ec"
 ```
 
-This is the default admin token that Infrahub's Compose file creates. Do not reuse it for an
-internet-facing or shared Infrahub instance.
+This is the default admin token that Infrahub's Compose file creates. Do not reuse it for an Infrahub that other people can reach.
 
-2. Download the schema. It is published on the
-[Infrahub Marketplace](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot)
-as the `infrahub/traditional-infrastructure-sot` collection:
+Download the schema, which the [Infrahub Marketplace](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot) publishes as the collection `infrahub/traditional-infrastructure-sot`, then load it:
 
 ```bash
 uv run infrahubctl marketplace get infrahub/traditional-infrastructure-sot \
   --collection --output-dir .netbox/schemas
-```
-
-The command writes the collection's 16 schema files into `.netbox/schemas/`. Git ignores the
-`.netbox/` directory.
-
-The command can fail with `Marketplace request failed: ReadTimeout`. If it does, skip it and
-load the copy of the same 16 files that the nightly tests use, in the next step.
-
-3. Load the schema into Infrahub:
-
-```bash
 uv run infrahubctl schema load .netbox/schemas --wait 120
 ```
 
-If you skipped the download, load the copy from the checkout instead:
+The first command writes the 16 schema files of the collection into `.netbox/schemas/`, which Git ignores. If it fails with `Marketplace request failed: ReadTimeout`, load the copy of the same 16 files that the nightly tests use instead:
 
 ```bash
 uv run infrahubctl schema load tests/data/nightly_schema/traditional-infrastructure-sot --wait 120
 ```
 
-Refresh [the local Infrahub web interface](http://localhost:8000). You should see additional
-schema objects in the left navigation. You can also open the schema view in the UI to explore
-the kinds and relationships that were loaded.
+:::success Check
+After you refresh the local Infrahub web interface, the left navigation shows additional kinds, such as locations and devices.
+:::
 
-## Create a NetBox API token
+## Step 4: Create a NetBox API token
 
-Create a token in the public NetBox demo instance so Infrahub Sync can read data from NetBox.
+Infrahub Sync needs a token to read data from the public NetBox demo.
 
-1. Open the [public NetBox demo](https://demo.netbox.dev).
-2. Log in with username `admin` and password `admin`.
-3. Open your user profile.
-4. Create an API token.
-5. Copy the complete generated token value.
+1. Open the [public NetBox demo](https://demo.netbox.dev) and log in with the username `admin` and the password `admin`.
+2. Open your user profile and create an API token.
+3. Copy the complete generated token value.
 
-Export the token locally. The development tasks read this variable and store its value in the
-Sync API as the stored credential `netbox-token`:
+Export the token. The development tasks read this variable and store its value in the Sync API as the stored credential `netbox-token`:
 
 ```bash
 export INFRAHUB_SYNC_DEV_NETBOX_TOKEN="nbt_..."
 ```
 
-Export the complete `nbt_...` token value. Do not include an authorization prefix such as `Bearer`, and do not copy only the short **Key** field.
+Export the complete `nbt_...` value. Do not add an authorization prefix such as `Bearer`, and do not copy only the short **Key** field.
 
-## Start the Sync service
+## Step 5: Start the Sync service
 
-The Sync service is a Sync API, a worker that connects to NetBox and Infrahub, a Prefect
-server, PostgreSQL, and object storage. The development stack builds the service image from
-your checkout and starts all of them in containers.
+The Sync service is the Sync API, a worker that connects to NetBox and Infrahub, a Prefect server, PostgreSQL and object storage. The development stack builds the service image from your checkout and starts all of them in containers.
 
-1. Give the development tasks the Infrahub token. They store its value in the Sync API as the
-   stored credential `infrahub-token`:
+Give the development tasks the Infrahub token. They store its value in the Sync API as the stored credential `infrahub-token`:
 
 ```bash
 export INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN="${INFRAHUB_API_TOKEN}"
 ```
 
-2. Start the stack against Infrahub's network:
+Start the stack against the network of Infrahub:
 
 ```bash
 uv run invoke dev.start --infrahub-network infrahub_default
 ```
 
-`dev.start` builds the image from your checkout when it is missing or its build inputs
-changed. It waits until every service is healthy, then connects the worker to Infrahub's Docker
-network, `infrahub_default`, and prints
-`The worker is on infrahub_default; it reaches Infrahub at http://infrahub-server:8000`,
-followed by the Sync API address, its bearer token, and the Prefect UI address. The network
-name comes from the project name `infrahub` you gave `docker compose -p` in
-[Start Infrahub](#start-infrahub).
+`dev.start` builds the image from your checkout when the image is missing or its build inputs changed. It waits until every service is healthy, then connects the worker to the Docker network of Infrahub, `infrahub_default`. The network is named after the project name `infrahub` that you gave to `docker compose -p` in step 1. The task prints the Sync API address, its bearer token and the Prefect UI address.
 
-Once the Sync API is healthy, `dev.start` stores the two exported tokens in it and prints
-`Stored the credentials the shipped examples name: infrahub-token, netbox-token`. The example
-package names these two stored credentials. The worker gets both values from the Sync API for
-each run; its container holds no NetBox or Infrahub token.
+When the Sync API is healthy, `dev.start` stores the two tokens that you exported and prints `Stored the credentials the shipped examples name: infrahub-token, netbox-token`. The example sync configuration names these two stored credentials. The worker gets both values from the Sync API for each run, so its container holds no NetBox token and no Infrahub token.
 
-3. Point the CLI at the Sync API and check the service:
+Point the CLI at the Sync API and check the service:
 
 ```bash
 export INFRAHUB_SYNC_API_URL="http://127.0.0.1:8001"
@@ -205,103 +136,88 @@ export INFRAHUB_SYNC_API_TOKEN="infrahub-sync-dev-token"
 curl -sf "${INFRAHUB_SYNC_API_URL}/api/health"
 ```
 
-The response reports `"status": "healthy"` when every component is up and a worker is live;
-`curl -f` fails when the answer is `503`. The API token
-authenticates the CLI to the Sync API. It is separate from the stored credential
-`infrahub-token`, which the worker uses to access Infrahub.
+The response reports `"status": "healthy"` when every component is up and a worker is live. `curl -f` fails when the answer is `503`. The API token authenticates the CLI to the Sync API. It is separate from the stored credential `infrahub-token`, which the worker uses to reach Infrahub.
 
-View the two stored credentials. The output shows their names, fields and revisions, never a
-value:
+View the two stored credentials. The output shows their names, fields and revisions, and never a value:
 
 ```bash
 uv run infrahub-sync credentials list
 ```
 
-If you change either token later, replace the stored value. The command asks for the new token
-and does not echo it. The next run uses it, and no container restarts:
+To replace a value later, run `uv run infrahub-sync credentials set netbox-token`. The command asks for the new token without echoing it, and the next sync uses it, with no container restart. See [Store source credentials](../integrations/credentials.mdx).
+
+:::success Check
+`credentials list` shows `netbox-token` and `infrahub-token`.
+:::
+
+## Step 6: Install the NetBox adapter
+
+The Sync image holds no adapter. An adapter version installs from a Git repository, and the Sync API refuses to register a sync configuration whose source is NetBox until an active version of the NetBox adapter exists. The `admin` account that you use here can install adapter versions.
 
 ```bash
-uv run infrahub-sync credentials set netbox-token
+uv run infrahub-sync adapters sources create opsmill \
+  --address https://github.com/opsmill/infrahub-sync-adapters
+uv run infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory adapters/netbox \
+  --reason "NetBox adapter for the tutorial"
 ```
 
-[Manage stored credentials](../guides/credentials.mdx) describes these commands.
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
 
-For the addresses, the image rebuild after a code change, and the other stack commands, see
-[Local development stack](../development-stack.mdx#run-from-source).
+{/* TODO: the NetBox adapter page marks the tag `netbox/v1.0.1` as to be confirmed at release (docs/docs/integrations/netbox.mdx line 27). The maintainers of opsmill/infrahub-sync-adapters can confirm the first released tag, and whether the repository is public: for a private repository, the first command asks for an access token (add --public for a public repository). */}
 
-## Create the sync project
+:::success Check
+`uv run infrahub-sync adapters list` shows an active version of the NetBox adapter.
+:::
 
-A sync project is a directory containing a `package.yml` file. Its `configuration` key names the source and destination adapters, maps source fields to destination fields, and includes references that let Infrahub Sync compute write order.
+[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Install and manage adapters](../deploy/install/adapters.mdx) describes upgrades and removals.
 
-1. Copy the example NetBox to Infrahub package, and set its Infrahub address to one the
-   worker can reach:
+## Step 7: Write and register the sync configuration
+
+A sync configuration is a YAML file that names the source system and the destination, with the stored credentials they use, and maps the fields of the source to the fields of the destination. This tutorial uses the example `examples/netbox_to_infrahub/sync-configuration.yml`, which is named `from-netbox`. Copy it and set its Infrahub address to one that the worker can reach:
 
 ```bash
 mkdir -p .netbox
 sed 's#url: "http://localhost:8000"#url: "http://infrahub-server:8000"#' \
-  examples/netbox_to_infrahub/package.yml > .netbox/from-netbox.yml
-grep -n 'url:' .netbox/from-netbox.yml
+  examples/netbox_to_infrahub/sync-configuration.yml > .netbox/sync-configuration.yml
+grep -n 'url:' .netbox/sync-configuration.yml
 ```
 
-The `grep` prints the two addresses: `https://demo.netbox.dev` for the source and
-`http://infrahub-server:8000` for the destination.
+The `grep` prints the two addresses: `https://demo.netbox.dev` for the source system, and `http://infrahub-server:8000` for the destination. The worker runs in a container, and inside a container `localhost` is the container itself, not your machine. On the network of Infrahub, which the worker joined when you ran `invoke dev.start`, the API container of Infrahub answers at its service name, `infrahub-server`, on port 8000.
 
-The worker runs in a container, and inside a container `localhost` is the container itself,
-not your machine. On Infrahub's network, which the worker joined at `invoke dev.start`, Infrahub's
-API container answers at its service name, `infrahub-server`, on port 8000.
+The worker reads `source.settings.url` and `destination.settings.url` from the registered sync configuration, not from the environment. `INFRAHUB_ADDRESS` is read only by `infrahubctl`. The file holds no token: the source names the stored credential `netbox-token` and the destination names `infrahub-token`, each with a `credential` key.
 
-The worker reads `source.settings.url` and `destination.settings.url` from the registered
-package itself, not from the environment. `INFRAHUB_ADDRESS` is used only by `infrahubctl`.
-The package holds no token. Its source block names the stored credential `netbox-token` and its
-destination block names `infrahub-token`, each with a `credential` key. The worker gets their
-values from the Sync API for each run.
+Open `.netbox/sync-configuration.yml` and read the keys under `configuration`:
 
-The copied configuration is named `from-netbox`. Open `.netbox/from-netbox.yml` in an editor
-and scan the top-level keys under `configuration`:
-
-- `name` identifies the sync project.
+- `name` identifies the sync configuration.
 - `source` configures the NetBox adapter.
 - `destination` configures the Infrahub adapter.
-- `schema_mapping` defines how NetBox API resources become Infrahub objects.
+- `schema_mapping` defines how NetBox API resources become Infrahub nodes. The file omits `order`, so Infrahub Sync derives the write order from the references in the mapping.
 
-This tutorial registers the package, uses `plan` to create a service plan, reviews that
-plan, and then applies it by its checksum, so the writes are exactly what you reviewed. See
-[Run a sync](../running-a-sync.mdx) for the one-step `sync` alternative, which calculates
-and writes a new plan in the same run instead of applying a plan you already reviewed.
+[Write a sync configuration](../mapping/write-a-configuration.mdx) explains each part of the file, and the [schema mapping reference](../reference/schema-mapping.mdx) lists its rules.
 
-For a fuller explanation of this file, see [Create a sync project](../creating-a-sync-project.mdx) and the [schema mapping reference](../reference/schema-mapping.mdx).
-
-## Register the configuration package
-
-Register the package with the Sync API.
+Register the sync configuration with the Sync API:
 
 ```bash
-uv run infrahub-sync configs register .netbox/from-netbox.yml \
+uv run infrahub-sync configs register .netbox/sync-configuration.yml \
   --reason "register NetBox demo import"
 ```
 
-Record the returned `config_id` and `registry_version`. If you edit the package later, use
-`configs version <config-id> .netbox/from-netbox.yml` to create another immutable registry
-version.
+Record the `config_id` and the `registry_version` that the command prints. Every later command names the sync configuration by these two values. If you edit the file later, `configs version <config-id> .netbox/sync-configuration.yml` registers the change as a new version, because a registered version does not change.
 
-For more about the command flow, see [Run a sync](../running-a-sync.mdx).
+:::success Check
+`uv run infrahub-sync configs list` shows `from-netbox`.
+:::
 
-## Create a branch
+## Step 8: Create a branch and a plan
 
-Infrahub tracks changes through branches, so you can review a batch of imported data as a proposed change before it lands on `main`. Create a branch to hold this import:
+Infrahub tracks changes in branches, so you can review a batch of imported data in a Proposed Change before it reaches `main`. Create a branch to hold the import:
 
 ```bash
 uv run infrahubctl branch create netbox-import
 ```
 
-The rest of this tutorial runs `plan` and `apply` against this branch with
-`--branch netbox-import`, so you can inspect the destination changes before merging the
-Infrahub branch. For more about branches and proposed changes, see
-[Infrahub version control](https://docs.infrahub.app/topics/version-control/).
-
-## Preview the changes
-
-Run a dry-run diff against the `netbox-import` branch before writing any data to Infrahub.
+Create a plan for that branch. The plan lists the changes that a sync would make, and writes nothing to Infrahub:
 
 ```bash
 uv run infrahub-sync plan \
@@ -311,17 +227,15 @@ uv run infrahub-sync plan \
   --reason "review NetBox demo import"
 ```
 
-The service worker loads NetBox and Infrahub, compares both sides, and publishes a saved
-plan. The CLI waits by default and prints its summary, including the plan's checksum.
-Review it again with `infrahub-sync runs plan <run-id> --detail`.
+The worker reads NetBox and Infrahub, compares them and saves the plan. The command waits for the plan, then prints a summary that includes the checksum of the plan. To view the plan again, run `uv run infrahub-sync runs plan <run-id> --detail`.
 
-Review the output before continuing. On a first run against an empty branch, most planned changes should be creates. Exact counts depend on the current public NetBox demo data.
+:::success Check
+Into an empty branch, most of the planned changes are creates. The exact counts depend on the current data of the public demo. If the command prints `phase: plan-failed`, see [When a run fails](#when-a-run-fails).
+:::
 
-If the CLI prints `phase: plan-failed`, see [When a run fails](#when-a-run-fails).
+## Step 9: Apply the reviewed plan
 
-## Apply the reviewed plan
-
-Apply the reviewed plan with its checksum, so the writes are exactly what you reviewed:
+Apply the plan that you reviewed, with its checksum, so that the apply writes exactly those changes:
 
 ```bash
 uv run infrahub-sync apply <run-id> \
@@ -330,162 +244,100 @@ uv run infrahub-sync apply <run-id> \
   --reason "import NetBox demo data"
 ```
 
-The apply writes the imported objects and relationships into the `netbox-import` branch —
-`main` is untouched until you merge the resulting proposed change. Because this configuration
-omits `order:`, Infrahub Sync derives the write order from the mapping references.
+The apply writes the nodes and the relationships into the branch `netbox-import`. `main` does not change until you merge the Proposed Change in step 10.
 
-`infrahub-sync sync --config-id <config-id> --version <version> --branch netbox-import
---reason "..."` is the one-step alternative: it calculates and writes a new plan in the
-same run, with no stop for review. Choose it once you trust the mapping and no longer need
-to review each plan before it writes. It asks you to confirm the destination branch before it
-starts.
+To check that the branch matches NetBox, create the same plan again. After a successful import, the plan lists no creates or updates, apart from records that other people changed in the demo in the meantime. The plan can still list deletes, and an apply records them but never runs them. Use `runs plan <run-id> --detail` to see which ones. The plan lists no deletion for the nodes that Infrahub creates itself, such as the built-in `default` IP namespace. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx).
 
-Run the same `plan` again to confirm the branch matches NetBox. After a successful import,
-the plan lists no creates, apart from records that other users added to the demo in the
-meantime. It holds no delete for the nodes that Infrahub creates itself, such as the
-built-in `default` IP namespace, and `apply` never runs deletes.
+The `sync` command is the one-step alternative: `uv run infrahub-sync sync --config-id <config-id> --version <version> --branch netbox-import --reason "..."` creates a plan and applies it in the same run, with no review of the plan. It asks you to confirm the destination branch before it starts.
 
-## When a run fails
+If an apply stops before the end, the nodes that it wrote stay in the branch and nothing is rolled back. See [Recover a failed sync](../history-and-recovery/recover.mdx), which explains how to resume it or create a new plan.
 
-The CLI prints the run's final phase and outcome, but not the error that ended it. The error
-is recorded on the run's Prefect flow run.
+## Step 10: Check the result and open a Proposed Change
 
-1. Print the run record, which includes the flow run ID:
-
-```bash
-uv run infrahub-sync runs show <run-id>
-```
-
-2. Open the flow run in the Prefect UI, at `http://127.0.0.1:4230/runs/flow-run/<flow-run-id>`.
-   Its name says what it was doing, for example `Plan sync of from-netbox`. The state
-   message of a failed flow run contains the error. **Runs** in the Prefect UI lists every
-   flow run.
-
-The same error is in the worker's log:
-
-```bash
-docker compose -f development/docker-compose.yml logs sync-worker
-```
-
-[Troubleshooting](#troubleshooting) lists the errors the public demo data produces and what
-each one means.
-
-### When an apply stops partway
-
-An apply can stop after it has written earlier operations. Nothing is rolled back: those
-writes stay on the branch. The run ends with `phase: apply-failed` when the failed operation
-is known not to have written, and with `phase: apply-interrupted` and `outcome: ambiguous`
-when the service cannot tell, in which case the failed operation may have written part of its
-change.
-
-To finish the import, remove the cause, then run `plan` again on the same branch and apply
-the new plan. The new plan compares NetBox with what the branch now holds, so it contains only
-what is still missing or different. A run with `phase: apply-interrupted` can instead be
-resumed from its saved position with `verify` and `runs resume`; see
-[Resume an interrupted apply](../running-a-sync.mdx#resume-an-interrupted-apply).
-
-## Verify the imported data
-
-The imported data lives on the `netbox-import` branch, not on `main`. Open [the local Infrahub web interface](http://localhost:8000):
+The imported data is in the branch `netbox-import`, not in `main`. In the local Infrahub web interface at [http://localhost:8000](http://localhost:8000):
 
 1. Use the branch selector in the top-left corner to switch from `main` to `netbox-import`.
-2. Browse the left navigation for imported objects from the NetBox demo. Depending on the current demo data and the example mapping, you may see objects such as:
+2. Browse the left navigation for the imported nodes. Depending on the current demo data and the example mapping, you can see tags and organizations, sites and racks, devices and interfaces, IP namespaces, VRFs, VLANs, prefixes, IP addresses, aggregates and circuits.
+3. Select **Proposed changes** in the left navigation, then **+ Create a proposed change**. Set `netbox-import` as the source branch and `main` as the destination, add a name and a description, and select **Create**. [Infrahub version control](https://docs.infrahub.app/topics/version-control/) explains how Proposed Changes and branch merges work.
 
-   - tags and organizations (manufacturers, providers, RIRs)
-   - sites and racks
-   - devices and interfaces
-   - IP namespaces, VRFs, VLANs, and VLAN groups
-   - prefixes, IP addresses, and aggregates
-   - circuits
+{/* TODO: the names of the Infrahub web interface controls in this step (the branch selector, **Proposed changes**, **+ Create a proposed change**, **Create**) and the login location in step 1 come from the Infrahub repository, not from this one, and were not checked against the current Infrahub release. A maintainer of the Infrahub web interface can confirm them. */}
 
-   NetBox has no IP namespace of its own, so the example creates one Infrahub IP namespace per
-   NetBox VRF name, and puts prefixes and addresses with no VRF in Infrahub's built-in
-   `default` namespace. Infrahub identifies a prefix or an address by namespace plus value, so
-   the same address in two VRFs stays two objects. The
-   [schema mapping reference](../reference/schema-mapping.mdx#key-the-namespace-on-the-vrf-id-instead-of-its-name)
-   explains the recipe and what to do when two VRFs share a name.
+If you switch back to `main`, none of the data is there yet, because it is still in the branch.
 
-   :::info This is a minimal mapping
-   Some records and relationships may be missing — that doesn't mean the sync failed.
+The example mapping is a minimal one, so some records and relationships can be missing. That does not mean that the sync failed. NetBox has no IP namespace, so the example creates one Infrahub IP namespace for each NetBox VRF name, and puts the prefixes and addresses that have no VRF in the built-in `default` namespace. Infrahub identifies a prefix or an address by its namespace and its value, so the same address in two VRFs stays two nodes. See [Key the namespace on the VRF ID instead of its name](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set).
 
-   Three mapping adjustments keep this mapping working against the current demo data. VLAN names in
-   NetBox are only unique within a VLAN group, but Infrahub's `IpamVLAN` identifies a VLAN by
-   name alone. The mapping puts the VLAN group's name and its length before the VLAN name
-   (for example, `Data` in group `Site A` becomes `6:Site A:Data`). The length keeps pairs
-   with hyphens or colons in their names distinct. `DcimDevice` also identifies
-   a device by name alone. The demo names its patch panels with a `PP:` prefix, so the
-   mapping skips devices and their interfaces when the device name contains `PP:`. If your
-   NetBox data uses other patch-panel names, adapt both device and interface filters.
+Three adjustments keep the mapping working against the current demo data:
 
-   Racks can share a name across sites in NetBox. The demo has a `Comms closet` rack at
-   several sites. The mapping prefixes each Infrahub rack name with the length of the site
-   name and the site name (for example, `6:Site A:Comms closet`). The length keeps pairs
-   with separators in their names distinct. Device references to racks use the corresponding
-   NetBox rack ID and resolve to the renamed rack.
-   :::
+- NetBox requires a VLAN name to be unique only inside a VLAN group, but Infrahub identifies an `IpamVLAN` by its name alone. The mapping puts the length of the group name, the group name and a colon before the VLAN name, for example `6:Site A:Data`.
+- The mapping skips the devices, and their interfaces, whose name contains `PP:`, because the demo names its patch panels with that prefix and Infrahub identifies a `DcimDevice` by its name alone. Adapt both filters if your NetBox uses other patch panel names.
+- The demo has a rack called `Comms closet` at several sites. The mapping puts the length of the site name and the site name before each rack name, for example `6:Site A:Comms closet`. Device references to racks use the NetBox rack ID, so they resolve to the renamed rack.
 
-3. Once you're happy with the data, open a proposed change in the Infrahub UI: select
-   **Proposed changes** in the left navigation, click **+ Create a proposed change**, set
-   `netbox-import` as the source branch and `main` as the destination, add a name and
-   description, and click **Create**. See [Infrahub version control](https://docs.infrahub.app/topics/version-control/)
-   for how proposed changes and branch merges work.
+## What each step did
 
-If you switch back to `main`, none of this data is there yet — that's expected, since it's still isolated in the branch.
+You moved data from NetBox into Infrahub in a controlled sequence:
 
-## What happened
+1. Infrahub provided the destination, with the schema that defines its kinds.
+2. NetBox provided the source data, which the NetBox adapter read with the stored credential `netbox-token`.
+3. A branch kept the import separate from `main`, so that you could review it first.
+4. The sync configuration named the adapters, the stored credentials and the mapping of fields, references and filters.
+5. The Sync API registered the sync configuration as a version and recorded each sync as a run.
+6. `plan` made the worker compare the source system and Infrahub and save the changes, without writing.
+7. `apply` wrote exactly the plan that you reviewed, identified by its checksum, into the branch.
 
-You used Infrahub Sync to move data from NetBox into Infrahub in a controlled sequence:
-
-1. Infrahub provided the destination graph and schema.
-2. NetBox provided the source data.
-3. A branch isolated the import from `main` so it could be reviewed first.
-4. `package.yml` described the adapters, field mappings, references, filters, and Transformations.
-5. The Sync API registered the configuration and issued the run identity.
-6. `plan` asked the worker to compare the source and destination without writing changes.
-7. `apply` wrote the exact reviewed plan, bound to its checksum, to the branch.
-
-The same pattern applies to larger migrations: start with a clear schema, map a small set of objects, condition source data where needed, review the diff inside a branch, and then apply the reviewed plan before opening a proposed change toward `main`.
+For a larger migration, start with a clear schema, map a small set of kinds, filter and transform the source data where it needs it, review the plan, apply it in a branch, and then open a Proposed Change toward `main`.
 
 ## Stop the local services
 
-Stopping and deleting are separate steps, so you can keep the imported data for later.
+Stopping and deleting are separate steps, so you can keep the imported data. Stop the Sync service first. While the worker is connected to the network of Infrahub, `docker compose -p infrahub down` cannot remove that network and reports `Resource is still in use`.
 
-Stop the Sync service first. While the worker is connected to Infrahub's network,
-`docker compose -p infrahub down` cannot remove that network and reports
-`Resource is still in use`.
-
-To remove the Sync service and its data (registered packages, runs, and plans), from the
-`infrahub-sync` directory:
+To remove the Sync service and its data (the registered sync configurations, runs and plans), run this from the `infrahub-sync` directory:
 
 ```bash
 uv run invoke dev.destroy
 ```
 
-The image built from your checkout is kept, so the next `uv run invoke dev.start` does not
-rebuild it.
+The image built from your checkout stays, so the next `uv run invoke dev.start` does not build it again.
 
-To stop Infrahub and keep its data, from the Infrahub directory:
+To stop Infrahub and keep its data, run this from the Infrahub directory:
 
 ```bash
 cd ~/infrahub-local
 docker compose -p infrahub down
 ```
 
-To stop Infrahub and delete its data, including the `netbox-import` branch, add `--volumes`:
+To stop Infrahub and delete its data, including the branch `netbox-import`, add `--volumes`:
 
 ```bash
 docker compose -p infrahub down --volumes
 ```
 
+## When a run fails
+
+When a run fails, `plan`, `apply` and `sync` print the phase of the run, for example `phase: plan-failed`. When the Sync API recorded the class of the error, they also print `<stage> failed: <ErrorClass>`, a `cause:` line and a `hint:` line. For the causes and what to do about each one, see [Recover a failed sync](../history-and-recovery/recover.mdx).
+
+When that output does not explain the failure, read the record and the log of the run, then the flow run:
+
+1. Print the record of the run. It repeats the failure lines and includes the `prefect_flow_run_url` line:
+
+    ```bash
+    uv run infrahub-sync runs show <run-id>
+    ```
+
+2. Print the log of the run. The `ERROR` line names the error class:
+
+    ```bash
+    uv run infrahub-sync runs logs <run-id>
+    ```
+
+3. Open the address on the `prefect_flow_run_url` line. It is the flow run of the failed stage in the Prefect UI, and the state message of a failed flow run contains the full error. The development stack publishes the Prefect UI at `http://127.0.0.1:4230`.
+
+For the errors that the public demo data produces, see [Troubleshooting](#troubleshooting).
+
 ## Troubleshooting
 
 ### Registration or a plan is refused with `credential-not-found`
 
-The package names the stored credentials `netbox-token` and `infrahub-token`. The Sync API
-refuses to register the package, or to start a run of it, while one of them does not exist.
-`dev.start` stores a credential only when it has a value for it: export
-`INFRAHUB_SYNC_DEV_NETBOX_TOKEN` and `INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN`, then run `dev.start`
-again:
+The sync configuration names the stored credentials `netbox-token` and `infrahub-token`. The Sync API refuses to register the configuration, or to start a sync of it, while one of them does not exist. `dev.start` stores a credential only when it has a value for it. Export `INFRAHUB_SYNC_DEV_NETBOX_TOKEN` and `INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN`, then run `dev.start` again:
 
 ```bash
 export INFRAHUB_SYNC_DEV_NETBOX_TOKEN="<your-netbox-token>"
@@ -493,87 +345,48 @@ export INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN="06438eb2-8019-4776-878c-0941b1f1d1ec"
 uv run invoke dev.start --infrahub-network infrahub_default
 ```
 
-You can also create a missing credential with the CLI. The command asks for the token and does
-not echo it:
+You can also create a missing credential with `uv run infrahub-sync credentials create netbox-token`. The command asks for the token and does not echo it.
 
-```bash
-uv run infrahub-sync credentials create netbox-token
-```
+### Registration is refused with `missing-adapter`
 
-### A run cannot reach `infrahub-server`
+No active version of the NetBox adapter exists. Install one as in [step 6](#step-6-install-the-netbox-adapter).
 
-The flow run's error names `infrahub-server` and says the name or service is not known.
-The worker is not connected to Infrahub's network. That happens when Infrahub was started
-after the Sync service, when a `docker compose up` recreated the worker without
-`invoke dev.start`, or when Infrahub runs under another Compose project name.
+### A sync cannot reach `infrahub-server`
 
-Run `uv run invoke dev.start --infrahub-network infrahub_default` again; it connects the worker
-to that network when it exists. For another project name, pass its network instead, for example
-`--infrahub-network lab_default` for `docker compose -p lab`.
+The error of the flow run names `infrahub-server` and says that the name or service is not known. The worker is not connected to the network of Infrahub. That happens when Infrahub started after the Sync service, when a `docker compose up` recreated the worker without `invoke dev.start`, or when Infrahub runs under another Compose project name. Run `uv run invoke dev.start --infrahub-network infrahub_default` again: it connects the worker to that network when the network exists. For another project name, pass its network instead, for example `--infrahub-network lab_default` for `docker compose -p lab`.
 
-### A plan run reports destination models missing from the schema
+### A plan reports destination models missing from the schema
 
 ```text
 ERROR | One or more models are not present in the schema - ['LocationSite', ...]
 ```
 
-The destination does not have the schema collection this configuration maps to. Download
-and load every file listed in [Load a schema into Infrahub](#load-a-schema-into-infrahub),
-then submit a new `plan` run. Use a fresh Infrahub instance or branch if an existing
-`InfraDevice` or another overlapping kind prevents that collection from loading.
+The destination does not hold the schema collection that this configuration maps to. Load every file of [step 3](#step-3-load-a-schema-into-infrahub), then create a new plan. Use a fresh Infrahub or a fresh branch if an existing `InfraDevice` or another overlapping kind prevents the collection from loading. The file `models/examples/netbox/netbox.yml` in the Infrahub source repository is not a replacement: it uses a different set of destination kinds.
 
-The similarly named `models/examples/netbox/netbox.yml` file in the Infrahub source
-repository is not a replacement: it uses a different set of destination kinds.
+### The plan lists a `duplicate_source_identity` problem
 
-### `infrahub-sync` fails with `Object ... already present`
-
-Two source records resolved to one identifier while NetBox was being read. The run stops
-there — before a plan exists and before anything is written to Infrahub — so the state at the
-destination is whatever the last successful run left. The kind in the message says which of
-two different problems you have.
-
-The public NetBox demo is shared. Other visitors can create duplicate records, such as
-two identical prefixes in one VRF. If the error names `IpamPrefix` and shows the same
-prefix and namespace, inspect those prefixes in NetBox, and remove or rename the duplicate
-in the demo if you can identify it.
+Two source records of one kind resolved to one identity while NetBox was being read. The read does not fail: the plan lists one `duplicate_source_identity` problem that names the records, and leaves all of them out, so nothing is written for them. The kind in the problem says which of two cases you have. The public demo is shared, so other people can create duplicate records, such as two identical prefixes in one VRF.
 
 #### Two IP addresses or prefixes in one namespace
 
-```text
-ValueError: An error occurred while loading Netbox: ('Object 172.16.0.2/24__default already present', IpamIPAddress "172.16.0.2/24__default")
-```
+The identity of an `IpamIPAddress` or `IpamPrefix` node holds its value and its IP namespace, so two NetBox addresses share both an address and a namespace. That happens when they are in the same VRF, when neither has a VRF and both go to `default`, or when one has no VRF and the other is in a VRF named `default`.
 
-The part after `__` is the IP namespace the object landed in, so two NetBox IP addresses share both an address and a namespace. That happens when they sit in the same VRF, when neither has a VRF and both went to `default`, or when one has no VRF and the other sits in a VRF actually named `default`.
+That does not mean that one of them is wrong: NetBox can hold the same address more than once on purpose, for example a shared VRRP or HSRP address. Open both rows in NetBox (**IPAM > IP Addresses**, searching the address from the problem) and compare their VRF, tenant, role, assigned object and description before you change anything. Then choose one of two fixes:
 
-That does not mean one of them is wrong. NetBox can hold the same address more than once on purpose — a shared VRRP or HSRP address, for example. It can also be an accidental duplicate. Open both rows in NetBox (**IPAM > IP Addresses**, search the address from the message) and compare their VRF, tenant, role, assigned object, and description before you change anything.
-
-What you find points to one of two fixes:
-
-- The source record is wrong. Correct or remove the entry that should not be there in NetBox.
-- Both records are correct, and the mapping is collapsing a distinction Infrahub needs to keep. That needs the namespace mapping or the destination schema to change so the two addresses resolve somewhere different — editing `identifiers` alone will not help, since Infrahub identifies the address by namespace plus address either way. Two genuinely identical addresses inside one namespace refuse under any namespace recipe.
+- The source record is wrong. Correct or remove the entry in NetBox.
+- Both records are correct, and the mapping merges a distinction that Infrahub needs to keep. Change the namespace mapping or the destination schema so that the two addresses resolve to different namespaces. Editing `identifiers` does not help, because Infrahub identifies an address by its namespace and its value in either case. Two identical addresses in one namespace are left out under any namespace mapping.
 
 #### Two VRFs with the same name
 
-```text
-ValueError: An error occurred while loading Netbox: ('Object MGMT already present', IpamNamespace "MGMT")
-```
+The example names each IP namespace after a NetBox VRF, so two VRFs called `MGMT` produce the same `IpamNamespace` identity twice, and the plan leaves both out. They are separate nodes in NetBox, each with its own `rd` value, and the sync does not merge them. Renaming one of the VRFs in NetBox fixes it. You can also [key the namespace on the VRF ID instead of its name](../guides/map-netbox-nautobot-data.mdx#choose-how-ip-namespaces-are-set), which uses an identifier that NetBox cannot repeat. That recipe covers namespaces, prefixes and addresses. The `IpamVRF` entry of the full example is still keyed on the name, and needs its own transform before the example runs against such a source.
 
-The example names each IP namespace after a NetBox VRF, so two VRFs called `MGMT` produce that namespace record twice and the second is refused. They are separate objects in NetBox, each with its own `rd` value, and the sync does not merge them — it stops. The same source also collides at `IpamVRF`, which is keyed on the VRF name as well; namespaces load first, so the namespace is the one the message names.
-
-Renaming one of the VRFs in NetBox resolves it, but you do not have to touch NetBox: [key the namespace on the VRF ID instead of its name](../reference/schema-mapping.mdx#key-the-namespace-on-the-vrf-id-instead-of-its-name), which uses an identifier NetBox cannot repeat. That recipe covers namespaces, prefixes and addresses; the full example's `IpamVRF` entry is still keyed on the name and needs its own transform before the whole example runs against such a source.
-
-Re-run the command once NetBox or the mapping reflects what you intend. Deleting a row purely to clear the message can destroy real data.
+Create a new plan once NetBox or the mapping holds what you intend. Deleting a row only to clear the message can destroy real data.
 
 ## Next steps
 
-You have imported a first set of NetBox objects. To bring in the parts that are specific to
-your own NetBox, such as roles or custom fields:
+You imported a first set of NetBox nodes. To bring in the parts that are specific to your own NetBox, such as roles or custom fields:
 
-- [Create a sync project](../creating-a-sync-project.mdx) explains each part of a package and
-  the rules a mapping has to follow for the destination schema.
-- The [schema mapping reference](../reference/schema-mapping.mdx) covers filters and transforms,
-  which condition source data before it reaches Infrahub.
-- [Run a sync](../running-a-sync.mdx) covers validating a package version, reviewing plans, and
-  changing a registered package.
-- [Migrate from NetBox or Nautobot](../migrating-from-netbox-or-nautobot.mdx) covers moving a
-  source of truth to Infrahub in stages.
+- Read how each part of a sync configuration works, and the rules that a mapping follows for the destination schema: [Write a sync configuration](../mapping/write-a-configuration.mdx).
+- Look up the filters and transforms that condition source data before it reaches Infrahub: [Schema mapping reference](../reference/schema-mapping.mdx).
+- Learn how to validate a version, review plans and change a registered sync configuration: [Plan and apply a sync](../plan-and-apply/overview.mdx).
+- Follow a complete migration: [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx).

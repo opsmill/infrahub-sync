@@ -18,7 +18,7 @@
 #
 # Usage from this repository's root, after configuring the Sync API URL and
 # bearer token as documented in the tutorial:
-#   uv run infrahub-sync configs register examples/netbox_to_infrahub/package.yml \
+#   uv run infrahub-sync configs register examples/netbox_to_infrahub/sync-configuration.yml \
 #     --reason "register NetBox import"
 #   uv run infrahub-sync plan --config-id <config-id> --version <version> \
 #     --reason "review NetBox import"
@@ -44,12 +44,12 @@ destination:
   settings:
     url: "http://localhost:8000"
 
-# This file is the `configuration` body of package.yml, byte for byte. Each
+# This file is the `configuration` body of sync-configuration.yml, byte for byte. Each
 # block names a stored credential. The Sync API stores the value and releases
 # it to the worker for a run; this file holds no value. The worker uses the
-# URLs in the registered package.yml, so keep its configuration body
+# URLs in the registered sync-configuration.yml, so keep its configuration body
 # synchronized with this file. An administrator creates the two credentials
-# before registering package.yml; each command asks for the token without echo:
+# before registering sync-configuration.yml; each command asks for the token without echo:
 #   uv run infrahub-sync credentials create netbox-token
 #   uv run infrahub-sync credentials create infrahub-token
 # The CLI uses INFRAHUB_SYNC_API_URL and INFRAHUB_SYNC_API_TOKEN to

@@ -1,0 +1,174 @@
+---
+title: Cisco ACI adapter
+description: Find which records the Cisco ACI adapter reads from an APIC, what it needs, and how to configure it, map APIC objects to Infrahub nodes and fix a sync that does not produce them.
+---
+
+The Cisco ACI adapter reads objects from an APIC through its REST API. Each mapping entry names one APIC request path, such as `class/fabricNode.json`, and each object the APIC returns for that path becomes one record that you map to an Infrahub node kind. Any path that the APIC answers with an `imdata` list can be mapped, so the adapter is not limited to the classes of the example.
+
+{/* TODO: the product owner to confirm the next sentence, which describes when to use the adapter. No source states it. */}
+Choose this adapter when the APIC already records your fabric's switches, interfaces and tenants, and you want them as nodes in Infrahub without entering them manually.
+
+The [example sync configuration](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/sync-configuration.yml) maps these classes:
+
+| APIC class | Infrahub kind |
+| --- | --- |
+| `fvTenant` (tenants, except `infra` and `mgmt`) | `OrganizationCustomer` |
+| `fabricTopology` (the fabric) | `LocationMetro`, `LocationBuilding` |
+| `fabricNode` (fabric nodes whose `fabricSt` is `active`) | `DcimPhysicalDevice` |
+| `l1PhysIf` (physical interfaces whose ID contains `eth`) | `DcimPhysicalInterface` |
+
+The example does not map VRFs, bridge domains and their subnet addresses, management addresses or device models. To sync them, add a mapping entry with the APIC class that holds them.
+
+## Sync direction
+
+The declaration of adapter version 1.0.1 lists the source role only. Registration refuses a sync configuration that names `aci` as its destination, with the finding `adapter-role-mismatch`.
+
+## Requirements
+
+- **An installed version of the adapter.** The Sync image does not include the ACI adapter. An Adapter Manager or an administrator installs it from the `adapters/aci` directory of the [OpsMill adapter repository](https://github.com/opsmill/infrahub-sync-adapters). Until a version is installed, registration refuses the sync configuration with `missing-adapter`, and a run is refused with `adapter-not-installed`. See [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version).
+- **An APIC account** with a username and a password. The adapter logs in with `aaaLogin.json` and then sends only GET requests.
+  {/* TODO: the APIC role or security domain that the account needs, to be supplied by the adapter owner. */}
+- **Network access** from each sync worker to the APIC address. The worker opens the connection, not the CLI.
+- **A trusted APIC certificate.** If a private certificate authority signed it, [trust that authority on the sync workers](../deploy/install/private-ca.mdx). On a Compose deployment, the certificates in `INFRAHUB_SYNC_CA_CERTIFICATES` apply to the ACI adapter.
+- **A matching Infrahub Sync version.** The declaration of version 1.0.1 accepts Infrahub Sync `>=3.0.0a1,<4`: the first 3.0 pre-release up to, but not including, 4. An install on another version is refused with `adapter-sync-version-unsupported`.
+
+The adapter needs no library other than those that Infrahub Sync provides.
+
+To install version 1.0.1, an administrator records the repository as an adapter source once, and an Adapter Manager or an administrator installs the version:
+
+{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+
+```bash
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
+infrahub-sync adapters install --source opsmill --ref aci/v1.0.1 --directory adapters/aci
+```
+
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
+
+## Stored credential
+
+The source block names a stored credential that holds the fields `username` and `password` of the APIC account. A Credential Manager or an administrator creates it before the sync configuration is registered. The command asks for the password and does not echo it:
+
+```bash
+infrahub-sync credentials create apic-account --username <APIC username>
+```
+
+Do not write `username` or `password` in `settings`: registration refuses a block that holds either. To create the credential in the web interface, or to change the password later, see [Store source credentials](./credentials.mdx).
+
+## Example sync configuration
+
+The source and destination blocks of the example:
+
+```yaml
+format_version: 1
+configuration:
+  name: from-cisco-aci
+  source:
+    name: aci
+    credential: apic-account
+    settings:
+      url: "https://apic.example.com"
+      api_endpoint: "api"
+      verify: true
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "http://localhost:8000"
+```
+
+Replace both addresses with ones that the sync worker can reach. The full file, with its mapping, is [`examples/aci_to_infrahub/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/sync-configuration.yml).
+
+## Settings
+
+| Setting | Required | Default | Description |
+| --- | --- | --- | --- |
+| `url` | Yes | None | Address of the APIC. An absolute `http` or `https` URL with no user name, password, query or fragment. |
+| `api_endpoint` | No | `api` | Path added after `url`. A relative path with no scheme, address, query or fragment. |
+| `verify` | No | `true` | Checks the APIC certificate. `false`, `0`, and the strings `"false"`, `"0"` and `"no"` in any letter case turn the check off. An empty string, a string with spaces around the word, and `null` keep it on. |
+
+Registration reports `undeclared-setting` for any other setting. The request time limit and the number of retries have no setting; see [Limits](#limits).
+
+## Map APIC objects to Infrahub nodes
+
+A mapping entry's `mapping` is the APIC request path. The adapter sends one GET request to `<url>/<api_endpoint>/<path>` and reads the `imdata` list of the answer. Each field's `mapping` is a path into one returned object, starting with the class name. This entry, shortened from the example, creates a device for each active fabric node:
+
+```yaml
+- name: DcimPhysicalDevice
+  mapping: "class/fabricNode.json"
+  identifiers: ["name"]
+  fields:
+    - name: name
+      mapping: "fabricNode.attributes.name"
+    - name: serial
+      mapping: "fabricNode.attributes.serial"
+    - name: role
+      mapping: "fabricNode.attributes.role"
+    - name: status
+      mapping: "fabricNode.attributes.fabricSt"
+  filters:
+    - field: "fabricNode.attributes.fabricSt"
+      operation: "=="
+      value: "active"
+```
+
+An `l1PhysIf` object does not hold the name of its switch. Its distinguished name (`dn`) holds the switch's node ID, as the third segment, `node-<ID>`. The adapter provides the Jinja filter `aci_device_name` to resolve that ID. When the adapter starts, it reads `class/fabricNode.json` once and records the name of each node ID. The filter returns that name, or the node ID unchanged when the ID is not recorded. The interface entry of the example, shortened:
+
+```yaml
+- name: DcimPhysicalInterface
+  mapping: "class/l1PhysIf.json"
+  identifiers: ["device", "name"]
+  fields:
+    - name: name
+      mapping: "l1PhysIf.attributes.id"
+    - name: device
+      mapping: "l1PhysIf.attributes.dn"
+      reference: DcimPhysicalDevice
+  transforms:
+    - field: device
+      expression: "{{ l1PhysIf.attributes.dn.split('/')[2].replace('node-', '') | aci_device_name }}"
+```
+
+The adapter resolves the `device` reference by the source ID of the device, then by a device whose `name` equals the value.
+
+A mapping entry with no `fields` reads nothing from the APIC. For filters, transforms, identifiers and references, which work the same for every adapter, see the [Schema mapping reference](../reference/schema-mapping.mdx).
+
+## Limits
+
+- **One request for each mapping entry.** The adapter sends no paging parameters.
+  {/* TODO: whether the APIC returns every object of a large class in one answer, to be supplied by the adapter owner. */}
+- **Full reads.** Every sync reads every mapped class in full; the adapter does not read only the objects that changed.
+- **Fixed time limit and retries.** Each request has a time limit of 30 seconds. A GET request that receives HTTP 429, 500, 502, 503 or 504 is retried up to three times. The login request is not retried on these answers.
+- **Empty fixed values.** A `static` value of `false`, `0`, `""` or `[]` is not written.
+- **Source IDs for fabric nodes only.** Objects of other classes have no source ID, so two objects that produce the same identifier values are reported as `duplicate_source_identity`, and the second is left out.
+- **No deletes.** When the APIC no longer returns an object, the plan lists the delete of its node, and apply does not run it. See [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
+
+## Troubleshooting
+
+Problems with a record are listed in the plan: `infrahub-sync runs plan RUN_ID --problems`. When the plan itself fails, see [Find why a run failed](../history-and-recovery/recover.mdx#find-why-the-sync-failed). The messages quoted below are written to the worker log. On Docker Compose, print it with `docker compose logs --no-color --tail 200 sync-worker`; see [Read logs](../deploy/observe/logs.mdx#read-the-logs-of-a-service).
+
+{/* TODO: whether `infrahub-sync runs logs RUN_ID` also shows the adapter's messages, and whether DEBUG logging can be turned on, to be supplied by the Sync maintainer. */}
+
+### The login is refused
+
+The worker log has `HTTP error when calling <address>aaaLogin.json`, then the warning `Failed to build device mapping from fabricNode data`, and the plan fails at its first read with `Error fetching data from REST API`. Check the username and the password of the stored credential, and set a new password with `infrahub-sync credentials set apic-account --username <APIC username>`. The command replaces every field of the credential, so it needs the username again.
+
+A login answer from the APIC must contain `refreshTimeoutSeconds`. Without it, the login fails. The adapter logs in again each time that number of seconds has passed since the last login.
+
+### The APIC cannot be reached
+
+The plan fails before it reads any record, and the worker log has `Connection error when calling <address>aaaLogin.json`. Check `url` and `api_endpoint`, and that the sync worker can open a connection to that address. When the worker does not trust the APIC certificate, the message is the same, with the TLS error in it: trust the authority that signed the certificate. `verify: false` turns the check off without making the certificate trusted.
+
+### Interfaces are left out or have no device
+
+The plan lists `peer_not_found_in_source` for an interface whose device the APIC did not return, or whose transform produced a node ID instead of a switch name. In the [example schema](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/aci_to_infrahub/schema.yml), `device` is required, so the plan leaves the interface out. When a reference is optional, the plan keeps the record without it. Check that:
+
+- the `fabricNode` filter keeps the switch that holds the interface;
+- the worker log has `Built ACI device mapping with N entries`, with N greater than 0.
+
+You do not need to set `order` for devices and interfaces: Infrahub Sync computes the order from the references in the mapping.
+
+### A field is empty
+
+The attribute path in the field's `mapping` does not exist in the APIC object, or the value is an empty fixed value. Compare the path with the object that the APIC returns for the request path.

@@ -27,7 +27,7 @@ pytest.importorskip("cryptography")
 from infrahub_sync.product_store import PrefectExecutionLink
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.orchestration import Submission
-from tests.configuration.validation_packages import package_data
+from tests.configuration.validation_configurations import configuration_data
 from tests.helpers.removed_credential_format import store_in_removed_format
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
 from tests.service import account_api
@@ -41,13 +41,13 @@ WORKER_TOKEN = "worker-token-of-the-environment-1"  # noqa: S105 - a test value,
 SHARED_CREDENTIAL = "netbox-lab"
 DESTINATION_CREDENTIAL = "infrahub-main"
 MARKER_PREFIX = "revision-marker-value-"
-PACKAGES = 5
+CONFIGURATIONS = 5
 ENTRY_KEYS = ["block", "name", "revision", "stage"]
 
 
-def _package(name: str, *, source: str | None, destination: str | None) -> dict[str, Any]:
-    """Return a package with this configuration name, whose blocks name these credentials or none."""
-    data = package_data()
+def _configuration(name: str, *, source: str | None, destination: str | None) -> dict[str, Any]:
+    """Return a sync configuration with this configuration name, whose blocks name these credentials or none."""
+    data = configuration_data()
     data["configuration"]["name"] = name
     for block, credential in (("source", source), ("destination", destination)):
         if credential is not None:
@@ -86,7 +86,7 @@ class Runs:
         response = self.api.client.post(
             "/configs",
             headers=self._headers(),
-            json={"package": _package(name, source=source, destination=destination), "reason": "register"},
+            json={"configuration": _configuration(name, source=source, destination=destination), "reason": "register"},
         )
         assert response.status_code == 201, response.json()["error"]["code"]
         return response.json()["version"]
@@ -175,10 +175,11 @@ def _entry(stage: str, block: str, name: str, revision: int) -> dict[str, Any]:
     return {"stage": stage, "block": block, "name": name, "revision": revision}
 
 
-def test_one_change_of_a_value_reaches_the_next_run_of_five_packages_without_a_new_version(runs: Runs) -> None:
+def test_one_change_of_a_value_reaches_the_next_run_of_five_configurations_without_a_new_version(runs: Runs) -> None:
     runs.create_credential(SHARED_CREDENTIAL)
     versions = [
-        runs.register(f"from-netbox-{number}", source=SHARED_CREDENTIAL, destination=None) for number in range(PACKAGES)
+        runs.register(f"from-netbox-{number}", source=SHARED_CREDENTIAL, destination=None)
+        for number in range(CONFIGURATIONS)
     ]
     before = [runs.credentials_used(runs.planned_and_released(version)) for version in versions]
 
@@ -186,9 +187,9 @@ def test_one_change_of_a_value_reaches_the_next_run_of_five_packages_without_a_n
 
     after = [runs.credentials_used(runs.planned_and_released(version)) for version in versions]
     assert revision == 2
-    assert before == [[_entry("plan", "source", SHARED_CREDENTIAL, 1)]] * PACKAGES
-    assert after == [[_entry("plan", "source", SHARED_CREDENTIAL, 2)]] * PACKAGES
-    assert [runs.version_count(version) for version in versions] == [1] * PACKAGES
+    assert before == [[_entry("plan", "source", SHARED_CREDENTIAL, 1)]] * CONFIGURATIONS
+    assert after == [[_entry("plan", "source", SHARED_CREDENTIAL, 2)]] * CONFIGURATIONS
+    assert [runs.version_count(version) for version in versions] == [1] * CONFIGURATIONS
 
 
 def test_an_apply_after_a_change_shows_its_own_revision_and_the_plan_keeps_the_one_it_read(runs: Runs) -> None:
@@ -223,7 +224,7 @@ def test_an_apply_after_a_change_shows_its_own_revision_and_the_plan_keeps_the_o
     assert [sorted(entry) for entry in used] == [ENTRY_KEYS] * 3
 
 
-def test_a_run_of_a_package_that_names_no_credential_shows_none(runs: Runs) -> None:
+def test_a_run_of_a_configuration_that_names_no_credential_shows_none(runs: Runs) -> None:
     version = runs.register("from-netbox", source=None, destination=None)
     run_id, _ = runs.plan(version)
 
@@ -237,7 +238,7 @@ def test_a_run_of_a_version_in_the_removed_format_shows_none(runs: Runs) -> None
         runs.root,
         version["config_id"],
         version["registry_version"],
-        _package("from-netbox", source=None, destination=None),
+        _configuration("from-netbox", source=None, destination=None),
     )
 
     assert runs.credentials_used(run_id) == []

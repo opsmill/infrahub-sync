@@ -16,6 +16,7 @@ from infrahub_sync.client.models import (
     CancelRunRequest,
     ChangeScheduleRequest,
     ConfigMutationRequest,
+    ConfigurationCheckRequest,
     ConfigurationSummaryResource,
     CreateRunRequest,
     CreateScheduleRequest,
@@ -26,7 +27,6 @@ from infrahub_sync.client.models import (
     EventResource,
     HealthResource,
     OrchestrationSummary,
-    PackageCheckRequest,
     PrincipalResource,
     PublicRunResource,
     ScheduleActionRequest,
@@ -39,11 +39,11 @@ from infrahub_sync.product_store.models import PrefectExecutionLink, ProductRun
 from infrahub_sync.service.models import public_run_resource
 
 
-def _package_imports(root: Path, package: str) -> set[str]:
+def _package_imports(root: Path, sync_configuration: str) -> set[str]:
     imports: set[str] = set()
     for path in root.rglob("*.py"):
         relative = path.relative_to(root).with_suffix("")
-        module_parts = [*package.split("."), *relative.parts]
+        module_parts = [*sync_configuration.split("."), *relative.parts]
         if module_parts[-1] == "__init__":
             module_parts.pop()
         current_package = ".".join(module_parts if path.stem == "__init__" else module_parts[:-1])
@@ -58,7 +58,7 @@ def _package_imports(root: Path, package: str) -> set[str]:
     return imports
 
 
-def test_client_package_imports_no_product_or_service_module() -> None:
+def test_client_configuration_imports_no_product_or_service_module() -> None:
     imports = _package_imports(Path("infrahub_sync/client"), "infrahub_sync.client")
 
     assert not {name for name in imports if name.startswith("infrahub_sync.product_store")}
@@ -128,7 +128,7 @@ def test_server_projects_store_run_into_a_self_contained_resource() -> None:
         configuration_reference="cfg@1",
         config_id="cfg",
         registry_version=1,
-        package_checksum="a" * 64,
+        configuration_checksum="a" * 64,
         started_at=now,
         phase="accepted",
         prefect_executions=(
@@ -162,7 +162,7 @@ _REQUEST_FIELDS: dict[type, dict[str, object]] = {
     VerifyRunRequest: {},
     ApplyRunRequest: {"expected_checksum": "a" * 64, "confirm_writes": True},
     CancelRunRequest: {},
-    ConfigMutationRequest: {"package": {"format_version": 1}},
+    ConfigMutationRequest: {"configuration": {"format_version": 1}},
     CreateScheduleRequest: {"name": "nightly", "config_id": "cfg", "registry_version": 1, "cron": "0 2 * * *"},
     ChangeScheduleRequest: {"cron": "0 3 * * *"},
     ScheduleActionRequest: {},
@@ -196,11 +196,11 @@ def test_a_present_reason_must_not_be_empty(model: type) -> None:
 )
 def test_a_present_configuration_reason_keeps_its_validation(reason: str) -> None:
     with pytest.raises(ValidationError):
-        ConfigMutationRequest(package={"format_version": 1}, reason=reason)
+        ConfigMutationRequest(configuration={"format_version": 1}, reason=reason)
 
 
 def test_a_valid_configuration_reason_is_kept_unchanged() -> None:
-    request = ConfigMutationRequest(package={"format_version": 1}, reason="register inventory")
+    request = ConfigMutationRequest(configuration={"format_version": 1}, reason="register inventory")
 
     assert request.reason == "register inventory"
 
@@ -208,7 +208,7 @@ def test_a_valid_configuration_reason_is_kept_unchanged() -> None:
 def test_a_configuration_request_does_not_take_an_adapter_version() -> None:
     """A configuration version names no adapter version (spec 031, T138): the request refuses the field."""
     with pytest.raises(ValidationError):
-        ConfigMutationRequest(package={"format_version": 1}, adapter_version="1.4.0")  # ty: ignore[unknown-argument]
+        ConfigMutationRequest(sync_configuration={"format_version": 1}, adapter_version="1.4.0")  # ty: ignore[unknown-argument]
 
 
 def test_a_configuration_resource_of_an_earlier_server_has_no_adapter() -> None:
@@ -230,29 +230,31 @@ def test_a_configuration_resource_of_an_earlier_server_has_no_adapter() -> None:
 
 def test_a_configuration_request_carries_the_unvalidated_mark_and_defaults_it_to_false() -> None:
     """The web interface sets the mark when it registers without validation (spec 025, US4)."""
-    default = ConfigMutationRequest(package={"format_version": 1})
-    marked = ConfigMutationRequest(package={"format_version": 1}, registered_without_validation=True)
+    default = ConfigMutationRequest(configuration={"format_version": 1})
+    marked = ConfigMutationRequest(configuration={"format_version": 1}, registered_without_validation=True)
 
     assert default.registered_without_validation is False
     # An unmarked request keeps the body a Sync API without the field accepts.
     assert "registered_without_validation" not in default.model_dump(mode="json")
     assert marked.model_dump(mode="json")["registered_without_validation"] is True
     assert (
-        ConfigMutationRequest.model_validate({"package": {"format_version": 1}, "registered_without_validation": True})
+        ConfigMutationRequest.model_validate(
+            {"configuration": {"format_version": 1}, "registered_without_validation": True}
+        )
         == marked
     )
     with pytest.raises(ValidationError):
-        ConfigMutationRequest(package={"format_version": 1}, registered_without_validation="yes")  # ty: ignore[invalid-argument-type]
+        ConfigMutationRequest(configuration={"format_version": 1}, registered_without_validation="yes")  # ty: ignore[invalid-argument-type]
 
 
-def test_a_configuration_request_with_a_package_keeps_its_body() -> None:
-    """The CLI sends `package`; the body has no `document` key, so a Sync API without it accepts it."""
-    request = ConfigMutationRequest(package={"format_version": 1}, reason="register inventory")
+def test_a_configuration_request_with_a_configuration_keeps_its_body() -> None:
+    """The CLI sends `sync_configuration`; the body has no `document` key, so a Sync API without it accepts it."""
+    request = ConfigMutationRequest(configuration={"format_version": 1}, reason="register inventory")
 
-    assert request.model_dump(mode="json") == {"package": {"format_version": 1}, "reason": "register inventory"}
+    assert request.model_dump(mode="json") == {"configuration": {"format_version": 1}, "reason": "register inventory"}
 
 
-def test_a_configuration_request_sends_the_text_of_a_package_file_unchanged() -> None:
+def test_a_configuration_request_sends_the_text_of_a_configuration_file_unchanged() -> None:
     """The web interface sends the file's text (spec 025, D-12); whitespace and numbers are kept."""
     document = "  format_version: 1\nconfiguration:\n  timeout: 30.0\n"
 
@@ -268,8 +270,8 @@ def test_a_configuration_request_sends_the_text_of_a_package_file_unchanged() ->
 def test_the_configuration_request_leaves_the_exactly_one_rule_to_the_sync_api() -> None:
     """The model is shared with the Sync API, which refuses both or neither with `400 request`."""
     assert ConfigMutationRequest().model_dump(mode="json") == {"reason": None}
-    both = ConfigMutationRequest(package={"format_version": 1}, document="format_version: 1\n")
-    assert set(both.model_dump(mode="json")) == {"package", "document", "reason"}
+    both = ConfigMutationRequest(configuration={"format_version": 1}, document="format_version: 1\n")
+    assert set(both.model_dump(mode="json")) == {"configuration", "document", "reason"}
 
 
 def _public_run(**extra: object) -> dict[str, object]:
@@ -861,42 +863,46 @@ def test_the_service_bounds_the_details_of_an_event_it_emits() -> None:
     "fields",
     [
         pytest.param({}, id="neither"),
-        pytest.param({"package": {"format_version": 1}, "document": "format_version: 1\n"}, id="both"),
-        pytest.param({"package": None, "document": None}, id="both-null"),
+        pytest.param({"configuration": {"format_version": 1}, "document": "format_version: 1\n"}, id="both"),
+        pytest.param({"configuration": None, "document": None}, id="both-null"),
     ],
 )
-def test_a_package_check_request_needs_exactly_one_of_package_and_document(fields: dict[str, object]) -> None:
+def test_a_configuration_check_request_needs_exactly_one_of_configuration_and_document(
+    fields: dict[str, object],
+) -> None:
     with pytest.raises(ValidationError):
-        PackageCheckRequest(**fields)  # ty: ignore[invalid-argument-type]
+        ConfigurationCheckRequest(**fields)  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(
-    "package",
+    "sync_configuration",
     [
         pytest.param({"format_version": float("nan")}, id="nan"),
         pytest.param({"values": (1, 2)}, id="tuple"),
         pytest.param({"nested": {1: "integer key"}}, id="integer-key"),
     ],
 )
-def test_a_package_check_request_keeps_the_json_native_package_rule(package: dict[str, object]) -> None:
+def test_a_configuration_check_request_keeps_the_json_native_configuration_rule(
+    sync_configuration: dict[str, object],
+) -> None:
     with pytest.raises(ValidationError):
-        PackageCheckRequest(package=package)
+        ConfigurationCheckRequest(configuration=sync_configuration)
     with pytest.raises(ValidationError):
-        ConfigMutationRequest(package=package)
+        ConfigMutationRequest(configuration=sync_configuration)
 
 
-def test_a_package_check_request_serializes_only_the_field_it_carries() -> None:
-    assert PackageCheckRequest(package={"format_version": 1}).model_dump(mode="json") == {
-        "package": {"format_version": 1}
+def test_a_configuration_check_request_serializes_only_the_field_it_carries() -> None:
+    assert ConfigurationCheckRequest(configuration={"format_version": 1}).model_dump(mode="json") == {
+        "configuration": {"format_version": 1}
     }
-    assert PackageCheckRequest(document=" format_version: 1\n").model_dump(mode="json") == {
+    assert ConfigurationCheckRequest(document=" format_version: 1\n").model_dump(mode="json") == {
         "document": " format_version: 1\n"
     }
 
 
-def test_a_package_check_request_refuses_unknown_fields() -> None:
+def test_a_configuration_check_request_refuses_unknown_fields() -> None:
     with pytest.raises(ValidationError):
-        PackageCheckRequest(package={"format_version": 1}, reason="no reason field")  # ty: ignore[unknown-argument]
+        ConfigurationCheckRequest(sync_configuration={"format_version": 1}, reason="no reason field")  # ty: ignore[unknown-argument]
 
 
 _AUTOMATIC_RESUME = {

@@ -18,16 +18,16 @@ from pydantic import ValidationError as PydanticValidationError
 
 import infrahub_sync
 from infrahub_sync.configuration import (
-    ConfigurationPackageParseError,
     CredentialConfigurationError,
+    SyncConfigurationParseError,
     collect_findings,
-    parse_configuration_package,
-    validate_package_credentials,
+    parse_sync_configuration,
+    validate_configuration_credentials,
 )
 from infrahub_sync.configuration import models as configuration_models
 from infrahub_sync.configuration import warnings as configuration_warnings
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
-from tests.configuration.validation_packages import package, package_data
+from tests.configuration.validation_configurations import configuration_data, sync_configuration
 
 _MAX_FINDING_TEXT_LENGTH = 256
 
@@ -35,7 +35,7 @@ _MAX_FINDING_TEXT_LENGTH = 256
 def _triples(data: dict[str, Any]) -> list[tuple[str, str, str]]:
     return [
         (finding.code, finding.severity, finding.location)
-        for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+        for finding in collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
     ]
 
 
@@ -43,7 +43,7 @@ def _triples(data: dict[str, Any]) -> list[tuple[str, str, str]]:
 
 
 def test_each_declared_omission_yields_one_warning_at_its_declaration() -> None:
-    data = package_data()
+    data = configuration_data()
     data["omissions"] = [
         {"kind": "InfraDevice", "fields": ["serial_number"]},
         {"kind": "InfraCircuit"},
@@ -57,10 +57,10 @@ def test_each_declared_omission_yields_one_warning_at_its_declaration() -> None:
 
 def test_an_omission_reason_reaches_the_warning_message_verbatim() -> None:
     reason = "serials tracked in the CMDB"
-    data = package_data()
+    data = configuration_data()
     data["omissions"] = [{"kind": "InfraDevice", "reason": reason}]
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in findings] == ["intentional-omission"]
     assert findings[0].message.endswith(f": {reason}")
@@ -70,10 +70,10 @@ def test_a_reason_at_the_model_bound_yields_a_well_formed_finding() -> None:
     # AR10 at the bound: the 160-character model bound plus the fixed template stays under
     # the 256-character finding-text limit, verbatim and untruncated.
     reason = "r" * 160
-    data = package_data()
+    data = configuration_data()
     data["omissions"] = [{"kind": "InfraDevice", "reason": reason}]
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in findings] == ["intentional-omission"]
     assert findings[0].message.endswith(f": {reason}")
@@ -81,9 +81,9 @@ def test_a_reason_at_the_model_bound_yields_a_well_formed_finding() -> None:
 
 
 def test_an_omission_naming_a_mapped_field_is_an_error_replacing_the_warning() -> None:
-    # A contradictory declaration is a package defect, not a preference: exactly one
+    # A contradictory declaration is a sync configuration defect, not a preference: exactly one
     # finding at the declaration, and it is the error.
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["schema_mapping"] = [
         {"name": "InfraDevice", "mapping": "dcim.devices", "fields": [{"name": "serial_number", "mapping": "serial"}]}
     ]
@@ -93,7 +93,7 @@ def test_an_omission_naming_a_mapped_field_is_an_error_replacing_the_warning() -
 
 
 def test_a_whole_kind_omission_contradicts_any_mapping_of_that_kind() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["schema_mapping"] = [{"name": "InfraDevice", "mapping": "dcim.devices"}]
     data["omissions"] = [{"kind": "InfraDevice"}]
 
@@ -102,7 +102,7 @@ def test_a_whole_kind_omission_contradicts_any_mapping_of_that_kind() -> None:
 
 def test_omitting_an_unmapped_field_of_a_mapped_kind_stays_a_warning() -> None:
     # The mapping maps other fields; omitting a field it does not map is consistent intent.
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["schema_mapping"] = [
         {"name": "InfraDevice", "mapping": "dcim.devices", "fields": [{"name": "hostname", "mapping": "name"}]}
     ]
@@ -112,7 +112,7 @@ def test_omitting_an_unmapped_field_of_a_mapped_kind_stays_a_warning() -> None:
 
 
 def test_omitting_an_unmapped_kind_stays_a_warning() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["schema_mapping"] = [{"name": "InfraCircuit", "mapping": "circuits.circuits"}]
     data["omissions"] = [{"kind": "InfraDevice"}]
 
@@ -125,7 +125,7 @@ def test_omitting_an_unmapped_kind_stays_a_warning() -> None:
 def test_declaring_incremental_against_an_unqualified_source_yields_one_warning() -> None:
     # `incremental:` is an optional feature only some sources implement; a source whose
     # capability declaration does not qualify it silently runs full extraction today.
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["source"] = {"name": "prometheus", "settings": {"url": "https://prom.example"}}
     data["configuration"]["incremental"] = {"full_resync_every": 5}
 
@@ -133,14 +133,14 @@ def test_declaring_incremental_against_an_unqualified_source_yields_one_warning(
 
 
 def test_declaring_incremental_against_a_qualified_source_yields_no_warning() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["incremental"] = {"full_resync_every": 5}
 
     assert _triples(data) == []
 
 
 def test_an_undeclared_incremental_feature_yields_no_warning() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["source"] = {"name": "prometheus", "settings": {"url": "https://prom.example"}}
 
     assert _triples(data) == []
@@ -149,7 +149,7 @@ def test_an_undeclared_incremental_feature_yields_no_warning() -> None:
 def test_an_unknown_source_adapter_reports_no_feature_warning() -> None:
     # A missing capability needed to determine safety is an error, not a warning: the
     # core's missing-adapter finding owns the role and its subtree is unevaluable.
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["source"]["name"] = "mystery"
     data["configuration"]["incremental"] = {"full_resync_every": 5}
 
@@ -179,11 +179,11 @@ def test_an_unknown_source_adapter_reports_no_feature_warning() -> None:
     ],
 )
 def test_an_unprintable_omission_reason_is_refused_without_being_echoed(reason: str) -> None:
-    data = package_data()
+    data = configuration_data()
     data["omissions"] = [{"kind": "InfraDevice", "reason": reason}]
 
-    with pytest.raises(ConfigurationPackageParseError) as caught:
-        parse_configuration_package(data)
+    with pytest.raises(SyncConfigurationParseError) as caught:
+        parse_sync_configuration(data)
 
     message = str(caught.value)
     assert "/omissions/0/reason" in message
@@ -194,12 +194,12 @@ def test_an_unprintable_omission_reason_is_refused_without_being_echoed(reason: 
 
 
 def test_a_reason_with_ordinary_spaces_stays_accepted() -> None:
-    data = package_data()
+    data = configuration_data()
     data["omissions"] = [{"kind": "InfraDevice", "reason": "serials tracked in the CMDB"}]
 
-    assert [finding.code for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)] == [
-        "intentional-omission"
-    ]
+    assert [
+        finding.code for finding in collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
+    ] == ["intentional-omission"]
 
 
 def _omission_reason_accepted(reason: str) -> bool:
@@ -245,18 +245,18 @@ def test_omission_reason_acceptance_is_exactly_isprintable() -> None:
 
 
 def test_mixed_severity_findings_are_deterministic_across_invocations_and_presentations() -> None:
-    # Same package bytes, same installed adapter set: byte-identical ordered findings,
+    # Same sync configuration bytes, same installed adapter set: byte-identical ordered findings,
     # warnings included, on every invocation — and the wrapper still raises the shipped
     # message of the first error in execution order, which the warning families follow.
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["source"] = {"name": "prometheus", "settings": {"url": "https://prom.example", "bogus": 1}}
     data["configuration"]["incremental"] = {"full_resync_every": 5}
     data["configuration"]["schema_mapping"] = [{"name": "InfraDevice", "mapping": "dcim.devices"}]
     data["omissions"] = [{"kind": "InfraCircuit"}, {"kind": "InfraDevice"}]
 
-    first = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    first = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
-    assert first == collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    assert first == collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
     assert [(finding.code, finding.severity, finding.location) for finding in first] == [
         ("optional-feature-unqualified", "warning", "/configuration/incremental"),
         ("undeclared-setting", "error", "/configuration/source/settings/bogus"),
@@ -264,7 +264,7 @@ def test_mixed_severity_findings_are_deterministic_across_invocations_and_presen
         ("omission-contradicts-mapping", "error", "/omissions/1"),
     ]
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
     assert str(caught.value) == (
         "adapter 'prometheus' contains unsupported declared settings for the source role: [\"bogus\"]"
     )
@@ -318,7 +318,7 @@ def test_the_warnings_module_can_emit_exactly_the_frozen_code_enumeration() -> N
 
 
 def test_every_frozen_warning_module_code_is_reachable_and_nothing_else_is_emitted() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["source"] = {"name": "prometheus", "settings": {"url": "https://prom.example"}}
     data["configuration"]["incremental"] = {"full_resync_every": 5}
     data["configuration"]["schema_mapping"] = [{"name": "InfraDevice", "mapping": "dcim.devices"}]
@@ -327,14 +327,14 @@ def test_every_frozen_warning_module_code_is_reachable_and_nothing_else_is_emitt
         {"kind": "InfraDevice"},
     ]
 
-    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert {finding.code for finding in findings} == FROZEN_WARNING_MODULE_CODES
     assert {finding.code for finding in findings if finding.severity == "warning"} == FROZEN_WARNING_SEVERITY_CODES
 
 
 def test_warning_severity_is_written_only_in_the_warnings_module() -> None:
-    # The closed emission rule, structurally: across the configuration package, only the
+    # The closed emission rule, structurally: across the sync configuration, only the
     # warnings module hands "warning" to a finding constructor. The core's own AST test
     # already proves validation.py writes severity="error" and nothing else.
     package_directory = Path(configuration_warnings.__file__).parent

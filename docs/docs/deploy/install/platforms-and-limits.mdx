@@ -1,0 +1,80 @@
+---
+title: Supported platforms and limits
+description: Check which hosts and versions OpsMill tested, what a sync does not do, and how large a plan can be, before you install Infrahub Sync or when a sync does not behave as you expected.
+---
+
+Before you install Infrahub Sync, check here whether your hosts and versions were tested. Check again
+when a sync does something that you did not expect, because the limits of a sync are listed below.
+
+## Platforms
+
+- OpsMill publishes the image for Linux `amd64` and Linux `arm64`, as one tag. Both platforms pass the
+  same smoke test before the release applies the tag. See [Container image](./container-image.mdx).
+- The nightly deployment test runs the Compose file against a locally built image on an `amd64` runner and
+  on an `arm64` runner.
+- Only `amd64` has been tested on a server with nothing else installed.
+  {/* TODO: the nightly deployment test also runs on an arm64 runner (workflow-nightly-e2e.yml), which does not match "only amd64". The capabilities page, the source of this sentence, is not linked here. The product owner can say whether a server with nothing else installed was tested on arm64, and whether the nightly workflow runs on a fixed schedule. */}
+- Docker Compose 2.24 or later is required. An older Compose cannot read the `docker-compose.yml` file,
+  because the file carries the database set-up script as an inline `configs` entry.
+- Docker Desktop on macOS, including Apple Silicon, runs the `arm64` image. That platform is not
+  tested.
+
+## Kubernetes
+
+- One Sync API and one worker were tested. More than one replica of either is not tested.
+  `api.replicaCount` and `worker.replicaCount` default to 1, and the chart's `values.yaml` describes 1 as
+  the only tested value.
+- The chart was installed on a local cluster. An Ingress or a Gateway API route, with TLS, was not tested on
+  a cluster; only the rendered resources were checked.
+- OpenShift was not tested. The pods run as fixed user IDs: 10001 for the Sync pods, 70 for PostgreSQL
+  and 65532 for the object storage.
+
+{/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129, whose `appVersion` names an earlier pre-release). These limits come from the chart in that pull request and from the verification record of the chart's specification. Check them against the published chart. The maintainer of the chart can supply it. */}
+
+## Tested versions {#measured-versions}
+
+| System | Version | How it was tested |
+| --- | --- | --- |
+| Infrahub, the destination | 1.11.9 | The nightly end-to-end suite and the development stack run this version. |
+| NetBox, a source | 4.7 | The nightly end-to-end suite plans and applies a sync from a local NetBox with the pinned demo dataset. |
+| NetBox, a source | 4.6.10, with Infrahub 1.10.6 | A manual run of the steps in [Run your first sync](../../get-started/first-sync.mdx). |
+| Nautobot, a source | 2.4.41, with the adapter setting `depth: 1` | A manual run. No automated test connects to a Nautobot server. |
+
+Other versions are not tested, and they are not excluded. See the
+[Nautobot adapter](../../integrations/nautobot.mdx#settings) for `depth: 1`.
+{/* TODO: the Infrahub version 1.10.6 of the earlier NetBox run differs from 1.11.9, which the code pins. The maintainers of Infrahub Sync can say whether to repeat the manual runs on 1.11.9, and which destinations and versions will be tested when Infrahub Sync writes to systems other than Infrahub. */}
+
+## Limits of what a sync does {#product-limits}
+
+- A plan lists deletions, and applying the plan never deletes anything. A node that the source no longer
+  has stays in Infrahub.
+- A sync writes only the fields that its mapping names. A value in a field that the mapping does not name
+  is not changed.
+- When the source value of an optional relationship is empty, applying the plan removes the peer. The
+  plan shows `<field>: becomes empty`, or `<field> -> no peers` for a relationship to several peers. For a
+  required relationship the plan lists the problem `required_relationship_empty_in_source` and leaves the
+  record out. A peer that a filter removes is kept.
+- Only one write of a configuration runs at a time. A second write waits 30 seconds, then fails with
+  `write_guard_contended`.
+- Only an Infrahub destination has branches. A schedule with branch review is refused for another
+  destination.
+- A schedule writes to a review branch, or to the branch that a `sync` of the configuration writes to:
+  the destination branch that the configuration names, or else the default branch. See
+  [Overview of Automated syncs](../../automated-syncs/overview.mdx).
+- Infrahub Sync sends no notification for a scheduled sync.
+
+## Limits of the installation
+
+Infrahub Sync has no in-place migration of its stored records and no backup or restore procedure. No
+upgrade and no return to an earlier release has been verified. See
+[Upgrade Infrahub Sync](../maintain/upgrade.mdx).
+
+## Size
+
+A saved plan is stored as one checkpoint of at most 64 MiB. A plan above that size fails at the plan
+stage, before any write. OpsMill reports that a sync of about 88,000 records stopped before it applied
+anything.
+
+The CLI and the Python client also refuse an answer from the Sync API that is larger than 16 MiB.
+
+{/* TODO: the number of records at which a plan reaches 64 MiB is not known, and the 64 MiB and 16 MiB limits may change before 3.0 (INFP-776). A maintainer of Infrahub Sync can name them. Link "Run large syncs" when it exists. */}

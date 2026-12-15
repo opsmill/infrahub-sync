@@ -14,7 +14,7 @@ from tests.product_store.test_configuration_adapters import _sample_as_packaged
 from tests.service.test_flow_adapter_loading import _DESTINATION_CREDENTIAL
 
 if TYPE_CHECKING:
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
     from infrahub_sync.product_store import ConfigurationVersion
     from tests.service.account_api import AccountApi
     from tests.service.test_flow_adapter_loading import Site
@@ -36,10 +36,10 @@ def run_adapter(api: AccountApi, run_id: str) -> dict[str, Any] | None:
     return response.json()["adapter"]
 
 
-def stored_before_this_release(site: Site, package: ConfigurationPackage) -> ConfigurationVersion:
+def stored_before_this_release(site: Site, sync_configuration: SyncConfiguration) -> ConfigurationVersion:
     """Store a configuration as a release before spec 031 did: no validation with a registered adapter version.
 
-    The configuration uses no adapter version. A package that sets ``source.adapter`` is stored
+    The configuration uses no adapter version. A sync configuration that sets ``source.adapter`` is stored
     too, which a registration refuses today. The test adapter must have no registered version yet.
     """
-    return site.projection._records.create_configuration(package, declarations=_sample_as_packaged())
+    return site.projection._records.create_configuration(sync_configuration, declarations=_sample_as_packaged())

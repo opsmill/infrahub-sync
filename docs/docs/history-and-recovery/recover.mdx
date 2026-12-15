@@ -1,0 +1,375 @@
+---
+title: Recover a failed sync
+description: Find why a sync failed or stopped partway, then resume it from where it stopped, replace it with a new plan, or cancel it.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A long sync can fail or stop after it has written part of its changes, for example because of a network fault, a refused request or a worker that stops. Nothing is rolled back: the changes written before the failure stay written, so find out what the destination holds before you choose a recovery.
+
+Which recovery you can use depends on what Infrahub Sync knows about the change that was being written. This page shows how to find why the sync failed, how to tell which case it is in, and how to finish it from where it stopped, replace it with a new plan or cancel it.
+
+## Find why the sync failed
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Open the sync from the **Runs** page. The failure notice on the page of the sync shows the cause that Infrahub Sync recorded, the answer of the destination when a destination other than Infrahub refused a write, and the next step. When another sync holds the write of the same configuration, the notice has an **Open run** link to that sync. When the notice records only the error type, it shows the ID of the failed Prefect flow run, where the full message is.
+
+![The failure notice of a failed plan and the log of its step](../media/web-interface/run-failed.png)
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+When `plan`, `verify`, `sync` or `apply` fails, the command prints `<stage> failed: <ErrorClass>`, then the failure type, a `cause:` line and a `hint:` line, and ends with the run's phase and outcome. A failed apply prints, for example:
+
+```text
+apply failed: OperationApplyFailedError
+failure type: destination_rejected_write (destination infrahub)
+cause: Infrahub rejected a write to DcimDevice attribute status (ATTRIBUTE_CONSTRAINT_VIOLATION)
+Infrahub message: planned is not a valid value for status
+written: 692 of 2291 operations
+failed operation: op_518aada155d790ad update DcimDevice location=r1 name=rtr1 (may have written part of its change)
+hint: Nothing was rolled back: the operations applied before this one stay written, ...
+```
+
+The `hint:` line is shortened here. The error code and the message come from Infrahub and vary. To read the same record later, run `infrahub-sync runs results RUN_ID`: it prints the fields under `plan_failure`, `sync_failure`, `apply_failure` or `verify_failure`.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import SyncClient
+
+with SyncClient.from_environment(timeout=30) as client:
+    failure = client.get_results(run_id).results.get("apply_failure")
+```
+
+Use `plan_failure`, `sync_failure` or `verify_failure` for the other stages.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/results"
+```
+
+The failure record is under `plan_failure`, `sync_failure`, `apply_failure` or `verify_failure` in `results`. [Call the Sync HTTP API](../automate/http-api.mdx) shows how to set `CURL_CONFIG` and `SYNC_URL`.
+
+  </TabItem>
+</Tabs>
+
+The failure record holds an error class and a failure type, not the message of the adapter, because that message can hold a token or the data that was sent. The [Sync HTTP API reference](../reference/sync-http-api.mdx#read-why-a-stage-failed) lists each failure type and each field. A run recorded by an earlier release has none of these fields and prints as before.
+
+When the output does not explain the failure, read the worker's log with `infrahub-sync runs logs RUN_ID`, whose ERROR line names the error class, and last the error on the Prefect flow run of the sync. See [View sync history](./history.mdx#find-the-prefect-flow-runs-of-a-sync). A Compose deployment serves no Prefect UI until you add the override snippet in [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui).
+
+### Read the cause and the next action
+
+For some failures the record names a cause that you can act on:
+
+- Infrahub refused a request with HTTP 403. The cause names the permission that the import account needs.
+- Infrahub refused the token with HTTP 401.
+- The `source` or `owner` setting names a node that does not exist in the destination.
+- The saved plan records no import account, or the apply runs with a different import account than the plan. The cause names both accounts.
+- The destination branch does not exist. The `hint:` line says to create it or to start the sync with `--branch <existing branch>`.
+- The destination schema changed since the plan was made, or the saved plan has a format version that this release does not support. The `hint:` line says to create a new plan.
+
+When a saved plan fails its checks before an apply, the hint names each failed check and what to do about it. A failure to read the destination schema prints a `cause:` and a `hint:` line too. For a destination other than Infrahub, the `cause:` line names the destination adapter and the reason, and no branch.
+
+### When a destination other than Infrahub refuses a write
+
+When the destination is not Infrahub and answers a write with an HTTP error status, the failure type says what to do next:
+
+- 400, 409, 422 and the other 4xx statuses not listed here give `destination_rejected_write`. The destination refused the data of the write. Fix the cause, then plan again.
+- 401 and 403 give `token_rejected` and `permission_missing`, as for Infrahub.
+- 404 gives `destination_peer_missing`. The node, or a peer that the operation refers to, does not exist at the destination. Plan again.
+- 429 and 500 to 599 give `destination_unavailable`. The destination did not process the write. Check that it is running and accepts requests. When the run keeps its saved plan, the `hint:` line names `infrahub-sync verify` and `infrahub-sync runs resume`, so the rest of the plan is written without a new plan.
+
+The `cause:` line names the destination adapter and the status code:
+
+```text
+apply failed: OperationApplyFailedError
+failure type: destination_unavailable (destination peeringmanager)
+cause: The destination (peeringmanager) did not process a write to InfraAutonomousSystem (HTTP 503)
+```
+
+For a write that the destination answered with a status other than 401 or 403, the record holds `destination_response` when the answer has a body that Sync can read: the start of the body, at most 1,000 characters, with the credential values of the run replaced by `***` and control characters removed. The CLI prints it on a `destination response:` line. The record never holds the address, the request or a header.
+
+A write that times out, or whose connection fails, is a failed operation too, with the operations written before it. A request that the adapter could not send, for example because the destination address is not valid, stops the apply as a defect: the command prints the traceback, and the run still records the operations written before it.
+
+### When another write holds the configuration
+
+Sync writes to one configuration from one run at a time. When a `sync`, `apply` or `runs resume` waits 30 seconds for another write of the same configuration to finish and it does not, the write does not start and changes nothing. The failure type is `write_guard_contended`, and, when Sync can name it, the output has the other run's ID:
+
+```text
+apply failed: ApplyGuardContentionError
+failure type: write_guard_contended
+cause: Sync run <run_id> was writing to this configuration and held its write guard when this write's wait for the guard ended, ...
+active run: <run_id>
+hint: Check that run with `infrahub-sync runs show <run_id>` and wait for it to finish, then plan again.
+```
+
+When Sync cannot prove which run holds the guard, the output has no `active run:` line, and the `hint:` line names `infrahub-sync runs list`. When the named run's write ended before the wait began and its worker still holds the guard, waiting does not help. The guard is released only when that worker stops, so the `hint:` line tells you to ask the administrator of the Sync service to stop or restart it. When the refused write is a `runs resume`, the hint ends with `infrahub-sync verify` and `infrahub-sync runs resume` instead of a new plan.
+
+### Read how far the write got
+
+For a sync that stopped while writing, `runs show RUN_ID` also prints how far the write got and whether you can resume it. For each kind of node, it prints how many changes were committed, how many have an unknown result, and how many were not reached. In this example, the worker was stopped after it saved the position of the 6,000th change:
+
+```text
+progress: 6000/10000 operations committed (saved 2026-11-12T10:15:00+00:00)
+resumable: yes (verify required)
+kind DcimDevice: committed 1200, uncertain 0, not reached 0
+kind DcimInterface: committed 4800, uncertain 4000, not reached 0
+```
+
+While a write runs, the worker saves the position of the last change that it committed, in the order of the saved plan: after every 500 committed creates and updates, at the first commit after 30 seconds, when the apply stops, and after the plan's last operation. A resume starts after the saved position, so it repeats at most the changes written since the last save. Repeating them does not change the nodes they wrote, because each create and update is keyed by the node's recorded ID or its complete human-friendly ID. When the worker cannot save the position for 5 minutes, the apply stops and the sync is interrupted.
+
+The counts are over the positions of the plan, so recorded deletes are counted too, although a resume does not run them. The uncertain changes are the ones that may have reached the destination after the saved position:
+
+- When the worker recorded which operation failed, they run through that operation.
+- When the last save is known to have succeeded, for example while a resume still runs, they are the next 500 creates and updates and the recorded deletes between them.
+- In every other case, for example when the worker was killed, they are every remaining operation.
+
+While the first apply or `sync` of a run still runs, no change is counted as uncertain. The `written: N of M operations` line of a failed write counts the creates and updates of every execution of the run, the earlier ones included. The web interface shows the totals in the dialog of **Resume the apply** or **Resume the sync**.
+
+## Find which case the sync is in
+
+The `resumable:` line of `runs show` decides which recovery you can use. The phase and outcome of the sync say why.
+
+| Case | Phase and outcome | Recovery |
+| --- | --- | --- |
+| A change failed, and Infrahub Sync knows that it did not write, for example because a check refused the apply before it wrote | `apply-failed` (`sync-failed` for a `sync`), outcome `failed` | You cannot resume the sync. Remove the cause, create a new plan, review it and apply it. |
+| A change failed and Infrahub Sync cannot tell whether it wrote, for example because the destination rejected it or the connection broke during the write | `apply-interrupted` (`sync-interrupted` for a `sync`, `resume-interrupted` for a resume), outcome `ambiguous` | Verify, then resume the sync. |
+| The worker stopped, or you cancelled the sync while it was writing | `interrupted`, outcome `ambiguous` | Verify, then resume the sync. |
+| A `sync` stopped while it was planning, so it saved no plan | Nothing was written, and `runs show` prints `resumable: no` | Start a new `plan` or `sync`. |
+
+In the first case, the new plan compares the source with what the destination holds now, so it holds only what is still missing or different. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx). A resume that fails before its first write keeps the sync resumable: `runs show` prints `resumable: yes` and you verify and resume again.
+
+You also cannot resume a sync whose plan you withdrew or whose plan or verify stage you cancelled, a sync that is still running, or a sync that was applied or never applied.
+
+The phase differs by who recorded the end of the write. A worker that reports its own failure records `<stage>-interrupted` or `<stage>-failed` (`runs show`: `reconciliation_required: true` for the first). Infrahub Sync records `interrupted` when it ends a write itself, because the worker stopped sending heartbeats, Prefect reported the flow run as crashed, or a person cancelled a write that the worker had already claimed.
+
+## Check the changes with an unknown result
+
+A change has an unknown result when Infrahub Sync cannot determine whether it reached Infrahub. `runs show RUN_ID` then reports `reconciliation_required: true`. Do not apply that plan again: a run accepts one apply. Before you resume, `verify` reads Infrahub and reports each of these changes.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+On the page of the sync, select **Check the plan**. The page asks for this check before it offers a resume, and the check must pass after the interruption. A reason is optional.
+
+![The page of an interrupted sync that asks for Check the plan before a resume](../media/web-interface/run-interrupted-check-required.png)
+
+{/* TODO: the page of a sync has no list of the changes that the check reports as matches, differs or missing (no such text in frontend/src/features/runs). A maintainer must confirm, and say where a web interface user reads them. Until then, read them with the CLI or the API. */}
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync verify RUN_ID --reason "check the destination after the interruption"
+```
+
+The command prints one line for each reported change:
+
+```text
+operation OPERATION_ID DcimInterface create: matches
+operation OPERATION_ID DcimInterface update: differs
+operation OPERATION_ID DcimInterface create: missing
+note: runs resume writes the plan's values over every operation reported as differs
+```
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import SyncClient, VerifyRunRequest
+
+with SyncClient.from_environment(timeout=30) as client:
+    accepted = client.verify_run(
+        run_id,
+        VerifyRunRequest(reason="check the destination after the interruption"),
+        idempotency_key=f"verify-{run_id}",
+    )
+    finished = client.wait_for_run(accepted, timeout=1800, poll_interval=5)
+    report = finished.run.results["verification"]["operations"]
+```
+
+Each entry of `report` holds `operation_id`, `kind`, `action` and `state`.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/verify" \
+  --header "Idempotency-Key: verify-$RUN_ID" \
+  --header "Content-Type: application/json" \
+  --data '{"reason": "check the destination after the interruption"}'
+```
+
+When the verification ends, `GET /api/runs/$RUN_ID` returns the report under `results.verification.operations`.
+
+  </TabItem>
+</Tabs>
+
+`matches` means the node already holds the planned values, `differs` means the node exists with other values, and `missing` means the node does not exist. `verify` reports at most 2,000 changes and prints `operations not reported: COUNT` for the rest. A result of `differs` does not make `verify` fail. `verify` fails when a check fails, or when it cannot read the nodes from the destination.
+
+A resume writes the plan's values over every node reported as `differs`, including a change that someone made in Infrahub after the plan was created. To keep that change, do not resume: create a new plan.
+
+When the destination is not Infrahub, `verify` runs the checks that precede a write but reports no per-change result, because only the Infrahub adapter reads the nodes of a plan. You then decide from the destination itself whether to resume or to create a new plan.
+
+## Resume the sync
+
+A resume applies the rest of the saved plan from the saved position. It does not read the source and does not create a new plan. It needs a `verify` that passed after the latest interruption, and the checksum of the saved plan. Every signed-in account can verify, resume and cancel the sync of any account.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+After **Check the plan** passes and you have looked at the changes reported as `differs`, select **Resume the apply**, or **Resume the sync** for a sync that planned and applied in one step. The page does not show the button while a check is still required, or while Infrahub Sync waits for or runs an automatic resume.
+
+The dialog shows the last saved position, the counts of written, unconfirmed and not reached changes, and the checksum of the plan. Type the destination branch to confirm it, unless the destination has no branches. Confirm the records that the plan leaves out when it leaves some out, and add a reason if you want to.
+
+![The Resume the apply dialog with the last saved position and the progress of the write](../media/web-interface/run-resume-dialog.png)
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+1. Read the checksum of the saved plan.
+
+   ```bash
+   infrahub-sync runs plan RUN_ID
+   ```
+
+2. Resume the sync.
+
+   ```bash
+   infrahub-sync runs resume RUN_ID --expected-checksum CHECKSUM \
+     --reason "resume after the worker restart"
+   ```
+
+`--reason` is optional. A resume writes to the branch that the plan recorded, so it has no `--branch` option. When the plan leaves out records, the command refuses to resume until you add `--confirm-left-out`. `--idempotency-key`, `--wait`, `--no-wait`, `--wait-timeout` and `--poll-interval` work as they do for `apply`; see the [Sync CLI reference](../reference/cli.mdx). An interrupted `sync` is resumed the same way, with the checksum of the plan that the `sync` saved.
+
+`runs resume` prints the run, the position the resume starts after (`start_after`) and, when it has waited for the resume to end, the progress lines of `runs show`.
+
+   </TabItem>
+   <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import ResumeRunRequest, SyncClient
+
+with SyncClient.from_environment(timeout=30) as client:
+    plan = client.get_plan(run_id)
+    accepted = client.resume_run(
+        run_id,
+        ResumeRunRequest(
+            expected_checksum=plan.checksum,
+            confirm_writes=True,
+            reason="resume after the worker restart",
+        ),
+        idempotency_key=f"resume-{run_id}",
+    )
+    client.wait_for_run(accepted, timeout=3600, poll_interval=5)
+```
+
+When the plan leaves out records, add `confirm_left_out=True`.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/resume" \
+  --header "Idempotency-Key: resume-$RUN_ID" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "expected_checksum": "'"$PLAN_CHECKSUM"'",
+    "confirm_writes": true,
+    "reason": "resume after the worker restart"
+  }'
+```
+
+When the plan leaves out records, add `"confirm_left_out": true`.
+
+  </TabItem>
+</Tabs>
+
+Infrahub Sync refuses a resume before any write, and the CLI prints `error: CODE` with the reason, in these cases:
+
+- No `verify` passed on the run after its latest interruption (`verify-required`). The hint is `run infrahub-sync verify RUN_ID first`.
+- The checksum differs from the saved plan's checksum (`checksum-conflict`). The hint shows both checksums.
+- The sync is not interrupted, was cancelled, saved no plan, or has a stage that is still running (`run-not-resumable`). The message says which. For a `sync` whose worker was killed before it saved its plan, it says that a new `plan` or `sync` is the next step.
+- The plan leaves out records and `--confirm-left-out` is missing. The command prints `resume refused: this plan leaves out COUNT records; confirm with --confirm-left-out`.
+- Another resume of the sync is running (`run-execution-conflict`).
+
+Every resume request, accepted or refused, is recorded in the audit history and the event list of the sync. A resume runs again the checks that precede the first write of an apply. When a node of an update was deleted at the destination after the plan, the resume stops on that operation with a failure that names the operation and the node. When a resume is itself interrupted, the next resume needs a new `verify`.
+
+When the resume ends, `runs show` reports `phase: applied` and `reconciliation_required: false`, and lists each resume with its actor, time, start position and outcome. The summary of the sync then counts the whole plan, as for a sync that was never interrupted. The history of the sync keeps the interrupted execution and every resume.
+
+## Check whether automatic resume is handling the sync
+
+Automatic resume is off by default. When it is on, and the worker of a write disappeared (Prefect reported the flow run as crashed, or the worker stopped sending heartbeats), Infrahub Sync verifies the sync and resumes it itself, at most three times. It does not resume a sync that a person cancelled, or a write that the worker ended with its own failure record. It acts as the account that sent the interrupted write, shown as `Sync (automatic resume)`, and does not resume when that account is disabled or deleted.
+
+`runs show RUN_ID` prints one block for each interrupted write that Sync recorded for automatic resume, oldest first, after the progress lines. `runs list` adds `auto resumes: N` to a run that Sync resumed:
+
+```text
+Automatic resume 1: started
+  cause: the worker infrahub-sync-service-3b2f… stopped sending heartbeats
+  check: passed, 0 differs, 0 not checked
+  resumed after operation 5999 by Sync (automatic resume)
+
+Automatic resume 2: not started
+  cause: Prefect reported the flow run as crashed
+  reason: the check found 1 node that differs from the plan
+  next: run `infrahub-sync verify RUN_ID`, then a new plan or `infrahub-sync runs resume RUN_ID --expected-checksum CHECKSUM`
+```
+
+While the block is unfinished, its first line says `waiting for a live worker to run the check`, `checking`, `waiting for a live worker to resume` or `resuming`. When Sync submitted a resume and no worker started it in time, the first line says `submitted, no worker started it`, and the resume counts toward the limit of three. `check` appears once the automatic check passed, with the number of uncertain changes it did not read (`not checked`). `next` appears on the last block only, when Sync did not resume the sync and it is still interrupted.
+
+### Turn automatic resume on
+
+Set `INFRAHUB_SYNC_AUTOMATIC_RESUME=true` in `.env`, then run `docker compose up -d --wait`, which recreates `sync-api` with the new value. Only `sync-api` reads the setting. Accepted values are `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`, in any case; any other value, including an empty one, stops `sync-api` at startup. See [Service settings](../reference/service-settings.mdx#automatic-resume-and-run-admission).
+
+Sync reads the setting each time it ends a write as interrupted. While it is off, Sync records nothing about automatic resume, and every interrupted sync waits for a person. An automatic resume that already started continues when you turn the setting off.
+
+### Reasons Sync does not resume a sync
+
+When Sync does not resume a sync, the block says `not started` with the reason, and the sync stays interrupted. The codes are in `GET /runs/{run_id}` under `automatic_resumes` and in the event `infrahub_sync.run.automatic_resume_not_started`.
+
+| Code | Reason |
+| --- | --- |
+| `not-resumable` | `runs resume` would refuse the sync: it has no saved plan, it was cancelled, or it is a scheduled sync with branch review. Create a new plan. |
+| `no-progress` | The previous automatic resume did not move the saved position forward. |
+| `limit-reached` | The sync already received three automatic resumes. |
+| `check-failed` | The check failed, for example because the destination was unreachable, or it did not compare the changes with the destination, as for a destination other than Infrahub. The reason names the cause. |
+| `check-found-differs` | The check reported one or more nodes as `differs`. A resume would write the plan's values over them, so a person reviews them. |
+| `not-picked-up` | No worker picked up the check or the resume in time. |
+| `refused` | The Sync API refused the check or the resume, for example because a condition of `runs resume` was not met. The reason names the code. |
+| `person-took-over` | A person ran `verify` or `runs resume` while Sync waited for a live worker. |
+
+### Limits of automatic resume
+
+- A sync receives at most three automatic resumes. A resume that Sync submitted counts, also when no worker picked it up. A resume that a person starts does not count, and a person can still resume the sync after the limit.
+- The check reads at most 2,000 uncertain changes. A node that differs among the changes it left out is not found, and the resume writes the plan's values over it. The block prints the count as `not checked`.
+- Every condition of `runs resume` applies: the checksum, the checks before the first write and the confirmation of left-out records. The confirmation is taken from the interrupted write: an `apply` or a resume confirmed it, a scheduled `sync` follows the schedule's `write_when_left_out`, and a manual `sync` did not confirm it.
+- While Sync waits for or runs an automatic resume of a scheduled sync, the schedule counts the sync as in progress for its overlap policy. It counts the sync once, when the last automatic resume ends: as succeeded when the plan is applied, and as one failed sync when Sync does not resume it or the resume fails.
+
+### Take over an automatic resume
+
+While Sync waits for a live worker, run `infrahub-sync verify RUN_ID` or `infrahub-sync runs resume RUN_ID --expected-checksum CHECKSUM` yourself. Sync ends its automatic resume with the reason `person-took-over`, and your request runs as usual. Sync ends it only once it accepts your request: a `runs resume` refused with `verify-required` leaves the automatic resume waiting. While Sync submits or runs its own check or resume, it refuses your request with `run-execution-conflict`. Wait for that step to end, then view the sync with `runs show`.
+
+## Cancel the sync instead
+
+Cancel a sync with **Cancel run** on its page in the web interface, or with `infrahub-sync runs cancel RUN_ID`, which asks for confirmation unless you add `--yes`. Cancelling a sync that a worker is already writing does not stop the write cleanly. The worker may already have changed the destination, so the sync ends interrupted with an unknown result, and the request is answered with `cancellation-ambiguous`. You can still verify and resume it, or inspect the destination and create a new plan. A plan or a verify that you cancel ends cancelled, and a cancelled sync cannot be resumed.
+
+## When every sync fails
+
+When every sync fails, for example because no worker is running, the cause is the service and not the sync. See [Check health](../deploy/observe/health.mdx). A schedule stops after five syncs in a row failed, were interrupted or ended with an unknown result; see [Why a schedule stopped and how to restart it](../automated-syncs/manage-schedules.mdx#why-a-schedule-stopped-and-how-to-restart-it).
+
+## Reconcile a write with an unknown outcome
+
+When a write ends without proving what reached the destination, Infrahub Sync does not retry it by itself, unless automatic resume is on and handles the sync; see [Check whether automatic resume is handling the sync](#check-whether-automatic-resume-is-handling-the-sync). The record of the sync holds what is known, including how far the write got through the saved plan. `reconciliation_required` is a field of the sync itself, printed by `runs show` for both of its values. It is set when a write ends without a result, and an interrupted `plan` or `verify` never sets it. Only a resume that ends successfully sets it back to false.
+
+You have two ways to reconcile. Verify and resume the sync, as in [Resume the sync](#resume-the-sync). Or read the record, inspect the destination, and create a new plan: a new plan reads the destination as it now is, so it proposes what is still outstanding. A failure that never began writing is an ordinary failed sync and needs only a new plan.
+
+## What is planned
+
+Replaying a failed sync from a point you choose, reading the source again first, and passing a stopped sync to an operator are planned. No date is known.

@@ -31,9 +31,9 @@ from pydantic import ValidationError
 
 from infrahub_sync.account_roles import permission_requirement, schedule_permission
 from infrahub_sync.configuration import (
-    ConfigurationPackageParseError,
     RemovedCredentialFormatError,
-    parse_stored_configuration_package,
+    SyncConfigurationParseError,
+    parse_stored_sync_configuration,
 )
 from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
@@ -1450,18 +1450,18 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 "the requested configuration version does not exist",
             )
         try:
-            package = parse_stored_configuration_package(stored.declared_content).package
+            sync_configuration = parse_stored_sync_configuration(stored.declared_content).sync_configuration
         except RemovedCredentialFormatError:
             # No run of this version can start, so no schedule may name it. The message is fixed
             # text, the same as on the run routes, and names nothing of the stored content.
             raise self._refusal(
                 context, 422, CREDENTIAL_FORMAT_REMOVED_REASON, STORED_VERSION_FORMAT_REMOVED_MESSAGE
             ) from None
-        except ConfigurationPackageParseError:
+        except SyncConfigurationParseError:
             raise self._refusal(
                 context, 503, "configuration-version-invalid", "the registered configuration version is invalid"
             ) from None
-        destination = package.configuration.destination
+        destination = sync_configuration.configuration.destination
         declared = (destination.settings or {}).get("branch")
         return _Destination(
             name=destination.name, declared_branch=declared if isinstance(declared, str) and declared else None
@@ -1474,7 +1474,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         finding, in one transaction. A version whose adapter has no active version is not
         validated here: nothing is refused for it, and its runs are refused with
         ``adapter-not-installed``. The caller read the version before, so it exists and it is a
-        package.
+        sync configuration.
 
         The transaction that writes the schedule checks again, under the lock of the active
         version (``ScheduleVersionNotValidForAdapterError``), because an install

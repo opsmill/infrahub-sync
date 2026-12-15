@@ -108,7 +108,7 @@ def test_the_lineage_record_is_written_in_the_current_format(tmp_path: Path) -> 
 
 
 def test_the_manifest_records_the_named_owner_by_kind_and_name(tmp_path: Path) -> None:
-    """`lineage.owner` is the owner the package names."""
+    """`lineage.owner` is the owner the sync configuration names."""
     written = _written_manifest(tmp_path, LINEAGE.model_copy(update={"owner": OWNER}))
 
     assert written["lineage"]["owner"] == {"kind": "CoreAccountGroup", "name": "network-team"}
@@ -124,7 +124,7 @@ def test_the_manifest_records_no_owner_as_null(tmp_path: Path) -> None:
 
 
 def test_the_manifest_records_protect_on_and_the_checksum_covers_it(tmp_path: Path) -> None:
-    """`lineage.protect` is the package's `protect` setting, and changing it changes the checksum."""
+    """`lineage.protect` is the sync configuration's `protect` setting, and changing it changes the checksum."""
     written = _written_manifest(tmp_path, LINEAGE.model_copy(update={"protect": True}))
     protect_off = dict(written, lineage=dict(written["lineage"], protect=False))
 

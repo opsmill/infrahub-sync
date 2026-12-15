@@ -159,7 +159,7 @@ def main() -> None:  # noqa: PLR0915 - one linear worker script, kept readable a
     from infrahub_sync.service import flow as service_flow
     from infrahub_sync.service.credential_client import ReleasedBlock
     from infrahub_sync.service.scratch import stage_scratch as real_stage_scratch
-    from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+    from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 
     report_path = Path(payload["report"])
     stage = payload["stage"]

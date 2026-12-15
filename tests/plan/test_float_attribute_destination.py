@@ -16,16 +16,16 @@ import copy
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from infrahub_sync.configuration import parse_configuration_package
+from infrahub_sync.configuration import parse_sync_configuration
 from infrahub_sync.plan.reader import load_plan_artifact
 from infrahub_sync.potenda import Potenda
 from infrahub_sync.runtime_schema import build_runtime_model_plan
 from infrahub_sync.utils import PlanApplier, stored_run_dir
 from tests.helpers.external_destination import SCHEMA_SNAPSHOT, InMemoryStore, StoredNode
 from tests.helpers.registered_destination import (
+    peeringmanager_configuration_data,
     peeringmanager_declarations,
     peeringmanager_instance,
-    peeringmanager_package_data,
     registered_destination,
 )
 from tests.plan.ownership_fixtures import granted_ownership
@@ -92,24 +92,24 @@ def _destination_class() -> type[_FloatDestination]:
 
 def _instance(directory: Path, destination_class: type[_FloatDestination]) -> SyncInstance:
     """The run's configuration, which maps `latitude` and leaves the communities out."""
-    data = peeringmanager_package_data()
+    data = peeringmanager_configuration_data()
     (system,) = [mapping for mapping in data["configuration"]["schema_mapping"] if mapping["name"] == SYSTEM]
     system["fields"] = [
         {"name": "asn", "mapping": "asn"},
         {"name": "name", "mapping": "name"},
         {"name": "latitude", "mapping": "latitude"},
     ]
-    package = parse_configuration_package(data)
-    instance = peeringmanager_instance(package, directory)
+    sync_configuration = parse_sync_configuration(data)
+    instance = peeringmanager_instance(sync_configuration, directory)
     instance._runtime_models = build_runtime_model_plan(
-        package=package,
+        sync_configuration=sync_configuration,
         instance=instance,
         run_branch=None,
         scope="destination",
         declarations=peeringmanager_declarations(),
         registered_destination=registered_destination(destination_class),
     )
-    instance._configuration_binding = ("cfg_" + "f" * 32, 1, package.checksum())
+    instance._configuration_binding = ("cfg_" + "f" * 32, 1, sync_configuration.checksum())
     destination_class.models = dict(instance._runtime_models.destination.models)
     return instance
 

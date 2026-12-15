@@ -29,7 +29,7 @@ pytest.importorskip("opsmill_prefect_extras")
 from prefect.client.schemas.objects import State
 
 from infrahub_sync.client.models import PlanResource
-from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_sync_configuration
 from infrahub_sync.configuration import capabilities as capabilities_module
 from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
@@ -49,7 +49,11 @@ from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.flow import service_sync_run
 from infrahub_sync.service.scratch import stage_scratch
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, credential_package_data
+from tests.configuration.validation_configurations import (
+    DESTINATION_CREDENTIAL,
+    SOURCE_CREDENTIAL,
+    credential_configuration_data,
+)
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.plan.artifact_fixtures import duplicated_key_manifest_bytes
 from tests.service.execution_fixtures import (
@@ -71,7 +75,7 @@ RUN_ID = "registered-schema-guard"
 # Short, distinctive credential values, so a scan for them in a refusal is unambiguous.
 NETBOX_CANARY = "netbox-schema-guard-canary"
 INFRAHUB_CANARY = "infrahub-schema-guard-canary"
-# The fields that the Sync API releases for each block of the registered package.
+# The fields that the Sync API releases for each block of the registered sync configuration.
 RELEASED = {"source": {"token": NETBOX_CANARY}, "destination": {"token": INFRAHUB_CANARY}}
 
 _SNAPSHOT: dict[str, Any] = {
@@ -106,10 +110,10 @@ _MAPPING = [
 ]
 
 
-def _package() -> ConfigurationPackage:
-    content = credential_package_data()
+def _configuration() -> SyncConfiguration:
+    content = credential_configuration_data()
     content["configuration"]["schema_mapping"] = copy.deepcopy(_MAPPING)
-    return parse_configuration_package(content)
+    return parse_sync_configuration(content)
 
 
 def _mutated(kind: str, **changes: object) -> dict[str, Any]:
@@ -135,8 +139,10 @@ class _SnapshotSpy:
         self.raw_schema: dict[str, Any] | None = None
         self.branches: list[str] = []
 
-    def __call__(self, package: ConfigurationPackage, branch: str, **_declarations: object) -> Mapping[str, Any]:
-        del package
+    def __call__(
+        self, sync_configuration: SyncConfiguration, branch: str, **_declarations: object
+    ) -> Mapping[str, Any]:
+        del sync_configuration
         self.branches.append(branch)
         if self.failure is not None:
             raise self.failure
@@ -174,12 +180,12 @@ def _harness(
     monkeypatch.setenv("INFRAHUB_SYNC_CACHE_DIR", str(tmp_path / "runs"))
     monkeypatch.setenv("PREFECT__WORKER_ID", WORKER_ID)
 
-    package = _package()
+    sync_configuration = _configuration()
     projection = local_product_projection(tmp_path / "product")
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     serve_released_credentials(monkeypatch, service_flow, RELEASED, projection=projection)
-    registered = projection.create_configuration(package)
-    binding = (registered.config_id, registered.registry_version, registered.package_checksum)
+    registered = projection.create_configuration(sync_configuration)
+    binding = (registered.config_id, registered.registry_version, registered.configuration_checksum)
     projection.create_run(
         ProductRun(
             run_id=RUN_ID,
@@ -187,7 +193,7 @@ def _harness(
             configuration_reference=f"{binding[0]}@{binding[1]}",
             config_id=binding[0],
             registry_version=binding[1],
-            package_checksum=binding[2],
+            configuration_checksum=binding[2],
             actor="owner",
             started_at=datetime.now(UTC),
             phase="planned",
@@ -200,7 +206,7 @@ def _harness(
     )
 
     instance = resolve_runtime_instance(
-        package, directory=str(tmp_path), released=RELEASED, declarations=PACKAGED_DECLARATIONS
+        sync_configuration, directory=str(tmp_path), released=RELEASED, declarations=PACKAGED_DECLARATIONS
     )
     instance._configuration_binding = binding
     recorded = (
@@ -602,7 +608,7 @@ def test_no_worker_parameter_offers_a_schema_override() -> None:
         "stage",
         "config_id",
         "registry_version",
-        "package_checksum",
+        "configuration_checksum",
         "branch",
         "expected_checksum",
         "confirm_writes",

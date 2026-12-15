@@ -19,7 +19,7 @@ pytest.importorskip("fastapi")
 
 from prefect.states import State
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import (
     AuditEvent,
     AutomaticResume,
@@ -35,7 +35,14 @@ from infrahub_sync.service.events import ACCOUNT_DELETED, account_event
 from infrahub_sync.service.schedule_admission import MISSED_STARTS_RECORDED_ONE_BY_ONE
 from tests.declaration_sources import InMemoryDeclarationSource, project_declaration
 from tests.helpers.installed_destination import PEERINGMANAGER, parsed_destination_declaration
-from tests.service.schedule_fixtures import OWNER_TOKEN, WORKER_ID, ScheduleApi, headers, package, schedule_api
+from tests.service.schedule_fixtures import (
+    OWNER_TOKEN,
+    WORKER_ID,
+    ScheduleApi,
+    headers,
+    schedule_api,
+    sync_configuration,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -201,7 +208,9 @@ def test_a_run_to_the_default_branch_writes_to_the_branch_of_a_run_of_a_person(
     config_id = (
         api.config_id
         if declared_branch is None
-        else api.projection.create_configuration(package("declares-a-branch", branch=declared_branch)).config_id
+        else api.projection.create_configuration(
+            sync_configuration("declares-a-branch", branch=declared_branch)
+        ).config_id
     )
     schedule_id = _schedule(api, config_id=config_id)
     stage_arguments: list[dict[str, Any]] = []
@@ -674,12 +683,12 @@ def test_default_branch_start_when_old_setting_is_set(monkeypatch: pytest.Monkey
 
 def _to_peering_manager(api: ScheduleApi) -> str:
     """Register a configuration whose destination is `peeringmanager`, which has no branches, and return its id."""
-    data = package("to-peering-manager").declared_content()
+    data = sync_configuration("to-peering-manager").declared_content()
     data["configuration"]["destination"]["name"] = PEERINGMANAGER
     data["configuration"]["destination"]["settings"] = {"url": "https://peering-manager.example"}
     declarations = InMemoryDeclarationSource([project_declaration("netbox"), parsed_destination_declaration()])
     return api.projection.create_configuration(
-        ConfigurationPackage.model_validate(data), declarations=declarations
+        SyncConfiguration.model_validate(data), declarations=declarations
     ).config_id
 
 

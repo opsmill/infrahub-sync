@@ -33,13 +33,13 @@ from infrahub_sync.product_store import ProductProjection, ProductRun, local_pro
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.service import RunService
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.plan.conftest import load_plan_problem_fixture
 from tests.plan.problem_plan import RUN_ID as PLAN_RUN_ID
 from tests.plan.problem_plan import PlannedFixture, plan_fixture
 from tests.service.accounts import account_identifier, seed_accounts
-from tests.service.test_http_api import _FakeOrchestration, _publish_plan, _registered_package
+from tests.service.test_http_api import _FakeOrchestration, _publish_plan, _registered_configuration
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,7 +56,7 @@ def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient]:
     projection = local_product_projection((tmp_path / "store").resolve())
     resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(_registered_package())
+    version = projection.create_configuration(_registered_configuration())
     projection.create_run(
         ProductRun(
             run_id=RUN_ID,
@@ -64,7 +64,7 @@ def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient]:
             configuration_reference=f"{version.config_id}@{version.registry_version}",
             config_id=version.config_id,
             registry_version=version.registry_version,
-            package_checksum=version.package_checksum,
+            configuration_checksum=version.configuration_checksum,
             actor=account_identifier(projection, "owner"),
             started_at=datetime(2026, 11, 11, 12, tzinfo=UTC),
             phase="accepted",

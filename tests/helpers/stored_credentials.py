@@ -23,7 +23,7 @@ A second call with the same name writes the next revision with the whole new set
 
 `create_stored_credential_names` writes credentials whose value no test reads, with fixed bytes
 in place of the encrypted value. It needs no `service` extra, so a test of the base install can
-use it to register a package that names stored credentials::
+use it to register a sync configuration that names stored credentials::
 
     from tests.helpers.stored_credentials import create_stored_credential_names
 
@@ -165,7 +165,7 @@ def create_stored_credential_names(
 
     The store holds fixed bytes instead of an encrypted value, so this function needs no
     `service` extra, and the value cannot be decrypted. Use it for a test that only needs the
-    credentials to exist, for example to register a package that names them.
+    credentials to exist, for example to register a sync configuration that names them.
     """
     for name in names:
         if projection.lookup_stored_credential(name) is None:

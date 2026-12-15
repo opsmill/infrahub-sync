@@ -42,7 +42,7 @@ from tests.dev_stack.smoke.test_service_api import (
     idempotency_headers,
     infrahub_client,
     seed_source_branch,
-    smoke_package,
+    smoke_configuration,
 )
 
 if TYPE_CHECKING:
@@ -61,14 +61,14 @@ REASON = "smoke: a schedule with branch review"
 TERMINAL_PHASES = frozenset({"applied", "planned", "sync-failed", "failed", "cancelled"})
 
 
-def _review_package(infrahub_url: str) -> dict[str, Any]:
-    """The smoke package, reading the smoke branch and writing to `main` through branch review."""
-    package = smoke_package(infrahub_url)
-    configuration = package["configuration"]
+def _review_configuration(infrahub_url: str) -> dict[str, Any]:
+    """The smoke sync configuration, reading the smoke branch and writing to `main` through branch review."""
+    sync_configuration = smoke_configuration(infrahub_url)
+    configuration = sync_configuration["configuration"]
     configuration["name"] = f"smoke-review-{uuid.uuid4().hex[:8]}"
     configuration["source"]["settings"]["branch"] = SMOKE_BRANCH
     del configuration["destination"]["settings"]["branch"]
-    return package
+    return sync_configuration
 
 
 def write_target_delivered(client: httpx.Client, write_target: str) -> bool:
@@ -192,7 +192,7 @@ def test_a_schedule_with_branch_review_opens_and_replaces_its_proposed_changes(
         registered = client.post(
             "/configs",
             headers=idempotency_headers(),
-            json={"package": _review_package(smoke_env["urls"]["infrahub"]), "reason": REASON},
+            json={"configuration": _review_configuration(smoke_env["urls"]["infrahub"]), "reason": REASON},
         )
         assert registered.status_code == 201, registered.text
         version = registered.json()["version"]
@@ -283,10 +283,12 @@ def test_a_schedule_on_the_default_branch_starts_on_time(smoke_env: dict[str, An
         if not write_target_delivered(client, "default-branch"):
             pytest.skip("the default branch is not offered by this Sync API yet (task T041)")
         seed_source_branch(smoke_env)
-        package = smoke_package(smoke_env["urls"]["infrahub"])
-        package["configuration"]["name"] = f"smoke-default-{uuid.uuid4().hex[:8]}"
+        sync_configuration = smoke_configuration(smoke_env["urls"]["infrahub"])
+        sync_configuration["configuration"]["name"] = f"smoke-default-{uuid.uuid4().hex[:8]}"
         registered = client.post(
-            "/configs", headers=idempotency_headers(), json={"package": package, "reason": DEFAULT_BRANCH_REASON}
+            "/configs",
+            headers=idempotency_headers(),
+            json={"configuration": sync_configuration, "reason": DEFAULT_BRANCH_REASON},
         )
         assert registered.status_code == 201, registered.text
         version = registered.json()["version"]

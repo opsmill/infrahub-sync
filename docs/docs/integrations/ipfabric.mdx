@@ -1,0 +1,171 @@
+---
+title: IP Fabric adapter
+description: Find what the IP Fabric adapter reads, install it, store its token, and write a sync configuration and mapping that read IP Fabric tables into Infrahub.
+---
+
+The IP Fabric adapter, `ipfabricsync`, reads the tables of an IP Fabric 8 server, such as the device inventory in `tables/inventory/devices`, from the snapshot that the IP Fabric library names `$last`, the latest snapshot. Each entry of a sync configuration's mapping names one table, and the adapter reads every row of it. With the example mapping, Infrahub Sync creates and updates Infrahub nodes for the sites, devices, part numbers, VLANs, VRFs, interfaces, prefixes and IP addresses that IP Fabric discovered.
+
+{/* CLAUDE RECOMMENDED: the reader situation below is reasoned from the plan and "Choose an adapter"; no source describes it. Confirm with the product owner. */}
+Choose this adapter when IP Fabric discovery already records what is deployed on your network, and you want Infrahub to hold those devices and their interfaces and addresses instead of entering them manually.
+
+## Direction
+
+Version 1.0.1 of the adapter is a source only: the adapter writes nothing to IP Fabric. Registering a sync configuration that names `ipfabricsync` as its destination is refused with `adapter-role-mismatch`.
+
+## Requirements
+
+Before the first sync, you need:
+
+- **An IP Fabric server of major version 8.** The adapter uses version 8 of the IP Fabric Python library, which refuses a server of another major version with the message `OS Major Version … does not match SDK Major Version …`.
+- **An installed version of the adapter.** Infrahub Sync includes only the Infrahub adapter. An administrator records the `opsmill/infrahub-sync-adapters` repository once as an [adapter source](../deploy/install/adapters.mdx#record-an-adapter-source), and an Adapter Manager or an administrator installs `ipfabricsync` from it. Without an installed version, Infrahub Sync reports `missing-adapter` when you register a sync configuration that names it, and refuses a sync with `adapter-not-installed`.
+- **The package index of `urllib3-future`.** The adapter's library needs `urllib3-future`, and the version on the public Python Package Index would replace the `urllib3` library of Infrahub Sync. The adapter's lock names a separate index for it instead. Add `https://jawah.github.io/urllib3.future/isolation/simple/`, or a mirror that serves the same files, to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and on each sync worker, and restart them. Without it, the install is refused with `adapter-library-no-wheel`. See [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes).
+- **A sync worker that can load compiled libraries.** The adapter's libraries include compiled code, so the worker's adapter directory must be on a mount without `noexec`. Otherwise a sync is refused with `adapter-unpack-dir-noexec`. See [Installed versions on the sync workers](../deploy/install/adapters.mdx#installed-versions-on-the-sync-workers).
+- **Network access** from each sync worker to the IP Fabric address.
+
+To install the adapter, an administrator records the OpsMill repository as an adapter source once, then an Adapter Manager or an administrator installs the version:
+
+{/* TODO(release): the tag `ipfabricsync/v1.0.1` follows the tag pattern `<adapter>/v<version>` of opsmill/infrahub-sync-adapters, but that repository has no tags and is private at the time of writing. The adapter's owner confirms the tag name and whether the repository is public at release; if it stays private, the source needs a token. */}
+
+```bash
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
+infrahub-sync adapters install --source opsmill --ref ipfabricsync/v1.0.1 --directory adapters/ipfabricsync \
+  --reason "Install the IP Fabric adapter"
+```
+
+`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
+
+For what an install checks, and how to check an install before you make it, see [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version).
+
+## Store the IP Fabric token
+
+The adapter authenticates with an IP Fabric API token. Store it as a credential with one field, `token`; for each sync, the worker gets the value from the Sync API and gives it to the adapter. A Credential Manager or an administrator creates the credential, and the command asks for the token without showing it:
+
+```bash
+infrahub-sync credentials create ipfabric-token
+```
+
+{/* TODO: the IP Fabric permissions that the API token needs (role, read access to which tables). To be supplied by the adapter's owner. */}
+
+The sync configuration names the credential and never holds the token. A source block with the token in its `auth` setting is refused: with `inline-credential-value` when the block names no credential, and when the file is read, before validation, when it names one. To change or delete a credential, see [Store source credentials](./credentials.mdx).
+
+## Example sync configuration
+
+The repository holds an example that matches the example schema: [`examples/ipfabric_to_infrahub_v3/sync-configuration.yml`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/ipfabric_to_infrahub_v3). Its source and destination blocks:
+
+```yaml
+format_version: 1
+configuration:
+  name: from-ipfabric
+  source:
+    name: ipfabricsync
+    credential: ipfabric-token
+    settings:
+      base_url: "https://ipfabric.example.com"
+      verify_ssl: true
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "http://localhost:8000"
+```
+
+Before you create a plan, load the example schema, [`models/examples/ipfabric/ipfabric.yml`](https://github.com/opsmill/infrahub/blob/stable/models/examples/ipfabric/ipfabric.yml) in the Infrahub repository, into the destination Infrahub, following the steps in [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx#load-the-schema-into-the-branch). Then register the sync configuration and run it as described in [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx).
+
+## Settings
+
+| Setting | Required | Default | Description |
+| --- | --- | --- | --- |
+| `base_url` | Yes | none | Address of the IP Fabric server, with `http` or `https`, and no user name, query or fragment. |
+| `verify_ssl` | No | `true` | Whether the adapter checks the server's TLS certificate. |
+
+Any other setting is refused with `undeclared-setting`. The adapter stops a sync whose source block has no `base_url`, or names no credential, with the error `Both base_url and auth must be declared in the registered package settings.`
+
+Setting `IPF_VERIFY` or `IPF_SNAPSHOT`, which the IP Fabric library reads, on a sync worker has no effect on a registered sync: the adapter always sets certificate checks from `verify_ssl` and always reads the `$last` snapshot.
+
+Whether the IP Fabric adapter trusts a private certificate authority is not confirmed. The HTTP library of the IP Fabric SDK reads `REQUESTS_CA_BUNDLE`, which Infrahub Sync sets when you trust a certificate authority, but this comes from reading the library, not from a run against a server whose certificate a private certificate authority signed. See [Where Infrahub Sync uses the certificate](../deploy/install/private-ca.mdx#where-infrahub-sync-uses-the-certificate).
+{/* TODO: this comes from reading the library, not from a run against a server whose certificate an internal certificate authority signed. To be confirmed by the adapter's owner with such a test. */}
+
+## Example mapping
+
+Each mapping entry names an IP Fabric table path in `mapping` and an IP Fabric column in each field's `mapping`. The device entry of the example, which also uses `identifiers` to name the field that identifies a node:
+
+```yaml
+- name: InfraDevice
+  identifiers: ["hostname"]
+  mapping: tables/inventory/devices
+  fields:
+    - name: hostname
+      mapping: hostname
+    - name: serial_number
+      mapping: sn
+    - name: hardware_serial_number
+      mapping: snHw
+    - name: fqdn
+      mapping: fqdn
+    - name: model
+      mapping: model
+      reference: ChoiceDeviceType
+    - name: location
+      mapping: siteName
+      reference: LocationGeneric
+    - name: platform
+      mapping: platform
+      reference: InfraPlatform
+    - name: version
+      mapping: version
+      reference: InfraNOSVersion
+```
+
+To find the path of a table, open the table in IP Fabric, select the three-dot menu (**...**) in the top-right corner of the table, select **Table description**, and copy the part of the endpoint after the API version. IP Fabric describes this in its [API documentation](https://docs.ipfabric.io/latest/IP_Fabric_API/#technology-table-endpoints).
+
+The example mapping has one entry for each of these tables:
+
+| IP Fabric table | Infrahub kind |
+| --- | --- |
+| `tables/inventory/sites` | `LocationGeneric` |
+| `tables/inventory/summary/vendors` | `OrganizationGeneric` |
+| `tables/inventory/summary/platforms` | `InfraPlatform` |
+| `tables/inventory/summary/models` | `ChoiceDeviceType` |
+| `tables/inventory/os-version-consistency/platforms` | `InfraNOSVersion` |
+| `tables/inventory/devices` | `InfraDevice` |
+| `tables/inventory/pn` | `InfraPartNumber` |
+| `tables/vlan/site-summary` | `InfraVLAN` |
+| `tables/vrf/detail` | `InfraVRF` |
+| `tables/inventory/interfaces` | `InfraInterfaceL3` |
+| `tables/networks` | `InfraPrefix` |
+| `tables/addressing/managed-devs` | `InfraIPAddress` |
+
+For a field with `reference`, the adapter looks for the node of the referenced kind whose identifiers match the column value, and relates the two nodes. When it finds none, for example because a filter left the peer's row out, the plan contains no change to the existing one-peer relationship in Infrahub, rather than emptying it. The entries for NOS versions, prefixes and IP addresses of the example also use `filters` and `transforms`, and some fields use `static` values. The rules that apply to every mapping are in the [schema mapping reference](../reference/schema-mapping.mdx).
+
+## Limits
+
+- **IP Fabric 8 only.** See [Requirements](#requirements).
+- **The `$last` snapshot only.** No setting selects another snapshot.
+- **All rows on every sync.** The adapter reads every row of each mapped table again on each sync, and does not read only the rows that changed.
+- **No setting for the request timeout.** The IP Fabric library's default is 5 seconds.
+- **No list of references.** The adapter does not set a field with `reference` whose Infrahub relationship holds several nodes.
+- **An `id` column on every table.** The adapter uses it as the identifier of each row, and a table without it cannot be read.
+- **`speed` is divided by 1000.** The adapter divides the value of any field named `speed` by 1000, whatever the IP Fabric column.
+- **Rows left out.** The adapter does not read rows with an empty `platform` in `tables/inventory/summary/platforms`, an empty `model` in `tables/inventory/summary/models`, or an empty `name` in `tables/inventory/pn`.
+- **No duplicate identifiers.** Two rows of one table with the same identifier values are reported as a `duplicate_source_identity` problem.
+- **No deletes.** A device that is in Infrahub and absent from the latest snapshot stays in Infrahub. The plan lists a delete for it, and Infrahub Sync does not execute deletes when it applies a plan. See [Deletes in a plan](../reference/cache-layout.mdx#deletes-in-a-plan).
+
+{/* TODO: whether `IPF_TIMEOUT` set in the environment of a sync worker changes the timeout of a registered sync is not known. The library reads that variable, and the adapter does not pin it. To be confirmed by the adapter's owner with a test. */}
+
+## Troubleshooting
+
+| Message or code | Cause |
+| --- | --- |
+| `adapter-library-no-wheel` at install | The package index of `urllib3-future` is missing from `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`. |
+| `adapter-unpack-dir-noexec` | The worker's adapter directory is on a mount with `noexec`. |
+| `OS Major Version … does not match SDK Major Version …` | The IP Fabric server is not version 8. |
+| `Both base_url and auth must be declared in the registered package settings.` | The source block has no `base_url`, or names no credential. |
+| A relationship stays empty | The peer's table is not mapped, a row was left out, or the column value does not match the peer's identifiers. |
+
+## Related pages
+
+- [Integrations overview](./overview.mdx): the adapters, their directions and the fields of their credentials.
+- [Store source credentials](./credentials.mdx): create, change and delete the stored credential.
+- [Manage adapters](../deploy/install/adapters.mdx): install, check and remove adapter versions.
+- [Build inventory from IP Fabric or Slurp'it](../guides/inventory-from-discovery.mdx): load discovered devices into Infrahub, step by step.

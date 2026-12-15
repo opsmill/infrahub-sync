@@ -1,0 +1,192 @@
+---
+title: Call the Sync HTTP API
+description: Start a sync over HTTP, follow it to its end, apply a reviewed plan and retry a request without starting a second sync.
+---
+
+A change-management tool, a CI pipeline or a service written in a language other than Python can start a sync, follow it to its end and apply a reviewed plan by sending requests to the Sync HTTP API. The routes are under `/api` at the address of the Sync service, and they are the same routes that the web interface, the CLI and the Python client call. A sync that you start over HTTP is listed with the same details in all of them.
+
+Choose the HTTP API for code in a language other than Python, or for a tool that sends HTTP requests, such as a CI step. For Python code, [the Python client](./python-client.mdx) adds typed results and waiting.
+
+{/* TODO: confirm with the product owner that this is the choice to state between the HTTP API and the Python client (recommendation based on the capabilities page). */}
+
+The service publishes interactive documentation at `/api/docs` and an OpenAPI description at `/api/openapi.json`. Neither needs a token to open. Select **Authorize** in `/api/docs` and enter a token to try a request before you write code. `GET /api/version` reports the API as `unstable` (`api_versions` is `["v3-unstable"]`).
+
+{/* TODO: what `unstable` promises a caller (for example whether a route or a field can change between releases) is not stated in any source. Who can supply it: the product owner. */}
+
+This page follows one sync. [The HTTP API reference](../reference/sync-http-api.mdx) lists every route, field, status and error code.
+
+## Sign in and keep the token private
+
+Every request except `POST /auth/sign-in`, `GET /health` and `GET /version` sends `Authorization: Bearer <token>`. A script uses an API token that an account created. A person gets a session token by signing in with the account name and password. [The HTTP API reference](../reference/sync-http-api.mdx#accounts-and-api-tokens) describes accounts and API tokens.
+
+The account behind the token decides what the request can do, and the service records the account on each change. Every account except `worker` can plan, verify, sync, apply, resume and cancel the runs of every account. Managing configurations, adapters, credentials and accounts needs a role or an administrator.
+
+A token on a command line is visible to every process on the host while the request runs. Put the header in a private `curl` configuration file instead, and put the address in a variable. The examples below use `$SYNC_URL` for the address and `$CURL_CONFIG` for the file:
+
+```bash
+export SYNC_URL=http://127.0.0.1:8001
+CURL_CONFIG=$(mktemp)
+# printf is a shell builtin, so the token reaches no process argument list.
+printf 'header = "Authorization: Bearer %s"\n' "$INFRAHUB_SYNC_API_TOKEN" > "$CURL_CONFIG"
+```
+
+A Docker Compose installation publishes the Sync API on port `8001` by default, on `127.0.0.1` only. `INFRAHUB_SYNC_BIND_ADDRESS` sets the interface and `INFRAHUB_SYNC_API_PORT` the port. A service started from source listens on `8000`. Remove the file when you finish: `rm -f "$CURL_CONFIG"`.
+
+The later examples use `$CONFIG_ID`, `$RUN_ID` and `$PLAN_CHECKSUM` for values that an earlier answer holds: `config_id` in an item of `GET /configs`, `run.run_id` in the answer of `POST /runs`, and `checksum` in the answer of `GET /runs/{run_id}/plan`.
+
+## Check the service
+
+`GET /api/health` needs no token. It answers `200` when the service and its workers are healthy and `503` when they are not. The body of a `503` is the report that names what is down, or an error answer when the service cannot build the report:
+
+```bash
+curl -sS "$SYNC_URL/api/health"
+```
+
+## Find the sync configuration
+
+List the registered sync configurations, then the versions of the one that you want to run. Each list answers `{"items": [...], "next_cursor": ...}`, 50 items to a page by default, newest first. `config_id` is in each item of the first list. `name` filters the list to the configurations with exactly that name:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/configs?name=from-netbox"
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/configs/$CONFIG_ID/versions"
+```
+
+A run names a configuration by its `config_id` and one `registry_version`. The CLI accepts a configuration name instead of a `config_id`; the API takes a `config_id` only.
+
+## Create a plan
+
+A plan lists what a sync would create and update. Create one with `POST /runs`. The service answers `202` with the run. The `run_id` is in `run.run_id` of the answer, and identifies every later stage and result:
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs" \
+  --header "Idempotency-Key: plan-inventory-2026-08-10" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "operation": "plan",
+    "config_id": "'"$CONFIG_ID"'",
+    "registry_version": 1,
+    "reason": "review inventory changes"
+  }'
+```
+
+`reason` is optional text of up to 512 characters that the service records with the change; a `reason` that holds a secret is refused. The body accepts no other fields than `operation`, `config_id`, `registry_version`, `branch` and `confirm_writes`.
+
+`branch` applies to an Infrahub destination only; for another destination the service answers `422 destination-has-no-branches`. A `destination.settings.branch` in the sync configuration takes precedence over `branch`. When neither names a branch, the run uses `main`.
+
+## Follow a stage to its end
+
+Read the run, then check the latest entry of its `orchestration` list. The stage has ended when that entry has a `terminal_outcome`. `terminal_state: completed` with `terminal_outcome: succeeded` is success. `failed`, `cancelled`, `abandoned` and `interrupted` (outcome `ambiguous`) are the other endings:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID"
+```
+
+Do not use `run.phase` alone to tell that a stage ended. A plan that succeeds has the phase `planned`, but a verify or an apply of a planned run keeps the phase `planned` while it runs, and a verify does not change it when it ends.
+
+When the plan has ended, read it for its `checksum`, and the records that it leaves out:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/plan"
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/plan/left-out"
+```
+
+## Verify and apply the plan
+
+Verify runs, against the destination, every check that apply runs before its first write, and writes nothing. It does not check the confirmation of left-out records, which only an apply request carries:
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/verify" \
+  --header "Idempotency-Key: verify-$RUN_ID" \
+  --header "Content-Type: application/json" \
+  --data '{"reason": "verify the reviewed plan"}'
+```
+
+Apply the plan with the `checksum` that you read. `confirm_writes` must be `true`; without it the service answers `409 confirmation-required`. A checksum that is not the saved plan's answers `409 checksum-conflict`. When the plan leaves out records (`summary.left_out` is greater than 0), the request must also hold `"confirm_left_out": true`, the confirmation that a person reviewed them. Without it the service answers `409 left-out-confirmation-required` before any write:
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/apply" \
+  --header "Idempotency-Key: apply-$RUN_ID" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "expected_checksum": "'"$PLAN_CHECKSUM"'",
+    "confirm_writes": true,
+    "reason": "plan reviewed by the automation owner"
+  }'
+```
+
+When the apply has ended, read the result:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/results"
+```
+
+## Create and apply a plan in one request
+
+To create and apply a plan in one request, send `"operation": "sync"` and `"confirm_writes": true` to `POST /runs`. Without `confirm_writes` the service answers `409 confirmation-required`. A sync started this way writes to the destination branch at once, with no review of the plan.
+
+A one-step sync that stops because the plan leaves out records ends with the phase `planned`. Apply it once, with the plan checksum and `"confirm_left_out": true`.
+
+## Withdraw a plan that you will not apply
+
+Send `POST /runs/$RUN_ID/cancel` for a run in the phase `planned` with nothing running, and the service withdraws the plan and answers `200`. `apply` then refuses the run with `409 run-cancelled`:
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/cancel" \
+  --header "Idempotency-Key: cancel-$RUN_ID" \
+  --header "Content-Type: application/json" \
+  --data '{"reason": "plan not needed"}'
+```
+
+On a run with a stage in progress, the same request asks to cancel that stage and answers `202`. Cancelling a write can leave its outcome unknown; see [recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result).
+
+## Retry with an idempotency key
+
+Every request that starts or changes a run needs an `Idempotency-Key` header: `POST /runs` and the `verify`, `apply`, `resume` and `cancel` routes of a run. A request without one is refused with `422 idempotency-key-required`. The reference lists the few other routes that take no key, such as sign-in.
+
+When an answer is lost, send the exact same request again, from the same account, with the same key, the same target and the same body:
+
+- The service returns the stored status and body, and does not make the change a second time.
+- The same key with another body returns `409 idempotency-conflict`. Do not change the body, including `reason`, while you retry. Use a new key for a new action.
+- The same key while the first request is still running returns `409 idempotency-in-progress`.
+- When the Sync API stopped during the first request and saved nothing, a retry can answer `409 idempotency-in-progress` for up to 15 minutes. After that, the retry runs as a first attempt. When the first request had saved its change, the retry returns the stored answer.
+
+A retry of `plan`, `sync`, `verify`, `apply` and `resume` finds the same flow run, so no second run, stage or write starts.
+
+{/* TODO: how a caller should build an idempotency key is not stated in any source; the examples use fixed strings. Who can supply it: the product owner. */}
+
+## One write for each sync
+
+The first confirmed apply, or the first `sync` in one step, uses the only write that the run has, even when it fails. To write again after a failure, create and review a new plan. A one-step `sync` that stops because the plan leaves out records does not use the write, so one apply is still accepted for that run.
+
+While one write or stage is in flight, another request on the run is refused with `409 run-execution-conflict`. A request stays unresolved until the service has stored a response for it. If your process stops before it reads the reply and you never send the key again, that run cannot accept another stage. Create a new plan or sync run instead.
+
+Two syncs that write the same configuration do not run together. A write waits for 30 seconds for the other one, and then fails with the failure type `write_guard_contended`.
+
+A sync whose apply was interrupted is not covered here. See [recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result).
+
+## Read why a stage failed
+
+A failed stage ends with a phase such as `plan-failed` or `apply-failed`. `GET /runs/$RUN_ID/results` holds the failure under `plan_failure`, `verify_failure`, `apply_failure` or `sync_failure`, with a `failure_type`, and a `cause` and `next_action` when Infrahub Sync knows the error. For any other error the record holds the error class only, not its message. The lines that the worker logged are at `GET /runs/$RUN_ID/logs`:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/logs"
+```
+
+[The HTTP API reference](../reference/sync-http-api.mdx#read-why-a-stage-failed) lists the failure types.
+
+## Handle errors
+
+A refused request answers with a body of the form `{"error": {"code": ..., "message": ..., "status": ...}}`. Branch on the `code`. The service refuses a request body with a field that the route does not accept, or with a value of the wrong type, as `422 request-invalid`. {/* TODO: confirm that the error codes of the HTTP API are a stable contract for callers; no source says so (the source states it for validation findings only). Who can supply it: the product owner. */}
+
+## What Infrahub Sync does for you
+
+- It stores a digest of each idempotency key, never the key, and replays the stored answer to an exact retry.
+- It checks the saved plan again before the first write.
+- It records the account, the reason and the outcome of each accepted change and each refusal.
+- It does not retry a write by itself after an uncertain result.
+
+## Next steps
+
+- [HTTP API reference](../reference/sync-http-api.mdx) lists every route, field, status and error code.
+- [Script syncs with the Python client](./python-client.mdx) shows the same sync in Python.
+- [Recover a failed sync](../history-and-recovery/recover.mdx#check-the-changes-with-an-unknown-result) covers an apply that stopped before it finished.

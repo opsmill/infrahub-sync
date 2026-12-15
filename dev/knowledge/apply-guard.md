@@ -20,8 +20,8 @@ local pipeline lock for callers that share a cache root.
 
 ### Registered write stages
 
-The service requires a configuration ID, registry version and package checksum for a write.
-It checks that binding against the product run and registered package before executing the
+The service requires a configuration ID, registry version and sync configuration checksum for a write.
+It checks that binding against the product run and registered sync configuration before executing the
 stage. The guard key uses the configuration ID, so different versions of that configuration
 contend for the same lock.
 
@@ -46,7 +46,7 @@ After the guarded block exits successfully, the service publishes the final chec
 and then commits product success. A release failure therefore prevents a success result,
 even if the destination operations completed. The service retains the completed or partial
 `ApplyRecord` for its failure report. An uncertain write needs destination inspection;
-follow the [uncertain-write procedure](../../docs/docs/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
+follow the [uncertain-write procedure](../../docs/docs/history-and-recovery/recover.mdx#reconcile-a-write-with-an-unknown-outcome).
 
 ### Deployment requirements
 
@@ -64,7 +64,7 @@ store; destination writes use the adapter's own client.
 The connection uses autocommit, so setting `lock_timeout` and holding the advisory lock
 leave no transaction open during destination work. The guard does not establish
 multi-host or high-availability support; see the
-[qualified deployment limits](../../docs/docs/operations/supported-platforms-and-limits.mdx).
+[qualified deployment limits](../../docs/docs/deploy/install/platforms-and-limits.mdx).
 
 ### The advisory key
 

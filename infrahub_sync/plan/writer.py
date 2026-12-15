@@ -329,7 +329,7 @@ def write_plan_artifact(
         body.update(
             config_id=configuration_binding[0],
             registry_version=configuration_binding[1],
-            package_checksum=configuration_binding[2],
+            configuration_checksum=configuration_binding[2],
         )
     if schema_fingerprint is not None:
         # Before the checksum below, so the recorded schema identity is covered by it.

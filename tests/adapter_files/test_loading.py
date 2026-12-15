@@ -35,13 +35,13 @@ from infrahub_sync.adapter_files.loading import (
     release_loaded_adapters,
 )
 from infrahub_sync.adapter_files.worker_download import DownloadError
-from infrahub_sync.configuration import ConfigurationPackage, parse_stored_configuration_package
+from infrahub_sync.configuration import SyncConfiguration, parse_stored_sync_configuration
 from infrahub_sync.product_store import ProductProjection, ProductRun
 from infrahub_sync.product_store.adapter_sources_stored import StoredSource, pack_source
 from infrahub_sync.product_store.pending_installs import PendingInstall
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from tests.adapter_files.archives import adapter_members, zip_bytes
-from tests.configuration.validation_packages import name_source_adapter, package_data
+from tests.configuration.validation_configurations import configuration_data, name_source_adapter
 from tests.declaration_sources import PROJECT_ADAPTER_NAMES
 from tests.product_store.sample_adapters import (
     ADMIN,
@@ -51,7 +51,7 @@ from tests.product_store.sample_adapters import (
     install_adapter_file,
     new_sample_version,
     recover_sample_directory,
-    sample_package_data,
+    sample_configuration_data,
     sample_stored_source,
 )
 
@@ -103,7 +103,7 @@ class Site:
 
     def configuration(self, **changes: Any) -> ConfigurationVersion:  # noqa: ANN401
         """Register a configuration whose source names the test adapter."""
-        return self.projection.create_configuration(_package(**changes), registered_by=ADMIN)
+        return self.projection.create_configuration(_configuration(**changes), registered_by=ADMIN)
 
     def load(self, version: ConfigurationVersion, *, run_id: str = RUN_ID, **changes: Any) -> Any:  # noqa: ANN401
         """Call the loading step for one configuration version."""
@@ -111,7 +111,7 @@ class Site:
             "run_id": run_id,
             "config_id": version.config_id,
             "registry_version": version.registry_version,
-            "package": parse_stored_configuration_package(version.declared_content).package,
+            "sync_configuration": parse_stored_sync_configuration(version.declared_content).sync_configuration,
             "scratch": self.scratch,
             "settings": self.settings,
         }
@@ -126,8 +126,8 @@ def _installed(projection: ProductProjection, content: bytes | Path) -> AdapterV
     return action.version
 
 
-def _package(name: str = "sample-prod", **changes: Any) -> ConfigurationPackage:  # noqa: ANN401
-    return ConfigurationPackage.model_validate(sample_package_data(name, **changes))
+def _configuration(name: str = "sample-prod", **changes: Any) -> SyncConfiguration:  # noqa: ANN401
+    return SyncConfiguration.model_validate(sample_configuration_data(name, **changes))
 
 
 @pytest.fixture
@@ -463,9 +463,9 @@ def test_the_causes_of_the_adapter_file_are_removed() -> None:
 
 
 def test_a_source_that_names_infrahub_loads_nothing(site: Site) -> None:
-    data = package_data("infrahub-copy")
+    data = configuration_data("infrahub-copy")
     data["configuration"]["source"] = {"name": "infrahub", "settings": data["configuration"]["destination"]["settings"]}
-    version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
+    version = site.projection.create_configuration(SyncConfiguration.model_validate(data), registered_by=ADMIN)
     site.run()
 
     assert site.load(version) is None
@@ -478,12 +478,12 @@ def test_a_source_that_names_genericrestapi_needs_an_installed_version(site: Sit
     With no installed version, the loading step refuses the run with `adapter-not-installed`, as for
     every other source adapter.
     """
-    data = package_data("generic-rest")
+    data = configuration_data("generic-rest")
     data["configuration"]["source"] = {
         "name": "genericrestapi",
         "settings": {"url": "https://rest.example", "api_endpoint": "/api"},
     }
-    version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
+    version = site.projection.create_configuration(SyncConfiguration.model_validate(data), registered_by=ADMIN)
     site.run()
 
     refused = _refusal(site, version)
@@ -501,17 +501,17 @@ def _nothing_was_loaded(site: Site, before: list[str]) -> None:
     assert site.projection.read_run_adapter_use(RUN_ID) is None
 
 
-def test_a_stored_package_that_sets_source_adapter_is_refused(
+def test_a_stored_configuration_that_sets_source_adapter_is_refused(
     site: Site, sample_adapter_files: dict[str, Path]
 ) -> None:
     _installed(site.projection, sample_adapter_files["1.0.0"])
     version = site.configuration()
     site.run()
-    data = sample_package_data()
+    data = sample_configuration_data()
     data["configuration"]["source"]["adapter"] = "infrahub_sync_sample.adapter:SampleAdapter"
     before = list(sys.path)
 
-    refused = _refusal(site, version, package=ConfigurationPackage.model_validate(data))
+    refused = _refusal(site, version, sync_configuration=SyncConfiguration.model_validate(data))
 
     assert (refused.code, refused.adapter_name, refused.adapter_version) == (
         "adapter-override-not-supported",
@@ -523,13 +523,13 @@ def test_a_stored_package_that_sets_source_adapter_is_refused(
 
 def test_source_adapter_is_refused_also_when_the_source_names_infrahub(site: Site) -> None:
     """The Infrahub adapter loads no file, and the override is refused before that check (FR-024a)."""
-    data = package_data("infrahub-copy")
+    data = configuration_data("infrahub-copy")
     data["configuration"]["source"] = {"name": "infrahub", "settings": data["configuration"]["destination"]["settings"]}
-    version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
+    version = site.projection.create_configuration(SyncConfiguration.model_validate(data), registered_by=ADMIN)
     site.run()
     data["configuration"]["source"]["adapter"] = "acme_adapter.adapter:AcmeAdapter"
 
-    refused = _refusal(site, version, package=ConfigurationPackage.model_validate(data))
+    refused = _refusal(site, version, sync_configuration=SyncConfiguration.model_validate(data))
 
     assert (refused.code, refused.adapter_name) == ("adapter-override-not-supported", "infrahub")
 
@@ -562,8 +562,8 @@ def test_a_configuration_whose_adapter_has_no_active_version_is_refused_with_ada
     version, and writes nothing.
     """
     _installed(site.projection, sample_adapter_files["1.0.0"])
-    data = name_source_adapter(package_data(f"{name}-prod"), name)
-    version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
+    data = name_source_adapter(configuration_data(f"{name}-prod"), name)
+    version = site.projection.create_configuration(SyncConfiguration.model_validate(data), registered_by=ADMIN)
     site.run()
     before = list(sys.path)
 
@@ -594,8 +594,8 @@ def test_a_run_refused_while_an_install_of_its_adapter_is_pending_carries_the_ca
             recorded_at=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
         )
     )
-    data = name_source_adapter(package_data(f"{name}-prod"), name)
-    version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
+    data = name_source_adapter(configuration_data(f"{name}-prod"), name)
+    version = site.projection.create_configuration(SyncConfiguration.model_validate(data), registered_by=ADMIN)
     site.run()
 
     refused = _refusal(site, version)
@@ -721,7 +721,7 @@ def test_a_configuration_version_with_no_validation_row_is_validated_and_recorde
         _installed(site.projection, sample_adapter_files[number])
     first = site.configuration()
     # An install of the earlier version again, which validates the latest version of each configuration.
-    site.projection.add_configuration_version(first.config_id, _package("sample-renamed"), registered_by=ADMIN)
+    site.projection.add_configuration_version(first.config_id, _configuration("sample-renamed"), registered_by=ADMIN)
     _installed(site.projection, sample_adapter_files["1.0.0"])
     site.run()
     assert [ref.version for ref in first.validated_with] == ["1.1.0"]
@@ -761,7 +761,7 @@ def test_a_configuration_version_that_is_not_valid_for_the_adapter_version_is_re
     _nothing_was_loaded(site, before)
     # The refusal is for this configuration version: a valid version of the same configuration loads.
     second, _created = site.projection.add_configuration_version(
-        first.config_id, _package("sample-renamed"), registered_by=ADMIN
+        first.config_id, _configuration("sample-renamed"), registered_by=ADMIN
     )
     site.run("run-load-002")
     loaded = site.load(second, run_id="run-load-002")
@@ -1077,7 +1077,7 @@ from pathlib import Path
 
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, unpack
 from infrahub_sync.adapter_files.loading import AdapterLoadSettings, load_registered_adapter
-from infrahub_sync.configuration import parse_stored_configuration_package
+from infrahub_sync.configuration import parse_stored_sync_configuration
 from infrahub_sync.product_store import ProductProjection
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 
@@ -1085,7 +1085,7 @@ root, run_id, config_id, ready, go = sys.argv[1:6]
 root = Path(root)
 projection = ProductProjection(SQLiteRunStore(root / "records.sqlite3"), FileArtifactStore(root / "objects"))
 version = projection.lookup_configuration_version(config_id, 1).value
-package = parse_stored_configuration_package(version.declared_content).package
+sync_configuration = parse_stored_sync_configuration(version.declared_content).sync_configuration
 scratch = root / ("scratch-" + run_id)
 scratch.mkdir()
 
@@ -1098,7 +1098,7 @@ def recover(version, _stored, work):
 
 started = time.perf_counter()
 loaded = load_registered_adapter(
-    projection, run_id=run_id, config_id=config_id, registry_version=1, package=package, scratch=scratch,
+    projection, run_id=run_id, config_id=config_id, registry_version=1, sync_configuration=sync_configuration, scratch=scratch,
     settings=AdapterLoadSettings(install=recover),
 )
 seconds = time.perf_counter() - started

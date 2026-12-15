@@ -1,7 +1,7 @@
 """Apply compares its import account with the account the saved plan recorded.
 
 An apply refuses, before any write, a plan made with another account's token, whether or not
-the package names a source, and a saved plan that records no import account at all.
+the sync configuration names a source, and a saved plan that records no import account at all.
 """
 
 from __future__ import annotations

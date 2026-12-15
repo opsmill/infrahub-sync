@@ -236,7 +236,7 @@ services:
   # startup would make every restart a write.
   #
   # It registers nothing. A started deployment holds an empty configuration
-  # registry until an operator registers a package through the API, so this job
+  # registry until an operator registers a sync configuration through the API, so this job
   # takes no configuration input and reaches no destination.
   sync-bootstrap:
     image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a7}"
@@ -310,7 +310,7 @@ services:
       INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
       # Optional: the Prefect UI address that run responses and `runs show` link
       # each flow run to. The UI is off unless the operator applies the override
-      # in "Turn the Prefect UI on" (docs/docs/compose-deployment.mdx); then use
+      # in "Turn the Prefect UI on" (docs/docs/deploy/observe/logs.mdx); then use
       # http://127.0.0.1:${INFRAHUB_SYNC_PREFECT_PORT:-4200}. An empty value turns
       # the link off.
       INFRAHUB_SYNC_PREFECT_UI_URL: "${INFRAHUB_SYNC_PREFECT_UI_URL:-}"
@@ -387,9 +387,10 @@ services:
       http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
       no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
         sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
-      # The worker installs each adapter version here, below `installed/`, and keeps the cache of
-      # `uv` beside it, in `uv/` (spec 031, FR-030a, T256). Each run compares the installed
-      # directory with its manifest before the import.
+      # The worker installs each adapter version here, below `installed/`. Each install has its
+      # own `uv` cache, in a scratch directory of that install on this volume, which no other
+      # install reads (spec 031, FR-030a, T256). Each run compares the installed directory with its manifest
+      # before the import.
       INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
     read_only: true
     # The read-only CA mount, and one disk volume for the installed adapter versions and the

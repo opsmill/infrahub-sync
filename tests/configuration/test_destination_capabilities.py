@@ -25,14 +25,14 @@ from infrahub_sync.configuration.capabilities import (
     DestinationSchemaReadError,
     adapter_capabilities,
 )
-from tests.configuration.validation_packages import package
+from tests.configuration.validation_configurations import sync_configuration
 from tests.declaration_sources import packaged_declaration, project_declaration
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from infrahub_sync.adapter_files.declaration import AdapterDeclaration, AdapterFileDeclaration
-    from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration import SyncConfiguration
 
 PEERINGMANAGER_DESTINATION = (
     Path(__file__).resolve().parents[1] / "fixtures" / "declarations" / "peeringmanager-destination.json"
@@ -47,9 +47,9 @@ def _destination_declaration() -> AdapterFileDeclaration:
     return parse_declaration(json.dumps(document).encode())
 
 
-def _read_schema(package_: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
+def _read_schema(sync_configuration_: SyncConfiguration, branch: str | None) -> Mapping[str, Any]:
     """An accessor for a destination without branches: ``branch`` is ``None``."""
-    del package_
+    del sync_configuration_
     return {} if branch is None else {"branch": branch}
 
 
@@ -138,7 +138,7 @@ def test_the_schema_accessor_takes_none_as_the_branch() -> None:
 
 def test_the_infrahub_accessor_refuses_a_read_without_a_branch() -> None:
     with pytest.raises(DestinationSchemaReadError) as refused:
-        capabilities_module._read_infrahub_destination_schema(package(), None)
+        capabilities_module._read_infrahub_destination_schema(sync_configuration(), None)
 
     assert refused.value.reason == "nobranch"
 

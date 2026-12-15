@@ -9,7 +9,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.product_store import (
     ProductProjection,
     ProductRun,
@@ -34,7 +34,7 @@ from infrahub_sync.service.orchestration import (
 )
 from infrahub_sync.service.schedules import ScheduleService
 from infrahub_sync.service.service import RunService
-from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import IDLE_SECONDS, TOKEN_NAME, AccountSpec, seed_accounts
 
@@ -163,16 +163,16 @@ class FakeOrchestration:
         return RunLogRead(expired=False)
 
 
-def package(name: str = "from-netbox", *, branch: str | None = None) -> ConfigurationPackage:
-    """Return a configuration package whose blocks each name a stored credential.
+def sync_configuration(name: str = "from-netbox", *, branch: str | None = None) -> SyncConfiguration:
+    """Return a sync configuration whose blocks each name a stored credential.
 
     With ``branch`` it declares its own destination branch. `schedule_api` stores the two
-    credentials, so its store accepts the package.
+    credentials, so its store accepts the sync configuration.
     """
     settings: dict[str, Any] = {"url": "https://infrahub.example"}
     if branch is not None:
         settings["branch"] = branch
-    return ConfigurationPackage.model_validate(
+    return SyncConfiguration.model_validate(
         {
             "format_version": 1,
             "configuration": {
@@ -276,7 +276,7 @@ class ScheduleApi:
                 "configuration_reference": f"{schedule.config_id}@{schedule.registry_version}",
                 "config_id": schedule.config_id,
                 "registry_version": schedule.registry_version,
-                "package_checksum": version.package_checksum,
+                "configuration_checksum": version.configuration_checksum,
                 "actor": schedule.owner,
                 "started_at": start + timedelta(seconds=1),
                 "phase": "accepted",
@@ -334,7 +334,7 @@ def schedule_api(  # noqa: PLR0913 - keyword-only settings of a test builder.
         projection = local_product_projection(tmp_path.resolve())
     seed_accounts(projection, accounts, environment_token=ADMIN_ACCOUNT_NAME in accounts)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    config_id = projection.create_configuration(package()).config_id
+    config_id = projection.create_configuration(sync_configuration()).config_id
     return restarted(
         ScheduleApi(projection, FakeOrchestration(), None, None, None, config_id),  # ty: ignore[invalid-argument-type]
         delivered=delivered,

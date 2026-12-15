@@ -1,10 +1,10 @@
-"""F3, since spec 031: a package that sets ``source.adapter`` stays readable and is refused.
+"""F3, since spec 031: a sync configuration that sets ``source.adapter`` stays readable and is refused.
 
 Earlier releases admitted an installed source adapter in ``source.adapter``. The field still
 parses, so a configuration version stored by an earlier release stays readable (FR-024a), and it
-is still part of the package identity. Validation refuses it at registration, and the loading
+is still part of the sync configuration identity. Validation refuses it at registration, and the loading
 step refuses a stored version at run start. A filesystem specification is refused when the
-package is parsed, as before.
+sync configuration is parsed, as before.
 """
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from infrahub_sync.configuration import (
-    ConfigurationPackage,
-    ConfigurationPackageParseError,
-    parse_configuration_package,
+    SyncConfiguration,
+    SyncConfigurationParseError,
+    parse_sync_configuration,
 )
-from tests.configuration.validation_packages import credential_package_data
+from tests.configuration.validation_configurations import credential_configuration_data
 from tests.runtime_schema.override_refusals import (
     assert_registration_refuses_the_override,
     assert_run_start_refuses_the_override,
@@ -49,7 +49,7 @@ FILESYSTEM_SOURCE_SPECS = (
 
 
 def _content(*, source_adapter: str | None = None, destination_adapter: str | None = None) -> dict[str, Any]:
-    content = copy.deepcopy(credential_package_data())
+    content = copy.deepcopy(credential_configuration_data())
     if source_adapter is not None:
         content["configuration"]["source"]["adapter"] = source_adapter
     if destination_adapter is not None:
@@ -59,51 +59,49 @@ def _content(*, source_adapter: str | None = None, destination_adapter: str | No
 
 @pytest.mark.parametrize("spec", INSTALLED_SOURCE_SPECS)
 def test_an_installed_source_adapter_still_parses_and_is_refused_at_registration(spec: str) -> None:
-    package = parse_configuration_package(_content(source_adapter=spec))
+    sync_configuration = parse_sync_configuration(_content(source_adapter=spec))
 
-    assert package.configuration.source.adapter == spec
-    assert_registration_refuses_the_override(package)
+    assert sync_configuration.configuration.source.adapter == spec
+    assert_registration_refuses_the_override(sync_configuration)
 
 
 @pytest.mark.parametrize("spec", FILESYSTEM_SOURCE_SPECS)
 def test_a_filesystem_source_adapter_is_refused(spec: str) -> None:
     with pytest.raises(
-        ConfigurationPackageParseError, match=r"/configuration/source/adapter: unsupported adapter specification"
+        SyncConfigurationParseError, match=r"/configuration/source/adapter: unsupported adapter specification"
     ):
-        parse_configuration_package(_content(source_adapter=spec))
+        parse_sync_configuration(_content(source_adapter=spec))
 
 
 @pytest.mark.parametrize("spec", INSTALLED_SOURCE_SPECS)
 def test_the_destination_adapter_is_never_customizable(spec: str) -> None:
     with pytest.raises(
-        ConfigurationPackageParseError, match=r"/configuration/destination/adapter: unsupported declared field"
+        SyncConfigurationParseError, match=r"/configuration/destination/adapter: unsupported declared field"
     ):
-        parse_configuration_package(_content(destination_adapter=spec))
+        parse_sync_configuration(_content(destination_adapter=spec))
 
 
 def test_adapters_path_stays_refused() -> None:
     content = _content(source_adapter="infrahub_sync.adapters.infrahub")
     content["configuration"]["adapters_path"] = ["/opt/adapters"]
 
-    with pytest.raises(
-        ConfigurationPackageParseError, match=r"/configuration/adapters_path: unsupported declared field"
-    ):
-        parse_configuration_package(content)
+    with pytest.raises(SyncConfigurationParseError, match=r"/configuration/adapters_path: unsupported declared field"):
+        parse_sync_configuration(content)
 
 
-def test_a_declared_source_adapter_enters_package_identity() -> None:
-    plain = parse_configuration_package(_content())
-    declared = parse_configuration_package(_content(source_adapter="infrahub_sync.adapters.infrahub"))
-    other = parse_configuration_package(_content(source_adapter="infrahub_sync.adapters.infrahub:InfrahubAdapter"))
+def test_a_declared_source_adapter_enters_configuration_identity() -> None:
+    plain = parse_sync_configuration(_content())
+    declared = parse_sync_configuration(_content(source_adapter="infrahub_sync.adapters.infrahub"))
+    other = parse_sync_configuration(_content(source_adapter="infrahub_sync.adapters.infrahub:InfrahubAdapter"))
 
     assert declared.checksum() != plain.checksum()
     assert declared.checksum() != other.checksum()
     assert declared.declared_content()["configuration"]["source"]["adapter"] == "infrahub_sync.adapters.infrahub"
 
 
-def test_a_package_without_a_source_adapter_keeps_its_exact_declared_content() -> None:
-    # Admitting the field must not change the identity of every package that omits it.
-    content = parse_configuration_package(_content()).declared_content()
+def test_a_configuration_without_a_source_adapter_keeps_its_exact_declared_content() -> None:
+    # Admitting the field must not change the identity of every sync configuration that omits it.
+    content = parse_sync_configuration(_content()).declared_content()
 
     assert "adapter" not in content["configuration"]["source"]
     assert "adapter" not in content["configuration"]["destination"]
@@ -150,6 +148,6 @@ def test_every_stored_declaration_is_refused_at_run_start_and_resolves_nothing(
 ) -> None:
     """An entry point with the declared name is published, and the run still loads nothing."""
     del registered_entry_point
-    package: ConfigurationPackage = parse_configuration_package(_content(source_adapter=spec))
+    sync_configuration: SyncConfiguration = parse_sync_configuration(_content(source_adapter=spec))
 
-    assert_run_start_refuses_the_override(package, tmp_path)
+    assert_run_start_refuses_the_override(sync_configuration, tmp_path)

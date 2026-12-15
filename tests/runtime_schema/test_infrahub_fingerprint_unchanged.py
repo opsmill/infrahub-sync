@@ -31,7 +31,7 @@ import copy
 from typing import TYPE_CHECKING, Any
 
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
-from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration import SyncConfiguration
 from infrahub_sync.plan.config_version import default_config_version
 from infrahub_sync.plan.derive import operations_from_diff
 from infrahub_sync.plan.models import (
@@ -145,8 +145,8 @@ _VALIDATE_SNAPSHOT: dict[str, Any] = {
 }
 
 
-def _validate_package_data() -> dict[str, Any]:
-    """The package of `tests/configuration/validation_packages.credential_package_data`."""
+def _validate_configuration_data() -> dict[str, Any]:
+    """The sync configuration of `tests/configuration/validation_configurations.credential_configuration_data`."""
     return {
         "format_version": 1,
         "configuration": {
@@ -166,11 +166,11 @@ def _validate_package_data() -> dict[str, Any]:
 
 
 def _validate_configuration(*, mapping: bool) -> SyncConfig:
-    data = _validate_package_data()
+    data = _validate_configuration_data()
     if mapping:
-        # `_mapping_package_data("InfraDevice")` of the validate test module.
+        # `_mapping_configuration_data("InfraDevice")` of the validate test module.
         data["configuration"]["schema_mapping"] = [{"name": "InfraDevice", "mapping": "dcim.devices"}]
-    return ConfigurationPackage.model_validate(data).configuration
+    return SyncConfiguration.model_validate(data).configuration
 
 
 def _fingerprint(configuration: SyncConfig, snapshot: dict[str, Any]) -> str:
@@ -186,7 +186,11 @@ EXPECTED_PROJECTION_GENERIC_FINGERPRINT = "b80e3fb720abba224bdeadecce525ed5be76e
 EXPECTED_VALIDATE_FINGERPRINT = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
 EXPECTED_VALIDATE_WITH_MAPPING_FINGERPRINT = "629f5b68e7106dcd1e39c29cb7b6b56be6ad9e59b717cd2d43e94abc4c175fb2"
 EXPECTED_DESTINATION_ONLY_PEER_PLAN_CHECKSUM = "19cb66e288985d069ee639bfa399c51e1995fbe3434f814932f706fd5e81e2d4"
-EXPECTED_RELATIONSHIP_UPDATE_PLAN_CHECKSUM = "175533f42c2e515f23fb09ea053ef44b883e524881f233609de61bae50ee050a"
+# Changed on purpose by the rename of the sync configuration (decision of 9 December 2026, no backward
+# compatibility): the plan artifact names the checksum of a configuration binding
+# `configuration_checksum`, not `package_checksum`. The value captured at `6f4840351` was
+# 175533f42c2e515f23fb09ea053ef44b883e524881f233609de61bae50ee050a.
+EXPECTED_RELATIONSHIP_UPDATE_PLAN_CHECKSUM = "b995480104f07c09e7c26d7441403e0de661e1ebda8d66082cd6e4125aaa5061"
 
 # --- The schema fingerprints ----------------------------------------------------------------------
 
@@ -220,9 +224,9 @@ _LINEAGE = PlanLineageRecord(
     source=LineageNodeRecord(kind="CoreAccount", name="sync-import"),
     protect=False,
 )
-# A registered plan's configuration binding: configuration id, registry version, package checksum.
-_PACKAGE_CHECKSUM = "5f2c9b1e7a4d3c8f5f2c9b1e7a4d3c8f5f2c9b1e7a4d3c8f5f2c9b1e7a4d3c8f"
-_CONFIGURATION_BINDING = ("cfg-0001", 1, _PACKAGE_CHECKSUM)
+# A registered plan's configuration binding: configuration id, registry version, sync configuration checksum.
+_CONFIGURATION_CHECKSUM = "5f2c9b1e7a4d3c8f5f2c9b1e7a4d3c8f5f2c9b1e7a4d3c8f5f2c9b1e7a4d3c8f"
+_CONFIGURATION_BINDING = ("cfg-0001", 1, _CONFIGURATION_CHECKSUM)
 
 
 def _destination_only_peer_operations() -> list[PlannedOperation]:
@@ -282,7 +286,7 @@ def test_the_relationship_update_plan_checksum_is_unchanged(tmp_path: Path) -> N
     manifest = write_plan_artifact(
         run_dir=tmp_path,
         run_id=_RUN_ID,
-        config_version=_PACKAGE_CHECKSUM,
+        config_version=_CONFIGURATION_CHECKSUM,
         source_snapshot=[],
         deletes_computed=True,
         operations=_relationship_update_operations(),

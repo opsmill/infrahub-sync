@@ -10,7 +10,7 @@ prints the URL and token banner for both datasets; `seed` also reports its loade
   against. The SQL dump is downloaded at a pinned commit, checked against a pinned SHA-256,
   and restored in place of the whole database. It is never committed.
 
-`invoke netbox.demo-package` writes a copy of the shipped `from-netbox` package that
+`invoke netbox.demo-sync_configuration` writes a copy of the shipped `from-netbox` sync configuration that
 points at this local NetBox and a local Infrahub. `invoke netbox.destroy` removes the
 containers and their volumes.
 
@@ -40,8 +40,8 @@ from typing import TYPE_CHECKING, Literal
 from invoke import Context, task
 
 from development.netbox.datasets.tier_data import validate_tier
-from infrahub_sync.demo import package as demo_package_rewrite
-from infrahub_sync.demo.errors import DemoPackageError
+from infrahub_sync.demo import sync_configuration as demo_configuration_rewrite
+from infrahub_sync.demo.errors import DemoConfigurationError
 
 from .utils import ESCAPED_REPO_PATH
 
@@ -105,13 +105,13 @@ Token.objects.create(
 print(f"Development API token created for {user.username!r}")
 """
 
-# The shipped `from-netbox` package names the public NetBox demo and a default Infrahub.
-# `netbox.demo-package` replaces exactly these two lines and leaves the rest byte for byte;
-# the rewrite lives in `infrahub_sync.demo.package`, shared with `infrahub-sync demo prepare netbox`.
-SHIPPED_PACKAGE = REPO_ROOT / "examples" / "netbox_to_infrahub" / "package.yml"
-LOCAL_PACKAGE = STATE_DIR / "from-netbox.local.yml"
-SHIPPED_NETBOX_URL = demo_package_rewrite.SHIPPED_NETBOX_URL
-SHIPPED_INFRAHUB_URL = demo_package_rewrite.SHIPPED_INFRAHUB_URL
+# The shipped `from-netbox` sync configuration names the public NetBox demo and a default Infrahub.
+# `netbox.demo-sync_configuration` replaces exactly these two lines and leaves the rest byte for byte;
+# the rewrite lives in `infrahub_sync.demo.sync_configuration`, shared with `infrahub-sync demo prepare netbox`.
+SHIPPED_CONFIGURATION = REPO_ROOT / "examples" / "netbox_to_infrahub" / "sync-configuration.yml"
+LOCAL_CONFIGURATION = STATE_DIR / "from-netbox.local.yml"
+SHIPPED_NETBOX_URL = demo_configuration_rewrite.SHIPPED_NETBOX_URL
+SHIPPED_INFRAHUB_URL = demo_configuration_rewrite.SHIPPED_INFRAHUB_URL
 # The local development stack (`development/docker-compose.yml`) and its one service
 # that reads a source. Its project name is fixed by the file's top-level `name:`.
 DEV_STACK_PROJECT = "infrahub-sync-dev"
@@ -456,16 +456,18 @@ def host_infrahub_url() -> str:
     return settings.infrahub.url
 
 
-def local_package_text(shipped: str, netbox: str, infrahub: str) -> str:
-    """The shipped package text with its NetBox and Infrahub URLs replaced.
+def local_configuration_text(shipped: str, netbox: str, infrahub: str) -> str:
+    """The shipped sync configuration text with its NetBox and Infrahub URLs replaced.
 
     Each shipped URL must appear exactly once as a `url:` setting; anything else means the
-    shipped package changed shape, and a guessed replacement could point the copy at the
+    shipped sync configuration changed shape, and a guessed replacement could point the copy at the
     public demo.
     """
     try:
-        return demo_package_rewrite.local_package_text(shipped, netbox, infrahub, source=str(SHIPPED_PACKAGE))
-    except DemoPackageError as error:
+        return demo_configuration_rewrite.local_configuration_text(
+            shipped, netbox, infrahub, source=str(SHIPPED_CONFIGURATION)
+        )
+    except DemoConfigurationError as error:
         raise NetboxError(str(error)) from error
 
 
@@ -582,9 +584,9 @@ def seed(context: Context, dataset: str = DEFAULT_DATASET, tier: str = "S") -> N
     print(f" - [{NAMESPACE}] NetBox tier {tier} ready")
 
 
-@task(name="demo-package")
-def demo_package(_context: Context, infrahub_url: str = "", dev_stack: bool = False) -> None:  # noqa: FBT001, FBT002 -- Invoke boolean flag idiom
-    """Write a copy of the `from-netbox` package for this NetBox and a local Infrahub.
+@task(name="demo-configuration")
+def demo_configuration(_context: Context, infrahub_url: str = "", dev_stack: bool = False) -> None:  # noqa: FBT001, FBT002 -- Invoke boolean flag idiom
+    """Write a copy of the `from-netbox` sync configuration for this NetBox and a local Infrahub.
 
     The copy keeps the shipped mapping and credential references and changes only the two
     URLs. Without `--dev-stack`, the URLs are the host addresses of this NetBox and of the
@@ -597,10 +599,10 @@ def demo_package(_context: Context, infrahub_url: str = "", dev_stack: bool = Fa
     destination = infrahub_url
     if not destination:
         destination = WORKER_INFRAHUB_URL if dev_stack else host_infrahub_url()
-    text = local_package_text(SHIPPED_PACKAGE.read_text(encoding="utf-8"), source, destination)
+    text = local_configuration_text(SHIPPED_CONFIGURATION.read_text(encoding="utf-8"), source, destination)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    LOCAL_PACKAGE.write_text(text, encoding="utf-8")
-    print(f" - [{NAMESPACE}] Wrote {LOCAL_PACKAGE}")
+    LOCAL_CONFIGURATION.write_text(text, encoding="utf-8")
+    print(f" - [{NAMESPACE}] Wrote {LOCAL_CONFIGURATION}")
     print(f"     NetBox:   {source}")
     print(f"     Infrahub: {destination}")
 

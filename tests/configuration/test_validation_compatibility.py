@@ -1,4 +1,4 @@
-"""The shipped refusal contract of ``validate_package_credentials``, pinned site by site.
+"""The shipped refusal contract of ``validate_configuration_credentials``, pinned site by site.
 
 The adapter and credential messages were observed by executing ``c767067``; store
 messages now follow the V3 memory-only policy. The accumulating core replaces the
@@ -7,7 +7,7 @@ the finding the shipped code would have raised first — the **execution-order**
 sort-order one. A drift in either the messages or the check order moves an assertion here.
 
 Each of the twelve shipped pins carries one defect, so none of them can see the order two
-*different* checks run in. ``CROSS_CHECK_REFUSALS`` covers that separately: each of its packages
+*different* checks run in. ``CROSS_CHECK_REFUSALS`` covers that separately: each of its sync configurations
 carries two defects that different checks report, so reordering those checks changes which
 message the wrapper raises and the pin moves.
 """
@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sync.configuration import CredentialConfigurationError, validate_package_credentials
+from infrahub_sync.configuration import CredentialConfigurationError, validate_configuration_credentials
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, PackagedDeclarationSource
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE
-from tests.configuration.validation_packages import credential_package_data, package
+from tests.configuration.validation_configurations import credential_configuration_data, sync_configuration
 from tests.declaration_sources import PROJECT_ADAPTER_NAMES
 
 if TYPE_CHECKING:
@@ -162,7 +162,7 @@ def _validator_refusal_and_inline_adapter_token(data: dict[str, Any]) -> None:
     data["configuration"]["schema_mapping"] = [{"name": "Device", "mapping": "https://evil.example/devices"}]
 
 
-# Two defects, reported by two different checks, in one package. Each pin names the check that
+# Two defects, reported by two different checks, in one sync configuration. Each pin names the check that
 # has to keep running first.
 CROSS_CHECK_REFUSALS: tuple[tuple[str, Callable[[dict[str, Any]], None], str], ...] = (
     (
@@ -189,17 +189,17 @@ def test_the_order_two_checks_run_in_decides_the_shipped_message(
     mutate: Callable[[dict[str, Any]], None],
     expected: str,
 ) -> None:
-    data = mutated_package_data(mutate)
+    data = mutated_configuration_data(mutate)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == expected
 
 
-def mutated_package_data(mutate: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-    """Return the valid package with the defect that `mutate` adds."""
-    data = credential_package_data()
+def mutated_configuration_data(mutate: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    """Return the valid sync configuration with the defect that `mutate` adds."""
+    data = credential_configuration_data()
     mutate(data)
     return data
 
@@ -212,10 +212,10 @@ def test_wrapper_reproduces_the_shipped_first_error_message(
     mutate: Callable[[dict[str, Any]], None],
     expected: str,
 ) -> None:
-    data = mutated_package_data(mutate)
+    data = mutated_configuration_data(mutate)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == expected
 
@@ -227,44 +227,44 @@ def test_every_validation_refusal_raises_one_exception_type(
 ) -> None:
     # OES-15: the unknown adapter used to escape as UnknownAdapterCapabilitiesError.
     del expected
-    data = mutated_package_data(mutate)
+    data = mutated_configuration_data(mutate)
 
     with pytest.raises(CredentialConfigurationError):
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
 
-def test_a_warning_only_package_does_not_raise() -> None:
-    # Errors prevent execution; warnings do not. A package whose only findings are
+def test_a_warning_only_configuration_does_not_raise() -> None:
+    # Errors prevent execution; warnings do not. A sync configuration whose only findings are
     # warnings validates with no wrapper raise, so registration cannot refuse it.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["omissions"] = [{"kind": "InfraDevice", "fields": ["serial_number"]}]
 
-    validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+    validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_the_wrapper_raises_the_first_error_even_when_warnings_precede_it() -> None:
     # The element-zero pin's one sanctioned re-reading: "the first finding" becomes "the
     # first *error* in execution order". A warning accumulates ahead of this error, and
     # the raised message is still the error's own.
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["schema_mapping"] = [{"name": "InfraDevice", "mapping": "dcim.devices"}]
     data["omissions"] = [{"kind": "InfraCircuit"}, {"kind": "InfraDevice"}]
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == "omission names content a schema mapping also maps"
 
 
 def test_a_legacy_defect_keeps_its_shipped_message_when_warnings_are_also_declared() -> None:
-    # The warning families run after the shipped execution order, so a package carrying a
+    # The warning families run after the shipped execution order, so a sync configuration carrying a
     # legacy defect raises the same message it raised before omissions existed.
-    data = credential_package_data()
+    data = credential_configuration_data()
     _undeclared_adapter_setting(data)
     data["omissions"] = [{"kind": "InfraDevice"}]
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
+        validate_configuration_credentials(sync_configuration(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == (
         "adapter 'netbox' contains unsupported declared settings for the source role: [\"bogus\"]"
@@ -287,16 +287,16 @@ def test_the_checkout_has_nine_source_adapter_projects() -> None:
 
 
 @pytest.mark.parametrize("name", PROJECT_ADAPTER_NAMES)
-def test_the_sync_package_alone_refuses_a_source_adapter_as_a_missing_adapter(name: str) -> None:
+def test_the_sync_configuration_alone_refuses_a_source_adapter_as_a_missing_adapter(name: str) -> None:
     """Every maintained source adapter left the Sync package (spec 031, T063 to T072).
 
     Without a registered version of the adapter, the declarations of the Sync package hold none, so
-    a package whose source names it is refused with `missing-adapter`.
+    a sync configuration whose source names it is refused with `missing-adapter`.
     """
-    data = credential_package_data()
+    data = credential_configuration_data()
     data["configuration"]["source"]["name"] = name
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data), declarations=PackagedDeclarationSource())
+        validate_configuration_credentials(sync_configuration(data), declarations=PackagedDeclarationSource())
 
     assert str(caught.value) == f"adapter '{name}' has no configuration capability declaration"

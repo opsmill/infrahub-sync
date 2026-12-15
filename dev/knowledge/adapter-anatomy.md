@@ -195,19 +195,19 @@ across models. See [Schema mapping](schema-mapping.md) for the field semantics.
 
 ### How the class is found
 
-A registered package selects its source adapter by `source.name` only. The facts of the adapter
+A registered sync configuration selects its source adapter by `source.name` only. The facts of the adapter
 come from a declaration, which Sync reads as data:
 
 - For a source adapter, the declaration is the `infrahub-sync-adapter.json` of the adapter version
   that the configuration uses. A new configuration uses the newest registered version that
-  supports the running Sync version. Registration and validation of a package whose source names an
+  supports the running Sync version. Registration and validation of a sync configuration whose source names an
   adapter with no registered version give the finding `missing-adapter`.
 - For `infrahub`, the declaration is `infrahub_sync/adapters/infrahub.adapter.json` in the Sync
-  package. The functions that read its schema and permissions and check its lineage live in
+  sync configuration. The functions that read its schema and permissions and check its lineage live in
   `infrahub_sync/configuration/capabilities.py` (`ADAPTER_CODE`), selected by the adapter name.
 
-Registration refuses a package that sets `source.adapter`, with the finding
-`adapter-override-not-supported`, and a package that sets `destination.adapter` or
+Registration refuses a sync configuration that sets `source.adapter`, with the finding
+`adapter-override-not-supported`, and a sync configuration that sets `destination.adapter` or
 `adapters_path` (`infrahub_sync/configuration/models.py`).
 
 A run of a registered configuration loads the classes in `adapter_files/loading.py`: it takes the
@@ -223,7 +223,7 @@ through `plugin_loader.py` instead. No route of a deployment starts such a run s
 Prefect flow was retired in 3.0; a test or a development script still can. The loader accepts a name, a filesystem path and class name
 (`adapter: ./path/to/file.py:MyAdapter`), a dotted import path (`adapter: my_pkg.adapters:MyAdapter`)
 and an installed package that exposes an `infrahub_sync.adapters` entry point. These forms apply to
-local development only; see [Local adapters](../../docs/docs/adapters/local-adapters.mdx).
+local development only; see [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx).
 
 ### See also
 

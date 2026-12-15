@@ -11,7 +11,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from infrahub_sync.product_store import local_product_projection
-from tests.configuration.validation_packages import package
+from tests.configuration.validation_configurations import sync_configuration
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,7 +30,7 @@ def _database(root: Path) -> Path:
 
 
 def test_a_new_database_has_no_worker_environments_table(tmp_path: Path) -> None:
-    local_product_projection(tmp_path).create_configuration(package())
+    local_product_projection(tmp_path).create_configuration(sync_configuration())
 
     with sqlite3.connect(_database(tmp_path)) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -41,7 +41,7 @@ def test_a_new_database_has_no_worker_environments_table(tmp_path: Path) -> None
 
 def test_a_database_of_an_earlier_build_opens_and_keeps_the_table_and_its_rows(tmp_path: Path) -> None:
     first = local_product_projection(tmp_path)
-    registered = first.create_configuration(package())
+    registered = first.create_configuration(sync_configuration())
     with sqlite3.connect(_database(tmp_path)) as connection:
         connection.execute(_EARLIER_TABLE)
         connection.execute("INSERT INTO worker_environments VALUES (?, ?, ?)", _EARLIER_ROW)

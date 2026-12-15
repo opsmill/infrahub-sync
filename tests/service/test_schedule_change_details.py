@@ -12,7 +12,7 @@ pytest.importorskip("fastapi")
 from infrahub_sync.client.models import ChangeScheduleRequest
 from infrahub_sync.product_store import AuditEvent, EventDetails, ScheduleSettingChange
 from infrahub_sync.product_store.models import ScheduleSettingName
-from tests.service.schedule_fixtures import ADMIN_TOKEN, ScheduleApi, headers, package, schedule_api
+from tests.service.schedule_fixtures import ADMIN_TOKEN, ScheduleApi, headers, schedule_api, sync_configuration
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -78,7 +78,7 @@ def test_a_change_that_alters_no_stored_value_records_an_empty_list(api: Schedul
 
 def test_several_changed_settings_are_listed_in_the_order_of_the_request_fields(api: ScheduleApi) -> None:
     created = api.create()
-    _version, added = api.projection.add_configuration_version(api.config_id, package("from-netbox-renamed"))
+    _version, added = api.projection.add_configuration_version(api.config_id, sync_configuration("from-netbox-renamed"))
     assert added
 
     event = _change(

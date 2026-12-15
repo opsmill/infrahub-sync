@@ -16,7 +16,7 @@ from infrahub_sync.configuration.runtime import (
     effective_destination_branch,
 )
 from infrahub_sync.configuration.validation import collect_findings
-from tests.configuration.validation_packages import package, package_data
+from tests.configuration.validation_configurations import configuration_data, sync_configuration
 from tests.declaration_sources import InMemoryDeclarationSource, packaged_declaration, project_declaration
 from tests.helpers.installed_destination import PEERINGMANAGER, parsed_destination_declaration
 
@@ -55,13 +55,13 @@ def _declarations() -> InMemoryDeclarationSource:
 
 
 def test_a_branch_setting_of_a_destination_without_branches_is_a_finding() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["destination"] = {
         "name": PEERINGMANAGER,
         "settings": {"url": "https://peering-manager.example", "auth_method": "none", "branch": "import"},
     }
 
-    findings = collect_findings(package(data), declarations=_declarations())
+    findings = collect_findings(sync_configuration(data), declarations=_declarations())
 
     assert ("destination-branch-unsupported", "/configuration/destination/settings/branch") in [
         (finding.code, finding.location) for finding in findings if finding.severity == "error"
@@ -69,19 +69,19 @@ def test_a_branch_setting_of_a_destination_without_branches_is_a_finding() -> No
 
 
 def test_a_branch_setting_of_the_infrahub_destination_is_no_finding() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["destination"]["settings"]["branch"] = "import"
 
-    findings = collect_findings(package(data), declarations=_declarations())
+    findings = collect_findings(sync_configuration(data), declarations=_declarations())
 
     assert "destination-branch-unsupported" not in {finding.code for finding in findings}
 
 
 def test_a_branch_setting_of_an_unknown_destination_reports_only_the_missing_adapter() -> None:
-    data = package_data()
+    data = configuration_data()
     data["configuration"]["destination"] = {"name": "Infrahub", "settings": {"branch": "import"}}
 
-    findings = collect_findings(package(data), declarations=_declarations())
+    findings = collect_findings(sync_configuration(data), declarations=_declarations())
 
     assert [
         (finding.code, finding.location)

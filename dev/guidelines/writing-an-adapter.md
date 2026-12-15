@@ -121,13 +121,13 @@ token = select_runtime_credential(settings, "token", ("NETBOX_TOKEN",))
   it from the lock of the project, unless Sync provides it.
 - Read each credential setting through `select_runtime_credential` in
   `infrahub_sync/configuration/credentials.py`, as the `aci`, `genericrestapi`, `nautobot`,
-  `netbox` and `prometheus` adapters and the Infrahub adapter do. For a registered package it
+  `netbox` and `prometheus` adapters and the Infrahub adapter do. For a registered sync configuration it
   returns the setting only: the worker filled it with the value that the Sync API released for the
-  run, and no environment variable is read. Outside a registered package, which is the direct
+  run, and no environment variable is read. Outside a registered sync configuration, which is the direct
   Prefect flow and direct adapter use, it reads the environment variables that the adapter names
   first and falls back to `settings`. Never hardcode, print, commit, or log a secret. Keep example
   configs sanitized.
-- A registered package names a stored credential in the block (`credential: <name>`) and holds
+- A registered sync configuration names a stored credential in the block (`credential: <name>`) and holds
   no credential setting ([ADR 0057](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md)). An adapter that gains a credential setting changes these places
   in one commit:
     - `credential_setting_paths` in `infrahub-sync-adapter.json` of the project, so that a value in

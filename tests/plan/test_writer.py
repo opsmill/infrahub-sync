@@ -205,9 +205,9 @@ def test_registered_configuration_binding_is_written_and_covered_by_checksum(tmp
     raw = json.loads(_manifest_path(tmp_path / RUN_ID).read_text(encoding="utf-8"))
     assert raw["config_id"] == binding[0]
     assert raw["registry_version"] == binding[1]
-    assert raw["package_checksum"] == binding[2]
+    assert raw["configuration_checksum"] == binding[2]
     assert manifest.plan_checksum != compute_plan_checksum(
-        {**raw, "package_checksum": "b" * 64}, _operations_path(tmp_path / RUN_ID).read_bytes()
+        {**raw, "configuration_checksum": "b" * 64}, _operations_path(tmp_path / RUN_ID).read_bytes()
     )
 
 
