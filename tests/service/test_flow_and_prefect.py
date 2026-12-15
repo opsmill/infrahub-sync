@@ -32,6 +32,7 @@ from prefect.exceptions import MissingContextError, ObjectNotFound
 from prefect.states import Cancelled, Cancelling, Failed, Pending, Running
 
 from infrahub_sync.execution import RunResult
+from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
 from infrahub_sync.orchestration import flow as direct_flow
 from infrahub_sync.orchestration.flow import infrahub_sync_run
 from infrahub_sync.plan.errors import (
@@ -42,7 +43,7 @@ from infrahub_sync.plan.errors import (
     UnaccountedIdentityComponentError,
     UnkeyedCreateRefusedError,
 )
-from infrahub_sync.plan.models import ApplyRecord, PlanManifest
+from infrahub_sync.plan.models import ApplyRecord, FailedOperation, PlanManifest
 from infrahub_sync.plan.review import SavedPlan
 from infrahub_sync.product_store import (
     ExecutionFinishWriteback,
@@ -1406,6 +1407,68 @@ def test_a_failure_whose_reach_is_unknown_stays_ambiguous(
     assert evidence["failed_operation_wrote"] is None
     assert evidence["may_have_partially_written"] is True
     assert stored.phase == "apply-interrupted"
+
+
+def _refused(operation_id: str, *, wrote: bool | None, message: str = "Refused") -> FailedOperation:
+    return FailedOperation(
+        operation_id=operation_id,
+        wrote=wrote,
+        message=message,
+        action="create",
+        kind="DcimDevice",
+        identity={"name": operation_id},
+    )
+
+
+@pytest.mark.usefixtures("_claimed_worker_execution")
+def test_a_named_operation_not_written_beside_an_unconfirmed_one_is_ambiguous(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Spec 040 T023: the verdict reads the whole record, not only the operation it names."""
+    record = ApplyRecord(
+        failed_operation="op-first",
+        failed_operations=(_refused("op-first", wrote=False),),
+        unconfirmed_operations=("op-second",),
+        last_sent_position=41,
+    )
+    evidence, stored = _apply_failure_outcome(
+        monkeypatch,
+        tmp_path,
+        run_id="run-040-mixed",
+        record=record,
+        cause=StaleDestinationIdError("the recorded id matches no object"),
+    )
+
+    assert evidence["failed_operation_wrote"] is False
+    assert evidence["may_have_partially_written"] is True
+    assert evidence["outcome"] == "ambiguous"
+    assert stored.phase == "apply-interrupted"
+    assert evidence["unconfirmed_operations"] == ["op-second"]
+    assert evidence["last_sent_position"] == 41
+    assert [failed["operation_id"] for failed in evidence["failed_operations"]] == ["op-first"]
+    for key in ("failed_operations", "unconfirmed_operations", "last_sent_position"):
+        assert stored.summary[key] == evidence[key]
+
+
+@pytest.mark.usefixtures("_claimed_worker_execution")
+def test_the_failure_record_caps_each_refused_operations_message(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    record = ApplyRecord(failed_operations=(_refused("op-long", wrote=None, message="x" * 5000),))
+    evidence, stored = _apply_failure_outcome(
+        monkeypatch,
+        tmp_path,
+        run_id="run-040-capped",
+        record=record,
+        cause=SDKGraphQLError(errors=[{"message": "refused"}]),
+    )
+
+    message = evidence["failed_operations"][0]["message"]
+    assert len(message) <= MAX_REJECTED_WRITE_MESSAGE
+    assert len(stored.summary["failed_operations"][0]["message"]) <= MAX_REJECTED_WRITE_MESSAGE
+    assert evidence["outcome"] == "ambiguous"
 
 
 @pytest.mark.usefixtures("_claimed_worker_execution")

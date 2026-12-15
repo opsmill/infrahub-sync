@@ -75,6 +75,59 @@ def test_runs_show_prints_what_the_stopped_apply_wrote_and_the_failed_operation(
     ) in lines
 
 
+def _grouped_apply_failure() -> dict[str, Any]:
+    """The record of a grouped apply (spec 040) with two refused operations and twenty not confirmed."""
+    failure = _stopped_apply_failure()
+    failure["failed_operations"] = [
+        {
+            "operation_id": "op_518aada155d790ad",
+            "action": "create",
+            "kind": "DcimDevice",
+            "identity": {"name": "edge-01"},
+            "wrote": None,
+            "message": "Violates uniqueness constraint 'name'",
+        },
+        {
+            "operation_id": "op_0000000000000002",
+            "action": "create",
+            "kind": "DcimDevice",
+            "identity": {"name": "edge-02"},
+            "wrote": None,
+            "message": "Refused",
+        },
+    ]
+    failure["unconfirmed_operations"] = [f"op_{index:016x}" for index in range(1000, 1020)]
+    failure["last_sent_position"] = 731
+    return failure
+
+
+def test_runs_show_prints_the_refused_and_unconfirmed_counts_of_a_grouped_apply(client: MagicMock) -> None:  # noqa: F811
+    """Spec 040, contracts/apply-record.md "CLI": after the failed operation line."""
+    resource = _run(operation="apply", phase="apply-interrupted", outcome="ambiguous")
+    stopped = resource.run.model_copy(update={"results": {"apply_failure": _grouped_apply_failure()}})
+    client.get_run.return_value = resource.model_copy(update={"run": stopped})
+
+    result = _invoke(client, "runs", "show", _RUN_ID)
+
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    failed = next(index for index, line in enumerate(lines) if line.startswith("failed operation: "))
+    assert lines[failed + 1] == "refused operations: 2 (first: op_518aada155d790ad create DcimDevice name=edge-01)"
+    assert lines[failed + 2] == "operations not confirmed: 20"
+
+
+def test_runs_show_prints_no_count_for_a_run_recorded_before_grouped_writes(client: MagicMock) -> None:  # noqa: F811
+    resource = _run(operation="apply", phase="apply-interrupted", outcome="ambiguous")
+    stopped = resource.run.model_copy(update={"results": {"apply_failure": _stopped_apply_failure()}})
+    client.get_run.return_value = resource.model_copy(update={"run": stopped})
+
+    result = _invoke(client, "runs", "show", _RUN_ID)
+
+    assert result.exit_code == 0, result.output
+    assert "refused operations" not in result.stdout
+    assert "operations not confirmed" not in result.stdout
+
+
 def test_a_second_apply_prints_the_conflict_refusal_and_the_next_step(client: MagicMock) -> None:  # noqa: F811
     client.apply.side_effect = APIError(409, "run-execution-conflict", run_id=_RUN_ID)
 

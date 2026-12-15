@@ -158,7 +158,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
 **Goal**: a partly failed group stops the apply with a record of each operation. **Independent test**:
 T018 and T019.
 
-- [ ] T018 [P] [US2] Write failing engine tests in `tests/plan/test_grouped_apply.py`:
+- [X] T018 [P] [US2] Write failing engine tests in `tests/plan/test_grouped_apply.py`:
     - one refused alias of 20, the answer's `data` holding the other 19 ids: 1 failed, 19 applied, no new
       group;
     - a transport error on the second of three groups in flight: the first and third groups' confirmed
@@ -176,7 +176,7 @@ T018 and T019.
     - an interrupt while an `Update` has delta pages left: no page is sent after the signal, and the
       operation is unconfirmed;
     - a refusal before any request keeps `wrote = False`
-- [ ] T019 [P] [US2] Write failing adapter tests in `tests/adapters/test_infrahub_grouped_writes.py` for the
+- [X] T019 [P] [US2] Write failing adapter tests in `tests/adapters/test_infrahub_grouped_writes.py` for the
   answer parsing of contracts/grouped-write-surface.md:
     - errors with `path[0]` aliases beside `data` with the ids of the other aliases;
     - an error that names no alias, an alias with `null` and no error, a body that is not JSON, a timeout;
@@ -188,7 +188,7 @@ T018 and T019.
     - an HTTP 429 without the header: not sent again, every write unconfirmed;
     - the stop signal set during the wait before a resend: no resend, every write refused with `wrote = False`;
     - messages that never contain the request's variables
-- [ ] T020 [US2] Implement the stop rules in `infrahub_sync/potenda/grouped_apply.py` (research R8, FR-011a):
+- [X] T020 [US2] Implement the stop rules in `infrahub_sync/potenda/grouped_apply.py` (research R8, FR-011a):
     - no new group after a failure, a lost lock or `should_stop()`;
     - on an operational failure or `should_stop()`, wait for the groups in flight without the stop signal;
     - on a lost lock, set the stop signal, then wait for the groups in flight;
@@ -196,17 +196,17 @@ T018 and T019.
       (`executor.shutdown(wait=True)`), record their outcomes;
     - `stopped(first not applied)`, then raise `OperationApplyFailedError` with the record, or the original
       exception with `apply_record` attached
-- [ ] T021 [US2] Implement the parsing of a group's answer and the resend after a shed HTTP 429 in
+- [X] T021 [US2] Implement the parsing of a group's answer and the resend after a shed HTTP 429 in
   `send_planned_group` of `infrahub_sync/adapters/infrahub.py` into `GroupOutcome` (`confirmed`, `refused`,
   `unconfirmed`), catching only `infrahub_sdk.exceptions.Error`, the `httpx` transport errors and the JSON
   decoding error of a body that is not JSON; a defect propagates
-- [ ] T022 [US2] In `infrahub_sync/potenda/__init__.py` (`_failure_reach_and_remedy` and the message), list the
+- [X] T022 [US2] In `infrahub_sync/potenda/__init__.py` (`_failure_reach_and_remedy` and the message), list the
   refused operations (first five, then a count) and say, for a refused create, that if its node already
   exists in Infrahub, a new plan records it as an update (FR-011)
-- [ ] T023 [US2] Store `failed_operations`, `unconfirmed_operations` and `last_sent_position` in the failure
+- [X] T023 [US2] Store `failed_operations`, `unconfirmed_operations` and `last_sent_position` in the failure
   record in `infrahub_sync/service/failure_cause.py` and `infrahub_sync/service/flow.py`, and settle a run
   with an unconfirmed operation as `interrupted`/`ambiguous`; tests in `tests/service/`
-- [ ] T024 [P] [US2] Print the refused and unconfirmed counts in `infrahub_sync/cli.py` (contracts/apply-record.md,
+- [X] T024 [P] [US2] Print the refused and unconfirmed counts in `infrahub_sync/cli.py` (contracts/apply-record.md,
   "CLI") and add the three optional fields with defaults to `infrahub_sync/client/models.py`; tests in
   `tests/cli/` and `tests/client/`, including a run recorded before this change
 

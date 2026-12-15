@@ -30,7 +30,7 @@ from infrahub_sync.client.models import (
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
 from infrahub_sync.plan.errors import OperationApplyFailedError
-from infrahub_sync.plan.models import ApplyRecord
+from infrahub_sync.plan.models import ApplyRecord, FailedOperation
 from infrahub_sync.potenda import InvalidRecord, SideLoadError
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError
 from infrahub_sync.runtime_schema.errors import DestinationBranchNotFoundError
@@ -40,6 +40,7 @@ from infrahub_sync.service.failure_cause import (
     MAX_DESTINATION_RESPONSE_READ_BYTES,
     RESUMABLE_WRITE_NEXT_ACTION,
     adapter_load_details,
+    failed_operations_evidence,
     failure_record,
     operator_cause,
     resumable_next_action,
@@ -1295,3 +1296,33 @@ def test_each_failed_write_type_decided_by_a_status_records_the_body(status: int
 
     assert recorded["failure_type"] == failure_type
     assert recorded["destination_response"] == _REQUIRED
+
+
+def test_the_refused_operations_of_a_failure_record_are_redacted_and_capped() -> None:
+    """Spec 040 T023: whatever the destination stored, the record holds no secret and no long text."""
+    secret = "a-run-secret-value-0123456789"  # noqa: S105  # a test value
+    record = ApplyRecord(
+        failed_operations=(
+            FailedOperation(
+                operation_id="op-1",
+                wrote=None,
+                message=f"Refused {secret} " + "y" * 5000,
+                action="create",
+                kind="DcimDevice",
+                identity={"name": "z" * 500},
+            ),
+        )
+    )
+
+    (failed,) = failed_operations_evidence(record, [secret])
+
+    assert secret not in failed["message"]
+    assert failed["message"].startswith("Refused ***")
+    assert len(failed["message"]) <= MAX_REJECTED_WRITE_MESSAGE
+    assert len(failed["identity"]["name"]) <= 128
+    assert (failed["operation_id"], failed["action"], failed["kind"], failed["wrote"]) == (
+        "op-1",
+        "create",
+        "DcimDevice",
+        None,
+    )

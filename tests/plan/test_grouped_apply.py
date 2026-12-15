@@ -12,17 +12,27 @@ from __future__ import annotations
 
 import logging
 import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 from infrahub_sdk.exceptions import GraphQLError
 
 from infrahub_sync.plan.canonical import canonical_json_bytes
-from infrahub_sync.plan.errors import OperationApplyFailedError, PeerNotFoundError
+from infrahub_sync.plan.errors import (
+    CreateKeyAmbiguousError,
+    CreateKeyUnfilterableError,
+    CreateNodeExistsError,
+    OperationApplyFailedError,
+    PeerNotFoundError,
+    StaleDestinationIdError,
+    WriteRequestShedError,
+)
 from infrahub_sync.plan.identity import canonical_identity, operation_id
-from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
+from infrahub_sync.plan.models import ApplyRecord, FailedOperation, PlannedOperation, RelationshipReference
 from infrahub_sync.plan.write_surface import (
     GroupedWriteDestination,
     GroupOutcome,
@@ -30,7 +40,11 @@ from infrahub_sync.plan.write_surface import (
     Refusal,
     WriteGroupLimits,
 )
-from infrahub_sync.potenda import OPERATIONAL_APPLY_FAILURES, Potenda
+from infrahub_sync.potenda import (
+    OPERATIONAL_APPLY_FAILURES,
+    Potenda,
+    _grouped_failure_text,  # noqa: PLC2701  # the failure text under test
+)
 from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
 from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
@@ -39,8 +53,6 @@ from tests.plan.ownership_fixtures import granted_ownership
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
-
-    from infrahub_sync.plan.models import ApplyRecord
 
 RUN_ID = "20261215T0900-4c1ab390"
 LOCATION = "LocationSite"
@@ -91,6 +103,7 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         on_answer: Callable[[tuple[int, ...]], None] | None = None,
         refuse: Mapping[int, Exception] | None = None,
         on_prepare: Callable[[int], None] | None = None,
+        answer: Callable[[tuple[int, ...], threading.Event], GroupOutcome | None] | None = None,
     ) -> None:
         self.limits = WriteGroupLimits(batch_size=batch_size, concurrency=concurrency)
         self.alone = frozenset(alone)
@@ -105,6 +118,11 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         # The write at a position is refused by the destination, with the error given for it.
         self.refuse = dict(refuse or {})
         self.on_prepare = on_prepare
+        # Answers a group in place of the default answer, with the stop signal the engine passed;
+        # `None` keeps the default answer.
+        self.answer = answer
+        # Whether the stop signal was set when each group answered, by its positions.
+        self.stop_at_answer: dict[tuple[int, ...], bool] = {}
         self.lock = threading.Lock()
         self.groups: list[tuple[int, ...]] = []
         self.answered: set[int] = set()
@@ -151,7 +169,6 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         )
 
     def send_planned_group(self, writes: Sequence[PreparedWrite], stop: threading.Event) -> GroupOutcome:
-        del stop
         positions = tuple(write.position for write in writes)
         with self.lock:
             self.groups.append(positions)
@@ -162,12 +179,16 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         gate = self.hold.get(positions[0])
         if gate is not None:
             gate.wait(GATE_TIMEOUT)
+        answered = None if self.answer is None else self.answer(positions, stop)
         with self.lock:
             self.active -= 1
             self.answered.update(positions)
             self.answer_order.append(positions)
+            self.stop_at_answer[positions] = stop.is_set()
         if self.on_answer is not None:
             self.on_answer(positions)
+        if answered is not None:
+            return answered
         refused = [position for position in positions if position in self.refuse]
         return GroupOutcome(
             confirmed={position: f"node-{position}" for position in positions if position not in self.refuse},
@@ -204,9 +225,16 @@ class _Ownership:
 class _Progress:
     """A progress observer double that records its calls, and checks that no commit runs ahead."""
 
-    def __init__(self, destination: _Destination, *, stop_at: int | None = None) -> None:
+    def __init__(
+        self,
+        destination: _Destination,
+        *,
+        stop_at: int | None = None,
+        on_should_stop: Callable[[int], None] | None = None,
+    ) -> None:
         self.destination = destination
         self.stop_at = stop_at
+        self.on_should_stop = on_should_stop
         self.calls: list[tuple[str, int]] = []
         self.should_stop_calls = 0
         self.threads: set[int] = set()
@@ -228,6 +256,8 @@ class _Progress:
     def should_stop(self) -> bool:
         self.threads.add(threading.get_ident())
         self.should_stop_calls += 1
+        if self.on_should_stop is not None:
+            self.on_should_stop(self.should_stop_calls)
         return self.stop_at is not None and self.should_stop_calls >= self.stop_at
 
 
@@ -639,6 +669,355 @@ def test_a_failed_grouped_apply_logs_its_counts_too(caplog: pytest.LogCaptureFix
     assert len(lines) == 1
     assert "groups_sent=0" in lines[0]
     assert "failed=1" in lines[0]
+
+
+# A failure in a group (T018, spec FR-011, FR-011a, research R8) -------------------------------------
+
+
+def _wait_for_stop(
+    on_stop: Callable[[tuple[int, ...]], GroupOutcome | None] | None = None,
+) -> Callable[[tuple[int, ...], threading.Event], GroupOutcome | None]:
+    """An answer that waits for the stop signal, as a group waiting before a resend or a delta page does."""
+
+    def answer(positions: tuple[int, ...], stop: threading.Event) -> GroupOutcome | None:
+        if positions != (0,):
+            return None
+        stopped = stop.wait(GATE_TIMEOUT)
+        return on_stop(positions) if stopped and on_stop is not None else None
+
+    return answer
+
+
+def _queueing_executor(queued: int) -> type[ThreadPoolExecutor]:
+    """An executor that leaves the group starting at `queued` pending, as a group queued behind busy threads."""
+
+    class _Queueing(ThreadPoolExecutor):
+        def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:  # noqa: ANN401
+            if args and args[0][0].position == queued:
+                return Future()
+            return super().submit(fn, *args, **kwargs)
+
+    return _Queueing
+
+
+def test_one_refused_alias_of_twenty_applies_the_other_nineteen_and_sends_no_new_group() -> None:
+    """Spec US2, scenario 1."""
+    operations = _creates(25)
+    error = GraphQLError(errors=[{"message": "Refused by the double.", "path": ["m7"]}])
+    destination = _Destination(batch_size=20, concurrency=1, refuse={7: error})
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations)
+
+    record = raised.value.apply_record
+    assert destination.groups == [tuple(range(20))]
+    assert len(record.applied_operations) == 19
+    assert operations[7].operation_id not in record.applied_operations
+    assert [failed.operation_id for failed in record.failed_operations] == [operations[7].operation_id]
+    assert record.failed_operations[0].message == "Refused by the double."
+    assert record.unconfirmed_operations == ()
+    assert record.last_sent_position == 19
+
+
+def test_a_transport_error_on_the_second_of_three_groups_leaves_only_that_group_unconfirmed() -> None:
+    """Spec US2, scenario 2: the first and third groups' confirmed operations are applied."""
+    third_sent = threading.Event()
+
+    def transport_error(positions: tuple[int, ...], stop: threading.Event) -> GroupOutcome | None:
+        del stop
+        if positions != (1,):
+            return None
+        return GroupOutcome(unconfirmed={1: "The request failed: ConnectError."}, errors={1: httpx.ConnectError("x")})
+
+    operations = _creates(3)
+    destination = _Destination(
+        batch_size=1,
+        concurrency=3,
+        hold={1: third_sent},
+        on_send=lambda _double, positions: third_sent.set() if positions == (2,) else None,
+        answer=transport_error,
+    )
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations)
+
+    record = raised.value.apply_record
+    assert destination.groups == [(0,), (1,), (2,)]
+    assert record.applied_operations == (operations[0].operation_id, operations[2].operation_id)
+    assert record.unconfirmed_operations == (operations[1].operation_id,)
+    assert record.failed_operation == operations[1].operation_id
+    assert record.failed_operation_wrote is None
+    assert record.may_have_partially_written is True
+    assert record.last_sent_position == 2
+    assert isinstance(raised.value.__cause__, httpx.ConnectError)
+
+
+def test_a_refused_first_group_answered_after_a_later_applied_one_commits_nothing() -> None:
+    """`committed` stops at the first position not applied, even when a later group is applied."""
+    second_answered = threading.Event()
+    operations = _creates(2)
+    destination = _Destination(
+        batch_size=1,
+        concurrency=2,
+        hold={0: second_answered},
+        on_answer=lambda positions: second_answered.set() if positions == (1,) else None,
+        refuse={0: GraphQLError(errors=[{"message": "Refused", "path": ["m0"]}])},
+    )
+    progress = _Progress(destination)
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations, progress=progress)
+
+    assert raised.value.apply_record.applied_operations == (operations[1].operation_id,)
+    assert progress.calls == [("stopped", 0)]
+
+
+def test_a_later_group_that_fails_stops_the_commits_at_its_position() -> None:
+    operations = _creates(3)
+    destination = _Destination(
+        batch_size=1, concurrency=1, refuse={2: GraphQLError(errors=[{"message": "Refused", "path": ["m0"]}])}
+    )
+    progress = _Progress(destination)
+
+    with pytest.raises(OperationApplyFailedError):
+        _apply(destination, operations, progress=progress)
+
+    assert progress.calls == [("committed", 0), ("committed", 1), ("stopped", 2)]
+
+
+def test_a_lost_write_lock_sets_the_stop_signal_and_waits_for_the_group_in_flight() -> None:
+    """Research R8: another execution may hold the lock, so the running group is told to stop, then awaited."""
+    operations = _creates(3)
+    destination = _Destination(batch_size=1, concurrency=2, answer=_wait_for_stop())
+
+    with pytest.raises(_LockLostError) as raised:
+        _apply(destination, operations, ownership=_Ownership(lose_at=2))
+
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert destination.groups == [(0,)]
+    assert destination.stop_at_answer == {(0,): True}
+    assert record.applied_operations == (operations[0].operation_id,)
+    assert record.last_sent_position == 0
+
+
+def test_should_stop_lets_the_group_in_flight_finish_without_the_stop_signal() -> None:
+    """Research R8: the lock is still held, so the running group finishes its resends and delta pages."""
+    released = threading.Event()
+    operations = _creates(3)
+    destination = _Destination(batch_size=1, concurrency=2, hold={0: released})
+    progress = _Progress(destination, stop_at=2, on_should_stop=lambda calls: released.set() if calls == 2 else None)
+
+    with pytest.raises(ApplyProgressLostError) as raised:
+        _apply(destination, operations, progress=progress)
+
+    assert destination.groups == [(0,)]
+    assert destination.stop_at_answer == {(0,): False}
+    assert raised.value.apply_record.applied_operations == (operations[0].operation_id,)
+
+
+def test_a_refused_alias_in_another_group_lets_the_group_in_flight_finish_without_the_stop_signal() -> None:
+    second_answered = threading.Event()
+    operations = _creates(3)
+    destination = _Destination(
+        batch_size=1,
+        concurrency=2,
+        hold={0: second_answered},
+        on_answer=lambda positions: second_answered.set() if positions == (1,) else None,
+        refuse={1: GraphQLError(errors=[{"message": "Refused", "path": ["m0"]}])},
+    )
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations)
+
+    record = raised.value.apply_record
+    assert destination.groups == [(0,), (1,)]
+    assert destination.stop_at_answer == {(0,): False, (1,): False}
+    assert record.applied_operations == (operations[0].operation_id,)
+    assert [failed.operation_id for failed in record.failed_operations] == [operations[1].operation_id]
+
+
+@pytest.mark.parametrize("raised_exception", [KeyboardInterrupt(), TypeError("a defect")], ids=["interrupt", "defect"])
+def test_an_interrupt_or_a_defect_cancels_the_queued_group_and_stops_the_running_one_before_it_raises(
+    monkeypatch: pytest.MonkeyPatch, raised_exception: BaseException
+) -> None:
+    """Spec FR-011a: queued groups cancelled, the stop signal set before the wait, the error re-raised after it."""
+    from infrahub_sync.potenda import grouped_apply
+
+    monkeypatch.setattr(grouped_apply, "ThreadPoolExecutor", _queueing_executor(queued=1))
+    operations = _creates(4)
+    destination = _Destination(batch_size=1, concurrency=3, answer=_wait_for_stop(), raise_at={2: raised_exception})
+
+    with pytest.raises(type(raised_exception)) as raised:
+        _apply(destination, operations)
+
+    assert raised.value is raised_exception
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    # The running group saw the stop signal and returned before the error was raised.
+    assert destination.groups == [(0,)]
+    assert destination.stop_at_answer == {(0,): True}
+    assert record.applied_operations == (operations[0].operation_id,)
+    # The queued group was cancelled, so it was never sent and is not counted as sent.
+    assert record.last_sent_position == 0
+    assert operations[1].operation_id not in record.unconfirmed_operations
+    assert record.failed_operation == operations[2].operation_id
+    assert type(raised_exception).__name__ in record.failed_operations[0].message
+
+
+def test_an_interrupt_while_a_group_waits_to_resend_after_http_429_refuses_it_as_not_written() -> None:
+    """Research R8: the wait ends on the signal, nothing is sent again, and only shed answers were received."""
+    operations = _creates(3)
+
+    def refused_unsent(positions: tuple[int, ...]) -> GroupOutcome:
+        return GroupOutcome(
+            refused={
+                position: Refusal(message="Not sent again: the apply stopped.", wrote=False) for position in positions
+            }
+        )
+
+    destination = _Destination(
+        batch_size=1, concurrency=2, answer=_wait_for_stop(refused_unsent), raise_at={1: KeyboardInterrupt()}
+    )
+
+    with pytest.raises(KeyboardInterrupt) as raised:
+        _apply(destination, operations)
+
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert destination.stop_at_answer == {(0,): True}
+    assert record.failed_operation == operations[0].operation_id
+    assert record.failed_operation_wrote is False
+    assert record.applied_operations == ()
+    assert record.unconfirmed_operations == ()
+
+
+def test_an_interrupt_while_an_update_has_delta_pages_left_leaves_it_unconfirmed() -> None:
+    operations = _creates(3)
+
+    def cut_short(positions: tuple[int, ...]) -> GroupOutcome:
+        return GroupOutcome(unconfirmed=dict.fromkeys(positions, "The apply stopped before every delta page."))
+
+    destination = _Destination(
+        batch_size=1, concurrency=2, answer=_wait_for_stop(cut_short), raise_at={1: KeyboardInterrupt()}
+    )
+
+    with pytest.raises(KeyboardInterrupt) as raised:
+        _apply(destination, operations)
+
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert record.unconfirmed_operations == (operations[0].operation_id,)
+    assert record.may_have_partially_written is True
+
+
+def test_a_refusal_before_any_request_keeps_wrote_false_beside_a_group_in_flight() -> None:
+    """Spec US2, scenario 3."""
+    operations = _creates(3)
+    refusal = PeerNotFoundError("Operation 'x': no peer matches.", peer_kind=LOCATION)
+    destination = _Destination(batch_size=1, concurrency=2, raise_at={1: refusal})
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations)
+
+    record = raised.value.apply_record
+    assert record.failed_operation == operations[1].operation_id
+    assert record.failed_operation_wrote is False
+    assert record.failed_operations[0].wrote is False
+    assert record.applied_operations == (operations[0].operation_id,)
+    assert raised.value.__cause__ is refusal
+
+
+# The failure's message and next action (T022, spec FR-011) -----------------------------------------
+
+
+def _failed(operation: PlannedOperation, *, wrote: bool | None, message: str = "Refused") -> FailedOperation:
+    return FailedOperation(
+        operation_id=operation.operation_id,
+        wrote=wrote,
+        message=message,
+        action=operation.action,
+        kind=operation.kind,
+        identity=dict(operation.identity),
+    )
+
+
+def test_a_refused_create_says_that_a_new_plan_records_an_existing_node_as_an_update() -> None:
+    create = _operation("edge-01", kind=DEVICE)
+    record = ApplyRecord(failed_operations=(_failed(create, wrote=None, message="Violates uniqueness constraint 'x'"),))
+
+    summary, reach, next_action = _grouped_failure_text(None, record, destination=None)
+
+    assert summary == "a refusal by the destination"
+    assert f"{create.operation_id} create {DEVICE} name=edge-01" in reach
+    assert "Violates uniqueness constraint 'x'" in reach
+    assert "if its node already exists in Infrahub, a new plan records it as an update" in reach
+    assert "converges" not in reach
+    assert next_action is not None
+    assert "converges" not in next_action
+
+
+def test_the_refused_operations_are_listed_five_then_counted() -> None:
+    creates = _creates(7)
+    record = ApplyRecord(failed_operations=tuple(_failed(operation, wrote=None) for operation in creates))
+
+    _summary, reach, _next_action = _grouped_failure_text(None, record, destination=None)
+
+    for operation in creates[:5]:
+        assert operation.operation_id in reach
+    for operation in creates[5:]:
+        assert operation.operation_id not in reach
+    assert "and 2 more" in reach
+
+
+def test_a_first_operation_proven_not_written_beside_an_unconfirmed_one_is_not_reported_as_harmless() -> None:
+    """The record names the first operation, which wrote nothing, but a later one may have written."""
+    first, second = _creates(2)
+    refusal = PeerNotFoundError("Operation 'x': no peer matches.", peer_kind=LOCATION)
+    record = ApplyRecord(
+        failed_operation=first.operation_id,
+        failed_operations=(_failed(first, wrote=False),),
+        unconfirmed_operations=(second.operation_id,),
+    )
+
+    _summary, reach, next_action = _grouped_failure_text(refusal, record, destination=None)
+
+    assert record.failed_operation_wrote is False
+    assert "otherwise as it was" not in reach
+    assert "not confirmed" in reach
+    assert next_action != OperationApplyFailedError.NOT_WRITTEN_NEXT_ACTION
+    assert next_action is not None
+    assert "converges" not in next_action
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        StaleDestinationIdError("The id matches no node."),
+        CreateKeyAmbiguousError(kind=DEVICE, key={"name": "edge-01"}, count=2),
+        CreateKeyUnfilterableError(kind=DEVICE, component="site"),
+        CreateNodeExistsError(kind=DEVICE, key={"name": "edge-01"}, node_id="node-1"),
+        WriteRequestShedError("Not sent again: Infrahub answered HTTP 429 under load."),
+    ],
+    ids=["stale-id", "key-ambiguous", "key-unfilterable", "node-exists", "shed"],
+)
+def test_a_refusal_with_its_own_remedy_keeps_it(error: Exception) -> None:
+    operation = _operation("edge-01", kind=DEVICE)
+    record = ApplyRecord(failed_operations=(_failed(operation, wrote=False),))
+
+    _summary, reach, next_action = _grouped_failure_text(error, record, destination=None)
+
+    assert next_action == error.next_action  # ty: ignore[unresolved-attribute]
+    assert "wrote nothing" in reach
+
+
+def test_an_unconfirmed_operation_is_not_told_to_re_apply_the_same_plan() -> None:
+    operation = _operation("edge-01", kind=DEVICE)
+    record = ApplyRecord(unconfirmed_operations=(operation.operation_id,))
+
+    summary, reach, next_action = _grouped_failure_text(None, record, destination=None)
+
+    assert summary == "a write whose outcome the destination did not confirm"
+    assert "converges" not in reach
+    assert next_action is not None
+    assert "new plan" in next_action
+    assert "converges" not in next_action
 
 
 # Through `Potenda.apply_plan` (T014) -----------------------------------------------------------

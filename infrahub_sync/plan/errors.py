@@ -416,6 +416,24 @@ class StaleDestinationIdError(PlanArtifactError):
     )
 
 
+class WriteRequestShedError(PlanArtifactError):
+    """Infrahub shed a write request under load and ran none of its mutations (spec 040, FR-021, research R8).
+
+    Infrahub writes an HTTP 429 answer with the header `X-Infrahub-Admission: shed` before any
+    handler runs, so the request wrote nothing. Raised when the resends of such a request are
+    used up, are turned off, or end because the apply stopped. A relationship change sent after
+    its node's `Update` was confirmed has `wrote` set to `None` after construction: the node was written.
+    """
+
+    wrote: bool | None = False
+
+    next_action = (
+        "Infrahub refused the write request under load and ran none of its mutations. Wait until Infrahub "
+        "is less busy, or lower `write_concurrency` or `write_batch_size` in a new configuration version, "
+        "then re-run `plan` and apply the new plan."
+    )
+
+
 def _render_key(key: Mapping[str, Any]) -> str:
     """A create key as `component=value` pairs, in the order the key lists them."""
     return ", ".join(f"{component}={value}" for component, value in key.items())
@@ -697,7 +715,9 @@ class OperationApplyFailedError(PlanArtifactError):
 
     def __init__(self, message: str, *, apply_record: ApplyRecord, next_action: str | None = None) -> None:
         effective = next_action
-        if effective is None and apply_record.failed_operation_wrote is False:
+        # Read from the whole record: with groups (spec 040), the named operation can be proven not
+        # written while another refused or unconfirmed operation may have written.
+        if effective is None and not apply_record.may_have_partially_written:
             effective = self.NOT_WRITTEN_NEXT_ACTION
         super().__init__(message, next_action=effective)
         self.apply_record = apply_record

@@ -3,12 +3,14 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import random
 import re
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from inspect import signature
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -70,6 +72,7 @@ from infrahub_sync.plan.errors import (
     StaleDestinationIdError,
     UnaccountedIdentityComponentError,
     UnkeyedCreateRefusedError,
+    WriteRequestShedError,
 )
 from infrahub_sync.plan.identity import canonical_identity
 from infrahub_sync.plan.keying import (
@@ -164,6 +167,22 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
 DEFAULT_WRITE_BATCH_SIZE = 1
 DEFAULT_WRITE_CONCURRENCY = 1
 _WRITE_GROUP_SETTINGS = ("write_batch_size", "write_concurrency")
+# The settings of the adapter's own resend of a write request after a shed HTTP 429, and their
+# defaults (spec 040, research R8, R11): the SDK's defaults, except 30 resends, as #485 set.
+_RATE_LIMIT_SETTINGS = (
+    "rate_limit_retry_enabled",
+    "rate_limit_max_retries",
+    "rate_limit_backoff_base",
+    "rate_limit_backoff_max",
+)
+DEFAULT_RATE_LIMIT_MAX_RETRIES = 30
+_DEFAULT_RATE_LIMIT_BACKOFF_BASE = 0.5
+_DEFAULT_RATE_LIMIT_BACKOFF_MAX = 60.0
+# The header and value Infrahub's admission layer writes on an HTTP 429 answer it sends before any
+# handler runs (research R8). Only such an answer proves the request wrote nothing.
+_ADMISSION_HEADER = "X-Infrahub-Admission"
+_ADMISSION_SHED = "shed"
+_HTTP_TOO_MANY_REQUESTS = 429
 # The tracker of a group request (research R4).
 _GROUP_TRACKER = "mutation-planned-group"
 # Guards the lazy build of the client of mutation requests, which a worker thread may reach.
@@ -1251,7 +1270,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
 
         sdk_config = infrahub_sdk_config(settings, url=infrahub_url, token=infrahub_token, branch=infrahub_branch)
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
-        self.write_settings = {name: settings.get(name) for name in _WRITE_GROUP_SETTINGS}
+        self.write_settings = {name: settings.get(name) for name in (*_WRITE_GROUP_SETTINGS, *_RATE_LIMIT_SETTINGS)}
         # `parallel_read_kinds` of 3.0.0a7 has no effect: a valid list registers and is ignored.
 
         # Parsed here, resolved against the destination by `resolve_lineage` at the start of
@@ -1397,8 +1416,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
     def _read_import_account(self) -> ImportAccount:
         """Return the account behind the token, read with one `AccountProfile` query.
 
-        No `operation_name` is passed: `execute_graphql` takes it from infrahub-sdk 1.22 only,
-        and the project supports 1.18. The query names its one operation, so none is needed.
+        No `operation_name` is passed: the query names its one operation, so none is needed.
+        (`execute_graphql` takes one from infrahub-sdk 1.22; the project requires 1.23 or later.)
         """
         return _import_account_from_profile(self.client.execute_graphql(query=IMPORT_ACCOUNT_QUERY))
 
@@ -2724,17 +2743,70 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 self._group_client = client
         return client
 
-    def _post_mutation(self, *, query: str, variables: Mapping[str, Any], tracker: str) -> httpx.Response:
-        """Send one mutation request through the client of mutation requests and return the raw answer."""
+    def _shed_resend_policy(self) -> _ShedResendPolicy:
+        """The four `rate_limit_*` settings of the adapter's resend after a shed HTTP 429, or their defaults.
+
+        Read from the destination settings; each absent setting takes the SDK's default, except
+        `rate_limit_max_retries`, which is 30 (research R11). The settings are checked when a
+        configuration is registered (task T033 of spec 040).
+        """
+        settings = getattr(self, "write_settings", None) or {}
+
+        def setting(name: str, *, default: Any) -> Any:  # a setting is any YAML value
+            value = settings.get(name)
+            return default if value is None else value
+
+        return _ShedResendPolicy(
+            enabled=bool(setting("rate_limit_retry_enabled", default=True)),
+            max_retries=int(setting("rate_limit_max_retries", default=DEFAULT_RATE_LIMIT_MAX_RETRIES)),
+            backoff_base=float(setting("rate_limit_backoff_base", default=_DEFAULT_RATE_LIMIT_BACKOFF_BASE)),
+            backoff_max=float(setting("rate_limit_backoff_max", default=_DEFAULT_RATE_LIMIT_BACKOFF_MAX)),
+        )
+
+    def _post_mutation(
+        self, *, query: str, variables: Mapping[str, Any], tracker: str, stop: threading.Event
+    ) -> httpx.Response:
+        """Send one mutation request through the client of mutation requests and return the raw answer.
+
+        An HTTP 429 answer with `X-Infrahub-Admission: shed` was written before any handler ran,
+        so the request is sent again after the wait the answer gives (research R8, FR-021): at
+        most `rate_limit_max_retries` times, each wait at most `rate_limit_backoff_max`. The wait
+        is `stop.wait(delay)`, so the stop signal ends it, and nothing is sent after it. Every
+        other answer, an HTTP 429 without the header included, is returned as it is.
+
+        Raises:
+            _ShedAnswerError: the last answer was a shed HTTP 429 and no resend follows, because the
+                resends are used up or off, or the stop signal was set during the wait. None of
+                the request's mutations ran.
+        """
         client = self._mutation_client()
         payload: dict[str, Any] = {"query": query}
         if variables:
             payload["variables"] = dict(variables)
-        return client._post(
-            url=client._graphql_url(branch_name=client.default_branch),
-            payload=payload,
-            headers=client._request_headers(tracker=tracker),
-        )
+        policy = self._shed_resend_policy()
+        resends = 0
+        while True:
+            response = client._post(
+                url=client._graphql_url(branch_name=client.default_branch),
+                payload=payload,
+                headers=client._request_headers(tracker=tracker),
+            )
+            if not _is_shed_answer(response):
+                return response
+            if not policy.enabled or resends >= policy.max_retries:
+                msg = (
+                    f"Not sent again: Infrahub answered HTTP 429 under load {resends + 1} time(s) before any "
+                    "handler ran, so none of the mutations of this request ran."
+                )
+                raise _ShedAnswerError(msg, stopped=False)
+            delay = policy.delay(resends, response.headers.get("Retry-After"))
+            resends += 1
+            if stop.wait(delay):
+                msg = (
+                    "Not sent again: the apply stopped while waiting to resend after HTTP 429, and none of the "
+                    "mutations of this request ran."
+                )
+                raise _ShedAnswerError(msg, stopped=True)
 
     def _send_group(  # one branch for each kind of answer of research R4
         self, *, writes: Sequence[PreparedWrite], stop: threading.Event
@@ -2750,8 +2822,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         query, variables = _render_group_request(writes)
         secrets = getattr(self, "_message_secrets", ())
         try:
-            response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER)
+            response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER, stop=stop)
             body = _decode_mutation_answer(response)
+        except _ShedAnswerError as shed:
+            # Only shed answers were received, so no mutation of the group ran (research R8).
+            for write in writes:
+                answer.refuse(write, Refusal(message=shed.message, wrote=False), WriteRequestShedError(shed.message))
+            return answer
         except (InfrahubSDKError, httpx.HTTPError) as exc:
             for write in writes:
                 answer.leave_unconfirmed(write, f"The request failed: {type(exc).__name__}.", exc)
@@ -2800,6 +2877,16 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         for delta in write.deltas:
             try:
                 sent = self._write_relationship_delta(node_id=node_id, delta=delta, stop=stop)
+            except _ShedAnswerError as shed:
+                if shed.stopped:
+                    sent = False
+                else:
+                    # The node's `Update` ran, and earlier pages may have: not proven unwritten.
+                    error = WriteRequestShedError(shed.message)
+                    error.wrote = None
+                    message = f"A relationship change of {delta.field!r} failed after the node was written: {shed}"
+                    answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=None), error)
+                    return
             except (InfrahubSDKError, httpx.HTTPError) as exc:
                 message = (
                     f"A relationship change of {delta.field!r} failed after the node was written: {_error_text(exc)}"
@@ -2832,7 +2919,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 query = _RELATIONSHIP_DELTA_QUERY.format(mutation=mutation)
                 variables = {"data": {"id": node_id, "name": delta.field, "nodes": edges[start : start + page_size]}}
                 response = self._post_mutation(
-                    query=query, variables=variables, tracker=f"mutation-relationship-{mutation.lower()}-{delta.field}"
+                    query=query,
+                    variables=variables,
+                    tracker=f"mutation-relationship-{mutation.lower()}-{delta.field}",
+                    stop=stop,
                 )
                 body = _decode_mutation_answer(response)
                 if body.get("errors"):
@@ -3165,6 +3255,65 @@ class _RelationshipDelta:
 _RELATIONSHIP_DELTA_QUERY = "mutation ($data: RelationshipNodesInput!) {{ {mutation}(data: $data) {{ ok }} }}"
 
 
+class _ShedAnswerError(Exception):
+    """A write request whose last answer was a shed HTTP 429, with no resend to follow (research R8).
+
+    `stopped` is true when the stop signal ended the wait before a resend. `message` is fixed
+    text of this module, never a request or an answer.
+    """
+
+    def __init__(self, message: str, *, stopped: bool) -> None:
+        super().__init__(message)
+        self.message = message
+        self.stopped = stopped
+
+
+@dataclass(frozen=True)
+class _ShedResendPolicy:
+    """The adapter's resend of a write request after a shed HTTP 429: the four `rate_limit_*` settings."""
+
+    enabled: bool
+    max_retries: int
+    backoff_base: float
+    backoff_max: float
+
+    def delay(self, attempt: int, retry_after: str | None) -> float:
+        """The wait before resend number `attempt + 1`, the rule of the SDK's `RateLimitRetryHandler.next_delay`.
+
+        The answer's `Retry-After`, at most `backoff_max`; without it, a wait drawn at random
+        between 0 and `min(backoff_max, backoff_base * 2 ** attempt)`.
+        """
+        seconds = _retry_after_seconds(retry_after)
+        if seconds is not None:
+            return min(seconds, self.backoff_max)
+        ceiling = min(self.backoff_max, self.backoff_base * (2 ** min(attempt, 63)))
+        return random.uniform(0, ceiling)  # noqa: S311  # a jitter, not a secret
+
+
+def _retry_after_seconds(header: str | None) -> float | None:
+    """The wait a `Retry-After` header gives, in seconds (RFC 7231: seconds or a date), or `None`."""
+    value = header.strip() if header else ""
+    if not value:
+        return None
+    if value.isdigit():
+        return float(int(value))
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return max(0.0, (moment - datetime.now(UTC)).total_seconds())
+
+
+def _is_shed_answer(response: httpx.Response) -> bool:
+    """Whether the answer is an HTTP 429 that Infrahub's admission layer wrote before any handler ran."""
+    return (
+        response.status_code == _HTTP_TOO_MANY_REQUESTS
+        and response.headers.get(_ADMISSION_HEADER, "").strip().lower() == _ADMISSION_SHED
+    )
+
+
 @dataclass
 class _GroupAnswer:
     """The outcome of one group request: `GroupOutcome`'s three mappings, and the error of each write not confirmed.
@@ -3251,7 +3400,18 @@ def _decode_mutation_answer(response: httpx.Response) -> Mapping[str, Any]:
         AuthenticationError: HTTP 401 or 403.
         URLNotFoundError: HTTP 404.
         JsonDecodeError: a body that is not JSON.
+        Error: HTTP 429 without Infrahub's shed marker, for example from a proxy: whether a
+            handler ran is not known, so the request is not sent again (FR-021).
     """
+    if response.status_code == _HTTP_TOO_MANY_REQUESTS:
+        msg = (
+            f"The destination answered HTTP 429 without the header {_ADMISSION_HEADER}: {_ADMISSION_SHED}, "
+            "so whether the request ran is not known."
+        )
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise InfrahubSDKError(msg) from exc
     if response.status_code in {401, 403}:
         # Raised from the `httpx.HTTPStatusError`, as `execute_graphql` raises it, so the status and
         # the server's message stay on `__cause__.response`, where `classify_infrahub_error` reads a

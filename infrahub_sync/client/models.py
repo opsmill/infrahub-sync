@@ -1550,6 +1550,23 @@ class FailedOperationDetailResource(_ResourceModel):
     identity: dict[str, Any] | None = None
 
 
+class FailedOperationResource(_ResourceModel):
+    """One operation a grouped apply's failure record names as refused (spec 040, contracts/apply-record.md).
+
+    `wrote` is `False` when the refusal is proven not to have written, `None` when that is not
+    known. `message` is the destination's message or the refusal's, redacted and capped by the
+    worker; the reader sets no bound of its own, so a record it cannot validate is never dropped
+    for its length.
+    """
+
+    operation_id: str = Field(min_length=1)
+    action: str | None = None
+    kind: str | None = None
+    identity: dict[str, Any] | None = None
+    wrote: bool | None = None
+    message: str | None = None
+
+
 class FailureAdapterResource(_ResourceModel):
     """The adapter that a run could not load: its name, and its version when the configuration uses one."""
 
@@ -1607,6 +1624,12 @@ class StageFailureResource(_ResourceModel):
     # `None` in a record written before this field existed; `applied_operations` then counts.
     operations_written: int | None = Field(default=None, ge=0)
     failed_operation_detail: FailedOperationDetailResource | None = None
+    # Spec 040: each operation refused, each operation sent whose outcome is not known, both in plan
+    # order, and the highest plan position the execution sent. A record written before this change
+    # has none of them: empty lists and `None`.
+    failed_operations: tuple[FailedOperationResource, ...] = ()
+    unconfirmed_operations: tuple[str, ...] = ()
+    last_sent_position: int | None = Field(default=None, ge=0)
     # The Sync run whose session held the configuration's write guard when this write's wait for
     # it ended (`write_guard_contended`), confirmed in the run records. `None` when it is not known.
     # Validated like every other run ID, so the CLI and the web interface never name a malformed one.

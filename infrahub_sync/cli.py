@@ -2053,6 +2053,14 @@ def _failure_lines(failure: Mapping[str, Any], record: StageFailureResource | No
         identity = _identity_text(detail.identity or {})
         partial = " (may have written part of its change)" if failure.get("may_have_partially_written") is True else ""
         yield f"failed operation: {failed_operation} {detail.action} {detail.kind}{' ' + identity if identity else ''}{partial}"
+    if record.failed_operations:
+        # Spec 040 (contracts/apply-record.md, "CLI"): the count, and the first in plan order.
+        first = record.failed_operations[0]
+        named = " ".join(part for part in (first.operation_id, first.action, first.kind) if part)
+        identity = _identity_text(first.identity or {})
+        yield f"refused operations: {len(record.failed_operations)} (first: {named}{' ' + identity if identity else ''})"
+    if record.unconfirmed_operations:
+        yield f"operations not confirmed: {len(record.unconfirmed_operations)}"
 
 
 def _echo_failure_record(failure: Mapping[str, Any], *, stage: str, err: bool) -> None:

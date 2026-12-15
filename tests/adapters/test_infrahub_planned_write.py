@@ -1821,14 +1821,14 @@ def test_a_refusal_that_wrote_nothing_says_so_rather_than_claiming_a_possible_pa
 
     assert isinstance(outcome, OperationApplyFailedError)
     assert outcome.apply_record.failed_operation_wrote is False
-    assert "attempted no destination write" in str(outcome)
+    assert "this operation wrote nothing" in str(outcome)
     assert "may itself have written" not in str(outcome)
     assert "wrote nothing" in outcome.next_action
     assert not client.mutations
 
 
 def test_a_failure_of_unknown_reach_still_warns_that_it_may_have_written(tmp_path: Path) -> None:
-    """The unchanged half: a destination rejection mid-write keeps the partial-write warning."""
+    """A destination rejection mid-write keeps the partial-write warning (spec 040: in the grouped words)."""
     directory = apply_run_dir(tmp_path)
     write_artifact(
         directory,
@@ -1843,7 +1843,8 @@ def test_a_failure_of_unknown_reach_still_warns_that_it_may_have_written(tmp_pat
 
     assert isinstance(outcome, OperationApplyFailedError)
     assert outcome.apply_record.failed_operation_wrote is None
-    assert "may itself have written" in str(outcome)
+    assert "whether it wrote part of its change is not known" in str(outcome)
+    assert "may have written part of its change" in outcome.next_action
 
 
 def test_a_uniqueness_refusal_is_not_described_as_something_re_applying_fixes(tmp_path: Path) -> None:
@@ -1881,8 +1882,11 @@ def test_a_uniqueness_refusal_is_not_described_as_something_re_applying_fixes(tm
     assert "uniqueness constraint 'name-scope'" in str(outcome), "The classifier still names the constraint."
 
 
-def test_an_ordinary_destination_rejection_still_advises_re_applying(tmp_path: Path) -> None:
-    """The unchanged majority: a rejection of unknown reach converges on re-apply (AD033)."""
+def test_an_ordinary_destination_rejection_advises_a_new_plan_rather_than_re_applying(tmp_path: Path) -> None:
+    """Spec 040: the same plan applied again sends its `Create` again, which Infrahub refuses for a node it holds.
+
+    So "re-applying the plan converges it" (AD033) is no longer the advice of the grouped apply.
+    """
     directory = apply_run_dir(tmp_path)
     write_artifact(
         directory,
@@ -1896,8 +1900,9 @@ def test_an_ordinary_destination_rejection_still_advises_re_applying(tmp_path: P
     _state, outcome = apply_and_record_state(engine_over(directory, make_adapter(client)))
 
     assert isinstance(outcome, OperationApplyFailedError)
-    assert "re-applying the plan converges it" in str(outcome)
-    assert "converges rather than duplicating" in outcome.next_action
+    assert "converges" not in str(outcome)
+    assert "re-run `plan` and apply the new plan" in outcome.next_action
+    assert "if its node already exists in Infrahub, a new plan records it as an update" in str(outcome)
 
 
 def test_the_reviewed_operation_identifiers_equal_the_applied_record_in_the_same_order(

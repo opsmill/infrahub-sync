@@ -1246,6 +1246,29 @@ def _identity_value(value: object, depth: int = 0) -> object:
 _MAX_IDENTITY_DEPTH = 3
 
 
+def failed_operations_evidence(record: ApplyRecord, secrets: Sequence[str]) -> list[dict[str, Any]]:
+    """The `failed_operations` of a failure record: each refused operation, fit to store (spec 040, T023).
+
+    The destination already redacts and caps each message (`_refusal_text` of the Infrahub
+    adapter); the record redacts it again with the run's secrets and the registered secret
+    values, and caps it at `MAX_REJECTED_WRITE_MESSAGE`, so no destination, a future one
+    included, can store an uncapped or unredacted message. Names and identity values are capped
+    as `failed_operation_detail`'s are.
+    """
+    forms = json_string_forms((*secrets, *registered_secret_values()))
+    return [
+        {
+            "operation_id": _name(failed.operation_id),
+            "action": _name(failed.action),
+            "kind": _name(failed.kind),
+            "identity": _identity_value(dict(failed.identity)),
+            "wrote": failed.wrote,
+            "message": quotable_text(redact(failed.message, forms), limit=MAX_REJECTED_WRITE_MESSAGE),
+        }
+        for failed in record.failed_operations
+    ]
+
+
 def apply_progress(record: ApplyRecord | None) -> dict[str, Any]:
     """The plan's operation count, the run's written count and the failed operation, when known.
 

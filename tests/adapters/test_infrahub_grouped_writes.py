@@ -20,7 +20,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from infrahub_sdk import InfrahubClientSync
-from infrahub_sdk.exceptions import AuthenticationError, GraphQLError
+from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, ServerNotResponsiveError
 from infrahub_sdk.graphql import renderers
 from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.schema.main import BranchSchema
@@ -630,3 +630,266 @@ def test_a_refusal_is_raised_as_a_graphql_error_with_an_sdk_without_the_error_fa
 
     with pytest.raises(GraphQLError, match="Refused"):
         adapter.apply_planned_operation(operation=site_create(), peers=peers)
+
+
+# ---------------------------------------------------------------------------------------
+# The reading of a group's answer (T019, contracts/grouped-write-surface.md)
+# ---------------------------------------------------------------------------------------
+
+
+def _answer(
+    status: int, *, body: object = None, headers: dict[str, str] | None = None, text: str | None = None
+) -> httpx.Response:
+    request = httpx.Request("POST", "http://infrahub.test/graphql/main")
+    if text is not None:
+        return httpx.Response(status, text=text, headers=headers, request=request)
+    return httpx.Response(
+        status, json=body if body is not None else {"errors": [{"message": "busy"}]}, headers=headers, request=request
+    )
+
+
+def _shed(retry_after: str | None = "0") -> httpx.Response:
+    headers = {"X-Infrahub-Admission": "shed"}
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return _answer(429, headers=headers)
+
+
+class RecordingStop(threading.Event):
+    """A stop signal that records each wait before a resend and returns at once, set or not."""
+
+    def __init__(self, *, set_on_wait: bool = False) -> None:
+        super().__init__()
+        self.waits: list[float | None] = []
+        self.set_on_wait = set_on_wait
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waits.append(timeout)
+        if self.set_on_wait:
+            self.set()
+        return self.is_set()
+
+
+def test_refused_aliases_beside_the_ids_of_the_other_aliases() -> None:
+    answer = {
+        "data": {
+            "m0": {"ok": True, "object": {"id": "id-0"}},
+            "m1": None,
+            "m2": {"ok": True, "object": {"id": "id-2"}},
+        },
+        "errors": [{"message": "Refused one", "path": ["m1", "object"]}],
+    }
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert outcome.confirmed == {0: "id-0", 2: "id-2"}
+    assert outcome.refused == {1: Refusal(message="Refused one", wrote=None)}
+    assert outcome.unconfirmed == {}
+
+
+def test_an_error_that_names_no_alias_leaves_every_write_without_an_id_unconfirmed() -> None:
+    answer = {"data": {"m0": {"ok": True, "object": {"id": "id-0"}}, "m1": None}, "errors": [{"message": "Somewhere"}]}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(2)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert outcome.confirmed == {0: "id-0"}
+    assert set(outcome.unconfirmed) == {1}
+    assert outcome.refused == {}
+
+
+def test_an_alias_answered_null_without_an_error_is_unconfirmed() -> None:
+    answer = {"data": {"m0": None}}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], threading.Event())
+
+    assert set(outcome.unconfirmed) == {0}
+    assert outcome.refused == {}
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        _answer(200, text="<html>Bad gateway</html>"),
+        _answer(502, text="Bad gateway"),
+        httpx.ReadTimeout("timed out"),
+        ServerNotResponsiveError(url="http://infrahub.test/graphql/main", timeout=60),
+    ],
+    ids=["not-json", "http-5xx-not-json", "httpx-timeout", "sdk-timeout"],
+)
+def test_a_group_whose_answer_cannot_be_read_is_unconfirmed_and_not_sent_again(failure: Any) -> None:  # noqa: ANN401
+    """FR-021: a timeout, a lost connection or a body that is not JSON is never sent again."""
+    adapter, transport, peers = adapter_with(transport=MutationTransport(failure))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(2)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert set(outcome.unconfirmed) == {0, 1}
+    assert outcome.confirmed == {}
+    assert len(transport.requests) == 1
+
+
+def test_a_shed_http_429_is_sent_again_after_retry_after() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_shed("0"), _shed("0")))
+    stop = RecordingStop()
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], stop)
+
+    assert outcome.confirmed == {0: "id-m0"}
+    assert len(transport.requests) == 3
+    assert stop.waits == [0.0, 0.0]
+
+
+def test_a_shed_http_429_waits_at_most_rate_limit_backoff_max() -> None:
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(_shed("120"), _shed(None)))
+    adapter.write_settings = {"rate_limit_backoff_max": 7.5, "rate_limit_backoff_base": 0.5}
+    stop = RecordingStop()
+
+    adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], stop)
+
+    assert stop.waits[0] == pytest.approx(7.5), "Retry-After of 120 s is clamped to the maximum."
+    assert stop.waits[1] is not None
+    assert 0 <= stop.waits[1] <= 7.5, "Without Retry-After, the jittered backoff stays within the maximum."
+
+
+def test_shed_http_429_answers_past_rate_limit_max_retries_refuse_the_group_as_not_written() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(*(_shed("0") for _ in range(5))))
+    adapter.write_settings = {"rate_limit_max_retries": 2}
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(2)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 3, "Two resends after the first request."
+    assert set(outcome.refused) == {0, 1}
+    assert all(refusal.wrote is False for refusal in outcome.refused.values())
+    assert outcome.confirmed == {}
+    assert outcome.unconfirmed == {}
+
+
+def test_the_default_resend_budget_is_thirty() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(*(_shed("0") for _ in range(40))))
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], RecordingStop())
+
+    assert len(transport.requests) == 31
+    assert outcome.refused[0].wrote is False
+
+
+@pytest.mark.parametrize("settings", [{"rate_limit_retry_enabled": False}, {"rate_limit_max_retries": 0}])
+def test_a_shed_http_429_without_resends_refuses_the_group_at_once(settings: dict[str, Any]) -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_shed("0")))
+    adapter.write_settings = settings
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], RecordingStop())
+
+    assert len(transport.requests) == 1
+    assert outcome.refused[0].wrote is False
+
+
+def test_an_http_429_without_the_shed_header_is_not_sent_again_and_leaves_every_write_unconfirmed() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_answer(429, headers={"Retry-After": "0"})))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(2)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 1
+    assert set(outcome.unconfirmed) == {0, 1}
+    assert outcome.refused == {}
+
+
+def test_the_stop_signal_during_the_wait_before_a_resend_sends_nothing_more() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_shed("30")))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(2)]
+    stop = RecordingStop(set_on_wait=True)
+
+    outcome = adapter.send_planned_group(writes, stop)
+
+    assert len(transport.requests) == 1
+    assert stop.waits == [30.0]
+    assert set(outcome.refused) == {0, 1}
+    assert all(refusal.wrote is False for refusal in outcome.refused.values())
+
+
+def test_a_shed_http_429_on_a_delta_page_is_sent_again() -> None:
+    """Research R8: each delta page is a mutation request too, and a shed answer to it is sent again."""
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
+    adapter, transport, peers = adapter_with(client, MutationTransport(None, _shed("0")), owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-c"])],
+    )
+
+    outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], RecordingStop())
+
+    assert outcome.confirmed == {5: "id-m0"}
+    queries = transport.queries
+    assert "RelationshipRemove(" in queries[1]
+    assert "RelationshipRemove(" in queries[2], "The shed page is sent again."
+    assert "RelationshipAdd(" in queries[3]
+
+
+def test_the_stop_signal_during_the_wait_before_a_delta_resend_leaves_the_update_unconfirmed() -> None:
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
+    adapter, transport, peers = adapter_with(client, MutationTransport(None, _shed("5")), owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-c"])],
+    )
+
+    outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], RecordingStop(set_on_wait=True))
+
+    assert set(outcome.unconfirmed) == {5}
+    assert len(transport.requests) == 2
+
+
+def test_the_messages_of_an_answer_never_hold_the_requests_variables() -> None:
+    """A delta page carries variables; Infrahub's error and every message stay free of them."""
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
+    refused_delta = {"data": None, "errors": [{"message": "Relationship refused"}]}
+    adapter, transport, peers = adapter_with(client, MutationTransport(None, refused_delta), owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-c"])],
+    )
+
+    outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], RecordingStop())
+
+    assert transport.requests[1]["payload"]["variables"]["data"]["nodes"] == [{"id": "tag-id-1"}]
+    message = outcome.refused[5].message
+    assert "tag-id-1" not in message
+    assert OWNER_ID not in message
+    assert "variables" not in message
+
+
+def test_the_messages_of_a_refused_group_never_hold_the_requests_variables() -> None:
+    answer = {"data": {"m0": None}, "errors": [{"message": "Refused", "path": ["m0"]}]}
+    adapter, transport, peers = adapter_with(transport=MutationTransport(answer, _shed("0")))
+    write = prepare(adapter, site_create("secret-site-name"), peers, 0)
+
+    refused = adapter.send_planned_group([write], RecordingStop())
+    adapter.write_settings = {"rate_limit_max_retries": 0}
+    shed = adapter.send_planned_group([write], RecordingStop())
+
+    for outcome in (refused, shed):
+        for refusal in outcome.refused.values():
+            assert "secret-site-name" not in refusal.message
+    assert len(transport.requests) == 2

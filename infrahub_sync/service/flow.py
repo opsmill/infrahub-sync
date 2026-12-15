@@ -185,6 +185,7 @@ from .failure_cause import (
     FAILURE_RECORD_KEYS,
     adapter_load_details,
     apply_progress,
+    failed_operations_evidence,
     failure_class,
     failure_record,
     operator_cause,
@@ -2248,6 +2249,9 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     written = effective_apply_record(exc, record)
     if written is not None:
         evidence.update(written.as_summary_keys())
+        # Each refused operation's message and identity capped and redacted again with the run's
+        # secrets, whatever the destination did (spec 040, T023).
+        evidence["failed_operations"] = failed_operations_evidence(written, secrets)
         evidence.update(apply_progress(written))
     return evidence
 
@@ -2428,10 +2432,14 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         if stored is None:
             return None
         described = effective_apply_record(exc, record)
-        if described is not None and described.failed_operation is not None:
-            ambiguous = described.failed_operation_wrote is not False
-        else:
-            ambiguous = dispatch_started
+        # A record that names a failed operation is read whole: with groups (spec 040), another
+        # refused operation, or an operation sent and not confirmed, may have written while the
+        # named one did not.
+        ambiguous = (
+            described.may_have_partially_written
+            if described is not None and described.failed_operation is not None
+            else dispatch_started
+        )
         terminal_state, terminal_outcome = ("interrupted", "ambiguous") if ambiguous else ("failed", "failed")
         # The run keeps its saved plan when this failure leaves it interrupted, or when it was
         # already interrupted, as for a failed `verify` or a resume that failed before its first
@@ -2470,6 +2478,9 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
                     "failed_operation",
                     "failed_operation_wrote",
                     "may_have_partially_written",
+                    "failed_operations",
+                    "unconfirmed_operations",
+                    "last_sent_position",
                 )
                 if key in evidence
             }

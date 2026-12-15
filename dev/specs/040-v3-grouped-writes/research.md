@@ -408,6 +408,25 @@ During that wait the dispatching thread runs no write-lock check for the waiting
 authorized it stays the last one until the next group is submitted, as today, where one upsert could wait in
 the SDK's loop (10 × 60 s at the SDK's defaults). The new ADR records the longest wait (R13).
 
+**Finding during implementation (T018–T021, 2026-12-15)**:
+
+- The stop rules of T020 were already in `grouped_apply.py` from T013. The engine tests of T018 passed against
+  them unchanged; T020 needed no code change.
+- A shed HTTP 429 to a page of an `Update`'s relationship changes (ADR 0074) is sent again by the same rule as
+  the group's request, because each page is a mutation request (FR-021). When its resends are used up, the
+  operation is refused with `wrote = None`, because its `Update` ran; when the stop signal ends the wait, the
+  operation is not confirmed.
+- The adapter reads the four `rate_limit_*` values from the destination settings, beside `write_batch_size`
+  and `write_concurrency`, with the defaults of R11 (`rate_limit_max_retries` 30). It does not read them from
+  its SDK client, whose `rate_limit_retry_enabled` is false for mutations. T033 only adds the checks of the
+  settings and passes them to the SDK's `Config` for reads.
+- The delay follows `RateLimitRetryHandler.next_delay` but is written in the adapter, so it does not depend on
+  that SDK class.
+- A refused group whose last answer was a shed HTTP 429 carries the new `WriteRequestShedError`
+  (`plan/errors.py`, `wrote = False`), whose next action says to wait or lower the write settings, then make a
+  new plan. An HTTP 429 without the marker raises the SDK's base `Error` from the `HTTPStatusError`, and the
+  group is not confirmed.
+
 **Log line** (critique E6): at the end of a grouped apply, successful or not, one `structlog` line gives
 the run id, the number of groups sent, `batch_size`, `concurrency`, and the counts of applied, failed and
 unconfirmed operations. No value of a node, no message of Infrahub (the record holds those).
@@ -459,6 +478,23 @@ preparation, with its peer reads, now precedes the first proof; `tests/plan/test
 expectation accordingly. The real Infrahub adapter has `existing_create_ids` only as a placeholder that raises
 `NotImplementedError` until T027, so that it is a `GroupedWriteDestination`; the engine does not call it before
 T028.
+
+**Finding during implementation (T022–T024, 2026-12-15)**:
+
+- `_failure_reach_and_remedy` also serves the one-at-a-time loop of other destinations, so it is unchanged.
+  The grouped apply uses `_grouped_reach_and_remedy`, which reads the whole record: the first failed
+  operation can be proven not written while a later one was refused or not confirmed. It never advises
+  applying the same plan again. A stale id, the three resume refusals and `WriteRequestShedError` keep their
+  own next action when nothing else may have written.
+- For the same reason, `OperationApplyFailedError` and the verdict of `flow.py` (`interrupted`/`ambiguous`)
+  now read `may_have_partially_written` instead of `failed_operation_wrote`.
+- The failure's message lists the first five refused operations, each message cut to 200 characters, and
+  counts the others. The CLI prints the count and the first operation, as contracts/apply-record.md shows,
+  not the first five that this decision states.
+- The service's failure record redacts each refused operation's message again with the run's secrets and caps
+  it at `MAX_REJECTED_WRITE_MESSAGE` (`failed_operations_evidence`), so a destination other than Infrahub
+  cannot store an uncapped message. The client model sets no length limit on the message, so a long one
+  never makes the CLI drop the whole failure record.
 
 **Alternatives**: keep one `failed_operation`. Rejected: a group can fail on several operations, and the
 others in flight can be confirmed or not; the operator must read each from the run (constitution II).
