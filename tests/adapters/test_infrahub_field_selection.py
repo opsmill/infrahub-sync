@@ -23,7 +23,6 @@ from infrahub_sdk.schema import (
     GenericSchemaAPI,
     MainSchemaTypesAPI,
     NodeSchemaAPI,
-    RelationshipSchemaAPI,
 )
 
 from infrahub_sync import (
@@ -39,9 +38,7 @@ from infrahub_sync.adapters.infrahub import (
     InfrahubAdapter,
     InfrahubModel,
     _field_selection,  # noqa: PLC2701
-    _peers_in_store,  # noqa: PLC2701
 )
-from infrahub_sync.cache.cursors import CursorState, CursorTier
 
 SITE_SCHEMA = NodeSchemaAPI.model_validate(
     {
@@ -174,9 +171,8 @@ def test_model_loader_selects_identifiers_attributes_and_mapped_fields(target: s
 
     adapter.model_loader("InfraDevice", InfraDevice)
 
-    client.all.assert_called_once_with(
-        kind="InfraDevice", populate_store=True, only=["name", "serial", "site"], prefetch_relationships=True
-    )
+    # The peers come as references: the read does not prefetch them.
+    client.all.assert_called_once_with(kind="InfraDevice", populate_store=True, only=["name", "serial", "site"])
 
 
 @TARGETS
@@ -277,8 +273,9 @@ def _device_edge(device_id: str, name: str, site_id: str, site_name: str) -> dic
 def _adapter_with_canned_devices(target: str) -> tuple[InfrahubAdapter, MagicMock, MagicMock]:
     """Build an adapter on a real SDK client whose GraphQL answers return two devices and their sites.
 
-    The SDK store starts empty: the devices are read before their sites. Returns the adapter, the
-    GraphQL mock and a `client.get` mock that fails the test when called.
+    The SDK store starts empty: the devices are read before their sites, and a read of sites
+    returns both sites with their names only. Returns the adapter, the GraphQL mock and a
+    `client.get` mock that fails the test when called.
     """
     client = InfrahubClientSync(config=Config(address="http://infrahub.invalid", default_branch="main"))
     client.schema.set_cache(
@@ -293,7 +290,14 @@ def _adapter_with_canned_devices(target: str) -> tuple[InfrahubAdapter, MagicMoc
             ],
         }
     }
-    execute = MagicMock(return_value=response)
+    sites = {
+        "InfraSite": {"count": 2, "edges": [_site_only_edge("site-1", "paris"), _site_only_edge("site-2", "lyon")]}
+    }
+
+    def _answer(query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401
+        return sites if query.split("{")[1].strip().startswith("InfraSite") else response
+
+    execute = MagicMock(side_effect=_answer)
     client.execute_graphql = execute  # ty: ignore[invalid-assignment]
     fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
     client.get = fetch  # ty: ignore[invalid-assignment]
@@ -307,18 +311,16 @@ def _query(execute: MagicMock) -> str:
 
 
 @TARGETS
-@pytest.mark.parametrize("sdk_supports_only", [True, False], ids=["only", "include"])
-def test_read_stores_peers_so_conversion_sends_no_other_request(
+def test_include_read_stores_peers_so_conversion_sends_no_other_request(
     monkeypatch: pytest.MonkeyPatch,
-    sdk_supports_only: bool,  # noqa: FBT001
     target: str,
 ) -> None:
     """Devices are read before their sites, so the SDK store holds no site yet.
 
-    The read must bring the peers of the selected relationships into the store, as the
-    additive `include` does; otherwise each distinct site costs one more request.
+    On an SDK without `only`, the additive `include` brings the peers of the selected
+    relationships into the store; otherwise each distinct site would cost one more request.
     """
-    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", sdk_supports_only)
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", False)
     adapter, execute, fetch = _adapter_with_canned_devices(target)
 
     adapter.model_loader("InfraDevice", InfraDevice)
@@ -455,22 +457,15 @@ def _rack_answer(query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401
     return _answer_per_kind(query)
 
 
-@pytest.mark.parametrize(
-    ("rack_model", "rack_fields", "rack_selection"),
-    [
-        pytest.param(InfraRack, ["name", "site", "device"], "only+prefetch", id="only-with-prefetch"),
-        pytest.param(InfraRackWithUnknownField, ["name", "device", "unknown"], "include", id="include"),
-    ],
-)
-def test_read_after_a_read_that_replaced_stored_peers_prefetches_them_again(
-    rack_model: type[InfrahubModel], rack_fields: list[str], rack_selection: str
-) -> None:
-    """A read that stores peers can replace the nodes of a kind read in full earlier.
+def _queries(execute: MagicMock) -> list[str]:
+    return [" ".join(call.kwargs["query"].split()) for call in execute.call_args_list]
 
-    A prefetch stores peer copies with the default fields of the peer kind. An `include`
-    read stores a peer for every relationship of the node, and a relationship it does not
-    name holds a reference without attributes. Either way, the kind no longer counts as read
-    in full, so the device read prefetches its sites again instead of resolving the copies.
+
+def test_read_after_an_include_read_reads_the_peers_it_replaced_in_one_page() -> None:
+    """An `include` read stores a reference without attributes for every peer of its nodes.
+
+    It replaces the site read in full earlier. The device read that follows must read that
+    site again with one page of ids, not with one request per site.
     """
     adapter, execute, fetch = _adapter_with_canned_devices("destination")
     adapter.client.schema.set_cache(
@@ -480,123 +475,33 @@ def test_read_after_a_read_that_replaced_stored_peers_prefetches_them_again(
         branch="main",
     )
     adapter.schema["InfraRack"] = RACK_SCHEMA
-    adapter.InfraRack = rack_model  # ty: ignore[unresolved-attribute]
+    adapter.InfraRack = InfraRackWithUnknownField  # ty: ignore[unresolved-attribute]
     adapter.config.schema_mapping.append(
         SchemaMappingModel(
             name="InfraRack",
             mapping="dcim.racks",
             identifiers=["name"],
             fields=[
-                SchemaMappingField(name=name, mapping=name, reference="InfraSite" if name == "site" else None)
-                if name != "device"
-                else SchemaMappingField(name="device", mapping="device", reference="InfraDevice")
-                for name in rack_fields
+                SchemaMappingField(name="name", mapping="name"),
+                SchemaMappingField(name="device", mapping="device", reference="InfraDevice"),
+                SchemaMappingField(name="unknown", mapping="unknown"),
             ],
         )
     )
     execute.side_effect = _rack_answer
-    client_all = adapter.client.all
-    selections: list[str] = []
-
-    def _all(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
-        sel = "only" if "only" in kwargs else "include"
-        selections.append(sel + ("+prefetch" if kwargs.get("prefetch_relationships") else ""))
-        return client_all(*args, **kwargs)
-
-    adapter.client.all = _all  # ty: ignore[invalid-assignment]
 
     adapter.model_loader("InfraSite", InfraSite)
     site_read_in_full = adapter.client.store.get(key="site-1", kind="InfraSite")
-    adapter.model_loader("InfraRack", rack_model)
+    adapter.model_loader("InfraRack", InfraRackWithUnknownField)
     assert adapter.client.store.get(key="site-1", kind="InfraSite") is not site_read_in_full
     adapter.model_loader("InfraDevice", InfraDevice)
 
-    assert selections == ["only", rack_selection, "only+prefetch"]
     fetch.assert_not_called()
-    assert adapter.get("InfraRack", "r1").get_attrs()["device"] == "leaf1"
+    site_reads = [query for query in _queries(execute) if "InfraSite(ids:" in query]
+    assert len(site_reads) == 1
+    assert 'InfraSite(ids: ["site-1"]' in site_reads[0]
     sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
     assert sites == {"leaf1": "paris", "leaf2": "lyon"}
-
-
-@TARGETS
-def test_model_loader_skips_prefetch_when_the_peer_kind_was_read_in_full(target: str) -> None:
-    client = MagicMock()
-    client.all.return_value = []
-    adapter = _adapter(target, client)
-
-    adapter.model_loader("InfraSite", InfraSite)
-    adapter.model_loader("InfraDevice", InfraDevice)
-
-    assert client.all.call_args_list[-1].kwargs == {
-        "kind": "InfraDevice",
-        "populate_store": True,
-        "only": ["name", "serial", "site"],
-    }
-
-
-def test_model_loader_prefetches_after_a_generic_read_stored_peers_of_an_implementing_kind() -> None:
-    """A generic read returns nodes of the kinds implementing it, which store the peers of their relationships."""
-    client = MagicMock()
-    client.all.return_value = []
-    adapter = _adapter("destination", client)
-    adapter.config.schema_mapping.append(
-        SchemaMappingModel(name="InfraGenericDevice", mapping="x", identifiers=["name"])
-    )
-
-    class InfraGenericDevice(InfraDevice):
-        _modelname = "InfraGenericDevice"
-        _attributes: ClassVar[tuple[str, ...]] = ()
-
-    adapter.model_loader("InfraSite", InfraSite)
-    adapter.model_loader("InfraGenericDevice", InfraGenericDevice)
-    adapter.model_loader("InfraDevice", InfraDevice)
-
-    assert client.all.call_args_list[-1].kwargs.get("prefetch_relationships") is True
-
-
-@pytest.mark.parametrize(
-    ("kind_read", "selection"),
-    [
-        pytest.param(
-            "InfraDevice",
-            {"only": ["name", "serial", "site"], "prefetch_relationships": True},
-            id="a-prefetch-replaces-an-implementing-kind",
-        ),
-        pytest.param("InfraSite", {"only": ["name"]}, id="a-read-of-an-implementing-kind"),
-    ],
-)
-def test_a_generic_stops_counting_as_read_in_full_when_an_implementing_kind_is_stored_again(
-    kind_read: str, selection: dict[str, Any]
-) -> None:
-    """A relationship to a generic resolves its peers under the kinds implementing it.
-
-    Once a read stores nodes of one of those kinds again, the generic read earlier no longer
-    describes what the store holds for it.
-    """
-    adapter = _adapter("destination", MagicMock())
-    adapter.schema["InfraGenericSite"] = SITE_GENERIC_SCHEMA
-    adapter._kinds_read_in_full().update({"InfraGenericSite", "InfraGenericDevice"})
-
-    adapter._record_full_read(kind_read, selection)
-
-    assert "InfraGenericSite" not in adapter._kinds_read_in_full()
-    # A generic that the read does not concern stays recorded.
-    assert ("InfraGenericDevice" in adapter._kinds_read_in_full()) is (kind_read != "InfraDevice")
-
-
-def test_model_loader_prefetches_when_the_peer_kind_was_only_read_incrementally() -> None:
-    """An incremental read stores only the changed nodes of a kind, not every node."""
-    client = MagicMock()
-    client.all.return_value = []
-    client.filters.return_value = []
-    adapter = _adapter("destination", client)
-
-    list(adapter.list_changed_since("InfraSite", CursorState(tier=CursorTier.TIMESTAMP, value="2026-01-01T00:00:00Z")))
-    adapter.model_loader("InfraDevice", InfraDevice)
-
-    client.all.assert_called_once_with(
-        kind="InfraDevice", populate_store=True, only=["name", "serial", "site"], prefetch_relationships=True
-    )
 
 
 def test_model_loader_keeps_include_without_prefetch_on_an_old_sdk_after_the_peer_kind(
@@ -615,48 +520,6 @@ def test_model_loader_keeps_include_without_prefetch_on_an_old_sdk_after_the_pee
         "populate_store": True,
         "include": ["serial", "site"],
     }
-
-
-def _relationship(peer: str) -> RelationshipSchemaAPI:
-    return RelationshipSchemaAPI.model_validate({"name": peer.lower(), "peer": peer, "cardinality": "one"})
-
-
-SITE_GENERIC_SCHEMA = GenericSchemaAPI.model_validate(
-    {"name": "GenericSite", "namespace": "Infra", "used_by": ["InfraSite", "InfraBuilding"]}
-)
-
-
-@pytest.mark.parametrize(
-    ("relationships", "kinds_read", "expected"),
-    [
-        pytest.param([("InfraSite", SITE_SCHEMA)], {"InfraSite"}, True, id="node-peer-read"),
-        pytest.param([("InfraSite", SITE_SCHEMA)], set(), False, id="node-peer-not-read"),
-        pytest.param(
-            [("InfraSite", SITE_SCHEMA), ("InfraDevice", DEVICE_SCHEMA)],
-            {"InfraSite"},
-            False,
-            id="one-peer-read-one-not",
-        ),
-        pytest.param([("InfraGenericSite", SITE_GENERIC_SCHEMA)], {"InfraGenericSite"}, True, id="generic-read"),
-        pytest.param(
-            [("InfraGenericSite", SITE_GENERIC_SCHEMA)],
-            {"InfraSite", "InfraBuilding"},
-            True,
-            id="every-implementing-kind-read",
-        ),
-        pytest.param(
-            [("InfraGenericSite", SITE_GENERIC_SCHEMA)], {"InfraSite"}, False, id="one-implementing-kind-not-read"
-        ),
-        pytest.param([], set(), True, id="no-relationship"),
-    ],
-)
-def test_peers_in_store(
-    relationships: list[tuple[str, Any]],
-    kinds_read: set[str],
-    expected: bool,  # noqa: FBT001
-) -> None:
-    pairs = [(_relationship(peer), peer_schema) for peer, peer_schema in relationships]
-    assert _peers_in_store(pairs, kinds_read) is expected
 
 
 def test_source_read_with_only_feeds_filters_and_transforms_the_peer_data() -> None:
@@ -727,19 +590,17 @@ class InfraLocatedDevice(InfrahubModel):
 
 
 @TARGETS
-@pytest.mark.parametrize("sdk_supports_only", [True, False], ids=["only", "include"])
 def test_peer_of_a_generic_kind_missing_a_concrete_identifier_is_fetched_again(
     monkeypatch: pytest.MonkeyPatch,
-    sdk_supports_only: bool,  # noqa: FBT001
     target: str,
 ) -> None:
     """A device is read before the site its generic location relationship points to.
 
-    The prefetched site is built from the generic's fields, so it lacks `name`, which only
-    the concrete kind defines. The conversion must fetch the site again, as the additive
-    `include` read did, instead of failing on the field the read did not fetch.
+    On an SDK without `only`, the stored site is built from the generic's fields, so it
+    lacks `name`, which only the concrete kind defines. The conversion must fetch the site
+    again instead of failing on the field the read did not fetch.
     """
-    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", sdk_supports_only)
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", False)
     schemas: dict[str, MainSchemaTypesAPI] = {
         "InfraGenericLocation": GENERIC_SITE_SCHEMA,
         "InfraLocationSite": LOCATION_SITE_SCHEMA,
@@ -801,3 +662,74 @@ def test_peer_of_a_generic_kind_missing_a_concrete_identifier_is_fetched_again(
 
     assert adapter.get("InfraLocatedDevice", "leaf1").get_attrs() == {"location": "paris"}
     fetch.assert_called_once_with(id="site-1", kind="InfraLocationSite", populate_store=True)
+
+
+@TARGETS
+def test_peer_of_a_generic_kind_is_read_by_its_concrete_kind_in_one_page(target: str) -> None:
+    """With `only`, a peer through a relationship to a generic comes as a reference that names its concrete kind.
+
+    The missing peer is read by that kind, with its identifiers, in one page of ids: no
+    request per peer, and no `include` read of the generic.
+    """
+    schemas: dict[str, MainSchemaTypesAPI] = {
+        "InfraGenericLocation": GENERIC_SITE_SCHEMA,
+        "InfraLocationSite": LOCATION_SITE_SCHEMA,
+        "InfraLocatedDevice": LOCATED_DEVICE_SCHEMA,
+    }
+    client = InfrahubClientSync(config=Config(address="http://infrahub.invalid", default_branch="main"))
+    client.schema.set_cache(BranchSchema(hash="test", nodes=schemas), branch="main")
+    reference = {"node": {"id": "site-1", "hfid": None, "display_label": None, "__typename": "InfraLocationSite"}}
+
+    def _answer(query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401
+        if "InfraLocationSite" in query.split("{")[1]:
+            site = {
+                "id": "site-1",
+                "__typename": "InfraLocationSite",
+                "display_label": "paris",
+                "name": {"value": "paris"},
+            }
+            return {"InfraLocationSite": {"count": 1, "edges": [{"node": site}]}}
+        device = {
+            "id": "device-1",
+            "__typename": "InfraLocatedDevice",
+            "display_label": "leaf1",
+            "name": {"value": "leaf1"},
+            "location": reference,
+        }
+        return {"InfraLocatedDevice": {"count": 1, "edges": [{"node": device}]}}
+
+    execute = MagicMock(side_effect=_answer)
+    client.execute_graphql = execute  # ty: ignore[invalid-assignment]
+    fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
+    client.get = fetch  # ty: ignore[invalid-assignment]
+    adapter = _adapter(target, client)
+    Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
+    adapter.schema = schemas
+    adapter.InfraLocationSite = InfraLocationSite  # ty: ignore[unresolved-attribute]
+    adapter.InfraLocatedDevice = InfraLocatedDevice  # ty: ignore[unresolved-attribute]
+    adapter.config.schema_mapping = [
+        SchemaMappingModel(
+            name="InfraLocationSite",
+            mapping="dcim.sites",
+            identifiers=["name"],
+            fields=[SchemaMappingField(name="name", mapping="name")],
+        ),
+        SchemaMappingModel(
+            name="InfraLocatedDevice",
+            mapping="dcim.devices",
+            identifiers=["name"],
+            fields=[
+                SchemaMappingField(name="name", mapping="name"),
+                SchemaMappingField(name="location", mapping="location", reference="InfraLocationSite"),
+            ],
+        ),
+    ]
+
+    adapter.model_loader("InfraLocatedDevice", InfraLocatedDevice)
+
+    assert adapter.get("InfraLocatedDevice", "leaf1").get_attrs() == {"location": "paris"}
+    fetch.assert_not_called()
+    queries = _queries(execute)
+    assert len(queries) == 2
+    assert 'InfraLocationSite(ids: ["site-1"]' in queries[1]
+    assert "name { value }" in queries[1]

@@ -1,0 +1,1 @@
+The Infrahub adapter now reads the identifiers of the peers it has not read yet, such as the members of a group, up to `max_concurrent_execution` pages at the same time and for all the peer kinds together, instead of one page after another and one kind after another. `max_concurrent_execution: 1` reads them one after another, as before.

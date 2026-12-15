@@ -139,7 +139,6 @@ def test_model_loader_reads_pages_in_parallel(target: str) -> None:
         kind="InfraDevice",
         populate_store=True,
         only=["name", "serial", "site"],
-        prefetch_relationships=True,
         parallel=True,
     )
 
