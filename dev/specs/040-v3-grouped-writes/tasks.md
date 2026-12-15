@@ -343,7 +343,7 @@ T032 and T035.
 - [X] T047 Apply the product owner's answer on the default (spec, "Decisions left open"): 20 and
   `max_concurrent_execution`, or 1 and 1, in the two constants of T012, contracts/infrahub-write-settings.md
   and `docs/docs/adapters/infrahub.mdx`; without an answer, keep 1 and 1
-- [ ] T048 Run `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run ty check .`, the
+- [X] T048 Run `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run ty check .`, the
   CLI checks (`uv run infrahub-sync --help`, `configs --help`, `runs --help`) and the full unit tier
   `uv run invoke tests.tests-unit` once
 
