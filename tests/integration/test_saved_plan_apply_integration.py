@@ -1139,8 +1139,10 @@ def test_a_grouped_apply_at_twenty_and_five_writes_each_node_once_with_the_plans
     plan = _plan_run(live_plan.sync, config_id, registry_version, role="grouped")
     writes = [operation for operation in plan.operations() if operation.action != "delete"]
     device_creates = [operation for operation in plan.operations(kind=DEVICE_KIND) if operation.action == "create"]
-    assert len(writes) > GROUPED_LIMITS["write_batch_size"], (
-        f"The plan of {GROUPED_SITE!r} holds {len(writes)} creates and updates; a grouped case needs more than one group."
+    tiers = {operation.tier for operation in writes}
+    assert len(tiers) > 1, (
+        f"The plan of {GROUPED_SITE!r} writes only the tiers {sorted(tiers)}; a group closes at a change of "
+        "tier, so a grouped case needs two tiers or more to send more than one group."
     )
     assert device_creates, f"The plan of {GROUPED_SITE!r} creates no {DEVICE_KIND}."
 

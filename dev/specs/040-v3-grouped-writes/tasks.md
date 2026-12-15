@@ -144,7 +144,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
   proves nothing was written, record the operation with `wrote = None`. Test that an `Update` is sent only
   with the id the plan recorded or the resume found (research R1, `find_object` falls back to the default
   filter for an id that is not a UUID)
-- [ ] T016 [US1] Change `tests/integration/test_infrahub_replace_set_shrink_integration.py` and
+- [X] T016 [US1] Change `tests/integration/test_infrahub_replace_set_shrink_integration.py` and
   `tests/integration/test_infrahub_keyed_write_integration.py` to the `Create` and `Update` path, and add a
   grouped case (20 and 5) to `tests/integration/test_saved_plan_apply_integration.py`
 - [X] T017 [US1] Log one structured line at the end of a grouped apply in
@@ -329,7 +329,7 @@ T032 and T035.
 - [X] T043 Run three `cold` and three `changed` repetitions with `--write-batch-size 1 --write-concurrency 1`,
   count the mutation requests of one `cold` repetition (SC-005), compare the median apply times with the
   baseline (SC-008), and add both to the report of T042
-- [ ] T044 Stop the worker in the middle of a grouped `cold` apply, run `verify` and `runs resume`, and add
+- [X] T044 Stop the worker in the middle of a grouped `cold` apply, run `verify` and `runs resume`, and add
   the outcome to the report (SC-007)
 - [X] T045 Document in `docs/docs/adapters/infrahub.mdx`, then run `uv run invoke docs.generate`:
     - the settings;

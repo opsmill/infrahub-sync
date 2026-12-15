@@ -1,5 +1,60 @@
 # Grouped writes of spec 040 against the baseline at `d014c3420`
 
+## Re-measurement at the defaults of 20 and 5, after the resend of a transient database error
+
+Measured on 2026-12-15 at commit `e3db95748` (the `changed` cell at `c7680c072`, which changes only documents and one
+docstring), NetBox tier M, Infrahub 1.11.9, on the machine of the baseline. Since `e3db95748` the defaults are
+20 writes per request and 5 requests at a time (spec D16), and a write that Infrahub refuses with
+`Neo.TransientError.Transaction.Outdated` is sent again alone, at most 3 times (spec D15). The cells ran without
+`--write-batch-size` and `--write-concurrency`; the end line of every grouped apply in the worker log shows
+`batch_size=20 concurrency=5`. Records: [grouped-writes-default.json](grouped-writes-default.json). The method is
+that of the section "Method" below, and the wrapper also kept the whole Infrahub server log.
+
+| Criterion | Target | Measured | Met |
+| --- | --- | --- | --- |
+| SC-001, `cold` apply | at most 90 s | median 142.5 s (134.8 s to 146.7 s), 3 of 3 applies ended | No |
+| SC-002, `changed` apply | at most 12.93 s | median 13.62 s (13.60 s to 13.71 s), 3 of 3 | No, by 0.69 s |
+| SC-003, operations digest and plan checks | the T001 digest; 0 problems, left-out and kept records | `cold` `c2b49f72…6c13c15a` and `changed` `99a537e2…cede07635` in every record, equal to T001; 0, 0, 0 | Yes |
+| SC-007, resume after a stop | the resume ends `applied`; node counts of the plan | see "Resume after a stopped worker" below | Yes |
+
+- Resends after a transient database error: 0 in each of the 6 grouped `cold` applies (the 3 measured ones and
+  the unmeasured `cold` sync before each `changed` repetition) and in each of the 3 `changed` applies
+  (`transient_resends=0` in every end line). No apply stopped. The whole Infrahub server logs of the 6 measured
+  repetitions hold no `TransientError`, no `50N42` and no traceback.
+- Requests during each `cold` apply: 512 mutation requests, 1 query, 515 answers HTTP 200, 0 HTTP 429. Each
+  `changed` apply: 9 mutation requests and 137 queries, 0 HTTP 429.
+- CPU during the `cold` apply, median (highest sample) of each repetition: Infrahub server 83 %, 86 % and
+  86 % (244 %, 190 %, 236 %); Infrahub database 86 %, 84 % and 86 % (339 %, 397 %, 431 %).
+- The `cold` median is 23.5 s above the 119.0 s measured at `bb32e7eb9` with the same settings, and the `changed`
+  median 0.92 s above its 12.70 s. Between the two commits the apply path changed only by the resend, which sent
+  nothing, and a flag set while a write is prepared. Whether the machine ran slower in this session was not
+  measured: no cell at 1 and 1 was repeated, so the cause is not known.
+- 3 repetitions show no stop at 20 and 5, where 2 of 6 stopped before; how often the database error of the
+  earlier runs happens, and how often the resend then confirms the write, is not known from these runs.
+
+## Resume after a stopped worker (SC-007, T044)
+
+On 2026-12-15, on the development stack started from this worktree at `c7680c072` (`invoke dev.demo`, the local
+NetBox with the `demo` dataset, Infrahub 1.11.9, destination branch `netbox-demo-1`, defaults 20 and 5):
+
+1. A plan of 1,687 creates (run `20261215T1032-4a7f0427`) was applied. When Infrahub held 432 of its 1,119
+   `InterfacePhysical` nodes, the sync worker container received `SIGKILL` (`docker kill`), and was started again
+   3 seconds later.
+2. The run became `interrupted`, `ambiguous`, resumable after `verify`, with 500 operations committed at the saved
+   position.
+3. `verify` passed every check and reported, of the 1,187 operations after the position, 588 whose node exists as
+   the plan says and 599 missing.
+4. `runs resume` ended `applied`, 1,687 of 1,687 committed. Its grouped apply logged `groups_sent=61 batch_size=20
+   concurrency=5 applied=1187 failed=0 unconfirmed=0 transient_resends=0`.
+5. Infrahub then held 1,688 nodes of the 20 planned kinds: the 1,687 of the plan and the built-in `default`
+   `IpamNamespace` that existed before the apply. Each kind held exactly the count the plan creates, so no node
+   was created twice. A new plan of the same configuration version held 0 operations, 0 problems and 0 left-out
+   records, so Infrahub equals the plan.
+
+The stopped apply logged no end line, because the worker was killed.
+
+## The earlier measurement, before the resend and at explicit settings
+
 Measured on 2026-12-15 at commit `bb32e7eb9` of the branch `040-v3-grouped-writes`, NetBox tier M, Infrahub 1.11.9,
 on the machine of the baseline (macOS on Apple Silicon, Docker for macOS with 9 CPUs). Tasks T041, T042 and T043.
 
@@ -13,7 +68,7 @@ image as the baseline.
 are kept apart, so each median below is of one setting. The profile of T041 is in
 [changed-apply-profile-after.md](changed-apply-profile-after.md).
 
-## Results against the success criteria
+### Results against the success criteria
 
 | Criterion | Target | Measured | Met |
 | --- | --- | --- | --- |
@@ -23,10 +78,10 @@ are kept apart, so each median below is of one setting. The profile of T041 is i
 | SC-004, node counts | the baseline's counts of each kind; then a sync with no change plans nothing | equal in every record that ended; the `warm` sync after a grouped `cold` sync planned nothing, 3 of 3 | Yes for `cold`; not checked after a grouped `changed` sync |
 | SC-005, one mutation request per write at 1 and 1 | 10,213 requests for a `cold` apply | 10,213 mutation requests in each of the 3 `cold` applies; 92 in each `changed` apply | Yes |
 | SC-006, CPU and HTTP 429 at 20 and 5 | recorded, no threshold | table below; 0 HTTP 429 answers | Recorded |
-| SC-007, resume after a stop | | not measured: T044 waits for the product owner | Not measured |
+| SC-007, resume after a stop | | not measured in this section; see "Resume after a stopped worker" | Not measured here |
 | SC-008, `cold` and `changed` at 1 and 1 | not above the baseline (262.2 s and 12.93 s) | `cold` median 260.2 s (259.8 s to 263.3 s); `changed` median 12.32 s (11.33 s to 12.76 s) | Yes, both within the noise of the baseline |
 
-## Operations digest of each scenario
+### Operations digest of each scenario
 
 | Scenario | T001 digest | Records with that digest | Problems, left-out, kept |
 | --- | --- | --- | --- |
@@ -37,7 +92,7 @@ are kept apart, so each median below is of one setting. The profile of T041 is i
 The two `cold` applies that stopped have no digest in their record: the runner clears the fields of a failed
 cell.
 
-## Apply times
+### Apply times
 
 | Scenario and setting | Repetitions that ended | Apply, median (range) | Baseline apply, median (range) |
 | --- | --- | --- | --- |
@@ -57,7 +112,7 @@ cell.
   second cell of 3 repetitions was run to count how often an apply stops; its 2 applies that ended took 118.3 s
   and 119.7 s.
 
-## Two `cold` applies at 20 and 5 stopped on a database error
+### Two `cold` applies at 20 and 5 stopped on a database error
 
 In 2 of the 6 `cold` repetitions at 20 and 5, Infrahub refused one `Create` of a group with an error of its
 database, and the apply stopped as spec 040 requires:
@@ -70,8 +125,11 @@ database, and the apply stopped as spec 040 requires:
 - Both runs ended with the verdict `ambiguous`: the refused operation is recorded with `wrote` unknown, and the
   other operations of the groups in flight were applied.
 - The second message asks for the transaction to be retried. Research R1 read in the server code that Infrahub
-  retries an upsert or an update after a transient database error, and not a create; the apply does not send a
-  refused `Create` again (FR-021). The live check of T004 counted 0 such errors in 1,000 creates of one kind
+  retries an upsert or an update after a transient database error, and not a create; the apply did not send a
+  refused `Create` again (FR-021). Corrections of 2026-12-15 (research R1): `IpamPrefixCreate` has a server retry
+  of its own, so the first stop was not a Neo4j transient error; its message "50N42: Unexpected error has
+  occurred" is the Neo4j driver's text for an error without a server message. The second message is that of
+  `Neo.TransientError.Transaction.Outdated`; since `e3db95748` such a write is sent again (spec D15). The live check of T004 counted 0 such errors in 1,000 creates of one kind
   without relationships, on a branch. These applies wrote to the default branch, kinds with relationships, 5
   requests at a time.
 - At 1 and 1 none of the 3 `cold` applies stopped. Before spec 040, none of the 3 `cold` applies of T001 stopped.
@@ -79,7 +137,7 @@ database, and the apply stopped as spec 040 requires:
   second stop holds the same message. Whether these errors happen at other settings, and how often, is not
   known from 6 repetitions.
 
-## Load on the Infrahub server during the `cold` apply (SC-006)
+### Load on the Infrahub server during the `cold` apply (SC-006)
 
 `docker stats --no-stream` every 2 seconds during the apply, in percent of one CPU: median of the samples of each
 apply, and the highest sample.
@@ -98,7 +156,7 @@ At 20 and 5 the median CPU of the Infrahub server and of its database is about t
 apply 2.2 times shorter, and the highest samples are about 3 times higher. No answer was HTTP 429, so no group was
 sent again.
 
-## Requests during the apply window
+### Requests during the apply window
 
 | Scenario and setting | Mutation requests | Query requests | Answers HTTP 200 | Answers HTTP 429 |
 | --- | --- | --- | --- | --- |
@@ -110,7 +168,7 @@ sent again.
 The answers include those to requests outside `/graphql`, such as the schema reads, which the table does not
 count as mutation or query requests.
 
-## Method
+### Method
 
 - Each cell ran `run_cell` of `tasks/bench.py` from this worktree (`--line v3 --tier M --repetitions 3` and the
   write options), with the runner's own install of the NetBox adapter (T038), through a scratch wrapper. From the
@@ -126,11 +184,13 @@ count as mutation or query requests.
 - `bench.report` and `medians` were not used, because they pool records of different write settings (research
   R12). The medians come from the raw records of each folder.
 
-## What is not known
+### What is not known
 
 - Whether `cold` at 20 and 5 reaches 90 s with other settings: only 20 and 5 was measured.
 - How often a `Create` meets a database error at 20 and 5, and at which settings it does not: 2 stops in 6
   repetitions is all this report shows.
 - Whether a sync with no change after a grouped `changed` sync plans no operation: the runner measures a `warm`
   sync after a `cold` sync only.
-- The resume after a stop (SC-007, T044): not measured in this chunk.
+- Why the `cold` and `changed` applies at the defaults took longer than at `bb32e7eb9` with the same settings.
+- How often the resend of a transient database error happens on tier M, and whether it then confirms the write:
+  none happened in 6 grouped `cold` applies at `e3db95748`.
