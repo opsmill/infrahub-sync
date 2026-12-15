@@ -266,9 +266,11 @@ Give the import account only the permissions in this table. On the default branc
 | --- | --- |
 | Global `edit_default_branch` | Every create and update on the default branch. Not needed on other branches. |
 | Object `view` on each mapped kind, on the peer kind of each mapped relationship, and on the peer kind of every relationship to one peer of a mapped kind | The plan's read of the destination, the lookup of each related node, and the read of a node's current peers during apply |
-| Object `create` on each kind the sync writes | Every create. Measured when the sync wrote each create and update as an upsert, which needed both permissions; whether an update sent as `<Kind>Update` still needs `create` was not measured again |
-| Object `update` on each kind the sync writes | Every update, measured as the row above |
+| Object `create` on each kind the sync writes | Every create, sent as `<Kind>Create` |
+| Object `update` on each kind the sync writes | Every update, sent as `<Kind>Update` |
 | Object `view` on the kind of a named `source` or `owner` | The lookup of the named node, only when the sync configuration names one |
+
+The `create` and `update` rows were measured when the sync wrote every create and update as an upsert, which needed both permissions for each write. Whether a `<Kind>Create` alone needs only `create`, and a `<Kind>Update` alone only `update`, has not been measured.
 
 When a peer kind is a generic, the account also needs `view` on each kind that uses the generic. For example, with the NetBox example and the schema library, the account needs `view` on `DcimDevice`, `ComputePhysicalServer` and `VirtualizationVirtualMachine`, because the peer kind `DcimGenericDevice` is a generic.
 
