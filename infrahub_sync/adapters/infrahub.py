@@ -121,12 +121,21 @@ def resolved_endpoint(settings: Mapping[str, Any], branch: str | None) -> tuple[
     return url, settings.get("branch") or branch
 
 
-def infrahub_sdk_config(settings: Mapping[str, Any], *, url: str, token: str, branch: str) -> dict[str, Any]:
+def infrahub_sdk_config(
+    settings: Mapping[str, Any],
+    *,
+    url: str,
+    token: str,
+    branch: str,
+    default_rate_limit_max_retries: int | None = None,
+) -> dict[str, Any]:
     """The Infrahub SDK `Config` fields of a client of this destination, with `branch` as its default.
 
     The destination adapter and the branch review operations of a scheduled run
     (`infrahub_sync.service.branch_review`) build their clients from it, so both read the same
-    address, token and TLS setting.
+    address, token and TLS setting. `default_rate_limit_max_retries` is the number of resends
+    after HTTP 429 when neither the setting nor the SDK's environment variable gives one: the
+    destination adapter passes 30; `None` keeps the SDK's default, as the branch review does.
     """
     sdk_config: dict[str, Any] = {
         "address": url,
@@ -139,7 +148,7 @@ def infrahub_sdk_config(settings: Mapping[str, Any], *, url: str, token: str, br
     if verify_ssl is not None:
         sdk_config["tls_insecure"] = not verify_ssl
     sdk_config.update(_page_read_config(settings))
-    sdk_config.update(_rate_limit_config(settings))
+    sdk_config.update(_rate_limit_config(settings, default_max_retries=default_rate_limit_max_retries))
     if is_registered_context(settings):
         # Direct use keeps the SDK's `INFRAHUB_*` fallbacks; a registered sync configuration does not.
         sdk_config = pin_infrahub_sdk_authority(sdk_config)
@@ -171,13 +180,15 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     return config
 
 
-def _rate_limit_config(settings: Mapping[str, Any]) -> dict[str, Any]:
+def _rate_limit_config(settings: Mapping[str, Any], *, default_max_retries: int | None) -> dict[str, Any]:
     """Return the SDK configuration of the resend after HTTP 429 (spec 040, research R11).
 
     The SDK's resend applies these values to the reads; the adapter's own resend of group
-    requests applies the same settings (`_shed_resend_policy`). An absent setting keeps the
-    SDK's default, except `rate_limit_max_retries`, which is 30. `retry_on_failure` is not set
-    and stays false: a group of creates sent again after a timeout could create nodes twice.
+    requests applies the same settings (`_shed_resend_policy`). An absent setting is left to the
+    SDK, which reads its `INFRAHUB_*` environment variable, then its default. The one exception
+    is `rate_limit_max_retries`: when neither the setting nor `INFRAHUB_RATE_LIMIT_MAX_RETRIES`
+    is set, `default_max_retries` applies, if given. `retry_on_failure` is not set and stays
+    false: a group of creates sent again after a timeout could create nodes twice.
 
     Raises:
         ValueError: a setting is refused as registration refuses it.
@@ -187,7 +198,10 @@ def _rate_limit_config(settings: Mapping[str, Any]) -> dict[str, Any]:
     if enabled is not None:
         config["rate_limit_retry_enabled"] = enabled
     max_retries = infrahub_non_negative_int_setting("rate_limit_max_retries", settings.get("rate_limit_max_retries"))
-    config["rate_limit_max_retries"] = DEFAULT_RATE_LIMIT_MAX_RETRIES if max_retries is None else max_retries
+    if max_retries is not None:
+        config["rate_limit_max_retries"] = max_retries
+    elif default_max_retries is not None and _sdk_environment_value(_MAX_RETRIES_VARIABLE) is None:
+        config["rate_limit_max_retries"] = default_max_retries
     base = infrahub_positive_number_setting("rate_limit_backoff_base", settings.get("rate_limit_backoff_base"))
     if base is not None:
         config["rate_limit_backoff_base"] = base
@@ -195,6 +209,12 @@ def _rate_limit_config(settings: Mapping[str, Any]) -> dict[str, Any]:
     if maximum is not None:
         config["rate_limit_backoff_max"] = maximum
     return config
+
+
+def _sdk_environment_value(name: str) -> str | None:
+    """The value of the SDK's environment variable `name`, read in any letter case as the SDK reads it."""
+    wanted = name.upper()
+    return next((value for key, value in os.environ.items() if key.upper() == wanted), None)
 
 
 # The write limits of a grouped apply until the product owner decides the grouped default (spec 040,
@@ -211,6 +231,8 @@ _RATE_LIMIT_SETTINGS = (
     "rate_limit_backoff_max",
 )
 DEFAULT_RATE_LIMIT_MAX_RETRIES = 30
+# The SDK's environment variable of the number of resends, which wins over the default of 30.
+_MAX_RETRIES_VARIABLE = "INFRAHUB_RATE_LIMIT_MAX_RETRIES"
 _DEFAULT_RATE_LIMIT_BACKOFF_BASE = 0.5
 _DEFAULT_RATE_LIMIT_BACKOFF_MAX = 60.0
 # The header and value Infrahub's admission layer writes on an HTTP 429 answer it sends before any
@@ -1302,7 +1324,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         infrahub_branch = infrahub_branch or "main"
         self.destination_binding = DestinationBindingRecord(url=infrahub_url, branch=infrahub_branch)
 
-        sdk_config = infrahub_sdk_config(settings, url=infrahub_url, token=infrahub_token, branch=infrahub_branch)
+        sdk_config = infrahub_sdk_config(
+            settings,
+            url=infrahub_url,
+            token=infrahub_token,
+            branch=infrahub_branch,
+            default_rate_limit_max_retries=DEFAULT_RATE_LIMIT_MAX_RETRIES,
+        )
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
         self.write_settings = {name: settings.get(name) for name in (*_WRITE_GROUP_SETTINGS, *_RATE_LIMIT_SETTINGS)}
         # `parallel_read_kinds` of 3.0.0a7 has no effect: a valid list registers and is ignored.
@@ -2896,8 +2924,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         """The four `rate_limit_*` settings of the adapter's resend after a shed HTTP 429, or their defaults.
 
         Read from the destination settings; each absent setting takes the SDK's default, except
-        `rate_limit_max_retries`, which is 30 (research R11). The settings are checked when a
-        configuration is registered (task T033 of spec 040).
+        `rate_limit_max_retries`, which takes the SDK's environment variable
+        `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30 (research R11). The settings are checked when a
+        configuration is registered (task T033 of spec 040); the SDK refuses a variable that is not
+        an integer of at least 0 when the adapter builds its client.
         """
         settings = getattr(self, "write_settings", None) or {}
 
@@ -2905,9 +2935,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             value = settings.get(name)
             return default if value is None else value
 
+        max_retries_default = _sdk_environment_value(_MAX_RETRIES_VARIABLE) or DEFAULT_RATE_LIMIT_MAX_RETRIES
         return _ShedResendPolicy(
             enabled=bool(setting("rate_limit_retry_enabled", default=True)),
-            max_retries=int(setting("rate_limit_max_retries", default=DEFAULT_RATE_LIMIT_MAX_RETRIES)),
+            max_retries=int(setting("rate_limit_max_retries", default=max_retries_default)),
             backoff_base=float(setting("rate_limit_backoff_base", default=_DEFAULT_RATE_LIMIT_BACKOFF_BASE)),
             backoff_max=float(setting("rate_limit_backoff_max", default=_DEFAULT_RATE_LIMIT_BACKOFF_MAX)),
         )

@@ -662,9 +662,13 @@ The settings belong to the configuration version; a plan made with one version a
   is not set. When the base is itself refused, it has its own finding and the maximum is checked alone, so one
   wrong value gives one finding. A value of `null` counts as not set, as for the other settings of the adapter.
 - A boolean is refused for every numeric setting: in Python `True` is an integer.
-- `infrahub_sdk_config` now always sets `rate_limit_max_retries` (30 when absent). Its other caller, the branch
-  review of a scheduled run (`infrahub_sync.service.branch_review`), therefore also resends a read up to 30
-  times after HTTP 429, not 10.
+- `infrahub_sdk_config` set `rate_limit_max_retries` to 30 whenever the setting was absent, from T034 on. The
+  SDK's environment variable `INFRAHUB_RATE_LIMIT_MAX_RETRIES` then had no effect, and the branch review of a
+  scheduled run (`infrahub_sync.service.branch_review`) resent a read up to 30 times after HTTP 429, not 10.
+  Corrected in phase 9 (2026-12-15): the number of resends is the package setting, else the environment
+  variable (read in any letter case, as the SDK reads it), else 30 for the destination adapter and its own
+  resend of group requests. The branch review passes no default, so without a setting it keeps the SDK's
+  behavior before this spec: the environment variable, else 10. A package setting applies to both.
 - The settings check of registration and the adapter share the checks of `capabilities.py`; a value that
   registration refuses raises `ValueError` when the adapter builds its client.
 - The static guard `test_literal_setting_accesses_are_declared_or_deliberately_refused[infrahub]` failed from
