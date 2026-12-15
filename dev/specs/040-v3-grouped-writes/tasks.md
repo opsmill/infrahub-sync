@@ -347,6 +347,22 @@ T032 and T035.
   CLI checks (`uv run infrahub-sync --help`, `configs --help`, `runs --help`) and the full unit tier
   `uv run invoke tests.tests-unit` once
 
+## Phase 10: Follow-ups of 2026-12-15
+
+The product owner asked for two follow-ups on 2026-12-15, after T048. Research R15 records the findings.
+
+- [X] T049 Read the peers of the operations of a grouped apply once per kind, not once per peer (research
+  R15): a request-counting test in `tests/plan/test_grouped_apply_peer_reads.py` first, then
+  `PeerReadingDestination` in `infrahub_sync/plan/write_surface.py`, the window of
+  `infrahub_sync/potenda/grouped_apply.py` and `InfrahubAdapter.read_planned_peers` with the wider
+  `PeerResolver.prime` in `infrahub_sync/adapters/infrahub.py`; the peer-resolution tests of `tests/plan` and
+  `tests/adapters` still pass
+- [X] T050 Measure three `changed` repetitions of tier M at the defaults (20 and 5) after T049, against SC-002
+  (12.93 s), with the T001 digest, and record them in `measurements/grouped-writes-report.md`
+- [X] T051 Measure `cold` at `bb32e7eb9` and at `02c032ee4` one after the other on the same machine, three
+  repetitions each, with `--write-batch-size 20 --write-concurrency 5`, from scratch worktrees; bisect and fix
+  the cause if the gap is real, or record the figures that show it is not; report SC-001 against 90 s
+
 ## Dependencies
 
 - T001 first, before any code change; it needs only the development stack and the benchmark dumps.

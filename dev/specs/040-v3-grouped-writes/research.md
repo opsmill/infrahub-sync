@@ -827,3 +827,100 @@ submodule `frontend/vendor/infrahub` (`git submodule update --init frontend/vend
 From #485: member changes without a read, the order of peers, the unmapped peer kinds and the parallel peer
 reads (spec D10). Grouped writes for destinations other than Infrahub. A setting that changes the group size
 of a run already planned.
+
+## R15. Follow-ups of 2026-12-15: the peer reads of an apply, and the slower grouped apply
+
+The product owner asked for two follow-ups on 2026-12-15 (tasks T049 to T051). R14 had left the parallel peer
+reads of #485 out of this spec; the first follow-up brings a different form of them in.
+
+### Where an apply resolved its peers before T049
+
+- The engine prepares each create and update on the dispatching thread, when the walk reaches it
+  (`_GroupedApply._prepare`), before the operation joins a group. `InfrahubAdapter.prepare_planned_write`
+  calls `PeerResolver.resolve` for each peer of the operation.
+- `resolve` reads its memo first. The memo holds every node the apply wrote (`remember`, from each group's
+  answer) and every peer resolved before. A peer that is not in the memo is read with one query
+  (`_query`, SDK `filters` with the peer's human-friendly ID or direct values), so each such peer costs one
+  request, on the dispatching thread, one after the other.
+- `prime` reads many peers of one kind in one query, but runs only when one operation has at least
+  `_LARGE_RELATIONSHIP_PEERS` (10) peers left to resolve, and only for a kind whose human-friendly ID has only
+  direct attributes. In a `changed` apply each operation has one to four peers, so `prime` never ran, and the
+  peers of the tier M change file (devices, IP addresses, VLANs, IP namespaces, VRFs, link aggregation
+  interfaces) took 136 queries.
+- In a `cold` apply every peer is a node the apply wrote in an earlier tier, so the memo resolves it: one
+  query in the apply window (the read of `check_plan`).
+
+### Decision: one read per kind for a window of operations (T049)
+
+The reads can be grouped, so they are batched rather than sent in parallel threads.
+
+- A second optional protocol, `PeerReadingDestination.read_planned_peers` (contracts/grouped-write-surface.md).
+  The engine calls it on the dispatching thread, before it prepares an operation whose peers were not read yet,
+  with the creates and updates from that operation until a change of tier or `batch_size * concurrency`
+  operations (100 at the defaults), the most the distance limit lets the walk send before it waits.
+- A peer that an operation of the plan writes, and whose answer has not come, is left out of the read
+  (`_unanswered`: compared on the kind and identity for a kind of the plan, on the identity alone for another
+  kind, as `_peer_keys` compares). Such a peer is resolved after that answer, from the memo, as before; the
+  barrier of R6 is unchanged.
+- The Infrahub adapter collects the peers of the window by kind and reads each kind with at least two peers
+  to resolve through `prime`, with a threshold of 2 for this call. `prime` now also reads a kind whose
+  human-friendly ID crosses a relationship (each component filtered with `<path>__values`, the server's stored
+  `hfid` selected with `only=["hfid"]`, matched as text) and a kind without a human-friendly ID (each direct
+  value filtered with `<attribute>__values`, matched on every value). As before, it memoizes only a peer that
+  matches exactly one node; any other peer is resolved alone by the preparation, which raises the same
+  `PeerNotFoundError` or `PeerAmbiguousError`.
+- The window ends before the first operation with 10 or more peers left to resolve, so that operation's own
+  preparation still counts them, reads its current peers and is sent alone (R5).
+- Nothing else changes: the order of writes, the groups, the plan, the write lock proof before each group and
+  the secrets rules. At `write_batch_size: 1` and `write_concurrency: 1` the window holds one operation.
+
+**Tests**: `tests/plan/test_grouped_apply_peer_reads.py`. Twelve updates with three peers each (a
+human-friendly ID of one attribute, one that crosses a relationship, and none) sent 36 queries before T049 and
+send 3, one per kind; a plan whose peers it writes itself sends none; a peer the read does not find is queried
+alone and stops the apply as before; an operation with 12 peers is still sent alone; the engine leaves out a
+peer whose writer has no answer.
+
+### The measurement of T049 (T050)
+
+On 2026-12-15 between 12:44 and 13:14 UTC, on the machine of the baseline, `changed` cells of tier M ran at the
+defaults (20 and 5, no flags), alternating the commit of T049 (`662ef4f3b`) and the commit before it
+(`02c032ee4`), with the method of [measurements/grouped-writes-report.md](measurements/grouped-writes-report.md):
+
+| Commit | `changed` apply, in the order measured | Median | Requests in the apply window |
+| --- | --- | --- | --- |
+| `662ef4f3b` (T049) | 10.15 s, 9.90 s, 10.50 s | 10.15 s | 9 mutations, 13 queries |
+| `02c032ee4` | 12.77 s, 12.78 s | 12.77 s | 9 mutations, 137 queries |
+
+- SC-002 (at most 12.93 s) is met: 10.15 s, 2.78 s below the target and below the lowest `changed` apply of the
+  baseline (12.53 s).
+- Every apply ended with the T001 digest `99a537e2…`, 0 problems, 0 left-out and 0 kept records, and the end
+  line `groups_sent=9 batch_size=20 concurrency=5 transient_resends=0`. No apply stopped.
+- The queries fell from 137 to 13: the read of `check_plan` and 12 peer reads. The capture does not record the
+  kind of each query, so how the 12 split by kind, and whether a peer was still read alone, is not known.
+  The Infrahub server logs of the three applies hold no GraphQL error and no traceback.
+
+### Was the grouped apply slower after `bb32e7eb9`? (T051)
+
+At `bb32e7eb9`, with 20 and 5 set, the `cold` apply took a median of 119.0 s; at `e3db95748`, at the
+same values as defaults, 142.5 s. Between the two commits the code of the apply changed only by the resend of a
+transient database error and the defaults (`git diff bb32e7eb9..02c032ee4 -- infrahub_sync tasks development`);
+the runner (`tasks/`, `development/`) did not change.
+
+On 2026-12-15 between 12:09 and 12:44 UTC, on the same machine, the two commits were measured one after the
+other, alternating, from scratch worktrees (`bb32e7eb9` and `02c032ee4`), with the same runner, the same tier M
+dump (SHA-256 `d7db985c…`), the same Infrahub image and `--write-batch-size 20 --write-concurrency 5`:
+
+| Commit | `cold` apply, in the order measured | Median |
+| --- | --- | --- |
+| `bb32e7eb9` | 117.3 s, 120.0 s, 119.4 s | 119.4 s |
+| `02c032ee4` | 121.1 s, 116.1 s, 121.1 s | 121.1 s |
+| `02c032ee4`, defaults (no flags) | 121.2 s | |
+
+Every apply ended with the T001 digest `c2b49f72…`, 512 mutation requests and 1 query, and the end line
+`batch_size=20 concurrency=5`. The difference of the medians, 1.7 s, is smaller than the range of each commit
+(3.9 s and 5.0 s), so there is no gap to bisect: the 142.5 s of the earlier session came from the state of the
+machine at that time, which was not recorded. The `hivemind` containers that run beside the stack used about
+1 % of one CPU in both sessions, so they do not explain it. SC-001 (at most 90 s) is not met: about 120 s.
+
+One of these applies (`02c032ee4`, the third) sent one write again after a transient database error
+(`transient_resends=1`), and ended with the T001 digest: the first resend seen on tier M.

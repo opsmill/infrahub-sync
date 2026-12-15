@@ -1,5 +1,44 @@
 # Grouped writes of spec 040 against the baseline at `d014c3420`
 
+## Follow-ups of 2026-12-15: peer reads once per kind, and the `cold` apply measured again
+
+Measured on 2026-12-15 between 12:09 and 13:14 UTC, NetBox tier M, Infrahub 1.11.9, on the machine of the
+baseline, with the method of the section "Method" below. Each cell ran one repetition, from a checkout of its
+commit: scratch worktrees at `bb32e7eb9` and `02c032ee4`, and the spec worktree at `662ef4f3b` (T049). The cells
+of two commits alternated, so that both commits met the same state of the machine. Every record used the tier M
+dump of T001 (SHA-256 `d7db985c…`), the same mapping and Infrahub image. Records:
+[follow-ups-2026-12-15.json](follow-ups-2026-12-15.json). Findings: research R15.
+
+| Criterion | Target | Measured | Met |
+| --- | --- | --- | --- |
+| SC-001, `cold` apply at 20 and 5 | at most 90 s | `02c032ee4`: median 121.1 s (116.1 s to 121.1 s), and 121.2 s at the defaults without flags; `bb32e7eb9`: median 119.4 s (117.3 s to 120.0 s) | No |
+| SC-002, `changed` apply at the defaults | at most 12.93 s | `662ef4f3b`: median 10.15 s (9.90 s to 10.50 s); `02c032ee4`: 12.77 s and 12.78 s | Yes, with T049 |
+| SC-003, operations digest and plan checks | the T001 digest; 0 problems, left-out and kept records | `cold` `c2b49f72…` and `changed` `99a537e2…` in every record; 0, 0, 0 | Yes |
+
+- **Peer reads (T049, T050)**: the queries of a `changed` apply fell from 137 to 13, and its median from
+  12.77 s to 10.15 s in the same session. The mutation requests stayed at 9.
+- **The `cold` apply (T051)**: the two commits differ by 1.7 s in median, less than the range of either, so
+  the 142.5 s measured at `e3db95748` earlier on 2026-12-15 is not a change of the code. The state of the
+  machine during that session was not recorded, so its cause is not known. No bisection was needed.
+- In each `cold` apply: 512 mutation requests and 1 query, end line `batch_size=20 concurrency=5`. One `cold`
+  apply at `02c032ee4` sent one write again after a transient database error (`transient_resends=1`) and ended
+  with the T001 digest. No apply stopped.
+
+| Cell, in the order run | Commit | Settings | Apply |
+| --- | --- | --- | --- |
+| `cold` 1 | `bb32e7eb9` | 20 and 5 | 117.3 s |
+| `cold` 1 | `02c032ee4` | 20 and 5 | 121.1 s |
+| `cold` 2 | `bb32e7eb9` | 20 and 5 | 120.0 s |
+| `cold` 2 | `02c032ee4` | 20 and 5 | 116.1 s |
+| `cold` 3 | `bb32e7eb9` | 20 and 5 | 119.4 s |
+| `cold` 3 | `02c032ee4` | 20 and 5 | 121.1 s |
+| `cold` | `02c032ee4` | defaults | 121.2 s |
+| `changed` 1 | `662ef4f3b` | defaults | 10.15 s |
+| `changed` 1 | `02c032ee4` | defaults | 12.77 s |
+| `changed` 2 | `662ef4f3b` | defaults | 9.90 s |
+| `changed` 2 | `02c032ee4` | defaults | 12.78 s |
+| `changed` 3 | `662ef4f3b` | defaults | 10.50 s |
+
 ## Re-measurement at the defaults of 20 and 5, after the resend of a transient database error
 
 Measured on 2026-12-15 at commit `e3db95748` (the `changed` cell at `c7680c072`, which changes only documents and one
@@ -192,5 +231,7 @@ count as mutation or query requests.
 - Whether a sync with no change after a grouped `changed` sync plans no operation: the runner measures a `warm`
   sync after a `cold` sync only.
 - Why the `cold` and `changed` applies at the defaults took longer than at `bb32e7eb9` with the same settings.
+  The follow-up of 2026-12-15 found no such gap when the two commits alternate on the same machine, so the
+  code does not cause it; what the machine was doing during the earlier session is not known.
 - How often the resend of a transient database error happens on tier M, and whether it then confirms the write:
   none happened in 6 grouped `cold` applies at `e3db95748`.
