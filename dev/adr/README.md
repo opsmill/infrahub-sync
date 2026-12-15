@@ -37,7 +37,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why stage handoff state is a second artifact class, why its bytes are byte-stable and
   exempt from redaction, and how an untrusted archive is bounded and validated.
 - [0012 — The convergent upsert is the replace-set write](0012-the-convergent-upsert-is-the-replace-set-write.md)
-  — **superseded by 0075** — why the targeted relationship flush was deleted, what the live shrink test now pins on the
+  — **superseded by 0078** — why the targeted relationship flush was deleted, what the live shrink test now pins on the
   Upsert mutation, and the escalation that is unchanged. Supersedes 0003. **Partly amended by 0074.**
 - [0013 — Writes are keyed by a recorded id and a complete human-friendly ID](0013-writes-are-keyed-by-recorded-id-and-complete-hfid.md)
   — why the private-render gate was retired, how an update is keyed by an id recorded at plan
@@ -79,7 +79,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — **partly superseded by 0057** — why the bundled store is scaled to zero to leave it out, why the worker receives a fixed
   list of credential variables, and why the CA directory is the one read-only shared mount.
 - [0027 — An interrupted apply resumes from its saved position](0027-an-interrupted-apply-resumes-from-its-saved-position.md)
-  — **amended by 0056, 0071 and 0075** — why an apply saves a progress marker, why `verify` is admitted on an
+  — **amended by 0056, 0071 and 0078** — why an apply saves a progress marker, why `verify` is admitted on an
   interrupted run and reports each uncertain operation, and why a resume on the same run clears
   `reconciliation_required`. Partly supersedes 0010.
 - [0028 — The bundled object store runs from the Silo image](0028-the-bundled-object-store-runs-from-the-silo-image.md)
@@ -263,8 +263,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0074 — A large relationship update is written as a delta](0074-a-large-relationship-update-is-written-as-a-delta.md)
   — why an update whose node's current peers were read writes each cardinality-many relationship
   with `RelationshipRemove` and `RelationshipAdd` instead of the full peer list, and what changes
-  for events, permissions and a partial write. Partly amends 0012. **Amended by 0075.**
-- [0075 — A planned write is a Create or an Update, sent in groups](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
+  for events, permissions and a partial write. Partly amends 0012. **Amended by 0078.**
+- [0078 — A planned write is a Create or an Update, sent in groups](0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
   — why a planned create is sent as `<Kind>Create` and an update as `<Kind>Update`, in groups of aliased
   mutations; how a resume checks each create and the source of a node it finds; which HTTP 429 answers are
   sent again and how long a group can wait; the private SDK calls; and the reading of constitution principle I

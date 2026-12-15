@@ -27,7 +27,7 @@ class GroupedWriteDestination(Protocol):
 - `send_planned_group` may run on a worker thread. It sends one request with one aliased mutation per write
   (`m0`, `m1`, ...), then the deltas of each confirmed `Update`, also when another alias of the group was
   refused. It reads `stop` before every request it sends (the group, each delta page, each resend after a
-  shed HTTP 429) and sends nothing once it is set; a wait before a resend is `stop.wait(delay)`. It does not
+  shed HTTP 429 or a transient database error) and sends nothing once it is set; a wait before a resend is `stop.wait(delay)`. It does not
   touch the resolver, the progress observer or the write lock. It returns a `GroupOutcome` for every write it
   received; it raises only for a defect.
 - A write with `alone = True` is always the only write of its group.
@@ -67,6 +67,15 @@ mutation ($v1: ..., $v2: ...) {
 - A `NODE_NOT_FOUND` with `http_status` 404 in the error whose `path[0]` is the alias of an `Update`:
   `StaleDestinationIdError`, `wrote = False`, subject to research R1. Only that error is read, never the
   class of an exception or the other errors of the answer.
+- A write whose alias has one error, with `extensions.code` `UNDEFINED_ERROR` and a message that is exactly
+  that of a Neo4j transient error class (research R1, today only `Neo.TransientError.Transaction.Outdated`),
+  and whose `PreparedWrite.transient_resend` is true, is sent again alone, as alias `m0` of a request of
+  its own, at most 3 times, after `stop.wait` of 0.25 s to 0.5 s, 0.5 s to 1 s, then 1 s to 2 s (spec D15,
+  2026-12-15). Each resend is read as a group of one and counted in `GroupOutcome.resends`. A write still
+  refused keeps the refusal of its last answer, with `wrote = None`; a resend that fails in transport leaves
+  the write unconfirmed; the stop signal ends the resends and the last refusal stands. The deltas of a
+  confirmed `Update` follow its confirmed resend. An error in a whole-request answer that names no alias is
+  never a reason to resend.
 
 ## Engine use (`infrahub_sync/potenda/grouped_apply.py`)
 

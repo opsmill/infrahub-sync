@@ -18,8 +18,8 @@ destination:
 
 | Setting | Type | Default | Refused when | Finding |
 | --- | --- | --- | --- | --- |
-| `write_batch_size` | integer | 20 once the product owner confirms the grouped default; 1 until then | below 1, not an integer, a boolean | `invalid-write-batch-size` |
-| `write_concurrency` | integer | `max_concurrent_execution` (5 when not set) once confirmed; 1 until then | below 1, not an integer, a boolean | `invalid-write-concurrency` |
+| `write_batch_size` | integer | 20 (product owner, 2026-12-15) | below 1, not an integer, a boolean | `invalid-write-batch-size` |
+| `write_concurrency` | integer | 5 (product owner, 2026-12-15), whatever `max_concurrent_execution` is | below 1, not an integer, a boolean | `invalid-write-concurrency` |
 | `rate_limit_retry_enabled` | boolean | true (SDK) | not a boolean | `invalid-rate-limit-retry-enabled` |
 | `rate_limit_max_retries` | integer | the worker's `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30 (Sync; the SDK's is 10). The branch review of a scheduled run keeps the SDK's 10 when neither is set | below 0, not an integer | `invalid-rate-limit-max-retries` |
 | `rate_limit_backoff_base` | number | 0.5 (SDK) | not above 0 | `invalid-rate-limit-backoff-base` |
@@ -36,6 +36,8 @@ destination:
   stops; the SDK's own resend is off for mutation requests and stays on for reads.
 - A timeout, a lost connection, an HTTP 5xx answer, or an HTTP 429 without the shed header, to a mutation is
   never sent again (`retry_on_failure` stays off).
+- One write that Infrahub refuses, inside an answer, with a transient database error is sent again alone, at
+  most 3 times, after a wait of at most 2 s each (spec D15). No setting changes this.
 - `rate_limit_retry_enabled: false` turns the resend off for reads and mutations: a shed HTTP 429 then stops
   the apply, with the group's operations proven not written.
 - The settings are part of the configuration version. A plan applies only with the version it was made

@@ -52,7 +52,10 @@ E5, E8 and P2; read at `infrahub-v1.11.9` and at `v1.12.5-55-g52a00dea28`; code 
 - `mutate_update` and `mutate_upsert` are decorated with `@retry_db_transaction`; `mutate_create` is not, at
   either tag (`graphql/mutations/main.py`). A create sent through the upsert was retried by the server after
   a transient database error; a `<Kind>Create` is not, and the apply then stops. How often this happens with
-  5 groups of creates at the same time is not known.
+  5 groups of creates at the same time is not known. Correction of 2026-12-15: the IPAM mutations have their
+  own `mutate_create`, which is decorated with `@retry_db_transaction` at both tags
+  (`ipaddress_create` and `ipprefix_create` in `graphql/mutations/ipam.py`), so `IpamPrefixCreate` and
+  `IpamIPAddressCreate` are retried by the server.
 
 **Decision**: a new opt-in test file `tests/integration/test_infrahub_grouped_write_integration.py` checks
 the three facts, and two more (independent review E5 and P2), on the development Infrahub (1.11.9, the
@@ -78,6 +81,7 @@ path is written (tasks, phase 2), and their outcome is recorded in this file:
   recorded as not confirmed, as the spec recorded them before the independent review (P2);
 - if creates sent at the same time meet transient database errors: the count goes into the new ADR, and
   the documentation of the settings names it; the apply does not send a refused `Create` again (FR-021).
+  Replaced on 2026-12-15 by the product owner's decision below: such a write is sent again, alone (spec D15).
 
 **Alternatives**: keep the upsert for updates only. Rejected: the product owner's decision covers both.
 
@@ -128,6 +132,49 @@ transaction.", each `UNDEFINED_ERROR` with `http_status` 500 for its alias. Both
 the 3 `cold` applies at 1 and 1 stopped. So the count of 0 transient errors of fact 4 does not hold for kinds with
 relationships on the default branch at 5 requests in flight
 ([measurements/grouped-writes-report.md](measurements/grouped-writes-report.md)).
+
+**Decision of the product owner, 2026-12-15 (spec D15)**: when Infrahub refuses a single aliased write with
+a transient database error, the adapter sends that same `Create` or `Update` again, alone, a few times at most,
+with a short wait and the stop signal read before each resend, never as the upsert. Reason given: each mutation
+runs in its own transaction, which the database rolls back on that error, so it wrote nothing.
+
+**How Infrahub reports such an error, read in the source on 2026-12-15** (`infrahub-v1.11.9` and
+`v1.12.5-55-g52a00dea28`, the same at both; the driver `neo4j` 6.2.0 at 1.11.9 and 6.4.1 at 1.12.5):
+
+- An exception raised in a mutation's resolver becomes a GraphQL error of that alias, whose `message` is the
+  exception's `message` attribute (graphql-core `located_error`). Infrahub's formatter
+  (`graphql/error_formatter.py`) adds `extensions.code` from its catalogue, which has no database error, so
+  `UNDEFINED_ERROR`, `extensions.http_status` 500, and an empty `extensions.data`. The answer itself is HTTP
+  200 (`graphql/app.py`). The Neo4j code and the GQL status of the error are not in the answer.
+- For a Neo4j server error, the message is the server's message. The kept server log of run
+  `20261215T0414-f403dae8` ties "The transaction read outdated data and cannot be recovered due to concurrent
+  data modification. Retry the transaction." to `Neo.TransientError.Transaction.Outdated`, GQL status 50N27.
+- "50N42: Unexpected error has occurred. See debug log for details." is the driver's own text
+  (`_UNKNOWN_GQL_MESSAGE` in `neo4j/exceptions.py`, at 6.2.0 and 6.4.1): the `message` of a driver error that
+  carries no server message, such as `SessionExpired`, `ServiceUnavailable` or `IncompleteCommit`, the last
+  of which means the outcome of a commit is not known. It names no transient error class. It was answered for
+  `IpamPrefixCreate`, whose server retry catches every `TransientError`, so it was not one.
+- So the adapter counts as transient only an alias with exactly one error, whose code is `UNDEFINED_ERROR`
+  and whose message is exactly one of the messages that a server log tied to a `Neo.TransientError.*` code.
+  Today that is only the `Transaction.Outdated` message. Any other error stays refused with `wrote = None`.
+  This is a match on a message text, not on a code, because the answer holds no code; the driver documents
+  that the message is not meant to be relied on in a program. A change of that text in a later Neo4j turns
+  the resend off, and the apply stops as before.
+- What runs after a mutation's transaction, in the same alias: for a create, `create_node` applies profiles
+  in a second write when the node has profiles (`core/node/create.py`); `build_graphql_response` reads
+  nothing for the selection `ok object { id }` (`Node.to_graphql`); and `emit_node_mutation_events` reads the
+  database only for a group with member changes (`collect_ancestors`, `groups/parsers.py`) and for a thread
+  (`events/generator.py`). An update's `@retry_db_transaction` covers its transaction and its answer. So a
+  transient error of a plain create or update comes from before or inside its transaction, which the database
+  rolls back. The adapter therefore does not send again a write of a kind that inherits `CoreGroup` or
+  `CoreThread`, a write that sets `profiles`, or a write that allocates from a resource pool, whose allocation
+  this reading did not follow (`PreparedWrite.transient_resend`).
+- An HTTP 500 for the whole request comes from an exception that escaped the GraphQL handler, written by
+  `api/exception_handlers.py` with errors that name no alias. The handler awaits metrics after the mutations
+  ran (`graphql/app.py`), so such an answer does not prove that nothing was written; its writes stay
+  unconfirmed, as before.
+- The bound: 3 resends of one write, after a wait drawn between half and all of 0.5 s, 1 s, then 2 s, so at
+  most 3.5 s. The apply record and the end line of a grouped apply count the resends (`transient_resends`).
 
 So the decision of this section that applies is: updates send the list as today; the stale-id refusal keeps
 its signature; the aliases of a partly refused group are confirmed from `data`; a refused operation is
@@ -651,8 +698,10 @@ and group in a resume only. A first apply sends no read.
 - `write_batch_size` and `write_concurrency`: integers of at least 1, checked by
   `infrahub_positive_int_setting` in `capabilities.py` (findings `invalid-write-batch-size`,
   `invalid-write-concurrency`) and listed in `allowed_settings` of `infrahub.adapter.json`. Defaults 20 and
-  `max_concurrent_execution` (5 when not set) once the product owner confirms grouped writes by default;
-  1 and 1 until then (spec, decisions left open; critique X1). The defaults are two constants,
+  5, the product owner's decision of 2026-12-15 (spec D16); they were 1 and 1 until then (critique X1). The
+  concurrency default is 5, not `max_concurrent_execution`. The checks moved to
+  `infrahub_sync/configuration/infrahub_write_settings.py` on 2026-12-15, because `capabilities.py` passed
+  Pylint's limit of 1,000 lines. The defaults are two constants,
   `DEFAULT_WRITE_BATCH_SIZE` and `DEFAULT_WRITE_CONCURRENCY`, so the answer changes two lines and the
   documentation.
 - `rate_limit_retry_enabled`, `rate_limit_max_retries`, `rate_limit_backoff_base`, `rate_limit_backoff_max`:
@@ -710,8 +759,8 @@ install step of `tasks/bench.py` (`dev.install_demo_adapter` after `start_sync`,
 diff is stored beside the result. The success criteria SC-001, SC-002 and SC-008 compare with this baseline
 when it exists, and with `baseline-tier-m.json` otherwise; the report says which one it used.
 
-**The default settings are timed too** (independent review P4). Until the product owner answers, the
-shipped default is 1 and 1, which already changes the mutation and runs the grouped loop. SC-008 compares its
+**The default settings are timed too** (independent review P4). Until the product owner answered on
+2026-12-15, the shipped default was 1 and 1, which already changes the mutation and runs the grouped loop. SC-008 compares its
 `cold` and `changed` apply times with the baseline, three repetitions each (T043).
 
 **Findings during implementation (T037–T038, 2026-12-15)**:

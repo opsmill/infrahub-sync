@@ -48,7 +48,7 @@ class PlannedWriteDestination(Protocol):
         """
 
     def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolver) -> str:
-        """Execute one planned operation convergently, returning the destination node id (FR-013)."""
+        """Execute one planned operation, returning the destination node id (FR-013)."""
 
 
 @dataclass(frozen=True)

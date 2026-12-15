@@ -9,8 +9,8 @@ apply, in the run's summary and failure record, and in the progress document.
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `batch_size` | int | At least 1. From `write_batch_size`, default 1 until the product owner answers (spec, "Decisions left open"); 20 if grouped writes become the default. |
-| `concurrency` | int | At least 1. From `write_concurrency`, default 1 until the product owner answers; `max_concurrent_execution` (5 when not set) if grouped writes become the default. |
+| `batch_size` | int | At least 1. From `write_batch_size`, default 20 (spec D16, 2026-12-15). |
+| `concurrency` | int | At least 1. From `write_concurrency`, default 5 (spec D16, 2026-12-15). |
 
 With both at 1, each group holds one operation and one group is in flight; the grouped loop still runs,
 so a resume checks its creates.
@@ -29,6 +29,7 @@ What `prepare_planned_write` returns for one operation, on the dispatching threa
 | `deltas` | tuple | The ADR 0074 relationship deltas to send after the `Update`, or empty. |
 | `alone` | bool | The operation is sent in a request of its own (file objects, pool edges, 10 or more peers to resolve). |
 | `known_id` | str or None | The recorded id of an update, or the id found by the resume check. A create with a `known_id` is prepared as an update (owner on added edges only, ADR 0074 read and delta). |
+| `transient_resend` | bool | The write may be sent again, alone, after a transient database error (spec D15). False for a kind that inherits `CoreGroup` or `CoreThread`, a write that sets `profiles`, and a write with a pool edge (research R1). |
 
 ### GroupOutcome
 
@@ -41,6 +42,7 @@ raw answer: its status, its headers, `data` and `errors` (research R4).
 | `refused` | Mapping[position, Refusal] | Infrahub's message for each alias an error's `path[0]` names, and `wrote` (`False` only when proven, see research R1). A group whose resends after a shed HTTP 429 are used up, whose wait before a resend ended on the stop signal, or whose request was not sent because the stop signal was set, is refused with `wrote = False`. |
 | `unconfirmed` | Mapping[position, str] | The writes whose outcome is not known, with the reason: transport failure, timeout, a body that is not JSON, an HTTP 429 without the shed marker, an alias that the answer neither confirms nor refuses, an error that names no alias, delta pages cut short by the stop signal. |
 | `errors` | Mapping[position, exception] | For a refused or unconfirmed write, the exception the one-at-a-time write raised for it. The engine reads it only to describe the failure and to chain it as the cause. Not part of the outcome's equality (research R9, finding during implementation). |
+| `resends` | int | The requests that sent one write again, alone, after a transient database error (spec D15); 0 when none. A write confirmed by a resend is in `confirmed`; one still refused after 3 resends is in `refused` with `wrote = None`; one whose resend failed in transport is in `unconfirmed`. |
 
 A defect (an error that is neither an `infrahub_sdk.exceptions.Error` nor an HTTP or transport error)
 propagates to the dispatching thread unchanged, as today.
@@ -90,6 +92,7 @@ Existing fields stay. New fields:
 | `failed_operations` | tuple[FailedOperation, ...] | In plan order. Each operation Infrahub or a check refused. |
 | `unconfirmed_operations` | tuple[str, ...] | In plan order. Each operation sent whose outcome is not known. |
 | `last_sent_position` | int or None | The highest plan position this execution sent. `None` when it sent nothing. |
+| `transient_resends` | int | At least 0. The resends of single writes after a transient database error, in every group of this execution (spec D15, 2026-12-15). |
 
 `FailedOperation`: `operation_id`, `wrote` (`False` or `None`), `message` (Infrahub's message, or the
 refusal's), `action`, `kind`, `identity`.
@@ -111,7 +114,7 @@ Invariant on a completed apply: unchanged (`applied ∪ skipped deletes` equals 
 ## Run summary and failure record
 
 `as_summary_keys()` adds `failed_operations` (list of objects with the fields above, `identity` included),
-`unconfirmed_operations` and `last_sent_position`. The failure record of the service stores the same keys.
+`unconfirmed_operations`, `last_sent_position` and, since 2026-12-15, `transient_resends`. The failure record of the service stores the same keys.
 Each key is always present, as today. A record written before this change has none of them; readers treat
 an absent key as an empty list or `None`.
 

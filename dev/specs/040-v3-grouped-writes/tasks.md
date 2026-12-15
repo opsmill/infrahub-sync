@@ -340,7 +340,7 @@ T032 and T035.
       that this import did not write
 - [X] T046 Add a news fragment with `uv run --extra dev towncrier create -c "..." +v3-grouped-writes.changed.md`
   under `changelog/`
-- [ ] T047 Apply the product owner's answer on the default (spec, "Decisions left open"): 20 and
+- [X] T047 Apply the product owner's answer on the default (spec, "Decisions left open"): 20 and
   `max_concurrent_execution`, or 1 and 1, in the two constants of T012, contracts/infrahub-write-settings.md
   and `docs/docs/adapters/infrahub.mdx`; without an answer, keep 1 and 1
 - [ ] T048 Run `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run ty check .`, the

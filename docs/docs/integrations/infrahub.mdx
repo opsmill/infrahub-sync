@@ -100,8 +100,8 @@ The worker connects to the `url` written in the registered sync configuration. T
 | `pagination_size` | integer, at least 1 | 500 | The number of nodes in each page of a read |
 | `max_concurrent_execution` | integer, at least 1 | 5 | The number of pages read at the same time |
 | `parallel_read_kinds` | list of kinds | None | Deprecated, has no effect |
-| `write_batch_size` | integer, at least 1 | 1 | The number of creates and updates sent in one request of an apply. See [Writes in groups](#writes-in-groups) |
-| `write_concurrency` | integer, at least 1 | 1 | The number of write requests in flight at the same time during an apply |
+| `write_batch_size` | integer, at least 1 | 20 | The number of creates and updates sent in one request of an apply. See [Writes in groups](#writes-in-groups) |
+| `write_concurrency` | integer, at least 1 | 5 | The number of write requests in flight at the same time during an apply |
 | `rate_limit_retry_enabled` | boolean | `true` | Whether a request is sent again after Infrahub answers HTTP 429. See [HTTP 429 answers](#http-429-answers) |
 | `rate_limit_max_retries` | integer, at least 0 | 30 | The maximum number of times one request is sent again after HTTP 429 |
 | `rate_limit_backoff_base` | number above 0 | 0.5 | The base of the wait, in seconds, before a request is sent again when Infrahub gives no wait |
@@ -138,7 +138,9 @@ destination:
 
 When one operation of a request is refused, Infrahub keeps the other operations of the request, and the run names each refused operation and each operation whose outcome is not known. A failed apply stops sending new requests and waits for the requests in flight.
 
-To return to one write at a time, set `write_batch_size: 1` and `write_concurrency: 1`, or remove both settings: each create and update is then one request, sent after the answer to the previous one. This is the default of this release.
+The defaults are `write_batch_size: 20` and `write_concurrency: 5`, so a sync configuration that sets neither writes in groups. `max_concurrent_execution` does not change `write_concurrency`.
+
+To return to one write at a time, set `write_batch_size: 1` and `write_concurrency: 1`: each create and update is then one request, sent after the answer to the previous one.
 
 The settings belong to the configuration version. A plan applies only with the version it was made with, so a new value needs a new version (`infrahub-sync configs version`) and a new plan.
 
@@ -155,11 +157,11 @@ Groups shorten an apply that writes many nodes, and they add load on the Infrahu
 | First sync: HTTP 429 answers | 0 | 0 |
 | A sync of 92 changes: apply time, median | 12.3 s | 12.7 s |
 
-- With groups, 2 of 6 first syncs stopped because Infrahub refused one create with an error of its database (HTTP status 500 for that create; one message asked to retry the transaction). Infrahub does not retry a create after such an error, and the apply does not send a refused create again. The run then needs a new plan, or a resume. None of the first syncs at 1 and 1 stopped.
+- Before the apply sent such writes again, 2 of 6 first syncs with groups stopped because Infrahub refused one create with an error of its database (HTTP status 500 for that create; one message asked to retry the transaction). The apply now sends again a write that Infrahub refuses with that error: see [A database error that asks for a retry](#a-database-error-that-asks-for-a-retry). None of the first syncs at 1 and 1 stopped.
 - A sync with few changes is not shorter with groups: most of its time is spent reading the peers of each operation, one query at a time, before the operation is written.
 - On the earlier Infrahub Sync 2 adapter, the change that introduced groups ([#485](https://github.com/opsmill/infrahub-sync/pull/485)) measured, on Infrahub 1.12.5 with 9 vCPUs, the creation of 10,000 devices at 63 nodes a second before the change, 62 at 1 and 1, 289 at 20 and 5, and 422 at 20 and 16. At 20 and 16 a sync used about 4.4 CPUs on the Infrahub server and about 2 CPUs on its database, and the server answered some requests with HTTP 429.
 
-If other users or tools share the Infrahub server, start with small values and watch its CPU and its HTTP 429 answers. To return to one write at a time, remove both settings or set them to 1.
+If other users or tools share the Infrahub server, start with small values and watch its CPU and its HTTP 429 answers. To return to one write at a time, set both settings to 1.
 
 ### HTTP 429 answers
 
@@ -168,6 +170,12 @@ Infrahub answers HTTP 429 when it has more requests than it accepts. A read is s
 Before each new send, the apply waits for the time the answer gives in `Retry-After`, at most `rate_limit_backoff_max`, or for a wait that grows from `rate_limit_backoff_base` when the answer gives none. A request is sent again at most `rate_limit_max_retries` times, so at the defaults one request can wait up to 30 × 60 s = 1,800 s. When the apply stops, for example because the run is cancelled, the wait ends at once. When the new sends are used up, the operations of the request are recorded as not written, and the apply stops. With `rate_limit_retry_enabled: false`, no read or write is sent again, and the first HTTP 429 answer to a write stops the apply.
 
 The number of new sends is `rate_limit_max_retries` when the sync configuration sets it, else the worker's `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30. For reads, the other three settings take precedence over the SDK variable of the worker with the same name; the new sends of write requests use the settings or their defaults.
+
+### A database error that asks for a retry
+
+When several requests write at the same time, the Infrahub database can refuse one write because the data it read changed meanwhile. Infrahub then answers, for that write only, "The transaction read outdated data and cannot be recovered due to concurrent data modification. Retry the transaction." The database undid that write, so the apply sends the same create or update again, alone, up to 3 times, after a wait of at most 0.5 s, 1 s, then 2 s. When the apply stops, for example because the run is cancelled, no write is sent again. A write still refused after 3 new sends stops the apply, as any other refused write. The run records how many writes were sent again (`transient_resends`). No setting changes this.
+
+Only that message counts, because Infrahub's answer does not include the database's error code. Other database errors, such as "50N42: Unexpected error has occurred. See debug log for details.", stop the apply. A write of a group or a thread, a write that sets profiles, and a write that takes a value from a resource pool are not sent again, because for those Infrahub reads or writes the database again after the write.
 
 ### A create of a node that already exists
 
@@ -258,7 +266,8 @@ Give the import account only the permissions in this table. On the default branc
 | --- | --- |
 | Global `edit_default_branch` | Every create and update on the default branch. Not needed on other branches. |
 | Object `view` on each mapped kind, on the peer kind of each mapped relationship, and on the peer kind of every relationship to one peer of a mapped kind | The plan's read of the destination, the lookup of each related node, and the read of a node's current peers during apply |
-| Object `create` and `update` on each kind the sync writes | Every create and every update, because the sync writes both as one upsert |
+| Object `create` on each kind the sync writes | Every create. Measured when the sync wrote each create and update as an upsert, which needed both permissions; whether an update sent as `<Kind>Update` still needs `create` was not measured again |
+| Object `update` on each kind the sync writes | Every update, measured as the row above |
 | Object `view` on the kind of a named `source` or `owner` | The lookup of the named node, only when the sync configuration names one |
 
 When a peer kind is a generic, the account also needs `view` on each kind that uses the generic. For example, with the NetBox example and the schema library, the account needs `view` on `DcimDevice`, `ComputePhysicalServer` and `VirtualizationVirtualMachine`, because the peer kind `DcimGenericDevice` is a generic.
@@ -271,7 +280,7 @@ When Infrahub refuses a request with HTTP 403, the run reports the permission In
 
 ## What the adapter writes
 
-The adapter writes each planned create and update as one upsert. It never deletes: a plan lists the nodes whose source records are gone, and apply skips those deletes.
+The adapter writes each planned create as a `<Kind>Create` mutation and each planned update as a `<Kind>Update` mutation with the node's recorded id, in groups: see [Writes in groups](#writes-in-groups). It never deletes: a plan lists the nodes whose source records are gone, and apply skips those deletes.
 
 Each node the sync writes needs a key that Infrahub can find it by: the kind's human-friendly ID, or one of its uniqueness constraints. List every field of one such key in `identifiers` and map it in `fields`. The key cannot contain a value that Infrahub allocates or computes. Before it reads the source, Infrahub Sync checks each mapped kind against the destination schema and refuses a kind that has no such key; [The destination key](../mapping/map-data.mdx#the-destination-key) has the rules, and [Destination key for Infrahub writes](../reference/schema-mapping.mdx#destination-key-for-infrahub-writes) has an example.
 

@@ -1,8 +1,8 @@
-# 75. A planned write is a Create or an Update, sent in groups
+# 78. A planned write is a Create or an Update, sent in groups
 
 **Status**: Accepted; the reading of constitution principle I below waits for the product owner's confirmation
 **Date**: 2026-12-15
-**Source**: `dev/specs/040-v3-grouped-writes/` (spec D2, D5, D6, D9, D13, D14; research R1, R4, R8, R10, R11).
+**Source**: `dev/specs/040-v3-grouped-writes/` (spec D2, D5, D6, D9, D13, D14, D15, D16; research R1, R4, R8, R10, R11).
 Supersedes [ADR 0012](0012-the-convergent-upsert-is-the-replace-set-write.md); amends
 [ADR 0027](0027-an-interrupted-apply-resumes-from-its-saved-position.md) and
 [ADR 0074](0074-a-large-relationship-update-is-written-as-a-delta.md).
@@ -34,8 +34,8 @@ to the V3 apply of a saved plan. Two facts shape it:
   creates and updates of one write tier. A group closes at `write_batch_size` operations, at a change of tier,
   before an operation sent alone, and before an operation whose peer the open group or a group in flight
   writes. Each group is one request with one aliased mutation for each operation (`m0`, `m1`, ...). At most
-  `write_concurrency` groups are in flight. Both settings are 1 until the product owner decides the default
-  (spec, "Decisions left open").
+  `write_concurrency` groups are in flight. The defaults are 20 and 5, the product owner's decision of
+  2026-12-15 (spec D16); `write_batch_size: 1` and `write_concurrency: 1` return to one write at a time.
 - **The answer of a group.** An alias whose answer holds its node's id is applied, also when another alias of
   the same request was refused. An alias that an error names is refused. An alias with neither is not
   confirmed. The apply record names each refused and each unconfirmed operation, and the last position sent
@@ -56,6 +56,13 @@ to the V3 apply of a saved plan. Two facts shape it:
   `X-Infrahub-Admission: shed`, which Infrahub's admission layer writes before any handler runs. A timeout, a
   lost connection, an HTTP 5xx answer, or an HTTP 429 without that header is never sent again;
   `retry_on_failure` stays off.
+- **A transient database error** (the product owner's decision of 2026-12-15, spec D15). When Infrahub refuses
+  one alias with a transient database error, the adapter sends that same `<Kind>Create` or `<Kind>Update`
+  again, alone, never as the upsert: at most 3 times, after a wait of at most 0.5 s, 1 s, then 2 s, and only
+  while the stop signal is not set. The reason the product owner gave: each mutation runs in its own
+  database transaction, which the database rolls back on that error, so the write wrote nothing. A write
+  still refused after 3 resends is refused as before, with `wrote` unknown. The apply record counts the
+  resends (`transient_resends`).
 
 ### Reading of constitution principle I (spec D14)
 
@@ -63,7 +70,8 @@ Principle I says that new mutating behavior ships behind explicit flags, never a
 040 reads the move from the upsert to `Create` and `Update` as outside that rule: it writes the same
 operations of the same reviewed plan, under the same checksum, and adds no new kind of write. It changes how
 a write fails: a repeated create fails where the upsert converged, which the resume check covers. Grouping,
-which changes the load on Infrahub, stays behind its two settings, with a default of 1 and 1.
+which changes the load on Infrahub, stays behind its two settings. Their default was 1 and 1 until the
+product owner chose 20 and 5 on 2026-12-15 (spec D16).
 
 The product owner's confirmation of this reading, and of D13, is asked in the pull request description. The
 answer is not known at the time of writing; this record is to be completed with it. What follows if the
@@ -84,14 +92,28 @@ product owner does not confirm the reading is not decided.
     - 5 groups of 20 creates of one kind, sent at the same time, 10 times: 1,000 creates confirmed and 0
       transient database errors, on both versions. This was measured on a branch, for a kind without
       relationships. Whether writes to the default branch, or of kinds with relationships, meet transient
-      errors is not known. The server retries an upsert or an update after a transient database error, and not
-      a create; the apply does not send a refused `Create` again.
+      errors is not known. The server retries an upsert or an update after a transient database error, and a
+      create only of the IPAM kinds, whose `mutate_create` has its own retry.
 - **Database errors in the benchmark** (T042 of spec 040,
   `dev/specs/040-v3-grouped-writes/measurements/grouped-writes-report.md`). In 2 of 6 `cold` applies of the NetBox
   tier M benchmark at 20 and 5, on Infrahub 1.11.9 and its default branch, Infrahub refused one `Create` with an
   error of its database (HTTP status 500 for the alias; one message asks to retry the transaction), and the apply
   stopped with the verdict `ambiguous`. None of the 3 applies at 1 and 1 stopped. How often this happens at other
-  settings is not known.
+  settings is not known. These two stops led to the decision on transient database errors above.
+- **A transient database error is known by its message** (research R1). Infrahub answers it with the code
+  `UNDEFINED_ERROR`, the status 500 for the alias, and the database's message, without the Neo4j code or the
+  GQL status. So the adapter sends a write again only when its alias has one such error whose message is
+  exactly that of a Neo4j transient error class that a server log showed: today only
+  `Neo.TransientError.Transaction.Outdated` ("The transaction read outdated data and cannot be recovered due
+  to concurrent data modification. Retry the transaction."). The other stop of the benchmark answered
+  "50N42: Unexpected error has occurred. See debug log for details.", the Neo4j driver's own text for an
+  error without a server message, which can be a commit whose outcome is not known; it stays refused. A
+  change of the message in a later Neo4j turns the resend off, and the apply stops as before.
+- **Writes that are not sent again.** After the transaction of a write of a kind that inherits `CoreGroup` or
+  `CoreThread`, Infrahub reads the database again for its events, and it applies profiles in a second write;
+  an error then does not prove that nothing was written. Such writes, writes that set profiles and writes
+  that allocate from a resource pool are not sent again. An HTTP 5xx answer to the whole request is never
+  read as a transient error of one write.
 - **The longest wait of a group after HTTP 429** (research R8). At most `rate_limit_max_retries` resends, each
   after a wait of at most `rate_limit_backoff_max`: at the defaults, 30 × 60 s = 1,800 s, plus the time of the
   requests. The number of resends is the setting, else the SDK's environment variable

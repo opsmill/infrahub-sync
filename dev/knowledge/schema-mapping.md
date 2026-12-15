@@ -96,18 +96,18 @@ source primary key that reference resolution matches against.
 
 <!-- Extracted from dev/specs/archive/001-plan-artifact-saved-apply on 2026-07-28 -->
 
-#### `identifiers` is not the convergence key
+#### `identifiers` is not the write key
 
 `identifiers` is the **DiffSync natural key**: it decides which source object is "the same object" as
-which destination object during the comparison. It is not what makes a write converge. An **update** is
+which destination object during the comparison. It is not what keys a write. An **update** is
 keyed by the destination object's `id`, recorded at plan time. A **create** has no id, and the server
-matches it on the **destination kind's `human_friendly_id`** components present in the payload, read
+checks its uniqueness on the **destination kind's `human_friendly_id`** components present in the payload, read
 from the destination schema — no `hfid` key is rendered on the wire (ADR 0013).
 
 The two answer different questions and routinely give different answers, so read keying behaviour off
 the destination schema and never off `config.yml`. On `examples/netbox_to_infrahub/config.yml`, ten
 mapping entries carry a `reference` inside their `identifiers`, while the number of destination kinds
-whose *convergence key* crosses a relationship is five. Taking the configuration-side figure for the
+whose *write key* crosses a relationship is five. Taking the configuration-side figure for the
 keying figure overstated a keying risk by a factor of two, and the error survived several rounds of
 review because both numbers are real counts of something.
 

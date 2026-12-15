@@ -63,7 +63,7 @@ other destination keeps `apply_planned_operation` and the one-at-a-time loop (se
 
 ### Applying one operation
 
-Spec 040 ([ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md))
+Spec 040 ([ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md))
 splits the write of one operation in two methods of the Infrahub adapter:
 
 - `prepare_planned_write` runs on the dispatching thread. It runs every check below, resolves the peers
@@ -110,9 +110,10 @@ A create is sent as `<Kind>Create` and an update as `<Kind>Update`; no write is 
 through a destination load, which apply must not perform. The node is built as new for both, so the SDK
 does not render `null` for an unmapped optional one-peer relationship (ADR 0012, spec 040 D3).
 
-An update is keyed by the destination `id` recorded for it at plan time; a create carries none and is
-matched by the server on the human-friendly-ID components in its payload, which is why step 4 proves
-they are all there. There is no step reading the SDK's private pre-save render: that gate is retired
+An update is keyed by the destination `id` recorded for it at plan time; a create carries none. The
+server checks a create's human-friendly-ID components in its payload against the existing nodes and
+refuses a duplicate, and a resume reads the same key before it sends a create, which is why step 4
+proves they are all there. There is no step reading the SDK's private pre-save render: that gate is retired
 (ADR 0013) because on newer SDK versions it reported an `hfid` the issued mutation did not carry.
 
 **A create whose node already exists stops the apply.** Before spec 040 the upsert converged such a
@@ -129,21 +130,22 @@ creates nothing, and the apply raises `StaleDestinationIdError` asking for a fre
 of that signature are required, in one error: the code alone does not prove the id path ran, and the
 refusal claims the write never happened.
 
-#### Convergence rides on the destination kind's human-friendly ID
+#### A create is keyed by the destination kind's human-friendly ID
 
-This is the single most misread part of the path, so it is worth stating plainly: what a **create**
-converges on is the **destination schema's** `human_friendly_id`, not the source configuration's
-`identifiers`. An update converges on the destination `id` recorded for it and is not subject to this
+This is the single most misread part of the path, so it is worth stating plainly: what keys a **create**
+is the **destination schema's** `human_friendly_id`, not the source configuration's
+`identifiers`. An update is keyed by the destination `id` recorded for it and is not subject to this
 section. No `hfid` key is rendered on the wire for either: the SDK sets `data["id"]` when the node
-carries one, and the server matches a create on the components in `data` (ADR 0013).
+carries one, and the server checks a create's uniqueness on the components in `data` (ADR 0013,
+ADR 0078).
 
 The two are not the same question and do not have the same answer. On the example NetBox configuration,
 **ten** mapping entries carry a reference inside their `identifiers` — a configuration-side figure — while
-the number of destination kinds whose *convergence key* crosses a relationship is **five**
+the number of destination kinds whose *write key* crosses a relationship is **five**
 (`InterfacePhysical`, `InterfaceVirtual`, `InterfaceLag`, `IpamPrefix`, `IpamIPAddress`). A magnitude for
 a keying risk read off the configuration instead of the destination schema was wrong by a factor of two,
 was cited by four decisions, and survived three rounds of critique before live data exposed it. When you
-need to know how a kind converges, read the destination schema.
+need to know how a kind is keyed, read the destination schema.
 
 Two checks protect a create's key, and they check different things:
 
@@ -247,8 +249,8 @@ its projected match key for comparison, so its time and temporary memory grow wi
 population being checked.
 
 Explicit `hfid` rendering is deliberately **not** reintroduced: the render uses
-`_generate_input_data(exclude_hfid=True)`, as the upsert did, and the server matches on complete
-components anyway, so rendering it would assert a key the wire does not carry.
+`_generate_input_data(exclude_hfid=True)`, as the upsert did, and the server checks a create's
+uniqueness on its complete components anyway, so rendering it would assert a key the wire does not carry.
 
 The guarantee is stated per operation: a create refused by either check is refused while it is
 prepared, before its group is sent, so it makes zero mutation calls. No group is sent after it; the
@@ -376,7 +378,7 @@ nothing: if the destination's `Update` mutation replaces the list, the written l
 or without it; if it merged, no in-process reconciliation could remove a peer either. The semantics
 are pinned by a live shrink test rather than hedged in code.
 
-See [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md), superseded by ADR 0075, for why the second,
+See [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md), superseded by ADR 0078, for why the second,
 targeted relationship write this path used to make was deleted; it carries the link to the record
 of the forms that came before it. An update whose current peers were read writes the delta of ADR 0074
 instead, after its `Update`.
@@ -487,8 +489,8 @@ its evidence from that same record for the same reason.
 
 `Potenda.apply_plan` calls `apply_in_groups` (`infrahub_sync/potenda/grouped_apply.py`) whenever the
 destination is a `GroupedWriteDestination` (`infrahub_sync/plan/write_surface.py`), at every setting.
-Its limits are the destination settings `write_batch_size` and `write_concurrency`, both 1 until the
-product owner decides the default ([ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)).
+Its limits are the destination settings `write_batch_size` and `write_concurrency`, 20 and 5 by default, the
+product owner's decision of 2026-12-15 ([ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)).
 At 1 and 1 each group holds one operation and the next request is sent after the previous answer.
 
 **Forming groups.** The engine walks the stored order on the dispatching thread:
@@ -525,7 +527,19 @@ handler runs. The wait is the answer's `Retry-After`, at most `rate_limit_backof
 `rate_limit_backoff_base`; at most `rate_limit_max_retries` resends (the setting, else
 `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30). A group can therefore wait 30 × 60 s = 1,800 s at the defaults.
 When the resends are used up, the group is refused with `wrote = False` (`WriteRequestShedError`). A
-mutation is never sent again after any other failure.
+mutation is never sent again after any other failure, except the next case.
+
+**A transient database error** (the product owner's decision of 2026-12-15, ADR 0078). An alias refused with
+exactly one error whose code is `UNDEFINED_ERROR` and whose message is that of a Neo4j transient error class
+(`_TRANSIENT_DATABASE_MESSAGES` in `infrahub_sync/adapters/infrahub.py`; today only
+`Neo.TransientError.Transaction.Outdated`) is sent again alone, as the same `<Kind>Create` or `<Kind>Update`,
+at most 3 times (`TRANSIENT_RESEND_LIMIT`), after a `stop.wait` of up to 0.5 s, 1 s, then 2 s. Infrahub's
+answer carries no Neo4j code, so the message is the only sign of the class. The write's transaction was rolled
+back, so it wrote nothing. A write of a kind that inherits `CoreGroup` or `CoreThread`, one that sets
+`profiles` and one with a pool edge are not sent again (`PreparedWrite.transient_resend` is false), because
+Infrahub reads or writes the database again after their transaction. A write still refused keeps `wrote =
+None`; the record and the end line count the resends (`transient_resends`). An error of a whole-request HTTP
+5xx answer names no alias and is never read as one.
 
 **The stop signal.** After an operational failure of a group, or when `should_stop()` is true, the engine
 submits no new group and lets the groups in flight finish, with their resends and delta pages. On a lost
@@ -721,7 +735,7 @@ On a resumable run:
 Before spec 040, repeating the operations between the saved position and the point of failure was safe
 because each create and update was a convergent upsert. A `<Kind>Create` sent again for a node that
 exists is refused, so a resume checks each create first
-([ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md),
+([ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md),
 which amends ADR 0027). An update is keyed by its recorded id and is sent again as `<Kind>Update`.
 
 The resume stage of `infrahub_sync/service/flow.py` passes `resume=True` through `execute_run`,
@@ -807,9 +821,9 @@ library's `logging`, so the warning levels described above are `logging` levels,
 
 - [The saved plan artifact](plan-artifact.md) — the format this path consumes.
 - [ADR 0002](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0002-planned-write-destination-protocol.md) — the write-surface boundary.
-- [ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) — a planned
+- [ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) — a planned
   write is a `Create` or an `Update`, sent in groups, and the resume's existence check.
-- [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md) — superseded by 0075:
+- [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md) — superseded by 0078:
   one upsert was the whole write, and what pinned its replace semantics.
 - [ADR 0004](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0004-deletes-are-recorded-but-never-executed.md) — the delete contract.
 - [The shared execution surface](execution-surface.md) — how plan and apply enter the engine.

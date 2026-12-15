@@ -146,7 +146,7 @@ steps report it:
 - the problem pass (`infrahub_sync/plan/problems.py`), when the source mapping model accepts
   `None`, the destination schema requires the field, and the destination node holds a peer.
 
-Apply writes the emptied relationship as `<field>: null` in the one Upsert of the operation. The
+Apply writes the emptied relationship as `<field>: null` in the operation's one `<Kind>Update` mutation. The
 write is refused before it is sent when the rendered input holds anything else for that field, or
 renders a relationship that the operation does not name. The pre-write checks compare the empty
 planned peer set with the destination peer set like any other relationship, and

@@ -42,8 +42,7 @@ update, without the upsert. The current V3 apply writes every operation with the
 of the current V3 behavior: the resume, the replacement of a peer list and ADR 0012 depend on the upsert
 today.
 
-Not decided yet: whether grouped writes are on by default or only when an operator turns them on (see
-[Decisions left open](#decisions-left-open-for-the-product-owner)). Not known yet, until the live checks of
+Decided on 2026-12-15: grouped writes are on by default, 20 writes per request and 5 requests at a time (D16). Not known yet, until the live checks of
 this spec run: how `<Kind>Update` treats a peer list on Infrahub, how it answers a stale id, whether
 Infrahub 1.11.9 keeps the mutations that succeed in a request where another one fails and sends their ids
 beside the errors, and how often creates sent at the same time meet a transient database error, which
@@ -366,7 +365,8 @@ Failure, record and position
     - whether the answer to such a request holds `data` with the ids of the mutations that succeeded, beside
       its `errors`, and whether each error's `path[0]` names its alias;
     - how many transient database errors 5 groups of 20 creates of one kind meet when they are sent at the
-      same time: `<Kind>Create` has no database retry on the server, where the upsert had one (research R1).
+      same time: `<Kind>Create` has no database retry on the server, where the upsert had one, except the
+      IPAM creates, which have one (research R1).
 
 Write lock and progress
 
@@ -380,14 +380,15 @@ Settings and load
 - **FR-019**: The Infrahub destination MUST accept these optional settings, each an integer of at least 1:
     - `write_batch_size`: the number of operations in a group;
     - `write_concurrency`: the number of groups in flight.
-  The defaults are 20 and the value of `max_concurrent_execution` (5 when not set) if the product owner
-  confirms grouped writes by default, and 1 and 1 until then (see "Decisions left open").
+  The defaults are 20 and 5 (D16, the product owner's decision of 2026-12-15).
 - **FR-020**: The Infrahub destination MUST accept the settings `rate_limit_retry_enabled` (boolean),
   `rate_limit_max_retries` (integer of at least 0, default 30), `rate_limit_backoff_base` and
   `rate_limit_backoff_max` (positive numbers). They govern the Infrahub SDK client's resend of reads, and the
   adapter's own resend of group requests (FR-021).
 - **FR-021**: The apply MUST NOT send a mutation request again after a timeout, a lost connection, an HTTP
-  5xx answer, or an HTTP 429 answer without the header `X-Infrahub-Admission: shed`. Only an HTTP 429 answer
+  5xx answer, or an HTTP 429 answer without the header `X-Infrahub-Admission: shed`. The one exception is
+  D15: a single write that Infrahub refused, inside an answer, with a transient database error is sent
+  again alone. Only an HTTP 429 answer
   with that header, which Infrahub writes before any handler runs, is sent again: at most
   `rate_limit_max_retries` times, after a wait of at most `rate_limit_backoff_max` each, so at most
   30 × 60 s = 1,800 s for one group at the defaults. When the resends are used up, the group's operations are
@@ -458,8 +459,8 @@ Benchmark
   uncertain window runs through the last operation sent, which the failure record names (FR-014).
 - **D8. Recommended defaults 20 and `max_concurrent_execution` (5).** These are the defaults of #485, and
   the reads of V3 already use `max_concurrent_execution`. They apply once the product owner confirms
-  grouped writes by default; until then the defaults are 1 and 1. The load at these defaults on V3 is not known; the benchmark of
-  this spec records the CPU of the Infrahub server (SC-006).
+  grouped writes by default. The product owner confirmed 20 and 5 on 2026-12-15 (D16). The benchmark of
+  this spec records the CPU of the Infrahub server at these settings (SC-006).
 - **D9. The four HTTP 429 settings come in this spec.** Parallel groups are what makes Infrahub answer
   HTTP 429 (#485 at 20×16). SDK 1.24 already has the four fields; the adapter passes them to the SDK for
   reads, applies them in its own resend of group requests, and raises the default number of retries from 10
@@ -493,19 +494,33 @@ Benchmark
   checksum, and adds no new kind of write, so this spec reads it as outside "new mutating behavior" in the
   sense of principle I. It changes how a write fails: a repeated create fails where the upsert converged,
   which the resume's existence check covers (FR-015). Grouping, which changes the load on Infrahub, stays
-  behind its settings with a default of 1 and 1. The pull request description asks the product owner to
+  behind its settings, with a default of 1 and 1 until the product owner chose 20 and 5 on 2026-12-15
+  (D16). The pull request description asks the product owner to
   confirm this reading, and the new ADR records it with the answer. What follows if the product owner does
   not confirm it is not decided.
 
+- **D15. A write refused with a transient database error is sent again, alone** (product owner,
+  2026-12-15). On the tier M benchmark at 20 and 5, Infrahub refused one `Create` of a group with
+  "The transaction read outdated data and cannot be recovered due to concurrent data modification. Retry
+  the transaction." (Neo4j's `Neo.TransientError.Transaction.Outdated`), and the apply stopped
+  ([measurements/grouped-writes-report.md](measurements/grouped-writes-report.md)). Each mutation runs in
+  its own database transaction, which the database rolls back on that error, so the write wrote nothing.
+  The adapter sends that same `Create` or `Update`, never the upsert, alone, at most 3 times, after a wait
+  of 0.25 s to 0.5 s, 0.5 s to 1 s, then 1 s to 2 s, and reads the stop signal before each resend. A write
+  still refused is refused as before, with `wrote` unknown. The apply record counts the resends
+  (`transient_resends`). Infrahub's answer names no Neo4j code: only the exact message of an error class
+  that a server log tied to `Neo.TransientError.*` counts (research R1). A write of a group or thread kind,
+  a write that sets profiles and a write that allocates from a resource pool are not sent again, because
+  Infrahub reads or writes the database again after such a write's transaction.
+- **D16. Grouped writes are on by default: 20 writes per request, 5 requests at a time** (product owner,
+  2026-12-15, T047). The constitution's principle I says "New mutating behavior MUST ship behind explicit
+  flags, never as implicit defaults." Grouped writes send the same reviewed operations, under the same
+  checksum, with fewer requests, and write nothing the plan does not hold. `write_batch_size: 1` and
+  `write_concurrency: 1` return to one write at a time. The concurrency default is 5, not the value of
+  `max_concurrent_execution` that D8 named: the decision names 5.
+
 ## Decisions left open for the product owner
 
-- **Grouped writes on by default.** The constitution's principle I says "New mutating behavior MUST ship
-  behind explicit flags, never as implicit defaults." Grouped writes send the same reviewed operations,
-  under the same checksum, with fewer requests; they write nothing the plan does not hold. The recommendation
-  of this spec is to turn them on by default (20 and 5), as #485 does on V2, because they do not change what
-  is written. The other choice is a default of 1 and 1, with grouped writes turned on by the operator. The
-  plan and the tasks work with either default. Until the product owner answers, the implementation ships
-  the default 1 and 1, and the benchmark sets 20 and 5 explicitly (critique X1).
 - **Confirmation of D13 and D14.** Both are decided in this spec and wait for the product owner's
   confirmation in the pull request description.
 
@@ -556,7 +571,9 @@ SC-001, SC-002 and SC-008 compare with the baseline measured at `d014c3420` by t
 - An HTTP 429 answer with the header `X-Infrahub-Admission: shed` means that Infrahub refused the request
   before any handler ran, so sending it again is safe: Infrahub's admission code says so, at 1.11.9 and at
   1.12.5 (research R8). For an HTTP 429 without that header, for example from a proxy in front of Infrahub,
-  this is not proven, so the apply does not send it again (FR-021).
+  this is not proven, so the apply does not send it again (FR-021). An HTTP 5xx answer to the whole request
+  does not prove that no mutation ran either, because Infrahub's GraphQL handler can fail after the
+  mutations ran; only an error that names one alias inside the answer is read for D15 (research R1).
 - The benchmark machine and NetBox dumps are those of the baseline.
 
 ## Out of scope

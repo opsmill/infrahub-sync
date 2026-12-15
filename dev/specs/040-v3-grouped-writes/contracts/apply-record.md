@@ -20,12 +20,15 @@ New keys, always present:
     }
   ],
   "unconfirmed_operations": ["op-…", "op-…"],
-  "last_sent_position": 4219
+  "last_sent_position": 4219,
+  "transient_resends": 1
 }
 ```
 
 - `failed_operations` and `unconfirmed_operations` are in plan order; empty lists when nothing failed.
 - `last_sent_position` is `null` when the execution sent nothing.
+- `transient_resends` (added on 2026-12-15, spec D15) counts the requests that sent one write again, alone,
+  after Infrahub refused it with a transient database error; 0 when there were none.
 - `message` is Infrahub's message for the alias, or the refusal's message. It never holds the request's
   variables.
 - Infrahub's wording of a message is not part of this contract.
@@ -61,5 +64,5 @@ No new flag.
 
 ## Client model
 
-`infrahub_sync/client/models.py` gains the three keys as optional fields with defaults (empty tuple,
-`None`), so a client reads a run recorded before this change.
+`infrahub_sync/client/models.py` gains the four keys as optional fields with defaults (empty tuple,
+`None`, 0), so a client reads a run recorded before this change.
