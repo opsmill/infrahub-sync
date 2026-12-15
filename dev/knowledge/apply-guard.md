@@ -39,7 +39,17 @@ The service connects `guard.require_ownership` to the engine through
 `ProvenWriteOwnership`. The engine checks ownership immediately before each destination
 operation it dispatches and once after the final operation. The engine does not dispatch delete operations; it records their identifiers as skipped.
 If a proof fails, the engine raises before dispatching the next operation; earlier writes
-are not rolled back. See [planned writes and apply](planned-write-and-apply.md) for the
+are not rolled back.
+
+The grouped apply of spec 040 (the Infrahub destination, at every setting) checks ownership once
+before it submits each group, on the dispatching thread, because the guard holds one PostgreSQL
+session and must not be used from a worker thread. While a group waits, for example before a resend
+after HTTP 429, the check that authorized it stays the last one until the next group is submitted.
+When a proof fails, the engine sets its stop signal, so the running groups send no further request,
+and it raises only after every running group returned. The stage leaves its guarded block only when
+the apply returns or raises, so the lock is released after the running groups returned, and no
+request of the execution is sent after another execution, such as a resume, can take the lock. See
+[the grouped apply](planned-write-and-apply.md#the-grouped-apply). See [planned writes and apply](planned-write-and-apply.md) for the
 operation records and destination methods.
 
 After the guarded block exits successfully, the service publishes the final checkpoint

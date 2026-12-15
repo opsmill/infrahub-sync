@@ -1,7 +1,7 @@
 # 27. An interrupted apply resumes from its saved position
 
-**Status**: Accepted; amended by [ADR 0056](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md) and [ADR 0071](0071-plan-approval-is-removed.md)
-**Date**: 2026-11-13, amended 2026-11-24 (see [Amendment, 2026-11-24](#amendment-2026-11-24-automatic-resume)), and 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
+**Status**: Accepted; amended by [ADR 0056](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md) [ADR 0071](0071-plan-approval-is-removed.md) and [ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
+**Date**: 2026-11-13, amended 2026-11-24 (see [Amendment, 2026-11-24](#amendment-2026-11-24-automatic-resume)), 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed)) and 2026-12-15 (see [Amendment, 2026-12-15](#amendment-2026-12-15-a-resume-checks-each-create-before-it-writes))
 **Source**: `dev/specs/archive/016-resume-interrupted-apply/research.md` (R1, R2, R4, R5, R6, R7, R8, R11, R12, R13, R14)
 
 ## Context
@@ -138,3 +138,21 @@ newer than the latest write.
 ## Amendment, 2026-12-08: plan approval is removed
 
 [ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. `approve` of an interrupted run and the approval recorded before a resume no longer exist. The body above is unchanged; where it describes plan approval, this amendment takes precedence.
+
+## Amendment, 2026-12-15: a resume checks each create before it writes
+
+[ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) replaces the convergent upsert with
+`<Kind>Create` and `<Kind>Update`. A `Create` sent again for a node that exists is refused, so a resume no
+longer relies on writes that are safe to repeat. Before it prepares a create, a resume reads whether a node
+already holds the create's key:
+
+- no node: the create is sent as `<Kind>Create`;
+- one node whose key values hold the run's source: the create is sent as `<Kind>Update` with that node's id;
+- one node with another source or none, several nodes, or a key that cannot be filtered: the operation is
+  refused before any write, and the operator makes a new plan.
+
+An update is still keyed by its recorded id and is sent again as `<Kind>Update`. With groups in flight, the
+uncertain operations run through the last position the stopped execution sent, which its failure record names
+(`last_sent_position`); after a successful save, through the 500th create or update plus
+`write_batch_size × write_concurrency`. The body above is unchanged; where it says that each write is a
+convergent upsert, this amendment takes precedence.

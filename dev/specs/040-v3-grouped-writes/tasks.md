@@ -303,7 +303,7 @@ T032 and T035.
 
 ## Phase 9: Measurements, documents and checks
 
-- [ ] T039 Write the new decision record in `dev/adr/` with the next free number at the time of writing
+- [X] T039 Write the new decision record in `dev/adr/` with the next free number at the time of writing
   ("A planned write is a Create or an Update, sent in groups"):
     - the product owner's decision of 2026-12-14, and the reading of constitution principle I of plan.md's
       constitution check, row I, with the product owner's answer to the question asked in the pull request
@@ -315,30 +315,30 @@ T032 and T035.
   mark `dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md` superseded and add amendments to
   `dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md` and
   `dev/adr/0074-a-large-relationship-update-is-written-as-a-delta.md`; add it to `dev/adr/README.md`
-- [ ] T040 Update `dev/knowledge/planned-write-and-apply.md` (one operation, the grouped loop, the stop
+- [X] T040 Update `dev/knowledge/planned-write-and-apply.md` (one operation, the grouped loop, the stop
   signal, the record, the window, the resume check and its lineage check, the existing-create refusal) and
   `dev/knowledge/apply-guard.md` (one check per group; the lock released after the running groups returned)
-- [ ] T041 After T014 to T038, profile one `changed` apply with 20 and 5 and write
+- [X] T041 After T014 to T038, profile one `changed` apply with 20 and 5 and write
   `dev/specs/040-v3-grouped-writes/measurements/changed-apply-profile-after.md`; run `bench.run --line v3
   --tier M --scenario changed --repetitions 3 --write-batch-size 20 --write-concurrency 5` (SC-002, SC-003)
-- [ ] T042 Run `bench.run --line v3 --tier M --scenario cold --repetitions 3 --write-batch-size 20
+- [X] T042 Run `bench.run --line v3 --tier M --scenario cold --repetitions 3 --write-batch-size 20
   --write-concurrency 5` and the `warm` scenario, with `docker stats` samples and the count of HTTP 429
   answers during the `cold` apply; write the records and a report to
   `dev/specs/040-v3-grouped-writes/measurements/`, naming the baseline it compares with (SC-001, SC-003,
   SC-004, SC-006)
-- [ ] T043 Run three `cold` and three `changed` repetitions with `--write-batch-size 1 --write-concurrency 1`,
+- [X] T043 Run three `cold` and three `changed` repetitions with `--write-batch-size 1 --write-concurrency 1`,
   count the mutation requests of one `cold` repetition (SC-005), compare the median apply times with the
   baseline (SC-008), and add both to the report of T042
 - [ ] T044 Stop the worker in the middle of a grouped `cold` apply, run `verify` and `runs resume`, and add
   the outcome to the report (SC-007)
-- [ ] T045 Document in `docs/docs/adapters/infrahub.mdx`, then run `uv run invoke docs.generate`:
+- [X] T045 Document in `docs/docs/adapters/infrahub.mdx`, then run `uv run invoke docs.generate`:
     - the settings;
     - a section "Load on the Infrahub server" with the figures of T042 and of #485;
     - how to return to one write at a time;
     - the longest wait of a group after HTTP 429, and that only Infrahub's shed answer is sent again;
     - that a create of a node that already exists now stops the apply, and that a resume refuses a found node
       that this import did not write
-- [ ] T046 Add a news fragment with `uv run --extra dev towncrier create -c "..." +v3-grouped-writes.changed.md`
+- [X] T046 Add a news fragment with `uv run --extra dev towncrier create -c "..." +v3-grouped-writes.changed.md`
   under `changelog/`
 - [ ] T047 Apply the product owner's answer on the default (spec, "Decisions left open"): 20 and
   `max_concurrent_execution`, or 1 and 1, in the two constants of T012, contracts/infrahub-write-settings.md

@@ -100,6 +100,12 @@ The worker connects to the `url` written in the registered sync configuration. T
 | `pagination_size` | integer, at least 1 | 500 | The number of nodes in each page of a read |
 | `max_concurrent_execution` | integer, at least 1 | 5 | The number of pages read at the same time |
 | `parallel_read_kinds` | list of kinds | None | Deprecated, has no effect |
+| `write_batch_size` | integer, at least 1 | 1 | The number of creates and updates sent in one request of an apply. See [Writes in groups](#writes-in-groups) |
+| `write_concurrency` | integer, at least 1 | 1 | The number of write requests in flight at the same time during an apply |
+| `rate_limit_retry_enabled` | boolean | `true` | Whether a request is sent again after Infrahub answers HTTP 429. See [HTTP 429 answers](#http-429-answers) |
+| `rate_limit_max_retries` | integer, at least 0 | 30 | The maximum number of times one request is sent again after HTTP 429 |
+| `rate_limit_backoff_base` | number above 0 | 0.5 | The base of the wait, in seconds, before a request is sent again when Infrahub gives no wait |
+| `rate_limit_backoff_max` | number above 0, at least the base | 60 | The longest wait, in seconds, before a request is sent again |
 
 Validation refuses a setting that is not in this table, with `undeclared-setting`, and a `token` written in `settings` of a block that names no credential, with `inline-credential-value`: the stored credential supplies the token. When the block names a credential and also writes `token`, Infrahub Sync refuses the file when it reads it, before validation. It also refuses `pagination_size` or `max_concurrent_execution` when the value is not an integer of at least 1, with `invalid-pagination-size` or `invalid-max-concurrent-execution`. `source`, `owner` and `protect` are described in [Where each value came from](#where-each-value-came-from).
 
@@ -116,6 +122,62 @@ A plan reads every node of each mapped kind. The adapter reads a kind in pages o
 Each setting takes precedence over the worker's `INFRAHUB_PAGINATION_SIZE` or `INFRAHUB_MAX_CONCURRENT_EXECUTION` variable. When neither is set, the page size is 500 and the adapter reads 5 pages at the same time.
 
 `parallel_read_kinds` listed the kinds whose pages were read in parallel. The adapter now reads the pages of every kind in parallel when `max_concurrent_execution` is above 1, so the list has no effect. A sync configuration that sets it to a list of kinds named in `schema_mapping` still registers and syncs; remove it when you next change the file. Registration refuses it with `invalid-parallel-read-kinds` when the value is not such a list, or when the block is the source.
+
+### Writes in groups
+
+An apply writes each planned create as a `<Kind>Create` mutation and each planned update as a `<Kind>Update` mutation with the node's recorded id. It sends `write_batch_size` of them in one request, and keeps up to `write_concurrency` requests in flight at the same time. A request holds operations of one write tier, in the order of the plan, and the apply waits for the requests in flight before it writes an operation whose peer one of them writes. An operation with a relationship of 10 or more peers is sent in a request of its own.
+
+```yaml
+destination:
+  name: infrahub
+  settings:
+    url: http://infrahub-server:8000
+    write_batch_size: 20
+    write_concurrency: 5
+```
+
+When one operation of a request is refused, Infrahub keeps the other operations of the request, and the run names each refused operation and each operation whose outcome is not known. A failed apply stops sending new requests and waits for the requests in flight.
+
+To return to one write at a time, set `write_batch_size: 1` and `write_concurrency: 1`, or remove both settings: each create and update is then one request, sent after the answer to the previous one. This is the default of this release.
+
+The settings belong to the configuration version. A plan applies only with the version it was made with, so a new value needs a new version (`infrahub-sync configs version`) and a new plan.
+
+### Load on the Infrahub server
+
+Groups shorten an apply that writes many nodes, and they add load on the Infrahub server. The figures below come from one machine (macOS on Apple Silicon, Docker with 9 CPUs) and Infrahub 1.11.9, with the NetBox tier M benchmark of this repository, three repetitions or more of each case. CPU is in percent of one CPU, sampled every 2 seconds during the apply.
+
+| Case | One write at a time (1 and 1) | Groups (20 and 5) |
+|------|-------------------------------|-------------------|
+| First sync, 10,213 creates: apply time, median | 260 s | 119 s |
+| First sync: write requests | 10,213 | 512 |
+| First sync: Infrahub server CPU, median (highest) | 64 % (80 %) | 80 % to 97 % (187 % to 242 %) |
+| First sync: Infrahub database CPU, median (highest) | 39 % to 41 % (162 % to 168 %) | 80 % to 88 % (338 % to 377 %) |
+| First sync: HTTP 429 answers | 0 | 0 |
+| A sync of 92 changes: apply time, median | 12.3 s | 12.7 s |
+
+- With groups, 2 of 6 first syncs stopped because Infrahub refused one create with an error of its database (HTTP status 500 for that create; one message asked to retry the transaction). Infrahub does not retry a create after such an error, and the apply does not send a refused create again. The run then needs a new plan, or a resume. None of the first syncs at 1 and 1 stopped.
+- A sync with few changes is not shorter with groups: most of its time is spent reading the peers of each operation, one query at a time, before the operation is written.
+- On the earlier Infrahub Sync 2 adapter, the change that introduced groups ([#485](https://github.com/opsmill/infrahub-sync/pull/485)) measured 63 to 289 creates a second with groups of 20 and 5 requests in flight on Infrahub 1.12.5, and about 4.4 CPUs used by the Infrahub server, with HTTP 429 answers, at 20 and 16 requests in flight.
+
+If other users or tools share the Infrahub server, start with small values and watch its CPU and its HTTP 429 answers. To return to one write at a time, remove both settings or set them to 1.
+
+### HTTP 429 answers
+
+Infrahub answers HTTP 429 when it has more requests than it accepts. A read is sent again by the Infrahub SDK, with the four `rate_limit_*` settings. A write request is sent again only when the answer carries the header `X-Infrahub-Admission: shed`, which Infrahub writes before it runs the request, so nothing of that request was written. Infrahub 1.11.3 and later send this header. Any other HTTP 429 answer, for example from a proxy in front of Infrahub, a timeout, a lost connection or an HTTP 5xx answer to a write request stops the apply; the request is not sent again.
+
+Before each new send, the apply waits for the time the answer gives in `Retry-After`, at most `rate_limit_backoff_max`, or for a wait that grows from `rate_limit_backoff_base` when the answer gives none. A request is sent again at most `rate_limit_max_retries` times, so at the defaults one request can wait up to 30 × 60 s = 1,800 s. When the apply stops, for example because the run is cancelled, the wait ends at once. When the new sends are used up, the operations of the request are recorded as not written, and the apply stops. With `rate_limit_retry_enabled: false`, no read or write is sent again, and the first HTTP 429 answer to a write stops the apply.
+
+The number of new sends is `rate_limit_max_retries` when the sync configuration sets it, else the worker's `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30. For reads, the other three settings take precedence over the SDK variable of the worker with the same name; the new sends of write requests use the settings or their defaults.
+
+### A create of a node that already exists
+
+An apply writes a planned create with `<Kind>Create`. When Infrahub already holds a node with the same key, it refuses the create, and the apply stops and names the operation with Infrahub's message. This happens when the node was created in Infrahub after the plan, or by an earlier run that failed. Make a new plan: it records the node as an update. Earlier releases wrote such a create onto the existing node.
+
+A resume of an interrupted run reads, before each create, whether a node already holds the create's key:
+
+- when no node holds it, the resume creates the node;
+- when the node holds the source of this import on its key values, the resume updates that node;
+- when the node holds another source or none, the resume refuses the operation before it writes anything: the node exists in Infrahub and this import did not write it. Make a new plan, which records it as an update.
 
 ### Connection
 
