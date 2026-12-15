@@ -650,6 +650,77 @@ holds.
 
 <!-- Extracted from dev/specs/archive/016-resume-interrupted-apply on 2026-11-14 -->
 
+### Automatic resume
+
+When a site sets `INFRAHUB_SYNC_AUTOMATIC_RESUME` to a true value (unset means off), Infrahub
+Sync checks and resumes an interrupted write by itself when the worker that ran it disappeared.
+[ADR 0056](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md)
+records why, and [ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)
+removed the approval it first required. The code is `step_automatic_resumes` and
+`decide_automatic_resume` in `infrahub_sync/service/liveness.py`, the record `AutomaticResume`
+in `infrahub_sync/product_store/models.py`, and the take-over by a person in
+`infrahub_sync/service/service.py`.
+
+**When a record is written.** The liveness reconciler of the Sync API writes one record in the
+table `automatic_resumes` (key: `run_id`, `interrupted_flow_run_id`) when it ends a write
+execution (`apply`, `sync` or `resume`) under one of two rules, and the setting is on:
+
+- `rule-6`: Prefect reports the flow run as `crashed`. Any other end state that Prefect
+  reports (`failed`, `cancelled`, `completed`) writes no record.
+- `rule-8`: the work pool no longer shows the claiming worker as live (`worker_is_live`, see
+  [Deployment health](deployment-health.md#workers-and-the-shared-liveness-rule)).
+
+The record starts as `waiting-check`, or ends at once as `no-resume` with the first reason that
+applies, in this order:
+
+1. `not-resumable`: the run has no saved plan, is cancelled, or is a scheduled run with branch
+   review.
+2. `no-progress`: the interrupted write was itself an automatic resume, and the run's progress
+   marker did not pass the position it started after.
+3. `limit-reached`: the run already received three automatic resumes
+   (`AUTOMATIC_RESUME_LIMIT`). A submitted resume counts even when no worker picked it up.
+
+**The states.** Each loop of the reconciler moves every open record one step:
+
+| State | What moves it |
+|-------|---------------|
+| `waiting-check` | When the work pool has a live worker, Sync submits a `verify` and moves to `checking`. |
+| `checking` | When the `verify` ends: `waiting-resume` if no operation `differs`; otherwise `ended` as `check-found-differs`, or `check-failed` when the `verify` failed or its report cannot decide. |
+| `waiting-resume` | When the work pool has a live worker, Sync submits `runs resume` and moves to `resuming`, with the decision `resume` and the marker the resume starts after. |
+| `resuming` | When the resume ends: `ended`. A resume that is interrupted again gets a record of its own. |
+
+A `verify` report cannot decide when another `verify` wrote it (`report-not-of-this-check`) or
+when it compared nothing with the destination (`destination-not-compared`). An execution that
+a worker never claimed (`abandoned`) ends the record as `not-picked-up` while the account that
+sent the interrupted write can still resume it, and as `refused` with the code
+`writer-not-found` otherwise. The record also keeps `operations_not_checked`, the operations the
+`verify` left out because of its limit on checked operations.
+
+**Exactly once.** Sync submits the check and the resume through `RunService.verify_run` and
+`resume_run`, like a person, with fixed idempotency keys:
+`automatic-check:<run ID>:<interrupted flow run ID>` and
+`automatic-resume:<run ID>:<interrupted flow run ID>`. The submission comes first and the
+compare-and-set of the state second. A restart, or a second Sync API process, between the two
+repeats the submission with the same key, and the receipt replays the same flow run. A refusal
+with a `5xx` status or the code `orchestration-unavailable` leaves the record waiting for the
+next loop; any other refusal ends it as `refused`, with the refusal code in `reason_detail`.
+
+**The actor and the events.** The submissions use the reserved actor `sync:automatic-resume`,
+which is not an account; answers show it as `Sync (automatic resume)`. The move to `resuming`
+writes the run event `automatic_resume_started`, and every end without a resume writes
+`automatic_resume_not_started`, each in the transaction of the move, so only the process that
+moved the record writes the event. `reason_detail` holds codes and counts only, never a value
+read from the source or the destination.
+
+**A person acts while a record waits.** A person's `verify` or `runs resume` on a run whose
+record is `waiting-check` or `waiting-resume` ends the record as `no-resume`,
+`person-took-over`, once the person's receipt is reserved, and then proceeds as usual. A request
+that is refused leaves the record waiting. While Sync's own submission of the waiting step has a
+receipt but the record has not moved yet, and while the record is `checking` or `resuming`, the
+person's request is refused with `409 run-execution-conflict`.
+
+<!-- Extracted from dev/specs/archive/030-automatic-resume on 2026-12-15 -->
+
 ### Deletes are recorded, never executed
 
 Deletes are derived by set difference and recorded as first-class operations. V3 apply does not

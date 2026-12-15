@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-23
 
-**Status**: Draft
+**Status**: Extracted
 
 **Input**: User description: "Name the run that holds a configuration's write lock (INFP-647 acceptance criterion 7).
 When a sync, apply or runs resume times out waiting for the configuration's PostgreSQL advisory write lock, the
