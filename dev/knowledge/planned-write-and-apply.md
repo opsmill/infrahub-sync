@@ -534,7 +534,9 @@ write lock, an interrupt or a defect, it cancels the queued groups and sets the 
 `stop.wait(delay)`. A group whose request the signal held back is refused with `wrote = False`, and an
 `Update` whose delta pages it cut short is not confirmed. In every case the engine returns or raises only
 after every running group returned, so the write lock is released only after the last request of the
-execution was answered or timed out (at most one request, 60 s, for each running thread).
+execution was answered or timed out. When the stop signal is set, that wait is at most one request, 60 s, for
+each running thread. After an operational failure or `should_stop()`, the signal is not set, so the running
+groups finish their resends and delta pages, which can last up to the 1,800 s of a group after HTTP 429.
 
 **The record.** `failed_operations` lists each refused operation with `wrote` and Infrahub's message;
 `unconfirmed_operations` each operation sent whose outcome is not known; `last_sent_position` the highest

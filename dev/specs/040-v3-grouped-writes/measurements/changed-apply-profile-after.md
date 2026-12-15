@@ -52,9 +52,10 @@ group.
 
 ## Why the apply is not shorter
 
-- The 92 mutations took 6.6 s as 92 requests before, about 71 ms each. In groups they take about the same time
-  on the server: 9 requests of about 1.2 s. Infrahub runs the mutations of one request one after the other
-  (research R1), so a group of 20 updates costs about 20 updates.
+- The 92 mutations took 6.6 s as 92 requests before, about 71 ms each. In groups, the worker threads waited
+  10.8 thread-seconds for the 9 requests, about 1.2 s each. Infrahub runs the mutations of one request one after
+  the other (research R1), so a group gains nothing from parallel work on the server; why the groups took longer
+  in total than the single upserts is not known.
 - Only two groups were in flight at any time in this profile. The writes of a `changed` apply span several
   write tiers, and the engine waits for every group in flight at each change of tier and before an operation
   whose peer a group in flight writes, so few groups can run at the same time.

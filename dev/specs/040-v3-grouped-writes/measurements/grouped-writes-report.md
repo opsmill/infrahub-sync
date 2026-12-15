@@ -50,9 +50,9 @@ cell.
 - The `cold` apply at 20 and 5 is 2.2 times faster than the baseline. It sends 512 mutation requests of 20
   creates, against 10,213 before.
 - The `changed` apply is not faster at 20 and 5 than at 1 and 1. The profile of T041 shows why: about half of
-  the apply is 137 peer queries sent one at a time before the operations join a group, as before, and Infrahub
-  runs the mutations of one request one after the other, so 9 requests of about 10 operations take about as long
-  as 92 requests of one.
+  the apply is 137 peer queries sent one at a time before the operations join a group, as before. The 9 group
+  requests took 10.8 thread-seconds in all, against 6.6 s for the 92 upserts of the profile before; the cause is
+  not known.
 - The first cell of `cold` at 20 and 5, as T042 names it, has 2 applies that ended of 3 (117.0 s and 122.7 s). A
   second cell of 3 repetitions was run to count how often an apply stops; its 2 applies that ended took 118.3 s
   and 119.7 s.
