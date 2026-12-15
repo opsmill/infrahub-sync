@@ -236,7 +236,13 @@ def _destination_client(environment: Mapping[str, str]) -> Any:  # noqa: ANN401 
 # ---------------------------------------------------------------------------------------
 
 
-def _bounded_configuration(*, name: str, kinds: Sequence[str]) -> dict[str, Any]:
+def _bounded_configuration(
+    *,
+    name: str,
+    kinds: Sequence[str],
+    site: str = BOUNDING_SITE,
+    destination_settings: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """The shipped sync configuration narrowed to `kinds`, with the addresses the worker reaches.
 
     The retained `schema_mapping` entries are copied **verbatim** apart from `DROPPED_FIELDS`
@@ -250,7 +256,9 @@ def _bounded_configuration(*, name: str, kinds: Sequence[str]) -> dict[str, Any]
     pulls in a closure this module never intended to write.
 
     A bounding filter is **appended** to whatever filters the shipped entry already declares,
-    never substituted for them, so the entry keeps every exclusion it ships with (AD091).
+    never substituted for them, so the entry keeps every exclusion it ships with (AD091). `site`
+    names the site the filters bound the slice to, and `destination_settings` are added to the
+    destination's settings (the grouped case of spec 040 sets its write limits there).
     """
     document = yaml.safe_load(QUALIFIED_CONFIGURATION.read_text(encoding="utf-8"))
     configuration = document["configuration"]
@@ -275,11 +283,12 @@ def _bounded_configuration(*, name: str, kinds: Sequence[str]) -> dict[str, Any]
             entry["fields"] = retained
         added = ADDED_FILTERS.get(entry["name"], ())
         if added:
-            entry["filters"] = [*(entry.get("filters") or ()), *(dict(item) for item in added)]
+            entry["filters"] = [*(entry.get("filters") or ()), *({**item, "value": site} for item in added)]
     configuration["name"] = name
     # The addresses that the worker of the development stack reaches, not the host's.
     configuration["source"]["settings"]["url"] = WORKER_NETBOX_URL
     configuration["destination"]["settings"]["url"] = WORKER_INFRAHUB_URL
+    configuration["destination"]["settings"].update(destination_settings or {})
     configuration["schema_mapping"] = entries
     return document
 
@@ -1080,3 +1089,102 @@ def test_reference_peer_sets_match_the_plan(live_plan: LivePlan, applied_run: Ru
         "The destination's peer sets do not match the plan's reference lists as unordered sets of "
         f"(peer kind, peer identity) pairs. Observed {observed}, expected {expected}."
     )
+
+
+# ---------------------------------------------------------------------------------------
+# Spec 040 (T016) — a grouped apply at 20 operations per group and 5 groups in flight
+# ---------------------------------------------------------------------------------------
+
+GROUPED_SITE = "site-b"
+GROUPED_LIMITS = {"write_batch_size": 20, "write_concurrency": 5}
+
+
+def _grouped_apply_line(sync: SyncClient, run_id: str) -> str:
+    """The line the grouped apply logs at its end (spec 040 FR-024a), from the apply stage of the run."""
+    lines: list[str] = []
+    offset = 0
+    while True:
+        page = sync.read_run_logs(run_id, stage="apply", offset=offset)
+        lines.extend(line.message for line in page.items)
+        offset += len(page.items)
+        if not page.has_more or not page.items:
+            break
+    ends = [line for line in lines if line.startswith("Grouped apply finished")]
+    assert len(ends) == 1, f"The apply stage of run {run_id} logged {len(ends)} grouped-apply lines, not 1."
+    return ends[0]
+
+
+def test_a_grouped_apply_at_twenty_and_five_writes_each_node_once_with_the_plans_peers(
+    live_plan: LivePlan, applied_run: RunResource
+) -> None:
+    """Spec 040 (T016): the slice of another site, planned and applied with 20 and 5.
+
+    Runs after the apply of the plan under test, so the peer kinds of `site-a` exist and the
+    plan of `site-b` creates its site, its racks and its devices: two tiers, more than one group,
+    and devices that refer to racks written by an earlier group. After the apply, each create and
+    update resolves to exactly one node, the devices hold the plan's peers, a new plan holds no
+    create and no update, and the apply stage logged groups of the configured size.
+    """
+    _require_applied(applied_run)
+    config_id, registry_version = _register(
+        live_plan.sync,
+        _bounded_configuration(
+            name=f"live-apply-grouped-{uuid.uuid4().hex[:8]}",
+            kinds=KINDS_UNDER_TEST,
+            site=GROUPED_SITE,
+            destination_settings=GROUPED_LIMITS,
+        ),
+        role="grouped",
+    )
+    plan = _plan_run(live_plan.sync, config_id, registry_version, role="grouped")
+    writes = [operation for operation in plan.operations() if operation.action != "delete"]
+    device_creates = [operation for operation in plan.operations(kind=DEVICE_KIND) if operation.action == "create"]
+    assert len(writes) > GROUPED_LIMITS["write_batch_size"], (
+        f"The plan of {GROUPED_SITE!r} holds {len(writes)} creates and updates; a grouped case needs more than one group."
+    )
+    assert device_creates, f"The plan of {GROUPED_SITE!r} creates no {DEVICE_KIND}."
+
+    applied = _wait(
+        live_plan.sync,
+        live_plan.sync.apply(
+            plan.run_id,
+            ApplyRunRequest(
+                expected_checksum=plan.checksum,
+                confirm_writes=True,
+                branch=DESTINATION_BRANCH,
+                reason="saved-plan integration: apply the grouped plan",
+            ),
+            _key(),
+        ),
+    )
+    _require_applied(applied)
+
+    grouped = LivePlan(
+        environment=live_plan.environment,
+        config_id=config_id,
+        registry_version=registry_version,
+        plan=plan,
+        client=live_plan.client,
+        sync=live_plan.sync,
+        schemas=live_plan.schemas,
+    )
+    identities = _identities_by_operation(grouped, writes)
+    unresolved = sorted(operation_id for operation_id, node_id in identities.items() if node_id is None)
+    assert not unresolved, f"These operations of the grouped apply left no node at the destination: {unresolved}."
+    with_references = [operation for operation in device_creates if operation.relationships]
+    assert _observed_peer_sets(grouped, with_references) == _expected_peer_sets(grouped, with_references)
+
+    line = _grouped_apply_line(live_plan.sync, plan.run_id)
+    assert "batch_size=20" in line
+    assert "concurrency=5" in line
+    assert f"applied={len(writes)}" in line
+    groups_sent = int(line.split("groups_sent=")[1].split()[0])
+    assert 1 < groups_sent < len(writes), line
+
+    again = _plan_run(live_plan.sync, config_id, registry_version, role="grouped, again")
+    remaining = sorted(
+        f"{operation.action} {operation.kind} {operation.identity.get('name')!r}"
+        for operation in again.operations()
+        if operation.action != "delete"
+    )
+    assert remaining == [], f"A new plan after the grouped apply still holds writes: {remaining}."

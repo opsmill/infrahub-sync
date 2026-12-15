@@ -219,6 +219,13 @@ unit test. Whether `Config` accepts a copy with changed fields (`model_copy(upda
 - Turn off the SDK's 429 resend on the adapter's only client. Rejected: the reads of the plan and of peer
   resolution can be sent again safely, and keep the SDK's resend.
 
+**Finding during implementation (T016 live run, 2026-12-15, Infrahub 1.11.9)**: the raw request raised its
+`AuthenticationError` for an HTTP 403 without the `httpx.HTTPStatusError` as its cause, so
+`classify_infrahub_error` read a missing permission as a refused token
+(`test_a_missing_permission_is_recorded_as_a_missing_permission` failed). `_decode_mutation_answer` now raises
+it from the `HTTPStatusError`, as `execute_graphql` does; unit test
+`test_a_403_answer_keeps_the_status_on_the_cause_so_a_missing_permission_is_not_a_refused_token`.
+
 ## R5. Operations sent alone, and the ADR 0074 delta
 
 **Decision**:

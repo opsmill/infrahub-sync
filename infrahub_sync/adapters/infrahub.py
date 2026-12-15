@@ -3253,7 +3253,13 @@ def _decode_mutation_answer(response: httpx.Response) -> Mapping[str, Any]:
         JsonDecodeError: a body that is not JSON.
     """
     if response.status_code in {401, 403}:
-        raise _authentication_error(response)
+        # Raised from the `httpx.HTTPStatusError`, as `execute_graphql` raises it, so the status and
+        # the server's message stay on `__cause__.response`, where `classify_infrahub_error` reads a
+        # missing permission apart from a refused token.
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise _authentication_error(response) from exc
     if response.status_code == 404:
         raise URLNotFoundError(url=str(response.request.url))
     body = decode_json(response=response)

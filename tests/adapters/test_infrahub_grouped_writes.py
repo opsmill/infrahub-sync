@@ -20,7 +20,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from infrahub_sdk import InfrahubClientSync
-from infrahub_sdk.exceptions import GraphQLError
+from infrahub_sdk.exceptions import AuthenticationError, GraphQLError
 from infrahub_sdk.graphql import renderers
 from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.schema.main import BranchSchema
@@ -31,7 +31,7 @@ from infrahub_sync.adapters.infrahub import (
     InfrahubAdapter,
     PeerResolver,
 )
-from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
+from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE, classify_infrahub_error
 from infrahub_sync.plan.errors import StaleDestinationIdError
 from infrahub_sync.plan.write_surface import GroupedWriteDestination, PreparedWrite, Refusal, WriteGroupLimits
 from tests.adapters.test_infrahub_large_relationships import TagDestination
@@ -58,8 +58,8 @@ LONG_TOKEN = "a-long-api-token-value-0123456789"  # noqa: S105  # a test value
 class MutationTransport:
     """The client of mutation requests: records each raw request and answers with the next body.
 
-    Each answer is a JSON body (a mapping), or an exception raised as `_post` raises a
-    transport failure. When the answers run out, every alias of the request is confirmed.
+    Each answer is a JSON body (a mapping), a raw `httpx.Response`, or an exception raised as
+    `_post` raises a transport failure. When the answers run out, every alias of the request is confirmed.
     """
 
     default_branch = "main"
@@ -89,6 +89,8 @@ class MutationTransport:
         answer = self.answers.pop(0) if self.answers else None
         if isinstance(answer, BaseException):
             raise answer
+        if isinstance(answer, httpx.Response):
+            return answer
         if answer is None:
             aliases = [line.split(":")[0].strip() for line in payload["query"].splitlines() if line.startswith("    m")]
             answer = (
@@ -594,6 +596,26 @@ def test_a_transport_failure_leaves_every_write_unconfirmed() -> None:
     assert set(outcome.unconfirmed) == {0, 1}
     assert outcome.confirmed == {}
     assert outcome.refused == {}
+
+
+def test_a_403_answer_keeps_the_status_on_the_cause_so_a_missing_permission_is_not_a_refused_token() -> None:
+    """Live finding of T016: the error of a 403 answer is raised from its `HTTPStatusError`, as `execute_graphql` does."""
+    permission = "You do not have the following permission: object:*:TestSite:create:allow_all"
+    forbidden = httpx.Response(
+        403, json={"errors": [{"message": permission}]}, request=httpx.Request("POST", "http://infrahub.test/graphql")
+    )
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(forbidden))
+    write = prepare(adapter, site_create(), peers, 0)
+
+    outcome = adapter.send_planned_group([write], threading.Event())
+
+    assert set(outcome.unconfirmed) == {0}
+    error = outcome.errors[0]
+    assert isinstance(error, AuthenticationError)
+    assert isinstance(error.__cause__, httpx.HTTPStatusError)
+    classification = classify_infrahub_error(error)
+    assert classification is not None
+    assert classification.problem == "missing_permission"
 
 
 def test_a_refusal_is_raised_as_a_graphql_error_with_an_sdk_without_the_error_factory(
