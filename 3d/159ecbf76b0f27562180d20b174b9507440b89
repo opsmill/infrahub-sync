@@ -1,0 +1,25 @@
+dev/specs/040-v3-grouped-writes/measurements/changed-apply-profile-before.md
+  s_b7e7dfd2f0ad03::t_ffbb4f2f51d442 1-15,17-69,73-101
+  s_b7e7dfd2f0ad03::t_8f31d7ee986042 70-72
+  s_b7e7dfd2f0ad03::t_db5b483d6fd925 16
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_4b7d4ada68e0d8 717-725
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_b3a5deefffecc8 289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3d159ecbf76b0f27562180d20b174b9507440b89",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
