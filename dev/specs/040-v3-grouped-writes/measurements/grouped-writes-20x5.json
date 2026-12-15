@@ -1,0 +1,676 @@
+{
+ "measured": "2026-12-15",
+ "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+ "baseline": "baseline-d014c3420.json (T001, commit d014c3420)",
+ "command_notes": "Each cell ran `run_cell` of tasks/bench.py (line v3, tier M) through a scratch wrapper that adds request capture (tcpdump in the worker's network namespace, port 8000) and `docker stats` every 2 seconds from the start of the measured sync. INFRAHUB_SYNC_API_TOKEN was the development stack's token; the install step read the adapter repository with a GitHub token from INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN. Neither token is in this file.",
+ "adapter": "NetBox adapter installed by the runner (T038) at tasks.dev.DEMO_ADAPTER_COMMIT, unchanged since d014c3420",
+ "infrahub_version": "1.11.9",
+ "netbox_dump_sha256": "d7db985c9f3c4bf6fb5134c1f099c44a5fc410e2c2bdc10e535080dcf81c1d4b",
+ "where": "macOS on Apple Silicon, Docker for macOS (virtual machine with 9 CPUs)",
+ "stack_check": "No stack of this repository ran before the first cell; the runner started and removed every stack, and no container of the stack or of the sidecars remained after the last cell.",
+ "cpu_note": "cpu_in_apply_window: docker stats samples between the plan-review checkpoint and the end of the run, in percent of one CPU.",
+ "requests_note": "requests_in_apply_window: lines of the capture between the plan-review checkpoint and the end of the run; 'graphql mutation' counts requests, not mutations; 'status 429' and 'admission shed' count answers.",
+ "task": "T041 (changed), T042 (cold, warm) of dev/specs/040-v3-grouped-writes/tasks.md",
+ "write_batch_size": 20,
+ "write_concurrency": 5,
+ "folders_note": "cold-20x5 is the cell of T042; cold-20x5-more is a second cell of three cold repetitions, run after repetition 3 of the first stopped, to count how often a cold apply stops. Every median is of the successful records of one folder.",
+ "cells": {
+  "cold-20x5": {
+   "repetitions": 3,
+   "ok": 2,
+   "digests": [
+    "None",
+    "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a"
+   ],
+   "settings": [
+    [
+     20,
+     5
+    ]
+   ],
+   "commits": [
+    "bb32e7eb92bab67c362087978b6c516b00c65d87"
+   ],
+   "apply_seconds": {
+    "median": 119.84,
+    "min": 116.99,
+    "max": 122.69
+   },
+   "plan_seconds": {
+    "median": 30.34,
+    "min": 28.85,
+    "max": 31.83
+   },
+   "wall_seconds": {
+    "median": 150.87,
+    "min": 146.6,
+    "max": 155.14
+   },
+   "runs": [
+    {
+     "repetition": 1,
+     "run_id": "20261215T0250-e4ead2d9",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 116.98821,
+     "plan_seconds": 28.849424,
+     "wall_seconds": 146.5971631668508,
+     "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+     "actions": {
+      "create": 10213,
+      "delete": 0,
+      "update": 0
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10214,
+     "requests_in_apply_window": {
+      "status 200": 515,
+      "request POST /graphql/main": 513,
+      "graphql query": 1,
+      "graphql mutation": 512
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 28,
+       "median_percent": 85.6,
+       "max_percent": 187.2
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 28,
+       "median_percent": 82.7,
+       "max_percent": 359.3
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 28,
+       "median_percent": 3.6,
+       "max_percent": 14.7
+      }
+     }
+    },
+    {
+     "repetition": 2,
+     "run_id": "20261215T0254-ba511c3d",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 122.691357,
+     "plan_seconds": 31.827036,
+     "wall_seconds": 155.13884858321398,
+     "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+     "actions": {
+      "create": 10213,
+      "delete": 0,
+      "update": 0
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10214,
+     "requests_in_apply_window": {
+      "status 200": 515,
+      "request POST /graphql/main": 513,
+      "graphql query": 1,
+      "graphql mutation": 512
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 30,
+       "median_percent": 79.7,
+       "max_percent": 207.4
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 30,
+       "median_percent": 88.4,
+       "max_percent": 338.4
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 30,
+       "median_percent": 3.6,
+       "max_percent": 61.2
+      }
+     }
+    },
+    {
+     "repetition": 3,
+     "run_id": "20261215T0259-c51b87a3",
+     "status": "failed",
+     "error": "cell failed during setup, sync, measurement, or validation; provider output suppressed",
+     "apply_seconds": null,
+     "plan_seconds": null,
+     "wall_seconds": null,
+     "operations_digest": null,
+     "actions": {},
+     "problems": null,
+     "left_out": null,
+     "kept": null,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 513,
+     "requests_in_apply_window": null,
+     "cpu_in_apply_window": null
+    }
+   ]
+  },
+  "cold-20x5-more": {
+   "repetitions": 3,
+   "ok": 2,
+   "digests": [
+    "None",
+    "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a"
+   ],
+   "settings": [
+    [
+     20,
+     5
+    ]
+   ],
+   "commits": [
+    "bb32e7eb92bab67c362087978b6c516b00c65d87"
+   ],
+   "apply_seconds": {
+    "median": 119.01,
+    "min": 118.26,
+    "max": 119.75
+   },
+   "plan_seconds": {
+    "median": 36.42,
+    "min": 33.56,
+    "max": 39.27
+   },
+   "wall_seconds": {
+    "median": 156.11,
+    "min": 152.42,
+    "max": 159.8
+   },
+   "runs": [
+    {
+     "repetition": 1,
+     "run_id": "20261215T0405-d246925b",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 118.262426,
+     "plan_seconds": 33.564749,
+     "wall_seconds": 152.41660966631025,
+     "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+     "actions": {
+      "create": 10213,
+      "delete": 0,
+      "update": 0
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10214,
+     "requests_in_apply_window": {
+      "status 200": 515,
+      "request POST /graphql/main": 513,
+      "graphql query": 1,
+      "graphql mutation": 512
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 28,
+       "median_percent": 97.1,
+       "max_percent": 241.8
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 28,
+       "median_percent": 79.9,
+       "max_percent": 368.8
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 28,
+       "median_percent": 2.8,
+       "max_percent": 6.6
+      }
+     }
+    },
+    {
+     "repetition": 2,
+     "run_id": "20261215T0409-fb89f300",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 119.749231,
+     "plan_seconds": 39.271628,
+     "wall_seconds": 159.802020332776,
+     "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+     "actions": {
+      "create": 10213,
+      "delete": 0,
+      "update": 0
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10214,
+     "requests_in_apply_window": {
+      "status 200": 515,
+      "request POST /graphql/main": 513,
+      "graphql query": 1,
+      "graphql mutation": 512
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 29,
+       "median_percent": 88.0,
+       "max_percent": 219.4
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 29,
+       "median_percent": 86.1,
+       "max_percent": 377.3
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 29,
+       "median_percent": 3.1,
+       "max_percent": 13.3
+      }
+     }
+    },
+    {
+     "repetition": 3,
+     "run_id": "20261215T0414-f403dae8",
+     "status": "failed",
+     "error": "cell failed during setup, sync, measurement, or validation; provider output suppressed",
+     "apply_seconds": null,
+     "plan_seconds": null,
+     "wall_seconds": null,
+     "operations_digest": null,
+     "actions": {},
+     "problems": null,
+     "left_out": null,
+     "kept": null,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 3533,
+     "requests_in_apply_window": null,
+     "cpu_in_apply_window": null
+    }
+   ]
+  },
+  "warm-20x5": {
+   "repetitions": 3,
+   "ok": 3,
+   "digests": [
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   ],
+   "settings": [
+    [
+     20,
+     5
+    ]
+   ],
+   "commits": [
+    "bb32e7eb92bab67c362087978b6c516b00c65d87"
+   ],
+   "apply_seconds": {
+    "median": 0.46,
+    "min": 0.45,
+    "max": 0.46
+   },
+   "plan_seconds": {
+    "median": 34.06,
+    "min": 29.43,
+    "max": 36.23
+   },
+   "wall_seconds": {
+    "median": 34.7,
+    "min": 30.32,
+    "max": 36.94
+   },
+   "runs": [
+    {
+     "repetition": 1,
+     "run_id": "20261215T0305-50df8911",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 0.460423,
+     "plan_seconds": 29.430675,
+     "wall_seconds": 30.32161479163915,
+     "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "actions": {
+      "create": 0,
+      "delete": 0,
+      "update": 0
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10214,
+     "requests_in_apply_window": {
+      "status 200": 2,
+      "request POST /graphql/main": 1,
+      "graphql query": 1
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      }
+     }
+    },
+    {
+     "repetition": 2,
+     "run_id": "20261215T0310-43044e0f",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 0.459124,
+     "plan_seconds": 34.063902,
+     "wall_seconds": 34.70408787485212,
+     "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "actions": {
+      "create": 0,
+      "delete": 0,
+      "update": 0
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10214,
+     "requests_in_apply_window": {
+      "status 200": 2,
+      "request POST /graphql/main": 1,
+      "graphql query": 1
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      }
+     }
+    },
+    {
+     "repetition": 3,
+     "run_id": "20261215T0316-cbff3d9d",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 0.452922,
+     "plan_seconds": 36.234481,
+     "wall_seconds": 36.935853083617985,
+     "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "actions": {
+      "create": 0,
+      "delete": 0,
+      "update": 0
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 0,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10214,
+     "requests_in_apply_window": {
+      "status 200": 2,
+      "request POST /graphql/main": 1,
+      "graphql query": 1
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 0,
+       "median_percent": null,
+       "max_percent": null
+      }
+     }
+    }
+   ]
+  },
+  "changed-20x5": {
+   "repetitions": 3,
+   "ok": 3,
+   "digests": [
+    "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635"
+   ],
+   "settings": [
+    [
+     20,
+     5
+    ]
+   ],
+   "commits": [
+    "bb32e7eb92bab67c362087978b6c516b00c65d87"
+   ],
+   "apply_seconds": {
+    "median": 12.7,
+    "min": 12.59,
+    "max": 12.93
+   },
+   "plan_seconds": {
+    "median": 37.17,
+    "min": 36.09,
+    "max": 37.55
+   },
+   "wall_seconds": {
+    "median": 50.01,
+    "min": 49.76,
+    "max": 50.88
+   },
+   "runs": [
+    {
+     "repetition": 1,
+     "run_id": "20261215T0235-445f99db",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 12.933146,
+     "plan_seconds": 37.551655,
+     "wall_seconds": 50.87908374983817,
+     "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+     "actions": {
+      "create": 21,
+      "delete": 0,
+      "update": 71
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 11,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10235,
+     "requests_in_apply_window": {
+      "status 200": 148,
+      "request POST /graphql/main": 146,
+      "graphql query": 137,
+      "graphql mutation": 9
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 3,
+       "median_percent": 19.1,
+       "max_percent": 30.4
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 3,
+       "median_percent": 86.6,
+       "max_percent": 149.8
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 3,
+       "median_percent": 2.6,
+       "max_percent": 25.7
+      }
+     }
+    },
+    {
+     "repetition": 2,
+     "run_id": "20261215T0241-6e94189d",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 12.594073,
+     "plan_seconds": 37.174809,
+     "wall_seconds": 50.01347145810723,
+     "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+     "actions": {
+      "create": 21,
+      "delete": 0,
+      "update": 71
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 11,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10235,
+     "requests_in_apply_window": {
+      "status 200": 148,
+      "request POST /graphql/main": 146,
+      "graphql query": 137,
+      "graphql mutation": 9
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 3,
+       "median_percent": 10.4,
+       "max_percent": 59.3
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 3,
+       "median_percent": 91.5,
+       "max_percent": 113.7
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 3,
+       "median_percent": 5.5,
+       "max_percent": 22.4
+      }
+     }
+    },
+    {
+     "repetition": 3,
+     "run_id": "20261215T0247-6be8098e",
+     "status": "ok",
+     "error": null,
+     "apply_seconds": 12.698524,
+     "plan_seconds": 36.091941,
+     "wall_seconds": 49.760116499848664,
+     "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+     "actions": {
+      "create": 21,
+      "delete": 0,
+      "update": 71
+     },
+     "problems": 0,
+     "left_out": 0,
+     "kept": 0,
+     "skipped_deletes": 11,
+     "write_batch_size": 20,
+     "write_concurrency": 5,
+     "commit": "bb32e7eb92bab67c362087978b6c516b00c65d87",
+     "infrahub_image_id": "sha256:bc9a36f0d02a4bcf2d67c8b24f36cc4010e2960de79a086aaa485cd1ab88265f",
+     "mapping_sha256": "808bddaa1b729a7a28315249fcd50492a0e3ba5ab73dcd1dadc06c2c90ceae84",
+     "infrahub_counts_total": 10235,
+     "requests_in_apply_window": {
+      "status 200": 148,
+      "request POST /graphql/main": 146,
+      "graphql query": 137,
+      "graphql mutation": 9
+     },
+     "cpu_in_apply_window": {
+      "infrahub-sync-benchmark-infrahub-server-1": {
+       "samples": 3,
+       "median_percent": 29.8,
+       "max_percent": 48.8
+      },
+      "infrahub-sync-benchmark-database-1": {
+       "samples": 3,
+       "median_percent": 114.8,
+       "max_percent": 132.6
+      },
+      "infrahub-sync-dev-sync-worker-1": {
+       "samples": 3,
+       "median_percent": 1.6,
+       "max_percent": 2.4
+      }
+     }
+    }
+   ]
+  }
+ }
+}

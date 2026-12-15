@@ -120,6 +120,15 @@ What each fact proves, and its limits:
   and for a kind without relationships. Whether writes to the default branch, or of kinds with
   relationships, meet transient errors is not known.
 
+**Finding during implementation (T042, 2026-12-15)**: on the NetBox tier M benchmark at 20 and 5, against the
+default branch of Infrahub 1.11.9, 2 of 6 `cold` applies stopped because Infrahub refused one `Create` of a group
+with a database error: `IpamPrefixCreate` with "50N42: Unexpected error has occurred", and `DcimDeviceCreate` with
+"The transaction read outdated data and cannot be recovered due to concurrent data modification. Retry the
+transaction.", each `UNDEFINED_ERROR` with `http_status` 500 for its alias. Both runs ended `ambiguous`. None of
+the 3 `cold` applies at 1 and 1 stopped. So the count of 0 transient errors of fact 4 does not hold for kinds with
+relationships on the default branch at 5 requests in flight
+([measurements/grouped-writes-report.md](measurements/grouped-writes-report.md)).
+
 So the decision of this section that applies is: updates send the list as today; the stale-id refusal keeps
 its signature; the aliases of a partly refused group are confirmed from `data`; a refused operation is
 recorded with `wrote = None`; the count of transient database errors for the new ADR is 0 of 1,000.
@@ -726,6 +735,22 @@ a `changed` apply are nodes of the cold sync, which the memo does not hold and `
 `_LARGE_RELATIONSHIP_PEERS`. Grouped writes can shorten only the first part. No sample shows a current-node read of an
 ADR 0074 update, so the profile does not measure them. The build of the development image at a scratch worktree needs the
 submodule `frontend/vendor/infrahub` (`git submodule update --init frontend/vendor/infrahub`).
+
+**Findings during implementation (T041–T043, 2026-12-15)**, from
+[measurements/grouped-writes-report.md](measurements/grouped-writes-report.md) and
+[measurements/changed-apply-profile-after.md](measurements/changed-apply-profile-after.md):
+
+- `cold` at 20 and 5: median apply 119.0 s over the 4 applies that ended of 6 (SC-001's 90 s is missed); 512
+  mutation requests; 0 HTTP 429 answers. 2 applies stopped on a database error (R1).
+- `changed` at 20 and 5: median 12.70 s, against the baseline's 12.93 s. The profile shows 9 group requests of
+  about 1.2 s each and the 137 peer queries sent one at a time, as before; at most two groups were in flight.
+- At 1 and 1: `cold` 260.2 s with 10,213 mutation requests, `changed` 12.32 s with 92, both within the noise of
+  the baseline (SC-005, SC-008).
+- Every record that ended has the T001 digest of its scenario and the baseline's node counts.
+- The runner needs the tier M dump in the worktree's own `.netbox/dumps/`; it was copied from the main checkout,
+  with the SHA-256 of the baseline. `apply_split.py` of T036 matched `node.save` and full file paths; the grouped
+  path calls `send_planned_group` on worker threads, and py-spy writes short file names there
+  (`infrahub.py`), so the adapted script matches function names only.
 
 ## R13. Documents
 
