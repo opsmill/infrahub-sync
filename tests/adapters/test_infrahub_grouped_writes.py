@@ -464,18 +464,19 @@ def test_an_ordinary_create_is_not_sent_alone() -> None:
 # ---------------------------------------------------------------------------------------
 
 
-def test_the_write_limits_default_to_one_operation_and_one_group() -> None:
+def test_the_write_limits_default_to_twenty_writes_and_five_requests_at_a_time() -> None:
+    """T047, the product owner's decision of 2026-12-15: 20 writes per request, 5 requests at a time."""
     adapter = InfrahubAdapter.__new__(InfrahubAdapter)
 
-    assert adapter.write_group_limits() == WriteGroupLimits(batch_size=1, concurrency=1)
-    assert (DEFAULT_WRITE_BATCH_SIZE, DEFAULT_WRITE_CONCURRENCY) == (1, 1)
+    assert adapter.write_group_limits() == WriteGroupLimits(batch_size=20, concurrency=5)
+    assert (DEFAULT_WRITE_BATCH_SIZE, DEFAULT_WRITE_CONCURRENCY) == (20, 5)
 
 
 def test_the_write_limits_are_read_from_the_settings() -> None:
     adapter = InfrahubAdapter.__new__(InfrahubAdapter)
-    adapter.write_settings = {"write_batch_size": 20, "write_concurrency": 5}
+    adapter.write_settings = {"write_batch_size": 1, "write_concurrency": 1}
 
-    assert adapter.write_group_limits() == WriteGroupLimits(batch_size=20, concurrency=5)
+    assert adapter.write_group_limits() == WriteGroupLimits(batch_size=1, concurrency=1)
 
 
 @pytest.mark.parametrize("value", [0, -1, True, "20"])
@@ -1185,3 +1186,280 @@ def test_a_found_create_with_an_owner_puts_it_only_on_the_edges_it_adds_and_send
     assert [edge["id"] for edge in added] == ["tag-id-3"]
     assert added[0]["_relation__owner"] == OWNER_ID
     assert outcome.confirmed == {3: "id-m0"}
+
+
+# ---------------------------------------------------------------------------------------
+# The resend of one write after a transient database error (product owner, 2026-12-15)
+# ---------------------------------------------------------------------------------------
+
+# The message Infrahub answers for an alias whose mutation raised Neo4j's
+# `Neo.TransientError.Transaction.Outdated`: the driver's `message` of the error, which graphql-core
+# puts in the GraphQL error, with `UNDEFINED_ERROR` and the status 500 of Infrahub's catalogue.
+OUTDATED = (
+    "The transaction read outdated data and cannot be recovered due to concurrent data modification. "
+    "Retry the transaction."
+)
+# The message of a driver error that carries no server message (`neo4j.exceptions.DriverError`),
+# such as a lost session or a commit whose outcome is not known: not a transient error class.
+UNKNOWN_DRIVER_ERROR = "50N42: Unexpected error has occurred. See debug log for details."
+
+
+def _database_error(alias: str, message: str = OUTDATED, *, code: str = "UNDEFINED_ERROR") -> dict[str, Any]:
+    """An answer whose alias `alias` is refused with `message`, the other aliases of `m0` to `m2` confirmed."""
+    return {
+        "data": {
+            name: None if name == alias else {"ok": True, "object": {"id": f"id-{name}"}} for name in ("m0", "m1", "m2")
+        },
+        "errors": [
+            {
+                "message": message,
+                "locations": [{"line": 12, "column": 5}],
+                "path": [alias],
+                "extensions": {"code": code, "http_status": 500, "data": {}},
+            }
+        ],
+    }
+
+
+def _alone_refused(message: str = OUTDATED) -> dict[str, Any]:
+    """The answer to a write resent alone, refused with `message`."""
+    return {
+        "data": {"m0": None},
+        "errors": [{"message": message, "path": ["m0"], "extensions": {"code": "UNDEFINED_ERROR", "http_status": 500}}],
+    }
+
+
+def test_a_write_refused_with_a_transient_database_error_is_sent_again_alone_and_confirmed() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_database_error("m1")))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+    stop = RecordingStop()
+
+    outcome = adapter.send_planned_group(writes, stop)
+
+    assert outcome.confirmed == {0: "id-m0", 1: "id-m0", 2: "id-m2"}
+    assert outcome.refused == {}
+    assert outcome.unconfirmed == {}
+    assert outcome.resends == 1
+    assert len(transport.requests) == 2
+    resent = transport.queries[1]
+    assert f"m0: {SITE_KIND}Create(" in resent
+    assert "m1:" not in resent, "The write is sent again alone."
+    assert transport.requests[1]["headers"] == {"X-Infrahub-Tracker": "mutation-planned-group"}
+    assert '"site-1"' in resent
+    assert len(stop.waits) == 1
+    assert stop.waits[0] is not None
+    assert 0 < stop.waits[0] <= 2.0
+
+
+def test_an_update_refused_with_a_transient_database_error_is_sent_again_as_an_update_with_its_id() -> None:
+    answer = {
+        "data": {"m0": None},
+        "errors": [{"message": OUTDATED, "path": ["m0"], "extensions": {"code": "UNDEFINED_ERROR"}}],
+    }
+    adapter, transport, peers = adapter_with(transport=MutationTransport(answer))
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_update(), peers, 4)], RecordingStop())
+
+    assert outcome.confirmed == {4: "id-m0"}
+    assert outcome.resends == 1
+    assert f"m0: {SITE_KIND}Update(" in transport.queries[1]
+    assert DEFAULT_DESTINATION_ID in transport.queries[1]
+
+
+def test_a_write_still_refused_after_three_resends_is_refused_as_before() -> None:
+    adapter, transport, peers = adapter_with(
+        transport=MutationTransport(_database_error("m0"), *(_alone_refused() for _ in range(5)))
+    )
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+    stop = RecordingStop()
+
+    outcome = adapter.send_planned_group(writes, stop)
+
+    assert len(transport.requests) == 4, "The group, then three resends of the refused write."
+    assert outcome.resends == 3
+    assert outcome.refused == {0: Refusal(message=OUTDATED, wrote=None)}
+    assert outcome.confirmed == {1: "id-m1", 2: "id-m2"}
+    assert isinstance(outcome.errors[0], GraphQLError)
+    assert len(stop.waits) == 3
+    assert all(wait is not None and 0 < wait <= 2.0 for wait in stop.waits)
+
+
+@pytest.mark.parametrize(
+    ("message", "code"),
+    [
+        (UNKNOWN_DRIVER_ERROR, "UNDEFINED_ERROR"),
+        ("A node with that name already exists.", "UNIQUENESS_VIOLATION"),
+        ("Something else went wrong. Retry the transaction.", "UNDEFINED_ERROR"),
+        (OUTDATED, "UNIQUENESS_VIOLATION"),
+    ],
+    ids=["unknown-driver-error", "uniqueness", "same-last-sentence", "transient-text-with-another-code"],
+)
+def test_a_refusal_that_names_no_transient_database_error_is_not_sent_again(message: str, code: str) -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_database_error("m1", message, code=code)))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 1
+    assert outcome.resends == 0
+    assert outcome.refused == {1: Refusal(message=message, wrote=None)}
+
+
+def test_two_errors_on_one_alias_are_not_a_transient_refusal() -> None:
+    answer = _database_error("m0")
+    answer["errors"].append({"message": "A second error.", "path": ["m0", "object"]})
+    adapter, transport, peers = adapter_with(transport=MutationTransport(answer))
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], RecordingStop())
+
+    assert len(transport.requests) == 1
+    assert outcome.resends == 0
+    assert set(outcome.refused) == {0}
+
+
+def test_a_whole_request_answered_http_500_is_not_sent_again_and_stays_unconfirmed() -> None:
+    """An error outside the aliases names no write, so it proves nothing about what was written."""
+    body = {"data": None, "errors": [{"message": OUTDATED, "extensions": {"code": "UNDEFINED_ERROR"}}]}
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_answer(500, body=body)))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(2)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 1
+    assert outcome.resends == 0
+    assert set(outcome.unconfirmed) == {0, 1}
+
+
+def test_the_stop_signal_before_a_transient_resend_sends_nothing_more_and_keeps_the_refusal() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_database_error("m1")))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+    stop = RecordingStop(set_on_wait=True)
+
+    outcome = adapter.send_planned_group(writes, stop)
+
+    assert len(transport.requests) == 1
+    assert outcome.resends == 0
+    assert outcome.refused == {1: Refusal(message=OUTDATED, wrote=None)}
+    assert outcome.confirmed == {0: "id-m0", 2: "id-m2"}
+
+
+def test_a_transient_resend_that_fails_in_transport_leaves_the_write_unconfirmed() -> None:
+    adapter, transport, peers = adapter_with(
+        transport=MutationTransport(_database_error("m1"), httpx.ReadTimeout("timed out"))
+    )
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 2
+    assert outcome.resends == 1
+    assert set(outcome.unconfirmed) == {1}
+    assert 1 not in outcome.refused
+    assert outcome.confirmed == {0: "id-m0", 2: "id-m2"}
+
+
+def test_a_transient_resend_refused_otherwise_is_refused_with_its_new_message() -> None:
+    adapter, transport, peers = adapter_with(
+        transport=MutationTransport(_database_error("m1"), _alone_refused("A node with that name already exists."))
+    )
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 2
+    assert outcome.refused == {1: Refusal(message="A node with that name already exists.", wrote=None)}
+
+
+def test_a_confirmed_update_resent_after_a_transient_error_sends_its_deltas_once() -> None:
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1", "tag-id-2"]
+    answer = {
+        "data": {"m0": None},
+        "errors": [{"message": OUTDATED, "path": ["m0"], "extensions": {"code": "UNDEFINED_ERROR"}}],
+    }
+    adapter, transport, peers = adapter_with(client, MutationTransport(answer), owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-b", "tag-c"])],
+    )
+    write = prepare(adapter, operation, peers, 0)
+    assert [delta.field for delta in write.deltas] == ["members"]
+
+    outcome = adapter.send_planned_group([write], RecordingStop())
+
+    assert outcome.confirmed == {0: "id-m0"}
+    assert len(transport.requests) == 4, "The update, its resend, then one remove and one add."
+    assert [f"m0: {TEAM_KIND}Update(" in query for query in transport.queries[:2]] == [True, True]
+    assert "RelationshipRemove(" in transport.queries[2]
+    assert "RelationshipAdd(" in transport.queries[3]
+
+
+def _kind_like(schema: NodeSchemaAPI, *, name: str, **update: Any) -> NodeSchemaAPI:  # noqa: ANN401
+    return schema.model_copy(update={"id": f"{name.lower()}-schema", "name": name, **update})
+
+
+@pytest.mark.parametrize("inherit_from", [["CoreGroup"], ["CoreThread"]], ids=["group-kind", "thread-kind"])
+def test_a_write_of_a_group_or_thread_kind_is_not_sent_again(inherit_from: list[str]) -> None:
+    """Infrahub reads the database after such a write is committed, so its error does not prove nothing was written."""
+    schema = _kind_like(SITE_SCHEMA, name="Watched", inherit_from=inherit_from)
+    client = RecordingClient()
+    client.schema.set_cache(BranchSchema(hash="watched", nodes={**client.live_schema.nodes, "TestWatched": schema}))
+    answer = {
+        "data": {"m0": None},
+        "errors": [{"message": OUTDATED, "path": ["m0"], "extensions": {"code": "UNDEFINED_ERROR"}}],
+    }
+    adapter, transport, peers = adapter_with(client, MutationTransport(answer))
+    adapter.schema["TestWatched"] = schema
+    operation = make_operation(kind="TestWatched", identity={"name": "w"}, payload={"name": "w"})
+
+    write = prepare(adapter, operation, peers)
+    outcome = adapter.send_planned_group([write], RecordingStop())
+
+    assert not write.transient_resend
+    assert len(transport.requests) == 1
+    assert outcome.refused == {0: Refusal(message=OUTDATED, wrote=None)}
+
+
+def test_a_write_that_sets_profiles_is_not_sent_again() -> None:
+    """Infrahub applies the profiles of a created node in a second write, after its first transaction."""
+    from infrahub_sync.plan.models import RelationshipReference
+
+    profiles = RelationshipSchemaAPI(
+        id="site-profiles",
+        name="profiles",
+        peer=TAG_KIND,
+        cardinality=RelationshipCardinality.MANY,
+        kind=RelationshipKind.PROFILE,
+        optional=True,
+        identifier="node__profile",
+    )
+    schema = _kind_like(SITE_SCHEMA, name="Profiled", relationships=[profiles])
+    client = RecordingClient()
+    client.schema.set_cache(BranchSchema(hash="profiled", nodes={**client.live_schema.nodes, "TestProfiled": schema}))
+    adapter, _transport, peers = adapter_with(client)
+    adapter.schema["TestProfiled"] = schema
+    peers.remember(TAG_KIND, {"name": "profile-a"}, "profile-id-1")
+    operation = make_operation(
+        kind="TestProfiled",
+        identity={"name": "p"},
+        payload={"name": "p"},
+        relationships=[
+            RelationshipReference(
+                field="profiles", peer_kind=TAG_KIND, cardinality="many", peers=[{"name": "profile-a"}]
+            )
+        ],
+    )
+
+    assert not prepare(adapter, operation, peers).transient_resend
+
+
+def test_an_ordinary_create_and_update_may_be_sent_again() -> None:
+    adapter, _transport, peers = adapter_with()
+
+    assert prepare(adapter, site_create(), peers).transient_resend
+    assert prepare(adapter, site_update(), peers, 1).transient_resend

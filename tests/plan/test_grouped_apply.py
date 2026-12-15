@@ -761,6 +761,48 @@ def test_a_failed_grouped_apply_logs_its_counts_too(caplog: pytest.LogCaptureFix
     assert "failed=1" in lines[0]
 
 
+def _resent(counts: Mapping[int, int]) -> Callable[[tuple[int, ...], threading.Event], GroupOutcome]:
+    """Answer each group as confirmed, with the resends given for the group that starts at a position."""
+
+    def answer(positions: tuple[int, ...], stop: threading.Event) -> GroupOutcome:
+        del stop
+        return GroupOutcome(
+            confirmed={position: f"node-{position}" for position in positions}, resends=counts.get(positions[0], 0)
+        )
+
+    return answer
+
+
+def test_the_resends_after_a_transient_database_error_are_counted_in_the_record_and_the_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The product owner's decision of 2026-12-15: the record and the end line count every resend."""
+    destination = _Destination(batch_size=2, concurrency=1, answer=_resent({0: 1, 4: 2}))
+
+    with caplog.at_level(logging.INFO, logger="infrahub_sync.potenda.grouped_apply"):
+        record = _apply(destination, _creates(6))
+
+    assert record.transient_resends == 3
+    assert record.as_summary_keys()["transient_resends"] == 3
+    lines = [entry.getMessage() for entry in caplog.records if entry.name == "infrahub_sync.potenda.grouped_apply"]
+    assert "transient_resends=3" in lines[0]
+
+
+def test_the_record_of_a_failed_grouped_apply_counts_the_resends_too() -> None:
+    def answer(positions: tuple[int, ...], stop: threading.Event) -> GroupOutcome:
+        del stop
+        if positions[0] == 0:
+            return GroupOutcome(
+                confirmed={0: "node-0"}, refused={1: Refusal(message="Refused.", wrote=None)}, resends=3
+            )
+        return GroupOutcome(confirmed={position: f"node-{position}" for position in positions})
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(_Destination(batch_size=2, concurrency=1, answer=answer), _creates(2))
+
+    assert raised.value.apply_record.transient_resends == 3
+
+
 # A failure in a group (T018, spec FR-011, FR-011a, research R8) -------------------------------------
 
 

@@ -475,6 +475,16 @@ def make_adapter(
     return adapter
 
 
+def one_at_a_time(adapter: InfrahubAdapter) -> InfrahubAdapter:
+    """The adapter with one write per request and one request at a time (`write_batch_size` and `write_concurrency` 1).
+
+    For the cases about the order of single writes: the write before a failure is applied before
+    the next one is prepared. The default since spec 040 T047 is 20 and 5.
+    """
+    adapter.write_settings = {"write_batch_size": 1, "write_concurrency": 1}
+    return adapter
+
+
 def resolved_lineage(
     *, source: str = IMPORT_ACCOUNT_ID, owner: str | None = None, protect: bool = False
 ) -> ResolvedLineage:
@@ -837,7 +847,7 @@ def test_operation_boundary_schema_drift_keeps_an_accurate_partial_record(tmp_pa
         return response
 
     with patch.object(client, "execute_graphql", change_cached_schema_after_first_write):
-        state, outcome = apply_and_record_state(engine_over(directory, make_adapter(client)))
+        state, outcome = apply_and_record_state(engine_over(directory, one_at_a_time(make_adapter(client))))
 
     assert state == "failed"
     assert isinstance(outcome, OperationApplyFailedError)
@@ -1791,7 +1801,7 @@ def test_a_refused_operation_stops_the_apply_and_leaves_the_prior_write_recorded
     write_artifact(directory, [keyed, refused, later], run_id=APPLY_RUN_ID, source_snapshot=[])
 
     client = RecordingClient()
-    adapter = make_adapter(client)
+    adapter = one_at_a_time(make_adapter(client))
     state, outcome = apply_and_record_state(engine_over(directory, adapter))
 
     assert state == "failed"
@@ -2185,7 +2195,7 @@ def test_a_failing_transport_or_auth_on_the_write_is_named_and_actionable(
     client.write_error = injected
     client.write_error_after_mutations = 1
 
-    state, outcome = apply_and_record_state(engine_over(directory, make_adapter(client)))
+    state, outcome = apply_and_record_state(engine_over(directory, one_at_a_time(make_adapter(client))))
 
     assert state == "failed", "A transport or auth failure mid-apply is a genuine failure, not a skip."
     _assert_named_and_actionable(
@@ -2211,7 +2221,7 @@ def test_a_failing_transport_or_auth_on_peer_resolution_is_named_and_actionable(
     # the second operation's. No counter is needed to place the failure.
     client.filter_error = injected
 
-    state, outcome = apply_and_record_state(engine_over(directory, make_adapter(client)))
+    state, outcome = apply_and_record_state(engine_over(directory, one_at_a_time(make_adapter(client))))
 
     assert state == "failed"
     assert client.resolver_queries, "Precondition: the resolver must actually have issued its query."

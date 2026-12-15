@@ -1630,6 +1630,9 @@ class StageFailureResource(_ResourceModel):
     failed_operations: tuple[FailedOperationResource, ...] = ()
     unconfirmed_operations: tuple[str, ...] = ()
     last_sent_position: int | None = Field(default=None, ge=0)
+    # The writes sent again, alone, after a transient database error (the product owner's decision of
+    # 2026-12-15). 0 in a record written before this change.
+    transient_resends: int = Field(default=0, ge=0)
     # The Sync run whose session held the configuration's write guard when this write's wait for
     # it ended (`write_guard_contended`), confirmed in the run records. `None` when it is not known.
     # Validated like every other run ID, so the CLI and the web interface never name a malformed one.

@@ -2485,6 +2485,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
                     "failed_operations",
                     "unconfirmed_operations",
                     "last_sent_position",
+                    "transient_resends",
                 )
                 if key in evidence
             }

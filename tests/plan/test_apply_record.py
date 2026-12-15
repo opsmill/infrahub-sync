@@ -30,6 +30,19 @@ def test_a_record_without_failures_renders_the_new_keys_empty() -> None:
     assert keys["failed_operations"] == []
     assert keys["unconfirmed_operations"] == []
     assert keys["last_sent_position"] is None
+    assert keys["transient_resends"] == 0
+
+
+def test_the_resends_after_a_transient_database_error_are_a_summary_key() -> None:
+    """The product owner's decision of 2026-12-15: each resend of a write is counted in the record."""
+    keys = ApplyRecord(applied_operations=("op_a",), transient_resends=2).as_summary_keys()
+
+    assert keys["transient_resends"] == 2
+
+
+def test_a_negative_count_of_resends_is_refused() -> None:
+    with pytest.raises(ValueError, match="transient_resends"):
+        ApplyRecord(transient_resends=-1)
 
 
 def test_the_new_summary_keys_hold_every_field_of_a_refused_operation() -> None:

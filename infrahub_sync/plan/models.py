@@ -849,6 +849,9 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
     failed_operations: tuple[FailedOperation, ...] = ()
     unconfirmed_operations: tuple[str, ...] = ()
     last_sent_position: int | None = None
+    # The writes the destination sent again, alone, after Infrahub refused them with a transient
+    # database error (the product owner's decision of 2026-12-15); 0 when it sent none.
+    transient_resends: int = 0
 
     def __post_init__(self) -> None:
         """Derive `failed_operation` and `failed_operation_wrote` from the two lists (spec 040).
@@ -862,6 +865,9 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
         """
         if self.last_sent_position is not None and self.last_sent_position < 0:
             msg = f"ApplyRecord: last_sent_position must be at least 0, not {self.last_sent_position}."
+            raise ValueError(msg)
+        if self.transient_resends < 0:
+            msg = f"ApplyRecord: transient_resends must be at least 0, not {self.transient_resends}."
             raise ValueError(msg)
         if not self.failed_operations and not self.unconfirmed_operations:
             return
@@ -937,8 +943,8 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
 
         Two JSON arrays of identifiers, one integer, the failing identifier or `null`, and
         the partial-write marker, under the key names below; and, since spec 040, the refused
-        operations (one object each), the unconfirmed identifiers and the last sent position or
-        `null`. This method is the only place
+        operations (one object each), the unconfirmed identifiers, the last sent position or
+        `null`, and the count of resends after a transient database error. This method is the only place
         those names are written. Every key is always present: "nothing was applied" and
         "nothing failed" must be readable from the run rather than inferred from an absent
         key.
@@ -953,6 +959,7 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
             "failed_operations": [failed.as_summary() for failed in self.failed_operations],
             "unconfirmed_operations": list(self.unconfirmed_operations),
             "last_sent_position": self.last_sent_position,
+            "transient_resends": self.transient_resends,
         }
 
 

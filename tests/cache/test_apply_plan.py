@@ -152,6 +152,7 @@ def test_apply_plan_writes_no_run_file(tmp_path: Path) -> None:
         "failed_operations": [],
         "unconfirmed_operations": [],
         "last_sent_position": None,
+        "transient_resends": 0,
     }
 
 

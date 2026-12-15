@@ -45,14 +45,7 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.configuration.capabilities import (
-    INFRAHUB_PAGINATION_SIZE,
-    infrahub_backoff_max_setting,
-    infrahub_bool_setting,
-    infrahub_non_negative_int_setting,
-    infrahub_positive_int_setting,
-    infrahub_positive_number_setting,
-)
+from infrahub_sync.configuration.capabilities import INFRAHUB_PAGINATION_SIZE
 from infrahub_sync.configuration.credentials import (
     is_registered_context,
     pin_infrahub_sdk_authority,
@@ -62,6 +55,13 @@ from infrahub_sync.configuration.infrahub_lineage import (
     InfrahubLineageSettings,
     NamedLineageNode,
     parse_infrahub_lineage_settings,
+)
+from infrahub_sync.configuration.infrahub_write_settings import (
+    infrahub_backoff_max_setting,
+    infrahub_bool_setting,
+    infrahub_non_negative_int_setting,
+    infrahub_positive_int_setting,
+    infrahub_positive_number_setting,
 )
 from infrahub_sync.generator import has_field
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE, classify_infrahub_error, quotable_text
@@ -217,10 +217,10 @@ def _sdk_environment_value(name: str) -> str | None:
     return next((value for key, value in os.environ.items() if key.upper() == wanted), None)
 
 
-# The write limits of a grouped apply until the product owner decides the grouped default (spec 040,
-# research R11): one operation per group and one group in flight.
-DEFAULT_WRITE_BATCH_SIZE = 1
-DEFAULT_WRITE_CONCURRENCY = 1
+# The write limits of a grouped apply when the settings are absent: 20 writes in one request and 5
+# requests at a time, the product owner's decision of 2026-12-15 (spec 040, T047).
+DEFAULT_WRITE_BATCH_SIZE = 20
+DEFAULT_WRITE_CONCURRENCY = 5
 _WRITE_GROUP_SETTINGS = ("write_batch_size", "write_concurrency")
 # The settings of the adapter's own resend of a write request after a shed HTTP 429, and their
 # defaults (spec 040, research R8, R11): the SDK's defaults, except 30 resends, as #485 set.
@@ -242,6 +242,32 @@ _ADMISSION_SHED = "shed"
 _HTTP_TOO_MANY_REQUESTS = 429
 # The tracker of a group request (research R4).
 _GROUP_TRACKER = "mutation-planned-group"
+# The resend of one write after a transient database error, the product owner's decision of
+# 2026-12-15 (spec 040, research R1). Infrahub answers such an alias with `UNDEFINED_ERROR` and the
+# driver's message of the Neo4j error, without its code (`graphql/error_formatter.py`, at 1.11.9 and
+# 1.12.5). So the error is known by its exact message: only the messages that a server log tied to a
+# `Neo.TransientError.*` code are listed here. A write is sent again at most
+# `TRANSIENT_RESEND_LIMIT` times, after a wait of at most the matching entry of
+# `_TRANSIENT_RESEND_WAITS`.
+_TRANSIENT_DATABASE_MESSAGES = frozenset(
+    {
+        # Neo.TransientError.Transaction.Outdated, GQL status 50N27 (the Infrahub server log of run
+        # 20261215T0414-f403dae8).
+        "The transaction read outdated data and cannot be recovered due to concurrent data modification. "
+        "Retry the transaction.",
+    }
+)
+_UNDEFINED_ERROR_CODE = "UNDEFINED_ERROR"
+TRANSIENT_RESEND_LIMIT = 3
+_TRANSIENT_RESEND_WAITS = (0.5, 1.0, 2.0)
+# The kinds after whose committed write Infrahub reads the database again in the same mutation: a
+# group's member events read its ancestors, and a thread's events read its proposed change
+# (`events/generator.py`, `groups/parsers.py`). An error of such a write does not prove that it wrote
+# nothing, so it is not sent again; nor is a write that sets profiles, which Infrahub applies in a
+# second write after the first transaction (`core/node/create.py`), nor a write that allocates from
+# a resource pool, whose allocation this reading did not follow.
+_REREAD_AFTER_COMMIT_KINDS = frozenset({"CoreGroup", "CoreThread"})
+_PROFILES_RELATIONSHIP = "profiles"
 # Guards the lazy build of the client of mutation requests, which a worker thread may reach.
 _MUTATION_CLIENT_LOCK = threading.Lock()
 
@@ -2752,6 +2778,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             # (research R5).
             alone=large or pool_edge or node_schema.supports_file_object,
             known_id=known_id,
+            transient_resend=not pool_edge
+            and _PROFILES_RELATIONSHIP not in rendered_data
+            and not _REREAD_AFTER_COMMIT_KINDS & {node_schema.kind, *node_schema.inherit_from},
         )
 
     def send_planned_group(self, writes: Sequence[PreparedWrite], stop: threading.Event) -> GroupOutcome:
@@ -2763,14 +2792,20 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         write, also beside errors; an error whose `path[0]` is an alias refuses that write; any
         other alias is not confirmed. A refused write has `wrote = None`, except an `Update`
         answered `NODE_NOT_FOUND` with status 404, which proves nothing was written (research R1).
-        A confirmed `Update`'s ADR 0074 deltas follow, through the same raw request.
+        A write refused with a transient database error is sent again alone, at most
+        `TRANSIENT_RESEND_LIMIT` times (`_resend_after_transient_error`), and `GroupOutcome.resends`
+        counts these requests. A confirmed `Update`'s ADR 0074 deltas follow, through the same raw request.
 
         May run on a worker thread: touches no resolver, store, progress observer or lock. Reads
         `stop` before every request and sends nothing once it is set.
         """
         answer = self._send_group(writes=writes, stop=stop)
         return GroupOutcome(
-            confirmed=answer.confirmed, refused=answer.refused, unconfirmed=answer.unconfirmed, errors=answer.raises
+            confirmed=answer.confirmed,
+            refused=answer.refused,
+            unconfirmed=answer.unconfirmed,
+            errors=answer.raises,
+            resends=answer.resends,
         )
 
     def existing_create_ids(
@@ -3013,36 +3048,53 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             for write in writes:
                 answer.leave_unconfirmed(write, f"The request failed: {type(exc).__name__}.", exc)
             return answer
-        raw_data = body.get("data")
-        data: Mapping[str, Any] = raw_data if isinstance(raw_data, Mapping) else {}
-        errors_by_alias, unplaced = _errors_by_alias(body.get("errors"), len(writes))
-        for index, write in enumerate(writes):
-            node_id = _alias_node_id(data, f"m{index}")
-            alias_errors = errors_by_alias.get(index, [])
-            if node_id is not None:
-                answer.confirm(write, node_id)
-            elif alias_errors:
-                error = _graphql_error(errors=alias_errors, query=query, variables=variables)
-                if write.mutation.endswith("Update") and write.known_id and _proves_node_not_found(alias_errors):
-                    message = _stale_destination_id_message(write)
-                    stale = StaleDestinationIdError(message)
-                    stale.__cause__ = error
-                    answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=False), stale)
-                else:
-                    message = "; ".join(str(alias_error.get("message", "")) for alias_error in alias_errors)
-                    answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=None), error)
-            elif unplaced:
-                error = _graphql_error(errors=unplaced, query=query, variables=variables)
-                answer.leave_unconfirmed(write, "The answer holds an error that names no write.", error)
-            else:
-                msg = f"The destination returned no node id for operation {write.operation.operation_id!r}."
-                answer.leave_unconfirmed(write, "The answer neither confirms nor refuses this write.", TypeError(msg))
+        parsed = _ParsedAnswer.of(body, len(writes))
+        # A write refused with a transient database error is sent again alone, after the others are read.
+        transient = [
+            write
+            for index, write in enumerate(writes)
+            if parsed.read_alias(answer, write, index, request=(query, variables), secrets=secrets)
+        ]
+        for write in transient:
+            self._resend_after_transient_error(write=write, stop=stop, answer=answer, secrets=secrets)
         for write in writes:
             node_id = answer.confirmed.get(write.position)
             if node_id is None or not write.deltas:
                 continue
             self._send_deltas(write=write, node_id=node_id, stop=stop, answer=answer, secrets=secrets)
         return answer
+
+    def _resend_after_transient_error(
+        self, *, write: PreparedWrite, stop: threading.Event, answer: _GroupAnswer, secrets: Sequence[str]
+    ) -> None:
+        """Send again, alone, a write Infrahub refused with a transient database error (decision of 2026-12-15).
+
+        Each mutation of a group runs in its own database transaction, which the database rolls
+        back on such an error, so the write wrote nothing (research R1). The same `<Kind>Create` or
+        `<Kind>Update` is sent again, never the upsert, at most `TRANSIENT_RESEND_LIMIT` times,
+        each after a short wait that the stop signal ends. Its answer is read as a group of one:
+        a confirmed write is applied, a refusal stays a refusal with `wrote = None`, and a request
+        that fails leaves the write unconfirmed. When the resends are used up, or the stop signal
+        is set, the last refusal stands.
+        """
+        for attempt in range(TRANSIENT_RESEND_LIMIT):
+            if stop.wait(_transient_resend_wait(attempt)):
+                return
+            query, variables = _render_group_request([write])
+            answer.resends += 1
+            try:
+                response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER, stop=stop)
+                body = _decode_mutation_answer(response)
+            except _ShedAnswerError:
+                # No handler ran, so the resend wrote nothing either: the refusal of the last answer stands.
+                return
+            except (InfrahubSDKError, httpx.HTTPError) as exc:
+                answer.leave_unconfirmed(
+                    write, f"The resend after a transient database error failed: {type(exc).__name__}.", exc
+                )
+                return
+            if not _ParsedAnswer.of(body, 1).read_alias(answer, write, 0, request=(query, variables), secrets=secrets):
+                return
 
     def _send_deltas(
         self,
@@ -3511,20 +3563,27 @@ class _GroupAnswer:
     refused: dict[int, Refusal] = dataclass_field(default_factory=dict)
     unconfirmed: dict[int, str] = dataclass_field(default_factory=dict)
     raises: dict[int, BaseException] = dataclass_field(default_factory=dict)
+    # The writes sent again after a transient database error.
+    resends: int = 0
 
     def confirm(self, write: PreparedWrite, node_id: str) -> None:
-        """Record the write as confirmed with its node's id."""
+        """Record the write as confirmed with its node's id, taking back a refusal it had."""
+        self.refused.pop(write.position, None)
+        self.unconfirmed.pop(write.position, None)
+        self.raises.pop(write.position, None)
         self.confirmed[write.position] = node_id
 
     def refuse(self, write: PreparedWrite, refusal: Refusal, error: BaseException | None) -> None:
-        """Record the write as refused, taking back a confirmation it had."""
+        """Record the write as refused, taking back what was recorded for it before."""
         self.confirmed.pop(write.position, None)
+        self.unconfirmed.pop(write.position, None)
         self.refused[write.position] = refusal
         self._keep_error(write, error)
 
     def leave_unconfirmed(self, write: PreparedWrite, reason: str, error: BaseException | None) -> None:
-        """Record the write as not confirmed, taking back a confirmation it had."""
+        """Record the write as not confirmed, taking back what was recorded for it before."""
         self.confirmed.pop(write.position, None)
+        self.refused.pop(write.position, None)
         self.unconfirmed[write.position] = reason
         self._keep_error(write, error)
 
@@ -3533,6 +3592,81 @@ class _GroupAnswer:
             msg = f"Operation {write.operation.operation_id!r} was not sent: the apply stopped."
             error = RuntimeError(msg)
         self.raises[write.position] = error
+
+
+@dataclass(frozen=True)
+class _ParsedAnswer:
+    """The `data` of a group's answer, its errors by the alias their `path[0]` names, and the others."""
+
+    data: Mapping[str, Any]
+    by_alias: Mapping[int, list[dict[str, Any]]]
+    unplaced: list[dict[str, Any]]
+
+    @classmethod
+    def of(cls, body: Mapping[str, Any], count: int) -> _ParsedAnswer:
+        """Read the answer to a request of `count` aliased mutations."""
+        raw_data = body.get("data")
+        by_alias, unplaced = _errors_by_alias(body.get("errors"), count)
+        return cls(data=raw_data if isinstance(raw_data, Mapping) else {}, by_alias=by_alias, unplaced=unplaced)
+
+    def read_alias(
+        self,
+        answer: _GroupAnswer,
+        write: PreparedWrite,
+        index: int,
+        *,
+        request: tuple[str, Mapping[str, Any]],
+        secrets: Sequence[str],
+    ) -> bool:
+        """Record the outcome of alias `m<index>` for `write` (research R4).
+
+        Returns whether Infrahub refused it with a transient database error that allows the write to
+        be sent again (`_is_transient_database_refusal`); the refusal is recorded either way.
+        """
+        query, variables = request
+        node_id = _alias_node_id(self.data, f"m{index}")
+        alias_errors = self.by_alias.get(index, [])
+        if node_id is not None:
+            answer.confirm(write, node_id)
+            return False
+        if alias_errors:
+            error = _graphql_error(errors=alias_errors, query=query, variables=variables)
+            if write.mutation.endswith("Update") and write.known_id and _proves_node_not_found(alias_errors):
+                message = _stale_destination_id_message(write)
+                stale = StaleDestinationIdError(message)
+                stale.__cause__ = error
+                answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=False), stale)
+                return False
+            message = "; ".join(str(alias_error.get("message", "")) for alias_error in alias_errors)
+            answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=None), error)
+            return write.transient_resend and _is_transient_database_refusal(alias_errors)
+        if self.unplaced:
+            error = _graphql_error(errors=self.unplaced, query=query, variables=variables)
+            answer.leave_unconfirmed(write, "The answer holds an error that names no write.", error)
+            return False
+        msg = f"The destination returned no node id for operation {write.operation.operation_id!r}."
+        answer.leave_unconfirmed(write, "The answer neither confirms nor refuses this write.", TypeError(msg))
+        return False
+
+
+def _is_transient_database_refusal(alias_errors: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the one error of an alias is a transient database error that Infrahub's answer names.
+
+    Infrahub answers it with the code `UNDEFINED_ERROR` and the database's message, and no other
+    sign of its class, so the message must be one of `_TRANSIENT_DATABASE_MESSAGES` exactly.
+    """
+    if len(alias_errors) != 1:
+        return False
+    error = alias_errors[0]
+    extensions = error.get("extensions")
+    code = extensions.get("code") if isinstance(extensions, Mapping) else None
+    return code == _UNDEFINED_ERROR_CODE and error.get("message") in _TRANSIENT_DATABASE_MESSAGES
+
+
+def _transient_resend_wait(attempt: int) -> float:
+    """The wait before resend number `attempt + 1` after a transient database error: between half and all of its entry."""
+    ceiling = _TRANSIENT_RESEND_WAITS[min(attempt, len(_TRANSIENT_RESEND_WAITS) - 1)]
+    return random.uniform(ceiling / 2, ceiling)  # noqa: S311  # a jitter, not a secret
 
 
 def _render_group_request(writes: Sequence[PreparedWrite]) -> tuple[str, dict[str, Any]]:

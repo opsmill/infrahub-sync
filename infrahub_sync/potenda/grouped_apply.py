@@ -189,6 +189,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         # by its group's answer, for the message and the cause of the failure.
         self.errors: dict[int, Exception] = {}
         self.skipped_deletes: list[str] = []
+        # The writes the destination sent again after a transient database error, in every group.
+        self.resends = 0
         self.in_flight: dict[Future[GroupOutcome], _Group] = {}
         self.sent: list[_Group] = []
         self.walked = first
@@ -434,6 +436,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             for write in group.writes:
                 self.unconfirmed[write.position] = write.operation.operation_id
             raise
+        self.resends += outcome.resends
         for write in group.writes:
             position, operation = write.position, write.operation
             node_id = outcome.confirmed.get(position)
@@ -509,6 +512,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             failed_operations=tuple(self.failed[index] for index in sorted(self.failed)),
             unconfirmed_operations=tuple(self.unconfirmed[index] for index in sorted(self.unconfirmed)),
             last_sent_position=max(sent) if sent else None,
+            transient_resends=self.resends,
         )
 
     def _report_stopped(self) -> None:
@@ -552,6 +556,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             applied=len(self.applied),
             failed=len(self.failed),
             unconfirmed=len(self.unconfirmed),
+            transient_resends=self.resends,
         )
 
 

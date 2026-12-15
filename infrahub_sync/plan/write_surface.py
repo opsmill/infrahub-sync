@@ -82,7 +82,9 @@ class PreparedWrite:  # pylint: disable=too-many-instance-attributes
     `deltas` are the ADR 0074 relationship deltas sent after the `Update`, or empty. `alone`
     marks an operation sent in a request of its own (file objects, pool edges, 10 or more peers
     to resolve). `known_id` is the recorded id of an update, or the id the resume check found; a
-    create with a `known_id` is prepared as an update.
+    create with a `known_id` is prepared as an update. `transient_resend` marks a write that the
+    destination may send again, alone, after a transient database error proves it wrote nothing
+    (the product owner's decision of 2026-12-15).
     """
 
     position: int
@@ -93,6 +95,7 @@ class PreparedWrite:  # pylint: disable=too-many-instance-attributes
     deltas: tuple[Any, ...] = ()
     alone: bool = False
     known_id: str | None = None
+    transient_resend: bool = False
 
 
 @dataclass(frozen=True)
@@ -128,12 +131,16 @@ class GroupOutcome:
     would have raised for it (Infrahub's `GraphQLError`, `StaleDestinationIdError`, the transport
     error of the request). The engine reads it only to describe the failure and to chain it as the
     cause, as the one-at-a-time loop does; it is not part of the outcome's equality.
+
+    `resends` counts the writes the destination sent again, alone, after a transient database
+    error (the product owner's decision of 2026-12-15); 0 when it sent none.
     """
 
     confirmed: Mapping[int, str] = dataclass_field(default_factory=dict)
     refused: Mapping[int, Refusal] = dataclass_field(default_factory=dict)
     unconfirmed: Mapping[int, str] = dataclass_field(default_factory=dict)
     errors: Mapping[int, BaseException] = dataclass_field(default_factory=dict, compare=False, repr=False)
+    resends: int = 0
 
     def __post_init__(self) -> None:
         """Refuse a position named by more than one of the three mappings."""
