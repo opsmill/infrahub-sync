@@ -16,6 +16,12 @@ thread: the preparation, `ownership.before_operation()` and `should_stop()` once
 is submitted, `peers.remember` and the progress calls. `committed` is reported for the contiguous
 prefix of applied positions, in stored order, so a saved position never runs ahead of a commit.
 
+On a destination that reads the peers of several operations at once (`PeerReadingDestination`,
+research R15), the engine asks it, before it prepares an operation whose peers were not read yet,
+to read the peers of the creates and updates from that operation until a change of tier or
+`batch_size * concurrency` operations. A peer that an operation of the plan writes is left out
+until that operation is answered, so it is still resolved after the answer.
+
 A group is not submitted while `concurrency` groups are in flight, nor when it would put more than
 `batch_size * concurrency` creates and updates between the first operation not yet answered and
 the last operation sent (spec FR-004).
@@ -54,7 +60,7 @@ from infrahub_sync.plan.errors import (
 )
 from infrahub_sync.plan.identity import canonical_identity
 from infrahub_sync.plan.models import ApplyRecord, FailedOperation
-from infrahub_sync.plan.write_surface import ExistingNode
+from infrahub_sync.plan.write_surface import ExistingNode, PeerReadingDestination
 from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
 
 if TYPE_CHECKING:
@@ -196,6 +202,19 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         self.walked = first
         self.cursor = first
         self.executor: ThreadPoolExecutor | None = None
+        # The peer reads of several operations at once (research R15), on a destination that offers
+        # them: the first position whose peers were not read yet, and the positions that write each
+        # identity, so a peer whose writer has not been answered is left out of the read.
+        self.read_peers = destination.read_planned_peers if isinstance(destination, PeerReadingDestination) else None
+        self.peers_read_until = first
+        self.writers: dict[tuple[str, bytes], list[int]] = {}
+        self.identity_writers: dict[bytes, list[int]] = {}
+        for position in range(first, len(operations)):
+            operation = operations[position]
+            if operation.action != "delete":
+                key = _identity_key(operation.identity)
+                self.writers.setdefault((operation.kind, key), []).append(position)
+                self.identity_writers.setdefault(key, []).append(position)
 
     @property
     def failure(self) -> bool:
@@ -285,6 +304,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
     ) -> PreparedWrite | None:
         """Prepare one operation; record a refusal before any request and return `None` for it."""
         try:
+            if self.read_peers is not None and index >= self.peers_read_until:
+                self._read_peers(index)
             existing_id = None
             if self.resume and operation.action == "create":
                 if operation.operation_id not in self.existing:
@@ -302,6 +323,45 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             message = _DEFECT_MESSAGE.format(name=type(exc).__name__)
             self.failed[index] = self._failed(operation, wrote=_wrote(exc), message=message)
             raise
+
+    def _read_peers(self, index: int) -> None:
+        """Ask the destination to read the peers of the operations from `index` at once (research R15).
+
+        The window holds the creates and updates from `index`, in stored order, until a change of
+        tier or `batch_size * concurrency` operations, the most the distance limit lets the walk
+        send before it waits. A peer that an operation not yet answered writes is left out, so it
+        is still resolved after that operation's answer (research R6).
+        """
+        operations = self.operations
+        tier = operations[index].tier
+        limit = self.limits.batch_size * self.limits.concurrency
+        window: list[int] = []
+        for position in range(index, len(operations)):
+            operation = operations[position]
+            if operation.action == "delete":
+                continue
+            if operation.tier != tier or len(window) >= limit:
+                break
+            window.append(position)
+        read_peers = self.read_peers
+        if read_peers is None:  # pragma: no cover - the caller checks it
+            return
+        covered = read_peers([operations[position] for position in window], self.peers, unanswered=self._unanswered)
+        self.peers_read_until = window[covered - 1] + 1 if covered > 0 else index + 1
+
+    def _unanswered(self, peer_kind: str, identity: Mapping[str, object]) -> bool:
+        """Whether an operation of the plan that writes this peer has not been answered yet.
+
+        A peer of a kind of the plan is compared on its kind and identity; a peer of another kind,
+        such as a generic, on its identity alone, as `_peer_keys` compares it.
+        """
+        key = _identity_key(identity)
+        positions = (
+            self.writers.get((peer_kind, key), ())
+            if peer_kind in self.plan_kinds
+            else self.identity_writers.get(key, ())
+        )
+        return any(position not in self.applied for position in positions)
 
     def _check_existing(self, index: int, open_writes: Sequence[PreparedWrite]) -> None:
         """Ask the destination about the creates from `index` that the walk can put in one group (R10).

@@ -43,6 +43,33 @@ class GroupedWriteDestination(Protocol):
   with the properties of the key's values, and compares their `source` with the run's source (research R10).
   The engine calls it only when `apply_plan(..., resume=True)`.
 
+## The peer reads of several operations (follow-up of 2026-12-15, research R15)
+
+A second optional protocol, `PeerReadingDestination`, in the same module:
+
+```python
+@runtime_checkable
+class PeerReadingDestination(Protocol):
+    def read_planned_peers(
+        self,
+        operations: Sequence[PlannedOperation],
+        peers: PeerResolver,
+        *,
+        unanswered: Callable[[str, Mapping[str, Any]], bool],
+    ) -> int: ...
+```
+
+- The engine calls it on the dispatching thread, before it prepares an operation whose peers were not read yet,
+  with the creates and updates from that operation until a change of tier or `batch_size * concurrency`
+  operations. It asks again from the first operation the answer did not cover.
+- `unanswered(peer_kind, identity)` is true when an operation of the plan that writes that peer has no answer
+  yet; such a peer is not read, so it is resolved after that answer (research R6).
+- The destination sends no mutation. It memoizes in the resolver only the peers it matched to exactly one
+  node; `prepare_planned_write` resolves every other peer alone, with the same errors as before.
+- The Infrahub adapter covers the operations up to the first one with at least `_LARGE_RELATIONSHIP_PEERS`
+  peers to resolve, so that operation is still counted, read and sent alone by its own preparation
+  (research R5), and reads each kind with at least two peers to resolve through `PeerResolver.prime`.
+
 ## The request
 
 ```graphql

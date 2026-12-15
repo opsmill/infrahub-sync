@@ -23,7 +23,7 @@ from infrahub_sync.plan.models import PlanLineageRecord
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Collection, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from infrahub_sync.plan.last_changes import LastChange
     from infrahub_sync.plan.models import PlanManifest, PlannedOperation
@@ -259,6 +259,33 @@ class GroupedWriteDestination(Protocol):
         self, operations: Sequence[PlannedOperation], peers: PeerResolver
     ) -> Mapping[str, ExistingNode]:
         """For each create operation id of a resume, whether a node already holds its key (research R10)."""
+
+
+@runtime_checkable
+class PeerReadingDestination(Protocol):
+    """A grouped-write destination that resolves the peers of several operations at once (spec 040, research R15).
+
+    Optional: the engine calls it only on a destination that is one of these, and a destination
+    without it resolves each peer in `prepare_planned_write`, as before. The `isinstance` check is
+    presence-only.
+    """
+
+    def read_planned_peers(
+        self,
+        operations: Sequence[PlannedOperation],
+        peers: PeerResolver,
+        *,
+        unanswered: Callable[[str, Mapping[str, Any]], bool],
+    ) -> int:
+        """Fill the resolver with the peers of the leading `operations`, before the first is prepared.
+
+        Runs on the dispatching thread and sends no mutation. Leaves out each peer for which
+        `unanswered(peer_kind, identity)` is true: an operation of the plan whose answer has not
+        come writes it. Memoizes only peers it matched to exactly one node, so a peer it does not
+        settle is resolved by `prepare_planned_write` with the same errors as before. Returns how
+        many of the leading operations it covered; the engine asks again from the first one not
+        covered.
+        """
 
 
 @runtime_checkable

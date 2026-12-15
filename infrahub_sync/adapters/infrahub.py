@@ -306,7 +306,7 @@ new branch finds a node of that kind.
 """
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Iterator, MutableMapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, MutableMapping, Sequence
 
     from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.node.property import NodeProperty
@@ -476,6 +476,11 @@ def _filter_kwarg_name(component: str) -> str:
     if component.rsplit(_COMPONENT_PATH_SEPARATOR, maxsplit=1)[-1] == _COMPONENT_VALUE_SUFFIX:
         return component
     return f"{component}{_COMPONENT_PATH_SEPARATOR}{_COMPONENT_VALUE_SUFFIX}"
+
+
+def _values_filter_name(component: str) -> str:
+    """The GraphQL filter that matches a schema component path on any of several values (`<path>__values`)."""
+    return f"{_filter_kwarg_name(component)}s"
 
 
 def _require_node_id(node: InfrahubNodeSync, *, context: str) -> str:
@@ -749,21 +754,26 @@ class PeerResolver:
             if len(matched) == 1:
                 self._memo[key] = matched[0]
 
-    def prime(self, *, peer_kind: str, identities: Iterable[Mapping[str, Any]]) -> None:
+    def prime(
+        self, *, peer_kind: str, identities: Iterable[Mapping[str, Any]], minimum: int = _LARGE_RELATIONSHIP_PEERS
+    ) -> None:
         """Resolve many identities of `peer_kind` with a few destination queries, and memoize each exact match.
 
-        Runs only when at least `_LARGE_RELATIONSHIP_PEERS` distinct identities are not
-        resolved yet. Identities that record a destination id are read by id, one page of ids
-        per query. Identities of a kind whose human-friendly ID has only direct attribute
-        components are read by the values of the first component, one page of values per
-        query, and each node is matched on every component. An identity that matches no node,
-        or several, is not memoized: `resolve` then queries it alone and raises the same
-        `PeerNotFoundError` or `PeerAmbiguousError` as before. A query the destination
-        refuses leaves every identity to `resolve`.
+        Runs only when at least `minimum` distinct identities are not resolved yet
+        (`_LARGE_RELATIONSHIP_PEERS` for the peers of one operation). Identities that record a
+        destination id are read by id, one page of ids per query. Identities of a kind whose
+        human-friendly ID has only direct attribute components are read by the values of the
+        first component, one page of values per query, and each node is matched on every
+        component. Identities of a kind whose human-friendly ID crosses a relationship are read
+        by the values of every component (`_prime_by_hfid`), and identities of a kind without
+        a human-friendly ID by their direct values (`_prime_by_direct_values`). An identity
+        that matches no node, or several, is not memoized: `resolve` then queries it alone and
+        raises the same `PeerNotFoundError` or `PeerAmbiguousError` as before. A query the
+        destination refuses leaves the identities it did not settle to `resolve`.
         """
         pending = self.pending(peer_kind, identities)
         node_schema = self._adapter.schema.get(peer_kind)
-        if len(pending) < _LARGE_RELATIONSHIP_PEERS or not isinstance(node_schema, NodeSchemaAPI):
+        if len(pending) < minimum or not isinstance(node_schema, NodeSchemaAPI):
             return
         names = _direct_hfid_attributes(node_schema)
         components = _hfid_components(node_schema)
@@ -772,16 +782,31 @@ class PeerResolver:
         # plan records them are what the batch query filters on.
         by_values: dict[tuple[Any, ...], list[tuple[str, bytes]]] = {}
         first_values: dict[Any, Any] = {}
+        # A human-friendly ID that crosses a relationship: each identity's component values as
+        # the plan records them, and its memo keys.
+        by_hfid: dict[tuple[Any, ...], list[tuple[str, bytes]]] = {}
+        # No human-friendly ID: each identity's direct values, by the attribute names they cover.
+        by_direct: dict[tuple[str, ...], dict[tuple[Any, ...], list[tuple[str, bytes]]]] = {}
         for key, identity in pending.items():
             recorded_id = _usable_id(identity)
             if recorded_id is not None:
                 by_id.setdefault(recorded_id, []).append(key)
                 continue
-            values = _scalar_component_values(identity, components) if names else None
-            if values is not None:
+            if not components:
+                direct = _direct_identity_values(identity)
+                if direct and set(direct) <= set(node_schema.attribute_names):
+                    shape = tuple(sorted(direct))
+                    by_direct.setdefault(shape, {}).setdefault(tuple(direct[name] for name in shape), []).append(key)
+                continue
+            values = _scalar_component_values(identity, components)
+            if values is None:
+                continue
+            if names:
                 comparable = tuple(comparable_value(value) for value in values)
                 by_values.setdefault(comparable, []).append(key)
                 first_values.setdefault(comparable[0], values[0])
+            else:
+                by_hfid.setdefault(values, []).append(key)
         client = self._adapter.client
         page_size = client.pagination_size
         selection = _field_selection(node_schema, names or node_schema.attribute_names[:1])
@@ -813,8 +838,84 @@ class PeerResolver:
                     if len(matched) == 1:
                         for key in keys:
                             self._memo[key] = matched[0]
+            if by_hfid and _SDK_SUPPORTS_ONLY:
+                self._prime_by_hfid(peer_kind=peer_kind, components=components, by_hfid=by_hfid)
+            for shape, by_values_of_shape in by_direct.items():
+                self._prime_by_direct_values(
+                    peer_kind=peer_kind, node_schema=node_schema, names=shape, by_values=by_values_of_shape
+                )
         except GraphQLError:
             logger.debug("The batch read of %s peers was refused; each peer is resolved alone", peer_kind)
+
+    def _prime_by_hfid(
+        self,
+        *,
+        peer_kind: str,
+        components: Sequence[str],
+        by_hfid: Mapping[tuple[Any, ...], list[tuple[str, bytes]]],
+    ) -> None:
+        """Memoize the identities of a kind whose human-friendly ID crosses a relationship, a page at a time.
+
+        One query for each page of identities filters every component on the values of that
+        page (`<component>__values`, the filter `resolve` sends with `__value`), and selects
+        only the human-friendly ID the server stores. An identity is memoized when exactly one
+        node's human-friendly ID equals its component values, each compared as text, which is
+        the form the server stores. Infrahub keeps the human-friendly ID of a kind unique, so a
+        match names the node `resolve` would find.
+        """
+        client = self._adapter.client
+        page_size = client.pagination_size
+        filter_names = [_values_filter_name(component) for component in components]
+        planned = sorted(by_hfid, key=lambda values: tuple(str(value) for value in values))
+        matches: dict[tuple[str, ...], list[str]] = {}
+        for start in range(0, len(planned), page_size):
+            chunk = planned[start : start + page_size]
+            filters: dict[str, Any] = {
+                name: list(dict.fromkeys(values[index] for values in chunk)) for index, name in enumerate(filter_names)
+            }
+            for node in client.filters(kind=peer_kind, populate_store=False, only=["hfid"], **filters):
+                if node.hfid:
+                    matches.setdefault(tuple(node.hfid), []).append(str(node.id))
+        for values, keys in by_hfid.items():
+            matched = matches.get(tuple(str(value) for value in values), [])
+            if len(matched) == 1:
+                for key in keys:
+                    self._memo[key] = matched[0]
+
+    def _prime_by_direct_values(
+        self,
+        *,
+        peer_kind: str,
+        node_schema: NodeSchemaAPI,
+        names: tuple[str, ...],
+        by_values: Mapping[tuple[Any, ...], list[tuple[str, bytes]]],
+    ) -> None:
+        """Memoize the identities of a kind without a human-friendly ID, a page at a time.
+
+        `resolve` filters such a kind on the identity's direct values (`_filter_kwargs`). One
+        query for each page of identities filters each of those attributes on the values of
+        that page (`<attribute>__values`), and an identity is memoized when exactly one node
+        holds every one of its values, compared in their comparable form.
+        """
+        client = self._adapter.client
+        page_size = client.pagination_size
+        selection = _field_selection(node_schema, list(names))
+        planned = sorted(by_values, key=lambda values: tuple(str(value) for value in values))
+        matches: dict[tuple[Any, ...], list[str]] = {}
+        for start in range(0, len(planned), page_size):
+            chunk = planned[start : start + page_size]
+            filters: dict[str, Any] = {
+                f"{name}{_COMPONENT_PATH_SEPARATOR}values": list(dict.fromkeys(values[index] for values in chunk))
+                for index, name in enumerate(names)
+            }
+            for node in client.filters(kind=peer_kind, populate_store=False, **selection, **filters):
+                values = tuple(comparable_value(getattr(node, name).value) for name in names)
+                matches.setdefault(values, []).append(str(node.id))
+        for values, keys in by_values.items():
+            matched = matches.get(tuple(comparable_value(value) for value in values), [])
+            if len(matched) == 1:
+                for key in keys:
+                    self._memo[key] = matched[0]
 
     def resolve(self, *, peer_kind: str, identity: Mapping[str, Any], referring_operation_id: str) -> str:
         """Resolve one peer identity to one destination node id (FR-014, AD058).
@@ -2808,6 +2909,45 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             errors=answer.raises,
             resends=answer.resends,
         )
+
+    def read_planned_peers(
+        self,
+        operations: Sequence[PlannedOperation],
+        peers: PeerResolverProtocol,
+        *,
+        unanswered: Callable[[str, Mapping[str, Any]], bool],
+    ) -> int:
+        """Resolve the peers of the next operations of a grouped apply with one read per kind (spec 040, research R15).
+
+        Runs on the dispatching thread, before the first of `operations` is prepared, and sends
+        no mutation. The peers of the leading operations are collected, by kind, up to the first
+        operation with at least `_LARGE_RELATIONSHIP_PEERS` peers to resolve: that operation's
+        own preparation counts its peers, so it is still sent alone and still reads its current
+        peers (research R5). A peer for which `unanswered(kind, identity)` is true, because an
+        operation of the plan whose answer has not come writes it, is left out: it is resolved
+        after that answer, as before. Each kind with at least two peers to resolve is read
+        through `PeerResolver.prime`; a peer it does not settle is still resolved alone by the
+        preparation, with the same errors.
+
+        Returns how many of the leading `operations` were covered. Only the Infrahub resolver
+        is read this way; for another resolver this reads nothing and returns 0.
+        """
+        if not isinstance(peers, PeerResolver):
+            return 0
+        by_kind: dict[str, list[Mapping[str, Any]]] = {}
+        covered = 0
+        for operation in operations:
+            references = [reference for reference in operation.relationships or () if not reference.empties_one_peer]
+            if _peers_to_resolve(references, peers) >= _LARGE_RELATIONSHIP_PEERS:
+                break
+            for reference in references:
+                by_kind.setdefault(reference.peer_kind, []).extend(
+                    peer for peer in reference.peers if not unanswered(reference.peer_kind, peer)
+                )
+            covered += 1
+        for peer_kind, identities in by_kind.items():
+            peers.prime(peer_kind=peer_kind, identities=identities, minimum=2)
+        return covered
 
     def existing_create_ids(
         self, operations: Sequence[PlannedOperation], peers: PeerResolverProtocol
