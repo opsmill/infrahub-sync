@@ -714,6 +714,15 @@ shipped default is 1 and 1, which already changes the mutation and runs the grou
   settings: records of one commit with different write options are pooled in one median. T042 and T043 must
   write their records to separate files or compare the records directly, until the report separates them.
 
+**Finding during implementation (T036, 2026-12-15)**: the profile of one `changed` apply of tier M at
+`d014c3420` ([measurements/changed-apply-profile-before.md](measurements/changed-apply-profile-before.md))
+explains the 140 ms per write. Of the 13.1 s for 92 writes, 6.6 s are the 92 upserts (about 71 ms each) and
+6.2 s are 137 peer queries of `PeerResolver.resolve` (about 45 ms each), sent one at a time because the peers of
+a `changed` apply are nodes of the cold sync, which the memo does not hold and `prime` does not read below
+`_LARGE_RELATIONSHIP_PEERS`. Grouped writes can shorten only the first part. No current-node read of an ADR
+0074 update occurs in this change file. The build of the development image at a scratch worktree needs the
+submodule `frontend/vendor/infrahub` (`git submodule update --init frontend/vendor/infrahub`).
+
 ## R13. Documents
 
 **Decision**:

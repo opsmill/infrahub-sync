@@ -286,7 +286,7 @@ T032 and T035.
 
 **Goal**: the `changed` apply is measured and explained. **Independent test**: T041.
 
-- [ ] T036 [US5] Profile one `changed` apply of tier M on `d014c3420` with py-spy, with the method of
+- [X] T036 [US5] Profile one `changed` apply of tier M on `d014c3420` with py-spy, with the method of
   `measurements/v3-apply-profile.md`, and write `dev/specs/040-v3-grouped-writes/measurements/changed-apply-profile-before.md`
   with where its time goes
 
