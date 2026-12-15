@@ -893,3 +893,17 @@ def test_the_messages_of_a_refused_group_never_hold_the_requests_variables() -> 
         for refusal in outcome.refused.values():
             assert "secret-site-name" not in refusal.message
     assert len(transport.requests) == 2
+
+
+@pytest.mark.parametrize("retry_after", ["9" * 400, "soon", "-5"])
+def test_a_retry_after_that_is_not_a_wait_falls_back_to_the_backoff(retry_after: str) -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_shed(retry_after)))
+    adapter.write_settings = {"rate_limit_backoff_max": 2.0}
+    stop = RecordingStop()
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], stop)
+
+    assert outcome.confirmed == {0: "id-m0"}
+    assert len(transport.requests) == 2
+    assert stop.waits[0] is not None
+    assert 0 <= stop.waits[0] <= 2.0

@@ -3295,8 +3295,12 @@ def _retry_after_seconds(header: str | None) -> float | None:
     value = header.strip() if header else ""
     if not value:
         return None
-    if value.isdigit():
-        return float(int(value))
+    try:
+        return max(0.0, float(int(value)))
+    except OverflowError:
+        return None
+    except ValueError:
+        pass  # not a number of seconds: a date, read below
     try:
         moment = parsedate_to_datetime(value)
     except (TypeError, ValueError):
