@@ -1,0 +1,59 @@
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_9c2c8b2501950b 271,276,278,281,297,301
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_050f789bb9cb15 659-676
+  s_b7e7dfd2f0ad03::t_755fe29c91e5f4 704-716
+tests/test_benchmark_runner.py
+  s_b7e7dfd2f0ad03::t_67c9c75b126c19 79-91
+  s_b7e7dfd2f0ad03::t_2ec700549bb79e 509-527,529-596,598-654
+  s_b7e7dfd2f0ad03::t_a430babbad356d 528,597
+  s_b7e7dfd2f0ad03::t_26cc45e0b5be8c 508
+dev/specs/040-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_b7e7dfd2f0ad03::t_33056183d61820 38-42
+development/bench/records.py
+  s_b7e7dfd2f0ad03::t_6c2eca03c52543 267-270
+tests/adapter_files/test_packaged_declarations.py
+  s_b7e7dfd2f0ad03::t_7461065e8a4201 100-103,108-109
+infrahub_sync/adapters/infrahub.py
+  s_b7e7dfd2f0ad03::t_27af01fbe3b33d 142
+  s_b7e7dfd2f0ad03::t_98b834560bc6dc 174-199
+  s_b7e7dfd2f0ad03::t_c190b04a6370c3 48-55
+tests/configuration/test_infrahub_write_settings.py
+  s_b7e7dfd2f0ad03::t_2db875fae22957 1-44,46-108
+  s_b7e7dfd2f0ad03::t_f114c75502aa6f 45
+tasks/bench.py
+  s_b7e7dfd2f0ad03::t_54ff3bb6cc1875 684-693,696
+  s_b7e7dfd2f0ad03::t_143073f7d1245e 164-180
+  s_b7e7dfd2f0ad03::t_8c51bd3d049805 598-604,616-617,623
+  s_b7e7dfd2f0ad03::t_27e1fa077f7a34 664-665
+tests/adapters/test_infrahub_rate_limit_settings.py
+  s_b7e7dfd2f0ad03::t_9a55a052dc5061 1-39,41-95
+  s_b7e7dfd2f0ad03::t_787e9b6cdac4ae 40
+infrahub_sync/configuration/capabilities.py
+  s_b7e7dfd2f0ad03::t_7a1e91d32e1778 188-202,204-258
+  s_b7e7dfd2f0ad03::t_87928d50eb1384 203
+  s_b7e7dfd2f0ad03::t_b93210b5ae4a06 275-307
+tests/plan/test_grouped_apply.py
+  s_b7e7dfd2f0ad03::t_96a16d6ec73062 660-725
+  s_b7e7dfd2f0ad03::t_225cc7c267ad21 51
+dev/specs/040-v3-grouped-writes/data-model.md
+  s_b7e7dfd2f0ad03::t_930ccc07744575 59-67
+infrahub_sync/adapters/infrahub.adapter.json
+  s_b7e7dfd2f0ad03::t_7461065e8a4201 15-18,22-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e06b5ca52fd109dd41621548285d6b21c21ffd5c",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
