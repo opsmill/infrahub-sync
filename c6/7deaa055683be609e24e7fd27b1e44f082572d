@@ -1,0 +1,80 @@
+infrahub_sync/service/flow.py
+  s_b7e7dfd2f0ad03::t_8cea907031051d 2424-2431
+  s_b7e7dfd2f0ad03::t_b87bf3f1f09259 188,2241-2243,2470-2472
+tests/service/test_flow_and_prefect.py
+  s_b7e7dfd2f0ad03::t_d7755535e373cf 1412-1473
+  s_b7e7dfd2f0ad03::t_f12beaf277e799 35,46
+tests/adapters/test_infrahub_grouped_writes.py
+  s_b7e7dfd2f0ad03::t_90ce2c24234521 23,640,646-648,675-679,824-827,846-849,867-870
+  s_b7e7dfd2f0ad03::t_8cea907031051d 641-642,754
+  s_b7e7dfd2f0ad03::t_5618dd269459f1 633-639,643-645,649-674,680-753,755-823,828-845,850-866,871-895
+infrahub_sync/adapters/infrahub.py
+  s_b7e7dfd2f0ad03::t_df7fcb3163d895 2880-2889
+  s_b7e7dfd2f0ad03::t_48898e437de074 1273
+  s_b7e7dfd2f0ad03::t_4d61076c3a3242 1419-1420
+  s_b7e7dfd2f0ad03::t_5a1c0af4384301 170-185
+  s_b7e7dfd2f0ad03::t_9fcb243c096fa9 6,13,75
+  s_b7e7dfd2f0ad03::t_8cea907031051d 2755,2760-2763
+  s_b7e7dfd2f0ad03::t_26d95df6e5c07c 2922-2925
+  s_b7e7dfd2f0ad03::t_910c5b8c01d2d9 2746-2754,2756-2759,2764-2781,2786-2809
+  s_b7e7dfd2f0ad03::t_0589fa2d853669 2825,2827-2831
+  s_b7e7dfd2f0ad03::t_b8fec08edce407 3258-3316
+  s_b7e7dfd2f0ad03::t_a89c8289df0d1c 3403-3404,3406-3414
+tests/service/test_failure_cause.py
+  s_b7e7dfd2f0ad03::t_ef3c38e76fd364 33,43,1299-1328
+infrahub_sync/cli.py
+  s_b7e7dfd2f0ad03::t_24cf3d531c1b19 2049-2056
+infrahub_sync/plan/errors.py
+  s_b7e7dfd2f0ad03::t_359bfcda0dc484 419-424,426-427,429-436
+  s_b7e7dfd2f0ad03::t_63a0840eabfbec 425,428
+  s_b7e7dfd2f0ad03::t_f63610c6144cd9 718-720
+infrahub_sync/client/models.py
+  s_b7e7dfd2f0ad03::t_cdd2f452ee7bd8 1553-1569
+  s_b7e7dfd2f0ad03::t_d125e0db0fdac8 1627-1632
+tests/plan/test_grouped_apply.py
+  s_b7e7dfd2f0ad03::t_62ab3535167cd2 15,20,25-31,33,35
+  s_b7e7dfd2f0ad03::t_247750542a5db1 121-125
+  s_b7e7dfd2f0ad03::t_2cd92e40198709 228-234,237
+  s_b7e7dfd2f0ad03::t_12f6d10d3349a6 182,187,190-191
+  s_b7e7dfd2f0ad03::t_7b4392a0a686f1 32,996,998
+  s_b7e7dfd2f0ad03::t_93737824d71bbf 43-47
+  s_b7e7dfd2f0ad03::t_10e25ad5b1bbe3 674-871,875-942,944-995,997,999-1022
+  s_b7e7dfd2f0ad03::t_90ce2c24234521 872-874,943
+  s_b7e7dfd2f0ad03::t_a9759025e2ed1a 259-260
+  s_b7e7dfd2f0ad03::t_ca7f791f843662 106
+infrahub_sync/service/failure_cause.py
+  s_b7e7dfd2f0ad03::t_08ea80dd54a25e 1249-1271
+infrahub_sync/potenda/__init__.py
+  s_b7e7dfd2f0ad03::t_76f71b3657ed01 30-32,39
+  s_b7e7dfd2f0ad03::t_e7437f8cd90826 23
+  s_b7e7dfd2f0ad03::t_5105b50f743431 40,747
+  s_b7e7dfd2f0ad03::t_1d4b7a6f9bb730 740-746,748-825,832,835-836,844-847
+tests/client/test_models.py
+  s_b7e7dfd2f0ad03::t_ab6b7cbb683bdb 1037-1080
+  s_b7e7dfd2f0ad03::t_05ce345aa5235c 37
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_e8376bae8da8e0 161,179,191,199,203,206,209
+tests/adapters/test_infrahub_planned_write.py
+  s_b7e7dfd2f0ad03::t_fb46048d3bf101 1824,1831,1846-1847,1885-1889,1903-1905
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_e8376bae8da8e0 411-429,482-497
+  s_b7e7dfd2f0ad03::t_75e0081d0a7256 498
+tests/cli/test_stopped_apply_output.py
+  s_b7e7dfd2f0ad03::t_a7ef56ff09e967 78-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c67deaa055683be609e24e7fd27b1e44f082572d",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
