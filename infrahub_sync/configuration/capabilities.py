@@ -193,7 +193,7 @@ def _validate_infrahub_settings(
             "invalid-max-concurrent-execution",
             lambda: infrahub_positive_int_setting("max_concurrent_execution", settings["max_concurrent_execution"]),
         ),
-        # The write settings of spec 040 (contracts/infrahub-write-settings.md).
+        # The write settings of spec 039 (contracts/infrahub-write-settings.md).
         *infrahub_write_setting_checks(settings),
         # A valid list of 3.0.0a7 registers and has no effect: an adapter validator reports errors only.
         ("parallel_read_kinds", "invalid-parallel-read-kinds", lambda: infrahub_parallel_read_kinds(settings, mapped)),

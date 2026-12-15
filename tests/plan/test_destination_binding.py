@@ -334,7 +334,7 @@ def test_a_plan_without_the_field_applies_against_any_destination(tmp_path: Path
 
 @pytest.mark.parametrize("resume", [True, False], ids=["resume", "first-apply"])
 def test_plan_applier_passes_resume_to_the_engine(tmp_path: Path, resume: bool) -> None:  # noqa: FBT001
-    """Spec 040, independent review E10: a `resume` lost here would let a resume send `Create`."""
+    """Spec 039, independent review E10: a `resume` lost here would let a resume send `Create`."""
     _artifact(tmp_path)
     applier, engine = _applier(tmp_path, _BoundDestination(RECORDED_URL))
 

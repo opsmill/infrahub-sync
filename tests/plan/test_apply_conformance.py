@@ -776,7 +776,7 @@ def test_an_update_without_an_emptied_relationship_renders_the_input_it_rendered
     """Only an operation that empties a one-peer relationship takes the new write path (plan.md).
 
     The node is still built as a new one, with no `id` in the create data, and the recorded id
-    is set on it afterwards; the rendered input is the one recorded above. Spec 040: the
+    is set on it afterwards; the rendered input is the one recorded above. Spec 039: the
     input is rendered once, and the same render is checked and sent.
     """
     _ = description

@@ -1,4 +1,4 @@
-"""The grouped apply of a saved plan (spec 040, research R6, R8, contracts/grouped-write-surface.md).
+"""The grouped apply of a saved plan (spec 039, research R6, R8, contracts/grouped-write-surface.md).
 
 `Potenda.apply_plan` calls `apply_in_groups` whenever its destination is a
 `GroupedWriteDestination`, at every limit. The engine walks the plan's stored order on the
@@ -632,7 +632,7 @@ def apply_in_groups(  # pylint: disable=too-many-arguments  # one keyword per in
     hooks: ApplyHooks,
     resume: bool = False,
 ) -> ApplyRecord:
-    """Apply the operations of a saved plan from position `first`, in groups (spec 040).
+    """Apply the operations of a saved plan from position `first`, in groups (spec 039).
 
     `resume` is true for the service's resume stage: each create is then checked against the
     destination before it is prepared (research R10).

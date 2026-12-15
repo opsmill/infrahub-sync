@@ -1,7 +1,7 @@
 # 12. The convergent upsert is the replace-set write
 
 **Status**: Superseded on 2026-12-15 by
-[ADR 0078](0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) — a planned create is sent as
+[ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) — a planned create is sent as
 `<Kind>Create` and a planned update as `<Kind>Update`, in groups; no write is an upsert. The live finding that
 the server replaces a peer list holds for `<Kind>Update` too. The body below is unchanged
 **Date**: 2026-09-13

@@ -1,6 +1,6 @@
 # Implementation plan: grouped, parallel writes of the V3 apply
 
-**Branch** `040-v3-grouped-writes`, cut from `origin/feature/v3-develop` at `d014c3420`.
+**Branch** `039-v3-grouped-writes`, cut from `origin/feature/v3-develop` at `d014c3420`.
 [Specification](spec.md) · [Research](research.md) · [Data model](data-model.md) ·
 [Contracts](contracts/) · [Acceptance guide](quickstart.md) · [Baseline](measurements/baseline-tier-m.json) ·
 [Profile](measurements/v3-apply-profile.md)
@@ -89,7 +89,7 @@ Re-checked after the design: no violation needs the complexity table.
 ### Documentation (this feature)
 
 ```text
-dev/specs/040-v3-grouped-writes/
+dev/specs/039-v3-grouped-writes/
 ├── spec.md
 ├── plan.md
 ├── research.md
@@ -100,8 +100,8 @@ dev/specs/040-v3-grouped-writes/
 │   ├── apply-record.md
 │   └── infrahub-write-settings.md
 ├── measurements/
-│   ├── v3-apply-profile.md        # copied from spec 039
-│   ├── baseline-tier-m.json       # extract of spec 039's netbox-tiers.json
+│   ├── v3-apply-profile.md        # figures of the abandoned Rust comparison prototype
+│   ├── baseline-tier-m.json       # extract of that prototype's netbox-tiers.json
 │   └── baseline-d014c3420.json    # to be measured by T001 at the base commit
 ├── checklists/requirements.md
 └── tasks.md

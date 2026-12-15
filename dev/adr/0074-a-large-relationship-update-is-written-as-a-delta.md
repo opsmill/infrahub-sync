@@ -1,6 +1,6 @@
 # 74. A large relationship update is written as a delta
 
-**Status**: Accepted; amended by [ADR 0078](0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
+**Status**: Accepted; amended by [ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
 **Date**: 2026-12-10
 **Source**: measurements of the planned-write path against a simulated GraphQL server, and the live test
 `tests/integration/test_infrahub_large_relationship_integration.py` against the local development
@@ -56,7 +56,7 @@ read, and a relationship with an edge allocated from a resource pool.
 
 ## Amendment, 2026-12-15: the delta follows an Update
 
-[ADR 0078](0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) replaces the upsert with
+[ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) replaces the upsert with
 `<Kind>Create` and `<Kind>Update`. The delta of this record now follows the operation's `<Kind>Update`, which
 leaves the relationship out, and is sent by the worker thread of its group after the group's answer confirmed
 that `Update`, also when another operation of the same group was refused. An update with a relationship of 10

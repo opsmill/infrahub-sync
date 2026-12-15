@@ -796,7 +796,7 @@ def test_the_plan_layout_cache_drops_the_least_recently_read_run_and_skips_a_pla
     [
         # The failing operation is known: through it.
         (5_999, 6_200, False, range(6_000, 6_201)),
-        # Unknown, and the last save succeeded: the next 500, plus a group span of 1 (spec 040).
+        # Unknown, and the last save succeeded: the next 500, plus a group span of 1 (spec 039).
         (5_999, None, False, range(6_000, 6_501)),
         # Unknown, and the last save failed: every remaining operation.
         (5_999, None, True, range(6_000, 10_000)),
@@ -821,7 +821,7 @@ def test_the_uncertain_window(
     ("writes", "expected"),
     [
         # Every second operation is a recorded delete, which is never dispatched, so 500 commits
-        # and a group span of 1 (spec 040) span 1,001 positions after the marker (review item 4).
+        # and a group span of 1 (spec 039) span 1,001 positions after the marker (review item 4).
         ([True, False] * 1_000, range(10, 1_011)),
         # Recorded deletes after the 501st commit are not part of the window.
         ([True] * 511 + [False] * 10, range(10, 511)),
@@ -1315,7 +1315,7 @@ def test_the_resume_stage_applies_from_the_runs_position_and_settles_the_run(
     assert call["operation"] == "apply"
     assert call["expected_checksum"] == _CHECKSUM
     assert call["_start_after"] == _MARKER
-    # The stage sets the resume flag, so the engine checks each create (spec 040, research R10).
+    # The stage sets the resume flag, so the engine checks each create (spec 039, research R10).
     assert call["_resume"] is True
     observer = call["_apply_progress"]
     assert isinstance(observer, StoreApplyProgressObserver)

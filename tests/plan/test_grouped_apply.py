@@ -1,4 +1,4 @@
-"""The grouped apply of a saved plan, with a destination double (spec 040, T009, T014, T017).
+"""The grouped apply of a saved plan, with a destination double (spec 039, T009, T014, T017).
 
 The double prepares and answers each write without a server: `prepare_planned_write` resolves
 every peer through a resolver that knows only the nodes remembered so far, so an operation

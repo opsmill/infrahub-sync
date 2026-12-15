@@ -1,4 +1,4 @@
-"""The refusals of a resume's existence check (spec 040, T007; research R10).
+"""The refusals of a resume's existence check (spec 039, T007; research R10).
 
 Each is raised before any write, so it carries `wrote = False`, and each is an operational
 failure of the apply loop, so the engine records it as the failed operation.

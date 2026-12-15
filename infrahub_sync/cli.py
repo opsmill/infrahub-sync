@@ -2054,7 +2054,7 @@ def _failure_lines(failure: Mapping[str, Any], record: StageFailureResource | No
         partial = " (may have written part of its change)" if failure.get("may_have_partially_written") is True else ""
         yield f"failed operation: {failed_operation} {detail.action} {detail.kind}{' ' + identity if identity else ''}{partial}"
     if record.failed_operations:
-        # Spec 040 (contracts/apply-record.md, "CLI"): the count, and the first in plan order.
+        # Spec 039 (contracts/apply-record.md, "CLI"): the count, and the first in plan order.
         first = record.failed_operations[0]
         named = " ".join(part for part in (first.operation_id, first.action, first.kind) if part)
         identity = _identity_text(first.identity or {})

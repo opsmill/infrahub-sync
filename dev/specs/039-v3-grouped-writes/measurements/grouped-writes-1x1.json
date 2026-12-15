@@ -10,7 +10,7 @@
  "stack_check": "No stack of this repository ran before the first cell; the runner started and removed every stack, and no container of the stack or of the sidecars remained after the last cell.",
  "cpu_note": "cpu_in_apply_window: docker stats samples between the plan-review checkpoint and the end of the run, in percent of one CPU.",
  "requests_note": "requests_in_apply_window: lines of the capture between the plan-review checkpoint and the end of the run; 'graphql mutation' counts requests, not mutations; 'status 429' and 'admission shed' count answers.",
- "task": "T043 of dev/specs/040-v3-grouped-writes/tasks.md",
+ "task": "T043 of dev/specs/039-v3-grouped-writes/tasks.md",
  "write_batch_size": 1,
  "write_concurrency": 1,
  "cells": {

@@ -738,7 +738,7 @@ def _failure_reach_and_remedy(exc: Exception | None, *, record: ApplyRecord) -> 
 
 
 # The refusals of a grouped apply that name their own remedy: each proves its operation wrote
-# nothing, and each needs a new plan rather than the same plan applied again (spec 040).
+# nothing, and each needs a new plan rather than the same plan applied again (spec 039).
 _REFUSALS_WITH_OWN_REMEDY: tuple[type[PlanArtifactError], ...] = (
     StaleDestinationIdError,
     CreateKeyAmbiguousError,
@@ -795,7 +795,7 @@ def _refused_operations_text(record: ApplyRecord) -> str:
 
 
 def _grouped_reach_and_remedy(exc: Exception | None, *, record: ApplyRecord) -> tuple[str, str]:
-    """How far the operations of a grouped apply got, and the next action (spec 040, FR-011, research R9).
+    """How far the operations of a grouped apply got, and the next action (spec 039, FR-011, research R9).
 
     Read from the whole record, not from the named operation alone: with groups, the first
     failed operation can be proven not written while a later one was refused or not confirmed.
@@ -826,7 +826,7 @@ def _grouped_reach_and_remedy(exc: Exception | None, *, record: ApplyRecord) -> 
 def _grouped_failure_text(
     exc: Exception | None, record: ApplyRecord, *, destination: str | None
 ) -> tuple[str, str, str | None]:
-    """The summary, reach and next action of the failed operation a grouped apply names (spec 040).
+    """The summary, reach and next action of the failed operation a grouped apply names (spec 039).
 
     `exc` is the exception of the operation: raised by its preparation, or given by its group's
     answer (`GroupOutcome.errors`), so the summary, the uniqueness summary and the cause chain are
@@ -1882,7 +1882,7 @@ class Potenda:
         count — pinned at that level because `--quiet` floors the package logger there
         (FR-016, FR-017, AD055, AD089).
 
-        A destination with grouped writes (`GroupedWriteDestination`, spec 040) is applied in
+        A destination with grouped writes (`GroupedWriteDestination`, spec 039) is applied in
         groups at every limit (`grouped_apply.apply_in_groups`); any other destination one
         operation at a time (`_apply_one_at_a_time`). Both return the same record and raise the
         same errors.
@@ -1918,7 +1918,7 @@ class Potenda:
                 neither dispatched nor recorded by this apply, recorded deletes included;
                 every pre-write check still runs on the whole plan first (research R6).
                 `None` applies the plan from its first operation.
-            resume: The apply is the service's resume stage (spec 040, research R10). A grouped
+            resume: The apply is the service's resume stage (spec 039, research R10). A grouped
                 destination then checks each create against the destination before it sends it.
                 Not derived from `start_after`: a resume whose stopped execution saved no
                 position starts at the first operation and still checks.
@@ -2019,7 +2019,7 @@ class Potenda:
         written_before = sum(operation.action != "delete" for operation in operations[:first])
 
         if isinstance(destination, GroupedWriteDestination):
-            # Spec 040 (FR-023): a destination with grouped writes is always applied in groups, at
+            # Spec 039 (FR-023): a destination with grouped writes is always applied in groups, at
             # every limit; with limits 1 and 1 each group holds one operation, so the resume's
             # check of its creates runs at every setting.
             from functools import partial
@@ -2114,7 +2114,7 @@ class Potenda:
     ) -> ApplyRecord:
         """Apply the operations from `first` one at a time, for a destination without grouped writes.
 
-        The loop of `apply_plan` before spec 040, unchanged: see `apply_plan` for the rules it keeps.
+        The loop of `apply_plan` before spec 039, unchanged: see `apply_plan` for the rules it keeps.
         Returns the record of a completed loop; raises as `apply_plan` documents.
         """
         operations_total = len(operations)

@@ -258,7 +258,7 @@ def _bounded_configuration(
     A bounding filter is **appended** to whatever filters the shipped entry already declares,
     never substituted for them, so the entry keeps every exclusion it ships with (AD091). `site`
     names the site the filters bound the slice to, and `destination_settings` are added to the
-    destination's settings (the grouped case of spec 040 sets its write limits there).
+    destination's settings (the grouped case of spec 039 sets its write limits there).
     """
     document = yaml.safe_load(QUALIFIED_CONFIGURATION.read_text(encoding="utf-8"))
     configuration = document["configuration"]
@@ -1092,7 +1092,7 @@ def test_reference_peer_sets_match_the_plan(live_plan: LivePlan, applied_run: Ru
 
 
 # ---------------------------------------------------------------------------------------
-# Spec 040 (T016) — a grouped apply at 20 operations per group and 5 groups in flight
+# Spec 039 (T016) — a grouped apply at 20 operations per group and 5 groups in flight
 # ---------------------------------------------------------------------------------------
 
 GROUPED_SITE = "site-b"
@@ -1100,7 +1100,7 @@ GROUPED_LIMITS = {"write_batch_size": 20, "write_concurrency": 5}
 
 
 def _grouped_apply_line(sync: SyncClient, run_id: str) -> str:
-    """The line the grouped apply logs at its end (spec 040 FR-024a), from the apply stage of the run."""
+    """The line the grouped apply logs at its end (spec 039 FR-024a), from the apply stage of the run."""
     lines: list[str] = []
     offset = 0
     while True:
@@ -1117,7 +1117,7 @@ def _grouped_apply_line(sync: SyncClient, run_id: str) -> str:
 def test_a_grouped_apply_at_twenty_and_five_writes_each_node_once_with_the_plans_peers(
     live_plan: LivePlan, applied_run: RunResource
 ) -> None:
-    """Spec 040 (T016): the slice of another site, planned and applied with 20 and 5.
+    """Spec 039 (T016): the slice of another site, planned and applied with 20 and 5.
 
     Runs after the apply of the plan under test, so the peer kinds of `site-a` exist and the
     plan of `site-b` creates its site, its racks and its devices: two tiers, more than one group,

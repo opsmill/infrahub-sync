@@ -1,4 +1,4 @@
-"""The grouped write surface of the Infrahub destination (spec 040, tasks T008 and T015).
+"""The grouped write surface of the Infrahub destination (spec 039, tasks T008 and T015).
 
 `prepare_planned_write` checks and renders one operation as `<Kind>Create` or `<Kind>Update`;
 `send_planned_group` sends the mutations of a group as aliases `m0`, `m1`, ... in one raw request
@@ -429,7 +429,7 @@ def test_an_operation_of_a_kind_with_file_objects_is_refused_before_any_request_
 
 
 def test_the_infrahub_adapter_is_a_grouped_write_destination() -> None:
-    """Spec 040 FR-023: the engine applies the Infrahub destination in groups."""
+    """Spec 039 FR-023: the engine applies the Infrahub destination in groups."""
     assert isinstance(InfrahubAdapter.__new__(InfrahubAdapter), GroupedWriteDestination)
 
 

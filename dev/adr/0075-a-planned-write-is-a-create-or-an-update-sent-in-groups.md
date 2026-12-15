@@ -1,8 +1,8 @@
-# 78. A planned write is a Create or an Update, sent in groups
+# 75. A planned write is a Create or an Update, sent in groups
 
 **Status**: Accepted; the reading of constitution principle I below waits for the product owner's confirmation
 **Date**: 2026-12-15
-**Source**: `dev/specs/040-v3-grouped-writes/` (spec D2, D5, D6, D9, D13, D14, D15, D16; research R1, R4, R8, R10, R11).
+**Source**: `dev/specs/039-v3-grouped-writes/` (spec D2, D5, D6, D9, D13, D14, D15, D16; research R1, R4, R8, R10, R11).
 Supersedes [ADR 0012](0012-the-convergent-upsert-is-the-replace-set-write.md); amends
 [ADR 0027](0027-an-interrupted-apply-resumes-from-its-saved-position.md) and
 [ADR 0074](0074-a-large-relationship-update-is-written-as-a-delta.md).
@@ -12,10 +12,10 @@ Supersedes [ADR 0012](0012-the-convergent-upsert-is-the-replace-set-write.md); a
 [ADR 0012](0012-the-convergent-upsert-is-the-replace-set-write.md) writes each planned operation of a saved
 plan with one mutation, the convergent upsert, sent alone. A first sync of the NetBox tier M benchmark writes
 10,213 creates this way, one request at a time; its apply took a median of 262 s at commit `d014c3420`
-(`dev/specs/040-v3-grouped-writes/measurements/baseline-d014c3420.json`).
+(`dev/specs/039-v3-grouped-writes/measurements/baseline-d014c3420.json`).
 
 The V2 adapter sends 20 nodes in one request and up to 5 requests at the same time
-([opsmill/infrahub-sync#485](https://github.com/opsmill/infrahub-sync/pull/485)). Spec 040 brings that change
+([opsmill/infrahub-sync#485](https://github.com/opsmill/infrahub-sync/pull/485)). Spec 039 brings that change
 to the V3 apply of a saved plan. Two facts shape it:
 
 - On 2026-12-14 the product owner decided that a planned create is sent as `<Kind>Create` and a planned update
@@ -67,7 +67,7 @@ to the V3 apply of a saved plan. Two facts shape it:
 ### Reading of constitution principle I (spec D14)
 
 Principle I says that new mutating behavior ships behind explicit flags, never as implicit defaults. Spec
-040 reads the move from the upsert to `Create` and `Update` as outside that rule: it writes the same
+039 reads the move from the upsert to `Create` and `Update` as outside that rule: it writes the same
 operations of the same reviewed plan, under the same checksum, and adds no new kind of write. It changes how
 a write fails: a repeated create fails where the upsert converged, which the resume check covers. Grouping,
 which changes the load on Infrahub, stays behind its two settings. Their default was 1 and 1 until the
@@ -80,11 +80,11 @@ product owner does not confirm the reading is not decided.
 ## Consequences
 
 - **Private SDK calls** (research R4). ADR 0012 removed three private calls of infrahub-sdk. A group request
-  uses five: `_generate_input_data` (already called before spec 040), `_generate_mutation_query`, and, on a
+  uses five: `_generate_input_data` (already called before spec 039), `_generate_mutation_query`, and, on a
   second client whose resend after HTTP 429 is off, `_post`, `_graphql_url` and `_request_headers`. The raw
   request is needed because `execute_graphql` drops the answer's `data` when it holds `errors`, and because the
   SDK's resend after HTTP 429 cannot be stopped. A unit test pins the five names and the rendered request.
-- **Facts checked on a live Infrahub** (T004 of spec 040, on Infrahub 1.11.9 and 1.12.5, research R1):
+- **Facts checked on a live Infrahub** (T004 of spec 039, on Infrahub 1.11.9 and 1.12.5, research R1):
     - `<Kind>Update` replaces a cardinality-many peer list, and empties it with `[]`;
     - an `Update` with an unknown id answers `NODE_NOT_FOUND` with `http_status` 404 and creates nothing;
     - in a request where one alias is refused, the other aliases keep what they wrote, and the answer holds
@@ -94,8 +94,8 @@ product owner does not confirm the reading is not decided.
       relationships. Whether writes to the default branch, or of kinds with relationships, meet transient
       errors is not known. The server retries an upsert or an update after a transient database error, and a
       create only of the IPAM kinds, whose `mutate_create` has its own retry.
-- **Database errors in the benchmark** (T042 of spec 040,
-  `dev/specs/040-v3-grouped-writes/measurements/grouped-writes-report.md`). In 2 of 6 `cold` applies of the NetBox
+- **Database errors in the benchmark** (T042 of spec 039,
+  `dev/specs/039-v3-grouped-writes/measurements/grouped-writes-report.md`). In 2 of 6 `cold` applies of the NetBox
   tier M benchmark at 20 and 5, on Infrahub 1.11.9 and its default branch, Infrahub refused one `Create` with an
   error of its database (HTTP status 500 for the alias; one message asks to retry the transaction), and the apply
   stopped with the verdict `ambiguous`. None of the 3 applies at 1 and 1 stopped. How often this happens at other

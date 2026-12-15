@@ -51,11 +51,11 @@ def uncertain_window(  # one keyword per input of the window's rules
     or an update, which the apply dispatches, false for a recorded delete, which it never does.
 
     The window starts after the saved `position` (at the first operation when nothing was
-    saved). It ends, in this order of preference (spec 040, data-model.md "Uncertain window"):
+    saved). It ends, in this order of preference (spec 039, data-model.md "Uncertain window"):
 
     1. at `last_sent_index`, the highest position the stopped execution sent, which its own
        failure record names: a grouped apply can have sent operations past the failing one;
-    2. with the failing operation, when it is known (a record written before spec 040, or one of
+    2. with the failing operation, when it is known (a record written before spec 039, or one of
        an apply that is not grouped);
     3. when the last save attempt succeeded, through the 500th create or update after the start
        plus `group_span` more (`batch_size x concurrency`, 1 when not recorded), because the worker
@@ -153,7 +153,7 @@ def _last_save_succeeded(
     its own failure, did not stop with `ApplyProgressLostError`, and the highest position the
     record lists as applied below its first failed or unconfirmed operation is the one the marker
     names, so no commit followed the last save. A grouped apply can apply operations after the
-    failing one, in later groups; those are never committed, so they are not compared (spec 040,
+    failing one, in later groups; those are never committed, so they are not compared (spec 039,
     research R9). `operations` are the saved plan's `(operation_id, action)` pairs, in stored order.
 
     A worker that never recorded its end, because it was killed or liveness ended its execution

@@ -1,6 +1,6 @@
-"""Live checks of research R1 of spec 040: what Infrahub does with `Create`, `Update` and aliased requests.
+"""Live checks of research R1 of spec 039: what Infrahub does with `Create`, `Update` and aliased requests.
 
-The grouped writes of spec 040 send `<Kind>Create` and `<Kind>Update` instead of the upsert, several of
+The grouped writes of spec 039 send `<Kind>Create` and `<Kind>Update` instead of the upsert, several of
 them as aliases of one request, through a raw request that reads the answer's `data` beside its
 `errors` (research R4). Four facts about the server decide how that path is built, and no offline test
 can settle them:

@@ -1299,7 +1299,7 @@ def test_each_failed_write_type_decided_by_a_status_records_the_body(status: int
 
 
 def test_the_refused_operations_of_a_failure_record_are_redacted_and_capped() -> None:
-    """Spec 040 T023: whatever the destination stored, the record holds no secret and no long text."""
+    """Spec 039 T023: whatever the destination stored, the record holds no secret and no long text."""
     secret = "a-run-secret-value-0123456789"  # noqa: S105  # a test value
     record = ApplyRecord(
         failed_operations=(

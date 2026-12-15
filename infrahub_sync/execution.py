@@ -1264,7 +1264,7 @@ def execute_run(
     progress marker and for a resume (spec 016): the observer that saves the marker, and the
     position of the last operation an earlier execution committed. Both default to `None`, so
     the CLI-local and direct Prefect paths apply the whole plan and report nothing. `_resume` is
-    the resume stage's flag (spec 040, research R10): it reaches `Potenda.apply_plan`, where a
+    the resume stage's flag (spec 039, research R10): it reaches `Potenda.apply_plan`, where a
     grouped destination checks each create before it sends it. It defaults to false.
 
     `_read_observer` and `_plan_step_observer` are the worker's seams for the timings of a

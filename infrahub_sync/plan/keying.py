@@ -289,7 +289,7 @@ def first_complete_key(
 ) -> list[str] | None:
     """The first key that `writable_convergence_reason` finds complete, or `None` when it finds none.
 
-    The resume's existence check reads a create's node on this key (spec 040, research R10), so a
+    The resume's existence check reads a create's node on this key (spec 039, research R10), so a
     create is checked on the key its coverage check accepted: a kind whose human-friendly ID holds
     a value the server allocates is checked on the constraint its create covers.
     """

@@ -143,7 +143,7 @@ class _Destination(InfrahubAdapter):
         self.writes.append(operation.operation_id)
         return "node"
 
-    def prepare_planned_write(  # noqa: PLR6301  # the grouped write surface of spec 040
+    def prepare_planned_write(  # noqa: PLR6301  # the grouped write surface of spec 039
         self, *, operation: PlannedOperation, position: int, peers: object, existing_id: str | None
     ) -> PreparedWrite:
         del peers, existing_id

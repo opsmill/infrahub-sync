@@ -93,9 +93,9 @@ class ApplyProgress(BaseModel):
     of a commit. The document holds positions, an operation identifier and a time only, never
     a value read from or written to a system.
 
-    `group_span` is `batch_size x concurrency` of a grouped apply (spec 040, data-model.md): how
+    `group_span` is `batch_size x concurrency` of a grouped apply (spec 039, data-model.md): how
     many operations past `position` it could have sent. `None` for an apply without groups and
-    for a marker saved before spec 040; the uncertain window reads `None` as 1.
+    for a marker saved before spec 039; the uncertain window reads `None` as 1.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

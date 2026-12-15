@@ -1,4 +1,4 @@
-"""Validate the write settings of the Infrahub destination at registration (spec 040, task T032).
+"""Validate the write settings of the Infrahub destination at registration (spec 039, task T032).
 
 Each row of contracts/infrahub-write-settings.md: the value refused, and the finding code.
 """

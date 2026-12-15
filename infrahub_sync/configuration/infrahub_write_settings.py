@@ -1,4 +1,4 @@
-"""The checks of the numeric and write settings of the Infrahub destination (spec 040).
+"""The checks of the numeric and write settings of the Infrahub destination (spec 039).
 
 `write_batch_size` and `write_concurrency`, and the four `rate_limit_*` settings of the resend after
 HTTP 429 (contracts/infrahub-write-settings.md). Each check returns the value, or `None` when the
@@ -30,7 +30,7 @@ def infrahub_positive_int_setting(name: str, value: object) -> int | None:
 
 
 # The SDK's base of the backoff after HTTP 429, which `rate_limit_backoff_max` may not be below when
-# `rate_limit_backoff_base` is not set (spec 040, contracts/infrahub-write-settings.md).
+# `rate_limit_backoff_base` is not set (spec 039, contracts/infrahub-write-settings.md).
 SDK_RATE_LIMIT_BACKOFF_BASE = 0.5
 
 
@@ -101,7 +101,7 @@ def infrahub_backoff_max_setting(value: object, base: object) -> float | None:
 
 
 def infrahub_write_setting_checks(settings: Mapping[str, Any]) -> tuple[WriteSettingCheck, ...]:
-    """The checks of the six write settings of spec 040, each with the code of its finding.
+    """The checks of the six write settings of spec 039, each with the code of its finding.
 
     A check reads its setting from `settings` when it runs; the caller runs it only for a setting
     that is present.

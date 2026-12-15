@@ -1,5 +1,5 @@
 {
-  "task": "T001 of dev/specs/040-v3-grouped-writes/tasks.md (research R12, independent review P5)",
+  "task": "T001 of dev/specs/039-v3-grouped-writes/tasks.md (research R12, independent review P5)",
   "measured": "2026-12-14",
   "commit": "d014c34205f64cd18c56857a7a3091ec6d316c6b",
   "dirty": "The records name the commit with -dirty: the temporary worktree's only change is the install step of tasks/bench.py, in baseline-d014c3420-install-step.diff. No file under infrahub_sync/ changed.",

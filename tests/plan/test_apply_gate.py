@@ -187,7 +187,7 @@ def test_the_us1_fixture_plan_needs_the_confirmation_and_then_reaches_the_write(
     assert f"{left_out} records" in str(refused.value)
     assert refused_ownership.proofs == 0
     confirmed_ownership = _StopAtFirstOperation()
-    # Spec 040 (research R8): the Infrahub destination applies in groups, and an operation is
+    # Spec 039 (research R8): the Infrahub destination applies in groups, and an operation is
     # prepared before the proof of its group, so the first operation is reached at its preparation.
     reached: list[str] = []
 

@@ -12,7 +12,7 @@
  "cpu_note": "cpu_in_apply_window: docker stats samples between the plan-review checkpoint and the end of the run, in percent of one CPU.",
  "requests_note": "requests_in_apply_window: lines of the capture between the plan-review checkpoint and the end of the run; 'graphql mutation' counts requests, not mutations; 'status 429' and 'admission shed' count answers.",
  "end_line_note": "grouped_apply_end_lines: the fields of each 'Grouped apply finished' line of the worker log of the repetition; a changed repetition holds the line of its unmeasured cold sync first.",
- "task": "Re-measurement at the defaults of T047 (spec 040 D16), after the resend of D15",
+ "task": "Re-measurement at the defaults of T047 (spec 039 D16), after the resend of D15",
  "write_batch_size": null,
  "write_concurrency": null,
  "effective_limits": [

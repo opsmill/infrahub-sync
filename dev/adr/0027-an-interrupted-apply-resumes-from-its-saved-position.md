@@ -1,6 +1,6 @@
 # 27. An interrupted apply resumes from its saved position
 
-**Status**: Accepted; amended by [ADR 0056](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md) [ADR 0071](0071-plan-approval-is-removed.md) and [ADR 0078](0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
+**Status**: Accepted; amended by [ADR 0056](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md) [ADR 0071](0071-plan-approval-is-removed.md) and [ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
 **Date**: 2026-11-13, amended 2026-11-24 (see [Amendment, 2026-11-24](#amendment-2026-11-24-automatic-resume)), 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed)) and 2026-12-15 (see [Amendment, 2026-12-15](#amendment-2026-12-15-a-resume-checks-each-create-before-it-writes))
 **Source**: `dev/specs/archive/016-resume-interrupted-apply/research.md` (R1, R2, R4, R5, R6, R7, R8, R11, R12, R13, R14)
 
@@ -141,7 +141,7 @@ newer than the latest write.
 
 ## Amendment, 2026-12-15: a resume checks each create before it writes
 
-[ADR 0078](0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) replaces the convergent upsert with
+[ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) replaces the convergent upsert with
 `<Kind>Create` and `<Kind>Update`. A `Create` sent again for a node that exists is refused, so a resume no
 longer relies on writes that are safe to repeat. Before it prepares a create, a resume reads whether a node
 already holds the create's key:

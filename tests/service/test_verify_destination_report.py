@@ -188,7 +188,7 @@ def test_the_window_holds_the_next_500_operations_when_the_last_save_succeeded()
 
     report = _report(run, operations, _Reader())
 
-    # 500 commits, plus a group span of 1 when the marker records none (spec 040).
+    # 500 commits, plus a group span of 1 when the marker records none (spec 039).
     assert _reported_positions(report, operations) == list(range(100, 100 + UNCERTAIN_AFTER_SUCCESSFUL_SAVE + 1))
 
 
@@ -213,7 +213,7 @@ def test_the_progress_view_counts_recorded_deletes_inside_the_window_as_uncertai
     )
 
     assert view is not None
-    # 500 creates, one more for the group span of 1 (spec 040), and the 166 recorded deletes
+    # 500 creates, one more for the group span of 1 (spec 039), and the 166 recorded deletes
     # between them: positions 100 to 766.
     assert [(entry.committed, entry.uncertain, entry.not_reached) for entry in view.by_kind] == [(100, 667, 433)]
 
@@ -292,7 +292,7 @@ def test_a_running_resume_shows_the_next_500_after_its_own_marker_as_uncertain()
     )
 
     assert view is not None
-    # 500 commits, plus a group span of 1 when the marker records none (spec 040).
+    # 500 commits, plus a group span of 1 when the marker records none (spec 039).
     assert [(entry.committed, entry.uncertain, entry.not_reached) for entry in view.by_kind] == [(200, 501, 499)]
 
 
@@ -610,7 +610,7 @@ def test_a_defect_in_the_destination_read_records_its_class_and_never_its_text(
 
 
 def test_the_window_of_a_grouped_failure_record_ends_at_its_last_sent_position() -> None:
-    """Spec 040, T030: the record the worker stores (`as_summary_keys`) ends the window past the failing operation."""
+    """Spec 039, T030: the record the worker stores (`as_summary_keys`) ends the window past the failing operation."""
     from infrahub_sync.plan.models import ApplyRecord, FailedOperation
 
     operations = _operations(60)

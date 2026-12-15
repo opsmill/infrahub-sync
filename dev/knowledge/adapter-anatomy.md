@@ -136,7 +136,7 @@ implements the surface. The declaration of an installed adapter states the role 
 installed adapter can be a destination.
 
 An implementation must execute the single recorded operation without duplicating a node on a re-apply
-(the Infrahub adapter refuses a create of a node that exists, ADR 0078), return the destination node id, resolve every relationship peer through the
+(the Infrahub adapter refuses a create of a node that exists, ADR 0075), return the destination node id, resolve every relationship peer through the
 supplied `peers` resolver rather than through any loaded store, and **decline a `delete`** by
 raising `SkippedDeleteOperation` instead of executing it. That last obligation is defensive:
 the engine filters deletes out of its own apply loop and never dispatches one to the write

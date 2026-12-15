@@ -1425,7 +1425,7 @@ def test_a_named_operation_not_written_beside_an_unconfirmed_one_is_ambiguous(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Spec 040 T023: the verdict reads the whole record, not only the operation it names."""
+    """Spec 039 T023: the verdict reads the whole record, not only the operation it names."""
     record = ApplyRecord(
         failed_operation="op-first",
         failed_operations=(_refused("op-first", wrote=False),),
@@ -1436,7 +1436,7 @@ def test_a_named_operation_not_written_beside_an_unconfirmed_one_is_ambiguous(
     evidence, stored = _apply_failure_outcome(
         monkeypatch,
         tmp_path,
-        run_id="run-040-mixed",
+        run_id="run-039-mixed",
         record=record,
         cause=StaleDestinationIdError("the recorded id matches no object"),
     )
@@ -1462,7 +1462,7 @@ def test_the_failure_record_caps_each_refused_operations_message(
     evidence, stored = _apply_failure_outcome(
         monkeypatch,
         tmp_path,
-        run_id="run-040-capped",
+        run_id="run-039-capped",
         record=record,
         cause=SDKGraphQLError(errors=[{"message": "refused"}]),
     )

@@ -1247,7 +1247,7 @@ _MAX_IDENTITY_DEPTH = 3
 
 
 def failed_operations_evidence(record: ApplyRecord, secrets: Sequence[str]) -> list[dict[str, Any]]:
-    """The `failed_operations` of a failure record: each refused operation, fit to store (spec 040, T023).
+    """The `failed_operations` of a failure record: each refused operation, fit to store (spec 039, T023).
 
     The destination already redacts and caps each message (`_refusal_text` of the Infrahub
     adapter); the record redacts it again with the run's secrets and the registered secret

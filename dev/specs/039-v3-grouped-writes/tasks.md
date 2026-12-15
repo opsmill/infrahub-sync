@@ -20,7 +20,7 @@ unfinished task.
       started a running stack;
     - run `bench.run --line v3 --tier M --scenario cold --repetitions 3` and the same with
       `--scenario changed`, without the write options;
-    - write the records to `dev/specs/040-v3-grouped-writes/measurements/baseline-d014c3420.json`, with the
+    - write the records to `dev/specs/039-v3-grouped-writes/measurements/baseline-d014c3420.json`, with the
       diff of the install step beside them, and the medians of `apply_seconds` against
       `measurements/baseline-tier-m.json`
     - result, on 2026-12-14 (macOS, Docker, Infrahub 1.11.9): `apply_seconds` median 262.2 s for `cold`
@@ -287,7 +287,7 @@ T032 and T035.
 **Goal**: the `changed` apply is measured and explained. **Independent test**: T041.
 
 - [X] T036 [US5] Profile one `changed` apply of tier M on `d014c3420` with py-spy, with the method of
-  `measurements/v3-apply-profile.md`, and write `dev/specs/040-v3-grouped-writes/measurements/changed-apply-profile-before.md`
+  `measurements/v3-apply-profile.md`, and write `dev/specs/039-v3-grouped-writes/measurements/changed-apply-profile-before.md`
   with where its time goes
 
 ## Phase 8: User story 6, the benchmark runs from the repository (P3)
@@ -319,12 +319,12 @@ T032 and T035.
   signal, the record, the window, the resume check and its lineage check, the existing-create refusal) and
   `dev/knowledge/apply-guard.md` (one check per group; the lock released after the running groups returned)
 - [X] T041 After T014 to T038, profile one `changed` apply with 20 and 5 and write
-  `dev/specs/040-v3-grouped-writes/measurements/changed-apply-profile-after.md`; run `bench.run --line v3
+  `dev/specs/039-v3-grouped-writes/measurements/changed-apply-profile-after.md`; run `bench.run --line v3
   --tier M --scenario changed --repetitions 3 --write-batch-size 20 --write-concurrency 5` (SC-002, SC-003)
 - [X] T042 Run `bench.run --line v3 --tier M --scenario cold --repetitions 3 --write-batch-size 20
   --write-concurrency 5` and the `warm` scenario, with `docker stats` samples and the count of HTTP 429
   answers during the `cold` apply; write the records and a report to
-  `dev/specs/040-v3-grouped-writes/measurements/`, naming the baseline it compares with (SC-001, SC-003,
+  `dev/specs/039-v3-grouped-writes/measurements/`, naming the baseline it compares with (SC-001, SC-003,
   SC-004, SC-006)
 - [X] T043 Run three `cold` and three `changed` repetitions with `--write-batch-size 1 --write-concurrency 1`,
   count the mutation requests of one `cold` repetition (SC-005), compare the median apply times with the

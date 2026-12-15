@@ -479,7 +479,7 @@ def test_an_apply_stage_records_no_read_and_passes_only_the_apply_progress_obser
         _execute(projection, "apply")
 
     assert seen["operation"] == "apply"
-    # Only the resume stage checks its creates (spec 040, research R10).
+    # Only the resume stage checks its creates (spec 039, research R10).
     assert seen["_resume"] is False
     assert "_read_observer" not in seen
     # The apply saves its progress marker instead (spec 016, T008).

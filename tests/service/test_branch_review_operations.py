@@ -192,7 +192,7 @@ def test_build_client_of_a_registered_configuration_reads_no_worker_variable(mon
 def test_build_client_keeps_the_sdk_resends_after_http_429(
     monkeypatch: pytest.MonkeyPatch, variable: str | None, expected: int
 ) -> None:
-    """The branch review reads `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else the SDK's 10, as before spec 040."""
+    """The branch review reads `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else the SDK's 10, as before spec 039."""
     monkeypatch.delenv("INFRAHUB_RATE_LIMIT_MAX_RETRIES", raising=False)
     if variable is not None:
         monkeypatch.setenv("INFRAHUB_RATE_LIMIT_MAX_RETRIES", variable)

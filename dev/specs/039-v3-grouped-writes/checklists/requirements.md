@@ -32,4 +32,4 @@
 - The success criteria name the benchmark scenarios and Infrahub's CPU because the request asks for those
   measurements; they describe outcomes, not the implementation.
 - The mandatory `before_specify` hook (`speckit.git.feature`) was not run: the request fixes the branch
-  `040-v3-grouped-writes` and forbids a hook that creates or switches branches.
+  `039-v3-grouped-writes` and forbids a hook that creates or switches branches.

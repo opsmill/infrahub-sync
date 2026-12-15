@@ -1,4 +1,4 @@
-"""The four `rate_limit_*` settings reach the SDK `Config` of the Infrahub destination (spec 040, task T034).
+"""The four `rate_limit_*` settings reach the SDK `Config` of the Infrahub destination (spec 039, task T034).
 
 The SDK's resend after HTTP 429 applies them to the reads; the adapter's own resend of group
 requests applies the same values (research R8, R11). `retry_on_failure` is never set (FR-021).

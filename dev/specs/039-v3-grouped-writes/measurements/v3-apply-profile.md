@@ -1,7 +1,7 @@
 # Where the apply of a v3 first sync spends its time
 
-Measured on 2026-12-14, on the v3 engine before spec 039 (commit `5519fff`), with NetBox tier M
-and the scenario `cold`: a first sync into an empty Infrahub 1.11.9, which applies 10,213 creates.
+Measured on 2026-12-14 for an abandoned prototype of a Rust comparison core (not merged), on the
+v3 engine before that prototype (commit `5519fff`), with NetBox tier M and the scenario `cold`: a first sync into an empty Infrahub 1.11.9, which applies 10,213 creates.
 The apply took 268.7 s with the profiler and 266.1 s without it, about 26 ms per operation.
 
 The apply waits for Infrahub. 97.6 % of its wall time is the request of each GraphQL mutation:

@@ -1,8 +1,8 @@
-"""The uncertain window of a grouped apply (spec 040, task T025, data-model.md "Uncertain window").
+"""The uncertain window of a grouped apply (spec 039, task T025, data-model.md "Uncertain window").
 
 A grouped apply can send operations past the first one it did not apply, so the window ends at
 the highest position the stopped execution sent (`last_sent_position`) when its own failure record
-names it. A record written before spec 040 ends it at the failing operation. After a save known to
+names it. A record written before spec 039 ends it at the failing operation. After a save known to
 have succeeded, it runs through the 500th create or update plus the apply's `group_span`.
 """
 

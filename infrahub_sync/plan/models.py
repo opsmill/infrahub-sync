@@ -773,7 +773,7 @@ class PlanSummary(BaseModel):
 
 @dataclass(frozen=True)
 class FailedOperation:
-    """One operation that Infrahub or a check refused during an apply (spec 040, data-model.md).
+    """One operation that Infrahub or a check refused during an apply (spec 039, data-model.md).
 
     `wrote` is `False` when the refusal is proven not to have written, and `None` when that is
     not known; `True` is never set. `message` is Infrahub's message for the operation, or the
@@ -842,7 +842,7 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
     # key, and not part of the record's equality.
     operations_written: int | None = dataclass_field(default=None, compare=False)
     failed_operation_detail: Mapping[str, Any] | None = dataclass_field(default=None, compare=False)
-    # Spec 040 (data-model.md): each operation Infrahub or a check refused, and each operation
+    # Spec 039 (data-model.md): each operation Infrahub or a check refused, and each operation
     # sent whose outcome is not known, both in plan order; and the highest plan position this
     # execution sent, `None` when it sent nothing. With groups, `applied_operations` can hold
     # operations after `failed_operation`.
@@ -854,7 +854,7 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
     transient_resends: int = 0
 
     def __post_init__(self) -> None:
-        """Derive `failed_operation` and `failed_operation_wrote` from the two lists (spec 040).
+        """Derive `failed_operation` and `failed_operation_wrote` from the two lists (spec 039).
 
         `failed_operation` is the first operation, in plan order, of `failed_operations` and
         `unconfirmed_operations`. The record holds no positions, so it derives the operation only
@@ -931,7 +931,7 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
         every such refusal indistinguishable from a real interruption and sent an operator
         to reconcile a destination that was never touched (S6).
 
-        With groups (spec 040), any refused operation whose `wrote` is not `False`, and any
+        With groups (spec 039), any refused operation whose `wrote` is not `False`, and any
         operation whose outcome is not known, also make the marker true.
         """
         if self.failed_operation is not None and self.failed_operation_wrote is not False:
@@ -942,7 +942,7 @@ class ApplyRecord:  # pylint: disable=too-many-instance-attributes
         """Render the record as the run-summary keys, ready to merge (AD062).
 
         Two JSON arrays of identifiers, one integer, the failing identifier or `null`, and
-        the partial-write marker, under the key names below; and, since spec 040, the refused
+        the partial-write marker, under the key names below; and, since spec 039, the refused
         operations (one object each), the unconfirmed identifiers, the last sent position or
         `null`, and the count of resends after a transient database error. This method is the only place
         those names are written. Every key is always present: "nothing was applied" and

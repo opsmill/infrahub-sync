@@ -1,8 +1,8 @@
 {
-  "source": "dev/specs/039-table-comparison-core/measurements/netbox-tiers.json at commit 4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0 (branch claude/wonderful-feynman-6b2c55): https://github.com/opsmill/infrahub-sync/blob/4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0/dev/specs/039-table-comparison-core/measurements/netbox-tiers.json",
-  "note": "An extract, copied without change of value: the NetBox tier M records of the v3 engine that spec 040 uses as its baseline. Every record was measured on Infrahub 1.11.9 on macOS on Apple Silicon (Docker virtual machine with 9 CPUs).",
+  "source": "The file dev/specs/039-table-comparison-core/measurements/netbox-tiers.json at commit 4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0, on the branch of an abandoned prototype of a Rust comparison core (not merged). That branch was deleted, so the commit may no longer be available on GitHub; the figures are kept in this file.",
+  "note": "An extract, copied without change of value: the NetBox tier M records of the v3 engine that spec 039 uses as its baseline. before_rust_prototype is the engine before that prototype; delivery_1 and delivery_2 are two commits of the prototype. Every record was measured on Infrahub 1.11.9 on macOS on Apple Silicon (Docker virtual machine with 9 CPUs).",
   "cold": {
-    "before_spec_039 (5519fff)": [
+    "before_rust_prototype (5519fff)": [
       {
         "line": "v3",
         "tier": "M",
@@ -276,7 +276,7 @@
     ]
   },
   "warm_and_changed": {
-    "before_spec_039": [
+    "before_rust_prototype": [
       {
         "line": "v3",
         "tier": "M",
@@ -739,7 +739,7 @@
   },
   "warm_and_changed_median_and_range": {
     "warm": {
-      "before_spec_039": {
+      "before_rust_prototype": {
         "plan_seconds": {
           "median": 33.88,
           "min": 28.54,
@@ -852,7 +852,7 @@
       "deletes_recorded_not_executed": 0
     },
     "changed": {
-      "before_spec_039": {
+      "before_rust_prototype": {
         "plan_seconds": {
           "median": 35.81,
           "min": 33.75,
@@ -967,6 +967,6 @@
   },
   "warm_and_changed_how": [
     "Tier M, scenarios warm and changed, three repetitions each on each line, the two lines in turn. A warm cell first runs and checks an unmeasured cold sync, then measures a second sync with no source change; a changed cell applies the fixed 1 % NetBox changes after that cold sync, then measures a sync.",
-    "Same runner, wrapper and dumps as the other runs. The wrapper also keeps the 'Read path' lines that the worker logged during the measured sync (docker logs since the start of that sync) and stores them as read_paths with each record. The engine before spec 039 logs no such line."
+    "Same runner, wrapper and dumps as the other runs. The wrapper also keeps the 'Read path' lines that the worker logged during the measured sync (docker logs since the start of that sync) and stores them as read_paths with each record. The engine before the Rust comparison prototype logs no such line."
   ]
 }

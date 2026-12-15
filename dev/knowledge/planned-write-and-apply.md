@@ -56,14 +56,14 @@ something this surface provides. A test asserts the limit by passing the gate wi
 members carry the right names and the wrong shapes.
 
 Only the Infrahub adapter implements the surface today. It also implements the optional
-`GroupedWriteDestination` of spec 040 (`write_group_limits`, `prepare_planned_write`,
+`GroupedWriteDestination` of spec 039 (`write_group_limits`, `prepare_planned_write`,
 `send_planned_group`, `existing_create_ids`), which the engine uses whenever a destination has it; every
 other destination keeps `apply_planned_operation` and the one-at-a-time loop (see
 [The grouped apply](#the-grouped-apply)).
 
 ### Applying one operation
 
-Spec 040 ([ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md))
+Spec 039 ([ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md))
 splits the write of one operation in two methods of the Infrahub adapter:
 
 - `prepare_planned_write` runs on the dispatching thread. It runs every check below, resolves the peers
@@ -108,7 +108,7 @@ fail to resolve a component and still land on the object it means.
 
 A create is sent as `<Kind>Create` and an update as `<Kind>Update`; no write is an upsert. Neither routes
 through a destination load, which apply must not perform. The node is built as new for both, so the SDK
-does not render `null` for an unmapped optional one-peer relationship (ADR 0012, spec 040 D3).
+does not render `null` for an unmapped optional one-peer relationship (ADR 0012, spec 039 D3).
 
 An update is keyed by the destination `id` recorded for it at plan time; a create carries none. The
 server checks a create's human-friendly-ID components in its payload against the existing nodes and
@@ -116,7 +116,7 @@ refuses a duplicate, and a resume reads the same key before it sends a create, w
 proves they are all there. There is no step reading the SDK's private pre-save render: that gate is retired
 (ADR 0013) because on newer SDK versions it reported an `hfid` the issued mutation did not carry.
 
-**A create whose node already exists stops the apply.** Before spec 040 the upsert converged such a
+**A create whose node already exists stops the apply.** Before spec 039 the upsert converged such a
 create onto the existing node. Now Infrahub refuses the `<Kind>Create` (HTTP status 422, with the code
 `UNDEFINED_ERROR` on Infrahub 1.11.9 and `UNIQUENESS_VIOLATION` on 1.12.5), the apply stops and names the
 operation with Infrahub's message, and the operator makes a new plan, which records the node as an
@@ -137,7 +137,7 @@ is the **destination schema's** `human_friendly_id`, not the source configuratio
 `identifiers`. An update is keyed by the destination `id` recorded for it and is not subject to this
 section. No `hfid` key is rendered on the wire for either: the SDK sets `data["id"]` when the node
 carries one, and the server checks a create's uniqueness on the components in `data` (ADR 0013,
-ADR 0078).
+ADR 0075).
 
 The two are not the same question and do not have the same answer. On the example NetBox configuration,
 **ten** mapping entries carry a reference inside their `identifiers` — a configuration-side figure — while
@@ -364,7 +364,7 @@ SDK to turn Python `None` into a relationship id.
 ### Cardinality-many is an enforced replace-set
 
 The destination ends holding exactly the peers the plan names. The `<Kind>Update` of step 7 is what
-does it (the live test of spec 040, T004, proved on Infrahub 1.11.9 and 1.12.5 that it replaces a list, as
+does it (the live test of spec 039, T004, proved on Infrahub 1.11.9 and 1.12.5 that it replaces a list, as
 ADR 0012 proved of the upsert): it carries each cardinality-many relationship as the plan's resolved peer list, and it is the
 operation's only destination write. No destination read is involved.
 
@@ -378,7 +378,7 @@ nothing: if the destination's `Update` mutation replaces the list, the written l
 or without it; if it merged, no in-process reconciliation could remove a peer either. The semantics
 are pinned by a live shrink test rather than hedged in code.
 
-See [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md), superseded by ADR 0078, for why the second,
+See [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md), superseded by ADR 0075, for why the second,
 targeted relationship write this path used to make was deleted; it carries the link to the record
 of the forms that came before it. An update whose current peers were read writes the delta of ADR 0074
 instead, after its `Update`.
@@ -439,7 +439,7 @@ required to survive abnormal process termination.
 
 The merged summary keys are `applied_operations`, `skipped_delete_operations`,
 `skipped_delete_count`, `failed_operation`, `failed_operation_wrote`,
-`may_have_partially_written`, and, since spec 040, `failed_operations`, `unconfirmed_operations` and
+`may_have_partially_written`, and, since spec 039, `failed_operations`, `unconfirmed_operations` and
 `last_sent_position`. All nine are always written: "nothing was applied" and "nothing failed"
 have to be readable from the run rather than inferred from an absent key.
 
@@ -455,7 +455,7 @@ operation in neither `applied_operations` nor `skipped_delete_operations`. The r
 `failed_operation` and reports `may_have_partially_written`, and the engine's error message says the
 same in words. The marker is deliberately "may": the engine learns that the call raised, never how
 far it got, and a marker that understated the writes would be the one an operator could not recover
-from by reading the run. Applying the same plan again does not recover it since spec 040: a create that
+from by reading the run. Applying the same plan again does not recover it since spec 039: a create that
 was written is refused as a create of an existing node. The operator inspects the destination and makes a
 new plan, or resumes the run, whose existence check covers the creates (see
 [The resume's existence check](#the-resumes-existence-check)). The engine's message never advises applying
@@ -490,7 +490,7 @@ its evidence from that same record for the same reason.
 `Potenda.apply_plan` calls `apply_in_groups` (`infrahub_sync/potenda/grouped_apply.py`) whenever the
 destination is a `GroupedWriteDestination` (`infrahub_sync/plan/write_surface.py`), at every setting.
 Its limits are the destination settings `write_batch_size` and `write_concurrency`, 20 and 5 by default, the
-product owner's decision of 2026-12-15 ([ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)).
+product owner's decision of 2026-12-15 ([ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)).
 At 1 and 1 each group holds one operation and the next request is sent after the previous answer.
 
 **Forming groups.** The engine walks the stored order on the dispatching thread:
@@ -529,7 +529,7 @@ handler runs. The wait is the answer's `Retry-After`, at most `rate_limit_backof
 When the resends are used up, the group is refused with `wrote = False` (`WriteRequestShedError`). A
 mutation is never sent again after any other failure, except the next case.
 
-**A transient database error** (the product owner's decision of 2026-12-15, ADR 0078). An alias refused with
+**A transient database error** (the product owner's decision of 2026-12-15, ADR 0075). An alias refused with
 exactly one error whose code is `UNDEFINED_ERROR` and whose message is that of a Neo4j transient error class
 (`_TRANSIENT_DATABASE_MESSAGES` in `infrahub_sync/adapters/infrahub.py`; today only
 `Neo.TransientError.Transaction.Outdated`) is sent again alone, as the same `<Kind>Create` or `<Kind>Update`,
@@ -684,7 +684,7 @@ On a resumable run:
   the uncertain window (`uncertain_positions`), which starts after the position:
     - through the last position sent (`last_sent_position`), when the failure record of the latest
       write execution holds it as a number, and through the failing operation when the record names
-      only that (a record written before spec 040, or a grouped apply that sent nothing). The worker
+      only that (a record written before spec 039, or a grouped apply that sent nothing). The worker
       stores the execution's `flow_run_id` in its failure record; results are merged across
       executions, so a record without it, or naming another execution, is not used.
     - through the 500th create or update plus `group_span` (`write_batch_size × write_concurrency`,
@@ -732,10 +732,10 @@ On a resumable run:
 
 #### The resume's existence check
 
-Before spec 040, repeating the operations between the saved position and the point of failure was safe
+Before spec 039, repeating the operations between the saved position and the point of failure was safe
 because each create and update was a convergent upsert. A `<Kind>Create` sent again for a node that
 exists is refused, so a resume checks each create first
-([ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md),
+([ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md),
 which amends ADR 0027). An update is keyed by its recorded id and is sent again as `<Kind>Update`.
 
 The resume stage of `infrahub_sync/service/flow.py` passes `resume=True` through `execute_run`,
@@ -821,9 +821,9 @@ library's `logging`, so the warning levels described above are `logging` levels,
 
 - [The saved plan artifact](plan-artifact.md) — the format this path consumes.
 - [ADR 0002](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0002-planned-write-destination-protocol.md) — the write-surface boundary.
-- [ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) — a planned
+- [ADR 0075](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) — a planned
   write is a `Create` or an `Update`, sent in groups, and the resume's existence check.
-- [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md) — superseded by 0078:
+- [ADR 0012](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md) — superseded by 0075:
   one upsert was the whole write, and what pinned its replace semantics.
 - [ADR 0004](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0004-deletes-are-recorded-but-never-executed.md) — the delete contract.
 - [The shared execution surface](execution-surface.md) — how plan and apply enter the engine.

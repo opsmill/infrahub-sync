@@ -90,11 +90,11 @@ class StoreApplyProgressObserver:
         self._first_failure_at: float | None = None
         # Set once the store answers that the execution ended; never cleared.
         self._execution_ended = False
-        # `batch_size x concurrency` of a grouped apply, saved with each marker (spec 040).
+        # `batch_size x concurrency` of a grouped apply, saved with each marker (spec 039).
         self._group_span: int | None = None
 
     def uses_group_span(self, span: int) -> None:
-        """Record the group span of a grouped apply, so each saved marker carries it (spec 040, T029).
+        """Record the group span of a grouped apply, so each saved marker carries it (spec 039, T029).
 
         Optional for an observer: the grouped apply calls it once before its first group when it
         is present. An apply without groups never calls it, and its markers carry no span.

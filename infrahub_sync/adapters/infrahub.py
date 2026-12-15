@@ -181,7 +181,7 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
 
 
 def _rate_limit_config(settings: Mapping[str, Any], *, default_max_retries: int | None) -> dict[str, Any]:
-    """Return the SDK configuration of the resend after HTTP 429 (spec 040, research R11).
+    """Return the SDK configuration of the resend after HTTP 429 (spec 039, research R11).
 
     The SDK's resend applies these values to the reads; the adapter's own resend of group
     requests applies the same settings (`_shed_resend_policy`). An absent setting is left to the
@@ -218,12 +218,12 @@ def _sdk_environment_value(name: str) -> str | None:
 
 
 # The write limits of a grouped apply when the settings are absent: 20 writes in one request and 5
-# requests at a time, the product owner's decision of 2026-12-15 (spec 040, T047).
+# requests at a time, the product owner's decision of 2026-12-15 (spec 039, T047).
 DEFAULT_WRITE_BATCH_SIZE = 20
 DEFAULT_WRITE_CONCURRENCY = 5
 _WRITE_GROUP_SETTINGS = ("write_batch_size", "write_concurrency")
 # The settings of the adapter's own resend of a write request after a shed HTTP 429, and their
-# defaults (spec 040, research R8, R11): the SDK's defaults, except 30 resends, as #485 set.
+# defaults (spec 039, research R8, R11): the SDK's defaults, except 30 resends, as #485 set.
 _RATE_LIMIT_SETTINGS = (
     "rate_limit_retry_enabled",
     "rate_limit_max_retries",
@@ -244,7 +244,7 @@ _HTTP_OK = 200
 # The tracker of a group request (research R4).
 _GROUP_TRACKER = "mutation-planned-group"
 # The resend of one write after a transient database error, the product owner's decision of
-# 2026-12-15 (spec 040, research R1). Infrahub answers such an alias with `UNDEFINED_ERROR` and the
+# 2026-12-15 (spec 039, research R1). Infrahub answers such an alias with `UNDEFINED_ERROR` and the
 # driver's message of the Neo4j error, without its code (`graphql/error_formatter.py`, at 1.11.9 and
 # 1.12.5). So the error is known by its exact message: only the messages that a server log tied to a
 # `Neo.TransientError.*` code are listed here. A write is sent again at most
@@ -2569,7 +2569,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 getattr(node, attribute.name).value = None
 
     def write_group_limits(self) -> WriteGroupLimits:
-        """The batch size and the number of groups in flight of a grouped apply (spec 040, research R11).
+        """The batch size and the number of groups in flight of a grouped apply (spec 039, research R11).
 
         Read from the destination settings `write_batch_size` and `write_concurrency`; each is
         `DEFAULT_WRITE_BATCH_SIZE` or `DEFAULT_WRITE_CONCURRENCY` when the setting is absent.
@@ -2597,7 +2597,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         identifier and never dispatches it here (AD055).
 
         The operation is prepared with `prepare_planned_write`, which runs every check before a
-        write, and sent with `send_planned_group` as a group of one (spec 040, research R2): a
+        write, and sent with `send_planned_group` as a group of one (spec 039, research R2): a
         create as `<Kind>Create`, an update as `<Kind>Update` by its recorded destination id.
         No `save(allow_upsert=True)` is sent (FR-007). The update carries every
         cardinality-many relationship as the plan's peer list, which `<Kind>Update` replaces, and
@@ -2644,7 +2644,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         peers: PeerResolverProtocol,
         existing_id: str | None,
     ) -> PreparedWrite:
-        """Check and render one create or update, on the dispatching thread; send no mutation (spec 040).
+        """Check and render one create or update, on the dispatching thread; send no mutation (spec 039).
 
         Every check runs here, in the order of the one-at-a-time write, and raises the same
         errors, each before any write. The operation's peers are resolved, and an update whose
@@ -2855,7 +2855,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             )
             raise ReviewedPayloadFieldMissingError(msg)
         if node_schema.supports_file_object:
-            # Before spec 040, `save(allow_upsert=True)` refused every planned write of such a kind
+            # Before spec 039, `save(allow_upsert=True)` refused every planned write of such a kind
             # on the client, before any request, because a planned payload carries no file content
             # (research R5). The same refusal, with the SDK's class and text, at the same point:
             # after every check of the write, where `save` ran.
@@ -2917,7 +2917,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         *,
         unanswered: Callable[[str, Mapping[str, Any]], bool],
     ) -> int:
-        """Resolve the peers of the next operations of a grouped apply with one read per kind (spec 040, research R15).
+        """Resolve the peers of the next operations of a grouped apply with one read per kind (spec 039, research R15).
 
         Runs on the dispatching thread, before the first of `operations` is prepared, and sends
         no mutation. The peers of the leading operations are collected, by kind, up to the first
@@ -2952,7 +2952,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
     def existing_create_ids(
         self, operations: Sequence[PlannedOperation], peers: PeerResolverProtocol
     ) -> Mapping[str, ExistingNode]:
-        """For each create of a resume, whether a node already holds its key (spec 040, research R10).
+        """For each create of a resume, whether a node already holds its key (spec 039, research R10).
 
         The key is the first one the create's coverage check finds complete: the human-friendly
         ID, then each uniqueness constraint (`first_complete_key`). An attribute component is
@@ -3102,7 +3102,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         Read from the destination settings; each absent setting takes the SDK's default, except
         `rate_limit_max_retries`, which takes the SDK's environment variable
         `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30 (research R11). The settings are checked when a
-        configuration is registered (task T033 of spec 040); the SDK refuses a variable that is not
+        configuration is registered (task T033 of spec 039); the SDK refuses a variable that is not
         an integer of at least 0 when the adapter builds its client.
         """
         settings = getattr(self, "write_settings", None) or {}

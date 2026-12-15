@@ -1,4 +1,4 @@
-"""Answer the Infrahub adapter's raw mutation requests through a test client's `execute_graphql` (spec 040).
+"""Answer the Infrahub adapter's raw mutation requests through a test client's `execute_graphql` (spec 039).
 
 The adapter sends each planned write as an aliased mutation (`m0: <Kind>Create(...)`) through
 `_post` of its client of mutation requests, and reads the raw answer (research R4). A test

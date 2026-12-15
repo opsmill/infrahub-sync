@@ -76,7 +76,7 @@ def test_runs_show_prints_what_the_stopped_apply_wrote_and_the_failed_operation(
 
 
 def _grouped_apply_failure() -> dict[str, Any]:
-    """The record of a grouped apply (spec 040) with two refused operations and twenty not confirmed."""
+    """The record of a grouped apply (spec 039) with two refused operations and twenty not confirmed."""
     failure = _stopped_apply_failure()
     failure["failed_operations"] = [
         {
@@ -102,7 +102,7 @@ def _grouped_apply_failure() -> dict[str, Any]:
 
 
 def test_runs_show_prints_the_refused_and_unconfirmed_counts_of_a_grouped_apply(client: MagicMock) -> None:  # noqa: F811
-    """Spec 040, contracts/apply-record.md "CLI": after the failed operation line."""
+    """Spec 039, contracts/apply-record.md "CLI": after the failed operation line."""
     resource = _run(operation="apply", phase="apply-interrupted", outcome="ambiguous")
     stopped = resource.run.model_copy(update={"results": {"apply_failure": _grouped_apply_failure()}})
     client.get_run.return_value = resource.model_copy(update={"run": stopped})

@@ -41,7 +41,7 @@ operation it dispatches and once after the final operation. The engine does not 
 If a proof fails, the engine raises before dispatching the next operation; earlier writes
 are not rolled back.
 
-The grouped apply of spec 040 (the Infrahub destination, at every setting) checks ownership once
+The grouped apply of spec 039 (the Infrahub destination, at every setting) checks ownership once
 before it submits each group, on the dispatching thread, because the guard holds one PostgreSQL
 session and must not be used from a worker thread. While a group waits, for example before a resend
 after HTTP 429, the check that authorized it stays the last one until the next group is submitted.

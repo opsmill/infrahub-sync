@@ -268,7 +268,7 @@ def test_an_update_renders_a_scalar_top_level_id_equal_to_the_recorded_destinati
 
     adapter.apply_planned_operation(operation=operation, peers=peers)
 
-    assert client.mutation_names == [f"{SITE_KIND}Update"], "One keyed Update, as for any update (spec 040)."
+    assert client.mutation_names == [f"{SITE_KIND}Update"], "One keyed Update, as for any update (spec 039)."
     _name, query = client.mutations[0]
     assert top_level_scalar_id(query) == DESTINATION_ID
 

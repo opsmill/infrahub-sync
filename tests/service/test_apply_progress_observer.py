@@ -270,7 +270,7 @@ def test_should_stop_stays_false_during_a_quiet_period_between_successful_saves(
 
 
 def test_a_grouped_apply_saves_its_group_span_with_each_marker() -> None:
-    """Spec 040, T029: the uncertain window reads how far past the marker the apply could have sent."""
+    """Spec 039, T029: the uncertain window reads how far past the marker the apply could have sent."""
     store, clock = _Store(), _Clock()
     observer = _observer(store, clock)
 

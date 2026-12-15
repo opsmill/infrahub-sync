@@ -1775,7 +1775,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
                 _start_after=start_after,
                 # Set from the stage, never from `start_after`: a resume whose stopped execution
                 # saved no position starts at the first operation and still checks its creates
-                # (spec 040, research R10). Automatic resume (ADR 0056) runs this same stage.
+                # (spec 039, research R10). Automatic resume (ADR 0056) runs this same stage.
                 _resume=stage == "resume",
             )
         # Outside the guard, so the release this stage reports is already confirmed, and
@@ -2254,7 +2254,7 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     if written is not None:
         evidence.update(written.as_summary_keys())
         # Each refused operation's message and identity capped and redacted again with the run's
-        # secrets, whatever the destination did (spec 040, T023).
+        # secrets, whatever the destination did (spec 039, T023).
         evidence["failed_operations"] = failed_operations_evidence(written, secrets)
         evidence.update(apply_progress(written))
     return evidence
@@ -2436,7 +2436,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         if stored is None:
             return None
         described = effective_apply_record(exc, record)
-        # A record that names a failed operation is read whole: with groups (spec 040), another
+        # A record that names a failed operation is read whole: with groups (spec 039), another
         # refused operation, or an operation sent and not confirmed, may have written while the
         # named one did not.
         ambiguous = (

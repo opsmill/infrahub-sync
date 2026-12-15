@@ -1,4 +1,4 @@
-# Grouped writes of spec 040 against the baseline at `d014c3420`
+# Grouped writes of spec 039 against the baseline at `d014c3420`
 
 ## Follow-ups of 2026-12-15: peer reads once per kind, and the `cold` apply measured again
 
@@ -99,7 +99,7 @@ The stopped apply logged no end line, because the worker was killed.
 
 ## The earlier measurement, before the resend and at explicit settings
 
-Measured on 2026-12-15 at commit `bb32e7eb9` of the branch `040-v3-grouped-writes`, NetBox tier M, Infrahub 1.11.9,
+Measured on 2026-12-15 at commit `bb32e7eb9` of the branch `039-v3-grouped-writes`, NetBox tier M, Infrahub 1.11.9,
 on the machine of the baseline (macOS on Apple Silicon, Docker for macOS with 9 CPUs). Tasks T041, T042 and T043.
 
 **Baseline**: [baseline-d014c3420.json](baseline-d014c3420.json), measured by T001 at `d014c3420` with the same
@@ -159,7 +159,7 @@ cell.
 ### Two `cold` applies at 20 and 5 stopped on a database error
 
 In 2 of the 6 `cold` repetitions at 20 and 5, Infrahub refused one `Create` of a group with an error of its
-database, and the apply stopped as spec 040 requires:
+database, and the apply stopped as spec 039 requires:
 
 | Run | Refused operation | Infrahub's answer for that alias | Applied before the stop |
 | --- | --- | --- | --- |
@@ -176,7 +176,7 @@ database, and the apply stopped as spec 040 requires:
   `Neo.TransientError.Transaction.Outdated`; since `e3db95748` such a write is sent again (spec D15). The live check of T004 counted 0 such errors in 1,000 creates of one kind
   without relationships, on a branch. These applies wrote to the default branch, kinds with relationships, 5
   requests at a time.
-- At 1 and 1 none of the 3 `cold` applies stopped. Before spec 040, none of the 3 `cold` applies of T001 stopped.
+- At 1 and 1 none of the 3 `cold` applies stopped. Before spec 039, none of the 3 `cold` applies of T001 stopped.
 - The Infrahub server log of the first stop was not kept: the runner removes the stack. The server log of the
   second stop holds the same message. Whether these errors happen at other settings, and how often, is not
   known from 6 repetitions.

@@ -1,4 +1,4 @@
-"""The apply record of a grouped apply: refused, unconfirmed and last-sent operations (spec 040, T005).
+"""The apply record of a grouped apply: refused, unconfirmed and last-sent operations (spec 039, T005).
 
 contracts/apply-record.md and data-model.md, "ApplyRecord": three new fields, the derived failing
 operation and partial-write marker, and three summary keys that are always present.

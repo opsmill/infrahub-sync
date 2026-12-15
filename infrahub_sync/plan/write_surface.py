@@ -53,7 +53,7 @@ class PlannedWriteDestination(Protocol):
 
 @dataclass(frozen=True)
 class WriteGroupLimits:
-    """How an apply groups its writes (spec 040, data-model.md).
+    """How an apply groups its writes (spec 039, data-model.md).
 
     `batch_size` is the number of operations in one group, and `concurrency` the number of
     groups in flight; each is at least 1. With both at 1, each group holds one operation and one
@@ -74,7 +74,7 @@ class WriteGroupLimits:
 
 @dataclass(frozen=True)
 class PreparedWrite:  # pylint: disable=too-many-instance-attributes
-    """What `prepare_planned_write` returns for one operation, on the dispatching thread (spec 040).
+    """What `prepare_planned_write` returns for one operation, on the dispatching thread (spec 039).
 
     `position` is the operation's position in the plan's stored order and `operation` the
     operation, unchanged. `mutation` is `<Kind>Create` or `<Kind>Update`; `input_data` the SDK's
@@ -100,7 +100,7 @@ class PreparedWrite:  # pylint: disable=too-many-instance-attributes
 
 @dataclass(frozen=True)
 class Refusal:
-    """Infrahub's refusal of one write of a group (spec 040, data-model.md).
+    """Infrahub's refusal of one write of a group (spec 039, data-model.md).
 
     `message` is Infrahub's message for the alias, never the request's variables. `wrote` is
     `False` only when it is proven that the write wrote nothing (research R1), and `None`
@@ -119,7 +119,7 @@ class Refusal:
 
 @dataclass(frozen=True)
 class GroupOutcome:
-    """What `send_planned_group` returns, one entry for each prepared write of the group (spec 040).
+    """What `send_planned_group` returns, one entry for each prepared write of the group (spec 039).
 
     Each mapping is keyed by the write's plan position. `confirmed` holds the node id Infrahub
     answered for each confirmed write, deltas included, also when another alias of the group
@@ -156,7 +156,7 @@ ExistingNodeState = Literal["none", "one", "not_imported", "several", "unfiltera
 
 @dataclass(frozen=True)
 class ExistingNode:
-    """What `existing_create_ids` returns for each create of a resume (spec 040, research R10).
+    """What `existing_create_ids` returns for each create of a resume (spec 039, research R10).
 
     - `ExistingNode.none`: no node holds the key; the engine sends `<Kind>Create`.
     - `ExistingNode.one(id)`: one node holds the key, and its key values hold the run's source;
@@ -225,7 +225,7 @@ ExistingNode.unfilterable = ExistingNode(state="unfilterable")
 
 @runtime_checkable
 class GroupedWriteDestination(Protocol):
-    """A destination that writes a saved plan's operations in groups (spec 040, contracts/grouped-write-surface.md).
+    """A destination that writes a saved plan's operations in groups (spec 039, contracts/grouped-write-surface.md).
 
     Optional: `PlannedWriteDestination` is unchanged, and the engine applies in groups only
     through a destination that is one of these. The `isinstance` check is presence-only, like
@@ -263,7 +263,7 @@ class GroupedWriteDestination(Protocol):
 
 @runtime_checkable
 class PeerReadingDestination(Protocol):
-    """A grouped-write destination that resolves the peers of several operations at once (spec 040, research R15).
+    """A grouped-write destination that resolves the peers of several operations at once (spec 039, research R15).
 
     Optional: the engine calls it only on a destination that is one of these, and a destination
     without it resolves each peer in `prepare_planned_write`, as before. The `isinstance` check is

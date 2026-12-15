@@ -1,4 +1,4 @@
-"""The peer reads of a grouped apply, one read per kind for several operations (spec 040, T049, research R15).
+"""The peer reads of a grouped apply, one read per kind for several operations (spec 039, T049, research R15).
 
 Before T049 the grouped apply resolved each peer that the resolver had not memoized with one
 query, when the operation was prepared, so a `changed` apply sent one query per peer. A

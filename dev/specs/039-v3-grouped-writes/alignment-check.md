@@ -1,4 +1,4 @@
-# Alignment check: spec 040 against its source
+# Alignment check: spec 039 against its source
 
 **Source**: the feature description of 2026-12-14 that started this preparation (the measurements, what #485
 did on V2, what V3 already has, the five questions to settle, the benchmark harness), and the product

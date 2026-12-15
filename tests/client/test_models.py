@@ -1043,7 +1043,7 @@ def test_health_report_accepts_any_number_and_order_of_components() -> None:
 
 
 def test_a_stage_failure_reads_the_grouped_apply_keys() -> None:
-    """Spec 040, contracts/apply-record.md "Client model"."""
+    """Spec 039, contracts/apply-record.md "Client model"."""
     record = stage_failure_resource(
         {
             "stage": "apply",

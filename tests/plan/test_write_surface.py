@@ -1,4 +1,4 @@
-"""The grouped write surface of a destination and its types (spec 040, T006).
+"""The grouped write surface of a destination and its types (spec 039, T006).
 
 contracts/grouped-write-surface.md and data-model.md, "In memory, during one apply".
 """

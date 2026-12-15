@@ -1,7 +1,7 @@
 """Keyed writes, proven against a live destination.
 
 The offline harnesses prove what the client renders. What they cannot prove is what the
-**server does with it**. Since spec 040 a create is sent as `<Kind>Create` and an update as
+**server does with it**. Since spec 039 a create is sent as `<Kind>Create` and an update as
 `<Kind>Update` keyed by its recorded id (research R2): a create of a key that already exists is
 refused by the server and adds no second node (research R3), and an `Update` carrying a recorded
 `id` updates in place. Both are server behaviours; a recording transport cannot settle either.
@@ -10,7 +10,7 @@ Each case also asserts, from the raw requests the adapter sent, which mutation w
 Five primary cases, on the smallest fixture that can carry them:
 
 1. a kind whose human-friendly ID **crosses a relationship** creates, and a second identical
-   create is refused by the server, which keeps one node (AD067 closed; spec 040, research R3);
+   create is refused by the server, which keeps one node (AD067 closed; spec 039, research R3);
 2. an update carrying the recorded destination id changes an attribute **in place**;
 3. a recorded id that matches no object is refused, and nothing is written;
 4. an update that renames the destination's **own** human-friendly ID still lands on the
@@ -77,7 +77,7 @@ COMPUTED_KIND = "TestUnkeyedComputed"
 # key at all for that shape — a peer supplied as a resolved node id renders as `{"id": ...}`
 # with no `__typename`, so `get_human_friendly_id()` resolves to None — and it does not need
 # to: the server matches on the components in `data`. That the destination refuses a second
-# `Create` of that key, and keeps one node, is the first case below (spec 040), and it is why
+# `Create` of that key, and keeps one node, is the first case below (spec 039), and it is why
 # AD067 is closed rather than worked around. The site is
 # all-direct, so the peer it references is itself writable and the device's own keying is what
 # each case measures.
@@ -401,7 +401,7 @@ def keyed_write_scope() -> Iterator[KeyedWriteScope]:
 
 
 def _record_mutations(adapter: InfrahubAdapter) -> list[str]:
-    """Record the query of every raw mutation request the adapter sends, in order (spec 040, research R4)."""
+    """Record the query of every raw mutation request the adapter sends, in order (spec 039, research R4)."""
     mutation_client = adapter._mutation_client()
     sent = mutation_client._post
     queries: list[str] = []
@@ -488,7 +488,7 @@ def _device_partial_update(device_name: str, *, destination_id: str, serial: str
 def test_a_second_create_of_a_relationship_crossing_key_is_refused_without_a_duplicate(
     keyed_write_scope: KeyedWriteScope,
 ) -> None:
-    """Spec 040, research R3: a `Create` of a key that exists is refused, and no second node is made.
+    """Spec 039, research R3: a `Create` of a key that exists is refused, and no second node is made.
 
     The second apply is the substance. A `Create` carries neither `id` nor `hfid` for this kind,
     so the server matches the new node on the human-friendly-ID components the payload carries
@@ -557,7 +557,7 @@ def test_rack_name_unique_outside_hfid_is_refused_before_apply(keyed_write_scope
 def test_a_second_create_on_a_writable_unique_hostname_is_refused_without_a_duplicate(
     keyed_write_scope: KeyedWriteScope,
 ) -> None:
-    """The second `Create` is refused, and an independent destination read finds one node (spec 040, R3)."""
+    """The second `Create` is refused, and an independent destination read finds one node (spec 039, R3)."""
     scope = keyed_write_scope
     address, token = _env_or_skip()
     response = requests.post(

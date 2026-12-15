@@ -1,6 +1,6 @@
 """Pin the destination Update mutation's replace semantics, live.
 
-A planned operation is written by exactly one destination mutation (spec 040): a create by
+A planned operation is written by exactly one destination mutation (spec 039): a create by
 `<Kind>Create`, an update by `<Kind>Update` keyed by its recorded id, carrying the plan's
 cardinality-many peer set (ADR-0012). Nothing about a peer *removal* ever reaches the wire — the
 SDK renders only the surviving peer list, with no removal directive — so surplus peers are
@@ -205,7 +205,7 @@ def _team_operation(
 
 
 def _record_mutations(adapter: InfrahubAdapter) -> list[str]:
-    """Record the query of every raw mutation request the adapter sends, in order (spec 040, research R4)."""
+    """Record the query of every raw mutation request the adapter sends, in order (spec 039, research R4)."""
     mutation_client = adapter._mutation_client()
     sent = mutation_client._post
     queries: list[str] = []
@@ -330,7 +330,7 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
     assert _destination_peer_ids(client, team_id, branch) == set(tag_ids.values()), (
         "Precondition: the destination must hold all three peers before any shrink is measured."
     )
-    assert f"m0: {TEAM_KIND}Create(" in queries[-1], "The create is sent as a `Create` (spec 040)."
+    assert f"m0: {TEAM_KIND}Create(" in queries[-1], "The create is sent as a `Create` (spec 039)."
 
     # The per-peer write metadata the planned write sends must be at the destination.
     protection = _destination_peer_protection(client, team_id, branch)
@@ -372,7 +372,7 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
         "The shrinking apply maps only `members`, so it must leave `lead` exactly as it found it. "
         "An unmapped optional cardinality-one relationship was cleared by the write."
     )
-    assert f"m0: {TEAM_KIND}Update(" in queries[-1], "The shrink is sent as an `Update` (spec 040)."
+    assert f"m0: {TEAM_KIND}Update(" in queries[-1], "The shrink is sent as an `Update` (spec 039)."
     assert f'id: "{team_id}"' in queries[-1], "The `Update` is keyed by the recorded id."
 
     # N -> 0: `peers: []` empties the set (AD085).
@@ -386,7 +386,7 @@ def test_shrinking_a_cardinality_many_peer_set_removes_surplus_peers(
         f"Emptying members left {sorted(observed)} at the destination. `peers: []` must remove "
         "every remaining peer (AD085) under the Update mutation's replace semantics."
     )
-    assert f"m0: {TEAM_KIND}Update(" in queries[-1], "The emptying apply is sent as an `Update` (spec 040)."
+    assert f"m0: {TEAM_KIND}Update(" in queries[-1], "The emptying apply is sent as an `Update` (spec 039)."
     assert _destination_lead_id(client, team_id, branch) == lead_id, (
         "The emptying apply maps only `members`, so it must leave `lead` exactly as it found it. "
         "An unmapped optional cardinality-one relationship was cleared by the write."

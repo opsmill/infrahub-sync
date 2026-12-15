@@ -394,7 +394,7 @@ class PlanApplier:
         assembles the apply and an apply assembled without a write-ownership boundary is
         an unguarded write. `progress` and `start_after` travel to the engine unchanged
         (spec 016); `None` for both applies the whole plan and reports nothing. `resume` travels
-        to the engine unchanged too (spec 040, research R10).
+        to the engine unchanged too (spec 039, research R10).
 
         Raises:
             PlanVerificationError: the plan was computed against a different destination;

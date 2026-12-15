@@ -1,6 +1,6 @@
 # Write the operations of a saved plan to Infrahub in grouped, parallel requests
 
-**Feature branch** `040-v3-grouped-writes`
+**Feature branch** `039-v3-grouped-writes`
 **Created** 2026-12-14
 **Status** Draft
 **Based on** `origin/feature/v3-develop` at `d014c3420` (#484)
@@ -58,12 +58,15 @@ outside constitution principle I (D14); the product owner's confirmation is pend
   is open against `main`. Its code is on the branch `perf/infrahub-grouped-writes`
   ([`infrahub_sync/adapters/infrahub.py`](https://github.com/opsmill/infrahub-sync/blob/perf/infrahub-grouped-writes/infrahub_sync/adapters/infrahub.py),
   `_WriteQueue`).
-- The profile of a V3 apply, copied without change from spec 039:
-  [measurements/v3-apply-profile.md](measurements/v3-apply-profile.md) (origin:
-  [039 measurements](https://github.com/opsmill/infrahub-sync/blob/4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0/dev/specs/039-table-comparison-core/measurements/v3-apply-profile.md)).
-- The NetBox tier M figures of the V3 engine, extracted from spec 039's
-  [`netbox-tiers.json`](https://github.com/opsmill/infrahub-sync/blob/4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0/dev/specs/039-table-comparison-core/measurements/netbox-tiers.json),
-  in [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
+- The profile of a V3 apply, with its figures unchanged:
+  [measurements/v3-apply-profile.md](measurements/v3-apply-profile.md). It was measured for an abandoned
+  prototype of a Rust comparison core (not merged), in the file
+  `dev/specs/039-table-comparison-core/measurements/v3-apply-profile.md` at commit `4cc8a25d1`. The branch
+  of that prototype was deleted, so the commit may no longer be available on GitHub; the figures are kept in
+  this spec's `measurements/`.
+- The NetBox tier M figures of the V3 engine, extracted without change from the file
+  `dev/specs/039-table-comparison-core/measurements/netbox-tiers.json` of the same prototype at commit
+  `4cc8a25d1`, in [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
 - The V3 apply: [`dev/knowledge/planned-write-and-apply.md`](../../knowledge/planned-write-and-apply.md),
   [`dev/knowledge/apply-guard.md`](../../knowledge/apply-guard.md),
   [`infrahub_sync/potenda/__init__.py`](../../../infrahub_sync/potenda/__init__.py) (`apply_plan`),
@@ -444,8 +447,7 @@ Benchmark
   The new record states the existence check of the resume (FR-015) instead. It also records that a grouped
   request uses the SDK's private render calls that ADR 0012 removed (`_generate_input_data`,
   `_generate_mutation_query`), as #485 does, and the private request calls of D6 (`_post`, `_graphql_url`,
-  `_request_headers`). Its number is taken when it is written, because the 039 branch
-  may take the next one.
+  `_request_headers`).
 - **D6. The adapter reads the `data` of a partly refused group** (independent review P2). The SDK 1.24
   `execute_graphql` raises `GraphQLError` with the errors only when a response holds errors, and drops the
   response data (#485 notes the same). Infrahub sends `data` beside `errors` (read in the server code at
@@ -531,9 +533,10 @@ virtual machine with 9 CPUs), Infrahub 1.11.9, three repetitions of each scenari
 median of the repetitions. The baseline is [measurements/baseline-tier-m.json](measurements/baseline-tier-m.json).
 
 - **SC-001**: A first sync (scenario `cold`) applies its 10,213 creates in at most 90 s, against a median of
-  265 s before (range 259 s to 408 s). The 7 repetitions are: 2 at `5519fff`, the engine before spec 039,
-  which the request names as the same engine code as `d014c3420`; 2 at `5f037c9` and 3 at `faf8a4a`, two
-  delivery commits of spec 039 whose effect on the apply the source does not state. This target is a
+  265 s before (range 259 s to 408 s). The 7 repetitions are: 2 at `5519fff`, the engine before the
+  abandoned prototype of a Rust comparison core (not merged), which the request names as the same engine
+  code as `d014c3420`; 2 at `5f037c9` and 3 at `faf8a4a`, two commits of that prototype whose effect on the
+  apply the source does not state. This target is a
   decision of this spec: no grouped write was measured on V3. #485 measured 63 to 289 creates a second on V2
   at 20×5, 4.6 times faster; 90 s is about 2.9 times faster than 265 s, which leaves a margin for the work
   V3 does for each operation and V2 did not (peer resolution, write-lock check, progress).

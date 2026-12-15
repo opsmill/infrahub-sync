@@ -479,7 +479,7 @@ def one_at_a_time(adapter: InfrahubAdapter) -> InfrahubAdapter:
     """The adapter with one write per request and one request at a time (`write_batch_size` and `write_concurrency` 1).
 
     For the cases about the order of single writes: the write before a failure is applied before
-    the next one is prepared. The default since spec 040 T047 is 20 and 5.
+    the next one is prepared. The default since spec 039 T047 is 20 and 5.
     """
     adapter.write_settings = {"write_batch_size": 1, "write_concurrency": 1}
     return adapter
@@ -939,7 +939,7 @@ def test_sdk_node_input_omission_refuses_the_operation_before_the_mutation() -> 
 def test_null_direct_scalar_is_written_and_read_back(action: str) -> None:
     """A reviewed null is sent explicitly, and the write is confirmed with the node's id.
 
-    Spec 040: the write is a raw `Create` or `Update` request, not `node.save`, so the SDK's
+    Spec 039: the write is a raw `Create` or `Update` request, not `node.save`, so the SDK's
     store no longer holds the written node; the rendered request is what proves the null.
     """
     client = RecordingClient()
@@ -1838,7 +1838,7 @@ def test_a_refusal_that_wrote_nothing_says_so_rather_than_claiming_a_possible_pa
 
 
 def test_a_failure_of_unknown_reach_still_warns_that_it_may_have_written(tmp_path: Path) -> None:
-    """A destination rejection mid-write keeps the partial-write warning (spec 040: in the grouped words)."""
+    """A destination rejection mid-write keeps the partial-write warning (spec 039: in the grouped words)."""
     directory = apply_run_dir(tmp_path)
     write_artifact(
         directory,
@@ -1893,7 +1893,7 @@ def test_a_uniqueness_refusal_is_not_described_as_something_re_applying_fixes(tm
 
 
 def test_an_ordinary_destination_rejection_advises_a_new_plan_rather_than_re_applying(tmp_path: Path) -> None:
-    """Spec 040: the same plan applied again sends its `Create` again, which Infrahub refuses for a node it holds.
+    """Spec 039: the same plan applied again sends its `Create` again, which Infrahub refuses for a node it holds.
 
     So "re-applying the plan converges it" (AD033) is no longer the advice of the grouped apply.
     """

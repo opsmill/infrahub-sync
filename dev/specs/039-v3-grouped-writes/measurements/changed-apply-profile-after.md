@@ -1,6 +1,6 @@
 # Where the apply of a v3 `changed` sync spends its time, with grouped writes at 20 and 5
 
-Measured on 2026-12-15 at commit `bb32e7eb9` of the branch `040-v3-grouped-writes`, with NetBox tier M and the
+Measured on 2026-12-15 at commit `bb32e7eb9` of the branch `039-v3-grouped-writes`, with NetBox tier M and the
 scenario `changed`, `write_batch_size: 20` and `write_concurrency: 5`, on Infrahub 1.11.9. It is the profile
 "after" of research R12, to compare with [changed-apply-profile-before.md](changed-apply-profile-before.md),
 measured at `d014c3420` with the same method.
@@ -65,7 +65,7 @@ group.
 So grouped writes leave this apply about as long as before. The three timed repetitions at 20 and 5 had a
 median of 12.70 s, which meets SC-002 (12.93 s) by less than the range of the baseline (12.53 s to 13.43 s); at 1
 and 1 the median was 12.32 s ([grouped-writes-report.md](grouped-writes-report.md)). Reading the peers of a
-`changed` apply in fewer queries was outside spec 040 (research R12, finding of T036) until the follow-up of
+`changed` apply in fewer queries was outside spec 039 (research R12, finding of T036) until the follow-up of
 2026-12-15 (T049, research R15), which reads them once per kind: 13 queries in place of 137.
 
 ## CPU of the containers during the apply

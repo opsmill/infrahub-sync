@@ -1,6 +1,6 @@
 # Where the apply of a v3 `changed` sync spends its time, before grouped writes
 
-Measured on 2026-12-15 at commit `d014c3420`, the base commit of spec 040, with NetBox tier M and the scenario
+Measured on 2026-12-15 at commit `d014c3420`, the base commit of spec 039, with NetBox tier M and the scenario
 `changed`: a sync into Infrahub 1.11.9 that already holds the cold sync of tier M, after the tier's change file
 was applied to NetBox. The apply wrote 92 operations: 21 creates and 71 updates. It also recorded 11 deletes,
 which a V3 apply does not execute.
@@ -68,7 +68,7 @@ container used a whole CPU.
   (research R8).
 - In a `changed` apply of tier M, about 6 s of peer reads therefore remain, sent one after the other, unless the
   peers are read in fewer queries. Groups in flight can overlap these reads, but the reads do not become
-  shorter. Whether `prime` or another batch read should cover a `changed` apply is not decided by spec 040.
+  shorter. Whether `prime` or another batch read should cover a `changed` apply is not decided by spec 039.
 
 ## Method
 

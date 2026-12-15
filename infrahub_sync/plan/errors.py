@@ -417,7 +417,7 @@ class StaleDestinationIdError(PlanArtifactError):
 
 
 class WriteRequestShedError(PlanArtifactError):
-    """Infrahub shed a write request under load and ran none of its mutations (spec 040, FR-021, research R8).
+    """Infrahub shed a write request under load and ran none of its mutations (spec 039, FR-021, research R8).
 
     Infrahub writes an HTTP 429 answer with the header `X-Infrahub-Admission: shed` before any
     handler runs, so the request wrote nothing. Raised when the resends of such a request are
@@ -440,7 +440,7 @@ def _render_key(key: Mapping[str, Any]) -> str:
 
 
 class CreateKeyAmbiguousError(PlanArtifactError):
-    """A resume found several nodes that hold the key of one of its creates (spec 040, research R10).
+    """A resume found several nodes that hold the key of one of its creates (spec 039, research R10).
 
     The resume cannot tell which node the stopped execution wrote, so it refuses the create
     before any write.
@@ -464,7 +464,7 @@ class CreateKeyAmbiguousError(PlanArtifactError):
 
 
 class CreateKeyUnfilterableError(PlanArtifactError):
-    """A resume cannot read whether the node of one of its creates exists (spec 040, research R10).
+    """A resume cannot read whether the node of one of its creates exists (spec 039, research R10).
 
     A component of the create's key cannot be expressed as a filter, has no value, or names a
     peer that resolves to no node. The resume never reads that as "no node", which would send
@@ -486,7 +486,7 @@ class CreateKeyUnfilterableError(PlanArtifactError):
 
 
 class CreateNodeExistsError(PlanArtifactError):
-    """A resume found the node of one of its creates, written by someone else (spec 040, D13, research R10).
+    """A resume found the node of one of its creates, written by someone else (spec 039, D13, research R10).
 
     The node's key values do not hold the run's source, so this import did not write it. A
     resume updates a found node only when this import wrote it; a first apply of the same plan
@@ -715,7 +715,7 @@ class OperationApplyFailedError(PlanArtifactError):
 
     def __init__(self, message: str, *, apply_record: ApplyRecord, next_action: str | None = None) -> None:
         effective = next_action
-        # Read from the whole record: with groups (spec 040), the named operation can be proven not
+        # Read from the whole record: with groups (spec 039), the named operation can be proven not
         # written while another refused or unconfirmed operation may have written.
         if effective is None and not apply_record.may_have_partially_written:
             effective = self.NOT_WRITTEN_NEXT_ACTION
