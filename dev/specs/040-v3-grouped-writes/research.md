@@ -251,8 +251,20 @@ called `save(allow_upsert=True)`, which always goes to `create()`. For a node wi
 `upload_from_path` or `upload_from_bytes`, before any request. The apply never sets file content: a planned
 payload is a mapping of values. So `save` uploaded nothing for a planned payload; it refused every planned
 create and update of such a kind on the client, before any request. The raw path of R4 has no such client-side
-refusal: an operation of such a kind is now sent alone as `<Kind>Create` or `<Kind>Update` without a file, and
-Infrahub answers it. What Infrahub answers to a `Create` without a file is not known; no live test sent one.
+refusal.
+
+**Decision of the orchestrator (2026-12-15, T013/T014 chunk)**: keep the behaviour from before this spec.
+`prepare_planned_write` refuses every create and update of a kind with file object support, after every other
+check of the write (where `save` ran), with the SDK's class (`ValueError`) and text ("Cannot create `<Kind>`
+without file content. Use upload_from_path() or upload_from_bytes() to provide file content before saving.").
+No request is sent. `ValueError` is outside `OPERATIONAL_APPLY_FAILURES`, so the apply treats it as a defect,
+as it did at `d014c3420` (the loop caught only `GraphQLError` around `save`): it propagates unchanged with the
+apply record attached. Tests: `test_an_operation_of_a_kind_with_file_objects_is_refused_before_any_request_as_before`
+(`tests/adapters/test_infrahub_grouped_writes.py`) and
+`test_a_file_object_refusal_of_the_preparation_propagates_unchanged_with_the_record`
+(`tests/plan/test_grouped_apply.py`). So the first case of FR-006 (an operation of a kind with file objects
+is sent alone) is never reached: no such operation is sent. What Infrahub answers to a `Create` without a
+file stays unknown.
 
 **Alternative**: group the delta mutations too. Rejected for this spec: the `changed` scenario's figures do
 not show the deltas as a cost; measured cost first.
@@ -422,6 +434,24 @@ window runs through the 500th create or update plus `group_span` (`write_batch_s
 which the observer adds to the progress document; the distance rule of R8 keeps the operations sent within
 that span. `_last_save_succeeded` compares the marker with the
 highest applied position below the first failed or unconfirmed one, instead of `applied[-1]`.
+
+**Finding during implementation (T013, 2026-12-15)**: `GroupOutcome` gained an optional field `errors`
+(position → exception, not part of its equality). The adapter fills it with the exception the one-at-a-time
+write raised for each refused or unconfirmed write (Infrahub's `GraphQLError`, `StaleDestinationIdError`, the
+transport or authentication error of the request). Without it, the engine could not keep the behaviour of the
+one-at-a-time loop that tests pin through `Potenda.apply_plan`: the uniqueness remedy, the classification of a
+timeout and of a refused token, and the failure's cause chain
+(`tests/adapters/test_infrahub_planned_write.py`). The engine reads it only to describe the failed operation
+and to chain it as the cause of `OperationApplyFailedError`; `Refusal.message` is unchanged. With no exception,
+the engine's summary says only "a refusal by the destination" or "a write whose outcome the destination did not
+confirm". T022 still has to list the refused operations and to replace the fallback "re-applying the plan
+converges it", which is false for a refused `Create`.
+
+The engine prepares an operation before the write-lock proof of its group (R8), so the first operation's
+preparation, with its peer reads, now precedes the first proof; `tests/plan/test_apply_gate.py` changes its
+expectation accordingly. The real Infrahub adapter has `existing_create_ids` only as a placeholder that raises
+`NotImplementedError` until T027, so that it is a `GroupedWriteDestination`; the engine does not call it before
+T028.
 
 **Alternatives**: keep one `failed_operation`. Rejected: a group can fail on several operations, and the
 others in flight can be confirmed or not; the operator must read each from the run (constitution II).

@@ -31,6 +31,10 @@ class GroupedWriteDestination(Protocol):
   touch the resolver, the progress observer or the write lock. It returns a `GroupOutcome` for every write it
   received; it raises only for a defect.
 - A write with `alone = True` is always the only write of its group.
+- `GroupOutcome.errors` holds, for each refused or unconfirmed write, the exception the one-at-a-time
+  write raised for it. The engine reads it only to describe the failure and to chain it as the cause of
+  `OperationApplyFailedError`, so the summary, the uniqueness remedy and the cause chain stay those of the
+  one-at-a-time loop (research R9).
 - `existing_create_ids` returns, for each create operation id, `ExistingNode.none`, `ExistingNode.one(id)`,
   `ExistingNode.not_imported(id)`, `ExistingNode.several(count)` or `ExistingNode.unfilterable`
   (data-model.md). It sends one read per kind, on the first key the create coverage check finds complete,

@@ -91,7 +91,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
       through the raw request;
     - operations on a kind with file objects, with a pool edge, or with 10 or more peers to resolve are
       marked `alone`; an update that reads its current peers only because an owner is set is not
-- [ ] T009 [P] [US1] Write failing engine tests in `tests/plan/test_grouped_apply.py` with a destination
+- [X] T009 [P] [US1] Write failing engine tests in `tests/plan/test_grouped_apply.py` with a destination
   double:
     - a group closes at `batch_size`, at a change of tier, before an `alone` operation, and before an
       operation whose peer the open group or a group in flight writes (self-reference: a location and its
@@ -128,12 +128,12 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
 - [X] T012 [US1] Implement `write_group_limits` in `infrahub_sync/adapters/infrahub.py` from
   `write_batch_size` and `write_concurrency`, with the constants `DEFAULT_WRITE_BATCH_SIZE = 1` and
   `DEFAULT_WRITE_CONCURRENCY = 1` until the product owner answers (T047)
-- [ ] T013 [US1] Implement `apply_in_groups` in `infrahub_sync/potenda/grouped_apply.py` (research R6, R8):
+- [X] T013 [US1] Implement `apply_in_groups` in `infrahub_sync/potenda/grouped_apply.py` (research R6, R8):
   group formation and barriers, the distance limit of FR-004, a `ThreadPoolExecutor(max_workers=concurrency)`
   for `send_planned_group` only, the stop signal (`threading.Event`), `peers.remember` and the progress
   calls on the dispatching thread, `committed` for the contiguous applied prefix, the completed
   `ApplyRecord` and the record invariant of `apply_plan`
-- [ ] T014 [US1] In `infrahub_sync/potenda/__init__.py`, make `Potenda.apply_plan` call `apply_in_groups`
+- [X] T014 [US1] In `infrahub_sync/potenda/__init__.py`, make `Potenda.apply_plan` call `apply_in_groups`
   whenever the destination is a `GroupedWriteDestination`, at every limit (FR-023); keep the current loop for
   other destinations; when T004 found that `Update` merges a peer list, make every update with a
   cardinality-many relationship use the ADR 0074 read and delta in `prepare_planned_write` (FR-009)
@@ -147,7 +147,7 @@ the plan's order. **Independent test**: the tests of T008 and T009, then the `co
 - [ ] T016 [US1] Change `tests/integration/test_infrahub_replace_set_shrink_integration.py` and
   `tests/integration/test_infrahub_keyed_write_integration.py` to the `Create` and `Update` path, and add a
   grouped case (20 and 5) to `tests/integration/test_saved_plan_apply_integration.py`
-- [ ] T017 [US1] Log one structured line at the end of a grouped apply in
+- [X] T017 [US1] Log one structured line at the end of a grouped apply in
   `infrahub_sync/potenda/grouped_apply.py` with the run id, groups sent, `batch_size`, `concurrency`, and the
   counts of applied, failed and unconfirmed operations, never a value (FR-024a); test with `caplog`
 

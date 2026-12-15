@@ -15,7 +15,7 @@ the confirmation.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
@@ -28,7 +28,7 @@ from tests.plan.test_plan_format_3 import CountingDestination, RecordingOwnershi
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from infrahub_sync.plan.models import ApplyRecord
+    from infrahub_sync.plan.models import ApplyRecord, PlannedOperation
     from tests.plan.conftest import PlanProblemFixture
 
 
@@ -187,11 +187,21 @@ def test_the_us1_fixture_plan_needs_the_confirmation_and_then_reaches_the_write(
     assert f"{left_out} records" in str(refused.value)
     assert refused_ownership.proofs == 0
     confirmed_ownership = _StopAtFirstOperation()
+    # Spec 040 (research R8): the Infrahub destination applies in groups, and an operation is
+    # prepared before the proof of its group, so the first operation is reached at its preparation.
+    reached: list[str] = []
+
+    def reach_the_write(*, operation: PlannedOperation, **_: object) -> NoReturn:
+        reached.append(operation.operation_id)
+        raise _ReachedTheWrite
+
+    monkeypatch.setattr(planned.potenda.destination, "prepare_planned_write", reach_the_write)
 
     with pytest.raises(_ReachedTheWrite):
         planned.potenda.apply_plan(ownership=confirmed_ownership, expected_checksum=checksum, confirm_left_out=True)
 
-    assert confirmed_ownership.proofs == 1
+    assert len(reached) == 1
+    assert confirmed_ownership.proofs == 0
 
 
 @pytest.mark.parametrize(

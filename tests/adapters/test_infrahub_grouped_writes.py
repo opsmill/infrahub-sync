@@ -33,7 +33,7 @@ from infrahub_sync.adapters.infrahub import (
 )
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
 from infrahub_sync.plan.errors import StaleDestinationIdError
-from infrahub_sync.plan.write_surface import PreparedWrite, Refusal, WriteGroupLimits
+from infrahub_sync.plan.write_surface import GroupedWriteDestination, PreparedWrite, Refusal, WriteGroupLimits
 from tests.adapters.test_infrahub_large_relationships import TagDestination
 from tests.adapters.test_infrahub_planned_write import (
     DEFAULT_DESTINATION_ID,
@@ -390,15 +390,30 @@ def test_an_operation_with_nine_peers_to_resolve_is_not_sent_alone() -> None:
     assert not prepare(adapter, operation, peers).alone
 
 
-def test_an_operation_of_a_kind_with_file_objects_is_sent_alone() -> None:
+@pytest.mark.parametrize("action", ["create", "update"])
+def test_an_operation_of_a_kind_with_file_objects_is_refused_before_any_request_as_before(action: str) -> None:
+    """Research R5: `save` refused every planned write of such a kind on the client; the refusal stays."""
     file_schema = SITE_SCHEMA.model_copy(update={"inherit_from": ["CoreFileObject"]})
     client = RecordingClient()
     client.live_schema = BranchSchema(hash="file", nodes={SITE_KIND: file_schema})
     client.schema.set_cache(client.live_schema)
-    adapter, _transport, peers = adapter_with(client)
+    adapter, transport, peers = adapter_with(client)
     adapter.schema = {SITE_KIND: file_schema}
+    operation = site_create() if action == "create" else site_update()
 
-    assert prepare(adapter, site_create(), peers).alone
+    with pytest.raises(ValueError, match=rf"^Cannot create {SITE_KIND} without file content") as raised:
+        adapter.apply_planned_operation(operation=operation, peers=peers)
+
+    assert str(raised.value) == (
+        f"Cannot create {SITE_KIND} without file content. Use upload_from_path() or upload_from_bytes() to "
+        "provide file content before saving."
+    )
+    assert transport.requests == []
+
+
+def test_the_infrahub_adapter_is_a_grouped_write_destination() -> None:
+    """Spec 040 FR-023: the engine applies the Infrahub destination in groups."""
+    assert isinstance(InfrahubAdapter.__new__(InfrahubAdapter), GroupedWriteDestination)
 
 
 def test_an_operation_with_a_pool_edge_is_sent_alone() -> None:

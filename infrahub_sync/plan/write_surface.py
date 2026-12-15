@@ -123,11 +123,17 @@ class GroupOutcome:
     was refused. `refused` holds Infrahub's refusal of each alias an error's `path[0]` names.
     `unconfirmed` holds each write whose outcome is not known, with the reason. A position is in
     at most one of the three.
+
+    `errors` holds, for a refused or unconfirmed position, the exception the one-at-a-time write
+    would have raised for it (Infrahub's `GraphQLError`, `StaleDestinationIdError`, the transport
+    error of the request). The engine reads it only to describe the failure and to chain it as the
+    cause, as the one-at-a-time loop does; it is not part of the outcome's equality.
     """
 
     confirmed: Mapping[int, str] = dataclass_field(default_factory=dict)
     refused: Mapping[int, Refusal] = dataclass_field(default_factory=dict)
     unconfirmed: Mapping[int, str] = dataclass_field(default_factory=dict)
+    errors: Mapping[int, BaseException] = dataclass_field(default_factory=dict, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         """Refuse a position named by more than one of the three mappings."""

@@ -1,0 +1,649 @@
+"""The grouped apply of a saved plan, with a destination double (spec 040, T009, T014, T017).
+
+The double prepares and answers each write without a server: `prepare_planned_write` resolves
+every peer through a resolver that knows only the nodes remembered so far, so an operation
+prepared before its peer's group was answered fails, and `send_planned_group` confirms each write
+with an id unless the case holds its group back with a gate. A gate is a `threading.Event` with a
+timeout, so a case never waits forever; a correct engine reaches the timeout only in the cases
+that prove it waited.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from functools import partial
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from infrahub_sdk.exceptions import GraphQLError
+
+from infrahub_sync.plan.canonical import canonical_json_bytes
+from infrahub_sync.plan.errors import OperationApplyFailedError, PeerNotFoundError
+from infrahub_sync.plan.identity import canonical_identity, operation_id
+from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
+from infrahub_sync.plan.write_surface import (
+    GroupedWriteDestination,
+    GroupOutcome,
+    PreparedWrite,
+    Refusal,
+    WriteGroupLimits,
+)
+from infrahub_sync.potenda import OPERATIONAL_APPLY_FAILURES, Potenda
+from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
+from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
+from tests.plan.ownership_fixtures import granted_ownership
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
+
+    from infrahub_sync.plan.models import ApplyRecord
+
+RUN_ID = "20261215T0900-4c1ab390"
+LOCATION = "LocationSite"
+DEVICE = "DcimDevice"
+GENERIC = "LocationGeneric"
+# Long enough for a worker thread to start on a loaded machine; reached only when the engine waits.
+GATE_TIMEOUT = 1.0
+
+
+def _key(kind: str, identity: Mapping[str, Any]) -> tuple[str, bytes]:
+    return (kind, canonical_json_bytes(canonical_identity(identity)))
+
+
+class _Resolver:
+    """Resolves only the peers remembered so far, or known before the apply."""
+
+    def __init__(self, known: Mapping[tuple[str, bytes], str] | None = None) -> None:
+        self.memo: dict[tuple[str, bytes], str] = dict(known or {})
+        self.threads: set[int] = set()
+
+    def remember(self, kind: str, identity: Mapping[str, Any], node_id: str) -> None:
+        self.threads.add(threading.get_ident())
+        self.memo[_key(kind, identity)] = node_id
+        # A peer of a generic kind is found by its identity in any kind.
+        self.memo[_key(GENERIC, identity)] = node_id
+
+    def resolve(self, *, peer_kind: str, identity: Mapping[str, Any], referring_operation_id: str) -> str:
+        found = self.memo.get(_key(peer_kind, identity))
+        if found is None:
+            msg = f"Operation {referring_operation_id!r}: no {peer_kind} matches {dict(identity)!r}."
+            raise PeerNotFoundError(msg, peer_kind=peer_kind)
+        return found
+
+
+class _Destination:  # pylint: disable=too-many-instance-attributes  # one record per observed fact
+    """A grouped-write destination double that records what it prepared and sent, and when."""
+
+    def __init__(  # noqa: PLR0913  # one keyword per behaviour a case varies
+        self,
+        *,
+        batch_size: int = 20,
+        concurrency: int = 5,
+        alone: Sequence[int] = (),
+        hold: Mapping[int, threading.Event] | None = None,
+        on_send: Callable[[_Destination, tuple[int, ...]], None] | None = None,
+        raise_at: Mapping[int, BaseException] | None = None,
+        prepare_waits: Mapping[int, threading.Event] | None = None,
+        on_answer: Callable[[tuple[int, ...]], None] | None = None,
+        refuse: Mapping[int, Exception] | None = None,
+        on_prepare: Callable[[int], None] | None = None,
+    ) -> None:
+        self.limits = WriteGroupLimits(batch_size=batch_size, concurrency=concurrency)
+        self.alone = frozenset(alone)
+        # A group whose first position is a key here waits for the event before it answers.
+        self.hold = dict(hold or {})
+        self.on_send = on_send
+        # The preparation of the operation at a position raises the exception given for it.
+        self.raise_at = dict(raise_at or {})
+        # The preparation of the operation at a position waits for the event given for it.
+        self.prepare_waits = dict(prepare_waits or {})
+        self.on_answer = on_answer
+        # The write at a position is refused by the destination, with the error given for it.
+        self.refuse = dict(refuse or {})
+        self.on_prepare = on_prepare
+        self.lock = threading.Lock()
+        self.groups: list[tuple[int, ...]] = []
+        self.answered: set[int] = set()
+        self.answer_order: list[tuple[int, ...]] = []
+        self.active = 0
+        self.max_active = 0
+        self.prepare_threads: set[int] = set()
+        self.violations: list[str] = []
+
+    def new_peer_resolver(self) -> _Resolver:  # noqa: PLR6301
+        return _Resolver()
+
+    def apply_planned_operation(self, *, operation: PlannedOperation, peers: Any) -> str:  # noqa: ANN401, PLR6301
+        del peers
+        msg = f"The grouped apply must not call apply_planned_operation ({operation.operation_id})."
+        raise AssertionError(msg)
+
+    def write_group_limits(self) -> WriteGroupLimits:
+        return self.limits
+
+    def prepare_planned_write(
+        self, *, operation: PlannedOperation, position: int, peers: _Resolver, existing_id: str | None
+    ) -> PreparedWrite:
+        self.prepare_threads.add(threading.get_ident())
+        if self.on_prepare is not None:
+            self.on_prepare(position)
+        if position in self.prepare_waits:
+            self.prepare_waits[position].wait(GATE_TIMEOUT)
+        if position in self.raise_at:
+            raise self.raise_at[position]
+        for reference in operation.relationships or ():
+            for peer in reference.peers:
+                peers.resolve(
+                    peer_kind=reference.peer_kind, identity=peer, referring_operation_id=operation.operation_id
+                )
+        return PreparedWrite(
+            position=position,
+            operation=operation,
+            mutation=f"{operation.kind}{'Update' if operation.action == 'update' else 'Create'}",
+            input_data={},
+            query={},
+            alone=position in self.alone,
+            known_id=existing_id or operation.destination_id,
+        )
+
+    def send_planned_group(self, writes: Sequence[PreparedWrite], stop: threading.Event) -> GroupOutcome:
+        del stop
+        positions = tuple(write.position for write in writes)
+        with self.lock:
+            self.groups.append(positions)
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        if self.on_send is not None:
+            self.on_send(self, positions)
+        gate = self.hold.get(positions[0])
+        if gate is not None:
+            gate.wait(GATE_TIMEOUT)
+        with self.lock:
+            self.active -= 1
+            self.answered.update(positions)
+            self.answer_order.append(positions)
+        if self.on_answer is not None:
+            self.on_answer(positions)
+        refused = [position for position in positions if position in self.refuse]
+        return GroupOutcome(
+            confirmed={position: f"node-{position}" for position in positions if position not in self.refuse},
+            refused={position: Refusal(message="Refused by the double.", wrote=None) for position in refused},
+            errors={position: self.refuse[position] for position in refused},
+        )
+
+    def existing_create_ids(self, operations: Sequence[PlannedOperation], peers: _Resolver) -> Mapping[str, Any]:
+        raise NotImplementedError
+
+
+class _Ownership:
+    """A write-lock double that counts its proofs and the threads they ran on."""
+
+    def __init__(self) -> None:
+        self.proofs = 0
+        self.threads: set[int] = set()
+
+    def before_operation(self) -> None:
+        self.proofs += 1
+        self.threads.add(threading.get_ident())
+
+    def after_final_operation(self) -> None:
+        self.threads.add(threading.get_ident())
+
+
+class _Progress:
+    """A progress observer double that records its calls, and checks that no commit runs ahead."""
+
+    def __init__(self, destination: _Destination) -> None:
+        self.destination = destination
+        self.calls: list[tuple[str, int]] = []
+        self.should_stop_calls = 0
+        self.threads: set[int] = set()
+
+    def committed(self, index: int, operation: PlannedOperation) -> None:
+        del operation
+        self.threads.add(threading.get_ident())
+        if index not in self.destination.answered:
+            self.destination.violations.append(f"committed {index} before its answer")
+        self.calls.append(("committed", index))
+
+    def kind_finished(self, index: int) -> None:
+        self.threads.add(threading.get_ident())
+        self.calls.append(("kind_finished", index))
+
+    def stopped(self, index: int) -> None:
+        self.calls.append(("stopped", index))
+
+    def should_stop(self) -> bool:
+        self.threads.add(threading.get_ident())
+        self.should_stop_calls += 1
+        return False
+
+
+def _operation(
+    name: str,
+    *,
+    kind: str = LOCATION,
+    tier: int = 0,
+    action: str = "create",
+    parent: tuple[str, str] | None = None,
+) -> PlannedOperation:
+    """One operation; `parent` is the (peer kind, name) of a cardinality-one reference."""
+    identity = {"name": name}
+    relationships = None
+    if parent is not None:
+        peer_kind, peer_name = parent
+        relationships = [
+            RelationshipReference(field="parent", peer_kind=peer_kind, cardinality="one", peers=[{"name": peer_name}])
+        ]
+    return PlannedOperation(
+        operation_id=operation_id(action, kind, identity),
+        action=action,  # ty: ignore[invalid-argument-type]
+        kind=kind,
+        identity=identity,
+        tier=tier,
+        payload=None if action == "delete" else dict(identity),
+        relationships=relationships,
+        destination_id="18d52a8a-7e7d-9bf5-3967-c51149d169da" if action == "update" else None,
+    )
+
+
+def _creates(count: int, *, kind: str = LOCATION, tier: int = 0) -> list[PlannedOperation]:
+    return [_operation(f"{kind}-{index}", kind=kind, tier=tier) for index in range(count)]
+
+
+def _report(progress: _Progress | None, call: Callable[[Any], object]) -> bool:
+    return False if progress is None else bool(call(progress))
+
+
+def _describe(exc: Exception | None, record: ApplyRecord) -> tuple[str, str, str | None]:
+    del exc, record
+    return "a refusal", "it wrote nothing", None
+
+
+def _hooks(progress: _Progress | None) -> ApplyHooks:
+    return ApplyHooks(
+        operational=OPERATIONAL_APPLY_FAILURES,
+        report=partial(_report, progress),
+        summarize=lambda exc: type(exc).__name__,
+        describe=_describe,
+    )
+
+
+def _apply(
+    destination: _Destination,
+    operations: Sequence[PlannedOperation],
+    *,
+    progress: _Progress | None = None,
+    ownership: _Ownership | None = None,
+    peers: _Resolver | None = None,
+) -> ApplyRecord:
+    return apply_in_groups(
+        destination=destination,  # ty: ignore[invalid-argument-type]
+        operations=operations,
+        first=0,
+        peers=peers or _Resolver(),
+        ownership=ownership or _Ownership(),
+        run_id=RUN_ID,
+        written_before=0,
+        hooks=_hooks(progress),
+    )
+
+
+def test_the_destination_double_is_a_grouped_write_destination() -> None:
+    assert isinstance(_Destination(), GroupedWriteDestination)
+
+
+def test_a_group_closes_at_the_batch_size() -> None:
+    destination = _Destination(batch_size=2, concurrency=1)
+
+    record = _apply(destination, _creates(5))
+
+    assert destination.groups == [(0, 1), (2, 3), (4,)]
+    assert len(record.applied_operations) == 5
+    assert record.last_sent_position == 4
+
+
+def test_a_group_closes_at_a_change_of_tier_and_the_next_tier_waits_for_every_group() -> None:
+    held = threading.Event()
+
+    def next_tier_sent(double: _Destination, positions: tuple[int, ...]) -> None:
+        if positions[0] == 2 and not {0, 1} <= double.answered:
+            double.violations.append("the next tier was sent before the first tier was answered")
+            held.set()
+
+    operations = [*_creates(2, tier=0), *_creates(2, kind=DEVICE, tier=1)]
+    destination = _Destination(batch_size=10, concurrency=5, hold={0: held}, on_send=next_tier_sent)
+
+    _apply(destination, operations)
+
+    assert destination.groups == [(0, 1), (2, 3)]
+    assert destination.violations == []
+
+
+def test_a_group_closes_before_an_operation_sent_alone() -> None:
+    destination = _Destination(batch_size=10, concurrency=1, alone=[2])
+
+    _apply(destination, _creates(4))
+
+    assert destination.groups == [(0, 1), (2,), (3,)]
+
+
+def test_a_group_closes_before_an_operation_whose_parent_of_the_same_kind_the_open_group_writes() -> None:
+    operations = [
+        _operation("site-a"),
+        _operation("parent"),
+        _operation("child", parent=(LOCATION, "parent")),
+        _operation("site-b"),
+    ]
+    destination = _Destination(batch_size=10, concurrency=5)
+
+    record = _apply(destination, operations)
+
+    # The child is prepared only after the parent's group was answered and remembered.
+    assert destination.groups == [(0, 1), (2, 3)]
+    assert record.failed_operation is None
+
+
+def test_a_group_closes_before_an_operation_whose_peer_a_group_in_flight_writes() -> None:
+    operations = [_operation("parent"), _operation("child", parent=(LOCATION, "parent"))]
+    child_prepared = threading.Event()
+    # The parent's group answers only once the child is prepared, or after the gate's timeout.
+    destination = _Destination(
+        batch_size=1,
+        concurrency=5,
+        hold={0: child_prepared},
+        on_prepare=lambda position: child_prepared.set() if position == 1 else None,
+    )
+
+    record = _apply(destination, operations)
+
+    assert destination.groups == [(0,), (1,)]
+    assert len(record.applied_operations) == 2
+
+
+def test_a_reference_to_a_generic_peer_kind_closes_the_group_on_the_identity_alone() -> None:
+    operations = [_operation("parent"), _operation("child", kind=DEVICE, parent=(GENERIC, "parent"))]
+    destination = _Destination(batch_size=10, concurrency=5)
+
+    record = _apply(destination, operations)
+
+    assert destination.groups == [(0,), (1,)]
+    assert len(record.applied_operations) == 2
+
+
+def test_a_child_before_its_parent_in_the_stored_order_stops_with_peer_not_found_as_before() -> None:
+    operations = [_operation("child", parent=(LOCATION, "parent")), _operation("parent")]
+    destination = _Destination(batch_size=10, concurrency=5)
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations)
+
+    assert isinstance(raised.value.__cause__, PeerNotFoundError)
+    record = raised.value.apply_record
+    assert record.failed_operation == operations[0].operation_id
+    assert record.failed_operation_wrote is False
+    assert record.applied_operations == ()
+    assert record.last_sent_position is None
+    assert destination.groups == []
+
+
+def test_a_file_object_refusal_of_the_preparation_propagates_unchanged_with_the_record() -> None:
+    """Research R5: the `ValueError` that `save` raised for a kind with file objects is still a defect."""
+    operations = _creates(3)
+    refusal = ValueError("Cannot create LocationSite without file content.")
+    second_group_sent = threading.Event()
+    destination = _Destination(
+        batch_size=1,
+        concurrency=1,
+        raise_at={2: refusal},
+        # The refusal comes once the group of position 1 is running, so that group is not cancelled.
+        prepare_waits={2: second_group_sent},
+        on_send=lambda _double, positions: second_group_sent.set() if positions == (1,) else None,
+    )
+
+    with pytest.raises(ValueError, match="without file content") as raised:
+        _apply(destination, operations)
+
+    assert raised.value is refusal
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert destination.groups == [(0,), (1,)]
+    assert record.applied_operations == (operations[0].operation_id, operations[1].operation_id)
+    assert record.last_sent_position == 1
+    assert record.failed_operation == operations[2].operation_id
+    assert record.failed_operation_wrote is None
+
+
+def test_a_refused_write_stops_the_apply_with_the_error_of_its_answer_as_the_cause() -> None:
+    """The exception the group's answer gives for a refused write describes the failure and is its cause."""
+    error = GraphQLError(errors=[{"message": "Refused by the double.", "path": ["m0"]}])
+    described: list[Exception | None] = []
+
+    def describe(exc: Exception | None, record: ApplyRecord) -> tuple[str, str, str | None]:
+        del record
+        described.append(exc)
+        return "a refusal", "it may have written", None
+
+    operations = _creates(3)
+    destination = _Destination(batch_size=1, concurrency=1, refuse={1: error})
+    hooks = ApplyHooks(
+        operational=OPERATIONAL_APPLY_FAILURES,
+        report=partial(_report, None),
+        summarize=lambda exc: type(exc).__name__,
+        describe=describe,
+    )
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        apply_in_groups(
+            destination=destination,  # ty: ignore[invalid-argument-type]
+            operations=operations,
+            first=0,
+            peers=_Resolver(),
+            ownership=_Ownership(),
+            run_id=RUN_ID,
+            written_before=0,
+            hooks=hooks,
+        )
+
+    assert raised.value.__cause__ is error
+    assert described == [error]
+    record = raised.value.apply_record
+    assert record.failed_operation == operations[1].operation_id
+    assert record.failed_operations[0].message == "Refused by the double."
+    assert record.applied_operations == (operations[0].operation_id,)
+    assert destination.groups == [(0,), (1,)]
+
+
+def test_a_recorded_delete_is_skipped_and_does_not_close_a_group() -> None:
+    operations = [_operation("a"), _operation("b", action="delete"), _operation("c")]
+    destination = _Destination(batch_size=2, concurrency=1)
+
+    record = _apply(destination, operations)
+
+    assert destination.groups == [(0, 2)]
+    assert record.skipped_delete_operations == (operations[1].operation_id,)
+    assert record.applied_operations == (operations[0].operation_id, operations[2].operation_id)
+
+
+def test_at_most_concurrency_groups_are_in_flight() -> None:
+    destination = _Destination(batch_size=1, concurrency=2)
+
+    record = _apply(destination, _creates(12))
+
+    assert destination.max_active <= 2
+    assert len(record.applied_operations) == 12
+
+
+def test_a_slow_first_group_holds_the_distance_between_its_first_operation_and_the_last_one_sent() -> None:
+    held = threading.Event()
+
+    def too_far(double: _Destination, positions: tuple[int, ...]) -> None:
+        # batch 2 x concurrency 3 = 6: positions 0 to 5 may be out; position 6 only after 0 and 1.
+        if positions[-1] >= 6 and not {0, 1} <= double.answered:
+            double.violations.append(f"group {positions} sent while the first group was not answered")
+            held.set()
+
+    destination = _Destination(batch_size=2, concurrency=3, hold={0: held}, on_send=too_far)
+
+    record = _apply(destination, _creates(10))
+
+    assert destination.violations == []
+    assert len(record.applied_operations) == 10
+
+
+def test_groups_answered_in_reverse_order_report_commits_in_stored_order() -> None:
+    second_answered, third_answered = threading.Event(), threading.Event()
+    answered = {(1,): second_answered, (2,): third_answered}
+
+    operations = [_operation("a"), _operation("b"), _operation("c", kind=DEVICE)]
+    destination = _Destination(
+        batch_size=1,
+        concurrency=3,
+        # The first group answers after the second, and the second after the third.
+        hold={0: second_answered, 1: third_answered},
+        on_answer=lambda positions: answered[positions].set() if positions in answered else None,
+    )
+    progress = _Progress(destination)
+
+    _apply(destination, operations, progress=progress)
+
+    assert destination.answer_order == [(2,), (1,), (0,)]
+    assert progress.calls == [
+        ("committed", 0),
+        ("committed", 1),
+        ("kind_finished", 1),
+        ("committed", 2),
+        ("kind_finished", 2),
+    ]
+    assert destination.violations == []
+
+
+def test_the_write_lock_and_progress_checks_run_once_per_group_on_the_dispatching_thread() -> None:
+    destination = _Destination(batch_size=2, concurrency=2)
+    progress = _Progress(destination)
+    ownership = _Ownership()
+    peers = _Resolver()
+
+    _apply(destination, _creates(5), progress=progress, ownership=ownership, peers=peers)
+
+    dispatching = {threading.get_ident()}
+    assert len(destination.groups) == 3
+    assert ownership.proofs == 3
+    assert progress.should_stop_calls == 3
+    assert ownership.threads == dispatching
+    assert progress.threads == dispatching
+    assert peers.threads == dispatching
+    assert destination.prepare_threads == dispatching
+
+
+def test_limits_one_and_one_send_one_operation_per_group_and_one_group_in_flight() -> None:
+    destination = _Destination(batch_size=1, concurrency=1)
+
+    record = _apply(destination, _creates(4))
+
+    assert destination.groups == [(0,), (1,), (2,), (3,)]
+    assert destination.max_active == 1
+    assert record.last_sent_position == 3
+
+
+def test_the_end_of_a_grouped_apply_logs_its_counts_and_no_value(caplog: pytest.LogCaptureFixture) -> None:
+    destination = _Destination(batch_size=2, concurrency=3)
+
+    with caplog.at_level(logging.INFO, logger="infrahub_sync.potenda.grouped_apply"):
+        _apply(destination, _creates(5))
+
+    lines = [record.getMessage() for record in caplog.records if record.name == "infrahub_sync.potenda.grouped_apply"]
+    assert len(lines) == 1
+    line = lines[0]
+    assert line.startswith("Grouped apply finished")
+    for part in (
+        f"run_id={RUN_ID}",
+        "groups_sent=3",
+        "batch_size=2",
+        "concurrency=3",
+        "applied=5",
+        "failed=0",
+        "unconfirmed=0",
+    ):
+        assert part in line
+    assert "LocationSite-" not in line
+
+
+def test_a_failed_grouped_apply_logs_its_counts_too(caplog: pytest.LogCaptureFixture) -> None:
+    operations = [_operation("child", parent=(LOCATION, "parent"))]
+
+    with (
+        caplog.at_level(logging.INFO, logger="infrahub_sync.potenda.grouped_apply"),
+        pytest.raises(OperationApplyFailedError),
+    ):
+        _apply(_Destination(), operations)
+
+    lines = [record.getMessage() for record in caplog.records if record.name == "infrahub_sync.potenda.grouped_apply"]
+    assert len(lines) == 1
+    assert "groups_sent=0" in lines[0]
+    assert "failed=1" in lines[0]
+
+
+# Through `Potenda.apply_plan` (T014) -----------------------------------------------------------
+
+
+def _potenda(run_directory: Path, destination: object) -> Potenda:
+    return Potenda(
+        source=SimpleNamespace(top_level=[]),  # ty: ignore[invalid-argument-type]
+        destination=destination,  # ty: ignore[invalid-argument-type]
+        config=None,  # ty: ignore[invalid-argument-type]
+        top_level=["BuiltinTag"],
+        run_dir=run_directory,
+        run_id=RUN_ID,
+    )
+
+
+def _artifact(tmp_path: Path) -> tuple[Path, list[str]]:
+    directory = tmp_path / RUN_ID
+    directory.mkdir(parents=True)
+    records = [
+        operation_record(identity={"name": "alpha"}),
+        operation_record(action="delete", identity={"name": "bravo"}),
+        operation_record(action="update", identity={"name": "charlie"}),
+        operation_record(identity={"name": "delta"}),
+    ]
+    write_artifact(directory, records, run_id=RUN_ID, source_snapshot=[])
+    return directory, [str(record["operation_id"]) for record in records]
+
+
+@pytest.mark.parametrize(("batch_size", "concurrency", "groups"), [(1, 1, 3), (20, 5, 1)])
+def test_apply_plan_applies_a_grouped_destination_in_groups_at_every_limit(
+    tmp_path: Path, batch_size: int, concurrency: int, groups: int
+) -> None:
+    directory, (alpha, bravo, charlie, delta) = _artifact(tmp_path)
+    destination = _Destination(batch_size=batch_size, concurrency=concurrency)
+
+    record = _potenda(directory, destination).apply_plan(config_version=CONFIG_VERSION, ownership=granted_ownership())
+
+    assert len(destination.groups) == groups
+    assert record.applied_operations == (alpha, charlie, delta)
+    assert record.skipped_delete_operations == (bravo,)
+    assert record.last_sent_position == 3
+    assert record.failed_operation is None
+
+
+def test_apply_plan_keeps_the_one_at_a_time_loop_for_a_destination_without_grouped_writes(tmp_path: Path) -> None:
+    directory, (alpha, _bravo, charlie, delta) = _artifact(tmp_path)
+    dispatched: list[str] = []
+
+    class _OneAtATime:
+        def new_peer_resolver(self) -> _Resolver:  # noqa: PLR6301
+            return _Resolver()
+
+        def apply_planned_operation(self, *, operation: PlannedOperation, peers: Any) -> str:  # noqa: ANN401, PLR6301
+            del peers
+            dispatched.append(operation.operation_id)
+            return "node"
+
+    record = _potenda(directory, _OneAtATime()).apply_plan(config_version=CONFIG_VERSION, ownership=granted_ownership())
+
+    assert dispatched == [alpha, charlie, delta]
+    assert record.applied_operations == (alpha, charlie, delta)
+    assert record.last_sent_position is None

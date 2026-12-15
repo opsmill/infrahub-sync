@@ -212,6 +212,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
     from infrahub_sync.plan.peer_resolver import PeerResolver as PeerResolverProtocol
+    from infrahub_sync.plan.write_surface import ExistingNode
 
     # The attributes and the relationships (with each peer's schema) the configuration maps for
     # one node kind, as `InfrahubAdapter._mapped_fields` returns them.
@@ -2644,6 +2645,16 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 "relationship the operation does not name may render. No write was made for this operation."
             )
             raise ReviewedPayloadFieldMissingError(msg)
+        if node_schema.supports_file_object:
+            # Before spec 040, `save(allow_upsert=True)` refused every planned write of such a kind
+            # on the client, before any request, because a planned payload carries no file content
+            # (research R5). The same refusal, with the SDK's class and text, at the same point:
+            # after every check of the write, where `save` ran.
+            msg = (
+                f"Cannot create {node_schema.kind} without file content. Use upload_from_path() or "
+                "upload_from_bytes() to provide file content before saving."
+            )
+            raise ValueError(msg)
         # Built here, on the dispatching thread, so a worker thread finds them ready: the client of
         # mutation requests, and the values a refusal's message is redacted with (the registry of
         # the run's secrets is a context variable, which a worker thread does not inherit).
@@ -2656,6 +2667,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             input_data=input_data,
             query=node._generate_mutation_query(),
             deltas=tuple(deltas),
+            # A kind with file object support is refused above, so that case is not reached here
+            # (research R5).
             alone=large or pool_edge or node_schema.supports_file_object,
             known_id=known_id,
         )
@@ -2675,7 +2688,24 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         `stop` before every request and sends nothing once it is set.
         """
         answer = self._send_group(writes=writes, stop=stop)
-        return GroupOutcome(confirmed=answer.confirmed, refused=answer.refused, unconfirmed=answer.unconfirmed)
+        return GroupOutcome(
+            confirmed=answer.confirmed, refused=answer.refused, unconfirmed=answer.unconfirmed, errors=answer.raises
+        )
+
+    def existing_create_ids(  # the read of T027 will use the adapter
+        self, operations: Sequence[PlannedOperation], peers: PeerResolverProtocol
+    ) -> Mapping[str, ExistingNode]:
+        """For each create of a resume, whether a node already holds its key (spec 040, research R10).
+
+        Not written yet: task T027 of spec 040 adds the read. The engine calls it only for a resume
+        (`apply_plan(..., resume=True)`, task T028), which does not exist yet, so no apply reaches it.
+
+        Raises:
+            NotImplementedError: always, until task T027.
+        """
+        _ = operations, peers
+        msg = "The resume's existence check of planned creates is not implemented yet (spec 040, task T027)."
+        raise NotImplementedError(msg)
 
     def _mutation_client(self) -> InfrahubClientSync:
         """The SDK client of mutation requests: the adapter client's configuration, without its resends.

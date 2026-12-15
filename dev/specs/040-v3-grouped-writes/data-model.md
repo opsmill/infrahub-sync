@@ -40,6 +40,7 @@ raw answer: its status, its headers, `data` and `errors` (research R4).
 | `confirmed` | Mapping[position, str] | The node id Infrahub answered in `data` for each confirmed write, deltas included, also when another alias of the group was refused. |
 | `refused` | Mapping[position, Refusal] | Infrahub's message for each alias an error's `path[0]` names, and `wrote` (`False` only when proven, see research R1). A group whose resends after a shed HTTP 429 are used up, whose wait before a resend ended on the stop signal, or whose request was not sent because the stop signal was set, is refused with `wrote = False`. |
 | `unconfirmed` | Mapping[position, str] | The writes whose outcome is not known, with the reason: transport failure, timeout, a body that is not JSON, an HTTP 429 without the shed marker, an alias that the answer neither confirms nor refuses, an error that names no alias, delta pages cut short by the stop signal. |
+| `errors` | Mapping[position, exception] | For a refused or unconfirmed write, the exception the one-at-a-time write raised for it. The engine reads it only to describe the failure and to chain it as the cause. Not part of the outcome's equality (research R9, finding during implementation). |
 
 A defect (an error that is neither an `infrahub_sdk.exceptions.Error` nor an HTTP or transport error)
 propagates to the dispatching thread unchanged, as today.
