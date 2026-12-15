@@ -240,6 +240,7 @@ _DEFAULT_RATE_LIMIT_BACKOFF_MAX = 60.0
 _ADMISSION_HEADER = "X-Infrahub-Admission"
 _ADMISSION_SHED = "shed"
 _HTTP_TOO_MANY_REQUESTS = 429
+_HTTP_OK = 200
 # The tracker of a group request (research R4).
 _GROUP_TRACKER = "mutation-planned-group"
 # The resend of one write after a transient database error, the product owner's decision of
@@ -3050,10 +3051,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             return answer
         parsed = _ParsedAnswer.of(body, len(writes))
         # A write refused with a transient database error is sent again alone, after the others are read.
+        # Infrahub answers an alias's error inside HTTP 200; any other status proves nothing (FR-021).
         transient = [
             write
             for index, write in enumerate(writes)
             if parsed.read_alias(answer, write, index, request=(query, variables), secrets=secrets)
+            and response.status_code == _HTTP_OK
         ]
         for write in transient:
             self._resend_after_transient_error(write=write, stop=stop, answer=answer, secrets=secrets)
@@ -3093,7 +3096,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                     write, f"The resend after a transient database error failed: {type(exc).__name__}.", exc
                 )
                 return
-            if not _ParsedAnswer.of(body, 1).read_alias(answer, write, 0, request=(query, variables), secrets=secrets):
+            again = _ParsedAnswer.of(body, 1).read_alias(answer, write, 0, request=(query, variables), secrets=secrets)
+            if not again or response.status_code != _HTTP_OK:
                 return
 
     def _send_deltas(

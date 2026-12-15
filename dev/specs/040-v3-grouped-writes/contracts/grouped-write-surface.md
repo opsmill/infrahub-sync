@@ -67,7 +67,7 @@ mutation ($v1: ..., $v2: ...) {
 - A `NODE_NOT_FOUND` with `http_status` 404 in the error whose `path[0]` is the alias of an `Update`:
   `StaleDestinationIdError`, `wrote = False`, subject to research R1. Only that error is read, never the
   class of an exception or the other errors of the answer.
-- A write whose alias has one error, with `extensions.code` `UNDEFINED_ERROR` and a message that is exactly
+- A write whose alias, in an HTTP 200 answer, has one error, with `extensions.code` `UNDEFINED_ERROR` and a message that is exactly
   that of a Neo4j transient error class (research R1, today only `Neo.TransientError.Transaction.Outdated`),
   and whose `PreparedWrite.transient_resend` is true, is sent again alone, as alias `m0` of a request of
   its own, at most 3 times, after `stop.wait` of 0.25 s to 0.5 s, 0.5 s to 1 s, then 1 s to 2 s (spec D15,

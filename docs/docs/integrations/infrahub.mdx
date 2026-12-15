@@ -150,12 +150,12 @@ Groups shorten an apply that writes many nodes, and they add load on the Infrahu
 
 | Case | One write at a time (1 and 1) | Groups (20 and 5) |
 |------|-------------------------------|-------------------|
-| First sync, 10,213 creates: apply time, median | 260 s | 119 s |
+| First sync, 10,213 creates: apply time, median | 260 s | 119 s and 143 s, in two sets of measurements |
 | First sync: write requests | 10,213 | 512 |
 | First sync: Infrahub server CPU, median (highest) | 64 % (80 %) | 80 % to 97 % (187 % to 242 %) |
 | First sync: Infrahub database CPU, median (highest) | 39 % to 41 % (162 % to 168 %) | 80 % to 88 % (338 % to 377 %) |
 | First sync: HTTP 429 answers | 0 | 0 |
-| A sync of 92 changes: apply time, median | 12.3 s | 12.7 s |
+| A sync of 92 changes: apply time, median | 12.3 s | 12.7 s and 13.6 s, in two sets of measurements |
 
 - Before the apply sent such writes again, 2 of 6 first syncs with groups stopped because Infrahub refused one create with an error of its database (HTTP status 500 for that create; one message asked to retry the transaction). The apply now sends again a write that Infrahub refuses with that error: see [A database error that asks for a retry](#a-database-error-that-asks-for-a-retry). None of the first syncs at 1 and 1 stopped.
 - A sync with few changes is not shorter with groups: most of its time is spent reading the peers of each operation, one query at a time, before the operation is written.
@@ -173,7 +173,7 @@ The number of new sends is `rate_limit_max_retries` when the sync configuration 
 
 ### A database error that asks for a retry
 
-When several requests write at the same time, the Infrahub database can refuse one write because the data it read changed meanwhile. Infrahub then answers, for that write only, "The transaction read outdated data and cannot be recovered due to concurrent data modification. Retry the transaction." The database undid that write, so the apply sends the same create or update again, alone, up to 3 times, after a wait of at most 0.5 s, 1 s, then 2 s. When the apply stops, for example because the run is cancelled, no write is sent again. A write still refused after 3 new sends stops the apply, as any other refused write. The run records how many writes were sent again (`transient_resends`). No setting changes this.
+When several requests write at the same time, the Infrahub database can refuse one write because the data it read changed meanwhile. Infrahub then answers, for that write only, "The transaction read outdated data and cannot be recovered due to concurrent data modification. Retry the transaction." The database undid that write, so the apply sends the same create or update again, alone, up to 3 times, after a wait of at most 0.5 s, 1 s, then 2 s. When the apply stops, for example because the run is cancelled, no write is sent again. A write still refused after 3 new sends stops the apply, as any other refused write. The run records how many times a write was sent again (`transient_resends`). No setting changes this.
 
 Only that message counts, because Infrahub's answer does not include the database's error code. Other database errors, such as "50N42: Unexpected error has occurred. See debug log for details.", stop the apply. A write of a group or a thread, a write that sets profiles, and a write that takes a value from a resource pool are not sent again, because for those Infrahub reads or writes the database again after the write.
 

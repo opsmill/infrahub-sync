@@ -1431,6 +1431,7 @@ def test_a_named_operation_not_written_beside_an_unconfirmed_one_is_ambiguous(
         failed_operations=(_refused("op-first", wrote=False),),
         unconfirmed_operations=("op-second",),
         last_sent_position=41,
+        transient_resends=2,
     )
     evidence, stored = _apply_failure_outcome(
         monkeypatch,
@@ -1446,8 +1447,9 @@ def test_a_named_operation_not_written_beside_an_unconfirmed_one_is_ambiguous(
     assert stored.phase == "apply-interrupted"
     assert evidence["unconfirmed_operations"] == ["op-second"]
     assert evidence["last_sent_position"] == 41
+    assert evidence["transient_resends"] == 2
     assert [failed["operation_id"] for failed in evidence["failed_operations"]] == ["op-first"]
-    for key in ("failed_operations", "unconfirmed_operations", "last_sent_position"):
+    for key in ("failed_operations", "unconfirmed_operations", "last_sent_position", "transient_resends"):
         assert stored.summary[key] == evidence[key]
 
 

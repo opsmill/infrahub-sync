@@ -154,7 +154,7 @@ runs in its own transaction, which the database rolls back on that error, so it 
   carries no server message, such as `SessionExpired`, `ServiceUnavailable` or `IncompleteCommit`, the last
   of which means the outcome of a commit is not known. It names no transient error class. It was answered for
   `IpamPrefixCreate`, whose server retry catches every `TransientError`, so it was not one.
-- So the adapter counts as transient only an alias with exactly one error, whose code is `UNDEFINED_ERROR`
+- So the adapter counts as transient only an alias of an HTTP 200 answer with exactly one error, whose code is `UNDEFINED_ERROR`
   and whose message is exactly one of the messages that a server log tied to a `Neo.TransientError.*` code.
   Today that is only the `Transaction.Outdated` message. Any other error stays refused with `wrote = None`.
   This is a match on a message text, not on a code, because the answer holds no code; the driver documents
@@ -164,9 +164,12 @@ runs in its own transaction, which the database rolls back on that error, so it 
   in a second write when the node has profiles (`core/node/create.py`); `build_graphql_response` reads
   nothing for the selection `ok object { id }` (`Node.to_graphql`); and `emit_node_mutation_events` reads the
   database only for a group with member changes (`collect_ancestors`, `groups/parsers.py`) and for a thread
-  (`events/generator.py`). An update's `@retry_db_transaction` covers its transaction and its answer. So a
-  transient error of a plain create or update comes from before or inside its transaction, which the database
-  rolls back. The adapter therefore does not send again a write of a kind that inherits `CoreGroup` or
+  (`events/generator.py`). An update's `@retry_db_transaction` covers its transaction and its answer. This
+  structure is the same at 1.12.5 (`create_node`, `build_graphql_response`, the group and thread reads). At
+  1.12.5 the events also read the labels of the node's peers after the commit
+  (`core/changelog/relationship_getter.py`, `enrichment.py`), but that read runs under `log_exception_guard`,
+  which logs and absorbs any exception, so it cannot fail the alias. So a transient error of a plain create or
+  update comes from before or inside its transaction, which the database rolls back. The adapter therefore does not send again a write of a kind that inherits `CoreGroup` or
   `CoreThread`, a write that sets `profiles`, or a write that allocates from a resource pool, whose allocation
   this reading did not follow (`PreparedWrite.transient_resend`).
 - An HTTP 500 for the whole request comes from an exception that escaped the GraphQL handler, written by

@@ -1463,3 +1463,15 @@ def test_an_ordinary_create_and_update_may_be_sent_again() -> None:
 
     assert prepare(adapter, site_create(), peers).transient_resend
     assert prepare(adapter, site_update(), peers, 1).transient_resend
+
+
+def test_an_answer_other_than_http_200_is_never_read_as_a_transient_refusal() -> None:
+    """FR-021: Infrahub answers an alias's error inside HTTP 200; any other status proves nothing about the write."""
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_answer(500, body=_database_error("m1"))))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 1
+    assert outcome.resends == 0
+    assert outcome.refused == {1: Refusal(message=OUTDATED, wrote=None)}
