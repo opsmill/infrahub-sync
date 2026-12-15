@@ -3,11 +3,11 @@ title: Container image
 description: Find the tag to pull, the supported platforms, the paths the image writes to, and the commands that check the signature and the bills of materials.
 ---
 
-In every installation, the Sync API, the Prefect server, the worker and the start-up job run from
-the Infrahub Sync container image, and PostgreSQL and the object storage run from their own images.
-In the Docker Compose installation, the start-up job is the `sync-bootstrap` service, the CLI also
-runs from the Infrahub Sync image, and the Sync API serves the web interface. Its `db-bootstrap` job runs from
-the PostgreSQL image, and its `object-store-init` job runs from the object storage image.
+In installations that use the bundled PostgreSQL and object storage, the Sync API, the Prefect server,
+the worker and the start-up job run from the Infrahub Sync image. In Docker Compose, the bundled
+`db-bootstrap` job runs from the PostgreSQL image and the bundled `object-store-init` job runs from
+the object storage image; the CLI also runs from the Infrahub Sync image and the Sync API serves
+the web interface.
 In a Kubernetes release, the start-up job is the bootstrap Job
 ([What a Kubernetes release contains](./overview.mdx#what-a-kubernetes-release-contains)). You
 approve and pin the Infrahub Sync image, and that approval covers each part that runs from it. Look here for the tag to pull, the platforms,
