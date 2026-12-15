@@ -15,12 +15,12 @@ active. The wait has two parts of almost equal size:
 - 6.6 s, 51 %: the mutation of each operation. At this commit each create and each update is one upsert
   (`node.save(allow_upsert=True)`, which the SDK sends through its `create` method), sent alone, 92 requests, about 71 ms each.
 - 6.2 s, 48 %: peer resolution. `PeerResolver.resolve` sends one query for each peer that the apply has not
-  written itself (`_query`, SDK `filters`), 137 queries, about 45 ms each. In a `changed` apply almost every
+  written itself (`_query`, SDK `filters`): at most 136 of the 137 queries of the apply window, about 45 ms each. In a `changed` apply almost every
   peer is a node of the cold sync, so the memo of the resolver does not hold it, and `prime` does not run,
   because it runs only when an operation has at least `_LARGE_RELATIONSHIP_PEERS` peers that are not resolved.
 
 So the 143 ms for each write are, on average, about 71 ms for the write itself and 67 ms for 1.5 peer reads
-sent before it, one after the other, on the thread that writes.
+sent before it, one after the other, on the thread that writes. The 137 queries are those of the apply window; one of them is the read of `check_plan` (`validate_planned_payload_fields`), so at most 136 are peer reads.
 
 ## Split of the apply
 
@@ -40,8 +40,7 @@ was not waiting.
 - In parts (a) and (b), almost every sample is inside `httpx` and `httpcore`, waiting for the answer of
   Infrahub.
 - The current-node reads of ADR 0074 updates (research R8, known limit) do not appear: no sample shows a read
-  outside `resolve` and `check_plan`. The change file of tier M holds no update with a large relationship, so
-  this profile does not measure them.
+  outside `resolve` and `check_plan`. This profile therefore does not measure them.
 
 ## Requests to Infrahub during the apply
 
@@ -53,8 +52,8 @@ From the request capture, between the plan-review checkpoint and the end of the 
 | `POST /graphql/main`, GraphQL query | 137 |
 | `GET /api/schema` | 2 |
 
-One mutation for each operation, and 1.5 queries for each operation on average. The profile places every
-query of the apply under `resolve`, apart from the one read of `check_plan`.
+One mutation for each operation, and 1.5 queries for each operation on average. The profile shows no query
+sent from the apply outside `resolve` and the one read of `check_plan`.
 
 ## CPU of the containers during the apply
 
@@ -62,7 +61,7 @@ query of the apply under `resolve`, apart from the one read of `check_plan`.
 of the Infrahub database was 59 % of one CPU, of the Infrahub server 26 %, and of the Sync worker 3 %. No
 container used a whole CPU.
 
-## What this means for grouped writes
+## Grouped writes shorten the mutations, not the peer reads
 
 - Grouping the mutations can shorten part (a). It does not shorten part (b) as long as each peer read is sent
   alone before its operation is prepared: in the grouped loop, peer resolution runs on the dispatching thread
@@ -99,3 +98,5 @@ container used a whole CPU.
 - Which peer kinds the 137 queries read: the capture does not keep the bodies.
 - The split on another machine, with another Infrahub version, or with a change file that holds large
   relationship updates: one profiled run only.
+- Whether a query of the window was sent outside the apply, for example by the progress saving: the capture
+  does not name the caller.
