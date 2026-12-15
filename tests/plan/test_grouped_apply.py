@@ -31,6 +31,7 @@ from infrahub_sync.plan.write_surface import (
     WriteGroupLimits,
 )
 from infrahub_sync.potenda import OPERATIONAL_APPLY_FAILURES, Potenda
+from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
 from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
 from tests.plan.ownership_fixtures import granted_ownership
@@ -178,16 +179,23 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         raise NotImplementedError
 
 
-class _Ownership:
-    """A write-lock double that counts its proofs and the threads they ran on."""
+class _LockLostError(RuntimeError):
+    """The failure the write-lock double raises when its hold is gone."""
 
-    def __init__(self) -> None:
+
+class _Ownership:
+    """A write-lock double that counts its proofs and the threads they ran on; it can lose its hold."""
+
+    def __init__(self, *, lose_at: int | None = None) -> None:
         self.proofs = 0
         self.threads: set[int] = set()
+        self.lose_at = lose_at
 
     def before_operation(self) -> None:
         self.proofs += 1
         self.threads.add(threading.get_ident())
+        if self.lose_at is not None and self.proofs >= self.lose_at:
+            raise _LockLostError
 
     def after_final_operation(self) -> None:
         self.threads.add(threading.get_ident())
@@ -196,8 +204,9 @@ class _Ownership:
 class _Progress:
     """A progress observer double that records its calls, and checks that no commit runs ahead."""
 
-    def __init__(self, destination: _Destination) -> None:
+    def __init__(self, destination: _Destination, *, stop_at: int | None = None) -> None:
         self.destination = destination
+        self.stop_at = stop_at
         self.calls: list[tuple[str, int]] = []
         self.should_stop_calls = 0
         self.threads: set[int] = set()
@@ -219,7 +228,7 @@ class _Progress:
     def should_stop(self) -> bool:
         self.threads.add(threading.get_ident())
         self.should_stop_calls += 1
-        return False
+        return self.stop_at is not None and self.should_stop_calls >= self.stop_at
 
 
 def _operation(
@@ -272,22 +281,24 @@ def _hooks(progress: _Progress | None) -> ApplyHooks:
     )
 
 
-def _apply(
+def _apply(  # noqa: PLR0913  # one keyword per input a case varies
     destination: _Destination,
     operations: Sequence[PlannedOperation],
     *,
     progress: _Progress | None = None,
     ownership: _Ownership | None = None,
     peers: _Resolver | None = None,
+    first: int = 0,
+    written_before: int = 0,
 ) -> ApplyRecord:
     return apply_in_groups(
         destination=destination,  # ty: ignore[invalid-argument-type]
         operations=operations,
-        first=0,
+        first=first,
         peers=peers or _Resolver(),
         ownership=ownership or _Ownership(),
         run_id=RUN_ID,
-        written_before=0,
+        written_before=written_before,
         hooks=_hooks(progress),
     )
 
@@ -454,6 +465,50 @@ def test_a_refused_write_stops_the_apply_with_the_error_of_its_answer_as_the_cau
     assert record.failed_operations[0].message == "Refused by the double."
     assert record.applied_operations == (operations[0].operation_id,)
     assert destination.groups == [(0,), (1,)]
+
+
+def test_should_stop_before_the_second_group_stops_with_the_record_and_sends_nothing_more() -> None:
+    operations = _creates(3)
+    destination = _Destination(batch_size=1, concurrency=1)
+    progress = _Progress(destination, stop_at=2)
+
+    with pytest.raises(ApplyProgressLostError) as raised:
+        _apply(destination, operations, progress=progress)
+
+    record = raised.value.apply_record
+    assert destination.groups == [(0,)]
+    assert record.applied_operations == (operations[0].operation_id,)
+    assert record.last_sent_position == 0
+    assert record.failed_operation is None
+    assert progress.calls == [("committed", 0), ("stopped", 1)]
+
+
+def test_a_lost_write_lock_before_the_second_group_is_raised_unchanged_with_the_record() -> None:
+    operations = _creates(3)
+    destination = _Destination(batch_size=1, concurrency=1)
+    progress = _Progress(destination)
+
+    with pytest.raises(_LockLostError) as raised:
+        _apply(destination, operations, progress=progress, ownership=_Ownership(lose_at=2))
+
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert destination.groups == [(0,)]
+    assert record.applied_operations == (operations[0].operation_id,)
+    assert record.failed_operation is None
+    assert progress.calls[-1] == ("stopped", 1)
+
+
+def test_a_resume_prepares_nothing_before_first_and_counts_the_writes_before_it() -> None:
+    operations = _creates(4)
+    destination = _Destination(batch_size=2, concurrency=1)
+    progress = _Progress(destination)
+
+    record = _apply(destination, operations, progress=progress, first=2, written_before=2)
+
+    assert destination.groups == [(2, 3)]
+    assert record.applied_operations == (operations[2].operation_id, operations[3].operation_id)
+    assert record.operations_written == 4
+    assert [call for call in progress.calls if call[0] == "committed"] == [("committed", 2), ("committed", 3)]
 
 
 def test_a_recorded_delete_is_skipped_and_does_not_close_a_group() -> None:
