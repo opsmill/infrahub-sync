@@ -185,10 +185,10 @@ duplicates; a missing `scope member` gives `[]`. An entry without `vdom` whose `
 the warning of FR-036.
 
 `protected_vdoms` is `install_targets` minus the pairs that another package of the same ADOM runs: when a pair is an
-install target of two or more packages of the ADOM, it stays only in the one package whose `path` equals the `pkg`
-of the package status row for that `dev` and `vdom`, or, when no `path` matches, the one package whose `name` equals it.
-When the status row names none of those packages, or names more than one (two packages with the same name in
-different folders), the pair stays in all of them and the conflict is not counted as resolved.
+install target of two or more packages of the ADOM, it stays only in the package whose `name` or `path` equals the
+`pkg` of the package status row for that `dev` and `vdom`. When the status row names none of those packages, or more
+than one (the status holds no folder, so two packages with the same name in different folders both match), the pair
+stays in all of them and the conflict is not counted as resolved.
 
 ### Adapter settings
 

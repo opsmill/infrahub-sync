@@ -54,7 +54,7 @@ username/password and is sent as `Authorization: Bearer <token>`.
 | `username`, `password` | Required without token | Session credentials. |
 | `token` | Required without session credentials | API key. |
 | `verify_ssl` | `true` | Verify the TLS certificate. |
-| `adoms` | All ADOMs | Names of the ADOMs to read. An empty list is rejected. A missing ADOM stops the run. |
+| `adoms` | All ADOMs | Names of the ADOMs to read. An empty list is rejected. A missing ADOM stops the run. Set it when FortiManager has ADOMs for other Fortinet products: the adapter does not filter ADOMs by product. |
 | `page_size` | `50` | Positive integer count for offset pagination. |
 | `timeout` | `120` | Positive seconds per HTTP request. |
 
@@ -93,6 +93,8 @@ zones. Mapped fields that a transform writes are requested too, so a transform
 that returns `None` keeps the FortiManager value. Synthetic fields are not requested.
 The adapter never selects `adm_pass`, `adm_usr`, `psk`, `private_key`, `password`,
 `eap-password` or `pptp-password` and removes them from received rows recursively.
+A transform that reads `record` sends the request without `fields`, so FortiManager
+can return those fields; the adapter still removes them before mapping.
 Filters and transforms apply only on the source side.
 
 ### Normalized interfaces
@@ -150,8 +152,8 @@ inventory, reusing its cache. A device in that ADOM means its `root` VDOM; a dev
 group is omitted and counted in a warning.
 
 `protected_vdoms` starts with those targets. When several packages in one ADOM
-target the same pair, only the package whose path, or else whose name, matches
-the status row's `pkg` keeps the pair. The status value does not affect this
+target the same pair, only the package whose name or path matches the status
+row's `pkg` keeps the pair. The status value does not affect this
 choice. Without a status row that matches exactly one package, all candidate
 packages keep the pair. A single warning
 reports the number of shared pairs, the number resolved by status, omitted device
@@ -187,7 +189,7 @@ transforms:
 ```yaml
 transforms:
   - field: member_keys
-    expression: "{{ interface | fmg_keys(device ~ '__' ~ vdom) }}"
+    expression: "{{ interface | fmg_keys(device ~ '__' ~ vdom) | sort(case_sensitive=True) }}"
 ```
 
 The filter constructs reference keys without changing the original API fields.

@@ -74,6 +74,7 @@ class CaptureSession:
         assert url == "https://192.0.2.10/jsonrpc"
         assert kwargs["headers"]["Content-Type"] == "application/json"
         assert kwargs["allow_redirects"] is False
+        assert isinstance(kwargs["auth"], fmg._ExplicitAuth)  # Blocks .netrc credentials on every request.
         payload = kwargs["json"]
         self.requests.append(deepcopy(kwargs))
         endpoint = payload["params"][0]["url"]
@@ -435,7 +436,7 @@ def test_local_id(monkeypatch: pytest.MonkeyPatch) -> None:
     assert instance.cursor_tier_for("Firewall") is CursorTier.NONE
 
 
-@pytest.mark.parametrize("failure", [429, 502, 503, 504, "timeout", "connection", "tls", 500, 403, 401])
+@pytest.mark.parametrize("failure", [429, 502, 503, 504, "timeout", "connection", "chunked", "tls", 500, 403, 401])
 def test_retry_policy(monkeypatch: pytest.MonkeyPatch, failure: int | str) -> None:
     instance, fake = client(monkeypatch)
     waits: list[float] = []
@@ -448,6 +449,7 @@ def test_retry_policy(monkeypatch: pytest.MonkeyPatch, failure: int | str) -> No
         error = {
             "timeout": requests.Timeout,
             "connection": requests.ConnectionError,
+            "chunked": requests.exceptions.ChunkedEncodingError,
             "tls": requests.exceptions.SSLError,
         }
         answer = error[failure]("secret must never appear")
@@ -632,6 +634,7 @@ def test_fake_field_selection_matches_captures(filename: str) -> None:
         "https://192.0.2.10/jsonrpc",
         json=expected["request"]["body"],
         headers={"Content-Type": "application/json"},
+        auth=fmg._ExplicitAuth(None),
         allow_redirects=False,
     )
     assert response.json()["result"][0]["data"] == expected["body"]["result"][0]["data"]
@@ -1170,7 +1173,7 @@ def test_package_example_transforms(monkeypatch: pytest.MonkeyPatch) -> None:
     result = fmg.FortimanagersyncModel.transform_records(deepcopy(original), mapping)
     for source, transformed in zip(original, result, strict=True):
         settings = source["package settings"]
-        assert transformed["package_name"] == f"{source['name']} (adom-b)"
+        assert transformed["package_name"] == f"{source['path']} (adom-b)"
         assert transformed["central_nat_on"] == (settings.get("central-nat") == 1)
         assert transformed["consolidated_on"] == (settings.get("consolidated-firewall-mode") == 1)
         assert transformed["ngfw"] == {0: "profile_based", 1: "policy_based"}.get(
@@ -1243,7 +1246,7 @@ def test_repeated_full_page_stops_paging(monkeypatch: pytest.MonkeyPatch) -> Non
     page = capture("dvmdb_adom__page1_nofields.json")
     page["body"]["result"][0]["data"] = page["body"]["result"][0]["data"][:2]
     fake.queued = [deepcopy(page), deepcopy(page)]
-    with pytest.raises(fmg.FortimanagerError, match=r"dvmdb/adom: page at offset 2 repeats"):
+    with pytest.raises(fmg.FortimanagerError, match=r"dvmdb/adom: page at offset 2 holds only rows already read"):
         instance.rows("dvmdb/adom")
     assert len(fake.requests) == 2
 
@@ -1264,13 +1267,21 @@ def test_transform_output_keeps_record_value(monkeypatch: pytest.MonkeyPatch) ->
     mapping = {
         "name": "inventory",
         "mapping": "interface",
-        "transforms": [{"field": "description", "expression": "{{ 'uplink' if name == 'port1' else None }}"}],
+        "transforms": [{"field": "description", "expression": "{{ 'uplink' if name == 'wan1' else None }}"}],
         "fields": [{"name": "name", "mapping": "name"}, {"name": "description", "mapping": "description"}],
     }
-    instance, _ = adapter(monkeypatch, mappings=[mapping], adoms=["adom-b"])
-    fields = instance._resource_fields("interface")
-    assert fields is not None
-    assert "description" in fields
+    instance, fake = adapter(monkeypatch, mappings=[mapping], adoms=["adom-b"])
+    for endpoint, data in fake.pages.items():
+        if endpoint.endswith("/global/system/interface"):
+            for row in data:
+                row["description"] = f"from-fmg-{row['name']}"
+    records = fmg.FortimanagersyncModel.transform_records(
+        records=instance._fetch("interface"), schema_mapping=SchemaMappingModel.model_validate(mapping)
+    )
+    assert records
+    for record in records:
+        expected = "uplink" if record["name"] == "wan1" else f"from-fmg-{record['name']}"
+        assert record["description"] == expected
 
 
 def test_package_slash_name_does_not_collide_with_folder(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1311,3 +1322,49 @@ def test_same_name_in_two_folders_is_not_resolved(monkeypatch: pytest.MonkeyPatc
     assert all(p["protected_vdoms"] == [["value-0803", "name-0007"]] for p in packages)
     assert warnings[0]["conflicts"] == 1
     assert warnings[0]["resolved"] == 0
+
+
+def test_reordered_repeated_page_stops_paging(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch, page_size=2)
+    page = capture("dvmdb_adom__page1_nofields.json")
+    first = page["body"]["result"][0]["data"][:2]
+    fake.queued = []
+    for data in (first, first[::-1]):
+        answer = deepcopy(page)
+        answer["body"]["result"][0]["data"] = deepcopy(data)
+        fake.queued.append(answer)
+    with pytest.raises(fmg.FortimanagerError, match=r"offset 2 holds only rows already read"):
+        instance.rows("dvmdb/adom")
+
+
+@pytest.mark.parametrize("value", [{}, "", 0, False])
+def test_falsy_malformed_vdom_list_rejected(monkeypatch: pytest.MonkeyPatch, value: Any) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    devices = instance._fetch("device")
+    devices[0]["vdom"] = value
+    instance._records["device"] = devices
+    with pytest.raises(fmg.FortimanagerError, match=r"malformed inline VDOM list"):
+        instance._fetch("vdom")
+
+
+def test_status_name_matching_top_level_and_folder_package_is_not_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=50)
+    member = [{"name": "value-0803", "vdom": "name-0007"}]
+    fake.pages["pm/pkg/adom/adom-b"] = [
+        {"name": "edge", "type": "pkg", "oid": 1, "scope member": member},
+        {"name": "f", "type": "folder", "subobj": [{"name": "edge", "type": "pkg", "oid": 2, "scope member": member}]},
+    ]
+    fake.pages["pm/config/adom/adom-b/_package/status"] = [{"dev": "value-0803", "vdom": "name-0007", "pkg": "edge"}]
+    packages = instance._fetch("package")
+    # "edge" is both the top-level path and the folder package's name, so neither loses the VDOM.
+    assert all(p["protected_vdoms"] == [["value-0803", "name-0007"]] for p in packages)
+
+
+def test_example_zone_members_are_sorted() -> None:
+    example = Path(__file__).resolve().parents[3] / "examples" / "fortimanager_to_infrahub" / "config.yml"
+    mapping = SchemaMappingModel(
+        **next(item for item in yaml.safe_load(example.read_text())["schema_mapping"] if item["mapping"] == "zone")
+    )
+    record = {"name": "z", "device": "fw", "vdom": "root", "interface": ["port3", "port1", "port2"]}
+    result = fmg.FortimanagersyncModel.transform_records([record], mapping)
+    assert result[0]["member_keys"] == ["fw__root__port1", "fw__root__port2", "fw__root__port3"]

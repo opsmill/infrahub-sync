@@ -82,7 +82,7 @@ schema_mapping:
       - field: vdom_key
         expression: "{{ [vdom] | fmg_keys(device) | first }}"
       - field: member_keys
-        expression: "{{ interface | fmg_keys(device ~ '__' ~ vdom) }}"
+        expression: "{{ interface | fmg_keys(device ~ '__' ~ vdom) | sort(case_sensitive=True) }}"
     fields:
       - name: name
         mapping: name
@@ -115,7 +115,7 @@ schema_mapping:
     identifiers: [name]
     transforms:
       - field: package_name
-        expression: "{{ name }} ({{ adom }})"
+        expression: "{{ path }} ({{ adom }})"
       - field: central_nat_on
         expression: "{{ (record.get('package settings') or {}).get('central-nat') == 1 }}"
       - field: ngfw

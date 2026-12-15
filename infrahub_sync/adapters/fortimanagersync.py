@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import random
@@ -169,7 +170,7 @@ class FortimanagerClient:
             except requests.exceptions.SSLError:
                 msg = f"FortiManager: {endpoint}: TLS verification or protocol failure"
                 raise FortimanagerError(msg) from None
-            except (requests.ConnectionError, requests.Timeout):
+            except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
                 if attempt == budget:
                     msg = f"FortiManager: {endpoint}: connection or timeout retries exhausted"
                     raise FortimanagerError(msg) from None
@@ -270,7 +271,7 @@ class FortimanagerClient:
         records: list[dict[str, Any]] = []
         offset = 0
         single = endpoint == "sys/status" or endpoint.endswith("/_package/status")
-        previous: list[Any] | None = None
+        seen: set[str] = set()
         while True:
             params: dict[str, Any] = {} if single else {"range": [offset, self.page_size]}
             if fields is not None:
@@ -282,10 +283,12 @@ class FortimanagerClient:
             if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
                 msg = f"FortiManager: {endpoint}: missing or malformed data"
                 raise FortimanagerError(msg)
-            if data and data == previous:
-                msg = f"FortiManager: {endpoint}: page at offset {offset} repeats the previous page; offset ignored"
-                raise FortimanagerError(msg)
-            previous = data
+            if not single:
+                keys = {json.dumps(row, sort_keys=True, default=str) for row in data}
+                if len(data) >= self.page_size and keys <= seen:
+                    msg = f"FortiManager: {endpoint}: page at offset {offset} holds only rows already read; offset ignored"
+                    raise FortimanagerError(msg)
+                seen |= keys
             records.extend(_without_credentials(data))
             if single or len(data) < self.page_size:
                 break
@@ -405,7 +408,9 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
     def _vdom_rows(self) -> list[dict[str, Any]]:
         rows = []
         for device in self._fetch("device"):
-            vdoms = device.get("vdom") or []
+            vdoms = device.get("vdom")
+            if vdoms is None:
+                vdoms = []
             if not isinstance(vdoms, list) or any(not isinstance(vdom, dict) for vdom in vdoms):
                 msg = "FortiManager: malformed inline VDOM list"
                 raise FortimanagerError(msg)
@@ -513,9 +518,8 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
                     continue
                 conflicts += 1
                 installed = status.get(pair)
-                selected = [p for p in candidates if p["path"] == installed] or [
-                    p for p in candidates if p["name"] == installed
-                ]
+                # The status names a package without its folder, so a name and a path count the same.
+                selected = [p for p in candidates if installed in {p["name"], p["path"]}]
                 # Only a match on exactly one package resolves the conflict; otherwise every candidate keeps the VDOM.
                 kept = selected if len(selected) == 1 else candidates
                 dropped = [p for p in candidates if p not in kept]
