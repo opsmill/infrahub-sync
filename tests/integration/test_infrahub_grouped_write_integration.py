@@ -521,3 +521,272 @@ def test_five_groups_of_creates_sent_at_the_same_time_count_transient_database_e
         "The tags that exist are not the ones the answers confirmed: a refused create wrote, or a confirmed one "
         "is missing."
     )
+
+
+# ---------------------------------------------------------------------------------------
+# T031: a grouped apply stopped after some groups, then resumed (research R10)
+# ---------------------------------------------------------------------------------------
+
+SEAT_KIND = "TestGroupedSeat"
+RESUME_TAGS = 30
+RESUME_TEAMS = 20
+RESUME_SEATS = 25
+
+# A seat's human-friendly ID crosses its relationship to a team, so the resume filters it on the
+# resolved team's id and on its label (research R10). A key of relationships alone cannot be
+# written by Sync: Infrahub accepts only the relationship's name in a uniqueness constraint, and
+# the create coverage check refuses such a component (research R10, finding of T031).
+_SEAT_NODE = {
+    "name": "GroupedSeat",
+    "namespace": "Test",
+    "include_in_menu": False,
+    "human_friendly_id": ["team__name__value", "label__value"],
+    "attributes": [{"name": "label", "kind": "Text"}],
+    "relationships": [
+        {
+            "name": "team",
+            "peer": TEAM_KIND,
+            "cardinality": "one",
+            "kind": "Generic",
+            "optional": False,
+            "identifier": "testgroupedseat__team",
+        }
+    ],
+}
+
+
+@dataclass(frozen=True)
+class ResumeScope:
+    """A branch of its own, and an adapter on it whose lineage is resolved, at 20 and 5."""
+
+    client: InfrahubClientSync
+    adapter: Any
+    branch: str
+    suffix: str
+
+
+class _StopAfter:
+    """A progress observer that asks the apply to stop before its group number `groups + 1`."""
+
+    def __init__(self, groups: int | None) -> None:
+        self.groups = groups
+        self.asked = 0
+        self.committed_positions: list[int] = []
+        self.calls: list[tuple[str, int]] = []
+
+    def committed(self, index: int, operation: object) -> None:
+        del operation
+        self.committed_positions.append(index)
+
+    def kind_finished(self, index: int) -> None:
+        self.calls.append(("kind_finished", index))
+
+    def stopped(self, index: int) -> None:
+        self.calls.append(("stopped", index))
+
+    def should_stop(self) -> bool:
+        self.asked += 1
+        return self.groups is not None and self.asked > self.groups
+
+
+@pytest.fixture
+def resume_scope() -> Iterator[ResumeScope]:
+    from infrahub_sync.adapters.infrahub import InfrahubAdapter
+    from infrahub_sync.configuration.infrahub_lineage import InfrahubLineageSettings
+
+    address, token = _env_or_skip()
+    suffix = uuid.uuid4().hex[:8]
+    branch = f"grouped-resume-{suffix}"
+    lifecycle_client = _make_client(address, token)
+    lifecycle_client.branch.create(branch_name=branch, sync_with_git=False)
+    try:
+        schema = {**_SCHEMA, "nodes": [*_SCHEMA["nodes"], _SEAT_NODE]}
+        response = requests.post(
+            f"{address}/api/schema/load?branch={branch}",
+            headers={"X-INFRAHUB-KEY": token, "Content-Type": "application/json"},
+            json={"schemas": [schema]},
+            timeout=60,
+        )
+        response.raise_for_status()
+        _await_schema_kinds(address, token, (TAG_KIND, TEAM_KIND, SEAT_KIND), branch=branch)
+        client = _make_client(address, token, branch=branch)
+        adapter = InfrahubAdapter.__new__(InfrahubAdapter)
+        adapter.client = client
+        adapter.schema = client.schema.all(branch=branch)
+        adapter.lineage_settings = InfrahubLineageSettings()
+        adapter.write_settings = {"write_batch_size": 20, "write_concurrency": 5}
+        adapter.resolve_lineage()
+        yield ResumeScope(client=client, adapter=adapter, branch=branch, suffix=suffix)
+    finally:
+        lifecycle_client.branch.delete(branch)
+
+
+def _planned(kind: str, identity: dict[str, Any], payload: dict[str, Any], tier: int, references: list[Any]) -> Any:  # noqa: ANN401
+    from infrahub_sync.plan.identity import canonical_identity, operation_id
+    from infrahub_sync.plan.models import PlannedOperation
+
+    canonical = canonical_identity(identity, kind=kind)
+    return PlannedOperation(
+        operation_id=operation_id("create", kind, canonical),
+        action="create",
+        kind=kind,
+        identity=canonical,
+        tier=tier,
+        payload=payload,
+        relationships=references or None,
+    )
+
+
+def _team_operation(name: str, tags: list[str], index: int) -> Any:  # noqa: ANN401
+    """A team with two members and a lead, taken from `tags` in turn."""
+    from infrahub_sync.plan.models import RelationshipReference
+
+    members = [{"name": tags[index % RESUME_TAGS]}, {"name": tags[(index + 1) % RESUME_TAGS]}]
+    lead = [{"name": tags[(index + 2) % RESUME_TAGS]}]
+    return _planned(
+        TEAM_KIND,
+        {"name": name},
+        {"name": name},
+        1,
+        [
+            RelationshipReference(field=MEMBERS_RELATIONSHIP, peer_kind=TAG_KIND, cardinality="many", peers=members),
+            RelationshipReference(field=LEAD_RELATIONSHIP, peer_kind=TAG_KIND, cardinality="one", peers=lead),
+        ],
+    )
+
+
+def _resume_plan(suffix: str) -> list[Any]:
+    """30 tags, 45 teams with two members and a lead each, and 25 seats keyed on their team and label."""
+    from infrahub_sync.plan.models import RelationshipReference
+
+    tag = [f"resume-tag-{suffix}-{index}" for index in range(RESUME_TAGS)]
+    team = [f"resume-team-{suffix}-{index}" for index in range(RESUME_TEAMS + RESUME_SEATS)]
+    operations = [_planned(TAG_KIND, {"name": name}, {"name": name}, 0, []) for name in tag]
+    operations.extend(_team_operation(name, tag, index) for index, name in enumerate(team))
+    for index in range(RESUME_SEATS):
+        team_name = team[RESUME_TEAMS + index]
+        operations.append(
+            _planned(
+                SEAT_KIND,
+                {"team": {"peer_kind": TEAM_KIND, "identity": {"name": team_name}}, "label": f"seat-{index}"},
+                {"label": f"seat-{index}"},
+                2,
+                [
+                    RelationshipReference(
+                        field="team", peer_kind=TEAM_KIND, cardinality="one", peers=[{"name": team_name}]
+                    )
+                ],
+            )
+        )
+    return operations
+
+
+def _apply(scope: ResumeScope, operations: list[Any], progress: _StopAfter, *, resume: bool) -> Any:  # noqa: ANN401
+    from infrahub_sync.potenda import OPERATIONAL_APPLY_FAILURES
+    from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
+    from tests.plan.ownership_fixtures import granted_ownership
+
+    return apply_in_groups(
+        destination=scope.adapter,
+        operations=operations,
+        first=0,
+        peers=scope.adapter.new_peer_resolver(),
+        ownership=granted_ownership(),
+        run_id="20261215T1000-0a1b2c3d",
+        written_before=0,
+        hooks=ApplyHooks(
+            operational=OPERATIONAL_APPLY_FAILURES,
+            report=lambda call: bool(call(progress)),
+            summarize=lambda exc: type(exc).__name__,
+            describe=lambda exc, _record: (type(exc).__name__, "see the record", None),
+        ),
+        resume=resume,
+    )
+
+
+def _source_query(kind: str, fields: str) -> str:
+    return f"{{ {kind} {{ count edges {{ node {{ id {fields} }} }} }} }}"
+
+
+def test_a_grouped_apply_stopped_after_some_groups_resumes_without_creating_a_node_twice(  # noqa: PLR0914  # one live scenario, read back in full
+    resume_scope: ResumeScope,
+) -> None:
+    """T031, independent review E9: stop at 20 and 5 after four groups, resume from the first operation."""
+    from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
+
+    scope = resume_scope
+    operations = _resume_plan(scope.suffix)
+    mutations: dict[str, str] = {}
+    prepare = scope.adapter.prepare_planned_write
+
+    def recording_prepare(**kwargs: Any) -> Any:  # noqa: ANN401
+        write = prepare(**kwargs)
+        mutations[write.operation.operation_id] = write.mutation
+        return write
+
+    scope.adapter.prepare_planned_write = recording_prepare
+
+    # Groups: tags 20 and 10, teams 20, 20 and 5, seats 20 and 5. Stopping before the seventh group
+    # leaves every tag and team and 20 seats written; a resume from the first operation, as after a
+    # worker killed before its first save, finds them, and creates the last 5 seats.
+    with pytest.raises(ApplyProgressLostError) as stopped:
+        _apply(scope, operations, _StopAfter(6), resume=False)
+    # The last group was prepared before the stop, so only the record says what was written.
+    written_first = set(stopped.value.apply_record.applied_operations)
+    mutations.clear()
+
+    record = _apply(scope, operations, _StopAfter(None), resume=True)
+
+    assert record.failed_operation is None
+    assert record.applied_operations == tuple(operation.operation_id for operation in operations)
+    assert len(written_first) == RESUME_TAGS + RESUME_TEAMS + RESUME_SEATS + 20
+    for operation in operations:
+        expected = "Update" if operation.operation_id in written_first else "Create"
+        assert mutations[operation.operation_id] == f"{operation.kind}{expected}", operation.identity
+    client = scope.client
+    counts = {kind: len(client.filters(kind=kind, populate_store=False)) for kind in (TAG_KIND, TEAM_KIND, SEAT_KIND)}
+    assert counts == {TAG_KIND: RESUME_TAGS, TEAM_KIND: RESUME_TEAMS + RESUME_SEATS, SEAT_KIND: RESUME_SEATS}
+
+    tag_ids = {_name_of(node): node.id for node in client.filters(kind=TAG_KIND, populate_store=False)}
+    teams = client.filters(kind=TEAM_KIND, populate_store=False, include=[MEMBERS_RELATIONSHIP])
+    team_ids = {_name_of(node): node.id for node in teams}
+    planned_teams = {op.identity["name"]: op for op in operations if op.kind == TEAM_KIND}
+    for node in teams:
+        planned = planned_teams[_name_of(node)]
+        members, lead = planned.relationships
+        assert set(getattr(node, MEMBERS_RELATIONSHIP).peer_ids) == {tag_ids[peer["name"]] for peer in members.peers}
+        assert getattr(node, LEAD_RELATIONSHIP).id == tag_ids[lead.peers[0]["name"]]
+
+    lineage_source = scope.adapter.lineage.source.id
+    answer = client.execute_graphql(
+        query=_source_query(
+            SEAT_KIND, "label { value source { id } } team { node { id } properties { source { id } } }"
+        )
+    )[SEAT_KIND]
+    seats = {edge["node"]["team"]["node"]["id"]: edge["node"] for edge in answer["edges"]}
+    for index, operation in enumerate(op for op in operations if op.kind == SEAT_KIND):
+        seat = seats[team_ids[operation.identity["team"]["identity"]["name"]]]
+        assert seat["label"]["value"] == f"seat-{index}"
+        assert seat["label"]["source"]["id"] == lineage_source
+        assert seat["team"]["properties"]["source"]["id"] == lineage_source
+    _record("T031 resume", {"written_before_the_stop": len(written_first), "operations": len(operations)})
+
+
+def test_a_resume_refuses_a_node_this_import_did_not_write(resume_scope: ResumeScope) -> None:
+    """Spec D13: a tag created outside the import holds no source, so the resume refuses its create."""
+    from infrahub_sync.plan.errors import CreateNodeExistsError, OperationApplyFailedError
+
+    scope = resume_scope
+    name = f"outside-tag-{scope.suffix}"
+    outside = scope.client.create(kind=TAG_KIND, data={"name": name})
+    outside.save()
+    operation = _planned(TAG_KIND, {"name": name}, {"name": name}, 0, [])
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(scope, [operation], _StopAfter(None), resume=True)
+
+    assert isinstance(raised.value.__cause__, CreateNodeExistsError)
+    assert outside.id in str(raised.value.__cause__)
+    [failed] = raised.value.apply_record.failed_operations
+    assert failed.wrote is False
+    assert len(scope.client.filters(kind=TAG_KIND, populate_store=False, name__value=name)) == 1

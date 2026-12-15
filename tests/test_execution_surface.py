@@ -1873,6 +1873,31 @@ def test_an_apply_passes_the_progress_observer_and_the_resume_position_to_the_ap
     assert call["start_after"] == 41
 
 
+@pytest.mark.parametrize("resume", [True, False], ids=["resume", "first-apply"])
+def test_an_apply_passes_the_resume_flag_to_the_applier(config_dir: str, cache_root: Path, resume: bool) -> None:  # noqa: FBT001
+    """Spec 040, independent review E10: `_resume` crosses `execute_run` and `_run_apply_lifecycle` unchanged."""
+    instance = resolve_sync_instance(SYNC_NAME, directory=config_dir)
+    factory = _SpyFactory(cache_root=cache_root, rows=[_plan_row("create", "core01")])
+    execute_run(instance, operation="plan", potenda_factory=factory)
+    (cache_root / RUN_ID / "plan").mkdir(exist_ok=True)
+    assert factory.engine is not None
+    applier = _RecordingApplier(factory.engine)
+
+    execute_run(  # ty: ignore[no-matching-overload] - the seam is a recording double.
+        instance,
+        operation="apply",
+        run_id=RUN_ID,
+        confirm_writes=True,
+        ownership=object(),
+        record_applied=lambda _record: None,
+        _plan_applier_factory=lambda *_args, **_kwargs: applier,
+        _resume=resume,
+    )
+
+    [call] = applier.calls
+    assert call["resume"] is resume
+
+
 def test_progress_lost_during_an_apply_records_the_partial_record_and_propagates(
     config_dir: str, cache_root: Path
 ) -> None:

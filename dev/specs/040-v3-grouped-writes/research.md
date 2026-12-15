@@ -496,6 +496,18 @@ T028.
   cannot store an uncapped message. The client model sets no length limit on the message, so a long one
   never makes the CLI drop the whole failure record.
 
+**Finding during implementation (T025, T029, T030, 2026-12-15)**:
+
+- The grouped apply gives its `batch_size × concurrency` to the progress observer through an optional method
+  `uses_group_span`, before its first group; an observer without it is not asked. `ApplyProgress` gained the
+  optional field `group_span` (at least 1), so each marker the worker saves carries it.
+- `last_sent_position` ends the window only when it is a number. The one-at-a-time loop never sets it, and a
+  grouped apply that sent nothing records `null`; the window then ends at the failing operation.
+- A marker without `group_span` is read as 1, so the window after a successful save holds 501 creates and
+  updates instead of 500. The tests that pinned 500 now pin 501.
+- `_last_save_succeeded` takes the plan's operations, to find the highest applied position below the first
+  failed or unconfirmed operation of the record.
+
 **Alternatives**: keep one `failed_operation`. Rejected: a group can fail on several operations, and the
 others in flight can be confirmed or not; the operator must read each from the run (constitution II).
 
@@ -578,6 +590,41 @@ them from `existing_id` as well. The record entry keeps the action `create`.
 Every create of the resume is checked, not only those of the uncertain window: the engine does not hold the
 window, and the window can run to the end of the plan after a killed worker. The cost is one read per kind
 and group in a resume only. A first apply sends no read.
+
+**Finding during implementation (T026–T028, T031, 2026-12-15)**:
+
+- The key is chosen by `first_complete_key` (`infrahub_sync/plan/keying.py`), which shares its loop with
+  `writable_convergence_reason`, so the check and the coverage check cannot choose different keys. A
+  relationship component must be of cardinality one and name one peer that resolves to one node; otherwise,
+  and for a component without a usable value, a kind the destination does not declare, or a create with no
+  complete key, the answer is `unfilterable`.
+- `ExistingNode` gained two optional fields that are not part of its equality: `key` (the values the check
+  filtered on, a relationship by its peer's identity) and `component` (`ExistingNode.unfilterable_on`). The
+  three errors need a key or a component, and the engine has neither otherwise. The engine raises the error
+  inside the preparation step, so it is recorded as a refusal before any request, with `wrote = False`.
+- The walk prepares each operation when it joins a group, so the engine asks for a window of creates: from
+  the create it prepares, until a change of tier, an operation whose peer the open group, a group in flight or
+  an earlier operation of the window writes, or `batch_size` operations. A child whose parent this resume has
+  not written yet is therefore checked after the parent's group is answered. At limits 1 and 1 this is one
+  read per create.
+- One read is one `client.filters` call for each kind and key shape, with `property=True`; the SDK reads its
+  pages. The unit tests count `filters` calls (one for 20 creates of one kind), not HTTP pages.
+- An error of the read (an SDK or transport error) is raised from the preparation step: an operational one is
+  recorded as a refusal with `wrote = None`, as `_wrote` reads it; a defect propagates.
+- In infrahub-sdk 1.24.0 the `source` of an attribute is a `NodeProperty` (`.source.id`), and the `source` of a
+  relationship edge is the id as a string. Live on Infrahub 1.11.9 (T031, 2026-12-15), the key values that
+  a grouped apply wrote hold the import account as `source`, and a tag created without a source is refused
+  with `CreateNodeExistsError`.
+- A key of relationship components alone is not reachable: Infrahub 1.11.9 accepts only the relationship's
+  name in a uniqueness constraint (`["team"]`; `team__name__value` is refused with "cannot use attributes of
+  related node, only the relationship"), and the create coverage check (`unkeyed_create_coverage_reason`)
+  refuses such a component because the identity holds a nested peer there. A kind without a human-friendly ID
+  whose constraint holds a relationship, such as (device, name), is refused by the coverage check before any
+  write, so the existence check reads it but the preparation refuses it. The live answer for the `source` of
+  a relationship edge read as a key is therefore not known.
+- `resume` crosses a fourth call that this decision does not name: `_run_apply_lifecycle` in
+  `infrahub_sync/execution.py`. `execute_run` takes it as the private keyword `_resume`. Automatic resume
+  (ADR 0056) submits the same `resume` stage of `flow.py`, so the one place that sets it covers both.
 
 **Alternatives**:
 

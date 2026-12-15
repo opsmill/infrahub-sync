@@ -217,12 +217,12 @@ T018 and T019.
 **Goal**: a resume checks its creates; the uncertain window covers every operation sent. **Independent
 test**: T025, T026, then T031 and T044.
 
-- [ ] T025 [P] [US3] Write failing tests in `tests/service/test_resume_run.py` (or a new
+- [X] T025 [P] [US3] Write failing tests in `tests/service/test_resume_run.py` (or a new
   `tests/service/test_resume_view.py`) for `uncertain_window` and `uncertain_positions`: the end at
   `last_sent_position`, the end at the failing operation for a record without it, 500 commits plus
   `group_span` after a successful save, `group_span` 1 at limits 1 and 1, and `_last_save_succeeded` with
   applied operations after the failing one
-- [ ] T026 [P] [US3] Write failing tests in `tests/plan/test_grouped_apply.py` and
+- [X] T026 [P] [US3] Write failing tests in `tests/plan/test_grouped_apply.py` and
   `tests/adapters/test_infrahub_grouped_writes.py` with `resume=True`:
     - no node → `Create`;
     - one node whose key values hold the run's source → `Update` with its id, the original operation id and
@@ -238,13 +238,13 @@ test**: T025, T026, then T031 and T044.
     - a key that cannot be filtered, and a key with a component without a value → `CreateKeyUnfilterableError`,
       never `Create`;
     - `resume=True` with `start_after=None` still checks; a first apply sends no existence read
-- [ ] T027 [US3] Implement `existing_create_ids` in `infrahub_sync/adapters/infrahub.py` (research R10): the
+- [X] T027 [US3] Implement `existing_create_ids` in `infrahub_sync/adapters/infrahub.py` (research R10): the
   first key that the create coverage check finds complete, read with `_create_filters` and matched with
   `_node_create_key`, one read per kind of the group, with the properties of the key's values
   (`property=True`); compare their `source` with `lineage.source.id`; a key without a value is
   `unfilterable`, never "no node". Check whether `property=True` returns the source of a relationship edge,
   for a key with no attribute, and record the answer in research.md R10
-- [ ] T028 [US3] Pass `resume` from the resume stage to the engine, and test it:
+- [X] T028 [US3] Pass `resume` from the resume stage to the engine, and test it:
     - add the keyword `resume: bool = False` to `Potenda.apply_plan` in `infrahub_sync/potenda/__init__.py`;
     - set it in the resume stage of `infrahub_sync/service/flow.py`, and pass it through `execute_run` and
       `_execute_apply_operation` in `infrahub_sync/execution.py` and the plan applier's `apply_plan` in
@@ -252,12 +252,12 @@ test**: T025, T026, then T031 and T044.
     - call `existing_create_ids` for each group when it is true in `infrahub_sync/potenda/grouped_apply.py`,
       and prepare a found create with `existing_id`;
     - a test in `tests/service/` that the resume stage reaches `Potenda.apply_plan` with `resume=True`
-- [ ] T029 [US3] Add the optional key `group_span` (`batch_size × concurrency`, read as 1 when absent) to the
+- [X] T029 [US3] Add the optional key `group_span` (`batch_size × concurrency`, read as 1 when absent) to the
   progress document in `infrahub_sync/service/apply_progress.py` and `ApplyProgress` in
   `infrahub_sync/product_store/models.py`; set `last_sent_position` through the engine's record
-- [ ] T030 [US3] Change `uncertain_window`, `uncertain_positions` and `_last_save_succeeded` in
+- [X] T030 [US3] Change `uncertain_window`, `uncertain_positions` and `_last_save_succeeded` in
   `infrahub_sync/service/resume_view.py` as data-model.md, "Uncertain window", states
-- [ ] T031 [US3] Add a live case to `tests/integration/test_infrahub_grouped_write_integration.py`: an apply
+- [X] T031 [US3] Add a live case to `tests/integration/test_infrahub_grouped_write_integration.py`: an apply
   at 20 and 5 stopped after some groups, then resumed; assert that the run ends `applied`, that each resumed
   node holds the plan's values and peers, and that the node counts are equal (independent review E9)
 

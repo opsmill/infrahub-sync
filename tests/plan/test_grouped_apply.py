@@ -34,6 +34,7 @@ from infrahub_sync.plan.errors import (
 from infrahub_sync.plan.identity import canonical_identity, operation_id
 from infrahub_sync.plan.models import ApplyRecord, FailedOperation, PlannedOperation, RelationshipReference
 from infrahub_sync.plan.write_surface import (
+    ExistingNode,
     GroupedWriteDestination,
     GroupOutcome,
     PreparedWrite,
@@ -104,6 +105,7 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         refuse: Mapping[int, Exception] | None = None,
         on_prepare: Callable[[int], None] | None = None,
         answer: Callable[[tuple[int, ...], threading.Event], GroupOutcome | None] | None = None,
+        existing: Mapping[str, ExistingNode] | None = None,
     ) -> None:
         self.limits = WriteGroupLimits(batch_size=batch_size, concurrency=concurrency)
         self.alone = frozenset(alone)
@@ -131,6 +133,11 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         self.max_active = 0
         self.prepare_threads: set[int] = set()
         self.violations: list[str] = []
+        # The resume's existence check: what it answers for each create's operation id (no node
+        # when absent), each read's operation ids, and the `existing_id` each preparation received.
+        self.existing = dict(existing or {})
+        self.existence_reads: list[tuple[str, ...]] = []
+        self.prepared_existing: dict[int, str | None] = {}
 
     def new_peer_resolver(self) -> _Resolver:  # noqa: PLR6301
         return _Resolver()
@@ -147,6 +154,7 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
         self, *, operation: PlannedOperation, position: int, peers: _Resolver, existing_id: str | None
     ) -> PreparedWrite:
         self.prepare_threads.add(threading.get_ident())
+        self.prepared_existing[position] = existing_id
         if self.on_prepare is not None:
             self.on_prepare(position)
         if position in self.prepare_waits:
@@ -196,8 +204,21 @@ class _Destination:  # pylint: disable=too-many-instance-attributes  # one recor
             errors={position: self.refuse[position] for position in refused},
         )
 
-    def existing_create_ids(self, operations: Sequence[PlannedOperation], peers: _Resolver) -> Mapping[str, Any]:
-        raise NotImplementedError
+    def existing_create_ids(
+        self, operations: Sequence[PlannedOperation], peers: _Resolver
+    ) -> Mapping[str, ExistingNode]:
+        # Each create's peers must be resolvable when it is checked, as the adapter resolves them.
+        for operation in operations:
+            for reference in operation.relationships or ():
+                for peer in reference.peers:
+                    peers.resolve(
+                        peer_kind=reference.peer_kind, identity=peer, referring_operation_id=operation.operation_id
+                    )
+        self.existence_reads.append(tuple(operation.operation_id for operation in operations))
+        return {
+            operation.operation_id: self.existing.get(operation.operation_id, ExistingNode.none)
+            for operation in operations
+        }
 
 
 class _LockLostError(RuntimeError):
@@ -320,6 +341,7 @@ def _apply(  # noqa: PLR0913  # one keyword per input a case varies
     peers: _Resolver | None = None,
     first: int = 0,
     written_before: int = 0,
+    resume: bool = False,
 ) -> ApplyRecord:
     return apply_in_groups(
         destination=destination,  # ty: ignore[invalid-argument-type]
@@ -330,6 +352,7 @@ def _apply(  # noqa: PLR0913  # one keyword per input a case varies
         run_id=RUN_ID,
         written_before=written_before,
         hooks=_hooks(progress),
+        resume=resume,
     )
 
 
@@ -1081,3 +1104,154 @@ def test_apply_plan_keeps_the_one_at_a_time_loop_for_a_destination_without_group
     assert dispatched == [alpha, charlie, delta]
     assert record.applied_operations == (alpha, charlie, delta)
     assert record.last_sent_position is None
+
+
+# --- the resume's existence check (T026, T028, research R10) ---------------------------------
+
+
+def _ids(operations: Sequence[PlannedOperation]) -> tuple[str, ...]:
+    return tuple(operation.operation_id for operation in operations)
+
+
+def test_a_first_apply_sends_no_existence_read() -> None:
+    destination = _Destination()
+
+    _apply(destination, _creates(3))
+
+    assert destination.existence_reads == []
+    assert set(destination.prepared_existing.values()) == {None}
+
+
+@pytest.mark.parametrize("first", [0, 2], ids=["no-saved-position", "after-a-saved-position"])
+def test_a_resume_checks_its_creates_and_sends_create_for_those_without_a_node(first: int) -> None:
+    """FR-015: the resume is told by the stage, so a resume from the first operation checks too."""
+    operations = _creates(5)
+    destination = _Destination()
+
+    record = _apply(destination, operations, resume=True, first=first, written_before=first)
+
+    assert destination.existence_reads == [_ids(operations[first:])]
+    assert all(destination.prepared_existing[index] is None for index in range(first, 5))
+    assert record.applied_operations == _ids(operations[first:])
+
+
+def test_a_found_node_this_import_wrote_is_prepared_as_an_update_with_its_id() -> None:
+    operations = _creates(2)
+    destination = _Destination(existing={operations[1].operation_id: ExistingNode.one("found-node-1")})
+
+    record = _apply(destination, operations, resume=True)
+
+    assert destination.prepared_existing == {0: None, 1: "found-node-1"}
+    assert record.applied_operations == _ids(operations), "The record keeps the create's operation id."
+    assert record.failed_operation is None
+
+
+_KEY = {"name": "LocationSite-1"}
+
+
+@pytest.mark.parametrize(
+    ("existing", "error_type", "named"),
+    [
+        (
+            ExistingNode.not_imported("other-node-1", key=_KEY),
+            CreateNodeExistsError,
+            ["other-node-1", "LocationSite-1"],
+        ),
+        (ExistingNode.several(2, key=_KEY), CreateKeyAmbiguousError, ["2 nodes", "LocationSite-1"]),
+        (ExistingNode.unfilterable_on("name__value"), CreateKeyUnfilterableError, ["name__value"]),
+        (ExistingNode.unfilterable, CreateKeyUnfilterableError, []),
+    ],
+    ids=["not-imported", "several", "unfilterable-component", "unfilterable"],
+)
+def test_a_found_node_the_resume_cannot_update_is_refused_before_any_write(
+    existing: ExistingNode, error_type: type[Exception], named: list[str]
+) -> None:
+    """Spec D13: refused with `wrote = False`; the open group is not sent either."""
+    operations = _creates(3)
+    destination = _Destination(existing={operations[1].operation_id: existing})
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations, resume=True)
+
+    assert destination.groups == [], "Nothing was sent."
+    assert 1 not in destination.prepared_existing, "The refused create was never prepared."
+    record = raised.value.apply_record
+    [failed] = record.failed_operations
+    assert (failed.operation_id, failed.wrote, failed.action) == (operations[1].operation_id, False, "create")
+    assert record.may_have_partially_written is False
+    cause = raised.value.__cause__
+    assert isinstance(cause, error_type)
+    assert LOCATION in str(cause)
+    for text in named:
+        assert text in str(cause)
+
+
+def test_the_check_reads_once_per_group_not_once_per_create() -> None:
+    destination = _Destination(batch_size=20, concurrency=5)
+
+    _apply(destination, _creates(40), resume=True)
+
+    assert [len(read) for read in destination.existence_reads] == [20, 20]
+
+
+def test_the_check_skips_updates() -> None:
+    operations = [_operation("a"), _operation("b", action="update"), _operation("c")]
+    destination = _Destination()
+
+    _apply(destination, operations, resume=True)
+
+    assert destination.existence_reads == [(operations[0].operation_id, operations[2].operation_id)]
+
+
+def test_a_create_whose_parent_the_same_group_writes_is_checked_after_the_parent_is_answered() -> None:
+    """The check resolves a create's peers, so it stops where the walk closes a group (research R6)."""
+    parent = _operation("site-1")
+    child = _operation("device-1", kind=DEVICE, parent=(LOCATION, "site-1"))
+    destination = _Destination()
+
+    record = _apply(destination, [parent, child], resume=True)
+
+    assert destination.existence_reads == [(parent.operation_id,), (child.operation_id,)]
+    assert record.failed_operation is None
+
+
+def test_a_change_of_tier_ends_the_checked_window() -> None:
+    operations = [*_creates(2), *_creates(2, kind=DEVICE, tier=1)]
+    destination = _Destination()
+
+    _apply(destination, operations, resume=True)
+
+    assert destination.existence_reads == [_ids(operations[:2]), _ids(operations[2:])]
+
+
+def test_the_group_span_reaches_an_observer_that_records_it() -> None:
+    """T029: the progress document holds `batch_size x concurrency` of the apply that saved it."""
+
+    class _SpanProgress(_Progress):
+        def __init__(self, destination: _Destination) -> None:
+            super().__init__(destination)
+            self.spans: list[int] = []
+
+        def uses_group_span(self, span: int) -> None:
+            self.spans.append(span)
+
+    destination = _Destination(batch_size=20, concurrency=5)
+    progress = _SpanProgress(destination)
+
+    _apply(destination, _creates(3), progress=progress)
+
+    assert progress.spans == [100]
+
+
+@pytest.mark.parametrize(("resume", "reads"), [(True, 1), (False, 0)], ids=["resume", "first-apply"])
+def test_apply_plan_passes_resume_to_the_grouped_apply(tmp_path: Path, resume: bool, reads: int) -> None:  # noqa: FBT001
+    directory, (alpha, _bravo, _charlie, delta) = _artifact(tmp_path)
+    destination = _Destination()
+
+    _potenda(directory, destination).apply_plan(
+        config_version=CONFIG_VERSION, ownership=granted_ownership(), resume=resume
+    )
+
+    assert len(destination.existence_reads) == reads
+    if resume:
+        assert destination.existence_reads == [(alpha, delta)]

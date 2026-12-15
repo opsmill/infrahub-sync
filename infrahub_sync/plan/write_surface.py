@@ -161,11 +161,18 @@ class ExistingNode:
       value; `CreateKeyUnfilterableError`.
 
     `none` and `unfilterable` are values; `one`, `not_imported` and `several` are called.
+
+    Two optional fields describe a refusal, so the engine's error names what the check read:
+    `key`, the key the check filtered on (each component's value, a relationship by its peer's
+    identity), and `component`, the component of an unfilterable key
+    (`ExistingNode.unfilterable_on`). Neither is part of the value's equality.
     """
 
     state: ExistingNodeState
     node_id: str | None = None
     count: int | None = None
+    key: Mapping[str, Any] | None = dataclass_field(default=None, compare=False)
+    component: str | None = dataclass_field(default=None, compare=False)
 
     none: ClassVar[ExistingNode]
     unfilterable: ClassVar[ExistingNode]
@@ -177,7 +184,7 @@ class ExistingNode:
             (needs_id and bool(self.node_id) and self.count is None)
             or (self.state == "several" and self.node_id is None and isinstance(self.count, int) and self.count >= 2)
             or (self.state in ("none", "unfilterable") and self.node_id is None and self.count is None)
-        )
+        ) and (self.component is None or self.state == "unfilterable")
         if not valid:
             msg = (
                 f"ExistingNode: state {self.state!r} does not match node_id {self.node_id!r} and count {self.count!r}."
@@ -185,19 +192,24 @@ class ExistingNode:
             raise ValueError(msg)
 
     @classmethod
-    def one(cls, node_id: str) -> ExistingNode:
+    def one(cls, node_id: str, *, key: Mapping[str, Any] | None = None) -> ExistingNode:
         """One node holds the key, and this import wrote it."""
-        return cls(state="one", node_id=node_id)
+        return cls(state="one", node_id=node_id, key=key)
 
     @classmethod
-    def not_imported(cls, node_id: str) -> ExistingNode:
+    def not_imported(cls, node_id: str, *, key: Mapping[str, Any] | None = None) -> ExistingNode:
         """One node holds the key, and this import did not write it."""
-        return cls(state="not_imported", node_id=node_id)
+        return cls(state="not_imported", node_id=node_id, key=key)
 
     @classmethod
-    def several(cls, count: int) -> ExistingNode:
+    def several(cls, count: int, *, key: Mapping[str, Any] | None = None) -> ExistingNode:
         """Several nodes hold the key."""
-        return cls(state="several", count=count)
+        return cls(state="several", count=count, key=key)
+
+    @classmethod
+    def unfilterable_on(cls, component: str) -> ExistingNode:
+        """The key cannot be read, because of `component`: it has no value, or cannot be a filter."""
+        return cls(state="unfilterable", component=component)
 
 
 ExistingNode.none = ExistingNode(state="none")

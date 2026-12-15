@@ -1773,6 +1773,10 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
                     projection, run_id, flow_run_id, total=manifest.operations_count, start_after=start_after
                 ),
                 _start_after=start_after,
+                # Set from the stage, never from `start_after`: a resume whose stopped execution
+                # saved no position starts at the first operation and still checks its creates
+                # (spec 040, research R10). Automatic resume (ADR 0056) runs this same stage.
+                _resume=stage == "resume",
             )
         # Outside the guard, so the release this stage reports is already confirmed, and
         # before the product commit, so the run's evidence is durable before its verdict.

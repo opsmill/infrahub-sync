@@ -11,7 +11,8 @@ to a system.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, cast
 
 from infrahub_sync.client.models import (
     ApplyProgressKindResource,
@@ -23,7 +24,7 @@ from infrahub_sync.product_store import PLAN_ARTIFACT_ID, WRITE_PURPOSES, run_ap
 from infrahub_sync.product_store.models import AUTOMATIC_RESUME_ACTOR
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Sequence
 
     from infrahub_sync.product_store import AutomaticResume, MutationReceipt, PrefectExecutionLink, ProductRun
 
@@ -35,12 +36,14 @@ UNCERTAIN_AFTER_SUCCESSFUL_SAVE = 500
 _PROGRESS_LOST_ERROR = "ApplyProgressLostError"
 
 
-def uncertain_window(
+def uncertain_window(  # one keyword per input of the window's rules
     position: int | None,
     writes: Sequence[bool],
     *,
     failed_index: int | None,
     last_save_failed: bool,
+    last_sent_index: int | None = None,
+    group_span: int = 1,
 ) -> range:
     """Return the positions of the operations that may or may not have reached the destination.
 
@@ -48,21 +51,30 @@ def uncertain_window(
     or an update, which the apply dispatches, false for a recorded delete, which it never does.
 
     The window starts after the saved `position` (at the first operation when nothing was
-    saved). It ends with the failing operation when it is known. Otherwise, when the last save
-    attempt succeeded, it runs through the 500th create or update after the start, because the
-    worker saves after 500 commits and a recorded delete is not a commit; the recorded deletes
-    between them are inside the window. When the last save attempt is not known to have
-    succeeded, the window holds every remaining operation (critique E3, FR-005, research R11).
+    saved). It ends, in this order of preference (spec 040, data-model.md "Uncertain window"):
+
+    1. at `last_sent_index`, the highest position the stopped execution sent, which its own
+       failure record names: a grouped apply can have sent operations past the failing one;
+    2. with the failing operation, when it is known (a record written before spec 040, or one of
+       an apply that is not grouped);
+    3. when the last save attempt succeeded, through the 500th create or update after the start
+       plus `group_span` more (`batch_size x concurrency`, 1 when not recorded), because the worker
+       saves after 500 commits, a grouped apply sends at most that span past its first operation
+       not answered, and a recorded delete is not a commit; the recorded deletes between them are
+       inside the window;
+    4. otherwise at the end of the plan (critique E3, FR-005, research R11).
     """
     total = len(writes)
     start = min(total, 0 if position is None else position + 1)
-    if failed_index is not None and failed_index >= start:
+    if last_sent_index is not None:
+        end = max(start, min(total, last_sent_index + 1))
+    elif failed_index is not None and failed_index >= start:
         end = min(total, failed_index + 1)
     elif last_save_failed:
         end = total
     else:
         end, commits = start, 0
-        while end < total and commits < UNCERTAIN_AFTER_SUCCESSFUL_SAVE:
+        while end < total and commits < UNCERTAIN_AFTER_SUCCESSFUL_SAVE + max(1, group_span):
             if writes[end]:
                 commits += 1
             end += 1
@@ -129,13 +141,20 @@ def _failure_of(run: ProductRun, link: PrefectExecutionLink | None) -> Mapping[s
     return failure
 
 
-def _last_save_succeeded(latest: PrefectExecutionLink | None, failure: Mapping[str, object] | None) -> bool:
+def _last_save_succeeded(
+    latest: PrefectExecutionLink | None,
+    failure: Mapping[str, object] | None,
+    operations: Sequence[tuple[str, str]],
+) -> bool:
     """Whether the latest write execution's last save attempt is known to have succeeded (research R11).
 
     It never is when the execution saved no marker of its own. While the execution runs, its
     own marker counts as its last save. Once it ended, it counts only when the worker recorded
-    its own failure, did not stop with `ApplyProgressLostError`, and the last operation the
-    record lists as applied is the one the marker names, so no commit followed the last save.
+    its own failure, did not stop with `ApplyProgressLostError`, and the highest position the
+    record lists as applied below its first failed or unconfirmed operation is the one the marker
+    names, so no commit followed the last save. A grouped apply can apply operations after the
+    failing one, in later groups; those are never committed, so they are not compared (spec 040,
+    research R9). `operations` are the saved plan's `(operation_id, action)` pairs, in stored order.
 
     A worker that never recorded its end, because it was killed or liveness ended its execution
     first, may have kept committing for up to 5 minutes while its saves failed. The store holds
@@ -149,7 +168,33 @@ def _last_save_succeeded(latest: PrefectExecutionLink | None, failure: Mapping[s
     if failure is None or failure.get("error_type") == _PROGRESS_LOST_ERROR:
         return False
     applied = failure.get("applied_operations")
-    return isinstance(applied, list) and bool(applied) and applied[-1] == latest.apply_progress.operation_id
+    if not isinstance(applied, list) or not applied:
+        return False
+    positions = {operation_id: index for index, (operation_id, _action) in enumerate(operations)}
+    not_applied = [positions[operation_id] for operation_id in _not_applied_ids(failure) if operation_id in positions]
+    first_not_applied = min(not_applied, default=len(operations))
+    committed = [
+        positions[operation_id]
+        for operation_id in applied
+        if isinstance(operation_id, str) and operation_id in positions and positions[operation_id] < first_not_applied
+    ]
+    return bool(committed) and operations[max(committed)][0] == latest.apply_progress.operation_id
+
+
+def _not_applied_ids(failure: Mapping[str, object]) -> list[str]:
+    """The ids of the failure record's failed and unconfirmed operations, the failing one included."""
+    ids: list[str] = []
+    failed_operation = failure.get("failed_operation")
+    if isinstance(failed_operation, str):
+        ids.append(failed_operation)
+    failed_operations = failure.get("failed_operations")
+    for entry in failed_operations if isinstance(failed_operations, list) else ():
+        operation_id = cast("Mapping[str, object]", entry).get("operation_id") if isinstance(entry, Mapping) else None
+        if isinstance(operation_id, str):
+            ids.append(operation_id)
+    unconfirmed = failure.get("unconfirmed_operations")
+    ids.extend(entry for entry in (unconfirmed if isinstance(unconfirmed, list) else ()) if isinstance(entry, str))
+    return ids
 
 
 def uncertain_positions(run: ProductRun, operations: Sequence[tuple[str, str]]) -> range:
@@ -172,9 +217,20 @@ def uncertain_positions(run: ProductRun, operations: Sequence[tuple[str, str]]) 
             (index for index, (operation_id, _action) in enumerate(operations) if operation_id == failed_operation),
             None,
         )
-    last_save_failed = not _last_save_succeeded(latest, failure)
+    last_sent = None if failure is None else failure.get("last_sent_position")
+    last_sent_index = last_sent if isinstance(last_sent, int) and not isinstance(last_sent, bool) else None
+    own_marker = None if latest is None else latest.apply_progress
+    group_span = 1 if own_marker is None or own_marker.group_span is None else own_marker.group_span
+    last_save_failed = not _last_save_succeeded(latest, failure, operations)
     writes = [action != "delete" for _operation_id, action in operations]
-    return uncertain_window(position, writes, failed_index=failed_index, last_save_failed=last_save_failed)
+    return uncertain_window(
+        position,
+        writes,
+        failed_index=failed_index,
+        last_save_failed=last_save_failed,
+        last_sent_index=last_sent_index,
+        group_span=group_span,
+    )
 
 
 def _by_kind(run: ProductRun, operations: Sequence[tuple[str, str, str]]) -> tuple[ApplyProgressKindResource, ...]:

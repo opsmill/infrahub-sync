@@ -1857,6 +1857,7 @@ class Potenda:
         confirm_left_out: bool = False,
         progress: ApplyProgressObserver | None = None,
         start_after: int | None = None,
+        resume: bool = False,
     ) -> ApplyRecord:
         """Apply this run's saved plan artifact to the destination, and return what it did.
 
@@ -1917,6 +1918,10 @@ class Potenda:
                 neither dispatched nor recorded by this apply, recorded deletes included;
                 every pre-write check still runs on the whole plan first (research R6).
                 `None` applies the plan from its first operation.
+            resume: The apply is the service's resume stage (spec 040, research R10). A grouped
+                destination then checks each create against the destination before it sends it.
+                Not derived from `start_after`: a resume whose stopped execution saved no
+                position starts at the first operation and still checks.
 
         Returns:
             The `ApplyRecord`: the ordered applied identifiers (whose final element is
@@ -2035,6 +2040,7 @@ class Potenda:
                     summarize=partial(_operational_failure_summary, destination=destination_name),
                     describe=partial(_grouped_failure_text, destination=destination_name),
                 ),
+                resume=resume,
             )
         else:
             completed = self._apply_one_at_a_time(

@@ -20,6 +20,13 @@ A group is not submitted while `concurrency` groups are in flight, nor when it w
 `batch_size * concurrency` creates and updates between the first operation not yet answered and
 the last operation sent (spec FR-004).
 
+A resume (`resume=True`, research R10) asks the destination, before it prepares a create, whether
+a node already holds the create's key (`existing_create_ids`). It asks for the creates the walk
+can put in the same group: from that create, in stored order, until a change of tier, an
+operation whose peer the open group, a group in flight or an earlier operation of the window
+writes, or `batch_size` operations. A create whose node this import wrote is prepared as an
+update with that node's id; any other answer but "no node" refuses the create before any write.
+
 The stop rules (spec FR-011, FR-011a, research R8): after a failure or when `should_stop()` is
 true, no new group is submitted and the groups in flight finish without the stop signal. On a lost
 write lock, an interrupt or a defect, the queued groups are cancelled, the stop signal is set, and
@@ -32,15 +39,22 @@ from __future__ import annotations
 import threading
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from functools import partial
 from operator import methodcaller
 from typing import TYPE_CHECKING, Literal
 
 import structlog
 
 from infrahub_sync.plan.canonical import canonical_json_bytes
-from infrahub_sync.plan.errors import OperationApplyFailedError
+from infrahub_sync.plan.errors import (
+    CreateKeyAmbiguousError,
+    CreateKeyUnfilterableError,
+    CreateNodeExistsError,
+    OperationApplyFailedError,
+)
 from infrahub_sync.plan.identity import canonical_identity
 from infrahub_sync.plan.models import ApplyRecord, FailedOperation
+from infrahub_sync.plan.write_surface import ExistingNode
 from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
 
 if TYPE_CHECKING:
@@ -106,6 +120,27 @@ def _written_keys(writes: Sequence[PreparedWrite]) -> frozenset[tuple[str, bytes
     return frozenset((write.operation.kind, _identity_key(write.operation.identity)) for write in writes)
 
 
+def _tell_group_span(span: int, observer: object) -> None:
+    """Give the group span to an observer that records it (`uses_group_span`); others are not asked."""
+    record = getattr(observer, "uses_group_span", None)
+    if callable(record):
+        record(span)
+
+
+def _existing_id(operation: PlannedOperation, existing: ExistingNode) -> str | None:
+    """The id a resume prepares a create with, or the refusal of spec D13 for a node it cannot update."""
+    key = dict(existing.key) if existing.key is not None else dict(operation.identity)
+    if existing.state == "none":
+        return None
+    if existing.state == "one" and existing.node_id:
+        return existing.node_id
+    if existing.state == "not_imported" and existing.node_id:
+        raise CreateNodeExistsError(kind=operation.kind, key=key, node_id=existing.node_id)
+    if existing.state == "several" and existing.count is not None:
+        raise CreateKeyAmbiguousError(kind=operation.kind, key=key, count=existing.count)
+    raise CreateKeyUnfilterableError(kind=operation.kind, component=existing.component or "of its key")
+
+
 def _wrote(exc: BaseException) -> bool | None:
     """`False` when the exception proves its operation wrote nothing, `None` otherwise."""
     return False if getattr(exc, "wrote", None) is False else None
@@ -125,8 +160,12 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         run_id: str,
         written_before: int,
         hooks: ApplyHooks,
+        resume: bool,
     ) -> None:
         self.destination = destination
+        self.resume = resume
+        # The resume's answer for each create checked so far, by operation id.
+        self.existing: dict[str, ExistingNode] = {}
         self.operations = operations
         self.first = first
         self.peers = peers
@@ -166,6 +205,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             max_workers=self.limits.concurrency, thread_name_prefix="infrahub-sync-apply-group"
         )
         self.executor = executor
+        # Saved with each position, so the uncertain window covers what was sent past it (T029).
+        self.hooks.report(partial(_tell_group_span, self.limits.batch_size * self.limits.concurrency))
         try:
             try:
                 reason = self._walk()
@@ -218,7 +259,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
                 if self.failure:
                     return "failure"
             tier = operation.tier
-            write = self._prepare(index, operation)
+            write = self._prepare(index, operation, open_writes)
             self.walked = index + 1
             if write is None:
                 return "failure"
@@ -235,11 +276,18 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
                 return reason
         return self._submit(open_writes)
 
-    def _prepare(self, index: int, operation: PlannedOperation) -> PreparedWrite | None:
+    def _prepare(
+        self, index: int, operation: PlannedOperation, open_writes: Sequence[PreparedWrite]
+    ) -> PreparedWrite | None:
         """Prepare one operation; record a refusal before any request and return `None` for it."""
         try:
+            existing_id = None
+            if self.resume and operation.action == "create":
+                if operation.operation_id not in self.existing:
+                    self._check_existing(index, open_writes)
+                existing_id = _existing_id(operation, self.existing[operation.operation_id])
             return self.destination.prepare_planned_write(
-                operation=operation, position=index, peers=self.peers, existing_id=None
+                operation=operation, position=index, peers=self.peers, existing_id=existing_id
             )
         except self.hooks.operational as exc:
             self.failed[index] = self._failed(operation, wrote=_wrote(exc), message=self.hooks.summarize(exc))
@@ -250,6 +298,39 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             message = _DEFECT_MESSAGE.format(name=type(exc).__name__)
             self.failed[index] = self._failed(operation, wrote=_wrote(exc), message=message)
             raise
+
+    def _check_existing(self, index: int, open_writes: Sequence[PreparedWrite]) -> None:
+        """Ask the destination about the creates from `index` that the walk can put in one group (R10).
+
+        The window stops where the walk would close the group before an operation: a change of
+        tier, a peer written by the open group, a group in flight or an earlier operation of the
+        window, or `batch_size` operations. Each create of the window is then prepared with its
+        peers resolvable. A create the answer leaves out is refused as unfilterable.
+        """
+        operations = self.operations
+        tier = operations[index].tier
+        written = set(_written_keys(open_writes))
+        for group in self.in_flight.values():
+            written.update(group.written)
+        count = len(open_writes)
+        window: list[PlannedOperation] = []
+        for position in range(index, len(operations)):
+            operation = operations[position]
+            if operation.action == "delete":
+                continue
+            if position != index and (
+                operation.tier != tier
+                or count >= self.limits.batch_size
+                or self._writes_a_peer(frozenset(written), self._peer_keys(operation))
+            ):
+                break
+            if operation.action == "create" and operation.operation_id not in self.existing:
+                window.append(operation)
+            written.add((operation.kind, _identity_key(operation.identity)))
+            count += 1
+        answer = self.destination.existing_create_ids(window, self.peers)
+        for operation in window:
+            self.existing[operation.operation_id] = answer.get(operation.operation_id, ExistingNode.unfilterable)
 
     def _submit(self, writes: Sequence[PreparedWrite]) -> _StopReason | None:
         """Submit one group once a place is free and the distance limit allows it; checks first."""
@@ -482,8 +563,12 @@ def apply_in_groups(  # pylint: disable=too-many-arguments  # one keyword per in
     run_id: str,
     written_before: int,
     hooks: ApplyHooks,
+    resume: bool = False,
 ) -> ApplyRecord:
     """Apply the operations of a saved plan from position `first`, in groups (spec 040).
+
+    `resume` is true for the service's resume stage: each create is then checked against the
+    destination before it is prepared (research R10).
 
     Returns the record of a completed apply: every create and update after `first` applied, every
     recorded delete skipped, and `last_sent_position`. `ownership.after_final_operation()`, the
@@ -505,4 +590,5 @@ def apply_in_groups(  # pylint: disable=too-many-arguments  # one keyword per in
         run_id=run_id,
         written_before=written_before,
         hooks=hooks,
+        resume=resume,
     ).run()

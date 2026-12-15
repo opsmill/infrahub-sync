@@ -23,7 +23,15 @@ from infrahub_sdk import InfrahubClientSync
 from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, ServerNotResponsiveError
 from infrahub_sdk.graphql import renderers
 from infrahub_sdk.node import InfrahubNodeSync
-from infrahub_sdk.schema.main import BranchSchema
+from infrahub_sdk.schema import NodeSchemaAPI
+from infrahub_sdk.schema.main import (
+    AttributeKind,
+    AttributeSchemaAPI,
+    BranchSchema,
+    RelationshipCardinality,
+    RelationshipKind,
+    RelationshipSchemaAPI,
+)
 
 from infrahub_sync.adapters.infrahub import (
     DEFAULT_WRITE_BATCH_SIZE,
@@ -33,11 +41,18 @@ from infrahub_sync.adapters.infrahub import (
 )
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE, classify_infrahub_error
 from infrahub_sync.plan.errors import StaleDestinationIdError
-from infrahub_sync.plan.write_surface import GroupedWriteDestination, PreparedWrite, Refusal, WriteGroupLimits
+from infrahub_sync.plan.write_surface import (
+    ExistingNode,
+    GroupedWriteDestination,
+    PreparedWrite,
+    Refusal,
+    WriteGroupLimits,
+)
 from tests.adapters.test_infrahub_large_relationships import TagDestination
 from tests.adapters.test_infrahub_planned_write import (
     DEFAULT_DESTINATION_ID,
     IMPORT_ACCOUNT_ID,
+    SERVER_KIND,
     SITE_KIND,
     SITE_SCHEMA,
     TAG_KIND,
@@ -907,3 +922,266 @@ def test_a_retry_after_that_is_not_a_wait_falls_back_to_the_backoff(retry_after:
     assert len(transport.requests) == 2
     assert stop.waits[0] is not None
     assert 0 <= stop.waits[0] <= 2.0
+
+
+# ---------------------------------------------------------------------------------------
+# The resume's existence check (T026, research R10)
+# ---------------------------------------------------------------------------------------
+
+OTHER_SOURCE = "another-account-1"
+PORT_KIND = "TestPort"
+TICKET_KIND = "TestTicket"
+
+# No human-friendly ID: a port is keyed on the uniqueness constraint (server, name), and a
+# relationship component of it is filtered on the resolved peer's id.
+PORT_SCHEMA = NodeSchemaAPI(
+    id="port-schema",
+    name="Port",
+    namespace="Test",
+    label="Port",
+    default_filter="name__value",
+    uniqueness_constraints=[["server", "name__value"]],
+    attributes=[AttributeSchemaAPI(id="port-name", name="name", kind=AttributeKind.TEXT, optional=False)],
+    relationships=[
+        RelationshipSchemaAPI(
+            id="port-server",
+            name="server",
+            peer=SERVER_KIND,
+            cardinality=RelationshipCardinality.ONE,
+            kind=RelationshipKind.ATTRIBUTE,
+            optional=False,
+            identifier="port__server",
+        )
+    ],
+)
+
+# A human-friendly ID on a value the server allocates (`number` is read only): a ticket is
+# created through its uniqueness constraint on `name`, so the resume is keyed on `name`.
+TICKET_SCHEMA = NodeSchemaAPI(
+    id="ticket-schema",
+    name="Ticket",
+    namespace="Test",
+    label="Ticket",
+    default_filter="name__value",
+    human_friendly_id=["number__value"],
+    uniqueness_constraints=[["name__value"]],
+    attributes=[
+        AttributeSchemaAPI(id="ticket-number", name="number", kind=AttributeKind.NUMBER, read_only=True),
+        AttributeSchemaAPI(id="ticket-name", name="name", kind=AttributeKind.TEXT, optional=False, unique=True),
+    ],
+    relationships=[],
+)
+
+
+class ExistingNodesClient(RecordingClient):
+    """A recording client whose existence reads are answered by kind, and counted."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        for kind, schema in ((PORT_KIND, PORT_SCHEMA), (TICKET_KIND, TICKET_SCHEMA)):
+            self.live_schema.nodes[kind] = schema
+        self.schema.set_cache(self.live_schema)
+        self.nodes_by_kind: dict[str, list[InfrahubNodeSync]] = {}
+        self.existence_reads: list[dict[str, Any]] = []
+
+    def filters(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        if kwargs.get("property"):
+            self.existence_reads.append(kwargs)
+            return list(self.nodes_by_kind.get(kwargs["kind"], []))
+        return super().filters(*args, **kwargs)
+
+    def node(self, kind: str, node_id: str, **values: Any) -> InfrahubNodeSync:  # noqa: ANN401
+        """A node as a read with `property=True` returns it; each value is (value, source id or None)."""
+        schema = self.live_schema.nodes[kind]
+        relationships = {relationship.name for relationship in schema.relationships}
+        data: dict[str, Any] = {"id": node_id}
+        for name, (value, source) in values.items():
+            source_data = None if source is None else {"id": source, "display_label": None, "__typename": "CoreAccount"}
+            if name in relationships:
+                data[name] = {"node": {"id": value, "__typename": SERVER_KIND}, "properties": {"source": source_data}}
+            else:
+                data[name] = {"value": value, "source": source_data}
+        return InfrahubNodeSync(client=self, schema=schema, data=data)
+
+
+def existence_adapter() -> tuple[InfrahubAdapter, ExistingNodesClient, PeerResolver]:
+    client = ExistingNodesClient()
+    adapter, _transport, peers = adapter_with(client)
+    adapter.schema = {**adapter.schema, PORT_KIND: PORT_SCHEMA, TICKET_KIND: TICKET_SCHEMA}
+    return adapter, client, peers
+
+
+def port_create(name: str, server: str = "srv-1") -> PlannedOperation:
+    from infrahub_sync.plan.models import RelationshipReference
+
+    return make_operation(
+        kind=PORT_KIND,
+        identity={"name": name, "server": {"peer_kind": SERVER_KIND, "identity": {"name": server}}},
+        payload={"name": name},
+        relationships=[
+            RelationshipReference(field="server", peer_kind=SERVER_KIND, cardinality="one", peers=[{"name": server}])
+        ],
+    )
+
+
+def test_no_node_holding_the_key_is_none() -> None:
+    adapter, _client, peers = existence_adapter()
+    operation = site_create("site-a")
+
+    found = adapter.existing_create_ids([operation], peers)
+
+    assert found == {operation.operation_id: ExistingNode.none}
+
+
+def test_one_node_whose_key_values_hold_the_runs_source_is_one_with_its_id() -> None:
+    adapter, client, peers = existence_adapter()
+    client.nodes_by_kind[SITE_KIND] = [client.node(SITE_KIND, "site-node-1", name=("site-a", IMPORT_ACCOUNT_ID))]
+    operation = site_create("site-a")
+
+    found = adapter.existing_create_ids([operation], peers)
+
+    assert found == {operation.operation_id: ExistingNode.one("site-node-1")}
+    [read] = client.existence_reads
+    assert read["kind"] == SITE_KIND
+    assert read["name__values"] == ["site-a"]
+    assert read["populate_store"] is False
+
+
+@pytest.mark.parametrize("source", [OTHER_SOURCE, None], ids=["another-source", "no-source"])
+def test_one_node_whose_key_values_hold_another_source_or_none_is_not_imported(source: str | None) -> None:
+    """Spec D13: a node this import did not write is refused, never updated."""
+    adapter, client, peers = existence_adapter()
+    client.nodes_by_kind[SITE_KIND] = [client.node(SITE_KIND, "site-node-1", name=("site-a", source))]
+    operation = site_create("site-a")
+
+    found = adapter.existing_create_ids([operation], peers)[operation.operation_id]
+
+    assert found == ExistingNode.not_imported("site-node-1")
+    assert found.key == {"name": "site-a"}
+
+
+def test_several_nodes_holding_the_key_are_several() -> None:
+    adapter, client, peers = existence_adapter()
+    client.nodes_by_kind[SITE_KIND] = [
+        client.node(SITE_KIND, "site-node-1", name=("site-a", IMPORT_ACCOUNT_ID)),
+        client.node(SITE_KIND, "site-node-2", name=("site-a", IMPORT_ACCOUNT_ID)),
+    ]
+    operation = site_create("site-a")
+
+    found = adapter.existing_create_ids([operation], peers)
+
+    assert found == {operation.operation_id: ExistingNode.several(2)}
+
+
+def test_a_constraint_with_a_relationship_matches_only_the_node_of_the_resolved_peer() -> None:
+    """Independent review E1: the key holds the server, so a port of another server is not this create's node."""
+    adapter, client, peers = existence_adapter()
+    peers.remember(SERVER_KIND, {"name": "srv-1"}, "server-1")
+    client.nodes_by_kind[PORT_KIND] = [
+        client.node(PORT_KIND, "port-of-server-2", name=("eth0", IMPORT_ACCOUNT_ID), server=("server-2", None)),
+        client.node(PORT_KIND, "port-of-server-1", name=("eth0", IMPORT_ACCOUNT_ID), server=("server-1", None)),
+    ]
+    operation = port_create("eth0")
+
+    found = adapter.existing_create_ids([operation], peers)
+
+    assert found == {operation.operation_id: ExistingNode.one("port-of-server-1")}
+    [read] = client.existence_reads
+    assert read["server__ids"] == ["server-1"]
+    assert read["name__values"] == ["eth0"]
+
+
+def test_a_kind_whose_human_friendly_id_the_server_allocates_is_keyed_on_the_constraint_its_create_covers() -> None:
+    """Independent review E1: `number` is allocated by the server, so the key is `name`."""
+    adapter, client, peers = existence_adapter()
+    client.nodes_by_kind[TICKET_KIND] = [client.node(TICKET_KIND, "ticket-1", name=("t-1", IMPORT_ACCOUNT_ID))]
+    operation = make_operation(kind=TICKET_KIND, identity={"name": "t-1"}, payload={"name": "t-1"})
+
+    found = adapter.existing_create_ids([operation], peers)
+
+    assert found == {operation.operation_id: ExistingNode.one("ticket-1")}
+    [read] = client.existence_reads
+    assert "name__values" in read
+    assert not any(name.startswith("number") for name in read)
+
+
+def test_a_key_whose_peer_resolves_to_no_node_is_unfilterable_and_never_none() -> None:
+    adapter, client, peers = existence_adapter()
+    operation = port_create("eth0", server="srv-missing")
+
+    found = adapter.existing_create_ids([operation], peers)[operation.operation_id]
+
+    assert found.state == "unfilterable"
+    assert found.component == "server"
+    assert client.existence_reads == [], "Nothing filterable is left, so nothing is read."
+
+
+def test_a_key_component_without_a_value_is_unfilterable_and_never_none() -> None:
+    adapter, client, peers = existence_adapter()
+    operation = make_operation(kind=SITE_KIND, identity={"name": "  "}, payload={"name": "  "})
+
+    found = adapter.existing_create_ids([operation], peers)[operation.operation_id]
+
+    assert found.state == "unfilterable"
+    assert found.component == "name__value"
+    assert client.existence_reads == []
+
+
+def test_a_kind_the_destination_does_not_declare_is_unfilterable() -> None:
+    adapter, _client, peers = existence_adapter()
+    operation = make_operation(kind="TestUnknown", identity={"name": "x"}, payload={"name": "x"})
+
+    found = adapter.existing_create_ids([operation], peers)[operation.operation_id]
+
+    assert found.state == "unfilterable"
+
+
+def test_the_creates_of_one_kind_are_read_in_one_query_not_one_per_create() -> None:
+    adapter, client, peers = existence_adapter()
+    operations = [site_create(f"site-{index}") for index in range(20)]
+    client.nodes_by_kind[SITE_KIND] = [client.node(SITE_KIND, "site-node-7", name=("site-7", IMPORT_ACCOUNT_ID))]
+
+    found = adapter.existing_create_ids(operations, peers)
+
+    assert len(client.existence_reads) == 1
+    assert sorted(client.existence_reads[0]["name__values"]) == sorted(f"site-{index}" for index in range(20))
+    assert found[operations[7].operation_id] == ExistingNode.one("site-node-7")
+    assert all(
+        found[operation.operation_id] == ExistingNode.none for operation in operations if operation is not operations[7]
+    )
+
+
+def test_the_read_asks_for_the_key_values_only_and_their_properties() -> None:
+    adapter, client, peers = existence_adapter()
+    adapter.existing_create_ids([site_create("site-a")], peers)
+
+    [read] = client.existence_reads
+    assert read["property"] is True
+    assert set(read["exclude"]) == {"description", "comment"}
+
+
+def test_a_found_create_with_an_owner_puts_it_only_on_the_edges_it_adds_and_sends_the_adr_0074_delta() -> None:
+    """Independent review E2: a found create is prepared as an update, with the current-peer read and delta."""
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1", "tag-id-2"]
+    adapter, transport, peers = adapter_with(client, owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-b", "tag-c"])],
+    )
+
+    write = prepare(adapter, operation, peers, 3, existing_id="found-team-1")
+    outcome = adapter.send_planned_group([write], threading.Event())
+
+    assert write.operation.action == "create"
+    assert any(event == "get" for event, _ in client.events), "The node's current peers are read."
+    assert f"m0: {TEAM_KIND}Update(" in transport.queries[0]
+    assert "owner:" not in transport.queries[0], "No owner on the values of a found create."
+    added = transport.requests[-1]["payload"]["variables"]["data"]["nodes"]
+    assert [edge["id"] for edge in added] == ["tag-id-3"]
+    assert added[0]["_relation__owner"] == OWNER_ID
+    assert outcome.confirmed == {3: "id-m0"}

@@ -10,6 +10,9 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
+import pytest
+
+from infrahub_sync.product_store import ApplyProgress
 from infrahub_sync.service.apply_progress import (
     SAVE_EVERY_COMMITS,
     SAVE_EVERY_SECONDS,
@@ -18,9 +21,7 @@ from infrahub_sync.service.apply_progress import (
 )
 
 if TYPE_CHECKING:
-    import pytest
-
-    from infrahub_sync.product_store import ApplyProgress, ApplyProgressSave, ProductProjection
+    from infrahub_sync.product_store import ApplyProgressSave, ProductProjection
 
 _LOGGER_NAME = "infrahub_sync.service.apply_progress"
 _CANARY = "db.internal.example:5432 password=ZZ-PROGRESS-CANARY"
@@ -266,3 +267,31 @@ def test_should_stop_stays_false_during_a_quiet_period_between_successful_saves(
 
     assert observer.should_stop() is False
     assert store.positions == [0]
+
+
+def test_a_grouped_apply_saves_its_group_span_with_each_marker() -> None:
+    """Spec 040, T029: the uncertain window reads how far past the marker the apply could have sent."""
+    store, clock = _Store(), _Clock()
+    observer = _observer(store, clock)
+
+    observer.uses_group_span(100)
+    _commit(observer, 0, SAVE_EVERY_COMMITS)
+
+    assert [attempt.group_span for attempt in store.attempts] == [100]
+
+
+def test_an_apply_without_groups_saves_no_group_span() -> None:
+    store, clock = _Store(), _Clock()
+    observer = _observer(store, clock)
+
+    _commit(observer, 0, SAVE_EVERY_COMMITS)
+
+    assert [attempt.group_span for attempt in store.attempts] == [None]
+
+
+@pytest.mark.parametrize("span", [0, -1])
+def test_a_group_span_below_one_is_refused(span: int) -> None:
+    with pytest.raises(ValueError, match="group_span"):
+        ApplyProgress(
+            position=1, operation_id=_Operation(1).operation_id, total=_TOTAL, saved_at=_SAVED_AT, group_span=span
+        )

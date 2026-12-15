@@ -92,6 +92,10 @@ class ApplyProgress(BaseModel):
     execution knows was committed at the destination; the worker never saves a position ahead
     of a commit. The document holds positions, an operation identifier and a time only, never
     a value read from or written to a system.
+
+    `group_span` is `batch_size x concurrency` of a grouped apply (spec 040, data-model.md): how
+    many operations past `position` it could have sent. `None` for an apply without groups and
+    for a marker saved before spec 040; the uncertain window reads `None` as 1.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -101,6 +105,7 @@ class ApplyProgress(BaseModel):
     total: int = Field(ge=1)
     start_after: int | None = Field(default=None, ge=0)
     saved_at: datetime
+    group_span: int | None = Field(default=None, ge=1)
 
     @field_validator("saved_at")
     @classmethod

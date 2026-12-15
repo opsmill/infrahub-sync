@@ -76,6 +76,7 @@ from infrahub_sync.plan.errors import (
 )
 from infrahub_sync.plan.identity import canonical_identity
 from infrahub_sync.plan.keying import (
+    first_complete_key,
     is_usable_component_value,
     refuse_unkeyed_create_coverage,
     writable_convergence_reason,
@@ -89,7 +90,7 @@ from infrahub_sync.plan.models import (
     PlanManifest,
     RecordedAccountRecord,
 )
-from infrahub_sync.plan.write_surface import GroupOutcome, PreparedWrite, Refusal, WriteGroupLimits
+from infrahub_sync.plan.write_surface import ExistingNode, GroupOutcome, PreparedWrite, Refusal, WriteGroupLimits
 
 logger = structlog.get_logger(__name__)
 
@@ -231,7 +232,6 @@ if TYPE_CHECKING:
 
     from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
     from infrahub_sync.plan.peer_resolver import PeerResolver as PeerResolverProtocol
-    from infrahub_sync.plan.write_surface import ExistingNode
 
     # The attributes and the relationships (with each peer's schema) the configuration maps for
     # one node kind, as `InfrahubAdapter._mapped_fields` returns them.
@@ -2711,20 +2711,133 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             confirmed=answer.confirmed, refused=answer.refused, unconfirmed=answer.unconfirmed, errors=answer.raises
         )
 
-    def existing_create_ids(  # the read of T027 will use the adapter
+    def existing_create_ids(
         self, operations: Sequence[PlannedOperation], peers: PeerResolverProtocol
     ) -> Mapping[str, ExistingNode]:
         """For each create of a resume, whether a node already holds its key (spec 040, research R10).
 
-        Not written yet: task T027 of spec 040 adds the read. The engine calls it only for a resume
-        (`apply_plan(..., resume=True)`, task T028), which does not exist yet, so no apply reaches it.
+        The key is the first one the create's coverage check finds complete: the human-friendly
+        ID, then each uniqueness constraint (`first_complete_key`). An attribute component is
+        filtered on its planned value, a relationship component on the id of its resolved peer.
+        The creates of one kind and one key are read in one query (`client.filters`, which reads
+        its pages), with the properties of the key's values (`property=True`), and each node is
+        matched on its whole key (`_create_filters`, `_node_create_key`).
 
-        Raises:
-            NotImplementedError: always, until task T027.
+        A found node is `one` when the `source` of each of its key attribute values is the run's
+        source (`lineage.source.id`, ADR 0031), or of each key relationship edge for a key with
+        no attribute; otherwise `not_imported`. A key that cannot be read, because a component has
+        no value, names a peer that does not resolve to one node, or is not a relationship of
+        cardinality one, is `unfilterable`: never "no node", which would send a second create.
+
+        Runs on the dispatching thread and sends no mutation. An error of the read propagates.
         """
-        _ = operations, peers
-        msg = "The resume's existence check of planned creates is not implemented yet (spec 040, task T027)."
-        raise NotImplementedError(msg)
+        lineage = self.lineage
+        source_id = None if lineage is None else lineage.source.id
+        found: dict[str, ExistingNode] = {}
+        shapes: dict[tuple[str, tuple[_KeyComponent, ...]], list[tuple[PlannedOperation, dict[str, Any]]]] = {}
+        planned_keys: dict[str, tuple[str, ...]] = {}
+        for operation in operations:
+            if operation.action != "create":
+                continue
+            node_schema = self.client.schema.all().get(operation.kind)
+            if not isinstance(node_schema, NodeSchemaAPI):
+                found[operation.operation_id] = ExistingNode.unfilterable_on(operation.kind)
+                continue
+            keyed = self._resume_key(operation, node_schema, peers)
+            if isinstance(keyed, ExistingNode):
+                found[operation.operation_id] = keyed
+                continue
+            components, key, values = keyed
+            planned_keys[operation.operation_id] = values
+            shapes.setdefault((operation.kind, components), []).append((operation, key))
+        for (kind, components), keyed_operations in shapes.items():
+            kind_operations = [operation for operation, _ in keyed_operations]
+            keys: dict[str, tuple[str, ...] | None] = {
+                operation.operation_id: planned_keys[operation.operation_id] for operation in kind_operations
+            }
+            node_schema = self.client.schema.all()[kind]
+            names = {name for name, _ in components}
+            exclude = [
+                *(name for name in node_schema.attribute_names if name not in names),
+                *(name for name in node_schema.relationship_names if name not in names),
+            ]
+            index: dict[tuple[str, ...], list[InfrahubNodeSync]] = {}
+            for node in self.client.filters(
+                kind=kind,
+                populate_store=False,
+                property=True,
+                exclude=exclude,
+                **_create_filters(components, kind_operations, keys),
+            ):
+                node_key = _node_create_key(node, components)
+                if node_key is not None:
+                    index.setdefault(node_key, []).append(node)
+            for operation, key in keyed_operations:
+                matched = index.get(planned_keys[operation.operation_id], [])
+                if len(matched) > 1:
+                    found[operation.operation_id] = ExistingNode.several(len(matched), key=key)
+                elif matched:
+                    node = matched[0]
+                    imported = source_id is not None and _key_sources(node, components) == {source_id}
+                    node_id = str(node.id)
+                    found[operation.operation_id] = (
+                        ExistingNode.one(node_id, key=key) if imported else ExistingNode.not_imported(node_id, key=key)
+                    )
+                else:
+                    found[operation.operation_id] = ExistingNode.none
+        return found
+
+    def _resume_key(
+        self, operation: PlannedOperation, node_schema: NodeSchemaAPI, peers: PeerResolverProtocol
+    ) -> tuple[tuple[_KeyComponent, ...], dict[str, Any], tuple[str, ...]] | ExistingNode:
+        """The key a resume reads one create on: its components, its readable form and its values.
+
+        Returns `ExistingNode.unfilterable_on(component)` when the key cannot be read.
+        """
+        mapped = set(operation.payload or {})
+        mapped.update(reference.field for reference in operation.relationships or () if not reference.empties_one_peer)
+        paths = first_complete_key(
+            node=node_schema,
+            identity_fields=operation.identity,
+            mapped_fields=mapped,
+            schemas=self.schema,
+            identity=operation.identity,
+            check_values=_has_unwritable_hfid_component(node_schema),
+        )
+        if not paths:
+            return ExistingNode.unfilterable_on("no complete key")
+        cardinality = {relationship.name: relationship.cardinality for relationship in node_schema.relationships}
+        references = {reference.field: reference for reference in operation.relationships or ()}
+        components: list[_KeyComponent] = []
+        key: dict[str, Any] = {}
+        values: list[str] = []
+        for path in paths:
+            name = path.split(_COMPONENT_PATH_SEPARATOR, 1)[0]
+            if name in key:
+                continue
+            if name in cardinality:
+                reference = references.get(name)
+                if cardinality[name] != "one" or reference is None or len(reference.peers) != 1:
+                    return ExistingNode.unfilterable_on(name)
+                try:
+                    peer_id = peers.resolve(
+                        peer_kind=reference.peer_kind,
+                        identity=reference.peers[0],
+                        referring_operation_id=operation.operation_id,
+                    )
+                except (PeerNotFoundError, PeerAmbiguousError):
+                    return ExistingNode.unfilterable_on(name)
+                components.append((name, True))
+                key[name] = dict(reference.peers[0])
+                values.append(str(peer_id))
+            else:
+                value = _planned_attribute_value(operation, name)
+                if not is_usable_component_value(value):
+                    return ExistingNode.unfilterable_on(path)
+                components.append((name, False))
+                key[name] = value
+                values.append(_key_text(value))
+        return tuple(components), key, tuple(values)
 
     def _mutation_client(self) -> InfrahubClientSync:
         """The SDK client of mutation requests: the adapter client's configuration, without its resends.
@@ -3705,6 +3818,23 @@ def _node_create_key(node: InfrahubNodeSync, components: Sequence[_KeyComponent]
                 return None
             values.append(_key_text(value))
     return tuple(values)
+
+
+def _property_id(value: Any) -> str | None:  # an SDK property in either of its shapes
+    """The id of a `source` property: a `NodeProperty` on an attribute, an id string on a relationship edge."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value or None
+    node_id = getattr(value, "id", None)
+    return str(node_id) if node_id else None
+
+
+def _key_sources(node: InfrahubNodeSync, components: Sequence[_KeyComponent]) -> set[str | None]:
+    """The `source` ids of a node's key values: its key attributes, or its key edges for a key with no attribute."""
+    attributes = [name for name, is_relationship in components if not is_relationship]
+    names = attributes or [name for name, _ in components]
+    return {_property_id(getattr(getattr(node, name, None), "source", None)) for name in names}
 
 
 def _create_filters(
