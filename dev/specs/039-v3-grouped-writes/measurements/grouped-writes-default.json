@@ -3,7 +3,7 @@
  "commit": "e3db95748e6c271158035a67a27b4cec266d1096",
  "commit_note": "The changed cell ran at c7680c072, which differs from e3db95748 only in documents and one docstring.",
  "baseline": "baseline-d014c3420.json (T001, commit d014c3420)",
- "command_notes": "Each cell ran `run_cell` of tasks/bench.py (line v3, tier M, --repetitions 3) without --write-batch-size and --write-concurrency, so the package used the defaults of e3db95748 (20 and 5), through a scratch wrapper that adds request capture and `docker stats` every 2 seconds, as for grouped-writes-20x5.json, and keeps the whole Infrahub server log. INFRAHUB_SYNC_API_TOKEN was the development stack's token; the install step read the adapter repository with a GitHub token from INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN. Neither token is in this file.",
+ "command_notes": "Each cell ran `run_cell` of tasks/bench.py (line v3, tier M, --repetitions 3) without --write-batch-size and --write-concurrency, so the sync configuration used the defaults of e3db95748 (20 and 5), through a scratch wrapper that adds request capture and `docker stats` every 2 seconds, as for grouped-writes-20x5.json, and keeps the whole Infrahub server log. INFRAHUB_SYNC_API_TOKEN was the development stack's token; the install step read the adapter repository with a GitHub token from INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN. Neither token is in this file.",
  "adapter": "NetBox adapter installed by the runner (T038) at tasks.dev.DEMO_ADAPTER_COMMIT, unchanged since d014c3420",
  "infrahub_version": "1.11.9",
  "netbox_dump_sha256": "d7db985c9f3c4bf6fb5134c1f099c44a5fc410e2c2bdc10e535080dcf81c1d4b",

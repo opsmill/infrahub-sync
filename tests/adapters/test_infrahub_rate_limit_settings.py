@@ -2,7 +2,7 @@
 
 The SDK's resend after HTTP 429 applies them to the reads; the adapter's own resend of group
 requests applies the same values (research R8, R11). `retry_on_failure` is never set (FR-021).
-The number of resends is the package setting, else the SDK's environment variable
+The number of resends is the sync configuration's setting, else the SDK's environment variable
 `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30 for the destination adapter; the branch review of a
 scheduled run keeps the SDK's own default, 10, when neither is set.
 """
@@ -121,7 +121,7 @@ def test_the_adapters_own_resend_reads_the_same_four_settings() -> None:
 
 
 @pytest.mark.parametrize("registered", [False, True])
-def test_the_package_setting_wins_over_the_environment_variable(
+def test_the_sync_configuration_setting_wins_over_the_environment_variable(
     monkeypatch: pytest.MonkeyPatch, *, registered: bool
 ) -> None:
     monkeypatch.setenv(MAX_RETRIES_VARIABLE, "7")

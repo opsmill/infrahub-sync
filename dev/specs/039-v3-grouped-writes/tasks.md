@@ -296,7 +296,7 @@ T032 and T035.
 
 - [X] T037 [P] [US6] Write failing tests in `tests/test_benchmark_runner.py`: for the line `v3`, the runner
   calls `dev.install_demo_adapter` after `start_sync` and before `register_config`; the options
-  `--write-batch-size` and `--write-concurrency` set the destination settings of the registered package and
+  `--write-batch-size` and `--write-concurrency` set the destination settings of the registered sync configuration and
   are stored in the result record
 - [X] T038 [US6] Implement both in `run_cell` of `tasks/bench.py` and the record in
   `development/bench/records.py`; the install step is the one T001 used at `d014c3420`
@@ -331,7 +331,7 @@ T032 and T035.
   baseline (SC-008), and add both to the report of T042
 - [X] T044 Stop the worker in the middle of a grouped `cold` apply, run `verify` and `runs resume`, and add
   the outcome to the report (SC-007)
-- [X] T045 Document in `docs/docs/adapters/infrahub.mdx`, then run `uv run invoke docs.generate`:
+- [X] T045 Document in `docs/docs/integrations/infrahub.mdx`, then run `uv run invoke docs.generate`:
     - the settings;
     - a section "Load on the Infrahub server" with the figures of T042 and of #485;
     - how to return to one write at a time;
@@ -342,7 +342,7 @@ T032 and T035.
   under `changelog/`
 - [X] T047 Apply the product owner's answer on the default (spec, "Decisions left open"): 20 and
   `max_concurrent_execution`, or 1 and 1, in the two constants of T012, contracts/infrahub-write-settings.md
-  and `docs/docs/adapters/infrahub.mdx`; without an answer, keep 1 and 1
+  and `docs/docs/integrations/infrahub.mdx`; without an answer, keep 1 and 1
 - [X] T048 Run `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run ty check .`, the
   CLI checks (`uv run infrahub-sync --help`, `configs --help`, `runs --help`) and the full unit tier
   `uv run invoke tests.tests-unit` once

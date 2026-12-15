@@ -1,6 +1,6 @@
 # Contract: write settings of the Infrahub destination
 
-All optional, under `destination.settings` of a configuration package. Each is added to `allowed_settings` of
+All optional, under `destination.settings` of a sync configuration. Each is added to `allowed_settings` of
 `infrahub_sync/adapters/infrahub.adapter.json` and checked when the configuration is registered.
 
 ```yaml

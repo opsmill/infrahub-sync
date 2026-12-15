@@ -508,7 +508,7 @@ def test_runner_repeats_from_fresh_state_and_cleans_up(  # noqa: PLR0913, PLR091
 def _registering_cell(
     monkeypatch, tmp_path, adapter_installs, *, write_batch_size: int = 0, write_concurrency: int = 0
 ) -> tuple[list[tuple[object, ...]], list[dict[str, Any]], dict[str, Any]]:
-    """Run one v3 cell up to its measured sync, which fails; return the calls, the packages registered and the record."""
+    """Run one v3 cell up to its measured sync, which fails; return the calls, the sync configurations registered and the record."""
     events: list[tuple[object, ...]] = []
     registered: list[dict[str, Any]] = []
 
@@ -528,7 +528,7 @@ def _registering_cell(
             events.append(("start_sync", len(adapter_installs)))
 
         @staticmethod
-        def package(*, worker: bool) -> dict[str, Any]:
+        def sync_configuration(*, worker: bool) -> dict[str, Any]:
             return {
                 "configuration": {
                     "schema_mapping": [],
@@ -563,7 +563,7 @@ def _registering_cell(
         def register_config(request: Any, _key: str) -> SimpleNamespace:  # noqa: ANN401 -- the request model
             # The install must precede this call; the fixture's list is read here.
             events.append(("register_config", len(adapter_installs)))
-            registered.append(request.package)
+            registered.append(request.configuration)
             return SimpleNamespace(
                 configuration=SimpleNamespace(config_id="config"), version=SimpleNamespace(registry_version=1)
             )
@@ -602,7 +602,9 @@ def test_a_v3_cell_installs_the_netbox_adapter_after_the_sync_stack_starts_and_b
     assert row["error"] == "measured sync stopped by the test"
 
 
-def test_without_the_write_options_the_registered_package_is_unchanged(monkeypatch, tmp_path, adapter_installs) -> None:
+def test_without_the_write_options_the_registered_sync_configuration_is_unchanged(
+    monkeypatch, tmp_path, adapter_installs
+) -> None:
     _, registered, row = _registering_cell(monkeypatch, tmp_path, adapter_installs)
 
     assert registered[0]["configuration"]["destination"]["settings"] == {"url": "http://infrahub-server:8000"}

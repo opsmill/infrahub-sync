@@ -265,7 +265,7 @@ class ResultRecord:
     kept: int | None = None
     problems: int | None = None
     # The destination write settings the cell registered (spec 039, research R12): None when the
-    # option was not given and the package's default applied. Kept on a failed record too.
+    # option was not given and the sync configuration's default applied. Kept on a failed record too.
     write_batch_size: int | None = None
     write_concurrency: int | None = None
 

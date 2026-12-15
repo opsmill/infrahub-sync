@@ -169,7 +169,7 @@ def write_options(line: str, write_batch_size: int, write_concurrency: int) -> d
     """
     options = {"write_batch_size": write_batch_size, "write_concurrency": write_concurrency}
     if any(value < 0 for value in options.values()):
-        msg = "--write-batch-size and --write-concurrency must be at least 1, or 0 to keep the package's default"
+        msg = "--write-batch-size and --write-concurrency must be at least 1, or 0 to keep the sync configuration's default"
         raise ValueError(msg)
     given = {name: value for name, value in options.items() if value}
     if given and line != "v3":
@@ -597,10 +597,10 @@ def plan_parts(entry: OrchestrationSummary) -> dict[str, float]:
             " the address the destination publishes. Changes only the host; the port must match"
         ),
         "write-batch-size": (
-            "v3 only: the destination setting write_batch_size of the registered package; 0 keeps the default"
+            "v3 only: the destination setting write_batch_size of the registered sync configuration; 0 keeps the default"
         ),
         "write-concurrency": (
-            "v3 only: the destination setting write_concurrency of the registered package; 0 keeps the default"
+            "v3 only: the destination setting write_concurrency of the registered sync configuration; 0 keeps the default"
         ),
     },
 )

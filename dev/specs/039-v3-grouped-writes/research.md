@@ -610,9 +610,9 @@ node can match" in `verify`; in a resume, that reading would send `Create`.
 **The lineage of a found node** (independent review P1, decided when the review was applied). A create of the
 plan writes the run's source on every attribute value and relationship edge it sends
 ([ADR 0031](../../adr/0031-an-import-writes-as-the-account-of-its-token.md); `source=lineage.source.id` in
-`apply_planned_operation`). The source is always set: it is the node the package names in `source`, or the
+`apply_planned_operation`). The source is always set: it is the node the sync configuration names in `source`, or the
 import account when it names none (`ResolvedLineage.source`; the manifest records its kind and name in
-`PlanLineageRecord.source`). The owner is not used, because it is `None` when the package names no owner. So
+`PlanLineageRecord.source`). The owner is not used, because it is `None` when the sync configuration names no owner. So
 the existence read asks for the properties of the key's attribute values (`property=True` of the SDK's
 `filters`), and compares the `source` id of each with `lineage.source.id`, which the apply resolved before its
 first write:
@@ -636,7 +636,7 @@ live.
 Limits of the lineage check:
 
 - It shows that a run with the same source wrote the node, not that the stopped execution did. An earlier run
-  of the same configuration, or another configuration whose package names the same source or uses a token of
+  of the same configuration, or another configuration that names the same source or uses a token of
   the same account, also matches.
 - Whether an edit of a value in Infrahub changes its source is not known. If it does, such a node is refused,
   and a new plan settles it.
@@ -726,10 +726,10 @@ The settings belong to the configuration version; a plan made with one version a
 - `infrahub_sdk_config` set `rate_limit_max_retries` to 30 whenever the setting was absent, from T034 on. The
   SDK's environment variable `INFRAHUB_RATE_LIMIT_MAX_RETRIES` then had no effect, and the branch review of a
   scheduled run (`infrahub_sync.service.branch_review`) resent a read up to 30 times after HTTP 429, not 10.
-  Corrected in phase 9 (2026-12-15): the number of resends is the package setting, else the environment
+  Corrected in phase 9 (2026-12-15): the number of resends is the sync configuration's setting, else the environment
   variable (read in any letter case, as the SDK reads it), else 30 for the destination adapter and its own
   resend of group requests. The branch review passes no default, so without a setting it keeps the SDK's
-  behavior before this spec: the environment variable, else 10. A package setting applies to both.
+  behavior before this spec: the environment variable, else 10. A setting of the sync configuration applies to both.
 - The settings check of registration and the adapter share the checks of `capabilities.py`; a value that
   registration refuses raises `ValueError` when the adapter builds its client.
 - The static guard `test_literal_setting_accesses_are_declared_or_deliberately_refused[infrahub]` failed from
@@ -743,9 +743,9 @@ The settings belong to the configuration version; a plan made with one version a
 
 **Decision**: `run_cell` of `tasks/bench.py`, for the line `v3`, calls `dev.install_demo_adapter` after
 `start_sync` and before it registers the configuration, as the scratch wrapper did. `run_cell` also gains two
-options, `--write-batch-size` and `--write-concurrency`, which set those destination settings in the package
-it registers (`stack.package(worker=True)`) and are stored in each result record, so that a record says how
-it wrote. Without the options the package is unchanged and the defaults apply. A unit test checks the
+options, `--write-batch-size` and `--write-concurrency`, which set those destination settings in the sync configuration
+it registers (`stack.sync_configuration(worker=True)`) and are stored in each result record, so that a record says how
+it wrote. Without the options the sync configuration is unchanged and the defaults apply. A unit test checks the
 order of the calls with the runner's commands replaced. A wrapper of the runner remains needed only for the
 CPU samples of SC-006, which `quickstart.md` describes as a separate command.
 
@@ -769,7 +769,7 @@ when it exists, and with `baseline-tier-m.json` otherwise; the report says which
 **Findings during implementation (T037–T038, 2026-12-15)**:
 
 - The options are `--write-batch-size` and `--write-concurrency`, integers; 0, the default, keeps the
-  package's settings. A value below 0, or an option on the line `v2`, is refused before any stack command
+  sync configuration's settings. A value below 0, or an option on the line `v2`, is refused before any stack command
   (`write_options` in `tasks/bench.py`). The record holds `write_batch_size` and `write_concurrency`, `null`
   when the option was not given, also on a failed record.
 - The install step reads the adapter source token from `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN`, as the step of
@@ -818,7 +818,7 @@ submodule `frontend/vendor/infrahub` (`git submodule update --init frontend/vend
     - the count of transient database errors of the live check of R1 (independent review E5).
 - `dev/knowledge/planned-write-and-apply.md`: the steps of one operation, the group loop, the record, the
   window, the resume check; `dev/knowledge/apply-guard.md`: one check per group.
-- `docs/docs/adapters/infrahub.mdx`: the settings, a section on the load on the Infrahub server, how to
+- `docs/docs/integrations/infrahub.mdx`: the settings, a section on the load on the Infrahub server, how to
   return to one write at a time, and the create of an existing node.
 - A news fragment under `changelog/`.
 

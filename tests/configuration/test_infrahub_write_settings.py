@@ -11,17 +11,17 @@ import pytest
 
 from infrahub_sync.configuration import collect_findings
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
-from tests.configuration.validation_packages import credential_package, credential_package_data
+from tests.configuration.validation_configurations import credential_configuration, credential_configuration_data
 
 
 def _findings(settings: dict[str, Any]) -> dict[str, list[str]]:
     """The error codes of the destination's settings, by setting."""
-    data = credential_package_data()
+    data = credential_configuration_data()
     config = data["configuration"]
     config["schema_mapping"] = [{"name": "DcimDevice", "mapping": "dcim.devices"}]
     config["destination"]["name"] = "infrahub"
     config["destination"]["settings"].update(settings)
-    findings = collect_findings(credential_package(data), declarations=PACKAGED_DECLARATIONS)
+    findings = collect_findings(credential_configuration(data), declarations=PACKAGED_DECLARATIONS)
     prefix = "/configuration/destination/settings/"
     result: dict[str, list[str]] = {}
     for finding in findings:
