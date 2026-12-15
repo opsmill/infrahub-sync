@@ -1,0 +1,32 @@
+docs/docs/mapping/overview.mdx
+  s_8c20acb0977a2d::t_4447d27b0a9966 28
+docs/docs/get-started/demo.mdx
+  s_8c20acb0977a2d::t_8c90bcb28a9442 155
+  s_8c20acb0977a2d::t_281319a92d5a8b 151
+docs/docs/deploy/install/container-image.mdx
+  s_8c20acb0977a2d::t_25902ae408370c 9-10
+  s_8c20acb0977a2d::t_cfdf21df5a1c57 6-8,11-13
+docs/docs/plan-and-apply/create-review-apply.mdx
+  s_8c20acb0977a2d::t_aea218301741af 431
+  s_8c20acb0977a2d::t_fe4f6493b5357f 505
+docs/docs/integrations/nautobot.mdx
+  s_8c20acb0977a2d::t_7a22d884c643f5 117-118
+frontend/src/routes/accounts.tsx
+  s_8c20acb0977a2d::t_5b69f29f843b45 576
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f58c1f5115d0ee4470e7ff5994c145ee56d1c7bc",
+  "prompts": {},
+  "sessions": {
+    "s_8c20acb0977a2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e840938-df90-46ba-8121-e89f698c36b4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
