@@ -825,7 +825,8 @@ submodule `frontend/vendor/infrahub` (`git submodule update --init frontend/vend
 ## R14. What stays out
 
 From #485: member changes without a read, the order of peers, the unmapped peer kinds and the parallel peer
-reads (spec D10). Grouped writes for destinations other than Infrahub. A setting that changes the group size
+reads (spec D10); the follow-up of 2026-12-15 reads the peers of an apply once per kind instead (R15). Grouped
+writes for destinations other than Infrahub. A setting that changes the group size
 of a run already planned.
 
 ## R15. Follow-ups of 2026-12-15: the peer reads of an apply, and the slower grouped apply
@@ -844,9 +845,11 @@ reads of #485 out of this spec; the first follow-up brings a different form of t
   request, on the dispatching thread, one after the other.
 - `prime` reads many peers of one kind in one query, but runs only when one operation has at least
   `_LARGE_RELATIONSHIP_PEERS` (10) peers left to resolve, and only for a kind whose human-friendly ID has only
-  direct attributes. In a `changed` apply each operation has one to four peers, so `prime` never ran, and the
-  peers of the tier M change file (devices, IP addresses, VLANs, IP namespaces, VRFs, link aggregation
-  interfaces) took 136 queries.
+  direct attributes. In the `changed` apply of tier M no operation reached 10 such peers, so `prime` never ran
+  (the profile of T041 has no sample in it), and the peers took at most 136 queries. The change file updates
+  and creates interfaces, IP addresses, devices, prefixes, one tag and one VLAN; in the mapping their peers are
+  devices, IP addresses, link aggregation interfaces, VLANs, IP namespaces, VRFs, device types, platforms,
+  locations and tags. How the 136 queries split by kind was not counted.
 - In a `cold` apply every peer is a node the apply wrote in an earlier tier, so the memo resolves it: one
   query in the apply window (the read of `check_plan`).
 
@@ -918,9 +921,15 @@ dump (SHA-256 `d7db985c…`), the same Infrahub image and `--write-batch-size 20
 
 Every apply ended with the T001 digest `c2b49f72…`, 512 mutation requests and 1 query, and the end line
 `batch_size=20 concurrency=5`. The difference of the medians, 1.7 s, is smaller than the range of each commit
-(3.9 s and 5.0 s), so there is no gap to bisect: the 142.5 s of the earlier session came from the state of the
-machine at that time, which was not recorded. The `hivemind` containers that run beside the stack used about
+(2.7 s and 5.0 s), so there is no gap to bisect: the code does not cause the 142.5 s of the earlier session.
+What caused it is not known; the state of the machine during that session was not recorded. The `hivemind` containers that run beside the stack used about
 1 % of one CPU in both sessions, so they do not explain it. SC-001 (at most 90 s) is not met: about 120 s.
+
+After T049, one `cold` cell at the defaults from the spec worktree (`b70a35ea6`, whose code is that of
+`662ef4f3b`) took 125.5 s, with the T001 digest, 512 mutation requests, 1 query and no resend. One repetition
+does not show whether T049 changes the `cold` apply: 125.5 s is 4.4 s above the highest of the six cells above.
+The window reads add work on the dispatching thread for each window of 100 operations (the identity of each
+peer is encoded to compare it with the plan's writers), and that work was not profiled.
 
 One of these applies (`02c032ee4`, the third) sent one write again after a transient database error
 (`transient_resends=1`), and ended with the T001 digest: the first resend seen on tier M.

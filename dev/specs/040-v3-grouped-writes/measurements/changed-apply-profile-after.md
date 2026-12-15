@@ -65,7 +65,8 @@ group.
 So grouped writes leave this apply about as long as before. The three timed repetitions at 20 and 5 had a
 median of 12.70 s, which meets SC-002 (12.93 s) by less than the range of the baseline (12.53 s to 13.43 s); at 1
 and 1 the median was 12.32 s ([grouped-writes-report.md](grouped-writes-report.md)). Reading the peers of a
-`changed` apply in fewer queries is outside spec 040 (research R12, finding of T036).
+`changed` apply in fewer queries was outside spec 040 (research R12, finding of T036) until the follow-up of
+2026-12-15 (T049, research R15), which reads them once per kind: 13 queries in place of 137.
 
 ## CPU of the containers during the apply
 

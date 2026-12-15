@@ -2,7 +2,7 @@
 
 ## Follow-ups of 2026-12-15: peer reads once per kind, and the `cold` apply measured again
 
-Measured on 2026-12-15 between 12:09 and 13:14 UTC, NetBox tier M, Infrahub 1.11.9, on the machine of the
+Measured on 2026-12-15 between 12:09 and 13:23 UTC, NetBox tier M, Infrahub 1.11.9, on the machine of the
 baseline, with the method of the section "Method" below. Each cell ran one repetition, from a checkout of its
 commit: scratch worktrees at `bb32e7eb9` and `02c032ee4`, and the spec worktree at `662ef4f3b` (T049). The cells
 of two commits alternated, so that both commits met the same state of the machine. Every record used the tier M
@@ -38,6 +38,11 @@ dump of T001 (SHA-256 `d7db985c…`), the same mapping and Infrahub image. Recor
 | `changed` 2 | `662ef4f3b` | defaults | 9.90 s |
 | `changed` 2 | `02c032ee4` | defaults | 12.78 s |
 | `changed` 3 | `662ef4f3b` | defaults | 10.50 s |
+| `cold`, after T049 | `b70a35ea6` (code of `662ef4f3b`) | defaults | 125.5 s |
+
+The last `cold` cell ran at 13:20 UTC, after the others, to check T049 on a `cold` apply: the T001 digest, 512
+mutation requests and 1 query, no resend. One repetition does not show whether T049 changes the `cold` apply
+(research R15).
 
 ## Re-measurement at the defaults of 20 and 5, after the resend of a transient database error
 
