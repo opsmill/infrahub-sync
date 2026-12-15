@@ -38,6 +38,7 @@ from infrahub_sync.runtime_schema import (
     mapped_attribute_kinds,
     normalize_destination_schema,
 )
+from infrahub_sync.runtime_schema.models import NON_INFRAHUB_ATTRIBUTE_KINDS
 from infrahub_sync.utils import render_adapter
 from tests.sync_instances import get_instance
 
@@ -330,12 +331,17 @@ def test_every_admitted_kind_and_state_matches_the_generator(tmp_path: Path) -> 
 
     described = _describe(runtime["InfraDevice"])
     assert described == _describe(generated["InfraDevice"])
-    # The matrix really covers the declared domain and every state of it.
-    assert set(_KIND_DEFAULTS) == set(ATTRIBUTE_TYPE_DOMAIN)
-    # Every admitted kind is one the SDK can express, so every one of them has a
+    # The matrix really covers the declared domain and every state of it, except the kinds
+    # Infrahub never declares (`Float`), which have no generator rendering and are tested on
+    # their own in test_float_kind.py.
+    infrahub_kinds = set(ATTRIBUTE_TYPE_DOMAIN) - NON_INFRAHUB_ATTRIBUTE_KINDS
+    assert set(_KIND_DEFAULTS) == infrahub_kinds
+    # Every other admitted kind is one the SDK can express, so every one of them has a
     # rendered oracle above and none is asserted on its own.
-    assert not {kind for kind in ATTRIBUTE_TYPE_DOMAIN if kind not in AttributeKind.__members__.values()}
-    for kind in ATTRIBUTE_TYPE_DOMAIN:
+    assert {kind for kind in ATTRIBUTE_TYPE_DOMAIN if kind not in AttributeKind.__members__.values()} == set(
+        NON_INFRAHUB_ATTRIBUTE_KINDS
+    )
+    for kind in infrahub_kinds:
         slug = kind.lower()
         assert described["fields"][f"{slug}_required"]["default"] == "PydanticUndefined"
         assert described["fields"][f"{slug}_optional"]["default"] == "None"
