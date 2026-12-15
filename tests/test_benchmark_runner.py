@@ -76,6 +76,19 @@ def isolated_runner_lock(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(bench, "RUNNER_LOCK", tmp_path / "shared-runner.lock")
 
 
+@pytest.fixture(name="adapter_installs", autouse=True)
+def _adapter_installs(monkeypatch) -> list[tuple[object, ...]]:
+    """Replace the NetBox adapter install of a v3 cell, so no unit test sends it to a running Sync API."""
+    calls: list[tuple[object, ...]] = []
+
+    def install(*args: object) -> str:
+        calls.append(args)
+        return "1.0.1"
+
+    monkeypatch.setattr(bench.dev, "install_demo_adapter", install)
+    return calls
+
+
 @dataclass
 class ResolvedDestination:
     """The configuration the fake `docker compose config` answers, and each target it was asked for."""
@@ -490,6 +503,153 @@ def test_runner_repeats_from_fresh_state_and_cleans_up(  # noqa: PLR0913, PLR091
         assert events.count(("sync", scenario)) == 2
     if scenario == "changed":
         assert events.count(("change",)) == 2
+
+
+def _registering_cell(
+    monkeypatch, tmp_path, adapter_installs, *, write_batch_size: int = 0, write_concurrency: int = 0
+) -> tuple[list[tuple[object, ...]], list[dict[str, Any]], dict[str, Any]]:
+    """Run one v3 cell up to its measured sync, which fails; return the calls, the packages registered and the record."""
+    events: list[tuple[object, ...]] = []
+    registered: list[dict[str, Any]] = []
+
+    class Stack:  # test double for the stack protocol
+        context = None
+
+        @staticmethod
+        def reset(_tier: str) -> None:
+            events.append(("reset",))
+
+        @staticmethod
+        def destination_identity() -> tuple[str, str, str]:
+            return "1.11.9", "sha256:image", "image@sha256:digest"
+
+        @staticmethod
+        def start_sync() -> None:
+            events.append(("start_sync", len(adapter_installs)))
+
+        @staticmethod
+        def package(*, worker: bool) -> dict[str, Any]:
+            return {
+                "configuration": {
+                    "schema_mapping": [],
+                    "destination": {"name": "infrahub", "settings": {"url": "http://infrahub-server:8000"}},
+                    "worker": worker,
+                }
+            }
+
+        @staticmethod
+        def counts(_mapping) -> tuple[dict, dict]:
+            return {}, {}
+
+        @staticmethod
+        def remaining() -> int:
+            return 10
+
+        @staticmethod
+        def close() -> None:
+            pass
+
+    class Client:
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            pass
+
+        @staticmethod
+        def register_config(request: Any, _key: str) -> SimpleNamespace:  # noqa: ANN401 -- the request model
+            # The install must precede this call; the fixture's list is read here.
+            events.append(("register_config", len(adapter_installs)))
+            registered.append(request.package)
+            return SimpleNamespace(
+                configuration=SimpleNamespace(config_id="config"), version=SimpleNamespace(registry_version=1)
+            )
+
+    def sync(*_args: object) -> NoReturn:
+        msg = "measured sync stopped by the test"
+        raise BenchmarkError(msg)
+
+    monkeypatch.setattr(bench, "STATE", tmp_path / "bench")
+    monkeypatch.setattr(bench, "RESULTS", tmp_path / "results.jsonl")
+    monkeypatch.setattr(bench, "cell_options", lambda *_args: None)
+    monkeypatch.setattr(bench, "CellStack", lambda **_kwargs: Stack())
+    monkeypatch.setenv("INFRAHUB_SYNC_API_TOKEN", "test-api-token")
+    monkeypatch.setenv(dev.DEMO_ADAPTER_TOKEN_VARIABLE, "test-source-token")
+    monkeypatch.setattr(bench, "SyncClient", Client)
+    monkeypatch.setattr(bench, "v3_sync", sync)
+    monkeypatch.setattr(bench, "output", lambda *_args, **_kwargs: "harness-sha")
+
+    bench.run_cell.body(Context(), line="v3", write_batch_size=write_batch_size, write_concurrency=write_concurrency)
+    (row,) = [json.loads(line) for line in bench.RESULTS.read_text(encoding="utf-8").splitlines()]
+    return events, registered, row
+
+
+def test_a_v3_cell_installs_the_netbox_adapter_after_the_sync_stack_starts_and_before_it_registers(
+    monkeypatch, tmp_path, adapter_installs
+) -> None:
+    events, registered, row = _registering_cell(monkeypatch, tmp_path, adapter_installs)
+
+    assert events == [
+        ("reset",),
+        ("start_sync", 0),
+        ("register_config", 1),
+    ]
+    assert adapter_installs == [(dev.API_URL, "test-api-token", "test-source-token")]
+    assert len(registered) == 1
+    assert row["error"] == "measured sync stopped by the test"
+
+
+def test_without_the_write_options_the_registered_package_is_unchanged(monkeypatch, tmp_path, adapter_installs) -> None:
+    _, registered, row = _registering_cell(monkeypatch, tmp_path, adapter_installs)
+
+    assert registered[0]["configuration"]["destination"]["settings"] == {"url": "http://infrahub-server:8000"}
+    assert row["write_batch_size"] is None
+    assert row["write_concurrency"] is None
+
+
+def test_the_write_options_set_the_destination_settings_and_are_stored_in_the_record(
+    monkeypatch, tmp_path, adapter_installs
+) -> None:
+    _, registered, row = _registering_cell(
+        monkeypatch, tmp_path, adapter_installs, write_batch_size=20, write_concurrency=5
+    )
+
+    assert registered[0]["configuration"]["destination"]["settings"] == {
+        "url": "http://infrahub-server:8000",
+        "write_batch_size": 20,
+        "write_concurrency": 5,
+    }
+    assert (row["write_batch_size"], row["write_concurrency"]) == (20, 5)
+
+
+def test_one_write_option_alone_sets_only_that_setting(monkeypatch, tmp_path, adapter_installs) -> None:
+    _, registered, row = _registering_cell(monkeypatch, tmp_path, adapter_installs, write_concurrency=1)
+
+    assert registered[0]["configuration"]["destination"]["settings"] == {
+        "url": "http://infrahub-server:8000",
+        "write_concurrency": 1,
+    }
+    assert (row["write_batch_size"], row["write_concurrency"]) == (None, 1)
+
+
+@pytest.mark.parametrize(
+    ("line", "batch_size", "concurrency"),
+    [("v3", -1, 0), ("v3", 0, -2), ("v2", 20, 0), ("v2", 0, 5)],
+)
+def test_a_write_option_below_0_or_on_the_v2_line_is_refused(line: str, batch_size: int, concurrency: int) -> None:
+    with pytest.raises(ValueError, match="write"):
+        bench.write_options(line, batch_size, concurrency)
+
+
+@pytest.mark.parametrize(
+    ("batch_size", "concurrency", "expected"),
+    [(0, 0, {}), (20, 0, {"write_batch_size": 20}), (1, 1, {"write_batch_size": 1, "write_concurrency": 1})],
+)
+def test_a_write_option_of_0_is_not_set(batch_size: int, concurrency: int, expected: dict[str, int]) -> None:
+    assert bench.write_options("v3", batch_size, concurrency) == expected
 
 
 def test_report_compares_lines_without_pooling_versions(tmp_path) -> None:

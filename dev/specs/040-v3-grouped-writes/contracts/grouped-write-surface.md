@@ -35,9 +35,11 @@ class GroupedWriteDestination(Protocol):
   write raised for it. The engine reads it only to describe the failure and to chain it as the cause of
   `OperationApplyFailedError`, so the summary, the uniqueness remedy and the cause chain stay those of the
   one-at-a-time loop (research R9).
-- `existing_create_ids` returns, for each create operation id, `ExistingNode.none`, `ExistingNode.one(id)`,
-  `ExistingNode.not_imported(id)`, `ExistingNode.several(count)` or `ExistingNode.unfilterable`
-  (data-model.md). It sends one read per kind, on the first key the create coverage check finds complete,
+- `existing_create_ids` returns, for each create operation id, `ExistingNode.none`, `ExistingNode.one(id, key=...)`,
+  `ExistingNode.not_imported(id, key=...)`, `ExistingNode.several(count, key=...)`,
+  `ExistingNode.unfilterable` or `ExistingNode.unfilterable_on(component)` (data-model.md). `key`, optional,
+  is the key the check filtered on; `component`, set only by `unfilterable_on`, is the component of the key that
+  cannot be read. The engine's refusals name them; neither is part of the value's equality. It sends one read per kind, on the first key the create coverage check finds complete,
   with the properties of the key's values, and compares their `source` with the run's source (research R10).
   The engine calls it only when `apply_plan(..., resume=True)`.
 

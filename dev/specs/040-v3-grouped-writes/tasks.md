@@ -268,17 +268,17 @@ test**: T025, T026, then T031 and T044.
 **Goal**: settings validated and passed through; one write at a time on request. **Independent test**:
 T032 and T035.
 
-- [ ] T032 [P] [US4] Write failing tests in `tests/configuration/test_infrahub_write_settings.py` for every row
+- [X] T032 [P] [US4] Write failing tests in `tests/configuration/test_infrahub_write_settings.py` for every row
   of contracts/infrahub-write-settings.md: `write_batch_size` and `write_concurrency` refused when "below 1,
   not an integer, a boolean"; `rate_limit_max_retries` refused when "below 0, not an integer";
   `rate_limit_backoff_base` "not above 0"; `rate_limit_backoff_max` "not above 0, or below the base";
   `rate_limit_retry_enabled` "not a boolean"; each with its finding code
-- [ ] T033 [US4] Add the six settings to `allowed_settings` in `infrahub_sync/adapters/infrahub.adapter.json`
+- [X] T033 [US4] Add the six settings to `allowed_settings` in `infrahub_sync/adapters/infrahub.adapter.json`
   and their checks to `infrahub_sync/configuration/capabilities.py`
-- [ ] T034 [US4] Pass the four `rate_limit_*` settings to the SDK `Config` in `infrahub_sdk_config` of
+- [X] T034 [US4] Pass the four `rate_limit_*` settings to the SDK `Config` in `infrahub_sdk_config` of
   `infrahub_sync/adapters/infrahub.py`, with `rate_limit_max_retries` 30 when absent, and to the adapter's own
   resend of group requests; never set `retry_on_failure` (FR-021); tests in `tests/adapters/`
-- [ ] T035 [US4] Add a unit test with a request-counting fake client that, at limits 1 and 1, sends one
+- [X] T035 [US4] Add a unit test with a request-counting fake client that, at limits 1 and 1, sends one
   mutation per request and the next request only after the answer (SC-005), in
   `tests/plan/test_grouped_apply.py`
 
@@ -294,11 +294,11 @@ T032 and T035.
 
 **Goal**: `uv run invoke bench.run` measures a V3 sync without a wrapper. **Independent test**: T037.
 
-- [ ] T037 [P] [US6] Write failing tests in `tests/test_benchmark_runner.py`: for the line `v3`, the runner
+- [X] T037 [P] [US6] Write failing tests in `tests/test_benchmark_runner.py`: for the line `v3`, the runner
   calls `dev.install_demo_adapter` after `start_sync` and before `register_config`; the options
   `--write-batch-size` and `--write-concurrency` set the destination settings of the registered package and
   are stored in the result record
-- [ ] T038 [US6] Implement both in `run_cell` of `tasks/bench.py` and the record in
+- [X] T038 [US6] Implement both in `run_cell` of `tasks/bench.py` and the record in
   `development/bench/records.py`; the install step is the one T001 used at `d014c3420`
 
 ## Phase 9: Measurements, documents and checks

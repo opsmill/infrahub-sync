@@ -264,6 +264,10 @@ class ResultRecord:
     left_out: int | None = None
     kept: int | None = None
     problems: int | None = None
+    # The destination write settings the cell registered (spec 040, research R12): None when the
+    # option was not given and the package's default applied. Kept on a failed record too.
+    write_batch_size: int | None = None
+    write_concurrency: int | None = None
 
     def append(self, path: Path) -> None:
         """Append exactly one JSON line, clearing times and plan step fields on every invalid result."""

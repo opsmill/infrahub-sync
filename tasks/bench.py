@@ -161,6 +161,23 @@ def cell_options(  # noqa: PLR0913, PLR0917 -- cell coordinates
     netbox.verify_tier_dump(tier)
 
 
+def write_options(line: str, write_batch_size: int, write_concurrency: int) -> dict[str, int]:
+    """Return the destination write settings a v3 cell registers; an option of 0 is not given.
+
+    Raises:
+        ValueError: an option is below 0, or is given for the line v2, which has no such setting.
+    """
+    options = {"write_batch_size": write_batch_size, "write_concurrency": write_concurrency}
+    if any(value < 0 for value in options.values()):
+        msg = "--write-batch-size and --write-concurrency must be at least 1, or 0 to keep the package's default"
+        raise ValueError(msg)
+    given = {name: value for name, value in options.items() if value}
+    if given and line != "v3":
+        msg = "--write-batch-size and --write-concurrency apply only to the line v3"
+        raise ValueError(msg)
+    return given
+
+
 class CellStack:
     """Manage only disposable benchmark stacks, with quiet legacy task calls."""
 
@@ -578,7 +595,13 @@ def plan_parts(entry: OrchestrationSummary) -> dict[str, float]:
         "infrahub-url": (
             f"The benchmark destination's URL from the host; default {INFRAHUB_HOST_URL_VARIABLE}, else"
             " the address the destination publishes. Changes only the host; the port must match"
-        )
+        ),
+        "write-batch-size": (
+            "v3 only: the destination setting write_batch_size of the registered package; 0 keeps the default"
+        ),
+        "write-concurrency": (
+            "v3 only: the destination setting write_concurrency of the registered package; 0 keeps the default"
+        ),
     },
 )
 def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record per repetition
@@ -590,11 +613,14 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
     repetitions: int = 1,
     v2_ref: str = "",
     infrahub_url: str = "",
+    write_batch_size: int = 0,
+    write_concurrency: int = 0,
 ) -> None:
     """Run a destructive, manual cell, restoring both databases for every repetition."""
     import tomllib  # noqa: PLC0415 -- the tasks load without a TOML library (test_invoke_tasks_load_without_toml)
 
     cell_options(line, tier, scenario, variant, repetitions, v2_ref)
+    write_settings = write_options(line, write_batch_size, write_concurrency)
     STATE.mkdir(parents=True, exist_ok=True)
     import fcntl  # noqa: PLC0415 -- Linux benchmark host
 
@@ -635,6 +661,8 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
                 machine=machine_info(),
                 harness_commit=harness_commit,
                 mapping_sha256=mapping_sha256,
+                write_batch_size=write_settings.get("write_batch_size"),
+                write_concurrency=write_settings.get("write_concurrency"),
             )
             stack = CellStack(infrahub_url=infrahub_url)
             mapping = None
@@ -653,10 +681,20 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
                 registered = ("", 0)
                 if line == "v3":
                     stack.start_sync()
+                    # The sync configuration's source adapter has no registered version until it is installed.
+                    dev.install_demo_adapter(
+                        dev.API_URL,
+                        os.environ["INFRAHUB_SYNC_API_TOKEN"],
+                        os.environ.get(dev.DEMO_ADAPTER_TOKEN_VARIABLE) or None,
+                    )
+                    configuration = stack.sync_configuration(worker=True)
+                    if write_settings:
+                        destination = configuration["configuration"]["destination"]
+                        destination["settings"] = {**(destination.get("settings") or {}), **write_settings}
                     with SyncClient(dev.API_URL, os.environ["INFRAHUB_SYNC_API_TOKEN"]) as client:
                         resource = client.register_config(
                             ConfigMutationRequest(
-                                configuration=stack.sync_configuration(worker=True),
+                                configuration=configuration,
                                 reason="manual benchmark sync configuration",
                             ),
                             uuid4().hex,

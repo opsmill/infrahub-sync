@@ -48,6 +48,7 @@ from infrahub_sync.potenda import (
 )
 from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
 from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
+from tests.adapters.test_infrahub_grouped_writes import MutationTransport, adapter_with, site_create
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
 from tests.plan.ownership_fixtures import granted_ownership
 
@@ -654,6 +655,72 @@ def test_limits_one_and_one_send_one_operation_per_group_and_one_group_in_flight
     assert destination.groups == [(0,), (1,), (2,), (3,)]
     assert destination.max_active == 1
     assert record.last_sent_position == 3
+
+
+class _CountingTransport(MutationTransport):
+    """The client of mutation requests of the Infrahub adapter, counting each request and the requests in flight.
+
+    It records the number of mutations of each request, and every request sent while an earlier
+    one has no answer yet. Each answer takes a short time, so a second request in flight would
+    overlap it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lock = threading.Lock()
+        self.in_flight = 0
+        self.mutation_counts: list[int] = []
+        self.sent_before_an_answer = 0
+
+    def _post(self, url: str, payload: dict[str, Any], *args: Any, **kwargs: Any) -> httpx.Response:  # noqa: ANN401
+        with self.lock:
+            if self.in_flight:
+                self.sent_before_an_answer += 1
+            self.in_flight += 1
+            self.mutation_counts.append(payload["query"].count("Create("))
+        try:
+            threading.Event().wait(0.02)
+            return super()._post(url, payload, *args, **kwargs)
+        finally:
+            with self.lock:
+                self.in_flight -= 1
+
+
+def _counted_apply(*, batch_size: int, concurrency: int, count: int) -> tuple[_CountingTransport, ApplyRecord]:
+    """Apply `count` creates through the Infrahub adapter, whose mutation requests the transport counts."""
+    transport = _CountingTransport()
+    adapter, _, peers = adapter_with(transport=transport)
+    adapter.write_settings = {"write_batch_size": batch_size, "write_concurrency": concurrency}
+    operations = [site_create(f"site-{index}") for index in range(count)]
+    record = apply_in_groups(
+        destination=adapter,
+        operations=operations,
+        first=0,
+        peers=peers,
+        ownership=_Ownership(),
+        run_id=RUN_ID,
+        written_before=0,
+        hooks=_hooks(None),
+        resume=False,
+    )
+    return transport, record
+
+
+def test_limits_one_and_one_send_each_mutation_alone_and_the_next_request_after_the_answer() -> None:
+    """SC-005: at `write_batch_size: 1` and `write_concurrency: 1`, the Infrahub adapter writes one at a time."""
+    transport, record = _counted_apply(batch_size=1, concurrency=1, count=6)
+
+    assert transport.mutation_counts == [1] * 6
+    assert transport.sent_before_an_answer == 0
+    assert len(record.applied_operations) == 6
+
+
+def test_the_request_counter_sees_grouped_requests_at_other_limits() -> None:
+    """The counter of SC-005 detects a group of several mutations in one request."""
+    transport, record = _counted_apply(batch_size=2, concurrency=1, count=6)
+
+    assert transport.mutation_counts == [2, 2, 2]
+    assert len(record.applied_operations) == 6
 
 
 def test_the_end_of_a_grouped_apply_logs_its_counts_and_no_value(caplog: pytest.LogCaptureFixture) -> None:

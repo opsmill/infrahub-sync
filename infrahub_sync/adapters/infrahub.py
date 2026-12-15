@@ -45,7 +45,14 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.configuration.capabilities import INFRAHUB_PAGINATION_SIZE, infrahub_positive_int_setting
+from infrahub_sync.configuration.capabilities import (
+    INFRAHUB_PAGINATION_SIZE,
+    infrahub_backoff_max_setting,
+    infrahub_bool_setting,
+    infrahub_non_negative_int_setting,
+    infrahub_positive_int_setting,
+    infrahub_positive_number_setting,
+)
 from infrahub_sync.configuration.credentials import (
     is_registered_context,
     pin_infrahub_sdk_authority,
@@ -132,6 +139,7 @@ def infrahub_sdk_config(settings: Mapping[str, Any], *, url: str, token: str, br
     if verify_ssl is not None:
         sdk_config["tls_insecure"] = not verify_ssl
     sdk_config.update(_page_read_config(settings))
+    sdk_config.update(_rate_limit_config(settings))
     if is_registered_context(settings):
         # Direct use keeps the SDK's `INFRAHUB_*` fallbacks; a registered sync configuration does not.
         sdk_config = pin_infrahub_sdk_authority(sdk_config)
@@ -160,6 +168,32 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     concurrency = infrahub_positive_int_setting("max_concurrent_execution", settings.get("max_concurrent_execution"))
     if concurrency is not None:
         config["max_concurrent_execution"] = concurrency
+    return config
+
+
+def _rate_limit_config(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the SDK configuration of the resend after HTTP 429 (spec 040, research R11).
+
+    The SDK's resend applies these values to the reads; the adapter's own resend of group
+    requests applies the same settings (`_shed_resend_policy`). An absent setting keeps the
+    SDK's default, except `rate_limit_max_retries`, which is 30. `retry_on_failure` is not set
+    and stays false: a group of creates sent again after a timeout could create nodes twice.
+
+    Raises:
+        ValueError: a setting is refused as registration refuses it.
+    """
+    config: dict[str, Any] = {}
+    enabled = infrahub_bool_setting("rate_limit_retry_enabled", settings.get("rate_limit_retry_enabled"))
+    if enabled is not None:
+        config["rate_limit_retry_enabled"] = enabled
+    max_retries = infrahub_non_negative_int_setting("rate_limit_max_retries", settings.get("rate_limit_max_retries"))
+    config["rate_limit_max_retries"] = DEFAULT_RATE_LIMIT_MAX_RETRIES if max_retries is None else max_retries
+    base = infrahub_positive_number_setting("rate_limit_backoff_base", settings.get("rate_limit_backoff_base"))
+    if base is not None:
+        config["rate_limit_backoff_base"] = base
+    maximum = infrahub_backoff_max_setting(settings.get("rate_limit_backoff_max"), base)
+    if maximum is not None:
+        config["rate_limit_backoff_max"] = maximum
     return config
 
 

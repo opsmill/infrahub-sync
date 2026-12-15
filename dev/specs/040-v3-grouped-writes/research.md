@@ -656,6 +656,24 @@ and group in a resume only. A first apply sends no read.
 
 The settings belong to the configuration version; a plan made with one version applies only with it.
 
+**Findings during implementation (T032–T035, 2026-12-15)**:
+
+- `rate_limit_backoff_max` is compared with `rate_limit_backoff_base`, or with the SDK's base, 0.5, when the base
+  is not set. When the base is itself refused, it has its own finding and the maximum is checked alone, so one
+  wrong value gives one finding. A value of `null` counts as not set, as for the other settings of the adapter.
+- A boolean is refused for every numeric setting: in Python `True` is an integer.
+- `infrahub_sdk_config` now always sets `rate_limit_max_retries` (30 when absent). Its other caller, the branch
+  review of a scheduled run (`infrahub_sync.service.branch_review`), therefore also resends a read up to 30
+  times after HTTP 429, not 10.
+- The settings check of registration and the adapter share the checks of `capabilities.py`; a value that
+  registration refuses raises `ValueError` when the adapter builds its client.
+- The static guard `test_literal_setting_accesses_are_declared_or_deliberately_refused[infrahub]` failed from
+  T013 on, because the adapter read `write_batch_size` and `write_concurrency` before they were declared. T033
+  declares them, and `infrahub_sdk_config` reads the four `rate_limit_*` names as literals.
+- The test of T035 drives `apply_in_groups` with the Infrahub adapter and a client that counts requests. It
+  passed when written, because the loop of T013 already sends one group at a time at limits 1 and 1. At 2 and 2
+  the same counter sees two mutations per request and requests sent before the earlier answer.
+
 ## R12. The benchmark runner
 
 **Decision**: `run_cell` of `tasks/bench.py`, for the line `v3`, calls `dev.install_demo_adapter` after
@@ -682,6 +700,19 @@ when it exists, and with `baseline-tier-m.json` otherwise; the report says which
 **The default settings are timed too** (independent review P4). Until the product owner answers, the
 shipped default is 1 and 1, which already changes the mutation and runs the grouped loop. SC-008 compares its
 `cold` and `changed` apply times with the baseline, three repetitions each (T043).
+
+**Findings during implementation (T037–T038, 2026-12-15)**:
+
+- The options are `--write-batch-size` and `--write-concurrency`, integers; 0, the default, keeps the
+  package's settings. A value below 0, or an option on the line `v2`, is refused before any stack command
+  (`write_options` in `tasks/bench.py`). The record holds `write_batch_size` and `write_concurrency`, `null`
+  when the option was not given, also on a failed record.
+- The install step reads the adapter source token from `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN`, as the step of
+  T001 did. The unit tests replace `dev.install_demo_adapter` for every test of the runner, so none sends a
+  request to a Sync API that runs on the host.
+- `bench.report` and `medians` group records by commit, tier, scenario and provenance, not by the write
+  settings: records of one commit with different write options are pooled in one median. T042 and T043 must
+  write their records to separate files or compare the records directly, until the report separates them.
 
 ## R13. Documents
 

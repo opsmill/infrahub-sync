@@ -12,10 +12,16 @@
     "pagination_size",
     "parallel_read_kinds",
     "protect",
+    "rate_limit_backoff_base",
+    "rate_limit_backoff_max",
+    "rate_limit_max_retries",
+    "rate_limit_retry_enabled",
     "source",
     "token",
     "url",
-    "verify_ssl"
+    "verify_ssl",
+    "write_batch_size",
+    "write_concurrency"
   ],
   "credential_setting_paths": [
     "token"

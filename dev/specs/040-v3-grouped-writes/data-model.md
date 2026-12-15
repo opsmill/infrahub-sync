@@ -56,6 +56,15 @@ What `existing_create_ids` returns for each create of a resume (research R10).
 | `not_imported(id)` | One node holds the key, and its key values hold another source or none. | Refuses: `CreateNodeExistsError`, `wrote = False`. |
 | `several(count)` | Several nodes hold the key. | Refuses: `CreateKeyAmbiguousError`, `wrote = False`. |
 | `unfilterable` | The key cannot be expressed as a filter, or a component has no value. | Refuses: `CreateKeyUnfilterableError`, `wrote = False`. |
+| `unfilterable_on(component)` | As `unfilterable`, and names the component of the key that cannot be read. | Refuses: `CreateKeyUnfilterableError` naming `component`, `wrote = False`. |
+
+Two optional fields describe what the check read, so that the refusal names it. Neither is part of the
+value's equality: `ExistingNode.one("id-1", key=...) == ExistingNode.one("id-1")`.
+
+| Field | Type | Set by | Use |
+| --- | --- | --- | --- |
+| `key` | Mapping[str, Any] or None | `one(id, key=...)`, `not_imported(id, key=...)`, `several(count, key=...)` | The key the check filtered on: each component's value, a relationship by its peer's identity. `CreateNodeExistsError` and `CreateKeyAmbiguousError` name it; without it they name the operation's identity. |
+| `component` | str or None | `unfilterable_on(component)` | The component that has no value or cannot be a filter. Allowed only with the state `unfilterable`; any other state with a `component` is refused when the value is built. `CreateKeyUnfilterableError` names it; without it, the error says the destination named no component. |
 
 ### Group state transitions
 

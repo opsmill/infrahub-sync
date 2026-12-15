@@ -187,6 +187,77 @@ def infrahub_positive_int_setting(name: str, value: object) -> int | None:
     return value
 
 
+# The SDK's base of the backoff after HTTP 429, which `rate_limit_backoff_max` may not be below when
+# `rate_limit_backoff_base` is not set (spec 040, contracts/infrahub-write-settings.md).
+SDK_RATE_LIMIT_BACKOFF_BASE = 0.5
+
+
+def infrahub_bool_setting(name: str, value: object) -> bool | None:
+    """Return the boolean setting `name` of the Infrahub adapter, or None when it is not set.
+
+    Raises:
+        ValueError: The setting is not a boolean.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        msg = f"Infrahub adapter setting '{name}' must be a boolean, got {value!r}"
+        raise ValueError(msg)  # noqa: TRY004 -- the settings check reports a ValueError as a finding
+    return value
+
+
+def infrahub_non_negative_int_setting(name: str, value: object) -> int | None:
+    """Return the integer setting `name` of the Infrahub adapter, or None when it is not set.
+
+    Raises:
+        ValueError: The setting is not an integer of at least 0.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        msg = f"Infrahub adapter setting '{name}' must be an integer of at least 0, got {value!r}"
+        raise ValueError(msg)
+    return value
+
+
+def infrahub_positive_number_setting(name: str, value: object) -> float | None:
+    """Return the number setting `name` of the Infrahub adapter, or None when it is not set.
+
+    Raises:
+        ValueError: The setting is not a number above 0.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        msg = f"Infrahub adapter setting '{name}' must be a number above 0, got {value!r}"
+        raise ValueError(msg)
+    return float(value)
+
+
+def infrahub_backoff_max_setting(value: object, base: object) -> float | None:
+    """Return `rate_limit_backoff_max`, or None when it is not set.
+
+    The maximum may not be below `base`, the value of `rate_limit_backoff_base`, or the SDK's
+    base when that setting is not set. A base that is not a number above 0 has its own finding,
+    so the maximum is then checked alone.
+
+    Raises:
+        ValueError: The setting is not a number above 0, or is below the base.
+    """
+    maximum = infrahub_positive_number_setting("rate_limit_backoff_max", value)
+    if maximum is None:
+        return None
+    try:
+        checked_base = infrahub_positive_number_setting("rate_limit_backoff_base", base)
+    except ValueError:
+        return maximum
+    floor = SDK_RATE_LIMIT_BACKOFF_BASE if checked_base is None else checked_base
+    if maximum < floor:
+        msg = f"Infrahub adapter setting 'rate_limit_backoff_max' must not be below the backoff base {floor!r}, got {value!r}"
+        raise ValueError(msg)
+    return maximum
+
+
 def _validate_infrahub_settings(
     sync_configuration: SyncConfiguration, role: AdapterRole
 ) -> tuple[ValidationFinding, ...]:
@@ -205,6 +276,39 @@ def _validate_infrahub_settings(
             "max_concurrent_execution",
             "invalid-max-concurrent-execution",
             lambda: infrahub_positive_int_setting("max_concurrent_execution", settings["max_concurrent_execution"]),
+        ),
+        # The write settings of spec 040 (contracts/infrahub-write-settings.md).
+        (
+            "write_batch_size",
+            "invalid-write-batch-size",
+            lambda: infrahub_positive_int_setting("write_batch_size", settings["write_batch_size"]),
+        ),
+        (
+            "write_concurrency",
+            "invalid-write-concurrency",
+            lambda: infrahub_positive_int_setting("write_concurrency", settings["write_concurrency"]),
+        ),
+        (
+            "rate_limit_retry_enabled",
+            "invalid-rate-limit-retry-enabled",
+            lambda: infrahub_bool_setting("rate_limit_retry_enabled", settings["rate_limit_retry_enabled"]),
+        ),
+        (
+            "rate_limit_max_retries",
+            "invalid-rate-limit-max-retries",
+            lambda: infrahub_non_negative_int_setting("rate_limit_max_retries", settings["rate_limit_max_retries"]),
+        ),
+        (
+            "rate_limit_backoff_base",
+            "invalid-rate-limit-backoff-base",
+            lambda: infrahub_positive_number_setting("rate_limit_backoff_base", settings["rate_limit_backoff_base"]),
+        ),
+        (
+            "rate_limit_backoff_max",
+            "invalid-rate-limit-backoff-max",
+            lambda: infrahub_backoff_max_setting(
+                settings["rate_limit_backoff_max"], settings.get("rate_limit_backoff_base")
+            ),
         ),
         # A valid list of 3.0.0a7 registers and has no effect: an adapter validator reports errors only.
         ("parallel_read_kinds", "invalid-parallel-read-kinds", lambda: infrahub_parallel_read_kinds(settings, mapped)),
