@@ -161,7 +161,7 @@ Infrahub knows which package enforces the traffic of each VDOM.
 | `interface` | `pm/config/device/{device}/global/system/interface`, for each `device` row | interface | `<device oid>/<interface name>` | `device`: the device `name`; `adom`: the ADOM name |
 | `zone` | `pm/config/device/{device}/vdom/{vdom}/system/zone`, for each `vdom` row | security zone | `<device oid>/<vdom name>/<zone name>` | `device`: the device `name`; `vdom`: the VDOM `name`; `adom`: the ADOM name |
 | `normalized_interface` | `pm/config/adom/{adom}/obj/dynamic/interface`, for each `adom` row | normalized interface | `<adom oid>/<name>` | `adom`: the ADOM name; `mapped_interfaces`, `mapped_zones` (see below) |
-| `package` | `pm/pkg/adom/{adom}` and `pm/config/adom/{adom}/_package/status`, for each `adom` row | policy package | `<adom oid>/<path>` | `adom`: the ADOM name; `path`, `folder_path`, `install_targets`, `protected_vdoms` (see below) |
+| `package` | `pm/pkg/adom/{adom}` and `pm/config/adom/{adom}/_package/status`, for each `adom` row | policy package | `<adom oid>/<package oid>` | `adom`: the ADOM name; `path`, `folder_path`, `install_targets`, `protected_vdoms` (see below) |
 
 The interface row keeps its own `vdom` field as FortiManager sends it (a list holding one VDOM name). The zone row
 has no VDOM field of its own; the adapter adds `vdom`. A zone's `interface` field is the list of its member
@@ -185,9 +185,10 @@ duplicates; a missing `scope member` gives `[]`. An entry without `vdom` whose `
 the warning of FR-036.
 
 `protected_vdoms` is `install_targets` minus the pairs that another package of the same ADOM runs: when a pair is an
-install target of two or more packages of the ADOM, it stays only in the package whose `name` or `path` equals the
-`pkg` of the package status row for that `dev` and `vdom`. When no status row names one of those packages, the pair
-stays in all of them.
+install target of two or more packages of the ADOM, it stays only in the one package whose `path` equals the `pkg`
+of the package status row for that `dev` and `vdom`, or, when no `path` matches, the one package whose `name` equals it.
+When the status row names none of those packages, or names more than one (two packages with the same name in
+different folders), the pair stays in all of them and the conflict is not counted as resolved.
 
 ### Adapter settings
 
@@ -207,12 +208,12 @@ stays in all of them.
 | -- | ----------- | ------ | ---- |
 | FR-001 | Every request is `POST <url>/jsonrpc` with `{"id", "method", "params": [{"url", ...}], "session"}`; the session token is sent in the body after a session login | `api-behavior.yml`, all entries, `required_headers` | `test_request_shape` |
 | FR-002 | The client sends only `get`, plus `exec` on `sys/login/user` and `sys/logout`, and refuses any other method or URL before sending | User Story 2 | `test_client_refuses_write_methods` |
-| FR-003 | After a session login, the adapter logs out at the end of the run, also when the run fails | User Story 2 | `test_logout_after_failure` |
+| FR-003 | After a session login, the adapter logs out at the end of the run, also when the run fails. A failed logout is logged as a warning and neither replaces the read error nor fails a run whose reads succeeded | User Story 2 | `test_logout_after_failure` |
 | FR-004 | A result whose `status.code` is not 0 raises an error naming the URL, the code and the message; for -11 the message says it can mean an unknown URL or a missing permission | `api-behavior.yml`, `sys/status` capture `sys_status__unknown_url.json` | `test_jsonrpc_error_raises` |
 | FR-005 | An HTTP answer that is not JSON raises an error with the HTTP status and the first 200 characters of the body | Edge case, captures `login.json`, `login_retry.json` | `test_html_503_raises_clear_error` |
 | FR-006 | Lists are paged with `range: [offset, page_size]`; a page shorter than `page_size` ends the read; a page of `data: []` ends the read | `api-behavior.yml`, `dvmdb/adom` and `dvmdb/adom/{adom}/device`, `pagination` | `test_pagination_stops_on_short_page` |
 | FR-007 | `status` and `adom` raise on an empty result or a missing `data` key; `device` accepts `data: []` | `empty_result_is_valid` of each entry | `test_empty_results` |
-| FR-008 | `adoms` limits the ADOMs read; an ADOM in `adoms` that `dvmdb/adom` does not return stops the run with an error naming it | Scope, edge cases | `test_adoms_setting` |
+| FR-008 | `adoms` limits the ADOMs read; an empty `adoms` list is rejected; an ADOM in `adoms` that `dvmdb/adom` does not return stops the run with an error naming it | Scope, edge cases | `test_adoms_setting` |
 | FR-009 | `device` requests send `fields` with the mapped top-level fields plus `name`, `oid` and `vdom`; the adapter also drops `adm_pass`, `adm_usr`, `psk` and `private_key` from every row it receives | `api-behavior.yml`, `dvmdb/adom/{adom}/device`, `field_selection`; probe report: credential fields | `test_device_fields_exclude_credentials` |
 | FR-010 | `vdom` rows come from the `vdom` list of each device row, with `device` and `adom` added, and no extra request | api-behavior.yml header: VDOMs inline | `test_vdom_rows_from_device` |
 | FR-011 | Field values are passed as the API sends them, types included (`ha_mode` stays an integer) | Scope | `test_values_unchanged` |
@@ -225,7 +226,7 @@ stays in all of them.
 | FR-018 | Fixtures, tests, examples and docs contain no customer value | Implementation constraints | leak search against the term list before each commit |
 | FR-019 | FR-002 also allows `get` on `pm/config/device/{device}/global/system/interface` and `pm/config/device/{device}/vdom/{vdom}/system/zone`, each path segment one percent-encoded name | User Story 3, `api-behavior.yml` | `test_client_refuses_write_methods`, `test_interface_and_zone_urls` |
 | FR-020 | `interface` and `zone` are read only for the devices and VDOMs of the `device` and `vdom` resources (so `adoms` limits them too), one paged request per device and per VDOM, and only when the configuration maps that resource | User Story 3, scenario 2 | `test_interface_zone_requests` |
-| FR-021 | `device`, `interface` and `zone` requests send `fields`: the resource's key fields (`device`: `name`, `oid`, `vdom`; `interface`: `name`, `vdom`; `zone`: `name`), the top-level part of every mapped field, every filter field, and every variable that a transform expression reads; minus fields a transform only writes, minus the fields the adapter adds (`adom`, `device`, `vdom` on zones, `local_id`), minus credential fields | `api-behavior.yml`, `field_selection`; live test of 2026-12-04 (`ha_mode` read only by a transform) | `test_device_fields_include_transform_and_filter_inputs`, `test_interface_zone_fields` |
+| FR-021 | `device`, `interface` and `zone` requests send `fields`: the resource's key fields (`device`: `name`, `oid`, `vdom`; `interface`: `name`, `vdom`; `zone`: `name`), the top-level part of every mapped field, every filter field, and every variable that a transform expression reads, including mapped fields a transform writes (a transform that returns `None` keeps the record's value, and FortiManager ignores requested fields that do not exist); minus the fields the adapter adds (`adom`, `device`, `vdom` on zones, `local_id`), minus credential fields | `api-behavior.yml`, `field_selection`; live test of 2026-12-04 (`ha_mode` read only by a transform) | `test_device_fields_include_transform_and_filter_inputs`, `test_interface_zone_fields` |
 | FR-022 | The adapter drops `adm_pass`, `adm_usr`, `psk`, `private_key`, `password`, `eap-password` and `pptp-password` from every row it receives | Probe of 2026-12-09, interface captures | `test_device_fields_exclude_credentials`, `test_interface_credentials_dropped` |
 | FR-023 | `zone` accepts `data: []`; `interface` raises on an empty list or a missing `data` key, naming the device | `empty_result_is_valid` of each entry | `test_empty_results` |
 | FR-024 | Source-side transforms can use the Jinja filter `fmg_keys`: `names \| fmg_keys(part, ...)` returns, for each name in the list, the given parts and the name joined with `__` (the infrahub-sync unique ID of a node whose identifiers are those parts and the name); `None` gives `[]`. It is the only filter the adapter adds and it does not change FortiManager values | Mapping a zone's members (`[vdom, name]` identifiers of the interface) | `test_fmg_keys_filter` |

@@ -388,8 +388,8 @@ def test_device_fields_include_transform_and_filter_inputs(monkeypatch: pytest.M
     )
     instance._fetch("device")
     sent = fake.requests[-1]["json"]["params"][0]["fields"]
-    # Transform inputs and filter fields are requested; transform outputs and credentials are not.
-    assert set(sent) == {"conn_status", "ha_mode", "name", "oid", "vdom"}
+    # Transform inputs, filter fields and mapped transform outputs are requested; credentials are not.
+    assert set(sent) == {"conn_status", "form", "ha_mode", "label", "name", "oid", "vdom"}
 
 
 def test_vdom_rows_from_device(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -777,7 +777,7 @@ def test_interface_zone_fields(monkeypatch: pytest.MonkeyPatch, resource: str) -
     requests_for_resource = [
         r["json"]["params"][0] for r in fake.requests if r["json"]["params"][0]["url"].endswith(f"/system/{resource}")
     ]
-    expected = {"name", "interface", "ipv6", "type", "description"}
+    expected = {"name", "interface", "ipv6", "type", "description", "members", "label"}
     if resource == "interface":
         expected.add("vdom")
     assert requests_for_resource
@@ -1010,7 +1010,7 @@ def test_package_urls(monkeypatch: pytest.MonkeyPatch) -> None:
     fake.pages[status] = []
     actual = instance._fetch("package")
     assert [r["json"]["params"][0]["url"] for r in fake.requests] == [tree, status]
-    assert actual[0]["local_id"] == "42/folder-a/folder-b/nested/package"
+    assert actual[0]["local_id"] == "42/5"
     assert actual[0]["adom"] == "adom /%é"
 
 
@@ -1046,7 +1046,7 @@ def test_package_folders(monkeypatch: pytest.MonkeyPatch) -> None:
     assert package["name"] == "nested/package"
     assert package["path"] == "folder-a/folder-b/nested/package"
     assert package["folder_path"] == "folder-a/folder-b"
-    assert package["local_id"] == "10195/folder-a/folder-b/nested/package"
+    assert package["local_id"] == "10195/5"
     assert package["package settings"] == rows("pkg_tree_folders.json")[0]["subobj"][0]["subobj"][0]["package settings"]
     assert instance._fetch("package") == [package]
 
@@ -1195,4 +1195,119 @@ def test_package_added_fields_not_selected(monkeypatch: pytest.MonkeyPatch) -> N
     )
     fields = instance._resource_fields("package")
     assert fields is not None
-    assert set(fields) == {"name", "type", "scope member"}
+    assert set(fields) == {"name", "type", "scope member", "keys"}
+
+
+def test_failed_logout_keeps_read_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, token=None, username="reader", password="test-password")
+    fake.queued = [
+        capture("login_ip.json"),
+        capture("sys_status__unknown_url.json"),
+        capture("sys_status__unknown_url.json"),
+    ]
+
+    def load(_self: Any) -> None:
+        instance.client.rows("sys/status")
+
+    monkeypatch.setattr(fmg.DiffSyncMixin, "load", load)
+    with pytest.raises(fmg.FortimanagerError, match=r"sys/status: code -11"):
+        instance.load()
+    assert fake.requests[-1]["json"]["params"] == [{"url": "sys/logout"}]
+    assert instance.client.session is None
+
+
+def test_failed_logout_after_successful_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, token=None, username="reader", password="test-password")
+    fake.queued = [
+        capture("login_ip.json"),
+        capture("sys_status__page1_nofields.json"),
+        capture("sys_status__unknown_url.json"),
+    ]
+
+    def load(_self: Any) -> None:
+        instance.client.rows("sys/status")
+
+    monkeypatch.setattr(fmg.DiffSyncMixin, "load", load)
+    instance.load()
+    assert fake.requests[-1]["json"]["params"] == [{"url": "sys/logout"}]
+    assert instance.client.session is None
+
+
+def test_empty_adoms_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match=r"nonempty list"):
+        adapter(monkeypatch, adoms=[])
+
+
+def test_repeated_full_page_stops_paging(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch, page_size=2)
+    page = capture("dvmdb_adom__page1_nofields.json")
+    page["body"]["result"][0]["data"] = page["body"]["result"][0]["data"][:2]
+    fake.queued = [deepcopy(page), deepcopy(page)]
+    with pytest.raises(fmg.FortimanagerError, match=r"dvmdb/adom: page at offset 2 repeats"):
+        instance.rows("dvmdb/adom")
+    assert len(fake.requests) == 2
+
+
+@pytest.mark.parametrize("token", ["test-api-key", None])
+def test_netrc_never_replaces_auth(monkeypatch: pytest.MonkeyPatch, token: str | None) -> None:
+    settings: dict[str, Any] = {"token": token} if token else {"token": None, "username": "u", "password": "p"}
+    instance, _ = client(monkeypatch, **settings)
+    monkeypatch.setattr(requests.sessions, "get_netrc_auth", lambda *_args, **_kwargs: ("netrc-user", "netrc-pass"))
+    prepared = instance.http.prepare_request(requests.Request("POST", instance.url, json={}, auth=instance.auth))
+    if token:
+        assert prepared.headers["Authorization"] == f"Bearer {token}"
+    else:
+        assert "Authorization" not in prepared.headers
+
+
+def test_transform_output_keeps_record_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    mapping = {
+        "name": "inventory",
+        "mapping": "interface",
+        "transforms": [{"field": "description", "expression": "{{ 'uplink' if name == 'port1' else None }}"}],
+        "fields": [{"name": "name", "mapping": "name"}, {"name": "description", "mapping": "description"}],
+    }
+    instance, _ = adapter(monkeypatch, mappings=[mapping], adoms=["adom-b"])
+    fields = instance._resource_fields("interface")
+    assert fields is not None
+    assert "description" in fields
+
+
+def test_package_slash_name_does_not_collide_with_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=50)
+    member = [{"name": "value-0803", "vdom": "name-0007"}]
+    fake.pages["pm/pkg/adom/adom-b"] = [
+        {"name": "branch/edge", "type": "pkg", "oid": 1, "scope member": member},
+        {
+            "name": "branch",
+            "type": "folder",
+            "subobj": [{"name": "edge", "type": "pkg", "oid": 2, "scope member": member}],
+        },
+    ]
+    fake.pages["pm/config/adom/adom-b/_package/status"] = [
+        {"dev": "value-0803", "vdom": "name-0007", "pkg": "branch/edge"}
+    ]
+    packages = instance._fetch("package")
+    assert packages[0]["local_id"] != packages[1]["local_id"]
+    # The status names one path that both packages share, so neither loses the VDOM.
+    assert all(p["protected_vdoms"] == [["value-0803", "name-0007"]] for p in packages)
+
+
+def test_same_name_in_two_folders_is_not_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], page_size=50)
+    member = [{"name": "value-0803", "vdom": "name-0007"}]
+    fake.pages["pm/pkg/adom/adom-b"] = [
+        {
+            "name": f"f{index}",
+            "type": "folder",
+            "subobj": [{"name": "edge", "type": "pkg", "oid": index, "scope member": member}],
+        }
+        for index in (1, 2)
+    ]
+    fake.pages["pm/config/adom/adom-b/_package/status"] = [{"dev": "value-0803", "vdom": "name-0007", "pkg": "edge"}]
+    warnings: list[dict[str, Any]] = []
+    monkeypatch.setattr(fmg.log, "warning", lambda _event, **kw: warnings.append(kw))
+    packages = instance._fetch("package")
+    assert all(p["protected_vdoms"] == [["value-0803", "name-0007"]] for p in packages)
+    assert warnings[0]["conflicts"] == 1
+    assert warnings[0]["resolved"] == 0

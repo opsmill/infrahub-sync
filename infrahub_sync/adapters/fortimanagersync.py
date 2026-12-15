@@ -19,6 +19,7 @@ import structlog
 from diffsync import Adapter, DiffSyncModel
 from jinja2 import Environment
 from jinja2.meta import find_undeclared_variables
+from requests.auth import AuthBase
 
 from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin
 from infrahub_sync.adapters.utils import get_value
@@ -47,6 +48,18 @@ def _fmg_keys(names: list[str] | None, *parts: str) -> list[str]:
 
 class FortimanagerError(RuntimeError):
     """A sanitized FortiManager protocol or transport failure."""
+
+
+class _ExplicitAuth(AuthBase):
+    """Set the API key header, and stop Requests from adding Basic credentials from .netrc."""
+
+    def __init__(self, token: str | None) -> None:
+        self.token = token
+
+    def __call__(self, r: requests.PreparedRequest) -> requests.PreparedRequest:
+        if self.token and r.headers is not None:
+            r.headers["Authorization"] = f"Bearer {self.token}"
+        return r
 
 
 def _without_credentials(value: Any) -> Any:
@@ -110,6 +123,7 @@ class FortimanagerClient:
             raise TypeError(msg)
         self.session: str | None = None
         self.http = requests.Session()
+        self.auth = _ExplicitAuth(self.token)
         self._request_id = 0
 
     def _redact(self, value: str) -> str:
@@ -147,6 +161,7 @@ class FortimanagerClient:
                     self.url,
                     json=payload,
                     headers=headers,
+                    auth=self.auth,
                     timeout=self.timeout,
                     verify=self.verify_ssl,
                     allow_redirects=False,
@@ -244,13 +259,18 @@ class FortimanagerClient:
             yield
         finally:
             if owner:
-                self.logout()
+                # A failed logout must not replace the read error, nor fail a run whose reads all succeeded.
+                try:
+                    self.logout()
+                except FortimanagerError as error:
+                    log.warning("FortiManager logout failed", error=str(error))
 
     def rows(self, endpoint: str, *, fields: list[str] | None = None) -> list[dict[str, Any]]:
         """Read status or all offset pages, rejecting missing or malformed data."""
         records: list[dict[str, Any]] = []
         offset = 0
         single = endpoint == "sys/status" or endpoint.endswith("/_package/status")
+        previous: list[Any] | None = None
         while True:
             params: dict[str, Any] = {} if single else {"range": [offset, self.page_size]}
             if fields is not None:
@@ -262,6 +282,10 @@ class FortimanagerClient:
             if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
                 msg = f"FortiManager: {endpoint}: missing or malformed data"
                 raise FortimanagerError(msg)
+            if data and data == previous:
+                msg = f"FortiManager: {endpoint}: page at offset {offset} repeats the previous page; offset ignored"
+                raise FortimanagerError(msg)
+            previous = data
             records.extend(_without_credentials(data))
             if single or len(data) < self.page_size:
                 break
@@ -285,9 +309,11 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
         self.client = FortimanagerClient(settings)
         self.adoms = settings.get("adoms")
         if self.adoms is not None and (
-            not isinstance(self.adoms, list) or any(not isinstance(name, str) or not name for name in self.adoms)
+            not isinstance(self.adoms, list)
+            or not self.adoms
+            or any(not isinstance(name, str) or not name for name in self.adoms)
         ):
-            msg = "FortiManager: adoms must be a list of nonempty names"
+            msg = "FortiManager: adoms must be a nonempty list of nonempty names"
             raise ValueError(msg)
         self._records: dict[str, list[dict[str, Any]]] = {}
 
@@ -321,10 +347,10 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
                 if "record" in variables:
                     return None
                 inputs |= variables
-            # A field a transform writes is not a FortiManager field, unless the mapping also reads it from the record.
-            outputs = {transform.field.split(".")[0] for transform in element.transforms or []} - inputs
+            # Fields a transform writes stay requested: a transform that returns None keeps the record's own value.
+            # FortiManager ignores requested fields that do not exist.
             mapped = {field.mapping.split(".")[0] for field in element.fields if field.mapping}
-            fields |= inputs | (mapped - outputs)
+            fields |= inputs | mapped
         synthetic = {
             "adom",
             "local_id",
@@ -345,73 +371,87 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
     def _fetch(self, resource: str) -> list[dict[str, Any]]:
         if resource in self._records:
             return deepcopy(self._records[resource])
-        if resource == "status":
-            rows = self.client.rows("sys/status")
-            for row in rows:
-                row["local_id"] = str(row["Serial Number"])
-        elif resource == "adom":
-            rows = self._adom_rows()
-        elif resource == "device":
-            rows = []
-            for adom in self._fetch("adom"):
-                for row in self.client.rows(
-                    f"dvmdb/adom/{quote(adom['name'], safe='')}/device", fields=self._device_fields()
-                ):
-                    rows.append({**row, "adom": adom["name"], "local_id": str(row["oid"])})
-        elif resource == "vdom":
-            rows = []
-            for device in self._fetch("device"):
-                vdoms = device.get("vdom") or []
-                if not isinstance(vdoms, list) or any(not isinstance(vdom, dict) for vdom in vdoms):
-                    msg = "FortiManager: malformed inline VDOM list"
-                    raise FortimanagerError(msg)
-                for vdom in vdoms:
-                    rows.append(
-                        {
-                            **vdom,
-                            "device": device["name"],
-                            "adom": device["adom"],
-                            "local_id": f"{device['oid']}/{vdom['oid']}",
-                        }
-                    )
-        elif resource == "interface":
-            rows = []
-            for device in self._fetch("device"):
-                endpoint = f"pm/config/device/{quote(device['name'], safe='')}/global/system/interface"
-                for row in self.client.rows(endpoint, fields=self._resource_fields(resource)):
-                    rows.append(
-                        {
-                            **row,
-                            "device": device["name"],
-                            "adom": device["adom"],
-                            "local_id": f"{device['oid']}/{row['name']}",
-                        }
-                    )
-        elif resource == "zone":
-            rows = []
-            for vdom in self._fetch("vdom"):
-                endpoint = (
-                    f"pm/config/device/{quote(vdom['device'], safe='')}/vdom/{quote(vdom['name'], safe='')}/system/zone"
-                )
-                device_oid = vdom["local_id"].split("/", 1)[0]
-                for row in self.client.rows(endpoint, fields=self._resource_fields(resource)):
-                    rows.append(
-                        {
-                            **row,
-                            "device": vdom["device"],
-                            "vdom": vdom["name"],
-                            "adom": vdom["adom"],
-                            "local_id": f"{device_oid}/{vdom['name']}/{row['name']}",
-                        }
-                    )
-        elif resource == "normalized_interface":
-            rows = self._normalized_interface_rows()
-        elif resource == "package":
-            rows = self._package_rows()
-        else:
+        readers = {
+            "status": self._status_rows,
+            "adom": self._adom_rows,
+            "device": self._device_rows,
+            "vdom": self._vdom_rows,
+            "interface": self._interface_rows,
+            "zone": self._zone_rows,
+            "normalized_interface": self._normalized_interface_rows,
+            "package": self._package_rows,
+        }
+        if resource not in readers:
             msg = "FortiManager: mapping must be status, adom, device, vdom, interface, zone, normalized_interface or package"
             raise ValueError(msg)
+        rows = readers[resource]()
         self._records[resource] = deepcopy(rows)
+        return rows
+
+    def _status_rows(self) -> list[dict[str, Any]]:
+        rows = self.client.rows("sys/status")
+        for row in rows:
+            row["local_id"] = str(row["Serial Number"])
+        return rows
+
+    def _device_rows(self) -> list[dict[str, Any]]:
+        rows = []
+        for adom in self._fetch("adom"):
+            endpoint = f"dvmdb/adom/{quote(adom['name'], safe='')}/device"
+            for row in self.client.rows(endpoint, fields=self._device_fields()):
+                rows.append({**row, "adom": adom["name"], "local_id": str(row["oid"])})
+        return rows
+
+    def _vdom_rows(self) -> list[dict[str, Any]]:
+        rows = []
+        for device in self._fetch("device"):
+            vdoms = device.get("vdom") or []
+            if not isinstance(vdoms, list) or any(not isinstance(vdom, dict) for vdom in vdoms):
+                msg = "FortiManager: malformed inline VDOM list"
+                raise FortimanagerError(msg)
+            rows.extend(
+                {
+                    **vdom,
+                    "device": device["name"],
+                    "adom": device["adom"],
+                    "local_id": f"{device['oid']}/{vdom['oid']}",
+                }
+                for vdom in vdoms
+            )
+        return rows
+
+    def _interface_rows(self) -> list[dict[str, Any]]:
+        rows = []
+        for device in self._fetch("device"):
+            endpoint = f"pm/config/device/{quote(device['name'], safe='')}/global/system/interface"
+            rows.extend(
+                {
+                    **row,
+                    "device": device["name"],
+                    "adom": device["adom"],
+                    "local_id": f"{device['oid']}/{row['name']}",
+                }
+                for row in self.client.rows(endpoint, fields=self._resource_fields("interface"))
+            )
+        return rows
+
+    def _zone_rows(self) -> list[dict[str, Any]]:
+        rows = []
+        for vdom in self._fetch("vdom"):
+            endpoint = (
+                f"pm/config/device/{quote(vdom['device'], safe='')}/vdom/{quote(vdom['name'], safe='')}/system/zone"
+            )
+            device_oid = vdom["local_id"].split("/", 1)[0]
+            rows.extend(
+                {
+                    **row,
+                    "device": vdom["device"],
+                    "vdom": vdom["name"],
+                    "adom": vdom["adom"],
+                    "local_id": f"{device_oid}/{vdom['name']}/{row['name']}",
+                }
+                for row in self.client.rows(endpoint, fields=self._resource_fields("zone"))
+            )
         return rows
 
     def _package_nodes(
@@ -431,7 +471,8 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
                     "adom": adom["name"],
                     "path": path,
                     "folder_path": "/".join(folders) or None,
-                    "local_id": f"{adom['oid']}/{path}",
+                    # The package oid, not the path: a package name can contain "/" and collide with a folder path.
+                    "local_id": f"{adom['oid']}/{node['oid']}",
                 }
             )
         return rows
@@ -471,10 +512,14 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
                 if len(candidates) < 2:
                     continue
                 conflicts += 1
-                selected = [p for p in candidates if status.get(pair) in {p["name"], p["path"]}]
-                kept = selected or candidates
+                installed = status.get(pair)
+                selected = [p for p in candidates if p["path"] == installed] or [
+                    p for p in candidates if p["name"] == installed
+                ]
+                # Only a match on exactly one package resolves the conflict; otherwise every candidate keeps the VDOM.
+                kept = selected if len(selected) == 1 else candidates
                 dropped = [p for p in candidates if p not in kept]
-                resolved += bool(selected)
+                resolved += len(selected) == 1
                 for package in dropped:
                     package["protected_vdoms"].remove(list(pair))
                 if len(examples) < 5:
@@ -512,27 +557,30 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
             for row in self.client.rows(endpoint):
                 row.update(adom=adom["name"], local_id=f"{adom['oid']}/{row['name']}")
                 row["mapped_interfaces"], row["mapped_zones"] = [], []
-                seen: set[tuple[str, str, str]] = set()
-                for mapping in row.get("dynamic_mapping") or []:
-                    for scope in mapping.get("_scope") or []:
-                        for name in mapping.get("local-intf") or []:
-                            key = (scope["name"], scope.get("vdom") or "root", name)
-                            if key in seen:
-                                continue
-                            seen.add(key)
-                            lookup = (adom["name"], *key)
-                            if lookup in interfaces:
-                                row["mapped_interfaces"].append(list(key))
-                            elif lookup in zones:
-                                row["mapped_zones"].append(list(key))
-                            else:
-                                unresolved += 1
-                                if len(examples) < 5:
-                                    examples.append("/".join(key))
+                for key in self._mapping_keys(row):
+                    lookup = (adom["name"], *key)
+                    if lookup in interfaces:
+                        row["mapped_interfaces"].append(list(key))
+                    elif lookup in zones:
+                        row["mapped_zones"].append(list(key))
+                    else:
+                        unresolved += 1
+                        if len(examples) < 5:
+                            examples.append("/".join(key))
                 rows.append(row)
         if unresolved:
             log.warning("FortiManager unresolved normalized interface mappings", count=unresolved, examples=examples)
         return rows
+
+    @staticmethod
+    def _mapping_keys(row: dict[str, Any]) -> list[tuple[str, str, str]]:
+        """List each distinct (device, VDOM, local interface) of a normalized interface, in mapping order."""
+        keys: dict[tuple[str, str, str], None] = {}
+        for mapping in row.get("dynamic_mapping") or []:
+            for scope in mapping.get("_scope") or []:
+                for name in mapping.get("local-intf") or []:
+                    keys.setdefault((scope["name"], scope.get("vdom") or "root", name), None)
+        return list(keys)
 
     def _adom_rows(self) -> list[dict[str, Any]]:
         rows = self.client.rows("dvmdb/adom")
