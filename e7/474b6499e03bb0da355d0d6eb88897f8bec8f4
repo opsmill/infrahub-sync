@@ -18,6 +18,9 @@ dev/specs/040-v3-grouped-writes/contracts/infrahub-write-settings.md
   s_b7e7dfd2f0ad03::t_21d2d8e3224c0e 24
 dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md
   s_b7e7dfd2f0ad03::t_394a869ef6a1cc 3-6
+docs/docs/integrations/infrahub.mdx
+  s_b7e7dfd2f0ad03::t_aa82d3a51be6f9 176-181
+  s_b7e7dfd2f0ad03::t_9b3f92428c51cb 103-108,126-174
 ---
 {
   "schema_version": "authorship/3.0.0",
