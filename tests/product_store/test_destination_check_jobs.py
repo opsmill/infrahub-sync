@@ -376,7 +376,8 @@ def test_writing_a_check_replaces_nothing_before_its_submission(projection: Prod
     actor = _manager(projection)
     _submitted(projection, _version_job(actor, "chk-first"))
 
-    projection.create_destination_check(_version_job(actor, "chk-second", created_at=_NOW + timedelta(seconds=1)))
+    second = _version_job(actor, "chk-second", created_at=_NOW + timedelta(seconds=1))
+    projection.create_destination_check(second, now=second.created_at)
 
     assert _state(projection, "chk-first") == ("queued", None)
 
