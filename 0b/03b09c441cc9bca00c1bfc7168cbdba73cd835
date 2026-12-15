@@ -1,0 +1,25 @@
+dev/knowledge/planned-write-and-apply.md
+  s_b7e7dfd2f0ad03::t_0251bed1a15ef1 537-539
+dev/specs/040-v3-grouped-writes/measurements/grouped-writes-report.md
+  s_b7e7dfd2f0ad03::t_0251bed1a15ef1 53-55
+docs/docs/adapters/infrahub.mdx
+  s_b7e7dfd2f0ad03::t_0251bed1a15ef1 191-194
+dev/specs/040-v3-grouped-writes/measurements/changed-apply-profile-after.md
+  s_b7e7dfd2f0ad03::t_0251bed1a15ef1 55-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0b03b09c441cc9bca00c1bfc7168cbdba73cd835",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
