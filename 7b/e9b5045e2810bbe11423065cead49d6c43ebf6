@@ -1,0 +1,19 @@
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_71c296cbd11791 346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7be9b5045e2810bbe11423065cead49d6c43ebf6",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
