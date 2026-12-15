@@ -48,8 +48,8 @@ Infrahub 1.11.9 keeps the mutations that succeed in a request where another one 
 beside the errors, and how often creates sent at the same time meet a transient database error, which
 `<Kind>Create` does not retry on the server.
 
-This spec reads the move from the upsert to `Create` and `Update`, which applies at every setting, as
-outside constitution principle I (D14); the product owner's confirmation is pending.
+The product owner confirmed on 2026-12-15 that the move from the upsert to `Create` and `Update`, which
+applies at every setting, is outside constitution principle I (D14).
 
 ## Sources
 
@@ -489,17 +489,15 @@ Benchmark
   before any write, as a first apply stops on it (D2). The check cannot tell the stopped execution from an
   earlier run, or from another configuration, with the same source (research R10). The review addressed this
   question to the product owner; the product owner's confirmation is to be asked in the pull request
-  description with D14.
+  description.
 - **D14. The move from the upsert to `Create` and `Update` is read as outside principle I** (independent
-  review X1; the product owner's confirmation is pending). The move applies at every setting, with no setting
+  review X1; confirmed by the product owner on 2026-12-15). The move applies at every setting, with no setting
   that returns to the upsert. It writes the same operations of the same reviewed plan, under the same
   checksum, and adds no new kind of write, so this spec reads it as outside "new mutating behavior" in the
   sense of principle I. It changes how a write fails: a repeated create fails where the upsert converged,
   which the resume's existence check covers (FR-015). Grouping, which changes the load on Infrahub, stays
   behind its settings, with a default of 1 and 1 until the product owner chose 20 and 5 on 2026-12-15
-  (D16). The pull request description asks the product owner to
-  confirm this reading, and the new ADR records it with the answer. What follows if the product owner does
-  not confirm it is not decided.
+  (D16). The product owner confirmed this reading on 2026-12-15, and ADR 0075 records it.
 
 - **D15. A write refused with a transient database error is sent again, alone** (product owner,
   2026-12-15). On the tier M benchmark at 20 and 5, Infrahub refused one `Create` of a group with
@@ -523,8 +521,8 @@ Benchmark
 
 ## Decisions left open for the product owner
 
-- **Confirmation of D13 and D14.** Both are decided in this spec and wait for the product owner's
-  confirmation in the pull request description.
+- **Confirmation of D13.** It is decided in this spec and waits for the product owner's confirmation in the
+  pull request description.
 
 ## Success criteria
 

@@ -1,6 +1,6 @@
 # 75. A planned write is a Create or an Update, sent in groups
 
-**Status**: Accepted; the reading of constitution principle I below waits for the product owner's confirmation
+**Status**: Accepted
 **Date**: 2026-12-15
 **Source**: `dev/specs/039-v3-grouped-writes/` (spec D2, D5, D6, D9, D13, D14, D15, D16; research R1, R4, R8, R10, R11).
 Supersedes [ADR 0012](0012-the-convergent-upsert-is-the-replace-set-write.md); amends
@@ -73,9 +73,8 @@ a write fails: a repeated create fails where the upsert converged, which the res
 which changes the load on Infrahub, stays behind its two settings. Their default was 1 and 1 until the
 product owner chose 20 and 5 on 2026-12-15 (spec D16).
 
-The product owner's confirmation of this reading, and of D13, is asked in the pull request description. The
-answer is not known at the time of writing; this record is to be completed with it. What follows if the
-product owner does not confirm the reading is not decided.
+The product owner confirmed this reading on 2026-12-15. The product owner's confirmation of spec D13 (a
+resume updates a found node only when this import wrote it) is asked in the pull request description.
 
 ## Consequences
 
