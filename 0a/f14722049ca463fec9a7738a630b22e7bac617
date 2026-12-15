@@ -1,0 +1,86 @@
+infrahub_sync/plan/keying.py
+  s_b7e7dfd2f0ad03::t_875d3f59ad16db 220,224-234,251-257,259-310
+  s_b7e7dfd2f0ad03::t_3e1d5ff9f4ed0a 258
+  s_b7e7dfd2f0ad03::t_f120c9793cd31a 311-312
+dev/specs/040-v3-grouped-writes/research.md
+  s_b7e7dfd2f0ad03::t_b0704c1afb0b52 499-510,594-627
+  s_b7e7dfd2f0ad03::t_94e2fc457a60f3 628
+tests/plan/test_grouped_apply.py
+  s_b7e7dfd2f0ad03::t_7d6bad9f098e06 37,108,136-140,157,207-221,344,355
+  s_b7e7dfd2f0ad03::t_e231f329c507e8 1107-1157,1159-1227,1229-1257
+  s_b7e7dfd2f0ad03::t_6996cecb05b7a7 1158
+  s_b7e7dfd2f0ad03::t_7c161fdad9da24 1228
+tests/adapters/test_infrahub_grouped_writes.py
+  s_b7e7dfd2f0ad03::t_6e18d370496c59 1121
+  s_b7e7dfd2f0ad03::t_4b557d31f0811a 26-34,44-50,55,925-942,944-1120,1122-1187
+  s_b7e7dfd2f0ad03::t_5ff2dabd6c56c6 943
+infrahub_sync/potenda/__init__.py
+  s_b7e7dfd2f0ad03::t_b57584540a54fa 1860,1921-1924,2043
+infrahub_sync/adapters/infrahub.py
+  s_b7e7dfd2f0ad03::t_4ca354421b29e4 79,93,2714,2719-2724,2726-2732,2734-2840,3824-3837
+  s_b7e7dfd2f0ad03::t_5db597a08b9a8e 3823
+  s_b7e7dfd2f0ad03::t_8eec7e900a6b8d 3838-3839
+tests/service/test_verify_destination_report.py
+  s_b7e7dfd2f0ad03::t_e776989c26b3bb 191-192,203,216-218,295-296
+tests/integration/test_infrahub_grouped_write_integration.py
+  s_b7e7dfd2f0ad03::t_875554c41863fa 535-538,543-544,659,671
+  s_b7e7dfd2f0ad03::t_f5e6ba87010cbd 524-534,539-542,545-574,576-581,583-584,586-639,658,660-664,666-670,672-673,679-700,702-710,712-728,736-740,743-761,765-771,773-792
+  s_b7e7dfd2f0ad03::t_91a9ec886cd648 640-657,665
+  s_b7e7dfd2f0ad03::t_454730db528102 575,582,585,701,711
+  s_b7e7dfd2f0ad03::t_767c736701d23d 732,734-735
+  s_b7e7dfd2f0ad03::t_d12b8a3ddd795c 674-678,729-731,733,741-742,762-764,772
+tests/service/test_apply_progress_observer.py
+  s_b7e7dfd2f0ad03::t_41b43966bc655a 13-15,24
+  s_b7e7dfd2f0ad03::t_b78a2f5a81258b 270-297
+infrahub_sync/service/apply_progress.py
+  s_b7e7dfd2f0ad03::t_748717c4adf998 94-102,160
+  s_b7e7dfd2f0ad03::t_64a4284ae42bdd 93
+infrahub_sync/potenda/grouped_apply.py
+  s_b7e7dfd2f0ad03::t_daa85f25161533 23-29,42,49-54,57,123-143,163,166-168,208-209,262,279-281,284-288,290,302-334,566,570-572,593
+tests/service/test_resume_view.py
+  s_b7e7dfd2f0ad03::t_db8ade58da6ff4 1-183
+infrahub_sync/utils.py
+  s_b7e7dfd2f0ad03::t_b57584540a54fa 377,396-397,413
+infrahub_sync/service/flow.py
+  s_b7e7dfd2f0ad03::t_b57584540a54fa 1767-1770
+tests/plan/test_destination_binding.py
+  s_b7e7dfd2f0ad03::t_2f8d2e581eba7f 254,267,270
+  s_b7e7dfd2f0ad03::t_bd9e0d5acd8a7e 335-345
+tests/test_execution_surface.py
+  s_b7e7dfd2f0ad03::t_bd9e0d5acd8a7e 1876-1900
+infrahub_sync/product_store/models.py
+  s_b7e7dfd2f0ad03::t_748717c4adf998 95,97-98,108
+  s_b7e7dfd2f0ad03::t_5d1cf5e3f0a747 96
+dev/specs/040-v3-grouped-writes/tasks.md
+  s_b7e7dfd2f0ad03::t_b0704c1afb0b52 220,225,241,247,255,258,260
+infrahub_sync/execution.py
+  s_b7e7dfd2f0ad03::t_b57584540a54fa 992,1014,1118,1149,1245,1266-1268,1326
+infrahub_sync/service/resume_view.py
+  s_b7e7dfd2f0ad03::t_c7f8995b8face8 14,27
+  s_b7e7dfd2f0ad03::t_d0737f9119ebef 15,192
+  s_b7e7dfd2f0ad03::t_47f37e4bb698cb 39,45-46,54-60,62-65,69-71,77,144-148,153-157,171-178,180-189,197,220-224,226-233
+  s_b7e7dfd2f0ad03::t_cb73c46b5d0dba 179,190-191,193-196
+  s_b7e7dfd2f0ad03::t_d7bcf9ae76cb4b 61
+tests/service/test_resume_run.py
+  s_b7e7dfd2f0ad03::t_4fe898bc584113 799-800,804,824-826
+  s_b7e7dfd2f0ad03::t_b12f58ded87b7d 827
+  s_b7e7dfd2f0ad03::t_bd9e0d5acd8a7e 1318-1319
+infrahub_sync/plan/write_surface.py
+  s_b7e7dfd2f0ad03::t_5919a7e23f46d6 164-168,174-175,187,195,197,200,202,205,207-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0af14722049ca463fec9a7738a630b22e7bac617",
+  "prompts": {},
+  "sessions": {
+    "s_b7e7dfd2f0ad03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62f3ee53-c9ce-46a3-879b-8c183dec111e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
