@@ -191,11 +191,8 @@ def _validate_infrahub_settings(
     sync_configuration: SyncConfiguration, role: AdapterRole
 ) -> tuple[ValidationFinding, ...]:
     findings = list(validate_infrahub_lineage_settings(sync_configuration, role))
-    settings = (
-        sync_configuration.configuration.destination
-        if role == "destination"
-        else sync_configuration.configuration.source
-    ).settings
+    blocks = sync_configuration.configuration
+    settings = (blocks.destination if role == "destination" else blocks.source).settings
     settings = settings or {}
     mapped = (model.name for model in sync_configuration.configuration.schema_mapping)
     checks: tuple[tuple[str, str, Callable[[], object]], ...] = (
