@@ -573,7 +573,7 @@ function LevelDialog({ account, onClose }: { account: Account; onClose: () => vo
       description={
         raise
           ? `From its next request, ${account.name} can do everything that a role allows, and the actions that need an administrator.`
-          : `From its next request, ${account.name} keeps only the actions of the roles it holds.`
+          : `From its next request, ${account.name} keeps what every account can do, such as viewing runs and running syncs, and the actions of the roles it holds. It loses the actions that need an administrator.`
       }
       error={update.error ? <AccountError error={update.error} /> : undefined}
       submitLabel={raise ? "Make administrator" : "Remove administrator rights"}

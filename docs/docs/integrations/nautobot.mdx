@@ -114,6 +114,8 @@ Each `schema_mapping` entry names an Infrahub kind and the Nautobot endpoint to 
 
 The kinds are those of the [Infrahub example schema for Nautobot 2.x](https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml) that the example sync configuration uses. The `location` field is a reference: the adapter reads the `id` of the location that Nautobot returns with the device, and links the device to the `LocationGeneric` node created from the location with that ID. When Nautobot does not return that location, the plan reports the problem `peer_not_found_in_source` if the relationship is mandatory. If it is optional, the adapter records a placeholder for the peer and adds an entry to the load report.
 
+This shortened mapping identifies a device by its location and name, so it assumes that no two devices in a location share a name. The example sync configuration also identifies a device by its `organization`, which it maps from the Nautobot `tenant` of the device.
+
 Three names of the Nautobot 2.x API to know when you write a mapping:
 
 - Nautobot 2.x has no site model. Sites are records of `dcim.locations` with a `location_type` such as `Site`, and a device refers to its location with `location`.

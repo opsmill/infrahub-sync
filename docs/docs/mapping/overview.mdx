@@ -25,7 +25,7 @@ The destination is Infrahub, or another adapter whose installed version declares
 
 {/* TODO(release): name the release in which each adapter other than Infrahub can be the destination. The product owner can supply it. */}
 
-The source adapter must be installed before you register the file. A new deployment has only the Infrahub adapter, so install the adapter of your source system first ([Add an adapter](../integrations/overview.mdx#add-an-adapter)).
+The Infrahub adapter is included in Infrahub Sync, so a sync configuration whose source is `infrahub` needs no install. For any other source system, install its adapter before you register the file ([Add an adapter](../integrations/overview.mdx#add-an-adapter)).
 
 You register the file with Infrahub Sync, and every later sync uses the registered copy. A change to the file has no effect until you register it again. The **Configurations** page of the web interface lists the registered sync configurations.
 

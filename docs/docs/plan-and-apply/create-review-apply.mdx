@@ -428,7 +428,7 @@ The run's phase becomes `cancelled`. Nothing is written to the destination, and 
 
 ### Output fields
 
-- `runs show RUN_ID` prints the run's phase, outcome and execution state, the ID of its Prefect flow run, and a link to that flow run in the Prefect UI when the Sync API has the address of the UI.
+- `runs show RUN_ID` prints the run's phase, outcome and execution state, the ID of its Prefect flow run, and a link to that flow run in the Prefect UI when the Sync API has the address of the UI. For a run with no recorded flow run, it prints `<none>` for the execution state, the ID and the link. It also prints `<none>` for the link when the Sync API does not have the address of the UI.
 - `runs results RUN_ID` prints the results that the service recorded for the run, as JSON.
 
 For every command and option, see the [Sync CLI reference](../reference/cli.mdx).
@@ -502,7 +502,7 @@ infrahub-sync configs version CONFIG_ID edited-sync-configuration.yml --reason '
 
 `CONFIG_ID`, `RUN_ID` and `CHECKSUM` are results the previous commands printed.
 `runs show` reports the run's phase, outcome, the ID of its Prefect flow run and
-a link to that flow run in the Prefect UI; `runs results` prints what the service recorded for it as JSON.
+a link to that flow run in the Prefect UI, or `<none>` for the ID and the link when the run has no recorded flow run; `runs results` prints what the service recorded for it as JSON.
 
 `configs validate` takes a registered identifier and version, never a file path.
 It re-checks that version against the adapters installed now. Each finding has a
