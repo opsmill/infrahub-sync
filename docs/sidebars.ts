@@ -196,6 +196,7 @@ const sidebars: SidebarsConfig = {
             slug: 'release-notes/infrahub-sync',
           },
           items: [
+            'release-notes/infrahub-sync/release-3_0_0a8',
             'release-notes/infrahub-sync/release-2_1_0',
             'release-notes/infrahub-sync/release-2_0_1',
             'release-notes/infrahub-sync/release-2_0_0',
