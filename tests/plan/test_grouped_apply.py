@@ -833,6 +833,34 @@ def _queueing_executor(queued: int) -> type[ThreadPoolExecutor]:
     return _Queueing
 
 
+class _InlineExecutor(ThreadPoolExecutor):
+    """An executor that answers each group before `submit` returns, as a fast destination can."""
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:  # noqa: ANN401
+        future: Future[Any] = Future()
+        try:
+            future.set_result(fn(*args, **kwargs))
+        except BaseException as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # given to the future
+            future.set_exception(exc)
+        return future
+
+
+def test_a_refusal_already_answered_stops_the_next_group_from_being_submitted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The open group is refused before the operation sent alone is submitted, so that operation is not sent."""
+    from infrahub_sync.potenda import grouped_apply
+
+    monkeypatch.setattr(grouped_apply, "ThreadPoolExecutor", _InlineExecutor)
+    operations = _creates(2)
+    error = GraphQLError(errors=[{"message": "Refused by the double.", "path": ["m0"]}])
+    destination = _Destination(batch_size=20, concurrency=2, alone=(1,), refuse={0: error})
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations)
+
+    assert destination.groups == [(0,)]
+    assert raised.value.apply_record.last_sent_position == 0
+
+
 def test_one_refused_alias_of_twenty_applies_the_other_nineteen_and_sends_no_new_group() -> None:
     """Spec US2, scenario 1."""
     operations = _creates(25)

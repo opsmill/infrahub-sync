@@ -402,6 +402,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         """Submit one group once a place is free and the distance limit allows it; checks first."""
         if not writes:
             return None
+        # A refusal answered since the walk last looked stops the dispatch before this group.
+        self._harvest_done()
         while self.in_flight and (len(self.in_flight) >= self.limits.concurrency or self._too_far(writes[-1].position)):
             self._wait_one()
             if self.failure:

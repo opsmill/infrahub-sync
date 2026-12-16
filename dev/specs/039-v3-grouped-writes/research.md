@@ -556,6 +556,9 @@ after the other, while groups wait. The profile of the `changed` apply (R12) mea
   wait, and its group stays not confirmed. The engine still records the apply, calls `stopped` and raises the
   error that started the stop. Before, the worker's exception replaced that error and the record and the
   `stopped` call were skipped.
+- The engine reads the answers of every finished group before it submits a group, not only before it
+  prepares an operation. Before, an operation sent alone right after the open group was submitted even when
+  the open group had already been refused, because no answer was read between the two submissions.
 
 ## R9. The apply record, the failure record and the uncertain window
 
