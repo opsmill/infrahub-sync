@@ -130,10 +130,8 @@ To replace a value later, run `infrahub-sync credentials set netbox-token`. The 
 The Infrahub Sync image includes only the Infrahub adapter, and the Sync API refuses to register a sync configuration whose source is NetBox until an active version of the NetBox adapter exists. Install the NetBox adapter from the OpsMill adapter repository, as [Install an adapter maintained by OpsMill](../integrations/install-an-adapter.mdx) describes, with these values:
 
 - Repository address: `https://github.com/opsmill/infrahub-sync-adapters`
-- Tag or commit: `netbox/v1.0.1`
+- Tag or commit: `netbox/v1.1.0`
 - Directory: `adapters/netbox`
-
-{/* TODO: the NetBox adapter page marks the tag `netbox/v1.0.1` as to be confirmed at release (docs/docs/integrations/netbox.mdx). The maintainers of opsmill/infrahub-sync-adapters can confirm the first released tag. */}
 
 :::success Check
 `infrahub-sync adapters list` shows an active version of the NetBox adapter.

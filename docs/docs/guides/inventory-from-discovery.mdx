@@ -32,8 +32,6 @@ Both adapters read their credential from a stored credential with one field, `to
 
 IP Fabric needs a server of major version 8. Before you install, add the package index of `urllib3-future` to the Sync API and to each sync worker, as the [requirements of the IP Fabric adapter](../integrations/ipfabric.mdx#requirements) describe. Without it, the install is refused with `adapter-library-no-wheel`.
 
-{/* TODO(release): confirm the tag name */}
-
 ```bash
 infrahub-sync adapters install --source opsmill --ref ipfabricsync/v1.0.1 --directory adapters/ipfabricsync
 infrahub-sync credentials create ipfabric-token
@@ -47,8 +45,6 @@ The source block of the sync configuration sets `base_url`, the address of the I
   <TabItem value="slurpit" label="Slurp'it">
 
 Slurp'it needs the plannings that your mapping reads. Each sync worker installs the Slurp'it SDK from a package index, so you do not build an image.
-
-{/* TODO(release): confirm the tag name */}
 
 ```bash
 infrahub-sync adapters install --source opsmill --ref slurpitsync/v1.0.1 --directory adapters/slurpitsync

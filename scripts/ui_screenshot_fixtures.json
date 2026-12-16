@@ -1428,7 +1428,7 @@
         "timestamp": "2026-11-27T11:00:03Z",
         "level": "DEBUG",
         "source": "worker",
-        "message": "Loaded the netbox adapter, version 1.0.1"
+        "message": "Loaded the netbox adapter, version 1.1.0"
       },
       {
         "stage": "plan",
@@ -1744,7 +1744,7 @@
     {
       "name": "nautobot",
       "active": {
-        "version": "1.0.1",
+        "version": "1.1.0",
         "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "origin": "api",
         "origin_text": "Installed from the adapter source opsmill-infrahub-sync-adapters",
@@ -1752,7 +1752,7 @@
           "kind": "adapter-source",
           "adapter_source": "opsmill-infrahub-sync-adapters",
           "address": "https://github.com/opsmill/infrahub-sync-adapters",
-          "reference": "nautobot/v1.0.1",
+          "reference": "nautobot/v1.1.0",
           "directory": "adapters/nautobot",
           "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         },
@@ -1768,7 +1768,7 @@
     {
       "name": "netbox",
       "active": {
-        "version": "1.0.1",
+        "version": "1.1.0",
         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "origin": "api",
         "origin_text": "Installed from the adapter source opsmill-infrahub-sync-adapters",
@@ -1776,7 +1776,7 @@
           "kind": "adapter-source",
           "adapter_source": "opsmill-infrahub-sync-adapters",
           "address": "https://github.com/opsmill/infrahub-sync-adapters",
-          "reference": "netbox/v1.0.1",
+          "reference": "netbox/v1.1.0",
           "directory": "adapters/netbox",
           "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
@@ -1792,7 +1792,7 @@
     {
       "name": "peeringmanager",
       "active": {
-        "version": "1.0.1",
+        "version": "1.2.1",
         "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "origin": "api",
         "origin_text": "Installed from the adapter source opsmill-infrahub-sync-adapters",
@@ -1800,7 +1800,7 @@
           "kind": "adapter-source",
           "adapter_source": "opsmill-infrahub-sync-adapters",
           "address": "https://github.com/opsmill/infrahub-sync-adapters",
-          "reference": "peeringmanager/v1.0.1",
+          "reference": "peeringmanager/v1.2.1",
           "directory": "adapters/peeringmanager",
           "commit": "dddddddddddddddddddddddddddddddddddddddd"
         },

@@ -24,8 +24,6 @@ Before the first sync, you need three things.
 
 1. **An installed version of the adapter**, `webex`, from the directory `adapters/webex` at the tag `webex/v1.1.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the steps.
 
-   {/* TODO(release): no tag of this adapter exists yet in opsmill/infrahub-sync-adapters; confirm the tag name `webex/v1.1.1` when the release is made. */}
-
    Version 1.1.1 supports Infrahub Sync `>=3.0.0a1,<4`; the install refuses it on another Infrahub Sync version with `adapter-sync-version-unsupported`. It depends on the `genericrestapi` adapter project of the same repository. The install reads the `genericrestapi` directory at the same tag, so you run one install, for `webex`.
 
    Until a version is installed, the Sync API refuses to register a sync configuration whose source names `webex`.

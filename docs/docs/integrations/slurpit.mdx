@@ -35,8 +35,6 @@ Version 1.0.1 of the adapter declares the source role only. When a sync configur
 
 - **An installed version of the adapter**, `slurpitsync`, from the directory `adapters/slurpitsync` at the tag `slurpitsync/v1.0.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the steps. Until a version is installed, registration refuses a sync configuration whose source is `slurpitsync`, with `missing-adapter`.
 
-  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
-
 - **Access to a package index from the sync workers.** Each sync worker installs the Slurp’it SDK (`slurpit-sdk`, version 0.9.52 or later and earlier than 0.10) and the libraries that the SDK requires, including `python-toon`, for the installed version, from the package index that [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes) configures. You do not build a custom image.
 
 - **The address of the Slurp’it API and an API key.** The sync workers must reach that address.

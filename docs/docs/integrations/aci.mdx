@@ -26,7 +26,6 @@ The declaration of adapter version 1.0.1 lists the source role only. Registratio
 ## Requirements
 
 - **An installed version of the adapter**, `aci`, from the directory `adapters/aci` at the tag `aci/v1.0.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the steps. Until a version is installed, registration refuses the sync configuration with `missing-adapter`, and a run is refused with `adapter-not-installed`.
-  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 - **An APIC account** with a username and a password. The adapter logs in with `aaaLogin.json` and then sends only GET requests.
   {/* TODO: the APIC role or security domain that the account needs, to be supplied by the adapter owner. */}
 - **Network access** from each sync worker to the APIC address. The worker opens the connection, not the CLI.

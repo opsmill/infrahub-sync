@@ -13,7 +13,7 @@ move from NetBox to Infrahub one model at a time, as described in
 
 ## Direction
 
-In version 1.0.1, the adapter is a source only: it sends read requests to NetBox and never writes to
+In version 1.1.0, the adapter is a source only: it sends read requests to NetBox and never writes to
 it. Validation refuses a sync configuration that names `netbox` as its destination, with the finding
 `adapter-role-mismatch`.
 
@@ -22,13 +22,11 @@ it. Validation refuses a sync configuration that names `netbox` as its destinati
 Before the first sync, you need three things.
 
 **An active version of the adapter**, `netbox`, from the directory `adapters/netbox` at the tag
-`netbox/v1.0.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the
+`netbox/v1.1.0`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the
 steps. The installed version includes the NetBox client library, `pynetbox`, so the sync workers need
-nothing else. You can install version 1.0.1 on Infrahub Sync 3.0 and later 3.x releases. Without an
+nothing else. You can install version 1.1.0 on Infrahub Sync 3.0 and later 3.x releases. Without an
 active version, registration reports `missing-adapter`, and a sync of an existing configuration fails
 with `adapter-not-installed`.
-
-{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
 **A NetBox API token** for an account that can read every endpoint your mapping names. A token with
 "write enabled" turned off is enough, because the adapter only reads.

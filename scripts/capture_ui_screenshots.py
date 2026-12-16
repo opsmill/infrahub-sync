@@ -234,9 +234,10 @@ class SampleAPI:
         """Answer the check of an install from an adapter source; an install itself stays unmodeled."""
         if not isinstance(body, dict) or body.get("check") is not True:
             return None
+        # 1.1.1 is an illustrative later version: opsmill/infrahub-sync-adapters has no netbox/v1.1.1 tag.
         return {
-            "adapter": {"name": "netbox", "version": "1.0.2", "sha256": None},
-            "previous_version": "1.0.1",
+            "adapter": {"name": "netbox", "version": "1.1.1", "sha256": None},
+            "previous_version": "1.1.0",
             "check": True,
             "history_id": None,
             "configurations_not_valid": [],
@@ -589,7 +590,7 @@ def _check_adapters(page: Page, base_url: str, shots: Shots) -> None:
 
     page.get_by_text("opsmill-infrahub-sync-adapters").first.click()
     page.get_by_role("button", name="Install from opsmill-infrahub-sync-adapters").click()
-    page.get_by_label("Tag or commit").fill("netbox/v1.0.1")
+    page.get_by_label("Tag or commit").fill("netbox/v1.1.0")
     page.get_by_label("Directory").fill("adapters/netbox")
     expect(page.get_by_role("button", name="Check", exact=True)).to_be_enabled()
     _capture(page, "adapter-install.png", shots, full_page=False)
@@ -597,10 +598,10 @@ def _check_adapters(page: Page, base_url: str, shots: Shots) -> None:
     _visit(page, base_url, "/adapters")
     page.get_by_text("opsmill-infrahub-sync-adapters").first.click()
     page.get_by_role("button", name="Install from opsmill-infrahub-sync-adapters").click()
-    page.get_by_label("Tag or commit").fill("netbox/v1.0.2")
+    page.get_by_label("Tag or commit").fill("netbox/v1.1.1")
     page.get_by_label("Directory").fill("adapters/netbox")
     page.get_by_role("button", name="Check", exact=True).click()
-    expect(page.get_by_text("Check passed: netbox 1.0.2 can be installed").first).to_be_visible()
+    expect(page.get_by_text("Check passed: netbox 1.1.1 can be installed").first).to_be_visible()
     _capture(page, "adapter-install-check.png", shots, full_page=False)
 
     # The Add the OpsMill repository button shows only while no adapter source has the address of

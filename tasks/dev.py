@@ -1604,10 +1604,10 @@ def _prepare_demo(context: Context, settings: DevSettings, environment: Mapping[
 
 
 # The adapter source of the OpsMill adapters, and the project and commit that the NetBox demo runs.
-# The commit is pinned until the adapters repository has release tags (spec 031, T285).
+# The commit is the one of the tag `netbox/v1.1.0`: a commit, unlike a tag, cannot move (spec 031, T285).
 DEMO_ADAPTER_SOURCE = "opsmill"
 DEMO_ADAPTER_ADDRESS = "https://github.com/opsmill/infrahub-sync-adapters.git"
-DEMO_ADAPTER_COMMIT = "1814498101e0e9c163ff32e249e587c6423cd021"
+DEMO_ADAPTER_COMMIT = "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
 DEMO_ADAPTER_DIRECTORY = "adapters/netbox"
 DEMO_ADAPTER_REASON = "Development stack: the NetBox adapter, installed by `invoke dev.demo` or `invoke dev.smoke`"
 # The token that the adapter source of the demo uses to read the repository, while the repository is private.

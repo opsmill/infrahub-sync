@@ -37,8 +37,6 @@ with the finding `adapter-role-mismatch`.
   gives the steps. Until the adapter has an active version, the Sync API refuses to register a sync
   configuration whose source is `prometheus`, with `missing-adapter`, and a run of such a sync
   configuration fails with `adapter-not-installed`.
-
-  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 - **No extra library.** The adapter parses the Prometheus text format with `prometheus-client`,
   which Infrahub Sync already provides.
 - **A network path from the sync worker.** The worker opens the connection to the exporter or the
