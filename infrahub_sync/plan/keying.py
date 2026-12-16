@@ -215,24 +215,23 @@ def writable_convergence_reason(
     ``identity``, whose relationship components carry the peer's nested identity and are
     checked component by component.
     """
-    keys = [list(getattr(node, "human_friendly_id", None) or ())]
-    keys.extend(list(key) for key in (getattr(node, "uniqueness_constraints", None) or ()))
     unusable: set[str] = set()
     unwritable: set[str] = set()
-    for key in keys:
-        if not key:
-            continue
+    for key in _declared_keys(node):
         unwritable.update(
             component for component in key if not _writable_component(component, node, schemas, identity, references)
         )
-        missing = {
-            component
-            for component in key
-            if _component_field(component) not in identity_fields
-            or (mapped_fields is not None and _component_field(component) not in mapped_fields)
-            or not _writable_component(component, node, schemas, identity, references)
-            or (check_values and not _usable(_convergence_value(component, identity, write_values)))
-        }
+        missing = _missing_components(
+            key,
+            node=node,
+            identity_fields=identity_fields,
+            mapped_fields=mapped_fields,
+            schemas=schemas,
+            identity=identity,
+            check_values=check_values,
+            write_values=write_values,
+            references=references,
+        )
         if not missing:
             return None
         unusable.update(missing)
@@ -247,6 +246,68 @@ def writable_convergence_reason(
         f"no complete writable destination convergence identity; unusable components: {detail}. "
         f"{explanation}Map and select every component of a writable destination uniqueness constraint"
     )
+
+
+def _declared_keys(node: Any) -> list[list[str]]:
+    """The kind's keys in the order the coverage check reads them: the human-friendly ID, then each constraint."""
+    keys = [list(getattr(node, "human_friendly_id", None) or ())]
+    keys.extend(list(key) for key in (getattr(node, "uniqueness_constraints", None) or ()))
+    return [key for key in keys if key]
+
+
+def _missing_components(  # the inputs of `writable_convergence_reason`, passed through
+    key: Sequence[str],
+    *,
+    node: Any,
+    identity_fields: Collection[str],
+    mapped_fields: Collection[str] | None,
+    schemas: Mapping[str, Any] | None,
+    identity: Mapping[str, Any] | None,
+    check_values: bool,
+    write_values: Mapping[str, Any] | None,
+    references: Mapping[str, Mapping[str, str]] | None,
+) -> set[str]:
+    """The components of one key that keep it from being complete for the coverage check."""
+    return {
+        component
+        for component in key
+        if _component_field(component) not in identity_fields
+        or (mapped_fields is not None and _component_field(component) not in mapped_fields)
+        or not _writable_component(component, node, schemas, identity, references)
+        or (check_values and not _usable(_convergence_value(component, identity, write_values)))
+    }
+
+
+def first_complete_key(
+    *,
+    node: Any,
+    identity_fields: Collection[str],
+    mapped_fields: Collection[str] | None = None,
+    schemas: Mapping[str, Any] | None = None,
+    identity: Mapping[str, Any] | None = None,
+    check_values: bool = False,
+) -> list[str] | None:
+    """The first key that `writable_convergence_reason` finds complete, or `None` when it finds none.
+
+    The resume's existence check reads a create's node on this key (spec 039, research R10), so a
+    create is checked on the key its coverage check accepted: a kind whose human-friendly ID holds
+    a value the server allocates is checked on the constraint its create covers.
+    """
+    for key in _declared_keys(node):
+        missing = _missing_components(
+            key,
+            node=node,
+            identity_fields=identity_fields,
+            mapped_fields=mapped_fields,
+            schemas=schemas,
+            identity=identity,
+            check_values=check_values,
+            write_values=None,
+            references=None,
+        )
+        if not missing:
+            return key
+    return None
 
 
 def _convergence_value(

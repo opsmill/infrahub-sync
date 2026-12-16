@@ -1,15 +1,16 @@
 """Keyed writes, proven against a live destination.
 
 The offline harnesses prove what the client renders. What they cannot prove is what the
-**server does with it**, and that is the whole substance of this change: a create carrying
-every human-friendly-ID component converges rather than duplicating even though the mutation
-carries no key at all, and an upsert carrying a recorded `id` updates in place. Both are
-server behaviours; a recording transport cannot settle either.
+**server does with it**. Since spec 039 a create is sent as `<Kind>Create` and an update as
+`<Kind>Update` keyed by its recorded id (research R2): a create of a key that already exists is
+refused by the server and adds no second node (research R3), and an `Update` carrying a recorded
+`id` updates in place. Both are server behaviours; a recording transport cannot settle either.
+Each case also asserts, from the raw requests the adapter sent, which mutation wrote.
 
 Five primary cases, on the smallest fixture that can carry them:
 
 1. a kind whose human-friendly ID **crosses a relationship** creates, and a second identical
-   apply converges onto the same object rather than making a second one (AD067 closed);
+   create is refused by the server, which keeps one node (AD067 closed; spec 039, research R3);
 2. an update carrying the recorded destination id changes an attribute **in place**;
 3. a recorded id that matches no object is refused, and nothing is written;
 4. an update that renames the destination's **own** human-friendly ID still lands on the
@@ -23,8 +24,8 @@ resolved through the nested filter (the read half), an explicit peer destination
 one node while an unknown id refuses the write, and the run is shown to write nothing outside
 the branch it owns.
 
-A computed display-name control writes twice using a separate writable uniqueness constraint
-and reads the destination independently to check that only one node persists.
+A computed display-name control creates twice on a separate writable uniqueness constraint: the
+second create is refused, and an independent read of the destination finds one node.
 
 **Everything this module touches lives on one branch it creates and deletes.** The sibling
 modules load their throwaway schema onto `main`, which makes two concurrent runs — or a run
@@ -52,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import requests
+from infrahub_sdk.exceptions import GraphQLError
 
 from infrahub_sync.adapters.infrahub import InfrahubAdapter
 from infrahub_sync.plan.derive import warn_missing_convergence_key
@@ -74,8 +76,9 @@ COMPUTED_KIND = "TestUnkeyedComputed"
 # `TestUnkeyedDevice`'s human-friendly ID crosses the `site` relationship. The SDK renders no
 # key at all for that shape — a peer supplied as a resolved node id renders as `{"id": ...}`
 # with no `__typename`, so `get_human_friendly_id()` resolves to None — and it does not need
-# to: the server matches on the components in `data`. That the destination really converges it
-# is the first case below, and it is why AD067 is closed rather than worked around. The site is
+# to: the server matches on the components in `data`. That the destination refuses a second
+# `Create` of that key, and keeps one node, is the first case below (spec 039), and it is why
+# AD067 is closed rather than worked around. The site is
 # all-direct, so the peer it references is itself writable and the device's own keying is what
 # each case measures.
 #
@@ -397,6 +400,25 @@ def keyed_write_scope() -> Iterator[KeyedWriteScope]:
         )
 
 
+def _record_mutations(adapter: InfrahubAdapter) -> list[str]:
+    """Record the query of every raw mutation request the adapter sends, in order (spec 039, research R4)."""
+    mutation_client = adapter._mutation_client()
+    sent = mutation_client._post
+    queries: list[str] = []
+
+    def recording_post(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — SDK passthrough
+        queries.append(kwargs["payload"]["query"])
+        return sent(*args, **kwargs)
+
+    mutation_client._post = recording_post
+    return queries
+
+
+def _mutation_names(queries: list[str]) -> list[str]:
+    """The mutation of each one-write request: `<Kind>Create` or `<Kind>Update` of alias `m0`."""
+    return [query.split("m0: ", 1)[1].split("(", 1)[0] for query in queries]
+
+
 def _device_update(device_name: str, site_name: str, *, destination_id: str, serial: str) -> PlannedOperation:
     """One planned update of the crossing kind, keyed by the id recorded for it.
 
@@ -463,34 +485,39 @@ def _device_partial_update(device_name: str, *, destination_id: str, serial: str
     )
 
 
-def test_a_relationship_crossing_create_converges_instead_of_duplicating(
+def test_a_second_create_of_a_relationship_crossing_key_is_refused_without_a_duplicate(
     keyed_write_scope: KeyedWriteScope,
 ) -> None:
-    """AD067 closes: the server matches on the components in `data`, with no key on the wire.
+    """Spec 039, research R3: a `Create` of a key that exists is refused, and no second node is made.
 
-    The second apply is the substance. A create-shaped upsert carries neither `id` nor
-    `hfid` for this kind, so convergence is the server matching on the human-friendly-ID
-    components the payload carries. If it did not, this would show as a count that climbed —
-    which is exactly the silent duplicate the whole change exists to prevent.
+    The second apply is the substance. A `Create` carries neither `id` nor `hfid` for this kind,
+    so the server matches the new node on the human-friendly-ID components the payload carries
+    and refuses it. If it did not, this would show as a count that climbed — the silent
+    duplicate the keyed write exists to prevent. The refusal is Infrahub's own, not a stale id.
     """
     scope = keyed_write_scope
     created_name = f"converged-{scope.device_name}"
     resolver = scope.adapter.new_peer_resolver()
+    queries = _record_mutations(scope.adapter)
 
     first = scope.adapter.apply_planned_operation(
         operation=_device_operation(created_name, scope.site_name), peers=resolver
     )
-    second = scope.adapter.apply_planned_operation(
-        operation=_device_operation(created_name, scope.site_name), peers=scope.adapter.new_peer_resolver()
-    )
+    with pytest.raises(GraphQLError) as refusal:
+        scope.adapter.apply_planned_operation(
+            operation=_device_operation(created_name, scope.site_name), peers=scope.adapter.new_peer_resolver()
+        )
 
-    assert second == first, "The second apply must converge onto the object the first created."
+    assert not isinstance(refusal.value, StaleDestinationIdError)
+    assert _mutation_names(queries) == [f"{DEVICE_KIND}Create", f"{DEVICE_KIND}Create"]
     matching = [
         node
         for node in scope.client.filters(kind=DEVICE_KIND, branch=scope.branch, populate_store=False)
         if node.name.value == created_name
     ]
-    assert len(matching) == 1, f"The re-apply duplicated {created_name!r} at the destination: {matching}"
+    assert [node.id for node in matching] == [first], (
+        f"The refused create duplicated {created_name!r} at the destination: {matching}"
+    )
 
 
 def test_rack_name_unique_outside_hfid_is_refused_before_apply(keyed_write_scope: KeyedWriteScope) -> None:
@@ -527,8 +554,10 @@ def test_rack_name_unique_outside_hfid_is_refused_before_apply(keyed_write_scope
         scope.adapter.validate_planned_payload_fields(operations)
 
 
-def test_a_computed_display_name_converges_on_a_writable_unique_hostname(keyed_write_scope: KeyedWriteScope) -> None:
-    """Two writes return one ID and an independent destination read finds one node."""
+def test_a_second_create_on_a_writable_unique_hostname_is_refused_without_a_duplicate(
+    keyed_write_scope: KeyedWriteScope,
+) -> None:
+    """The second `Create` is refused, and an independent destination read finds one node (spec 039, R3)."""
     scope = keyed_write_scope
     address, token = _env_or_skip()
     response = requests.post(
@@ -552,15 +581,18 @@ def test_a_computed_display_name_converges_on_a_writable_unique_hostname(keyed_w
         payload={"hostname": hostname},
     )
 
+    queries = _record_mutations(scope.adapter)
     first = scope.adapter.apply_planned_operation(operation=operation, peers=scope.adapter.new_peer_resolver())
-    second = scope.adapter.apply_planned_operation(operation=operation, peers=scope.adapter.new_peer_resolver())
+    with pytest.raises(GraphQLError) as refusal:
+        scope.adapter.apply_planned_operation(operation=operation, peers=scope.adapter.new_peer_resolver())
     matching = [
         node
         for node in scope.client.filters(kind=COMPUTED_KIND, branch=scope.branch, populate_store=False)
         if node.hostname.value == hostname
     ]
 
-    assert first == second
+    assert not isinstance(refusal.value, StaleDestinationIdError)
+    assert _mutation_names(queries) == [f"{COMPUTED_KIND}Create", f"{COMPUTED_KIND}Create"]
     assert [node.id for node in matching] == [first]
 
 
@@ -573,12 +605,15 @@ def test_an_update_keyed_by_its_recorded_id_renames_in_place(keyed_write_scope: 
         for node in scope.client.filters(kind=DEVICE_KIND, branch=scope.branch, populate_store=False)
         if node.name.value == scope.device_name
     )
+    queries = _record_mutations(scope.adapter)
 
     written = scope.adapter.apply_planned_operation(
         operation=_device_update(scope.device_name, scope.site_name, destination_id=seeded.id, serial="sn-second"),
         peers=scope.adapter.new_peer_resolver(),
     )
 
+    assert _mutation_names(queries) == [f"{DEVICE_KIND}Update"]
+    assert f'id: "{seeded.id}"' in queries[0], "The `Update` is keyed by the recorded id."
     assert written == seeded.id, "The update must write the object its recorded id names."
     assert scope.client.count(kind=DEVICE_KIND, branch=scope.branch) == before, (
         "An update keyed by id must change an object rather than add one."
@@ -609,12 +644,14 @@ def test_a_stale_recorded_id_is_refused_with_nothing_written(keyed_write_scope: 
         "The stale id must be proven to match no object before the refusal is asserted."
     )
 
+    queries = _record_mutations(scope.adapter)
     with pytest.raises(StaleDestinationIdError) as refusal:
         scope.adapter.apply_planned_operation(
             operation=_device_update(scope.device_name, scope.site_name, destination_id=stale, serial="never-written"),
             peers=scope.adapter.new_peer_resolver(),
         )
 
+    assert _mutation_names(queries) == [f"{DEVICE_KIND}Update"], "The stale id was sent as an `Update`."
     assert stale in str(refusal.value), f"The refusal must name the id it could not find: {refusal.value}"
     assert refusal.value.wrote is False, "The server created nothing, so this is not an ambiguous write."
     after = sorted(
@@ -767,12 +804,14 @@ def test_a_rename_of_the_destination_key_itself_lands_on_the_right_object(
         if node.serial.value == scope.renamable_serial
     )
     renamed = f"renamed-{scope.renamable_name}"
+    queries = _record_mutations(scope.adapter)
 
     written = scope.adapter.apply_planned_operation(
         operation=_renamable_update(scope.renamable_serial, destination_id=seeded.id, renamed=renamed),
         peers=scope.adapter.new_peer_resolver(),
     )
 
+    assert _mutation_names(queries) == [f"{RENAMABLE_KIND}Update"]
     assert written == seeded.id, "The rename must write the object its recorded id names."
     assert scope.client.count(kind=RENAMABLE_KIND, branch=scope.branch) == before, (
         "Renaming the destination's human-friendly ID must update the object, not add one."
@@ -798,6 +837,7 @@ def test_an_update_omitting_an_hfid_component_writes_the_object_its_id_names(
     """
     scope = keyed_write_scope
     created_name = f"partial-{scope.device_name}"
+    queries = _record_mutations(scope.adapter)
     created_id = scope.adapter.apply_planned_operation(
         operation=_device_operation(created_name, scope.site_name), peers=scope.adapter.new_peer_resolver()
     )
@@ -809,6 +849,7 @@ def test_an_update_omitting_an_hfid_component_writes_the_object_its_id_names(
         peers=scope.adapter.new_peer_resolver(),
     )
 
+    assert _mutation_names(queries) == [f"{DEVICE_KIND}Create", f"{DEVICE_KIND}Update"]
     assert written == created_id, "The update must write the object its recorded id names."
     assert scope.client.count(kind=DEVICE_KIND, branch=scope.branch) == before_count, (
         "An update omitting a human-friendly-ID component must change an object, not add one."

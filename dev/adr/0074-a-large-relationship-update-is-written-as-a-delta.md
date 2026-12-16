@@ -1,6 +1,6 @@
 # 74. A large relationship update is written as a delta
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
 **Date**: 2026-12-10
 **Source**: measurements of the planned-write path against a simulated GraphQL server, and the live test
 `tests/integration/test_infrahub_large_relationship_integration.py` against the local development
@@ -53,3 +53,15 @@ read, and a relationship with an edge allocated from a resource pool.
   the node's kind and on the kind of each peer they name.
 - **Concurrent changes.** A peer added in Infrahub between the read and the delta stays, where the
   upsert would have removed it. The read happens in the same operation, just before the write.
+
+## Amendment, 2026-12-15: the delta follows an Update
+
+[ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) replaces the upsert with
+`<Kind>Create` and `<Kind>Update`. The delta of this record now follows the operation's `<Kind>Update`, which
+leaves the relationship out, and is sent by the worker thread of its group after the group's answer confirmed
+that `Update`, also when another operation of the same group was refused. An update with a relationship of 10
+or more peers to resolve is a group of its own. The delta mutations are sent one page at a time, as before,
+through the same request path as a group. An operation counts as applied only when every delta mutation was
+answered without an error. The body above is unchanged; where it describes the upsert of an update, read `<Kind>Update`. A create is
+sent as `<Kind>Create` (ADR 0075) with its relationships in full and is never followed by a delta; a create
+that a resume sends as `<Kind>Update` with the id of a node it found is an update here.

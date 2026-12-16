@@ -36,6 +36,7 @@ from infrahub_sync.plan.config_version import resolve_config_version
 from infrahub_sync.plan.errors import ImportAccountMismatchError, ReviewedPayloadFieldMissingError, failed_checks
 from infrahub_sync.plan.models import DestinationBindingRecord, PlanManifest, PlannedOperation, SourceSnapshotRecord
 from infrahub_sync.plan.ownership import WriteDispatchTracker
+from infrahub_sync.plan.write_surface import GroupOutcome, PreparedWrite
 from infrahub_sync.plan.writer import MANIFEST_FILE_NAME, OPERATIONS_FILE_NAME, PLAN_DIR_NAME, write_plan_artifact
 from infrahub_sync.product_store import PrefectExecutionLink, ProductRun, local_product_projection
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError, RuntimeModelPlan, RuntimeSideModels
@@ -57,7 +58,8 @@ from tests.service.execution_fixtures import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    import threading
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from infrahub_sync.adapters.infrahub import PeerResolver, ResolvedLineage
@@ -87,6 +89,17 @@ ALL_CHECKS = [
     "planned_fields",
     "lineage",
 ]
+
+
+class _NoPeers:
+    """A peer resolver for a plan without peers: it remembers each write and resolves nothing."""
+
+    def remember(self, kind: str, identity: object, node_id: str) -> None:  # noqa: PLR6301
+        del kind, identity, node_id
+
+    def resolve(self, *, peer_kind: str, identity: object, referring_operation_id: str) -> str:  # noqa: PLR6301
+        msg = f"{referring_operation_id}: no peer of {peer_kind} is expected in this plan ({identity!r})."
+        raise AssertionError(msg)
 
 
 class _Destination(InfrahubAdapter):
@@ -123,12 +136,25 @@ class _Destination(InfrahubAdapter):
         return cast("ResolvedLineage", None)
 
     def new_peer_resolver(self) -> PeerResolver:  # noqa: PLR6301
-        return cast("PeerResolver", object())
+        return cast("PeerResolver", _NoPeers())
 
     def apply_planned_operation(self, *, operation: PlannedOperation, peers: object) -> str:
         del peers
         self.writes.append(operation.operation_id)
         return "node"
+
+    def prepare_planned_write(  # noqa: PLR6301  # the grouped write surface of spec 039
+        self, *, operation: PlannedOperation, position: int, peers: object, existing_id: str | None
+    ) -> PreparedWrite:
+        del peers, existing_id
+        return PreparedWrite(
+            position=position, operation=operation, mutation=f"{operation.kind}Create", input_data={}, query={}
+        )
+
+    def send_planned_group(self, writes: Sequence[PreparedWrite], stop: threading.Event) -> GroupOutcome:
+        del stop
+        self.writes.extend(write.operation.operation_id for write in writes)
+        return GroupOutcome(confirmed={write.position: "node" for write in writes})
 
 
 class _Surfaceless:

@@ -251,6 +251,7 @@ class _RecordingEngine:
         self.destination = destination
         self.apply_calls = 0
         self.artifacts: list[object] = []
+        self.resumes: list[bool] = []
         self.last_applied_plan_action_counts = {"create": 1, "update": 2, "delete": 3}
 
     def apply_plan(  # noqa: PLR0913 — mirrors the keyword arguments of `Potenda.apply_plan`
@@ -263,8 +264,10 @@ class _RecordingEngine:
         confirm_left_out: bool = False,
         progress: object = None,
         start_after: int | None = None,
+        resume: bool = False,
     ) -> ApplyRecord:
         _ = config_version, expected_checksum, ownership, confirm_left_out, progress, start_after
+        self.resumes.append(resume)
         self.apply_calls += 1
         # Recorded, not ignored: the seam's read is what the engine must apply, so a delegation
         # that arrived without it would mean the engine reads the artifact a second time.
@@ -327,6 +330,17 @@ def test_a_plan_without_the_field_applies_against_any_destination(tmp_path: Path
     applier.apply_plan(ownership=granted_ownership())
 
     assert engine.apply_calls == 1
+
+
+@pytest.mark.parametrize("resume", [True, False], ids=["resume", "first-apply"])
+def test_plan_applier_passes_resume_to_the_engine(tmp_path: Path, resume: bool) -> None:  # noqa: FBT001
+    """Spec 039, independent review E10: a `resume` lost here would let a resume send `Create`."""
+    _artifact(tmp_path)
+    applier, engine = _applier(tmp_path, _BoundDestination(RECORDED_URL))
+
+    applier.apply_plan(ownership=granted_ownership(), resume=resume)
+
+    assert engine.resumes == [resume]
 
 
 def test_a_destination_exposing_no_binding_applies_unchecked(tmp_path: Path) -> None:

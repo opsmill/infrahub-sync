@@ -2226,7 +2226,12 @@ list with the operation `resume`. The worker runs every pre-write check again be
 write. When a resume ends `succeeded`, the run's phase becomes `applied` and
 `reconciliation_required` becomes `false`. When a resume is interrupted, the run stays
 resumable, and the next resume needs a new verification. A resume writes the plan's values over
-every node that the verification reported as `differs`.
+every node of an update that the verification reported as `differs`. On an Infrahub destination,
+the resume reads before each create whether a node already holds the create's key. It creates the
+node when no node holds the key, and writes the plan's values over the node when this import wrote
+it. It records the create as failed, writes nothing for it, and stops, when this import did not
+write the node, when several nodes hold the key, or when it cannot read whether a node holds the
+key.
 
 #### Automatic resume of an interrupted run
 

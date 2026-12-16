@@ -66,7 +66,12 @@ from infrahub_sync.plan.errors import (
     PlanSchemaChangedError,
     PlanVerificationError,
 )
-from infrahub_sync.potenda import QUOTABLE_VALIDATION_TYPES, InvalidRecord, SideLoadError
+from infrahub_sync.potenda import (
+    GROUPED_UNCERTAIN_NEXT_ACTION,
+    QUOTABLE_VALIDATION_TYPES,
+    InvalidRecord,
+    SideLoadError,
+)
 from infrahub_sync.runtime_schema.errors import DestinationSchemaUnavailableError
 from infrahub_sync.service.branch_review import (
     BranchCreateFailedError,
@@ -197,8 +202,10 @@ def resumable_next_action(
     """The next action of a stopped write on a run that keeps its saved plan, or nothing.
 
     Only the default next action of `OperationApplyFailedError`, the one for an operation whose
-    reach is unknown, names a new plan where a resume applies: the uniqueness refusal and the
-    operation that wrote nothing keep their own advice. The link is the one `operator_cause`
+    reach is unknown, and `GROUPED_UNCERTAIN_NEXT_ACTION`, the one for a grouped apply that holds
+    an operation that may have written, name a new plan where a resume applies: the resume checks
+    each create against the destination before it sends it (spec 039, FR-015). The uniqueness
+    refusal and the operation that wrote nothing keep their own advice. The link is the one `operator_cause`
     takes its next action from. A failure whose fix is in the source data or the configuration
     (`_SOURCE_FIX_TYPES`) keeps the new-plan advice of its template, as `_templates` does: a
     resume would apply the same saved plan again. A failed write that the destination answered
@@ -213,7 +220,7 @@ def resumable_next_action(
         return {}
     links = cause_chain(exc, follow_context=False)
     link = next((link for link in links if isinstance(link, PlanArtifactError) and link.next_action), None)
-    if isinstance(link, OperationApplyFailedError) and link.next_action == OperationApplyFailedError.next_action:
+    if isinstance(link, OperationApplyFailedError) and link.next_action in _RESUME_REPLACES_NEXT_ACTIONS:
         return {"next_action": _recordable(RESUMABLE_WRITE_NEXT_ACTION, secrets)}
     return {}
 
@@ -693,6 +700,9 @@ RESUMABLE_WRITE_NEXT_ACTION = (
     "resume writes the rest of the "
     "saved plan, and writing an operation that already succeeded again converges rather than duplicating."
 )
+# The next actions of a stopped write whose reach is unknown that `resumable_next_action` replaces
+# with `RESUMABLE_WRITE_NEXT_ACTION`: the one-at-a-time loop's default, and the grouped apply's.
+_RESUME_REPLACES_NEXT_ACTIONS = frozenset({OperationApplyFailedError.next_action, GROUPED_UNCERTAIN_NEXT_ACTION})
 # The failure types that name a system or a credential, not the source data: once fixed, a
 # resumable run continues with its saved plan. A record or a transform fix needs a new plan.
 _RESUMABLE_TYPES = frozenset(
@@ -1244,6 +1254,30 @@ def _identity_value(value: object, depth: int = 0) -> object:
 
 
 _MAX_IDENTITY_DEPTH = 3
+
+
+def failed_operations_evidence(record: ApplyRecord, secrets: Sequence[str]) -> list[dict[str, Any]]:
+    """The `failed_operations` of a failure record: each refused operation, fit to store (spec 039, T023).
+
+    The destination already redacts and caps each message (`_refusal_text` of the Infrahub
+    adapter); the record redacts it again with the run's secrets and the registered secret
+    values, and caps it at `MAX_REJECTED_WRITE_MESSAGE`, so no destination, a future one
+    included, can store an uncapped or unredacted message. Names and identity values are capped
+    as `failed_operation_detail`'s are.
+    """
+    forms = json_string_forms((*secrets, *registered_secret_values()))
+    return [
+        {
+            "operation_id": _name(failed.operation_id),
+            "action": _name(failed.action),
+            "kind": _name(failed.kind),
+            "identity": _identity_value(dict(failed.identity)),
+            "wrote": failed.wrote,
+            "sent": failed.sent,
+            "message": quotable_text(redact(failed.message, forms), limit=MAX_REJECTED_WRITE_MESSAGE),
+        }
+        for failed in record.failed_operations
+    ]
 
 
 def apply_progress(record: ApplyRecord | None) -> dict[str, Any]:

@@ -111,6 +111,7 @@ from infrahub_sync.plan.verify import (
     verify_plan,
 )
 from infrahub_sync.product_store import (
+    WRITE_PURPOSES,
     AuditEvent,
     BaselineWriteback,
     BranchReviewKept,
@@ -185,6 +186,7 @@ from .failure_cause import (
     FAILURE_RECORD_KEYS,
     adapter_load_details,
     apply_progress,
+    failed_operations_evidence,
     failure_class,
     failure_record,
     operator_cause,
@@ -195,7 +197,7 @@ from .models import PlanResource
 from .orchestration import SERVICE_FLOW_NAME, run_name
 from .plan_step import StorePlanStepObserver
 from .read_progress import StoreSideReadObserver, record_waiting
-from .resume_view import uncertain_positions
+from .resume_view import earlier_last_sent_position, uncertain_positions
 from .run_artifact import publish_run_artifact
 from .schedule_admission import EarlierProposedChangesUnreadableError, admit_scheduled_start
 from .scratch import StageScratch, stage_scratch
@@ -1772,6 +1774,10 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
                     projection, run_id, flow_run_id, total=manifest.operations_count, start_after=start_after
                 ),
                 _start_after=start_after,
+                # Set from the stage, never from `start_after`: a resume whose stopped execution
+                # saved no position starts at the first operation and still checks its creates
+                # (spec 039, research R10). Automatic resume (ADR 0056) runs this same stage.
+                _resume=stage == "resume",
             )
         # Outside the guard, so the release this stage reports is already confirmed, and
         # before the product commit, so the run's evidence is durable before its verdict.
@@ -2248,6 +2254,9 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     written = effective_apply_record(exc, record)
     if written is not None:
         evidence.update(written.as_summary_keys())
+        # Each refused operation's message and identity capped and redacted again with the run's
+        # secrets, whatever the destination did (spec 039, T023).
+        evidence["failed_operations"] = failed_operations_evidence(written, secrets)
         evidence.update(apply_progress(written))
     return evidence
 
@@ -2428,10 +2437,14 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         if stored is None:
             return None
         described = effective_apply_record(exc, record)
-        if described is not None and described.failed_operation is not None:
-            ambiguous = described.failed_operation_wrote is not False
-        else:
-            ambiguous = dispatch_started
+        # A record that names a failed operation is read whole: with groups (spec 039), another
+        # refused operation, or an operation sent and not confirmed, may have written while the
+        # named one did not.
+        ambiguous = (
+            described.may_have_partially_written
+            if described is not None and described.failed_operation is not None
+            else dispatch_started
+        )
         terminal_state, terminal_outcome = ("interrupted", "ambiguous") if ambiguous else ("failed", "failed")
         # The run keeps its saved plan when this failure leaves it interrupted, or when it was
         # already interrupted, as for a failed `verify` or a resume that failed before its first
@@ -2455,6 +2468,11 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         # same purpose that never records a failure leaves this record in place (spec 016,
         # research R11). The progress view uses a record only when it names the latest write.
         evidence["flow_run_id"] = flow_run_id
+        if stage in WRITE_PURPOSES:
+            # The highest position an earlier write execution of the run sent: a later execution of
+            # the same purpose replaces that execution's record, so this one carries what it named
+            # (second code review of 2026-12-16, data-model.md "Uncertain window").
+            evidence["carried_last_sent_position"] = earlier_last_sent_position(stored, flow_run_id)
         results: dict[str, Any] = {f"{stage}_failure": evidence}
         if left_out is not None:
             results["left_out"] = left_out
@@ -2470,6 +2488,10 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
                     "failed_operation",
                     "failed_operation_wrote",
                     "may_have_partially_written",
+                    "failed_operations",
+                    "unconfirmed_operations",
+                    "last_sent_position",
+                    "transient_resends",
                 )
                 if key in evidence
             }

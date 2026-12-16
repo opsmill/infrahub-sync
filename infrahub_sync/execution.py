@@ -989,6 +989,7 @@ def _run_apply_lifecycle(  # pylint: disable=too-many-arguments
     confirm_left_out: bool = False,
     progress: ApplyProgressObserver | None = None,
     start_after: int | None = None,
+    resume: bool = False,
 ) -> RunResult:
     """Apply one saved plan while the shared core owns its sidecar transitions."""
     factory = _plan_applier_factory if _plan_applier_factory is not None else PlanApplier.open_existing
@@ -1010,6 +1011,7 @@ def _run_apply_lifecycle(  # pylint: disable=too-many-arguments
             confirm_left_out=confirm_left_out,
             progress=progress,
             start_after=start_after,
+            resume=resume,
         )
     except (OperationApplyFailedError, ApplyRecordInvariantError, ApplyProgressLostError) as exc:
         _save_failed_run(run_directory, mode=sidecar_mode, record=exc.apply_record, run_file=run_file)
@@ -1113,6 +1115,7 @@ def _execute_apply_operation(
     confirm_left_out: bool = False,
     progress: ApplyProgressObserver | None = None,
     start_after: int | None = None,
+    resume: bool = False,
 ) -> RunResult:
     """Apply one reviewed plan with core-owned lock and sidecar transitions."""
     run_directory = _require_applicable_plan(sync_name=sync_instance.name, run_id=run_id, base_directory=base_directory)
@@ -1143,6 +1146,7 @@ def _execute_apply_operation(
             confirm_left_out=confirm_left_out,
             progress=progress,
             start_after=start_after,
+            resume=resume,
         )
 
 
@@ -1238,6 +1242,7 @@ def execute_run(
     _read_observer: SideReadObserver | None = None,
     _apply_progress: ApplyProgressObserver | None = None,
     _start_after: int | None = None,
+    _resume: bool = False,
     _plan_step_observer: PlanStepObserver | None = None,
 ) -> RunResult | SavedPlan:
     """Run one product operation against a resolved instance.
@@ -1258,7 +1263,9 @@ def execute_run(
     `_apply_progress` and `_start_after` are the Sync service worker's seams for an apply's
     progress marker and for a resume (spec 016): the observer that saves the marker, and the
     position of the last operation an earlier execution committed. Both default to `None`, so
-    the CLI-local and direct Prefect paths apply the whole plan and report nothing.
+    the CLI-local and direct Prefect paths apply the whole plan and report nothing. `_resume` is
+    the resume stage's flag (spec 039, research R10): it reaches `Potenda.apply_plan`, where a
+    grouped destination checks each create before it sends it. It defaults to false.
 
     `_read_observer` and `_plan_step_observer` are the worker's seams for the timings of a
     plan: each side's read (spec 013) and the parts of the plan step after the reads (spec 019,
@@ -1316,6 +1323,7 @@ def execute_run(
             confirm_left_out=confirm_left_out,
             progress=_apply_progress,
             start_after=_start_after,
+            resume=_resume,
         )
 
     _require_a_free_run_id(sync_name=sync_instance.name, run_id=run_id, base_directory=base_directory)

@@ -1550,6 +1550,26 @@ class FailedOperationDetailResource(_ResourceModel):
     identity: dict[str, Any] | None = None
 
 
+class FailedOperationResource(_ResourceModel):
+    """One operation of a grouped apply's failure record (spec 039, contracts/apply-record.md).
+
+    The operation was refused, or was not sent because the apply stopped; `sent` tells them apart.
+    `wrote` is `False` when the refusal is proven not to have written, `None` when that is not
+    known. `sent` is `False` for an operation not sent because the apply stopped, which nothing
+    refused; `True` in a record written before this field existed. `message` is the destination's message or the refusal's, redacted and capped by the
+    worker; the reader sets no bound of its own, so a record it cannot validate is never dropped
+    for its length.
+    """
+
+    operation_id: str = Field(min_length=1)
+    action: str | None = None
+    kind: str | None = None
+    identity: dict[str, Any] | None = None
+    wrote: bool | None = None
+    sent: bool = True
+    message: str | None = None
+
+
 class FailureAdapterResource(_ResourceModel):
     """The adapter that a run could not load: its name, and its version when the configuration uses one."""
 
@@ -1607,6 +1627,19 @@ class StageFailureResource(_ResourceModel):
     # `None` in a record written before this field existed; `applied_operations` then counts.
     operations_written: int | None = Field(default=None, ge=0)
     failed_operation_detail: FailedOperationDetailResource | None = None
+    # Spec 039: each operation refused or not sent, each operation sent whose outcome is not known, both in plan
+    # order, and the highest plan position the execution sent. A record written before this change
+    # has none of them: empty lists and `None`.
+    failed_operations: tuple[FailedOperationResource, ...] = ()
+    unconfirmed_operations: tuple[str, ...] = ()
+    last_sent_position: int | None = Field(default=None, ge=0)
+    # The highest plan position an earlier write execution of the run sent, carried by this record
+    # because a later execution of the same purpose replaces the earlier record. `None` when no
+    # earlier execution named one, and in a record written before this field existed.
+    carried_last_sent_position: int | None = Field(default=None, ge=0)
+    # The writes sent again, alone, after a transient database error (the product owner's decision of
+    # 2026-12-15). 0 in a record written before this change.
+    transient_resends: int = Field(default=0, ge=0)
     # The Sync run whose session held the configuration's write guard when this write's wait for
     # it ended (`write_guard_contended`), confirmed in the run records. `None` when it is not known.
     # Validated like every other run ID, so the CLI and the web interface never name a malformed one.

@@ -127,7 +127,7 @@ def test_an_update_of_a_large_relationship_queries_only_the_peers_the_node_does_
     assert sorted(queries[0]["name__values"]) == [_tag_name(i) for i in range(PEERS, PEERS + 15)]
     # The upsert leaves `members` out; the delta removes the 5 current peers the plan drops and
     # adds the 15 new ones, and the 25 peers the node keeps are not sent.
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert", "RelationshipRemove", "RelationshipAdd"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update", "RelationshipRemove", "RelationshipAdd"]
     assert rendered_relationship_ids(client.mutations[0][1], "members") is None
     assert sorted(rendered_relationship_ids(client.mutations[1][1], "members") or []) == sorted(
         _tag_id(i) for i in range(5)
@@ -219,7 +219,7 @@ def test_an_empty_planned_list_removes_every_current_peer_through_the_delta() ->
 
     _apply(client, _team("update", []), owner="owner-group-1")
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert", "RelationshipRemove"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update", "RelationshipRemove"]
     assert sorted(rendered_relationship_ids(client.mutations[1][1], "members") or []) == sorted(
         _tag_id(i) for i in range(PEERS)
     )
@@ -235,7 +235,7 @@ def test_the_delta_is_written_one_page_per_mutation() -> None:
 
     assert (
         client.mutation_names
-        == [f"{TEAM_KIND}Upsert", "RelationshipRemove", "RelationshipRemove"] + ["RelationshipAdd"] * 3
+        == [f"{TEAM_KIND}Update", "RelationshipRemove", "RelationshipRemove"] + ["RelationshipAdd"] * 3
     )
     added = [
         rendered_relationship_ids(query, "members") or []
@@ -250,5 +250,5 @@ def test_an_update_whose_current_peers_are_not_read_keeps_the_upsert() -> None:
 
     _apply(client, _team("update", range(3)))
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update"]
     assert len(rendered_relationship_ids(client.mutations[0][1], "members") or []) == 3

@@ -956,6 +956,10 @@ def test_an_apply_record_renders_every_summary_key() -> None:
         "failed_operation": None,
         "failed_operation_wrote": None,
         "may_have_partially_written": False,
+        "failed_operations": [],
+        "unconfirmed_operations": [],
+        "last_sent_position": None,
+        "transient_resends": 0,
     }
     assert ApplyRecord().as_summary_keys() == {
         "applied_operations": [],
@@ -964,6 +968,10 @@ def test_an_apply_record_renders_every_summary_key() -> None:
         "failed_operation": None,
         "failed_operation_wrote": None,
         "may_have_partially_written": False,
+        "failed_operations": [],
+        "unconfirmed_operations": [],
+        "last_sent_position": None,
+        "transient_resends": 0,
     }
 
 

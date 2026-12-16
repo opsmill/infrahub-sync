@@ -374,6 +374,7 @@ class PlanApplier:
         confirm_left_out: bool = False,
         progress: ApplyProgressObserver | None = None,
         start_after: int | None = None,
+        resume: bool = False,
     ) -> ApplyRecord:
         """Apply the stored plan — the engine's contract, unchanged; writes no run file (AD069).
 
@@ -392,7 +393,8 @@ class PlanApplier:
         `ownership` travels with it, required and without a default, because this seam
         assembles the apply and an apply assembled without a write-ownership boundary is
         an unguarded write. `progress` and `start_after` travel to the engine unchanged
-        (spec 016); `None` for both applies the whole plan and reports nothing.
+        (spec 016); `None` for both applies the whole plan and reports nothing. `resume` travels
+        to the engine unchanged too (spec 039, research R10).
 
         Raises:
             PlanVerificationError: the plan was computed against a different destination;
@@ -408,6 +410,7 @@ class PlanApplier:
             confirm_left_out=confirm_left_out,
             progress=progress,
             start_after=start_after,
+            resume=resume,
         )
 
     def check_plan(self, *, config_version: str | None = None) -> PlanCheck:

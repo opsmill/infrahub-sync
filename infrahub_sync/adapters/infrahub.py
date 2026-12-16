@@ -3,14 +3,19 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import random
 import re
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from inspect import signature
 from typing import TYPE_CHECKING, Any, TypeAlias
 
+import httpx
 import structlog
 from diffsync import Adapter, DiffSyncModel
 from diffsync.exceptions import ObjectAlreadyExists, ObjectNotFound
@@ -18,8 +23,18 @@ from infrahub_sdk import (
     Config,
     InfrahubClientSync,
 )
-from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, NodeNotFoundError, SchemaNotFoundError
+from infrahub_sdk import exceptions as sdk_exceptions
+from infrahub_sdk.exceptions import (
+    AuthenticationError,
+    GraphQLError,
+    NodeNotFoundError,
+    SchemaNotFoundError,
+    URLNotFoundError,
+)
+from infrahub_sdk.exceptions import Error as InfrahubSDKError
+from infrahub_sdk.graphql.renderers import render_input_block, render_query_block, render_variables_to_string
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
+from infrahub_sdk.utils import decode_json
 from packaging.version import InvalidVersion, Version
 
 from infrahub_sync import (
@@ -30,7 +45,7 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.configuration.capabilities import INFRAHUB_PAGINATION_SIZE, infrahub_positive_int_setting
+from infrahub_sync.configuration.capabilities import INFRAHUB_PAGINATION_SIZE
 from infrahub_sync.configuration.credentials import (
     is_registered_context,
     pin_infrahub_sdk_authority,
@@ -41,10 +56,18 @@ from infrahub_sync.configuration.infrahub_lineage import (
     NamedLineageNode,
     parse_infrahub_lineage_settings,
 )
+from infrahub_sync.configuration.infrahub_write_settings import (
+    SDK_RATE_LIMIT_BACKOFF_BASE,
+    infrahub_backoff_max_setting,
+    infrahub_bool_setting,
+    infrahub_non_negative_int_setting,
+    infrahub_positive_int_setting,
+    infrahub_positive_number_setting,
+)
 from infrahub_sync.generator import has_field
-from infrahub_sync.infrahub_errors import classify_infrahub_error
+from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE, classify_infrahub_error, quotable_text
 from infrahub_sync.plan.canonical import canonical_json_bytes
-from infrahub_sync.plan.destination_check import DestinationNode, PlannedNodeRead, comparable_value
+from infrahub_sync.plan.destination_check import DestinationNode, PlannedNodeRead, comparable_value, decimal_value
 from infrahub_sync.plan.errors import (
     ImportAccountMismatchError,
     NamedLineageNodeNotFoundError,
@@ -57,9 +80,11 @@ from infrahub_sync.plan.errors import (
     StaleDestinationIdError,
     UnaccountedIdentityComponentError,
     UnkeyedCreateRefusedError,
+    WriteRequestShedError,
 )
 from infrahub_sync.plan.identity import canonical_identity
 from infrahub_sync.plan.keying import (
+    first_complete_key,
     is_usable_component_value,
     refuse_unkeyed_create_coverage,
     writable_convergence_reason,
@@ -73,6 +98,7 @@ from infrahub_sync.plan.models import (
     PlanManifest,
     RecordedAccountRecord,
 )
+from infrahub_sync.plan.write_surface import ExistingNode, GroupOutcome, PreparedWrite, Refusal, WriteGroupLimits
 
 logger = structlog.get_logger(__name__)
 
@@ -96,12 +122,21 @@ def resolved_endpoint(settings: Mapping[str, Any], branch: str | None) -> tuple[
     return url, settings.get("branch") or branch
 
 
-def infrahub_sdk_config(settings: Mapping[str, Any], *, url: str, token: str, branch: str) -> dict[str, Any]:
+def infrahub_sdk_config(
+    settings: Mapping[str, Any],
+    *,
+    url: str,
+    token: str,
+    branch: str,
+    default_rate_limit_max_retries: int | None = None,
+) -> dict[str, Any]:
     """The Infrahub SDK `Config` fields of a client of this destination, with `branch` as its default.
 
     The destination adapter and the branch review operations of a scheduled run
     (`infrahub_sync.service.branch_review`) build their clients from it, so both read the same
-    address, token and TLS setting.
+    address, token and TLS setting. `default_rate_limit_max_retries` is the number of resends
+    after HTTP 429 when neither the setting nor the SDK's environment variable gives one: the
+    destination adapter passes 30; `None` keeps the SDK's default, as the branch review does.
     """
     sdk_config: dict[str, Any] = {
         "address": url,
@@ -114,6 +149,7 @@ def infrahub_sdk_config(settings: Mapping[str, Any], *, url: str, token: str, br
     if verify_ssl is not None:
         sdk_config["tls_insecure"] = not verify_ssl
     sdk_config.update(_page_read_config(settings))
+    sdk_config.update(_rate_limit_config(settings, default_max_retries=default_rate_limit_max_retries))
     if is_registered_context(settings):
         # Direct use keeps the SDK's `INFRAHUB_*` fallbacks; a registered sync configuration does not.
         sdk_config = pin_infrahub_sdk_authority(sdk_config)
@@ -143,6 +179,100 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     if concurrency is not None:
         config["max_concurrent_execution"] = concurrency
     return config
+
+
+def _rate_limit_config(settings: Mapping[str, Any], *, default_max_retries: int | None) -> dict[str, Any]:
+    """Return the SDK configuration of the resend after HTTP 429 (spec 039, research R11).
+
+    The SDK's resend applies these values to the reads; the adapter's own resend of group
+    requests applies the same settings (`_shed_resend_policy`). An absent setting is left to the
+    SDK, which reads its `INFRAHUB_*` environment variable, then its default. The one exception
+    is `rate_limit_max_retries`: when neither the setting nor `INFRAHUB_RATE_LIMIT_MAX_RETRIES`
+    is set, `default_max_retries` applies, if given. `retry_on_failure` is not set and stays
+    false: a group of creates sent again after a timeout could create nodes twice.
+
+    Raises:
+        ValueError: a setting is refused as registration refuses it.
+    """
+    config: dict[str, Any] = {}
+    enabled = infrahub_bool_setting("rate_limit_retry_enabled", settings.get("rate_limit_retry_enabled"))
+    if enabled is not None:
+        config["rate_limit_retry_enabled"] = enabled
+    max_retries = infrahub_non_negative_int_setting("rate_limit_max_retries", settings.get("rate_limit_max_retries"))
+    if max_retries is not None:
+        config["rate_limit_max_retries"] = max_retries
+    elif default_max_retries is not None and _sdk_environment_value(_MAX_RETRIES_VARIABLE) is None:
+        config["rate_limit_max_retries"] = default_max_retries
+    base = infrahub_positive_number_setting("rate_limit_backoff_base", settings.get("rate_limit_backoff_base"))
+    if base is not None:
+        config["rate_limit_backoff_base"] = base
+    maximum = infrahub_backoff_max_setting(settings.get("rate_limit_backoff_max"), base)
+    if maximum is not None:
+        config["rate_limit_backoff_max"] = maximum
+    return config
+
+
+def _sdk_environment_value(name: str) -> str | None:
+    """The value of the SDK's environment variable `name`, read in any letter case as the SDK reads it."""
+    wanted = name.upper()
+    return next((value for key, value in os.environ.items() if key.upper() == wanted), None)
+
+
+# The write limits of a grouped apply when the settings are absent: 20 writes in one request and 5
+# requests at a time, the product owner's decision of 2026-12-15 (spec 039, T047).
+DEFAULT_WRITE_BATCH_SIZE = 20
+DEFAULT_WRITE_CONCURRENCY = 5
+_WRITE_GROUP_SETTINGS = ("write_batch_size", "write_concurrency")
+# The settings of the adapter's own resend of a write request after a shed HTTP 429, and their
+# defaults (spec 039, research R8, R11): the SDK's defaults, except 30 resends, as #485 set.
+_RATE_LIMIT_SETTINGS = (
+    "rate_limit_retry_enabled",
+    "rate_limit_max_retries",
+    "rate_limit_backoff_base",
+    "rate_limit_backoff_max",
+)
+DEFAULT_RATE_LIMIT_MAX_RETRIES = 30
+# The SDK's environment variable of the number of resends, which wins over the default of 30.
+_MAX_RETRIES_VARIABLE = "INFRAHUB_RATE_LIMIT_MAX_RETRIES"
+_DEFAULT_RATE_LIMIT_BACKOFF_MAX = 60.0
+# The header and value Infrahub's admission layer writes on an HTTP 429 answer it sends before any
+# handler runs (research R8). Only such an answer proves the request wrote nothing.
+_ADMISSION_HEADER = "X-Infrahub-Admission"
+_ADMISSION_SHED = "shed"
+_HTTP_TOO_MANY_REQUESTS = 429
+_HTTP_OK = 200
+_HTTP_UNAUTHORIZED = 401
+_HTTP_FORBIDDEN = 403
+# The tracker of a group request (research R4).
+_GROUP_TRACKER = "mutation-planned-group"
+# The resend of one write after a transient database error, the product owner's decision of
+# 2026-12-15 (spec 039, research R1). Infrahub answers such an alias with `UNDEFINED_ERROR` and the
+# driver's message of the Neo4j error, without its code (`graphql/error_formatter.py`, at 1.11.9 and
+# 1.12.5). So the error is known by its exact message: only the messages that a server log tied to a
+# `Neo.TransientError.*` code are listed here. A write is sent again at most
+# `TRANSIENT_RESEND_LIMIT` times, after a wait of at most the matching entry of
+# `_TRANSIENT_RESEND_WAITS`.
+_TRANSIENT_DATABASE_MESSAGES = frozenset(
+    {
+        # Neo.TransientError.Transaction.Outdated, GQL status 50N27 (the Infrahub server log of run
+        # 20261215T0414-f403dae8).
+        "The transaction read outdated data and cannot be recovered due to concurrent data modification. "
+        "Retry the transaction.",
+    }
+)
+_UNDEFINED_ERROR_CODE = "UNDEFINED_ERROR"
+TRANSIENT_RESEND_LIMIT = 3
+_TRANSIENT_RESEND_WAITS = (0.5, 1.0, 2.0)
+# The kinds after whose committed write Infrahub reads the database again in the same mutation: a
+# group's member events read its ancestors, and a thread's events read its proposed change
+# (`events/generator.py`, `groups/parsers.py`). An error of such a write does not prove that it wrote
+# nothing, so it is not sent again; nor is a write that sets profiles, which Infrahub applies in a
+# second write after the first transaction (`core/node/create.py`), nor a write that allocates from
+# a resource pool, whose allocation this reading did not follow.
+_REREAD_AFTER_COMMIT_KINDS = frozenset({"CoreGroup", "CoreThread"})
+_PROFILES_RELATIONSHIP = "profiles"
+# Guards the lazy build of the client of mutation requests, which a worker thread may reach.
+_MUTATION_CLIENT_LOCK = threading.Lock()
 
 
 # GraphQL filter kwarg for timestamp-based incremental queries.
@@ -178,7 +308,7 @@ new branch finds a node of that kind.
 """
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Iterator, MutableMapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, MutableMapping, Sequence
 
     from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.node.property import NodeProperty
@@ -283,53 +413,43 @@ _NODE_NOT_FOUND_CODE = "NODE_NOT_FOUND"
 _NODE_NOT_FOUND_HTTP_STATUS = 404
 
 
-def _graphql_extensions(exc: GraphQLError) -> Iterator[Mapping[str, Any]]:
-    """The `extensions` mapping of each error the destination returned.
+def _proves_node_not_found(errors: Sequence[Mapping[str, Any]], node_id: str) -> bool:
+    """Whether one of the errors of an `Update` alias proves that its own id, `node_id`, matches no node.
 
-    The **only** place a server verdict is read from. The HTTP transport status is 200 even
-    for a refused mutation, so it settles nothing; `extensions.http_status` is what carries
-    the server's own answer.
+    `<Kind>Update` with an `id` that matches no node is answered with one error whose
+    `extensions.code` is `NODE_NOT_FOUND` **and** whose `extensions.http_status` is 404, and
+    Infrahub creates nothing (research R1, Infrahub 1.11.9 and 1.12.5). Both halves are
+    required in the same error: the code alone does not prove the id path ran, and
+    `wrote = False` is a claim that suppresses reconciliation. The caller passes only the
+    errors whose `path[0]` is the alias of that `Update`, never the other errors of the
+    answer (critique E7).
+
+    The error must also name `node_id` in `extensions.data.identifier`: Infrahub answers the
+    same code and status for a peer of the input that matches no node, with the peer's id there
+    (research R1, "A not-found peer of an update").
     """
-    for error in getattr(exc, "errors", ()) or ():
-        if isinstance(error, Mapping):
-            extensions = error.get("extensions")
-            if isinstance(extensions, Mapping):
-                yield extensions
+    for error in errors:
+        extensions = error.get("extensions") if isinstance(error, Mapping) else None
+        data = extensions.get("data") if isinstance(extensions, Mapping) else None
+        if (
+            isinstance(extensions, Mapping)
+            and extensions.get("code") == _NODE_NOT_FOUND_CODE
+            and extensions.get("http_status") == _NODE_NOT_FOUND_HTTP_STATUS
+            and isinstance(data, Mapping)
+            and data.get("identifier") == node_id
+        ):
+            return True
+    return False
 
 
-def _refuse_stale_destination_id(exc: GraphQLError, *, operation: PlannedOperation) -> None:
-    """Re-raise a not-found on an id-keyed upsert as the named, proven-not-written refusal.
-
-    An upsert carrying an `id` that matches no object is answered with
-    `extensions.code` `NODE_NOT_FOUND` **and** `extensions.http_status` 404, and the server
-    creates nothing on that path — measured on both SDK versions. So this is raised *after*
-    the write was attempted and is still proven not to have written, which is what lets it
-    carry `wrote = False` where an ordinary transport failure cannot.
-
-    **Both halves are required, in the same error's extensions.** The code alone does not
-    prove the id path was the one that ran, and `wrote = False` is a claim that suppresses
-    reconciliation: made without the server's own status it would send an operator past a
-    destination that may have been written. Anything short of the full measured signature —
-    an absent status, a different status, or the two halves arriving in different errors —
-    returns here and leaves the caller to re-raise the original, ambiguous failure.
-
-    Returns without raising for anything else, leaving the caller to re-raise the original.
-    """
-    if operation.destination_id is None:
-        return
-    proven_not_found = any(
-        extensions.get("code") == _NODE_NOT_FOUND_CODE and extensions.get("http_status") == _NODE_NOT_FOUND_HTTP_STATUS
-        for extensions in _graphql_extensions(exc)
+def _stale_destination_id_message(write: PreparedWrite) -> str:
+    """The refusal of an `Update` whose id matches no node: kind, operation and id, never a value."""
+    operation = write.operation
+    return (
+        f"Operation {operation.operation_id!r} updates a {operation.kind!r} node by the destination id "
+        f"{write.known_id!r}, which matches no node at the destination. The destination refused the write "
+        "and created nothing."
     )
-    if not proven_not_found:
-        return
-    msg = (
-        f"Operation {operation.operation_id!r} updates {operation.kind!r} object "
-        f"{operation.identity!r} by its recorded destination id {operation.destination_id!r}, which "
-        "matches no object at the destination. The destination refused the write and created "
-        "nothing."
-    )
-    raise StaleDestinationIdError(msg) from exc
 
 
 # An Infrahub schema component path — a human-friendly-ID or uniqueness-constraint entry —
@@ -365,6 +485,11 @@ def _filter_kwarg_name(component: str) -> str:
     if component.rsplit(_COMPONENT_PATH_SEPARATOR, maxsplit=1)[-1] == _COMPONENT_VALUE_SUFFIX:
         return component
     return f"{component}{_COMPONENT_PATH_SEPARATOR}{_COMPONENT_VALUE_SUFFIX}"
+
+
+def _values_filter_name(component: str) -> str:
+    """The GraphQL filter that matches a schema component path on any of several values (`<path>__values`)."""
+    return f"{_filter_kwarg_name(component)}s"
 
 
 def _require_node_id(node: InfrahubNodeSync, *, context: str) -> str:
@@ -638,21 +763,26 @@ class PeerResolver:
             if len(matched) == 1:
                 self._memo[key] = matched[0]
 
-    def prime(self, *, peer_kind: str, identities: Iterable[Mapping[str, Any]]) -> None:
+    def prime(
+        self, *, peer_kind: str, identities: Iterable[Mapping[str, Any]], minimum: int = _LARGE_RELATIONSHIP_PEERS
+    ) -> None:
         """Resolve many identities of `peer_kind` with a few destination queries, and memoize each exact match.
 
-        Runs only when at least `_LARGE_RELATIONSHIP_PEERS` distinct identities are not
-        resolved yet. Identities that record a destination id are read by id, one page of ids
-        per query. Identities of a kind whose human-friendly ID has only direct attribute
-        components are read by the values of the first component, one page of values per
-        query, and each node is matched on every component. An identity that matches no node,
-        or several, is not memoized: `resolve` then queries it alone and raises the same
-        `PeerNotFoundError` or `PeerAmbiguousError` as before. A query the destination
-        refuses leaves every identity to `resolve`.
+        Runs only when at least `minimum` distinct identities are not resolved yet
+        (`_LARGE_RELATIONSHIP_PEERS` for the peers of one operation). Identities that record a
+        destination id are read by id, one page of ids per query. Identities of a kind whose
+        human-friendly ID has only direct attribute components are read by the values of the
+        first component, one page of values per query, and each node is matched on every
+        component. Identities of a kind whose human-friendly ID crosses a relationship are read
+        by the values of every component (`_prime_by_hfid`), and identities of a kind without
+        a human-friendly ID by their direct values (`_prime_by_direct_values`). An identity
+        that matches no node, or several, is not memoized: `resolve` then queries it alone and
+        raises the same `PeerNotFoundError` or `PeerAmbiguousError` as before. A query the
+        destination refuses leaves the identities it did not settle to `resolve`.
         """
         pending = self.pending(peer_kind, identities)
         node_schema = self._adapter.schema.get(peer_kind)
-        if len(pending) < _LARGE_RELATIONSHIP_PEERS or not isinstance(node_schema, NodeSchemaAPI):
+        if len(pending) < minimum or not isinstance(node_schema, NodeSchemaAPI):
             return
         names = _direct_hfid_attributes(node_schema)
         components = _hfid_components(node_schema)
@@ -661,16 +791,31 @@ class PeerResolver:
         # plan records them are what the batch query filters on.
         by_values: dict[tuple[Any, ...], list[tuple[str, bytes]]] = {}
         first_values: dict[Any, Any] = {}
+        # A human-friendly ID that crosses a relationship: each identity's component values as
+        # the plan records them, and its memo keys.
+        by_hfid: dict[tuple[Any, ...], list[tuple[str, bytes]]] = {}
+        # No human-friendly ID: each identity's direct values, by the attribute names they cover.
+        by_direct: dict[tuple[str, ...], dict[tuple[Any, ...], list[tuple[str, bytes]]]] = {}
         for key, identity in pending.items():
             recorded_id = _usable_id(identity)
             if recorded_id is not None:
                 by_id.setdefault(recorded_id, []).append(key)
                 continue
-            values = _scalar_component_values(identity, components) if names else None
-            if values is not None:
+            if not components:
+                direct = _direct_identity_values(identity)
+                if direct and set(direct) <= set(node_schema.attribute_names):
+                    shape = tuple(sorted(direct))
+                    by_direct.setdefault(shape, {}).setdefault(tuple(direct[name] for name in shape), []).append(key)
+                continue
+            values = _scalar_component_values(identity, components)
+            if values is None:
+                continue
+            if names:
                 comparable = tuple(comparable_value(value) for value in values)
                 by_values.setdefault(comparable, []).append(key)
                 first_values.setdefault(comparable[0], values[0])
+            else:
+                by_hfid.setdefault(values, []).append(key)
         client = self._adapter.client
         page_size = client.pagination_size
         selection = _field_selection(node_schema, names or node_schema.attribute_names[:1])
@@ -702,8 +847,84 @@ class PeerResolver:
                     if len(matched) == 1:
                         for key in keys:
                             self._memo[key] = matched[0]
+            if by_hfid and _SDK_SUPPORTS_ONLY:
+                self._prime_by_hfid(peer_kind=peer_kind, components=components, by_hfid=by_hfid)
+            for shape, by_values_of_shape in by_direct.items():
+                self._prime_by_direct_values(
+                    peer_kind=peer_kind, node_schema=node_schema, names=shape, by_values=by_values_of_shape
+                )
         except GraphQLError:
             logger.debug("The batch read of %s peers was refused; each peer is resolved alone", peer_kind)
+
+    def _prime_by_hfid(
+        self,
+        *,
+        peer_kind: str,
+        components: Sequence[str],
+        by_hfid: Mapping[tuple[Any, ...], list[tuple[str, bytes]]],
+    ) -> None:
+        """Memoize the identities of a kind whose human-friendly ID crosses a relationship, a page at a time.
+
+        One query for each page of identities filters every component on the values of that
+        page (`<component>__values`, the filter `resolve` sends with `__value`), and selects
+        only the human-friendly ID the server stores. An identity is memoized when exactly one
+        node's human-friendly ID equals its component values, each compared as text, which is
+        the form the server stores. Infrahub keeps the human-friendly ID of a kind unique, so a
+        match names the node `resolve` would find.
+        """
+        client = self._adapter.client
+        page_size = client.pagination_size
+        filter_names = [_values_filter_name(component) for component in components]
+        planned = sorted(by_hfid, key=lambda values: tuple(str(value) for value in values))
+        matches: dict[tuple[str, ...], list[str]] = {}
+        for start in range(0, len(planned), page_size):
+            chunk = planned[start : start + page_size]
+            filters: dict[str, Any] = {
+                name: list(dict.fromkeys(values[index] for values in chunk)) for index, name in enumerate(filter_names)
+            }
+            for node in client.filters(kind=peer_kind, populate_store=False, only=["hfid"], **filters):
+                if node.hfid:
+                    matches.setdefault(tuple(node.hfid), []).append(str(node.id))
+        for values, keys in by_hfid.items():
+            matched = matches.get(tuple(str(value) for value in values), [])
+            if len(matched) == 1:
+                for key in keys:
+                    self._memo[key] = matched[0]
+
+    def _prime_by_direct_values(
+        self,
+        *,
+        peer_kind: str,
+        node_schema: NodeSchemaAPI,
+        names: tuple[str, ...],
+        by_values: Mapping[tuple[Any, ...], list[tuple[str, bytes]]],
+    ) -> None:
+        """Memoize the identities of a kind without a human-friendly ID, a page at a time.
+
+        `resolve` filters such a kind on the identity's direct values (`_filter_kwargs`). One
+        query for each page of identities filters each of those attributes on the values of
+        that page (`<attribute>__values`), and an identity is memoized when exactly one node
+        holds every one of its values, compared in their comparable form.
+        """
+        client = self._adapter.client
+        page_size = client.pagination_size
+        selection = _field_selection(node_schema, list(names))
+        planned = sorted(by_values, key=lambda values: tuple(str(value) for value in values))
+        matches: dict[tuple[Any, ...], list[str]] = {}
+        for start in range(0, len(planned), page_size):
+            chunk = planned[start : start + page_size]
+            filters: dict[str, Any] = {
+                f"{name}{_COMPONENT_PATH_SEPARATOR}values": list(dict.fromkeys(values[index] for values in chunk))
+                for index, name in enumerate(names)
+            }
+            for node in client.filters(kind=peer_kind, populate_store=False, **selection, **filters):
+                values = tuple(comparable_value(getattr(node, name).value) for name in names)
+                matches.setdefault(values, []).append(str(node.id))
+        for values, keys in by_values.items():
+            matched = matches.get(tuple(comparable_value(value) for value in values), [])
+            if len(matched) == 1:
+                for key in keys:
+                    self._memo[key] = matched[0]
 
     def resolve(self, *, peer_kind: str, identity: Mapping[str, Any], referring_operation_id: str) -> str:
         """Resolve one peer identity to one destination node id (FR-014, AD058).
@@ -1240,8 +1461,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         infrahub_branch = infrahub_branch or "main"
         self.destination_binding = DestinationBindingRecord(url=infrahub_url, branch=infrahub_branch)
 
-        sdk_config = infrahub_sdk_config(settings, url=infrahub_url, token=infrahub_token, branch=infrahub_branch)
+        sdk_config = infrahub_sdk_config(
+            settings,
+            url=infrahub_url,
+            token=infrahub_token,
+            branch=infrahub_branch,
+            default_rate_limit_max_retries=DEFAULT_RATE_LIMIT_MAX_RETRIES,
+        )
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
+        self.write_settings = {name: settings.get(name) for name in (*_WRITE_GROUP_SETTINGS, *_RATE_LIMIT_SETTINGS)}
         # `parallel_read_kinds` of 3.0.0a7 has no effect: a valid list registers and is ignored.
 
         # Parsed here, resolved against the destination by `resolve_lineage` at the start of
@@ -1387,8 +1615,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
     def _read_import_account(self) -> ImportAccount:
         """Return the account behind the token, read with one `AccountProfile` query.
 
-        No `operation_name` is passed: `execute_graphql` takes it from infrahub-sdk 1.22 only,
-        and the project supports 1.18. The query names its one operation, so none is needed.
+        No `operation_name` is passed: the query names its one operation, so none is needed.
+        (`execute_graphql` takes one from infrahub-sdk 1.22; the project requires 1.23 or later.)
         """
         return _import_account_from_profile(self.client.execute_graphql(query=IMPORT_ACCOUNT_QUERY))
 
@@ -2304,9 +2532,17 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         )
 
     def _planned_write_node(
-        self, *, operation: PlannedOperation, node_schema: NodeSchemaAPI, create_data: dict[str, Any]
+        self,
+        *,
+        operation: PlannedOperation,
+        node_schema: NodeSchemaAPI,
+        create_data: dict[str, Any],
+        known_id: str | None = None,
     ) -> InfrahubNodeSync:
-        """Build the SDK node a planned create or update renders its Upsert from.
+        """Build the SDK node a planned create or update renders its `Create` or `Update` from.
+
+        `known_id` is the id the write is keyed by: the recorded destination id of an update
+        (the default), or the id a resume found for a create.
 
         An update that empties a one-peer relationship, and only such an update, gets its
         destination id in the create data, so the SDK builds the node as an existing one; the
@@ -2318,13 +2554,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         if emptied:
             create_data = {**create_data, "id": operation.destination_id}
         node = self.client.create(kind=operation.kind, data=create_data)
-        if operation.action == "update":
-            # The recorded id, set on the node rather than put into `data`. The SDK renders
+        node_id = known_id if known_id is not None else operation.destination_id
+        if operation.action == "update" or known_id is not None:
+            # The id, set on the node rather than put into `data`. The SDK renders
             # `data["id"] = self.id` when the node carries one and only otherwise considers
-            # `hfid` (`infrahub_sdk/node/node.py:295-298`), so this is what makes the upsert
-            # a keyed update of that exact object. Putting `id` into the payload `data` instead
-            # would render it as the attribute-shaped `id: {}` and key nothing.
-            node.id = operation.destination_id
+            # `hfid`, so this is what makes the `Update` a keyed update of that exact node.
+            # Putting `id` into the payload `data` instead would render it as the
+            # attribute-shaped `id: {}` and key nothing.
+            node.id = node_id
         for field in emptied:
             setattr(node, field, None)
         self._set_reviewed_null_attributes(node=node, operation=operation, node_schema=node_schema)
@@ -2340,60 +2577,99 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             if attribute.name in payload and payload[attribute.name] is None:
                 getattr(node, attribute.name).value = None
 
-    def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolverProtocol) -> str:
-        """Execute one planned operation convergently. Returns the destination node id.
+    def write_group_limits(self) -> WriteGroupLimits:
+        """The batch size and the number of groups in flight of a grouped apply (spec 039, research R11).
 
-        The saved-plan write surface (FR-013). Stored order, payload and identity are taken
-        exactly as recorded: nothing is recomputed, and neither side is extracted or loaded
-        (FR-012).
+        Read from the destination settings `write_batch_size` and `write_concurrency`; each is
+        `DEFAULT_WRITE_BATCH_SIZE` or `DEFAULT_WRITE_CONCURRENCY` when the setting is absent.
+
+        Raises:
+            ValueError: a setting is not an integer of at least 1.
+        """
+        settings = getattr(self, "write_settings", None) or {}
+        batch_size = infrahub_positive_int_setting("write_batch_size", settings.get("write_batch_size"))
+        concurrency = infrahub_positive_int_setting("write_concurrency", settings.get("write_concurrency"))
+        return WriteGroupLimits(
+            batch_size=DEFAULT_WRITE_BATCH_SIZE if batch_size is None else batch_size,
+            concurrency=DEFAULT_WRITE_CONCURRENCY if concurrency is None else concurrency,
+        )
+
+    def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolverProtocol) -> str:
+        """Execute one planned operation. Returns the destination node id.
+
+        The saved-plan write surface (FR-013), for a destination caller that applies one
+        operation at a time. Stored order, payload and identity are taken exactly as recorded:
+        nothing is recomputed, and neither side is extracted or loaded (FR-012).
 
         A `delete` raises `SkippedDeleteOperation` and never touches the destination. The raise
         is **defensive**: `Potenda.apply_plan` recognizes a delete in its own loop, records the
-        identifier and never dispatches it here (AD055). Recording the skip and completing the
-        plan are the **apply loop's** behavior — a caller that dispatches a delete straight to
-        this method gets the raise and nothing else.
+        identifier and never dispatches it here (AD055).
 
-        A `create` and an `update` both route through the same convergent upsert —
-        `client.create(...)` then `save(allow_upsert=True)` — and neither routes through
-        a destination load, which saved-plan apply does not perform. The payload is
-        authoritative for the mapped fields it carries and touches no
-        unmapped destination field.
-
-        An **update** carries the destination `id` recorded at plan time. A **create**
-        is keyed by the destination kind's human-friendly-ID components in its payload,
-        which the server matches on. Each create is checked before mutation so a missing
-        component cannot become an unkeyed write.
-
-        The upsert carries every cardinality-many relationship as the plan's peer list, and
-        `peers: []` means empty the set rather than leave it alone. Surplus peers go because the
-        destination's Upsert mutation replaces a relationship list rather than merging it — a
-        property of the server, pinned by the live shrink test
-        (`tests/integration/test_infrahub_replace_set_shrink_integration.py`) and recorded in
-        ADR 0012.
-
-        One exception (ADR 0074): an update whose node's current peers were read, because a
-        relationship is large or an owner is set, writes each cardinality-many relationship as a
-        delta after the upsert, which leaves it out. `RelationshipRemove` removes the current
-        peers the plan does not list and `RelationshipAdd` adds the planned peers the node does
-        not hold, one page per mutation, so the relationship still ends with exactly the
-        planned peers and the peers it keeps are not sent again.
+        The operation is prepared with `prepare_planned_write`, which runs every check before a
+        write, and sent with `send_planned_group` as a group of one (spec 039, research R2): a
+        create as `<Kind>Create`, an update as `<Kind>Update` by its recorded destination id.
+        No `save(allow_upsert=True)` is sent (FR-007). The update carries every
+        cardinality-many relationship as the plan's peer list, which `<Kind>Update` replaces, and
+        `peers: []` empties it (research R1, fact 1; ADR 0012). An update whose current peers
+        were read (ADR 0074) writes each cardinality-many relationship as a delta after its
+        `Update`.
 
         Raises:
-            SkippedDeleteOperation: the operation is a recorded delete (a designed
-                limitation, not a failure), and no skip is recorded — see above.
+            SkippedDeleteOperation: the operation is a recorded delete.
             LineageNotResolvedError: `resolve_lineage` has not set this run's source, owner
                 and protection, so no write is made for this operation.
             ReviewedPayloadFieldMissingError: the live schema or SDK mutation would omit
                 a reviewed direct payload field, so no write is made for this operation.
             UnaccountedIdentityComponentError: a human-friendly-ID component of the
                 destination kind is not accounted for by the payload and the operation.
-            StaleDestinationIdError: an update's recorded destination id matches no object
-                at the destination, which the destination proved by refusing the write and
-                creating nothing.
+            StaleDestinationIdError: the `Update` alias was answered `NODE_NOT_FOUND` with
+                status 404: its id matches no node, and Infrahub created nothing.
             NullRelationshipValueError: a mandatory cardinality-one relationship is null
                 in the planned payload.
             PeerNotFoundError: a peer identity matches no destination object.
             PeerAmbiguousError: a peer identity matches more than one.
+            GraphQLError: Infrahub refused the mutation or a delta mutation.
+        """
+        if operation.action == "delete":
+            msg = (
+                f"Operation {operation.operation_id!r} is a delete of a {operation.kind!r} object. "
+                "Applying deletes is not supported, so the delete was not executed and the "
+                "destination was not touched."
+            )
+            raise SkippedDeleteOperation(msg)
+        write = self.prepare_planned_write(operation=operation, position=0, peers=peers, existing_id=None)
+        answer = self._send_group(writes=[write], stop=threading.Event())
+        node_id = answer.confirmed.get(write.position)
+        if node_id is None:
+            raise answer.raises[write.position]
+        peers.remember(operation.kind, operation.identity, node_id)
+        return node_id
+
+    def prepare_planned_write(  # every check of one write, in its order
+        self,
+        *,
+        operation: PlannedOperation,
+        position: int,
+        peers: PeerResolverProtocol,
+        existing_id: str | None,
+    ) -> PreparedWrite:
+        """Check and render one create or update, on the dispatching thread; send no mutation (spec 039).
+
+        Every check runs here, in the order of the one-at-a-time write, and raises the same
+        errors, each before any write. The operation's peers are resolved, and an update whose
+        current peers are read (ADR 0074) sends that read. The input is rendered from
+        `_planned_write_node` and `_generate_input_data(exclude_hfid=True)`, from a node built as
+        new, so no unmapped optional one-peer relationship renders as `null` (FR-008).
+
+        The write is an `Update` by `known_id` when the operation is an update (its recorded
+        destination id) or when `existing_id` is set (the node a resume found for a create);
+        otherwise a `Create`. A create with `existing_id` is prepared as an update: the owner goes
+        only on the edges it adds, and the current-peer read and delta of ADR 0074 apply
+        (FR-015). Its operation, and so its record entry, keeps the action `create`.
+
+        `alone` marks an operation sent in a request of its own: a kind with file object support,
+        an edge allocated from a resource pool, or at least `_LARGE_RELATIONSHIP_PEERS` peers of
+        its cardinality-many relationships left to resolve (research R5).
         """
         if operation.action == "delete":
             msg = (
@@ -2414,9 +2690,18 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             )
             raise LineageNotResolvedError(msg)
 
+        known_id = existing_id if operation.action == "create" else operation.destination_id
+        if operation.action == "update" and not known_id:
+            msg = (
+                f"Operation {operation.operation_id!r} is an update of a {operation.kind!r} node and carries no "
+                "destination id, so it cannot be sent as an Update. No destination write was attempted."
+            )
+            raise TypeError(msg)
+        as_update = known_id is not None
+
         # Preflight refreshed this cache once for the whole plan. Reuse the schema that
         # the SDK will render with; a fresh full-branch download per operation is costly
-        # and cannot prevent a server-side schema change between this check and save.
+        # and cannot prevent a server-side schema change between this check and the write.
         node_schema = self.client.schema.all().get(operation.kind)
         if node_schema is None and operation.payload:
             fields = ", ".join(repr(field) for field in sorted(operation.payload))
@@ -2431,8 +2716,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             raise TypeError(msg)
 
         # The payload is `keys` union `source_attrs`, so it already carries the identity
-        # components the convergent write keys on (AD042). Derived plans put relationships
-        # in `operation.relationships`; a null payload field is reviewed as an attribute.
+        # components the write keys on (AD042). Derived plans put relationships in
+        # `operation.relationships`; a null payload field is reviewed as an attribute.
         # Keep the legacy mandatory null relationship error for hand-built artifacts.
         payload = operation.payload or {}
         missing_fields = self._unwritable_reviewed_fields(operation=operation, node_schema=node_schema)
@@ -2469,12 +2754,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         owner_id = None if lineage.owner is None else lineage.owner.id
         # An emptied relationship adds no edge, so it needs no read of the current peers.
         written_references = [reference for reference in references if not reference.empties_one_peer]
+        # Counted before the resolver's memo is filled, for creates and updates alike.
+        large = _peers_to_resolve(written_references, peers) >= _LARGE_RELATIONSHIP_PEERS
         current_node = self._resolve_peers_in_batches(
             operation=operation,
             node_schema=node_schema,
             references=written_references,
             peers=peers,
             owner_id=owner_id,
+            known_id=known_id,
         )
         for reference in references:
             if reference.empties_one_peer:
@@ -2491,12 +2779,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             data[reference.field] = peer_ids[0] if reference.cardinality == "one" else peer_ids
 
         if operation.action == "create":
-            # Creates only. A create is matched by the destination on the human-friendly-ID
-            # components it carries, so both checks are conditions of the write; an update is
-            # keyed by its recorded id and those components key nothing for it. Coverage
-            # first, from the same function plan derivation uses; then AD051 for values,
-            # because it is the check that can name the missing component. Both run before
-            # `client.create` and read the cached schema and the operation alone.
+            # Creates only, on the plan's action. A create is matched by the destination on the
+            # human-friendly-ID components it carries, so both checks are conditions of the
+            # write; an update is keyed by its recorded id and those components key nothing for
+            # it. Coverage first, from the same function plan derivation uses; then AD051 for
+            # values, because it is the check that can name the missing component. Both run
+            # before `client.create` and read the cached schema and the operation alone.
             reason = writable_convergence_reason(
                 node=node_schema,
                 identity_fields=operation.identity,
@@ -2527,10 +2815,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             schema=node_schema,
             data=data,
             source=source_id,
-            owner=owner_id if operation.action == "create" else None,
+            owner=None if as_update else owner_id,
             is_protected=is_protected,
         )
-        if operation.action == "update" and owner_id is not None and written_references:
+        if as_update and owner_id is not None and written_references:
             self._set_owner_on_added_edges(
                 create_data=create_data,
                 operation=operation,
@@ -2538,13 +2826,18 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 references=written_references,
                 owner_id=owner_id,
                 current_node=current_node,
+                known_id=known_id,
             )
+        pool_edge = _has_pool_edge(create_data, node_schema)
         clear_lineage_on_pool_edges(create_data, node_schema)
         deltas = _relationship_deltas(references=written_references, create_data=create_data, current_node=current_node)
-        node = self._planned_write_node(operation=operation, node_schema=node_schema, create_data=create_data)
+        node = self._planned_write_node(
+            operation=operation, node_schema=node_schema, create_data=create_data, known_id=known_id
+        )
         # generate_payload_create retains unknown keys as empty dictionaries. The node
         # drops them while building the input to the mutation, so check that final input.
-        rendered_data = node._generate_input_data(exclude_hfid=True)["data"]["data"]
+        input_data = node._generate_input_data(exclude_hfid=True)
+        rendered_data = input_data["data"]["data"]
         missing_fields = {
             field
             for field in self._reviewed_direct_fields(operation=operation, node_schema=node_schema)
@@ -2570,34 +2863,496 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 "relationship the operation does not name may render. No write was made for this operation."
             )
             raise ReviewedPayloadFieldMissingError(msg)
+        if node_schema.supports_file_object:
+            # Before spec 039, `save(allow_upsert=True)` refused every planned write of such a kind
+            # on the client, before any request, because a planned payload carries no file content
+            # (research R5). The same refusal, with the SDK's class and text, at the same point:
+            # after every check of the write, where `save` ran.
+            msg = (
+                f"Cannot create {node_schema.kind} without file content. Use upload_from_path() or "
+                "upload_from_bytes() to provide file content before saving."
+            )
+            raise ValueError(msg)
+        # Built here, on the dispatching thread, so a worker thread finds them ready: the client of
+        # mutation requests, and the values a refusal's message is redacted with (the registry of
+        # the run's secrets is a context variable, which a worker thread does not inherit).
+        self._mutation_client()
+        self._message_secrets = _message_secrets(self.client)
+        return PreparedWrite(
+            position=position,
+            operation=operation,
+            mutation=f"{node_schema.kind}{'Update' if as_update else 'Create'}",
+            input_data=input_data,
+            query=node._generate_mutation_query(),
+            deltas=tuple(deltas),
+            # A kind with file object support is refused above, so that case is not reached here
+            # (research R5).
+            alone=large or pool_edge or node_schema.supports_file_object,
+            known_id=known_id,
+            transient_resend=not pool_edge
+            and _PROFILES_RELATIONSHIP not in rendered_data
+            and not _REREAD_AFTER_COMMIT_KINDS & {node_schema.kind, *node_schema.inherit_from},
+        )
+
+    def send_planned_group(self, writes: Sequence[PreparedWrite], stop: threading.Event) -> GroupOutcome:
+        """Send one request with one aliased mutation per write, then the deltas of each confirmed `Update`.
+
+        The request is rendered with the SDK's public renderers and sent through `_post` of a
+        second SDK client whose resends are off (research R4, R8), so the answer's `data` and
+        `errors` are both read: each alias `m<i>` whose `data` holds its node's id confirms its
+        write, also beside errors; an error whose `path[0]` is an alias refuses that write; any
+        other alias is not confirmed. A refused write has `wrote = None`, except an `Update`
+        answered `NODE_NOT_FOUND` with status 404, which proves nothing was written (research R1).
+        A write refused with a transient database error is sent again alone, at most
+        `TRANSIENT_RESEND_LIMIT` times (`_resend_after_transient_error`), and `GroupOutcome.resends`
+        counts these requests. A confirmed `Update`'s ADR 0074 deltas follow, through the same raw request.
+
+        May run on a worker thread: touches no resolver, store, progress observer or lock. Reads
+        `stop` before every request and sends nothing once it is set.
+        """
+        answer = self._send_group(writes=writes, stop=stop)
+        return GroupOutcome(
+            confirmed=answer.confirmed,
+            refused=answer.refused,
+            unconfirmed=answer.unconfirmed,
+            errors=answer.raises,
+            resends=answer.resends,
+        )
+
+    def read_planned_peers(
+        self,
+        operations: Sequence[PlannedOperation],
+        peers: PeerResolverProtocol,
+        *,
+        unanswered: Callable[[str, Mapping[str, Any]], bool],
+    ) -> int:
+        """Resolve the peers of the next operations of a grouped apply with one read per kind (spec 039, research R15).
+
+        Runs on the dispatching thread, before the first of `operations` is prepared, and sends
+        no mutation. The peers of the leading operations are collected, by kind, up to the first
+        operation with at least `_LARGE_RELATIONSHIP_PEERS` peers to resolve: that operation's
+        own preparation counts its peers, so it is still sent alone and still reads its current
+        peers (research R5). A peer for which `unanswered(kind, identity)` is true, because an
+        operation of the plan whose answer has not come writes it, is left out: it is resolved
+        after that answer, as before. Each kind with at least two peers to resolve is read
+        through `PeerResolver.prime`; a peer it does not settle is still resolved alone by the
+        preparation, with the same errors.
+
+        Returns how many of the leading `operations` were covered. Only the Infrahub resolver
+        is read this way; for another resolver this reads nothing and returns 0.
+        """
+        if not isinstance(peers, PeerResolver):
+            return 0
+        by_kind: dict[str, list[Mapping[str, Any]]] = {}
+        covered = 0
+        for operation in operations:
+            references = [reference for reference in operation.relationships or () if not reference.empties_one_peer]
+            if _peers_to_resolve(references, peers) >= _LARGE_RELATIONSHIP_PEERS:
+                break
+            for reference in references:
+                by_kind.setdefault(reference.peer_kind, []).extend(
+                    peer for peer in reference.peers if not unanswered(reference.peer_kind, peer)
+                )
+            covered += 1
+        for peer_kind, identities in by_kind.items():
+            peers.prime(peer_kind=peer_kind, identities=identities, minimum=2)
+        return covered
+
+    def existing_create_ids(
+        self, operations: Sequence[PlannedOperation], peers: PeerResolverProtocol
+    ) -> Mapping[str, ExistingNode]:
+        """For each create of a resume, whether a node already holds its key (spec 039, research R10).
+
+        The key is the first one the create's coverage check finds complete: the human-friendly
+        ID, then each uniqueness constraint (`first_complete_key`). An attribute component is
+        filtered on its planned value, a relationship component on the id of its resolved peer.
+        The creates of one kind and one key are read in one query (`client.filters`, which reads
+        its pages), with the properties of the key's values (`property=True`), and each node is
+        matched on its whole key (`_create_filters`, `_node_create_key`).
+
+        A found node is `one` when the `source` of each of its key attribute values is the run's
+        source (`lineage.source.id`, ADR 0031), or of each key relationship edge for a key with
+        no attribute; otherwise `not_imported`. A key that cannot be read, because a component has
+        no value, names a peer that does not resolve to one node, or is not a relationship of
+        cardinality one, is `unfilterable`: never "no node", which would send a second create.
+
+        Runs on the dispatching thread and sends no mutation. An error of the read propagates.
+        """
+        lineage = self.lineage
+        source_id = None if lineage is None else lineage.source.id
+        found: dict[str, ExistingNode] = {}
+        shapes: dict[tuple[str, tuple[_KeyComponent, ...]], list[tuple[PlannedOperation, dict[str, Any]]]] = {}
+        planned_keys: dict[str, tuple[str, ...]] = {}
+        for operation in operations:
+            if operation.action != "create":
+                continue
+            node_schema = self.client.schema.all().get(operation.kind)
+            if not isinstance(node_schema, NodeSchemaAPI):
+                found[operation.operation_id] = ExistingNode.unfilterable_on(
+                    "(none: the destination does not declare the kind)"
+                )
+                continue
+            keyed = self._resume_key(operation, node_schema, peers)
+            if isinstance(keyed, ExistingNode):
+                found[operation.operation_id] = keyed
+                continue
+            components, key, values = keyed
+            planned_keys[operation.operation_id] = values
+            shapes.setdefault((operation.kind, components), []).append((operation, key))
+        for (kind, components), keyed_operations in shapes.items():
+            kind_operations = [operation for operation, _ in keyed_operations]
+            keys: dict[str, tuple[str, ...] | None] = {
+                operation.operation_id: planned_keys[operation.operation_id] for operation in kind_operations
+            }
+            node_schema = self.client.schema.all()[kind]
+            numeric = _numeric_attributes(node_schema)
+            names = {name for name, _ in components}
+            exclude = [
+                *(name for name in node_schema.attribute_names if name not in names),
+                *(name for name in node_schema.relationship_names if name not in names),
+            ]
+            index: dict[tuple[str, ...], list[InfrahubNodeSync]] = {}
+            for node in self.client.filters(
+                kind=kind,
+                populate_store=False,
+                property=True,
+                exclude=exclude,
+                **_create_filters(components, kind_operations, keys),
+            ):
+                node_key = _node_create_key(node, components, numeric)
+                if node_key is not None:
+                    index.setdefault(node_key, []).append(node)
+            for operation, key in keyed_operations:
+                matched = index.get(planned_keys[operation.operation_id], [])
+                if len(matched) > 1:
+                    found[operation.operation_id] = ExistingNode.several(len(matched), key=key)
+                elif matched:
+                    node = matched[0]
+                    imported = source_id is not None and _key_sources(node, components) == {source_id}
+                    node_id = str(node.id)
+                    found[operation.operation_id] = (
+                        ExistingNode.one(node_id, key=key) if imported else ExistingNode.not_imported(node_id, key=key)
+                    )
+                else:
+                    found[operation.operation_id] = ExistingNode.none
+        return found
+
+    def _resume_key(
+        self, operation: PlannedOperation, node_schema: NodeSchemaAPI, peers: PeerResolverProtocol
+    ) -> tuple[tuple[_KeyComponent, ...], dict[str, Any], tuple[str, ...]] | ExistingNode:
+        """The key a resume reads one create on: its components, its readable form and its values.
+
+        Returns `ExistingNode.unfilterable_on(component)` when the key cannot be read.
+        """
+        paths = self._create_key_paths(operation, node_schema)
+        if not paths:
+            return ExistingNode.unfilterable_on("(none: no key of the kind is complete for this create)")
+        cardinality = {relationship.name: relationship.cardinality for relationship in node_schema.relationships}
+        references = {reference.field: reference for reference in operation.relationships or ()}
+        components: list[_KeyComponent] = []
+        key: dict[str, Any] = {}
+        values: list[str] = []
+        for path in paths:
+            name = path.split(_COMPONENT_PATH_SEPARATOR, 1)[0]
+            if name in key:
+                continue
+            if name in cardinality:
+                reference = references.get(name)
+                if cardinality[name] != "one" or reference is None or len(reference.peers) != 1:
+                    return ExistingNode.unfilterable_on(name)
+                try:
+                    peer_id = peers.resolve(
+                        peer_kind=reference.peer_kind,
+                        identity=reference.peers[0],
+                        referring_operation_id=operation.operation_id,
+                    )
+                except (PeerNotFoundError, PeerAmbiguousError):
+                    return ExistingNode.unfilterable_on(name)
+                components.append((name, True))
+                key[name] = dict(reference.peers[0])
+                values.append(str(peer_id))
+            else:
+                value = _planned_attribute_value(operation, name)
+                if not is_usable_component_value(value):
+                    return ExistingNode.unfilterable_on(path)
+                components.append((name, False))
+                key[name] = value
+                values.append(_key_text(value, numeric=name in _numeric_attributes(node_schema)))
+        return tuple(components), key, tuple(values)
+
+    def _create_key_paths(self, operation: PlannedOperation, node_schema: NodeSchemaAPI) -> list[str] | None:
+        """The key a create is matched on: the first one its create coverage check finds complete.
+
+        The human-friendly ID, then each uniqueness constraint (`first_complete_key`). The resume's
+        existence check (`existing_create_ids`) and the `verify` read (`read_planned_nodes`) both
+        match a create on this key, so they find the same node: a kind whose human-friendly ID
+        holds a value the server allocates is matched on the constraint its create covers.
+        `None` when no key is complete.
+        """
+        mapped = set(operation.payload or {})
+        mapped.update(reference.field for reference in operation.relationships or () if not reference.empties_one_peer)
+        return first_complete_key(
+            node=node_schema,
+            identity_fields=operation.identity,
+            mapped_fields=mapped,
+            schemas=self.schema,
+            identity=operation.identity,
+            check_values=_has_unwritable_hfid_component(node_schema),
+        )
+
+    def _mutation_client(self) -> InfrahubClientSync:
+        """The SDK client of mutation requests: the adapter client's configuration, without its resends.
+
+        `rate_limit_retry_enabled` and `retry_on_failure` are false: the SDK's resend after HTTP
+        429 cannot read a stop signal, and a mutation sent again after a timeout could write
+        twice (research R4, R11). The adapter's own client keeps its resends for reads.
+        """
+        with _MUTATION_CLIENT_LOCK:
+            client = getattr(self, "_group_client", None)
+            if client is None:
+                config = self.client.config.model_copy(
+                    update={"rate_limit_retry_enabled": False, "retry_on_failure": False}
+                )
+                client = InfrahubClientSync(config=config)
+                self._group_client = client
+        return client
+
+    def _shed_resend_policy(self) -> _ShedResendPolicy:
+        """The four `rate_limit_*` settings of the adapter's resend after a shed HTTP 429, or their defaults.
+
+        Read from the destination settings; each absent setting takes the SDK's default, except
+        `rate_limit_max_retries`, which takes the SDK's environment variable
+        `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30 (research R11). The settings are checked when a
+        configuration is registered (task T033 of spec 039); the SDK refuses a variable that is not
+        an integer of at least 0 when the adapter builds its client.
+        """
+        settings = getattr(self, "write_settings", None) or {}
+
+        def setting(name: str, *, default: Any) -> Any:  # a setting is any YAML value
+            value = settings.get(name)
+            return default if value is None else value
+
+        max_retries_default = _sdk_environment_value(_MAX_RETRIES_VARIABLE) or DEFAULT_RATE_LIMIT_MAX_RETRIES
+        return _ShedResendPolicy(
+            enabled=bool(setting("rate_limit_retry_enabled", default=True)),
+            max_retries=int(setting("rate_limit_max_retries", default=max_retries_default)),
+            backoff_base=float(setting("rate_limit_backoff_base", default=SDK_RATE_LIMIT_BACKOFF_BASE)),
+            backoff_max=float(setting("rate_limit_backoff_max", default=_DEFAULT_RATE_LIMIT_BACKOFF_MAX)),
+        )
+
+    def _post_mutation(
+        self, *, query: str, variables: Mapping[str, Any], tracker: str, stop: threading.Event
+    ) -> httpx.Response:
+        """Send one mutation request through the client of mutation requests and return the raw answer.
+
+        An HTTP 429 answer with `X-Infrahub-Admission: shed` was written before any handler ran,
+        so the request is sent again after the wait the answer gives (research R8, FR-021): at
+        most `rate_limit_max_retries` times, each wait at most `rate_limit_backoff_max`. The wait
+        is `stop.wait(delay)`, so the stop signal ends it, and nothing is sent after it. Every
+        other answer, an HTTP 429 without the header included, is returned as it is.
+
+        Raises:
+            _ShedAnswerError: the last answer was a shed HTTP 429 and no resend follows, because the
+                resends are used up or off, or the stop signal was set during the wait. None of
+                the request's mutations ran.
+        """
+        client = self._mutation_client()
+        payload: dict[str, Any] = {"query": query}
+        if variables:
+            payload["variables"] = dict(variables)
+        policy = self._shed_resend_policy()
+        resends = 0
+        while True:
+            response = client._post(
+                url=client._graphql_url(branch_name=client.default_branch),
+                payload=payload,
+                headers=client._request_headers(tracker=tracker),
+            )
+            if not _is_shed_answer(response):
+                return response
+            if not policy.enabled or resends >= policy.max_retries:
+                msg = (
+                    f"Not sent again: Infrahub answered HTTP 429 under load {resends + 1} time(s) before any "
+                    "handler ran, so none of the mutations of this request ran."
+                )
+                raise _ShedAnswerError(msg, stopped=False)
+            delay = policy.delay(resends, response.headers.get("Retry-After"))
+            resends += 1
+            if stop.wait(delay):
+                msg = (
+                    "Not sent again: the apply stopped while waiting to resend after HTTP 429, and none of the "
+                    "mutations of this request ran."
+                )
+                raise _ShedAnswerError(msg, stopped=True)
+
+    def _send_group(  # one branch for each kind of answer of research R4
+        self, *, writes: Sequence[PreparedWrite], stop: threading.Event
+    ) -> _GroupAnswer:
+        """Send a group and read its answer into confirmed, refused and unconfirmed writes, with the error of each."""
+        answer = _GroupAnswer()
+        if stop.is_set():
+            for write in writes:
+                answer.refuse(
+                    write,
+                    Refusal(message="Not sent: the apply stopped before this request.", wrote=False, sent=False),
+                    None,
+                )
+            return answer
+        query, variables = _render_group_request(writes)
+        secrets = getattr(self, "_message_secrets", ())
         try:
-            node.save(allow_upsert=True)
-        except GraphQLError as exc:
-            _refuse_stale_destination_id(exc, operation=operation)
-            raise
+            response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER, stop=stop)
+        except _ShedAnswerError as shed:
+            # Only shed answers were received, so no mutation of the group ran (research R8). When the
+            # apply stopped during the wait, the group was not sent again: nothing refused it.
+            refusal = Refusal(message=shed.message, wrote=False, sent=not shed.stopped)
+            for write in writes:
+                answer.refuse(write, refusal, WriteRequestShedError(shed.message))
+            return answer
+        except (InfrahubSDKError, httpx.HTTPError) as exc:
+            for write in writes:
+                answer.leave_unconfirmed(write, f"The request failed: {type(exc).__name__}.", exc)
+            return answer
+        try:
+            body = _decode_mutation_answer(response)
+        except (InfrahubSDKError, httpx.HTTPError) as exc:
+            # Infrahub's own HTTP 401 or 403 is answered before any mutation of the request runs (research R4).
+            refusal = _refused_before_execution(response, secrets) if isinstance(exc, AuthenticationError) else None
+            for write in writes:
+                if refusal is not None:
+                    answer.refuse(write, refusal, exc)
+                else:
+                    answer.leave_unconfirmed(write, f"The request failed: {type(exc).__name__}.", exc)
+            return answer
+        parsed = _ParsedAnswer.of(body, len(writes))
+        # A write refused with a transient database error is sent again alone, after the others are read.
+        # Infrahub answers an alias's error inside HTTP 200; any other status proves nothing (FR-021).
+        transient = [
+            write
+            for index, write in enumerate(writes)
+            if parsed.read_alias(answer, write, index, request=(query, variables), secrets=secrets)
+            and response.status_code == _HTTP_OK
+        ]
+        for write in transient:
+            self._resend_after_transient_error(write=write, stop=stop, answer=answer, secrets=secrets)
+        for write in writes:
+            node_id = answer.confirmed.get(write.position)
+            if node_id is None or not write.deltas:
+                continue
+            self._send_deltas(write=write, node_id=node_id, stop=stop, answer=answer, secrets=secrets)
+        return answer
 
-        node_id = _require_node_id(node, context=f"for operation {operation.operation_id!r}")
-        for delta in deltas:
-            self._write_relationship_delta(node_id=node_id, delta=delta)
-        peers.remember(operation.kind, operation.identity, node_id)
-        return node_id
+    def _resend_after_transient_error(
+        self, *, write: PreparedWrite, stop: threading.Event, answer: _GroupAnswer, secrets: Sequence[str]
+    ) -> None:
+        """Send again, alone, a write Infrahub refused with a transient database error (decision of 2026-12-15).
 
-    def _write_relationship_delta(self, *, node_id: str, delta: _RelationshipDelta) -> None:
+        Each mutation of a group runs in its own database transaction, which the database rolls
+        back on such an error, so the write wrote nothing (research R1). The same `<Kind>Create` or
+        `<Kind>Update` is sent again, never the upsert, at most `TRANSIENT_RESEND_LIMIT` times,
+        each after a short wait that the stop signal ends. Its answer is read as a group of one:
+        a confirmed write is applied, a refusal stays a refusal with `wrote = None`, and a request
+        that fails leaves the write unconfirmed. When the resends are used up, or the stop signal
+        is set, the last refusal stands.
+
+        `answer.resends` counts only a resend that Infrahub answered: not a resend whose transport
+        failed, and not one answered only with a shed HTTP 429, which no handler read.
+        """
+        for attempt in range(TRANSIENT_RESEND_LIMIT):
+            if stop.wait(_transient_resend_wait(attempt)):
+                return
+            query, variables = _render_group_request([write])
+            try:
+                response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER, stop=stop)
+            except _ShedAnswerError:
+                # No handler ran, so the resend wrote nothing either: the refusal of the last answer stands.
+                return
+            except (InfrahubSDKError, httpx.HTTPError) as exc:
+                answer.leave_unconfirmed(
+                    write, f"The resend after a transient database error failed: {type(exc).__name__}.", exc
+                )
+                return
+            answer.resends += 1
+            try:
+                body = _decode_mutation_answer(response)
+            except (InfrahubSDKError, httpx.HTTPError) as exc:
+                answer.leave_unconfirmed(
+                    write, f"The resend after a transient database error failed: {type(exc).__name__}.", exc
+                )
+                return
+            again = _ParsedAnswer.of(body, 1).read_alias(answer, write, 0, request=(query, variables), secrets=secrets)
+            if not again or response.status_code != _HTTP_OK:
+                return
+
+    def _send_deltas(
+        self,
+        *,
+        write: PreparedWrite,
+        node_id: str,
+        stop: threading.Event,
+        answer: _GroupAnswer,
+        secrets: Sequence[str],
+    ) -> None:
+        """Send the ADR 0074 deltas of a confirmed `Update`; a failed or cut-short delta takes back its confirmation."""
+        for delta in write.deltas:
+            try:
+                sent = self._write_relationship_delta(node_id=node_id, delta=delta, stop=stop)
+            except _ShedAnswerError as shed:
+                if shed.stopped:
+                    sent = False
+                else:
+                    # The node's `Update` ran, and earlier pages may have: not proven unwritten.
+                    error = WriteRequestShedError(shed.message)
+                    error.wrote = None
+                    message = f"A relationship change of {delta.field!r} failed after the node was written: {shed}"
+                    answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=None), error)
+                    return
+            except (InfrahubSDKError, httpx.HTTPError) as exc:
+                message = (
+                    f"A relationship change of {delta.field!r} failed after the node was written: {_error_text(exc)}"
+                )
+                answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=None), exc)
+                return
+            if not sent:
+                answer.leave_unconfirmed(
+                    write, "The apply stopped before every relationship change of this update was sent.", None
+                )
+                return
+
+    def _write_relationship_delta(self, *, node_id: str, delta: _RelationshipDelta, stop: threading.Event) -> bool:
         """Remove, then add, the peers of one cardinality-many relationship that change, one page per mutation.
 
         `RelationshipRemove` and `RelationshipAdd` change only the peers they name, so the peers
         the node keeps are not sent again. Each added edge carries the properties the upsert
-        would have sent for it: the source, the owner and the protection.
+        would have sent for it: the source, the owner and the protection. Each page is sent
+        through the raw request of research R4, after a check of `stop`; returns `False` when
+        `stop` cut the pages short.
+
+        Raises:
+            GraphQLError: Infrahub refused a page, or did not answer it with `ok`.
         """
         page_size = self.client.pagination_size
         for mutation, edges in (("RelationshipRemove", delta.removed), ("RelationshipAdd", delta.added)):
             for start in range(0, len(edges), page_size):
-                self.client.execute_graphql(
-                    query=_RELATIONSHIP_DELTA_QUERY.format(mutation=mutation),
-                    variables={"data": {"id": node_id, "name": delta.field, "nodes": edges[start : start + page_size]}},
-                    branch_name=self.client.default_branch,
+                if stop.is_set():
+                    return False
+                query = _RELATIONSHIP_DELTA_QUERY.format(mutation=mutation)
+                variables = {"data": {"id": node_id, "name": delta.field, "nodes": edges[start : start + page_size]}}
+                response = self._post_mutation(
+                    query=query,
+                    variables=variables,
                     tracker=f"mutation-relationship-{mutation.lower()}-{delta.field}",
+                    stop=stop,
                 )
+                body = _decode_mutation_answer(response)
+                if body.get("errors"):
+                    raise _graphql_error(errors=body["errors"], query=query, variables=variables)
+                data = body.get("data")
+                result = data.get(mutation) if isinstance(data, Mapping) else None
+                if not isinstance(result, Mapping) or result.get("ok") is not True:
+                    msg = f"The destination did not answer {mutation} of {delta.field!r} with ok."
+                    raise GraphQLError(errors=[{"message": msg}], query=query, variables=variables)
+        return True
 
     def _resolve_peers_in_batches(
         self,
@@ -2607,13 +3362,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         references: Sequence[RelationshipReference],
         peers: PeerResolverProtocol,
         owner_id: str | None,
+        known_id: str | None,
     ) -> InfrahubNodeSync | _NotRead | None:
         """Fill the resolver's memo for the operation's peers with as few destination queries as possible.
 
         Only for the Infrahub resolver: a resolver of another destination adapter resolves each
         peer through `resolve`, as before.
 
-        An update with a recorded destination id reads the node's current peers once when its
+        An update by `known_id` (its recorded destination id, or the id a resume found) reads the node's current peers once when its
         cardinality-many relationships hold at least `_LARGE_RELATIONSHIP_PEERS` peers that are
         not resolved yet, on any kind of node, and also when an owner is set, because the owner
         needs that read anyway. Each planned peer that is already a current peer is then
@@ -2626,11 +3382,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         if not isinstance(peers, PeerResolver):
             return current_node
         many = [reference for reference in references if reference.cardinality == "many"]
-        if operation.action == "update" and operation.destination_id and references:
+        if known_id and references:
             unresolved = sum(len(peers.pending(reference.peer_kind, reference.peers)) for reference in many)
             if unresolved >= _LARGE_RELATIONSHIP_PEERS or owner_id is not None:
                 current_node = self._read_current_node(
-                    operation=operation, node_schema=node_schema, references=references
+                    operation=operation, node_schema=node_schema, references=references, known_id=known_id
                 )
         if current_node is not None and not isinstance(current_node, _NotRead):
             for reference in many:
@@ -2652,16 +3408,17 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         operation: PlannedOperation,
         node_schema: NodeSchemaAPI,
         references: Sequence[RelationshipReference],
+        known_id: str | None,
     ) -> InfrahubNodeSync | None:
         """Read the relationships an update writes from the destination node, and nothing else.
 
-        One `client.get` by the recorded id. With `only`, each relationship comes with its peers
+        One `client.get` by `known_id`. With `only`, each relationship comes with its peers
         as references (id, human-friendly ID and kind), and no attribute is selected. Without
         `only`, the request takes the shape `RelationshipManager.fetch()` uses: the
         cardinality-many relationships are included and every attribute and every other
         relationship is excluded; cardinality-one relationships come back without being
         included, because the SDK selects every one that is not excluded. `None` when the node
-        does not exist: the upsert keyed by that id is then refused as a stale id.
+        does not exist: the `Update` by that id is then refused as a stale id.
         """
         written = [reference.field for reference in references]
         selection: dict[str, Any]
@@ -2677,7 +3434,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             }
         return self.client.get(
             kind=operation.kind,
-            id=operation.destination_id,
+            id=known_id,
             populate_store=False,
             raise_when_missing=False,
             **selection,
@@ -2690,6 +3447,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         node_schema: NodeSchemaAPI,
         references: Sequence[RelationshipReference],
         current_node: InfrahubNodeSync | _NotRead | None = None,
+        known_id: str | None = None,
     ) -> dict[str, set[str]] | None:
         """Return the peer ids the destination node has now, for each relationship the update writes.
 
@@ -2697,7 +3455,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         `None` when the node does not exist, and no edge is then treated as added.
         """
         node = (
-            self._read_current_node(operation=operation, node_schema=node_schema, references=references)
+            self._read_current_node(
+                operation=operation,
+                node_schema=node_schema,
+                references=references,
+                known_id=known_id or operation.destination_id,
+            )
             if isinstance(current_node, _NotRead)
             else current_node
         )
@@ -2720,10 +3483,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         query per key shape, filtered on every key component: an attribute on its values, a
         relationship on its peers' ids. Each create is then matched exactly on every
         component, the way the destination matches the create's upsert. A relationship
-        component is matched on the peer id the plan's peer resolves to. A kind that declares
-        no human-friendly ID is keyed on the identity's direct values that are not null, as
-        the peer resolver keys it, so each create of such a kind is keyed on the attributes it
-        sets.
+        component is matched on the peer id the plan's peer resolves to. The key of a create is
+        the first one its create coverage check finds complete (`_create_key_paths`), the key
+        the resume's existence check reads, so a kind whose human-friendly ID the server
+        allocates is read on the constraint its create covers. When no key is complete, a create
+        is keyed on its human-friendly ID; a kind that declares none is keyed on the identity's
+        direct values that are not null, as the peer resolver keys it, so each create of such a
+        kind is keyed on the attributes it sets.
 
         A key that several destination nodes share is ambiguous, as the peer resolver refuses
         it: the read records no node for it and marks it `ambiguous`, never one of the nodes.
@@ -2778,10 +3544,17 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         Also returns the ids of the operations whose key several destination nodes share.
         """
         kind = node_schema.kind
+        numeric = _numeric_attributes(node_schema)
         shapes: dict[tuple[_KeyComponent, ...], list[PlannedOperation]] = {}
         for operation in operations:
             if _keyed_by_identity(operation):
-                shapes.setdefault(tuple(_create_key_components(node_schema, operation)), []).append(operation)
+                paths = self._create_key_paths(operation, node_schema)
+                components = (
+                    _key_components_of_paths(node_schema, paths)
+                    if paths
+                    else _create_key_components(node_schema, operation)
+                )
+                shapes.setdefault(tuple(components), []).append(operation)
         every_component = list(dict.fromkeys(component for shape in shapes for component in shape))
         include, exclude = _planned_read_selection(node_schema, operations, every_component)
         found: dict[str, InfrahubNodeSync] = {}
@@ -2801,7 +3574,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                     found[operation.operation_id] = node
         for components, shape_operations in shapes.items():
             keys = {
-                operation.operation_id: _planned_create_key(operation, components, planned[operation.operation_id])
+                operation.operation_id: _planned_create_key(
+                    operation, components, planned[operation.operation_id], numeric
+                )
                 for operation in shape_operations
             }
             if all(key is None for key in keys.values()):
@@ -2811,7 +3586,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             for node in self.client.filters(
                 kind=kind, populate_store=False, include=include, exclude=exclude, **filters
             ):
-                key = _node_create_key(node, components)
+                key = _node_create_key(node, components, numeric)
                 if key is not None:
                     index.setdefault(key, []).append(node)
             for operation_id, key in keys.items():
@@ -2831,6 +3606,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         references: Sequence[RelationshipReference],
         owner_id: str,
         current_node: InfrahubNodeSync | _NotRead | None,
+        known_id: str | None = None,
     ) -> None:
         """Put the owner on the relationship edges an update adds, and on no other edge.
 
@@ -2840,13 +3616,17 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         `owner` key and keeps the owner it has.
         """
         current = self._current_peer_ids(
-            operation=operation, node_schema=node_schema, references=references, current_node=current_node
+            operation=operation,
+            node_schema=node_schema,
+            references=references,
+            current_node=current_node,
+            known_id=known_id,
         )
         if current is None:
             logger.debug(
                 "Owner not set on operation %s: the node %s was not found",
                 operation.operation_id,
-                operation.destination_id,
+                known_id or operation.destination_id,
             )
             return
         for reference in references:
@@ -2905,6 +3685,390 @@ class _RelationshipDelta:
 
 
 _RELATIONSHIP_DELTA_QUERY = "mutation ($data: RelationshipNodesInput!) {{ {mutation}(data: $data) {{ ok }} }}"
+
+
+class _ShedAnswerError(Exception):
+    """A write request whose last answer was a shed HTTP 429, with no resend to follow (research R8).
+
+    `stopped` is true when the stop signal ended the wait before a resend. `message` is fixed
+    text of this module, never a request or an answer.
+    """
+
+    def __init__(self, message: str, *, stopped: bool) -> None:
+        super().__init__(message)
+        self.message = message
+        self.stopped = stopped
+
+
+@dataclass(frozen=True)
+class _ShedResendPolicy:
+    """The adapter's resend of a write request after a shed HTTP 429: the four `rate_limit_*` settings."""
+
+    enabled: bool
+    max_retries: int
+    backoff_base: float
+    backoff_max: float
+
+    def delay(self, attempt: int, retry_after: str | None) -> float:
+        """The wait before resend number `attempt + 1`, the rule of the SDK's `RateLimitRetryHandler.next_delay`.
+
+        The answer's `Retry-After`, at most `backoff_max`; without it, a wait drawn at random
+        between 0 and `min(backoff_max, backoff_base * 2 ** attempt)`.
+        """
+        seconds = _retry_after_seconds(retry_after)
+        if seconds is not None:
+            return min(seconds, self.backoff_max)
+        ceiling = min(self.backoff_max, self.backoff_base * (2 ** min(attempt, 63)))
+        return random.uniform(0, ceiling)  # noqa: S311  # a jitter, not a secret
+
+
+def _retry_after_seconds(header: str | None) -> float | None:
+    """The wait a `Retry-After` header gives, in seconds (RFC 7231: seconds or a date), or `None`."""
+    value = header.strip() if header else ""
+    if not value:
+        return None
+    try:
+        return max(0.0, float(int(value)))
+    except OverflowError:
+        return None
+    except ValueError:
+        pass  # not a number of seconds: a date, read below
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return max(0.0, (moment - datetime.now(UTC)).total_seconds())
+
+
+def _is_shed_answer(response: httpx.Response) -> bool:
+    """Whether the answer is an HTTP 429 that Infrahub's admission layer wrote before any handler ran."""
+    return (
+        response.status_code == _HTTP_TOO_MANY_REQUESTS
+        and response.headers.get(_ADMISSION_HEADER, "").strip().lower() == _ADMISSION_SHED
+    )
+
+
+@dataclass
+class _GroupAnswer:
+    """The outcome of one group request: `GroupOutcome`'s three mappings, and the error of each write not confirmed.
+
+    `raises` holds, for each refused or unconfirmed position, the error the one-at-a-time
+    caller (`apply_planned_operation`) raises: Infrahub's error, `StaleDestinationIdError`, or
+    the transport error of the request. `None` when there is no error to raise (the stop signal).
+    """
+
+    confirmed: dict[int, str] = dataclass_field(default_factory=dict)
+    refused: dict[int, Refusal] = dataclass_field(default_factory=dict)
+    unconfirmed: dict[int, str] = dataclass_field(default_factory=dict)
+    raises: dict[int, BaseException] = dataclass_field(default_factory=dict)
+    # The writes sent again after a transient database error.
+    resends: int = 0
+
+    def confirm(self, write: PreparedWrite, node_id: str) -> None:
+        """Record the write as confirmed with its node's id, taking back a refusal it had."""
+        self.refused.pop(write.position, None)
+        self.unconfirmed.pop(write.position, None)
+        self.raises.pop(write.position, None)
+        self.confirmed[write.position] = node_id
+
+    def refuse(self, write: PreparedWrite, refusal: Refusal, error: BaseException | None) -> None:
+        """Record the write as refused, taking back what was recorded for it before."""
+        self.confirmed.pop(write.position, None)
+        self.unconfirmed.pop(write.position, None)
+        self.refused[write.position] = refusal
+        self._keep_error(write, error)
+
+    def leave_unconfirmed(self, write: PreparedWrite, reason: str, error: BaseException | None) -> None:
+        """Record the write as not confirmed, taking back what was recorded for it before."""
+        self.confirmed.pop(write.position, None)
+        self.refused.pop(write.position, None)
+        self.unconfirmed[write.position] = reason
+        self._keep_error(write, error)
+
+    def _keep_error(self, write: PreparedWrite, error: BaseException | None) -> None:
+        if error is None:
+            msg = f"Operation {write.operation.operation_id!r} was not sent: the apply stopped."
+            error = RuntimeError(msg)
+        self.raises[write.position] = error
+
+
+@dataclass(frozen=True)
+class _ParsedAnswer:
+    """The `data` of a group's answer, its errors by the alias their `path[0]` names, and the others."""
+
+    data: Mapping[str, Any]
+    by_alias: Mapping[int, list[dict[str, Any]]]
+    unplaced: list[dict[str, Any]]
+
+    @classmethod
+    def of(cls, body: Mapping[str, Any], count: int) -> _ParsedAnswer:
+        """Read the answer to a request of `count` aliased mutations."""
+        raw_data = body.get("data")
+        by_alias, unplaced = _errors_by_alias(body.get("errors"), count)
+        return cls(data=raw_data if isinstance(raw_data, Mapping) else {}, by_alias=by_alias, unplaced=unplaced)
+
+    def read_alias(
+        self,
+        answer: _GroupAnswer,
+        write: PreparedWrite,
+        index: int,
+        *,
+        request: tuple[str, Mapping[str, Any]],
+        secrets: Sequence[str],
+    ) -> bool:
+        """Record the outcome of alias `m<index>` for `write` (research R4).
+
+        Returns whether Infrahub refused it with a transient database error that allows the write to
+        be sent again (`_is_transient_database_refusal`); the refusal is recorded either way.
+        """
+        query, variables = request
+        node_id = _alias_node_id(self.data, f"m{index}")
+        alias_errors = self.by_alias.get(index, [])
+        if node_id is not None:
+            answer.confirm(write, node_id)
+            return False
+        if alias_errors:
+            error = _graphql_error(errors=alias_errors, query=query, variables=variables)
+            if (
+                write.mutation.endswith("Update")
+                and write.known_id
+                and _proves_node_not_found(alias_errors, write.known_id)
+            ):
+                message = _stale_destination_id_message(write)
+                stale = StaleDestinationIdError(message)
+                stale.__cause__ = error
+                answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=False), stale)
+                return False
+            message = "; ".join(str(alias_error.get("message", "")) for alias_error in alias_errors)
+            answer.refuse(write, Refusal(message=_refusal_text(message, secrets), wrote=None), error)
+            return write.transient_resend and _is_transient_database_refusal(alias_errors)
+        if self.unplaced:
+            error = _graphql_error(errors=self.unplaced, query=query, variables=variables)
+            answer.leave_unconfirmed(write, "The answer holds an error that names no write.", error)
+            return False
+        msg = f"The destination returned no node id for operation {write.operation.operation_id!r}."
+        answer.leave_unconfirmed(write, "The answer neither confirms nor refuses this write.", TypeError(msg))
+        return False
+
+
+def _is_transient_database_refusal(alias_errors: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the one error of an alias is a transient database error that Infrahub's answer names.
+
+    Infrahub answers it with the code `UNDEFINED_ERROR` and the database's message, and no other
+    sign of its class, so the message must be one of `_TRANSIENT_DATABASE_MESSAGES` exactly.
+    """
+    if len(alias_errors) != 1:
+        return False
+    error = alias_errors[0]
+    extensions = error.get("extensions")
+    code = extensions.get("code") if isinstance(extensions, Mapping) else None
+    return code == _UNDEFINED_ERROR_CODE and error.get("message") in _TRANSIENT_DATABASE_MESSAGES
+
+
+def _transient_resend_wait(attempt: int) -> float:
+    """The wait before resend number `attempt + 1` after a transient database error: between half and all of its entry."""
+    ceiling = _TRANSIENT_RESEND_WAITS[min(attempt, len(_TRANSIENT_RESEND_WAITS) - 1)]
+    return random.uniform(ceiling / 2, ceiling)  # noqa: S311  # a jitter, not a secret
+
+
+def _render_group_request(writes: Sequence[PreparedWrite]) -> tuple[str, dict[str, Any]]:
+    """Render one request that holds one mutation for each write, under the alias `m<index>` (research R4).
+
+    Each mutation is rendered as the SDK renders a single one, with its public renderers; the
+    variables of all mutations are declared once, at the top. The SDK names each variable with
+    a unique identifier, so the names of two mutations do not collide.
+    """
+    declarations: dict[str, Any] = {}
+    variables: dict[str, Any] = {}
+    lines: list[str] = []
+    for index, write in enumerate(writes):
+        declarations.update(write.input_data["mutation_variables"])
+        variables.update(write.input_data["variables"])
+        lines.append(f"    m{index}: {write.mutation}(")
+        lines.extend(render_input_block(data=write.input_data["data"], indentation=4, offset=8))
+        lines.append("    ){")
+        lines.extend(render_query_block(data=dict(write.query), indentation=4, offset=8))
+        lines.append("    }")
+    first_line = f"mutation ({render_variables_to_string(declarations)}) {{" if declarations else "mutation {"
+    return "\n".join([first_line, *lines, "}"]) + "\n", variables
+
+
+def _graphql_error(errors: list[dict[str, Any]], query: str, variables: Mapping[str, Any]) -> GraphQLError:
+    """The error `execute_graphql` raises for these errors: the SDK's typed class when it has the factory.
+
+    `graphql_error_from_response` is in infrahub-sdk 1.24 and not in 1.23 or older, which the
+    dependency range still allows; there, a plain `GraphQLError`.
+    """
+    factory = getattr(sdk_exceptions, "graphql_error_from_response", None)
+    if factory is None:
+        return GraphQLError(errors=errors, query=query, variables=dict(variables))
+    return factory(errors=errors, query=query, variables=dict(variables))
+
+
+def _authentication_error(response: httpx.Response) -> AuthenticationError:
+    """The error `execute_graphql` raises for an HTTP 401 or 403, built as `_graphql_error` is."""
+    factory = getattr(sdk_exceptions, "authentication_error_from_response", None)
+    if factory is None:
+        return AuthenticationError(message=f"Infrahub answered HTTP {response.status_code}.")
+    return factory(response=response)
+
+
+def _decode_mutation_answer(response: httpx.Response) -> Mapping[str, Any]:
+    """Read a raw answer as `execute_graphql` reads it, without dropping `data` beside `errors`.
+
+    Raises:
+        AuthenticationError: HTTP 401 or 403.
+        URLNotFoundError: HTTP 404.
+        JsonDecodeError: a body that is not JSON.
+        Error: HTTP 429 without Infrahub's shed marker, for example from a proxy: whether a
+            handler ran is not known, so the request is not sent again (FR-021).
+    """
+    if response.status_code == _HTTP_TOO_MANY_REQUESTS:
+        msg = (
+            f"The destination answered HTTP 429 without the header {_ADMISSION_HEADER}: {_ADMISSION_SHED}, "
+            "so whether the request ran is not known."
+        )
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise InfrahubSDKError(msg) from exc
+    if response.status_code in {401, 403}:
+        # Raised from the `httpx.HTTPStatusError`, as `execute_graphql` raises it, so the status and
+        # the server's message stay on `__cause__.response`, where `classify_infrahub_error` reads a
+        # missing permission apart from a refused token.
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise _authentication_error(response) from exc
+    if response.status_code == 404:
+        raise URLNotFoundError(url=str(response.request.url))
+    body = decode_json(response=response)
+    if not isinstance(body, Mapping):
+        msg = "The answer to a mutation request is not a JSON object."
+        raise GraphQLError(errors=[{"message": msg}])
+    return body
+
+
+def _refused_before_execution(response: httpx.Response, secrets: Sequence[str]) -> Refusal | None:
+    """The refusal of a group request that Infrahub answered HTTP 401 or 403 itself, or `None`.
+
+    Infrahub authenticates the request and checks its permissions before it runs the query, and
+    answers a failure of either with its catalogue envelope: `data` null, and errors whose
+    `extensions.code` is a name and whose `extensions.http_status` is the status of the answer
+    (research R4, "An HTTP 401 or 403 of a group request"). Once the query runs, Infrahub answers
+    HTTP 200. So such an answer proves that no mutation of the request ran: `wrote = False`. An
+    answer without that envelope, such as one from a proxy in front of Infrahub, proves nothing.
+    """
+    status = response.status_code
+    if status not in {_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN}:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    messages = _catalogue_envelope_messages(body, status)
+    if messages is None:
+        return None
+    message = f"Infrahub refused the request with HTTP {status} before running any of its mutations: " + "; ".join(
+        messages
+    )
+    return Refusal(message=_refusal_text(message, secrets), wrote=False)
+
+
+def _catalogue_envelope_messages(body: Any, status: int) -> list[str] | None:
+    """The messages of Infrahub's envelope of an error raised before the query ran, or `None` for another body."""
+    if not isinstance(body, Mapping) or body.get("data") is not None:
+        return None
+    errors = body.get("errors")
+    if not isinstance(errors, list) or not errors:
+        return None
+    messages: list[str] = []
+    for error in errors:
+        extensions = error.get("extensions") if isinstance(error, Mapping) else None
+        if not isinstance(extensions, Mapping):
+            return None
+        code = extensions.get("code")
+        if not isinstance(code, str) or not code or extensions.get("http_status") != status:
+            return None
+        messages.append(str(error.get("message", "")))
+    return messages
+
+
+def _errors_by_alias(errors: Any, count: int) -> tuple[dict[int, list[dict[str, Any]]], list[dict[str, Any]]]:
+    """Sort the errors of a request of `count` aliased mutations by the alias their `path[0]` names.
+
+    Returns the errors of each alias, by its index, and the errors that name no alias of the
+    request.
+    """
+    by_alias: dict[int, list[dict[str, Any]]] = {}
+    unplaced: list[dict[str, Any]] = []
+    for error in errors if isinstance(errors, list) else []:
+        entry = dict(error) if isinstance(error, Mapping) else {"message": str(error)}
+        path = entry.get("path")
+        alias = path[0] if isinstance(path, list) and path else None
+        index = int(alias[1:]) if isinstance(alias, str) and re.fullmatch(r"m\d+", alias) else None
+        if index is not None and index < count:
+            by_alias.setdefault(index, []).append(entry)
+        else:
+            unplaced.append(entry)
+    return by_alias, unplaced
+
+
+def _alias_node_id(data: Mapping[str, Any], alias: str) -> str | None:
+    """The node id `data` answers for one alias, or `None`."""
+    result = data.get(alias)
+    node = result.get("object") if isinstance(result, Mapping) else None
+    node_id = node.get("id") if isinstance(node, Mapping) else None
+    return node_id if isinstance(node_id, str) and node_id else None
+
+
+def _message_secrets(client: InfrahubClientSync) -> tuple[str, ...]:
+    """The values a refusal's message is redacted with: the client's API token and the run's registered secrets."""
+    from infrahub_sync.execution import registered_secret_values  # the module imports this one
+
+    token = client.config.api_token
+    return (*((token,) if token else ()), *registered_secret_values())
+
+
+def _refusal_text(message: str, secrets: Sequence[str]) -> str:
+    """Infrahub's message for a refused write, fit to record: redacted, printable and capped.
+
+    Infrahub's messages can hold values of the write, so the message is capped at
+    `MAX_REJECTED_WRITE_MESSAGE` characters after redaction, so a cut cannot leave the start
+    of a secret (`dev/guidelines/secret-redaction.md`).
+    """
+    from infrahub_sync.execution import redact_ordered, redaction_order  # see `_message_secrets`
+
+    return quotable_text(redact_ordered(message, redaction_order(secrets)), limit=MAX_REJECTED_WRITE_MESSAGE)
+
+
+def _error_text(exc: BaseException) -> str:
+    """Infrahub's messages of a GraphQL error, or the class name of any other error; never a query or variables."""
+    if isinstance(exc, GraphQLError):
+        return "; ".join(str(error.get("message", "")) for error in exc.errors if isinstance(error, Mapping))
+    return type(exc).__name__
+
+
+def _peers_to_resolve(references: Sequence[RelationshipReference], peers: PeerResolverProtocol) -> int:
+    """The peers of the cardinality-many relationships that the resolver has not resolved yet.
+
+    Every peer counts for a resolver other than the Infrahub one, which keeps no memo to ask.
+    """
+    many = [reference for reference in references if reference.cardinality == "many"]
+    if isinstance(peers, PeerResolver):
+        return sum(len(peers.pending(reference.peer_kind, reference.peers)) for reference in many)
+    return sum(len(reference.peers) for reference in many)
+
+
+def _has_pool_edge(create_data: Mapping[str, Any], node_schema: NodeSchemaAPI) -> bool:
+    """Whether a relationship edge of the input is allocated from a resource pool (the `from_pool` key)."""
+    return any(
+        isinstance(edge, dict) and "from_pool" in edge
+        for name in node_schema.relationship_names
+        for edge in _edge_inputs(create_data.get(name))
+    )
 
 
 def _relationship_deltas(
@@ -3052,8 +4216,46 @@ def _create_key_components(node_schema: NodeSchemaAPI, operation: PlannedOperati
     return components
 
 
-def _key_text(value: Any) -> str:
-    """One key component in a comparable, hashable form."""
+def _key_components_of_paths(node_schema: NodeSchemaAPI, paths: Sequence[str]) -> list[_KeyComponent]:
+    """The fields of a key given as component paths (`name__value`, `site__name__value`), each once."""
+    relationships = set(node_schema.relationship_names)
+    attributes = set(node_schema.attribute_names)
+    components: list[_KeyComponent] = []
+    for path in paths:
+        name = path.split(_COMPONENT_PATH_SEPARATOR, 1)[0]
+        component = (name, name in relationships)
+        if (name in relationships or name in attributes) and component not in components:
+            components.append(component)
+    return components
+
+
+# The attribute kinds whose values a key compares as numbers. The SDK's schema (infrahub-sdk 1.24.0)
+# declares Number, NumberPool and Bandwidth; "Float" and "Decimal" are compared by their names, so a
+# kind that a later schema declares under those names is compared as a number too.
+_NUMERIC_ATTRIBUTE_KINDS = frozenset({"Number", "NumberPool", "Bandwidth", "Float", "Decimal"})
+
+
+def _numeric_attributes(node_schema: MainSchemaTypesAPI) -> frozenset[str]:
+    """The names of the kind's attributes whose values a key compares as numbers."""
+    return frozenset(
+        attribute.name
+        for attribute in node_schema.attributes
+        if str(getattr(attribute.kind, "value", attribute.kind)) in _NUMERIC_ATTRIBUTE_KINDS
+    )
+
+
+def _key_text(value: Any, *, numeric: bool = False) -> str:
+    """One key component in a comparable, hashable form.
+
+    A value of a numeric attribute is compared by its numeric value: 42, 42.0 and "42.0" are the
+    same key, as Infrahub can read a number back as an int, a float or a decimal string. Any other
+    value is compared by its canonical JSON form, so the texts "042" and "42" stay two keys. A
+    boolean is never a number here.
+    """
+    if numeric:
+        number = decimal_value(value)
+        if number is not None:
+            return format(number.normalize(), "f")
     return canonical_json_bytes(comparable_value(value)).decode("utf-8")
 
 
@@ -3064,7 +4266,10 @@ def _planned_attribute_value(operation: PlannedOperation, name: str) -> Any:
 
 
 def _planned_create_key(
-    operation: PlannedOperation, components: Sequence[_KeyComponent], planned_peers: Mapping[str, frozenset[str] | None]
+    operation: PlannedOperation,
+    components: Sequence[_KeyComponent],
+    planned_peers: Mapping[str, frozenset[str] | None],
+    numeric: frozenset[str] = frozenset(),
 ) -> tuple[str, ...] | None:
     """The key a planned create is matched on, or `None` when no node can match it.
 
@@ -3085,12 +4290,17 @@ def _planned_create_key(
             value = _planned_attribute_value(operation, name)
             if value is None:
                 return None
-            values.append(_key_text(value))
+            values.append(_key_text(value, numeric=name in numeric))
     return tuple(values)
 
 
-def _node_create_key(node: InfrahubNodeSync, components: Sequence[_KeyComponent]) -> tuple[str, ...] | None:
-    """The same key, read from a destination node, or `None` when a component has no value."""
+def _node_create_key(
+    node: InfrahubNodeSync, components: Sequence[_KeyComponent], numeric: frozenset[str] = frozenset()
+) -> tuple[str, ...] | None:
+    """The same key, read from a destination node, or `None` when a component has no value.
+
+    `numeric` names the attributes compared as numbers (`_numeric_attributes`).
+    """
     values: list[str] = []
     for name, is_relationship in components:
         if is_relationship:
@@ -3102,8 +4312,25 @@ def _node_create_key(node: InfrahubNodeSync, components: Sequence[_KeyComponent]
             value = getattr(getattr(node, name, None), "value", None)
             if value is None:
                 return None
-            values.append(_key_text(value))
+            values.append(_key_text(value, numeric=name in numeric))
     return tuple(values)
+
+
+def _property_id(value: Any) -> str | None:  # an SDK property in either of its shapes
+    """The id of a `source` property: a `NodeProperty` on an attribute, an id string on a relationship edge."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value or None
+    node_id = getattr(value, "id", None)
+    return str(node_id) if node_id else None
+
+
+def _key_sources(node: InfrahubNodeSync, components: Sequence[_KeyComponent]) -> set[str | None]:
+    """The `source` ids of a node's key values: its key attributes, or its key edges for a key with no attribute."""
+    attributes = [name for name, is_relationship in components if not is_relationship]
+    names = attributes or [name for name, _ in components]
+    return {_property_id(getattr(getattr(node, name, None), "source", None)) for name in names}
 
 
 def _create_filters(

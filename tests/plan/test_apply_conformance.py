@@ -46,6 +46,7 @@ from infrahub_sync.plan.errors import (
 )
 from infrahub_sync.plan.identity import canonical_identity, operation_id
 from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
+from tests.helpers.infrahub_group_post import use_recording_client
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -176,14 +177,14 @@ class ConvergingClient(ConformanceClient):
     def execute_graphql(self, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
         response = super().execute_graphql(*args, **kwargs)
         query = kwargs["query"]
-        if f"{DEVICE_KIND}Upsert" not in query:
+        if f"{DEVICE_KIND}Create" not in query:
             return response
         name = re.search(r'name:\s*\{\s*value: "([^"]+)"', query)
         site = re.search(r'site:\s*\{\s*id: "([^"]+)"', query)
         # Without both components, each write creates a new node.
         key = (site.group(1), name.group(1)) if site and name else (f"unkeyed-{len(self.nodes) + 1}",)
         node_id = self.nodes.setdefault(key, f"device-{len(self.nodes) + 1}")
-        response[f"{DEVICE_KIND}Upsert"]["object"]["id"] = node_id
+        response[f"{DEVICE_KIND}Create"]["object"]["id"] = node_id
         return response
 
 
@@ -206,6 +207,7 @@ def make_adapter(client: ConformanceClient) -> InfrahubAdapter:
         protect=False,
     )
     adapter.schema = dict(SCHEMAS)
+    use_recording_client(adapter, client)
     return adapter
 
 
@@ -467,7 +469,7 @@ def test_a_relationship_crossing_kind_is_keyed_and_repeated_apply_reuses_the_nod
     assert lookup.call_count == 2
     assert all(call.kwargs["name__value"] == "site-a" for call in lookup.call_args_list)
 
-    assert client.mutation_names == [f"{DEVICE_KIND}Upsert"] * 2
+    assert client.mutation_names == [f"{DEVICE_KIND}Create"] * 2
     assert set(client.nodes) == {("conf-site-id-1", "device-a")}
     assert all("hfid:" not in query for _, query in client.mutations)
     assert results == ["device-1", "device-1"]
@@ -563,7 +565,7 @@ def test_the_replace_set_is_one_upsert_with_no_destination_read() -> None:
 
     adapter.apply_planned_operation(operation=team_operation(["tag-b", "tag-c"]), peers=peers)
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"], (
+    assert client.mutation_names == [f"{TEAM_KIND}Update"], (
         "A planned operation is exactly one destination write, and it is the convergent upsert."
     )
     _, upsert = client.mutations[0]
@@ -582,7 +584,7 @@ def test_an_empty_peer_list_is_issued_as_an_emptied_set() -> None:
 
     adapter.apply_planned_operation(operation=team_operation([]), peers=peers)
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update"]
     _, upsert = client.mutations[0]
     assert rendered_relationship_ids(upsert, "members") == [], (
         f"The upsert must carry an empty `members` list, not omit the key. Rendered:\n{upsert}"
@@ -608,7 +610,7 @@ def test_the_upsert_names_only_the_mapped_fields_and_its_key(peer_names: list[st
 
     adapter.apply_planned_operation(operation=team_operation(peer_names), peers=peers)
 
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update"]
     _, upsert = client.mutations[0]
     fields = mutation_input_fields(upsert)
     assert sorted(fields) == sorted(["name", REPLACED_RELATIONSHIP, "id"]), (
@@ -774,7 +776,8 @@ def test_an_update_without_an_emptied_relationship_renders_the_input_it_rendered
     """Only an operation that empties a one-peer relationship takes the new write path (plan.md).
 
     The node is still built as a new one, with no `id` in the create data, and the recorded id
-    is set on it afterwards; the rendered input is the one recorded above.
+    is set on it afterwards; the rendered input is the one recorded above. Spec 039: the
+    input is rendered once, and the same render is checked and sent.
     """
     _ = description
     client, adapter, peers = seeded_adapter(members=[])
@@ -782,9 +785,9 @@ def test_an_update_without_an_emptied_relationship_renders_the_input_it_rendered
     with record_rendered_inputs() as rendered, record_create_data(client) as created:
         adapter.apply_planned_operation(operation=operation, peers=peers)
 
-    assert [data for _kind, data in rendered] == [expected, expected]
+    assert [data for _kind, data in rendered] == [expected]
     assert all("id" not in data for data in created), created
-    assert client.mutation_names == [f"{operation.kind}Upsert"]
+    assert client.mutation_names == [f"{operation.kind}Update"]
 
 
 def test_an_emptied_one_peer_relationship_renders_null_in_the_one_upsert() -> None:
@@ -800,7 +803,7 @@ def test_an_emptied_one_peer_relationship_renders_null_in_the_one_upsert() -> No
         UNMAPPED_RELATIONSHIP: None,
         "id": CONFORMANCE_DESTINATION_ID,
     }
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"], "The Upsert stays the only write (ADR 0010, ADR 0012)."
+    assert client.mutation_names == [f"{TEAM_KIND}Update"], "The Upsert stays the only write (ADR 0010, ADR 0012)."
     _, upsert = client.mutations[0]
     assert re.search(rf"^ {{12}}{UNMAPPED_RELATIONSHIP}: null$", upsert, flags=re.MULTILINE), upsert
     assert top_level_scalar_id(upsert) == CONFORMANCE_DESTINATION_ID
@@ -838,7 +841,7 @@ def test_an_emptied_relationship_with_an_owner_reads_no_destination_node() -> No
     adapter.apply_planned_operation(operation=_team_update(members=None, owner=[]), peers=peers)
 
     assert issued_reads(client) == []
-    assert client.mutation_names == [f"{TEAM_KIND}Upsert"]
+    assert client.mutation_names == [f"{TEAM_KIND}Update"]
 
 
 def _render_with(change: Any) -> Any:  # noqa: ANN401

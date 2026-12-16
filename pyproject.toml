@@ -14,7 +14,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "infrahub-sdk>=1.18,<2",
+    "infrahub-sdk>=1.23,<2",
     "structlog>=25.1,<27.0",
     "typing-extensions>=4.4",
     "httpx>=0.27,<1",
@@ -129,7 +129,7 @@ dev = [
     # `infrahubctl` ships in the SDK's `[ctl]` extra. Only development tasks, tests and the
     # nightly checks run it, so it stays out of the base install, the `service` extra and the
     # image; Infrahub Sync itself talks to Infrahub through the bare `infrahub-sdk`.
-    "infrahub-sdk[ctl]>=1.18,<2",
+    "infrahub-sdk[ctl]>=1.23,<2",
     "infrahub-testcontainers>=1.12.5,<2",
     "testcontainers>=4.8,<4.9",
 ]

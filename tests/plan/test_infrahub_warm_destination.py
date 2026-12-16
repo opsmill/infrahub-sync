@@ -34,6 +34,7 @@ from infrahub_sync.plan.last_changes import NOT_RECORDED
 from infrahub_sync.plan.models import PlannedOperation
 from infrahub_sync.potenda import Potenda
 from tests.adapters.test_infrahub_metadata_read import SCHEMAS, Destination, LabDevice, LabSite, LabTag
+from tests.helpers.infrahub_group_post import use_recording_client
 from tests.plan.infrahub_warm_fixtures import (
     BEFORE_CURSOR,
     DEVICE_KIND,
@@ -579,6 +580,7 @@ def _apply(plan: Plan, nodes: WarmNodes) -> ApplyClient:
     adapter.config = _config()
     adapter.schema = dict(KEYED_SCHEMAS)
     adapter.resolve_lineage()
+    use_recording_client(adapter, client)
     peers = PeerResolver(adapter)
     for record in plan.creates_and_updates():
         adapter.apply_planned_operation(operation=PlannedOperation.model_validate(record), peers=peers)
