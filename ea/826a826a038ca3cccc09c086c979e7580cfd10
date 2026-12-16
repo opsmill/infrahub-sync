@@ -1,0 +1,19 @@
+development/docker-compose.infrahub.yml
+  s_0873021aeb25a3::t_3454bc6143e874 191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ea826a826a038ca3cccc09c086c979e7580cfd10",
+  "prompts": {},
+  "sessions": {
+    "s_0873021aeb25a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9ddde52-6b8b-4c1e-a625-242a77188a74",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
