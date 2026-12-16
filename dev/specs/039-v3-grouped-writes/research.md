@@ -548,6 +548,15 @@ unconfirmed operations. No value of a node, no message of Infrahub (the record h
 **Known limit** (critique E4): the current-node reads of ADR 0074 updates run on the dispatching thread, one
 after the other, while groups wait. The profile of the `changed` apply (R12) measures whether they matter.
 
+### Second code review of 2026-12-16
+
+- While the engine waits for the running groups after an interrupt or a defect, a worker can raise an
+  exception that is not an `Exception`, such as `asyncio.CancelledError` or `KeyboardInterrupt`, from
+  `future.result()`. That exception is now logged with its class and positions, like any other error of the
+  wait, and its group stays not confirmed. The engine still records the apply, calls `stopped` and raises the
+  error that started the stop. Before, the worker's exception replaced that error and the record and the
+  `stopped` call were skipped.
+
 ## R9. The apply record, the failure record and the uncertain window
 
 An HTTP 401 or 403 that Infrahub answered itself, with its error envelope, refuses every write of the group

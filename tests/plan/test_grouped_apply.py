@@ -10,6 +10,7 @@ that prove it waited.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -1059,6 +1060,39 @@ def test_a_worker_defect_while_the_apply_stops_is_logged_and_the_first_error_is_
     for part in ("ValueError", f"run_id={RUN_ID}", "first_position=0", "last_position=0"):
         assert part in lines[0]
     assert secret not in lines[0]
+
+
+@pytest.mark.parametrize(
+    "worker_exception", [asyncio.CancelledError(), KeyboardInterrupt()], ids=["cancelled", "interrupt"]
+)
+def test_a_worker_base_exception_while_the_apply_stops_keeps_the_first_error_the_record_and_the_stop_report(
+    caplog: pytest.LogCaptureFixture, worker_exception: BaseException
+) -> None:
+    """An exception outside `Exception` from a running group is logged; the original error is still raised."""
+    operations = _creates(3)
+
+    def cancelled(positions: tuple[int, ...], stop: threading.Event) -> GroupOutcome | None:
+        if positions != (0,):
+            return None
+        stop.wait(GATE_TIMEOUT)
+        raise worker_exception
+
+    original = TypeError("a defect")
+    destination = _Destination(batch_size=1, concurrency=2, answer=cancelled, raise_at={1: original})
+    progress = _Progress(destination)
+
+    with (
+        caplog.at_level(logging.WARNING, logger="infrahub_sync.potenda.grouped_apply"),
+        pytest.raises(TypeError) as raised,
+    ):
+        _apply(destination, operations, progress=progress)
+
+    assert raised.value is original
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert record.unconfirmed_operations == (operations[0].operation_id,)
+    assert record.failed_operation == operations[0].operation_id
+    assert ("stopped", 0) in progress.calls
+    assert any(type(worker_exception).__name__ in entry.getMessage() for entry in caplog.records)
 
 
 def test_an_interrupt_while_an_update_has_delta_pages_left_leaves_it_unconfirmed() -> None:

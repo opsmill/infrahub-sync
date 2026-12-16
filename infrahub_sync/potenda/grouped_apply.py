@@ -481,8 +481,10 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         The error that started the stop is the one raised. A running group whose worker thread
         raises meanwhile is left unconfirmed by `_harvest`; its error is logged with its class and
         positions, and the wait goes on, so the write lock is released only after every running
-        group returned. A worker can raise any exception (a defect of the destination included),
-        so no narrower class can be listed here.
+        group returned. A worker can raise any exception, one outside `Exception` included (a
+        defect of the destination, `asyncio.CancelledError`, `KeyboardInterrupt`), so no narrower
+        class can be listed here: the caller still records the apply, reports the stop and raises
+        the original error.
         """
         for future in list(self.in_flight):
             if future.cancel():
@@ -494,7 +496,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
                 group = self.in_flight[future]
                 try:
                     self._harvest(future)
-                except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # logged; the first error is raised
+                except BaseException as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # logged; the first error is raised
                     # The class only: the text of a worker's error can hold a request or an answer.
                     logger.warning(
                         "A group raised while the grouped apply was stopping; it is recorded as not confirmed",
