@@ -1,0 +1,19 @@
+docs/docs/integrations/infrahub.mdx
+  s_d8da8adcf94648::t_b2bef0864ffc4a 178-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1eb6aa6be88333989ec6047d7abeab503d8473d0",
+  "prompts": {},
+  "sessions": {
+    "s_d8da8adcf94648": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6170153c-03b5-4246-9336-9d218f201d55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
