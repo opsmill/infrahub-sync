@@ -197,9 +197,9 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   lives in its own project under `adapters/<name>/`, why the Infrahub adapter stays in the Sync
   package, and the migration plan for the adapters that are not moved yet.
 - [0059 — The Compose file defaults its internal credentials](0059-the-compose-file-defaults-its-internal-credentials.md)
-  — why the six credentials used only between the Compose services have fixed defaults, and why
-  the `admin` password, the worker token and the encryption key stay required. Partly
-  supersedes 0016.
+  — why the six credentials used only between the Compose services have fixed defaults. Partly
+  supersedes 0016. Its amendment of 2026-12-16 gives public defaults to the `admin` password and
+  API token, the worker token and the encryption key, so a trial starts with no `.env`.
 - [0060 — A configuration uses one adapter version, and a move changes it](0060-a-configuration-uses-one-adapter-version.md)
   — **superseded by 0062** — why the adapter version belonged to the configuration and not to a
   configuration version, why Sync records each validation, what a move validated, and why no adapter

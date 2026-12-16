@@ -1,10 +1,10 @@
 ---
 # Infrahub Sync on a single host. Requires Docker Compose 2.24 or later.
 #
-# Set INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD, INFRAHUB_SYNC_ENCRYPTION_KEY and
-# INFRAHUB_SYNC_WORKER_TOKEN in a `.env` file beside this file, then run `docker compose up -d`.
-# Every other value has a default. The defaults of the internal credentials are written in this
-# file, so replace them for a deployment that holds real data.
+# Run `docker compose up -d --wait`: every value has a default, so a trial starts with no `.env`.
+# The defaults, the `admin` password and token, the encryption key and the worker token
+# included, are written in this file and are the same in every deployment. Replace them in a
+# `.env` file beside this file before the deployment holds real data.
 # Every setting is described at https://docs.infrahub.app/sync (Reference > Service settings).
 
 # The writable directories of the Sync image, owned by its runtime user.
@@ -37,7 +37,7 @@ x-sync-storage: &sync-storage
 # The settings that sync-api and sync-worker share: the worker token, the package indexes and
 # the proxy of adapter installs. NO_PROXY keeps the calls between containers off the proxy.
 x-sync-runtime: &sync-runtime
-  INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
+  INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:-infrahub-sync-worker-token}"
   INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
   PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
   INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
@@ -205,13 +205,12 @@ services:
     environment:
       <<: [*sync-storage, *sync-runtime]
       INFRAHUB_SYNC_SERVICE_HOST: "0.0.0.0"
-      INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD: >-
-        ${INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD:?INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required}
-      INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN: "${INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN:-}"
+      INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD: "${INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD:-infrahub-sync-admin}"
+      INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN: "${INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN:-infrahub-sync-admin-token}"
       INFRAHUB_SYNC_SESSION_IDLE_SECONDS: "${INFRAHUB_SYNC_SESSION_IDLE_SECONDS:-}"
       INFRAHUB_SYNC_AUTOMATIC_RESUME: "${INFRAHUB_SYNC_AUTOMATIC_RESUME-false}"
       # Only the Sync API holds the key that encrypts stored credentials.
-      INFRAHUB_SYNC_ENCRYPTION_KEY: "${INFRAHUB_SYNC_ENCRYPTION_KEY:?INFRAHUB_SYNC_ENCRYPTION_KEY is required}"
+      INFRAHUB_SYNC_ENCRYPTION_KEY: "${INFRAHUB_SYNC_ENCRYPTION_KEY:-aW5mcmFodWItc3luYy1wdWJsaWMtZGVmYXVsdC1rZXk=}"
       INFRAHUB_SYNC_PREFECT_UI_URL: "${INFRAHUB_SYNC_PREFECT_UI_URL:-}"
       INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT: "${INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT:-3}"
       INFRAHUB_SYNC_HEALTH_MIN_WORKERS: "${INFRAHUB_SYNC_HEALTH_MIN_WORKERS:-1}"
@@ -298,7 +297,7 @@ services:
     init: true
     environment:
       INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
-      INFRAHUB_SYNC_API_TOKEN: "${INFRAHUB_SYNC_API_TOKEN:-}"
+      INFRAHUB_SYNC_API_TOKEN: "${INFRAHUB_SYNC_API_TOKEN:-infrahub-sync-admin-token}"
     read_only: true
     tmpfs: *sync-scratch
 

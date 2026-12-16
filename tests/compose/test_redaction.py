@@ -239,12 +239,13 @@ def test_a_failing_compose_command_renders_no_credential(
     """A refusal is the output most likely to be rendered into evidence.
 
     Compose quotes the value it could not use, so a failure is exactly where an
-    unredacted stream would surface.
+    unredacted stream would surface. A published port that is not a number is a
+    value Compose refuses, while every planted credential is still interpolated.
     """
     del compose_version
 
     refused = compose(
-        ["config", "--format", "json"], environment={**leaking_environment, "INFRAHUB_SYNC_WORKER_TOKEN": ""}
+        ["config", "--format", "json"], environment={**leaking_environment, "INFRAHUB_SYNC_API_PORT": "not-a-port"}
     )
 
     assert refused.returncode != 0

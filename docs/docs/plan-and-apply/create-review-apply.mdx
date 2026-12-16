@@ -440,7 +440,10 @@ sync configuration preparation, registration, validation, and a first plan. Cont
 here for the full operator sequence and lifecycle commands. After changing
 `.env`, run `docker compose up -d --wait` so services receive the new
 environment. Source credentials are optional for startup but required for a run
-that uses them.
+that uses them. The examples that read `INFRAHUB_SYNC_API_TOKEN` from `.env` need the
+token there. A deployment started with no `.env` uses the public default `admin` token,
+`infrahub-sync-admin-token`; see
+[An example `.env`](../deploy/install/configure.mdx#an-example-env).
 
 ### Registering a sync configuration
 

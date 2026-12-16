@@ -56,7 +56,7 @@ Download `docker-compose.yml` into the current directory from the release tag th
 curl -fsSLO https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml
 ```
 
-The file pins the Sync image of the release it was taken from. Every other image is pinned by its digest, so a tag that is moved to another image cannot change what the file runs. Run every `docker compose` command on this page from the directory that holds `docker-compose.yml` and `.env`.
+The file pins the Sync image of the release it was taken from. Every other image is pinned by its digest, so a tag that is moved to another image cannot change what the file runs. Run every `docker compose` command on this page from the directory that holds `docker-compose.yml`.
 
 The file starts these services:
 
@@ -77,31 +77,19 @@ PostgreSQL and the object store hold the data that a deployment keeps. The API a
 
 The object store runs `pgsty/silo:RELEASE.2026-10-18T00-00-00Z`, pinned by digest in the file. Silo is a maintained build of the MinIO server. It is licensed under the AGPLv3, and its source is at [github.com/pgsty/silo](https://github.com/pgsty/silo). The deployment does not publish the object store port and does not start its browser console. The Sync services reach it over the network of the deployment. A team that already runs an S3-compatible store can use it instead and leave this one out; see [Use your own S3-compatible store](../deploy/install/configure.mdx#use-your-own-s3-compatible-store-with-compose).
 
-### Set the three required values
-
-Every value in `docker-compose.yml` has a default except three: the `admin` password, the encryption key for stored credentials, and the `worker` token. Compose stops before any container starts until `.env` sets them. This script writes all three to `.env`, with an `admin` API token that lets the bundled CLI sign in:
-
-```sh
-rand() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
-admin_token=$(rand 24)
-# mktemp creates the file readable by you alone, whatever an existing .env allowed.
-env_file=$(mktemp .env.XXXXXX)
-cat > "$env_file" <<EOF
-INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD=$(rand 24)
-INFRAHUB_SYNC_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64)
-INFRAHUB_SYNC_WORKER_TOKEN=$(rand 24)
-INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN=$admin_token
-INFRAHUB_SYNC_API_TOKEN=$admin_token
-EOF
-mv -f "$env_file" .env
-docker compose config --quiet
-```
-
-`config --quiet` prints nothing when all three values are set, and names each missing value otherwise. Keep `.env` out of version control and never `source` it.
-
-The other defaults, including the passwords that the services use between themselves, are written in `docker-compose.yml` and are the same in every deployment. Keep them only on a test deployment. For a deployment that holds real data, override them in `.env`, as [The `.env` file](../deploy/install/configure.mdx#configuration-prerequisites) describes. That page lists every variable that `.env` can set, including the image version.
-
 ### Start the deployment
+
+Every value in `docker-compose.yml` has a default, so the deployment starts with no `.env` file.
+
+:::warning The default credentials are public
+
+The defaults are written in `docker-compose.yml`, so they are public and the same in every deployment. Use them only for a trial. For a deployment that will hold real data, write your own values in a `.env` file before the first start, as [Configure Infrahub Sync](../deploy/install/configure.mdx#set-the-account-and-encryption-values) describes. A value replaced after the first start has these effects:
+
+- The password of the `admin` account (default `infrahub-sync-admin`), the API token of the `admin` account (default `infrahub-sync-admin-token`) and the token of the `worker` account apply when the containers are recreated.
+- A new key that encrypts stored credentials makes every credential stored with the default key unreadable, and an administrator enters each one again.
+- The PostgreSQL passwords are not applied to the existing roles, and this release has no tested procedure to change them.
+
+:::
 
 ```sh
 docker compose up -d --wait
@@ -122,15 +110,17 @@ At the first start, the bootstrap jobs create the two databases and their owner 
 
 The deployment publishes one port, the Sync API, and binds it to the loopback address by default. The Prefect API, PostgreSQL and the object store publish no port, and the deployment does not serve the Prefect UI. To view the Prefect UI during a support session, see [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui). External exposure and TLS termination are not part of this topology.
 
-### Check who you are signed in as
+### Sign in as `admin`
 
-The bundled CLI sends the `admin` token from `.env`:
+The password of `admin` is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` in `.env`, or `infrahub-sync-admin` when `.env` does not set it. Sign in to the web interface with it, or [install the CLI](#install-the-cli) and run `infrahub-sync login --name admin`.
+
+The `cli` service of the deployment sends the API token of `admin`: `infrahub-sync-admin-token` by default, or the value of `INFRAHUB_SYNC_API_TOKEN` in `.env`. When you replace the `admin` token in `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`, set the same value in `INFRAHUB_SYNC_API_TOKEN`, as [An example `.env`](../deploy/install/configure.mdx#an-example-env) shows. Check the account that the `cli` service signs in as:
 
 ```sh
 docker compose run --rm --no-deps -T cli whoami
 ```
 
-The output shows `actor: admin` and `administrator: true`. The password of `admin` is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` in `.env`. To add an account for each person and an API token for each script, see [Manage accounts](../deploy/security/accounts.mdx).
+The output shows `actor: admin` and `administrator: true`. To add an account for each person and an API token for each script, see [Manage accounts](../deploy/security/accounts.mdx).
 
 ### Identify your installed version
 
@@ -142,7 +132,7 @@ The response shows `server_version`. If you changed the API port, use that port 
 
 ### Moving from an older version {#moving-from-an-older-version}
 
-Start the new release in a new directory, with a new `.env` and empty state. If the old deployment uses the same ports, stop it first, and keep its directory and volumes. Do not point the new deployment at the old data. Register your sync configurations again, and review a fresh plan before you apply it.
+Start the new release in a new directory, with empty state and, if you use one, a new `.env`. If the old deployment uses the same ports, stop it first, and keep its directory and volumes. Do not point the new deployment at the old data. Register your sync configurations again, and review a fresh plan before you apply it.
 
 Infrahub Sync 3.0 has no in-place migration of state and no verified rollback procedure. It does not move or clean up the nodes that an older version created in your destination.
 
@@ -176,7 +166,7 @@ Create the namespace first:
 kubectl create namespace infrahub-sync
 ```
 
-The chart refuses to render without credentials, and no value has a default credential. Create one Secret that holds them and name it in `credentials.existingSecret`. Each key of the Secret is the variable name of the Compose `.env` file. The `.env` file of the Docker Compose tab sets only the three required values, because Compose supplies defaults for the rest, so it is not enough here. Write a `.env` file that sets every key of the next table with the script in [An example `.env`](../deploy/install/configure.mdx#an-example-env), keep it at mode 0600 and out of version control, and create the Secret from it:
+The chart refuses to render without credentials, and no value has a default credential. Create one Secret that holds them and name it in `credentials.existingSecret`. Each key of the Secret is the variable name of the Compose `.env` file. A Docker Compose deployment can start with no `.env`, because `docker-compose.yml` supplies a default for every value. The chart has no such defaults. Write a `.env` file that sets every key of the next table with the script in [An example `.env`](../deploy/install/configure.mdx#an-example-env), keep it at mode 0600 and out of version control, and create the Secret from it:
 
 ```bash
 kubectl -n infrahub-sync create secret generic infrahub-sync --from-env-file=.env
@@ -345,7 +335,7 @@ Run `infrahub-sync configs --help` to confirm that you installed V3. V2 has no `
 
 ### Run the CLI from the Compose deployment
 
-You can also run the CLI through the `cli` service of the Compose deployment, without installing it. From the directory that holds `.env`, run `docker compose run --rm --no-deps -T cli <command>`, for example:
+You can also run the CLI through the `cli` service of the Compose deployment, without installing it. The service keeps no sign-in session: it sends the value of `INFRAHUB_SYNC_API_TOKEN` in `.env`, or the default `admin` token when `.env` does not set it. From the directory that holds `docker-compose.yml`, run `docker compose run --rm --no-deps -T cli <command>`, for example:
 
 ```bash
 docker compose run --rm --no-deps -T cli configs list
@@ -355,14 +345,14 @@ A command that reads a sync configuration file needs that file mounted into the 
 
 ## Connect the CLI to the Sync API {#connect-the-cli-to-the-sync-api}
 
-The CLI reads the address of the Sync API and a bearer token from two environment variables. Set them before the first command. For a Compose deployment with the default port, the address is `http://127.0.0.1:8001`, and the token is the value of `INFRAHUB_SYNC_API_TOKEN` in its `.env`. Run the CLI on a machine that can reach that address:
+The CLI reads the address of the Sync API and a bearer token from two environment variables. Set them before the first command. For a Compose deployment with the default port, the address is `http://127.0.0.1:8001`, and the token is an API token of an account, for example the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` in `.env`, or `infrahub-sync-admin-token` when `.env` does not set it. Run the CLI on a machine that can reach that address:
 
 ```bash
 export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
 read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 ```
 
-`read -rs` waits for you to paste the value of `INFRAHUB_SYNC_API_TOKEN` from `.env`. It prints nothing and writes nothing to the shell history. The CLI has no command-line option for the token, so the token does not appear in the arguments of a process either. `--api-url` overrides the address for one command.
+`read -rs` waits for you to paste the token. It prints nothing and writes nothing to the shell history. The CLI has no command-line option for the token, so the token does not appear in the arguments of a process either. `--api-url` overrides the address for one command.
 
 Instead of a token, a person can sign in with an account name and password. Leave `INFRAHUB_SYNC_API_TOKEN` unset and run `infrahub-sync login`. The CLI saves a session for the address in `INFRAHUB_SYNC_API_URL` and sends it with every later command. When `INFRAHUB_SYNC_API_TOKEN` is set and not empty, the CLI sends the variable and not the session, except for `login` and `logout`. See [Manage accounts](../deploy/security/accounts.mdx).
 

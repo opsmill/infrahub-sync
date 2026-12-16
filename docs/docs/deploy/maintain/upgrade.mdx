@@ -88,8 +88,8 @@ The order of these steps matters, because replacing the worker ends the run that
    postpone the upgrade.
 3. Keep a copy of anything that you need outside the installation: the sync configuration files, the
    `.env` file or the values file of the chart, and the output of the `runs show`, `runs plan` and `runs
-   results` commands for records that you want to keep. `.env` holds `INFRAHUB_SYNC_ENCRYPTION_KEY`, and
-   stored credentials cannot be read without it. To check a configuration after the upgrade, save the
+   results` commands for records that you want to keep. `.env` holds `INFRAHUB_SYNC_ENCRYPTION_KEY` when
+   you replaced its default, and stored credentials cannot be read without it. To check a configuration after the upgrade, save the
    output of `infrahub-sync configs show CONFIG_ID --version VERSION`. Infrahub Sync has no backup or
    restore procedure.
 4. If a write ended without a record of what reached the destination, resolve it first, as

@@ -152,7 +152,7 @@ def started(
 ) -> Iterator[Deployment]:
     """One fresh project of the operator file, taken to READY with no configuration.
 
-    Its `.env` carries the required credentials and nothing else, and no credential
+    Its `.env` replaces the public default credentials and holds nothing else, and no credential
     is stored in the Sync API, which is the whole point of this module.
     """
     environment_file = operator_environment(
