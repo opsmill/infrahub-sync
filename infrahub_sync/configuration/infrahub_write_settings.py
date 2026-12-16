@@ -8,6 +8,7 @@ check (`capabilities._validate_infrahub_settings`) and the adapter read the sett
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -66,12 +67,12 @@ def infrahub_positive_number_setting(name: str, value: object) -> float | None:
     """Return the number setting `name` of the Infrahub adapter, or None when it is not set.
 
     Raises:
-        ValueError: The setting is not a number above 0.
+        ValueError: The setting is not a finite number above 0.
     """
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        msg = f"Infrahub adapter setting '{name}' must be a number above 0, got {value!r}"
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        msg = f"Infrahub adapter setting '{name}' must be a finite number above 0, got {value!r}"
         raise ValueError(msg)
     return float(value)
 
@@ -80,11 +81,11 @@ def infrahub_backoff_max_setting(value: object, base: object) -> float | None:
     """Return `rate_limit_backoff_max`, or None when it is not set.
 
     The maximum may not be below `base`, the value of `rate_limit_backoff_base`, or the SDK's
-    base when that setting is not set. A base that is not a number above 0 has its own finding,
+    base when that setting is not set. A base that is not a finite number above 0 has its own finding,
     so the maximum is then checked alone.
 
     Raises:
-        ValueError: The setting is not a number above 0, or is below the base.
+        ValueError: The setting is not a finite number above 0, or is below the base.
     """
     maximum = infrahub_positive_number_setting("rate_limit_backoff_max", value)
     if maximum is None:

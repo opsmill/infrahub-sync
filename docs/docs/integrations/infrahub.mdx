@@ -104,8 +104,8 @@ The worker connects to the `url` written in the registered sync configuration. T
 | `write_concurrency` | integer, at least 1 | 5 | The number of write requests in flight at the same time during an apply |
 | `rate_limit_retry_enabled` | boolean | `true` | Whether a request is sent again after Infrahub answers HTTP 429. See [HTTP 429 answers](#http-429-answers) |
 | `rate_limit_max_retries` | integer, at least 0 | 30 | The maximum number of times one request is sent again after HTTP 429 |
-| `rate_limit_backoff_base` | number above 0 | 0.5 | The base of the wait, in seconds, before a request is sent again when Infrahub gives no wait |
-| `rate_limit_backoff_max` | number above 0, at least the base | 60 | The longest wait, in seconds, before a request is sent again |
+| `rate_limit_backoff_base` | finite number above 0 | 0.5 | The base of the wait, in seconds, before a request is sent again when Infrahub gives no wait |
+| `rate_limit_backoff_max` | finite number above 0, at least the base | 60 | The longest wait, in seconds, before a request is sent again |
 
 Validation refuses a setting that is not in this table, with `undeclared-setting`, and a `token` written in `settings` of a block that names no credential, with `inline-credential-value`: the stored credential supplies the token. When the block names a credential and also writes `token`, Infrahub Sync refuses the file when it reads it, before validation. It also refuses `pagination_size` or `max_concurrent_execution` when the value is not an integer of at least 1, with `invalid-pagination-size` or `invalid-max-concurrent-execution`. `source`, `owner` and `protect` are described in [Where each value came from](#where-each-value-came-from).
 

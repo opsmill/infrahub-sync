@@ -5,12 +5,17 @@ Each row of contracts/infrahub-write-settings.md: the value refused, and the fin
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pytest
 
 from infrahub_sync.configuration import collect_findings
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from infrahub_sync.configuration.infrahub_write_settings import (
+    infrahub_backoff_max_setting,
+    infrahub_positive_number_setting,
+)
 from tests.configuration.validation_configurations import credential_configuration, credential_configuration_data
 
 
@@ -85,6 +90,26 @@ def test_rate_limit_backoff_base_is_a_number_above_0(value: object, *, valid: bo
 def test_rate_limit_backoff_max_is_above_0_and_not_below_the_base(settings: dict[str, Any], *, valid: bool) -> None:
     setting = "rate_limit_backoff_max"
     assert _findings(settings).get(setting, []) == ([] if valid else ["invalid-rate-limit-backoff-max"])
+
+
+# A declared configuration refuses a non-finite number before these checks run, but a file
+# configuration hands its settings to the adapter as YAML loads them, `.nan` and `.inf` included.
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_a_backoff_base_that_is_not_finite_is_refused(value: float) -> None:
+    with pytest.raises(ValueError, match="must be a finite number above 0"):
+        infrahub_positive_number_setting("rate_limit_backoff_base", value)
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("base", [None, 0.5])
+def test_a_backoff_max_that_is_not_finite_is_refused(value: float, base: float | None) -> None:
+    with pytest.raises(ValueError, match="'rate_limit_backoff_max' must be a finite number above 0"):
+        infrahub_backoff_max_setting(value, base)
+
+
+@pytest.mark.parametrize("base", [math.nan, math.inf])
+def test_a_backoff_max_with_a_base_that_is_not_finite_is_checked_alone(base: float) -> None:
+    assert infrahub_backoff_max_setting(1, base) == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize("base", ["2", 0, True])

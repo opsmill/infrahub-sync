@@ -22,8 +22,8 @@ destination:
 | `write_concurrency` | integer | 5 (product owner, 2026-12-15), whatever `max_concurrent_execution` is | below 1, not an integer, a boolean | `invalid-write-concurrency` |
 | `rate_limit_retry_enabled` | boolean | true (SDK) | not a boolean | `invalid-rate-limit-retry-enabled` |
 | `rate_limit_max_retries` | integer | the worker's `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else 30 (Sync; the SDK's is 10). The branch review of a scheduled run keeps the SDK's 10 when neither is set | below 0, not an integer | `invalid-rate-limit-max-retries` |
-| `rate_limit_backoff_base` | number | 0.5 (SDK) | not above 0 | `invalid-rate-limit-backoff-base` |
-| `rate_limit_backoff_max` | number | 60 (SDK) | not above 0, or below the base | `invalid-rate-limit-backoff-max` |
+| `rate_limit_backoff_base` | number | 0.5 (SDK) | not above 0, not finite | `invalid-rate-limit-backoff-base` |
+| `rate_limit_backoff_max` | number | 60 (SDK) | not above 0, not finite, or below the base | `invalid-rate-limit-backoff-max` |
 
 ## Behavior
 
