@@ -11,12 +11,14 @@ that prove it waited.
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import threading
+import weakref
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
@@ -859,6 +861,41 @@ def test_a_refusal_already_answered_stops_the_next_group_from_being_submitted(mo
 
     assert destination.groups == [(0,)]
     assert raised.value.apply_record.last_sent_position == 0
+
+
+class _WeaklyHeldDestination(_Destination):
+    """A destination double that keeps only a weak reference to each write it prepares."""
+
+    def __init__(self, **kwargs: Any) -> None:  # noqa: ANN401
+        super().__init__(**kwargs)
+        self.prepared: dict[int, weakref.ref[PreparedWrite]] = {}
+
+    def prepare_planned_write(
+        self, *, operation: PlannedOperation, position: int, peers: _Resolver, existing_id: str | None
+    ) -> PreparedWrite:
+        write = super().prepare_planned_write(
+            operation=operation, position=position, peers=peers, existing_id=existing_id
+        )
+        self.prepared[position] = weakref.ref(write)
+        return write
+
+
+def test_the_rendered_writes_of_an_answered_group_are_released_during_the_apply() -> None:
+    """Only the highest position sent and the number of groups are kept once a group is answered."""
+    released: dict[int, bool] = {}
+
+    def check_earlier_groups(double: _Destination, positions: tuple[int, ...]) -> None:
+        if positions == (2,):
+            gc.collect()
+            prepared = cast("_WeaklyHeldDestination", double).prepared
+            released.update({position: prepared[position]() is None for position in (0, 1)})
+
+    destination = _WeaklyHeldDestination(batch_size=1, concurrency=1, on_send=check_earlier_groups)
+
+    record = _apply(destination, _creates(3))
+
+    assert released == {0: True, 1: True}
+    assert record.last_sent_position == 2
 
 
 def test_one_refused_alias_of_twenty_applies_the_other_nineteen_and_sends_no_new_group() -> None:

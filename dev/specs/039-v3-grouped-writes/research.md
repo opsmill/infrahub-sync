@@ -559,6 +559,10 @@ after the other, while groups wait. The profile of the `changed` apply (R12) mea
 - The engine reads the answers of every finished group before it submits a group, not only before it
   prepares an operation. Before, an operation sent alone right after the open group was submitted even when
   the open group had already been refused, because no answer was read between the two submissions.
+- The engine no longer keeps every group it sent until the end of the apply. When a group is answered, it
+  keeps only what the record and the end log need: the highest position sent and the number of groups sent.
+  The rendered writes of an answered group are then released, so a large plan does not hold every rendered
+  mutation in memory. A group cancelled before it started is not counted as sent, as before.
 
 ## R9. The apply record, the failure record and the uncertain window
 

@@ -198,7 +198,9 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         # The writes the destination sent again after a transient database error, in every group.
         self.resends = 0
         self.in_flight: dict[Future[GroupOutcome], _Group] = {}
-        self.sent: list[_Group] = []
+        # What the record and the end log need of the groups sent; an answered group's writes are not kept.
+        self.groups_sent = 0
+        self.last_sent: int | None = None
         self.walked = first
         self.cursor = first
         self.executor: ThreadPoolExecutor | None = None
@@ -422,7 +424,6 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             raise RuntimeError(msg)
         future = executor.submit(self.destination.send_planned_group, group.writes, self.stop)
         self.in_flight[future] = group
-        self.sent.append(group)
         return None
 
     def _too_far(self, last: int) -> bool:
@@ -490,7 +491,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         """
         for future in list(self.in_flight):
             if future.cancel():
-                self.sent.remove(self.in_flight.pop(future))
+                # Never sent, so not counted as sent.
+                self.in_flight.pop(future)
         self.stop.set()
         while self.in_flight:
             done, _ = wait(self.in_flight, return_when=FIRST_COMPLETED)
@@ -511,6 +513,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
     def _harvest(self, future: Future[GroupOutcome]) -> None:
         """Record the answer of one group; a defect of its worker thread leaves it unconfirmed and is raised."""
         group = self.in_flight.pop(future)
+        self.groups_sent += 1
+        self.last_sent = group.last if self.last_sent is None else max(self.last_sent, group.last)
         try:
             outcome = future.result()
         except BaseException:
@@ -581,7 +585,6 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
     def _record(self) -> ApplyRecord:
         named = self._named_position()
         named_operation = None if named is None else self.operations[named]
-        sent = [group.last for group in self.sent]
         return ApplyRecord(
             applied_operations=tuple(self.applied[index] for index in sorted(self.applied)),
             skipped_delete_operations=tuple(self.skipped_deletes),
@@ -597,7 +600,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             },
             failed_operations=tuple(self.failed[index] for index in sorted(self.failed)),
             unconfirmed_operations=tuple(self.unconfirmed[index] for index in sorted(self.unconfirmed)),
-            last_sent_position=max(sent) if sent else None,
+            last_sent_position=self.last_sent,
             transient_resends=self.resends,
         )
 
@@ -652,7 +655,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         logger.info(
             "Grouped apply finished",
             run_id=self.run_id,
-            groups_sent=len(self.sent),
+            groups_sent=self.groups_sent,
             batch_size=self.limits.batch_size,
             concurrency=self.limits.concurrency,
             applied=len(self.applied),
