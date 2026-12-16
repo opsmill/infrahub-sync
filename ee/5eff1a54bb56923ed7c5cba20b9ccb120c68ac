@@ -1,0 +1,24 @@
+dev/specs/039-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_a2212dc4701636::t_6f5413001a6985 30-31
+  s_a2212dc4701636::t_4c196063465ff5 89-91
+dev/specs/039-v3-grouped-writes/research.md
+  s_a2212dc4701636::t_09346777410f7b 115,123-124,320-324,553-556
+tests/integration/test_infrahub_grouped_write_integration.py
+  s_a2212dc4701636::t_7b1c48a86bb583 373-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee5eff1a54bb56923ed7c5cba20b9ccb120c68ac",
+  "prompts": {},
+  "sessions": {
+    "s_a2212dc4701636": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98e06a18-b370-4a90-8a67-02a217bc1e73",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
