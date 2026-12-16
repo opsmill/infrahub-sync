@@ -1,0 +1,25 @@
+tests/test_benchmark_runner.py
+  s_d8da8adcf94648::t_180a68d419cafc 672-700
+development/bench/records.py
+  s_d8da8adcf94648::t_bf08ff2b3231ef 290-294,297-300,304-311,338-339
+tasks/bench.py
+  s_d8da8adcf94648::t_bf08ff2b3231ef 819-820,836-837
+  s_d8da8adcf94648::t_92e90c3344e64d 15
+  s_d8da8adcf94648::t_9aa4dc68659b99 797-803
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a9f2852074056f78be6d78acd9575f153b1cadf7",
+  "prompts": {},
+  "sessions": {
+    "s_d8da8adcf94648": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6170153c-03b5-4246-9336-9d218f201d55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
