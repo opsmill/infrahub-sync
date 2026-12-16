@@ -54,7 +54,7 @@ username/password and is sent as `Authorization: Bearer <token>`.
 | `username`, `password` | Required without token | Session credentials. |
 | `token` | Required without session credentials | API key. |
 | `verify_ssl` | `true` | Verify the TLS certificate. |
-| `adoms` | All ADOMs | Names of the ADOMs to read. An empty list is rejected. A missing ADOM stops the run. Set it when FortiManager has ADOMs for other Fortinet products: the adapter does not filter ADOMs by product. |
+| `adoms` | All ADOMs | Names of the ADOMs to read. An empty list is rejected. A missing ADOM stops the run. Set it when FortiManager has ADOMs for other products: the adapter does not filter ADOMs by product. |
 | `page_size` | `50` | Positive integer count for offset pagination. |
 | `timeout` | `120` | Positive seconds per HTTP request. |
 
