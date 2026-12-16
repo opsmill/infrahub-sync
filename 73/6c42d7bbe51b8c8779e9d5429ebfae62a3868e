@@ -1,0 +1,43 @@
+dev/adr/0040-a-v2-configuration-converts-locally-by-v2-rules.md
+  s_0873021aeb25a3::t_0b27fb47f93663 115-117
+dev/adr/0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md
+  s_0873021aeb25a3::t_944b971fe8b67b 185
+dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md
+  s_0873021aeb25a3::t_4eefa1c075df36 3,141-142
+dev/adr/README.md
+  s_0873021aeb25a3::t_6d31c31ca252a5 242
+dev/constitution.md
+  s_0873021aeb25a3::t_d1bf331906af6e 141
+dev/guidelines/documentation-vocabulary.md
+  s_0873021aeb25a3::t_c0e5b61c95c7df 216
+docker-compose.yml
+  s_0873021aeb25a3::t_5d0fd25942d606 8
+docs/docs/integrations/install-an-adapter.mdx
+  s_0873021aeb25a3::t_66a41a7723b54c 38
+docs/docs/integrations/msgraph.mdx
+  s_0873021aeb25a3::t_7c6e39cdccdb02 35
+docs/docs/introduction/how-it-works.mdx
+  s_0873021aeb25a3::t_8cc8c158b5a9ba 26
+docs/docs/media/sync-stages.svg
+  s_0873021aeb25a3::t_712890fabaa02a 1,88
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_0873021aeb25a3::t_be78ad058b4f35 51
+infrahub_sync/testcontainers/docker-compose.yml
+  s_0873021aeb25a3::t_06dfabfa68d0ea 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "736c42d7bbe51b8c8779e9d5429ebfae62a3868e",
+  "prompts": {},
+  "sessions": {
+    "s_0873021aeb25a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9ddde52-6b8b-4c1e-a625-242a77188a74",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
