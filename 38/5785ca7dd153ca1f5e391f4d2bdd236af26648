@@ -1,0 +1,56 @@
+tasks/dev.py
+  s_cf4bc2ce3b5482::t_74bcffc3c4f525 1607,1610
+scripts/capture_ui_screenshots.py
+  s_cf4bc2ce3b5482::t_9078477522d540 237
+  s_632bd328a0c939::t_eea0fcd2518619 239-240,593,601,604
+tests/dev_stack/test_dev_tasks.py
+  s_cf4bc2ce3b5482::t_74bcffc3c4f525 1341
+docs/docs/integrations/peering-manager.mdx
+  s_cf4bc2ce3b5482::t_405c857435ec3e 14,22
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_cf4bc2ce3b5482::t_3795750f9fce92 133
+docs/docs/get-started/first-sync.mdx
+  s_ecbc369104b21c::t_9f2e9d3e403831 56
+docs/docs/integrations/install-an-adapter.mdx
+  s_632bd328a0c939::t_be565fe7f6876e 15,111,113,116,129,135-136,154,156,168,172,174
+docs/docs/integrations/nautobot.mdx
+  s_ecbc369104b21c::t_1aeb6dfa4bde25 12,18,116
+docs/docs/integrations/netbox.mdx
+  s_ecbc369104b21c::t_471fe8cd633d84 16,25,27
+docs/docs/reference/incremental-extraction.mdx
+  s_ecbc369104b21c::t_7ee4005cb65fdd 21,23,25
+scripts/ui_screenshot_fixtures.json
+  s_632bd328a0c939::t_a9dd61ddc83fa4 1431,1747,1755,1771,1779,1795,1803
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "385785ca7dd153ca1f5e391f4d2bdd236af26648",
+  "prompts": {},
+  "sessions": {
+    "s_632bd328a0c939": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a33d5c27383146e03",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cf4bc2ce3b5482": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7863616a-67ac-4142-9bd1-583efe1eb2cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_ecbc369104b21c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a59b4e09b1e1e15d0",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
