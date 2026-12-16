@@ -370,6 +370,8 @@ def test_update_with_an_unknown_id_is_refused_as_not_found_and_writes_nothing(gr
     assert errors[0].get("path") == ["m0"], body
     assert extensions[0].get("code") == "NODE_NOT_FOUND", body
     assert extensions[0].get("http_status") == 404, body
+    # The stale-id refusal also requires the error to name the update's own id (research R1).
+    assert (extensions[0].get("data") or {}).get("identifier") == stale, body
     assert (body.get("data") or {}).get("m0") is None, body
     assert scope.client.get(kind=TEAM_KIND, id=stale, branch=scope.branch, raise_when_missing=False) is None
     assert _names(scope, TEAM_KIND) == teams_before, "A refused Update with an unknown id created a team."

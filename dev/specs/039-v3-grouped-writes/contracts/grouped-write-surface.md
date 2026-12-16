@@ -27,7 +27,8 @@ class GroupedWriteDestination(Protocol):
 - `send_planned_group` may run on a worker thread. It sends one request with one aliased mutation per write
   (`m0`, `m1`, ...), then the deltas of each confirmed `Update`, also when another alias of the group was
   refused. It reads `stop` before every request it sends (the group, each delta page, each resend after a
-  shed HTTP 429 or a transient database error) and sends nothing once it is set; a wait before a resend is `stop.wait(delay)`. It does not
+  shed HTTP 429 or a transient database error) and sends nothing once it is set; a wait before a resend is `stop.wait(delay)`.
+  A group not sent because `stop` is set is refused with `wrote = False` and `sent = False`. It does not
   touch the resolver, the progress observer or the write lock. It returns a `GroupOutcome` for every write it
   received; it raises only for a defect.
 - A write with `alone = True` is always the only write of its group.
@@ -85,7 +86,9 @@ mutation ($v1: ..., $v2: ...) {
   R4). `execute_graphql` is not used, because it drops `data` when the answer holds `errors`.
 - HTTP 429 with `X-Infrahub-Admission: shed`: sent again after `Retry-After` (at most
   `rate_limit_backoff_max`), at most `rate_limit_max_retries` times; when the resends are used up, or the
-  stop signal ends the wait, every write of the group is refused with `wrote = False`. HTTP 429 without that header: every write is unconfirmed.
+  stop signal ends the wait, every write of the group is refused with `wrote = False`; when the stop signal
+  ended the wait, also with `sent = False`, because Infrahub did not refuse it. HTTP 429 without that header:
+  every write is unconfirmed.
 - A JSON answer: each alias whose `data["m<i>"]["object"]["id"]` is set confirms its write, whether or not
   the answer holds errors. Each error whose `path[0]` is an alias of the group refuses that write. An alias
   with neither is unconfirmed, and an error that names no alias makes every write without an id unconfirmed.

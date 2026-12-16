@@ -112,7 +112,7 @@ What each fact proves, and its limits:
   `Update`'s own id matched no node. Infrahub raises `NodeNotFoundError` for the node of the `id`
   (`NodeManager.get_one`, `backend/infrahub/core/manager.py`, line 1063 at `infrahub-v1.11.9` and 1069 at
   `infrahub-v1.12.5`, `identifier=id`), and also for a peer of the input that matches no node
-  (`RelationshipManager`'s peer read, `backend/infrahub/core/relationship/model.py`, line 396 at
+  (`Relationship.get_peer`, `backend/infrahub/core/relationship/model.py`, line 396 at
   `infrahub-v1.11.9` and 393 at `infrahub-v1.12.5`, `identifier=self.get_peer_id()`). Both are answered
   `NODE_NOT_FOUND` with 404. The error's `extensions.data` tells them apart: the catalogue builds
   `NodeNotFoundData(node_kind=exc.node_type, identifier=exc.identifier)`
@@ -120,7 +120,8 @@ What each fact proves, and its limits:
   `infrahub-v1.12.5`; the model in `backend/infrahub/errors/payloads.py`, serialized with `model_dump`). So
   `_proves_node_not_found` also requires `extensions.data.identifier` to equal the write's `known_id`. Any
   other `NODE_NOT_FOUND` of an `Update` alias, with a peer's id or without `data`, is Infrahub's refusal with
-  its message and `wrote = None`. Unit tests `test_node_not_found_that_does_not_name_the_update_id_is_infrahubs_refusal`
+  its message and `wrote = None`. The field was read in the source; no measurement of this spec recorded
+  `extensions.data` on the wire. Unit tests `test_node_not_found_that_does_not_name_the_update_id_is_infrahubs_refusal`
   and `test_node_not_found_on_the_update_alias_is_a_stale_id_proven_not_written`.
 - Fact 3 holds on both versions, including 1.11.9: the answer sends `data` beside `errors`, so the aliases
   without an error are confirmed from `data` (R4); the P2 fallback does not apply. In the test, `m1` creates
@@ -316,8 +317,11 @@ as 1.11.9 / 1.12.5), in `backend/infrahub/graphql/app.py`:
   `PermissionDeniedError`, whose `HTTP_CODE` is 403 (`exceptions.py`, line 293 / 366), and the handler
   re-raises it.
 - Only after both does it run the query, `execute_graphql_query(...)` (line 274 / 271), and the answer of an
-  executed query is always `JSONResponse(..., status_code=200)` (line 300 / 297). An error raised by a
-  resolver, a `PermissionDeniedError` included, is caught by graphql-core and answered inside that HTTP 200.
+  executed query is always `JSONResponse(..., status_code=200)` (line 300 / 297). `execute_graphql_query`
+  (`backend/infrahub/graphql/execution.py`) returns an `ExecutionResult` for a schema, parse or validation
+  error and otherwise returns graphql-core's `execute`, which puts an error raised by a resolver, a
+  `PermissionDeniedError` included, in that result. The docstring of `generic_api_exception_handler` says the
+  same: an exception raised in a resolver never reaches it.
 - The exceptions raised before the execution leave the application through the handlers registered in
   `backend/infrahub/server.py` (`add_exception_handler(ForwardableError, ...)` and `(Error, ...)`, line
   248-249 / 256-257). `generic_api_exception_handler` (`backend/infrahub/api/exception_handlers.py`)
@@ -545,6 +549,10 @@ unconfirmed operations. No value of a node, no message of Infrahub (the record h
 after the other, while groups wait. The profile of the `changed` apply (R12) measures whether they matter.
 
 ## R9. The apply record, the failure record and the uncertain window
+
+An HTTP 401 or 403 that Infrahub answered itself, with its error envelope, refuses every write of the group
+with `wrote = False` (code review of 2026-12-16); the reading of the source is in R4, "An HTTP 401 or 403 of
+a group request".
 
 **Decision**: `ApplyRecord` gains three fields (data-model.md, contracts/apply-record.md):
 
