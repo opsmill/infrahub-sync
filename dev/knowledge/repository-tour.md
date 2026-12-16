@@ -499,7 +499,7 @@ The Sync API and the worker side, in `infrahub_sync/service/`:
 | `adapter_removal.py` | The removal of an adapter version that is not active by an administrator: it removes the stored source and records the account and the reason |
 | `adapter_access_routes.py`, `adapter_access_actions.py`, `adapter_access_models.py` | The adapter sources: their routes, actions and models |
 | `adapter_bootstrap.py` | The install of the versions that the list of maintained adapters names, by a start of the Sync API, with the actor `sync:bootstrap`, shown as `Sync (start)` |
-| `maintained_adapters.py` | The reader of the list of maintained adapters of the Sync package, `maintained_adapters.json`, which ships empty |
+| `maintained_adapters.py` | The reader of the list of maintained adapters of the Sync package, `maintained_adapters.json`, and the release check of the list, `listed_version_causes`, which `invoke tests.tests-maintained-adapters` runs |
 | `adapter_health.py` | The health check `adapters` and its report at the start of the Sync API: causes, readiness, pre-heat errors and pending installs |
 | `adapter_preheat.py` | The pre-heat on a sync worker: one `LISTEN` connection on `infrahub_sync_adapters`, the install of each active version, the readiness rows every 60 seconds, and the removal of inactive versions |
 | `worker_install.py` | The install of a version on a sync worker from its stored source, and the loading settings of a worker |

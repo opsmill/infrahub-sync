@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       sync: ${{ steps.changes.outputs.sync_all }}
+      maintained_adapters: ${{ steps.changes.outputs.maintained_adapters_check }}
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@v7"
@@ -122,6 +123,40 @@ jobs:
 
       - name: "pytest: product store on PostgreSQL"
         run: uv run --no-sync invoke tests.tests-product-store-postgresql
+
+  # Step 3 of a release (RELEASING.md): each version that
+  # `infrahub_sync/maintained_adapters.json` lists must run under this Sync
+  # release. The check reads each listed adapter from GitHub and the
+  # requirements of its locked wheels from PyPI, and writes nothing. It runs when
+  # an input of the check changes, and on every release pull request
+  # (`release/*`), which the release preparation opens with a token that starts
+  # pull-request workflows. `tests-maintained-adapters` fails on any skip or an
+  # empty selection.
+  maintained-adapters:
+    name: "Maintained adapters release check"
+    needs: ["files-changed"]
+    if: |
+      needs.files-changed.outputs.maintained_adapters == 'true' ||
+      startsWith(github.head_ref, 'release/')
+    runs-on: "ubuntu-22.04"
+    timeout-minutes: 15
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@v7"
+
+      - name: "Install uv"
+        uses: "astral-sh/setup-uv@v7"
+        with:
+          version: "latest"
+
+      - name: "Set up Python 3.13"
+        run: uv python install 3.13
+
+      - name: "Install service dependencies"
+        run: uv sync --python 3.13 --frozen --extra dev --extra prefect --extra service
+
+      - name: "pytest: release check of the maintained adapters"
+        run: uv run --no-sync invoke tests.tests-maintained-adapters
 
   base-install-tests:
     # One leg WITHOUT the `prefect` extra. `tests/test_no_prefect_import.py` asserts

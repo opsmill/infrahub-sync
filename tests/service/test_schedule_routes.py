@@ -174,7 +174,12 @@ def test_the_served_api_delivers_both_write_targets(monkeypatch: pytest.MonkeyPa
         "secrets": ("a-token",),
         "providers": 3,
     }
-    assert set(cast("dict[str, object]", built)) == {"schedules", "health_checker", "credential_cipher"}
+    assert set(cast("dict[str, object]", built)) == {
+        "schedules",
+        "health_checker",
+        "credential_cipher",
+        "listed_adapters",
+    }
     assert cast("dict[str, object]", built)["schedules"] == "the schedule service"
     assert cast("dict[str, object]", built)["credential_cipher"] is None
 

@@ -49,6 +49,23 @@ frontend_all:
   - ".gitmodules"
   - "tests/fixtures/adapter_source_names.json"
 
+# What the release check of the list of maintained adapters reads (RELEASING.md,
+# step 3 of a release): the list, the libraries that Sync provides to adapters,
+# the lock they come from, and the check with its test and task. The job also
+# runs on every release pull request, whatever it changes.
+maintained_adapters_check:
+  - "infrahub_sync/maintained_adapters.json"
+  - "infrahub_sync/provided_libraries.json"
+  - "uv.lock"
+  - "infrahub_sync/service/maintained_adapters.py"
+  - "infrahub_sync/service/adapter_health.py"
+  - "infrahub_sync/service/adapter_source_install.py"
+  - "infrahub_sync/adapter_files/**"
+  - "tests/test_maintained_adapters_release_check.py"
+  - "tasks/tests.py"
+  - ".github/workflows/workflow-tests.yml"
+  - ".github/file-filters.yml"
+
 github_workflows: &github_workflows
   - ".github/workflows/*.yml"
 

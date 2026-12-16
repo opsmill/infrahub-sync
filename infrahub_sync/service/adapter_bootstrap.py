@@ -18,8 +18,9 @@ address, or creates it with the name :data:`OFFICIAL_SOURCE_NAME` (decision of T
 the install of an administrator, with the reserved actor :data:`BOOTSTRAP_ACTOR`
 (``AdapterActions.install_listed``). When it is refused, or cannot reach Git or the package index, the
 pass records a pending install with the cause code, writes a warning line, and goes on: a start never
-stops on it. The list of this release is empty (decision of T265), so the pass reads and writes
-nothing.
+stops on it. The list of this release names no ``infrahub``, so a start installs no adapter in a new
+deployment; it only replaces an active version of a listed adapter in the ``migration`` case. An
+empty list reads and writes nothing.
 
 The Sync API runs the pass, not the bootstrap job: the install needs the encryption key of the tokens
 and the package index settings, which only the Sync API holds.

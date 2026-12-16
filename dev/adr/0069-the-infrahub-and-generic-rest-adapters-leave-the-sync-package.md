@@ -1,7 +1,7 @@
 # 69. The Infrahub adapter and the Generic REST adapter leave the Sync package
 
 **Status**: Accepted; amended by [ADR 0073](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
-**Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed)) and 2026-12-09 (see [Amendment, 2026-12-09](#amendment-2026-12-09-genericrestapi-is-a-directory-source-not-a-workspace-member))
+**Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed)), 2026-12-09 (see [Amendment, 2026-12-09](#amendment-2026-12-09-genericrestapi-is-a-directory-source-not-a-workspace-member)) and 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-list-of-the-release-is-not-empty))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications, session of 2026-12-05, decisions 9 and
 10; session of 2026-12-07, questions 6 and 8, and the questions on the Infrahub module and on the version that
 verify, apply and resume use), `dev/specs/031-registered-adapters/brief-adapters-workspace.md`
@@ -135,3 +135,9 @@ member at install, so `opsmill/infrahub-sync-adapters` has no uv workspace. An a
 `genericrestapi` takes it as a `directory` source of the same repository, which an install accepts when it has
 no build step of its own. The body above is unchanged; where it describes `genericrestapi` as a workspace
 member, this amendment takes precedence.
+
+## Amendment, 2026-12-16: the list of the release is not empty
+
+The list of the release now names ten adapters of `opsmill/infrahub-sync-adapters` (record 0068, amendment of
+2026-12-16). It still names no `infrahub`, so bootstrap still installs no Infrahub adapter. The body above is
+unchanged; where it says the list ships empty, this amendment takes precedence.

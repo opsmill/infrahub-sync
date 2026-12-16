@@ -521,9 +521,12 @@ covers wait, idempotency, delete and failure behavior.
   [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx#install-an-adapter-version). The same
   applies to an adapter of an author outside OpsMill; see
   [Build an adapter](../../docs/docs/automate/build-an-adapter.mdx).
-- **From the list of maintained adapters of a Sync release.** A start of the Sync API installs each
-  version that the list names, from `https://github.com/opsmill/infrahub-sync-adapters`. The list of
-  this release is empty.
+- **From the list of maintained adapters of a Sync release.** The list names a tag and a commit of
+  `https://github.com/opsmill/infrahub-sync-adapters` for each pinned adapter. A start of the Sync
+  API installs a listed version only to replace an active version installed from that repository
+  and directory that cannot run under the release; a new deployment gets no adapter from the list.
+  To pin a new adapter, add its entry to `infrahub_sync/maintained_adapters.json` and run
+  `uv run invoke tests.tests-maintained-adapters`.
 
 ### Quality checklist
 

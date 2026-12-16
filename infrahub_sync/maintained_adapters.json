@@ -1,3 +1,74 @@
 {
-  "adapters": []
+  "adapters": [
+    {
+      "name": "aci",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/aci",
+      "tag": "aci/v1.0.1",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "djangorestapi",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/djangorestapi",
+      "tag": "djangorestapi/v1.0.1",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "genericrestapi",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/genericrestapi",
+      "tag": "genericrestapi/v1.1.0",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "msgraphsync",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/msgraphsync",
+      "tag": "msgraphsync/v1.0.1",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "nautobot",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/nautobot",
+      "tag": "nautobot/v1.1.0",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "netbox",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/netbox",
+      "tag": "netbox/v1.1.0",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "peeringmanager",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/peeringmanager",
+      "tag": "peeringmanager/v1.2.1",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "prometheus",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/prometheus",
+      "tag": "prometheus/v1.0.1",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "slurpitsync",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/slurpitsync",
+      "tag": "slurpitsync/v1.0.1",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    },
+    {
+      "name": "webex",
+      "repository": "https://github.com/opsmill/infrahub-sync-adapters.git",
+      "directory": "adapters/webex",
+      "tag": "webex/v1.1.1",
+      "commit": "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d"
+    }
+  ]
 }

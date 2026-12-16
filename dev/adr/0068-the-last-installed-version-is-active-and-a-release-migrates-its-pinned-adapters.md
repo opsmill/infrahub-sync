@@ -1,7 +1,7 @@
 # 68. Only the last installed version is active, and a Sync release migrates the maintained adapters it pins
 
 **Status**: Accepted; amends [ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md)
-**Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed))
+**Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed)) and 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-list-names-the-first-tagged-versions))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications, session of 2026-12-05, decisions 7, 10
 and 14; session of 2026-12-07, questions 5, 6, 10, 11, 14, 17, 18 and 21),
 `dev/specs/031-registered-adapters/handoff-2026-12-05.md` ("Risks")
@@ -170,3 +170,16 @@ The decision stands. The implementation of spec 031 changed these facts of the r
   `ALTER TABLE adapter_history ALTER COLUMN reason DROP NOT NULL`.
 - **The release check** is `listed_version_causes` in `infrahub_sync/service/maintained_adapters.py`, run by
   the unit tests against the shipped list. No CI job checks the list of a release yet.
+
+## Amendment, 2026-12-16: the list names the first tagged versions
+
+`opsmill/infrahub-sync-adapters` now has release tags, and `infrahub_sync/maintained_adapters.json` names
+ten adapters: `aci`, `djangorestapi`, `genericrestapi`, `msgraphsync`, `nautobot`, `netbox`,
+`peeringmanager`, `prometheus`, `slurpitsync` and `webex`, each with its tag and commit. `ipfabricsync` is
+not listed: one of its libraries comes from another package index, so the check gives
+`adapter-library-no-wheel` under the default package index settings. The list names no `infrahub`, so a start
+still installs nothing in a new deployment; it replaces an active version installed from the listed
+repository and directory when that version cannot run under the release. The release check runs over the
+real entries in the CI job `maintained-adapters` and in `uv run invoke tests.tests-maintained-adapters`
+(marker `integration`); the offline unit tier checks only the shape of the list. The body above is unchanged;
+where it says the list ships empty and that no CI job checks it, this amendment takes precedence.

@@ -29,10 +29,10 @@ The audit record holds each install, and each refusal of one, with the account, 
 
 A new deployment has the Infrahub adapter and no other. Install each adapter that your configurations name. Without an active version, registration refuses a configuration with the finding `missing-adapter`.
 
-Each Infrahub Sync release carries a list of maintained adapters, with the tag and the commit of the version that the release installs. The list of this release is empty, so a start installs nothing. When a release lists adapters, each start of the Sync API reads the list:
+Each Infrahub Sync release carries a list of maintained adapters, with the tag and the commit of the version of each adapter that the release supports. The list of this release names ten adapters of `https://github.com/opsmill/infrahub-sync-adapters`: `aci`, `djangorestapi`, `genericrestapi`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`. A start does not install a listed adapter that has no active version, so a new deployment gets no adapter from the list. Each start of the Sync API reads the list:
 
-- It finds the adapter source with the address `https://github.com/opsmill/infrahub-sync-adapters`, or creates it with the name `opsmill`.
-- It installs each listed adapter that has no active version. It also replaces an active version from that repository that cannot run with this release. It never changes an active version that can run, and never replaces a version from another repository or directory.
+- It installs the listed version in place of an active version that was installed from the directory of the adapter in that repository and cannot run with this release. It never changes an active version that can run, and never replaces a version from another repository or directory.
+- Before such an install, it finds the adapter source with the address of that repository, or creates it with the name `opsmill`.
 - An install that fails stays pending with its cause. The Sync API logs one warning and tries again every 300 seconds. The adapter list, the Adapters page and the health check show the pending install, and an install of any version of the adapter through the Sync API ends it.
 
 The history records such an install with the actor `sync:bootstrap`, which the CLI and the web interface show as `Sync (start)`.

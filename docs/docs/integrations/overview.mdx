@@ -11,7 +11,7 @@ Choose the adapter before you write the sync configuration. Registration refuses
 
 :::warning
 
-Infrahub Sync includes one adapter, the [Infrahub adapter](./infrahub.mdx). A new deployment has no other adapter: the list of maintained adapters of this release is empty, so the Sync API installs nothing when it starts. Until you install a version of another adapter, registration refuses a sync configuration that names it, with the finding `missing-adapter`.
+Infrahub Sync includes one adapter, the [Infrahub adapter](./infrahub.mdx). A new deployment has no other adapter: the Sync API does not install the adapters that the [list of maintained adapters](../deploy/install/adapters.mdx#adapters-in-a-new-deployment) names when it starts. Until you install a version of another adapter, registration refuses a sync configuration that names it, with the finding `missing-adapter`.
 
 :::
 

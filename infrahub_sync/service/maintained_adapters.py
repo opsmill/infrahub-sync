@@ -10,8 +10,11 @@ commit does not change what a start installs (record 0068). The list replaces th
 files that the Sync image carried. The file is a data file of the Python package, so Sync installed
 with ``pip`` carries it too.
 
-The list ships empty until the maintained adapters move to their own repository; the code that it
-drives is tested with a list of the test.
+The list names the tagged adapters of ``opsmill/infrahub-sync-adapters`` that pass the release check
+(:func:`listed_version_causes`) with the default package index. ``ipfabricsync`` is left out: one of
+its libraries comes from another package index, so the check gives ``adapter-library-no-wheel`` for
+it. The unit tier checks the shape of the shipped list; ``invoke tests.tests-maintained-adapters``
+runs the check over it, and CI runs that task (``RELEASING.md``, step 3 of a release).
 """
 
 from __future__ import annotations

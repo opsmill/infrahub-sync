@@ -108,8 +108,9 @@ print(json.dumps(sorted(event.actor + "/" + event.operation for event in events)
 """
 
 # The adapters that a start installs from the list of maintained adapters of the Sync package
-# (spec 031, T271, T273). The list ships empty, so a start registers no adapter source, installs no
-# adapter and records no pending install.
+# (spec 031, T271, T273). The list names no `infrahub`, and a start installs another listed adapter
+# only in place of an active version, so a new deployment gets no adapter source, no adapter and no
+# pending install.
 ADAPTERS = """
 import json
 from infrahub_sync.service.storage import service_product_projection
@@ -169,10 +170,10 @@ def test_the_first_bootstrap_registered_no_configuration_and_recorded_no_event(
     assert [event for event in converged["audit"] if "configs.register" in event] == [], converged["audit"]
 
 
-def test_with_the_empty_list_of_maintained_adapters_a_start_installs_no_adapter(
+def test_a_start_of_a_new_deployment_installs_no_listed_adapter(
     converged: dict[str, Any],
 ) -> None:
-    """Decisions of T265 and T266: the list ships empty, so neither bootstrap nor the Sync API installs anything."""
+    """Decision of T266: with no active version and no listed `infrahub`, neither bootstrap nor the Sync API installs anything."""
     assert converged["adapters"] == {"sources": [], "active": [], "pending": []}, converged["adapters"]
 
 

@@ -5,15 +5,18 @@ each locked wheel from the package index (T235), and runs ``version_causes`` und
 ``infrahub_sync/provided_libraries.json``, for each processor type of the Sync image. A release whose
 list gives a cause cannot be published (step 3 of a release, `RELEASING.md`).
 
-The list ships empty (decision of T265), so the case of the shipped list passes with no read. The other
-cases use a list of the test, a local Git repository served over HTTPS and a local package index.
-Nothing reaches another computer. The CI job that runs the check over real entries belongs to the
-cut-over of the adapters; until then the unit tier runs this file.
+The offline cases check the shape of the shipped list without the network, and run the check over a
+list of the test, a local Git repository served over HTTPS and a local package index. The case
+marked ``integration`` runs the check over the shipped list: it reads each listed adapter from GitHub
+and the requirements of its locked wheels from the default package index (PyPI). The unit tier does
+not select it; ``invoke tests.tests-maintained-adapters`` runs it and fails on a skip, and the job
+``maintained-adapters`` of ``workflow-tests.yml`` runs that task.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -22,6 +25,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.adapter_files.source_archive import project_files
 from infrahub_sync.execution import redaction_scope
@@ -29,6 +33,7 @@ from infrahub_sync.service.adapter_actions import process_adapter_settings
 from infrahub_sync.service.maintained_adapters import (
     MaintainedAdapter,
     listed_version_causes,
+    normalized_address,
     packaged_maintained_adapters,
 )
 from infrahub_sync.service.settings import RUNTIME_INDEX_URL_ENV
@@ -41,15 +46,36 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_the_shipped_list_passes_the_check() -> None:
-    """The list ships empty: the check reads nothing and gives no cause."""
+OPSMILL_REPOSITORY = "https://github.com/opsmill/infrahub-sync-adapters"
+FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
 
-    def no_read(**_arguments: object) -> object:
-        pytest.fail("the check of an empty list read a repository")
 
-    assert (
-        listed_version_causes(packaged_maintained_adapters(), settings=process_adapter_settings(), read=no_read) == {}
-    )
+def test_the_shipped_list_names_adapters_of_the_opsmill_repository() -> None:
+    """Each entry reads an adapter of `opsmill/infrahub-sync-adapters`, in its own `adapters/<name>` directory."""
+    listed = packaged_maintained_adapters()
+
+    assert listed, "the shipped list names no adapter"
+    for entry in listed:
+        assert normalized_address(entry.repository) == OPSMILL_REPOSITORY, entry
+        assert entry.directory == f"adapters/{entry.name}", entry
+        assert FULL_COMMIT.fullmatch(entry.commit), entry
+
+
+def test_the_shipped_list_names_no_adapter_that_is_part_of_sync() -> None:
+    """A start skips a listed `infrahub` while its name is reserved, so an entry for it would do nothing."""
+    assert not {entry.name for entry in packaged_maintained_adapters()} & SYNC_ADAPTER_NAMES
+
+
+@pytest.mark.integration
+def test_every_version_of_the_shipped_list_runs_under_this_release() -> None:
+    """Step 3 of a release: the check reads each listed adapter from GitHub and PyPI and gives no cause.
+
+    The settings are the defaults, so a package index set in the environment of the run is not used.
+    """
+    with redaction_scope():
+        causes = listed_version_causes(packaged_maintained_adapters(), settings=process_adapter_settings(environ={}))
+
+    assert causes == {}
 
 
 @pytest.fixture(name="authority", scope="module")

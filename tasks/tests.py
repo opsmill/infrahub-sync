@@ -72,12 +72,35 @@ def tests_product_store_postgresql(context: Context) -> None:
         if not os.environ.get(name):
             print(f"{name} is not set; refusing to run without a PostgreSQL server.")
             raise Exit(code=1)
+    _run_integration_without_skips(
+        context,
+        "tests/product_store tests/service/test_apply_versus_verify_race.py "
+        "tests/integration/test_apply_guard_integration.py tests/integration/test_adapter_preheat_postgresql.py",
+        "PostgreSQL product-store check",
+    )
+
+
+@task
+def tests_maintained_adapters(context: Context) -> None:
+    """Run the release check over the list of maintained adapters (`infrahub_sync/maintained_adapters.json`).
+
+    The check reads each listed adapter from GitHub and the requirements of its locked wheels from the
+    default package index, and fails when this Sync release would refuse a run of a listed version. It
+    reads and writes nothing else. A skip, for example of a missing runtime of the `service` extra,
+    and an empty selection fail the task. See RELEASING.md, step 3 of a release.
+    """
+    _run_integration_without_skips(
+        context, "tests/test_maintained_adapters_release_check.py", "Maintained adapters release check"
+    )
+
+
+def _run_integration_without_skips(context: Context, paths: str, label: str) -> None:
+    """Run the `integration` tests of ``paths``; fail on a failed test, a skip or an empty selection."""
     with tempfile.TemporaryDirectory() as directory:
         report = Path(directory) / "junit.xml"
         with context.cd(MAIN_DIRECTORY):
             result = context.run(
-                "pytest -m integration tests/product_store tests/service/test_apply_versus_verify_race.py "
-                "tests/integration/test_apply_guard_integration.py tests/integration/test_adapter_preheat_postgresql.py "
+                f"pytest -m integration {paths} "
                 f"-p no:cacheprovider -q --no-cov -rs --junitxml={shlex.quote(str(report))}",
                 warn=True,
                 pty=True,
@@ -90,9 +113,7 @@ def tests_product_store_postgresql(context: Context) -> None:
         tests = int(attributes.get("tests", 0))
         skipped = int(attributes.get("skipped", 0))
     if tests == 0 or skipped:
-        print(
-            f"PostgreSQL product-store check selected {tests} tests and skipped {skipped}; a run needs at least one test and no skips."
-        )
+        print(f"{label} selected {tests} tests and skipped {skipped}; a run needs at least one test and no skips.")
         raise Exit(code=1)
 
 
