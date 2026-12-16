@@ -42,9 +42,11 @@ If a proof fails, the engine raises before dispatching the next operation; earli
 are not rolled back.
 
 The grouped apply of spec 039 (the Infrahub destination, at every setting) checks ownership once
-before it submits each group, on the dispatching thread, because the guard holds one PostgreSQL
-session and must not be used from a worker thread. While a group waits, for example before a resend
-after HTTP 429, the check that authorized it stays the last one until the next group is submitted.
+before it submits each group, on the dispatching thread, and again on a worker thread before each
+resend that follows a wait (after a shed HTTP 429 or a transient database error). The guard holds one
+PostgreSQL session and changes its own state when a proof fails, so one lock of the engine serializes
+every proof: two threads never use the session at once. The guard is released only after every worker
+thread returned. When the proof before a resend fails, the resend is not sent.
 When a proof fails, the engine sets its stop signal, so the running groups send no further request,
 and it raises only after every running group returned. The stage leaves its guarded block only when
 the apply returns or raises, so the lock is released after the running groups returned, and no

@@ -694,6 +694,10 @@ On a resumable run:
       marker names. A recorded delete is never dispatched, so it is not a commit.
     - every remaining operation otherwise, including a killed worker and an execution that liveness
       ended first: no stored data tells a worker whose saves failed from one whose saves succeeded.
+    - In every case, the window never ends before the highest position an earlier write execution of
+      the run sent: the largest of `carried_last_sent_position` in the latest record and the positions
+      the earlier records still stored name (`earlier_last_sent_position`). A write execution's failure
+      record carries that position because a later execution of the same purpose replaces its record.
 
   The progress view computes the window only when `reconciliation_required` is set, so a first
   apply or `sync` that still runs has no uncertain operations. Its `by_kind` counts are over plan positions, so recorded deletes are counted as

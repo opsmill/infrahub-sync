@@ -1457,6 +1457,31 @@ def test_a_named_operation_not_written_beside_an_unconfirmed_one_is_ambiguous(
 
 
 @pytest.mark.usefixtures("_claimed_worker_execution")
+def test_the_failure_record_carries_the_position_earlier_write_executions_sent(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Spec 039, second code review of 2026-12-16: read from the run before this record replaces any other."""
+    asked: list[tuple[str, str | None]] = []
+
+    def earlier(run: Any, flow_run_id: str | None) -> int:  # noqa: ANN401
+        asked.append((run.run_id, flow_run_id))
+        return 120
+
+    monkeypatch.setattr(service_flow, "earlier_last_sent_position", earlier)
+    evidence, stored = _apply_failure_outcome(
+        monkeypatch,
+        tmp_path,
+        run_id="run-039-carried",
+        record=ApplyRecord(failed_operation="op-first", last_sent_position=45),
+        cause=SDKGraphQLError(errors=[{"message": "the destination refused the mutation"}]),
+    )
+
+    assert evidence["carried_last_sent_position"] == 120
+    assert asked == [("run-039-carried", stored.prefect_executions[0].flow_run_id)]
+
+
+@pytest.mark.usefixtures("_claimed_worker_execution")
 def test_the_failure_record_caps_each_refused_operations_message(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

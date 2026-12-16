@@ -111,6 +111,7 @@ from infrahub_sync.plan.verify import (
     verify_plan,
 )
 from infrahub_sync.product_store import (
+    WRITE_PURPOSES,
     AuditEvent,
     BaselineWriteback,
     BranchReviewKept,
@@ -2467,7 +2468,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         # same purpose that never records a failure leaves this record in place (spec 016,
         # research R11). The progress view uses a record only when it names the latest write.
         evidence["flow_run_id"] = flow_run_id
-        if stage != "verify":
+        if stage in WRITE_PURPOSES:
             # The highest position an earlier write execution of the run sent: a later execution of
             # the same purpose replaces that execution's record, so this one carries what it named
             # (second code review of 2026-12-16, data-model.md "Uncertain window").

@@ -439,10 +439,12 @@ Infrahub path, and Peering Manager (#479) and every destination without the capa
 **Decision**:
 
 - A `ThreadPoolExecutor(max_workers=write_concurrency)` runs `send_planned_group`. Everything else runs on the
-  dispatching thread: group formation, peer resolution, the render, `ownership.before_operation()`,
-  `progress.should_stop()`, `peers.remember`, the progress calls and the record.
+  dispatching thread: group formation, peer resolution, the render, `ownership.before_operation()` before
+  each group, `progress.should_stop()`, `peers.remember`, the progress calls and the record.
 - `ownership.before_operation()` runs once before each group is submitted. The guard holds one PostgreSQL
-  session (apply-guard.md), so it must not run on a worker thread. The profile measured 2.3 s of wall time
+  session (apply-guard.md), so two threads must not use it at once. Since the second code review of
+  2026-12-16, a worker thread also runs it before each resend that follows a wait, under a lock of the engine
+  that serializes every proof (see "Second code review of 2026-12-16" below). The profile measured 2.3 s of wall time
   for 10,213 checks; at 20 per group, about 511 checks.
 - When a group is answered, the engine records its outcome, calls `peers.remember` for each confirmed id,
   then reports `committed(index, operation)` for every position from the last reported one up to the first
@@ -572,7 +574,8 @@ after the other, while groups wait. The profile of the `changed` apply (R12) mea
   holds one database session. When the proof fails, the engine keeps its error, sets the stop signal and the
   wait returns true: the destination sends nothing more, a group waiting after a shed HTTP 429 is refused
   with `wrote = False` and `sent = False`, and a write waiting after a transient database error keeps the
-  refusal of its last answer. After the running groups return, the engine raises the error of that proof with
+  refusal of its last answer (`wrote = None`, `sent = True`, because Infrahub refused the first send; only the
+  resend is not sent). After the running groups return, the engine raises the error of that proof with
   the record, as for a lock lost before a group. The protocol keeps its signature; the contract states that a
   wait before a resend can end on a lost lock.
 
@@ -661,9 +664,14 @@ end is now never before the highest position an earlier write execution sent and
 The failure records are stored by purpose, so a second resume replaces the first resume's record; reading the
 stored records alone would lose what the first resume sent. So each write execution's failure record carries
 `carried_last_sent_position`, the highest position the records stored before it name, its own carried
-position included, and the view takes the largest of that position and the earlier records still stored. It
-is a floor on the end, not a replacement of `last_sent_position`: a latest execution that recorded no failure
-still leaves every remaining operation uncertain.
+position included, and the view takes the largest of that position and the earlier records still stored. The
+window never ends before that position, and the position does not replace `last_sent_position`: a latest
+execution that recorded no failure still leaves every remaining operation uncertain.
+
+Known limit: only positions that a stored failure record names are carried. An earlier execution killed before
+it wrote a record had a window that ran to the end of the plan, or through 500 commits plus `group_span`; once
+a later execution writes a record, that end is no longer counted. `carried_last_sent_position` is written only
+in the failure record of a write stage (`apply`, `sync`, `resume`).
 
 **Alternatives**: keep one `failed_operation`. Rejected: a group can fail on several operations, and the
 others in flight can be confirmed or not; the operator must read each from the run (constitution II).
@@ -798,6 +806,9 @@ and group in a resume only. A first apply sends no read.
   those of the SDK's schema in infrahub-sdk 1.24.0: `Number`, `NumberPool` and `Bandwidth`. That SDK refuses
   any other kind name, so a `Float` or `Decimal` attribute cannot reach this adapter today; both names are
   compared as numbers too, in case a later schema declares them. A boolean is never compared as a number.
+  The query filter (`_create_filters`) still sends the planned value as it is. Whether Infrahub's
+  `<attribute>__values` filter of a `Number` attribute matches a planned 42.0 against a stored 42 is not
+  known: the unit tests answer every node of the kind, and no live test covers it.
 
 **Alternatives**:
 
