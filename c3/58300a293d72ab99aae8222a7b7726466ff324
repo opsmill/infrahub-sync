@@ -1,0 +1,19 @@
+scripts/capture_ui_screenshots.py
+  s_88557951280413::t_51172fd3c8b78c 237,239,601,604
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c358300a293d72ab99aae8222a7b7726466ff324",
+  "prompts": {},
+  "sessions": {
+    "s_88557951280413": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a259fb4f8091097b0",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
