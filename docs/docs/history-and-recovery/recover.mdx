@@ -214,6 +214,8 @@ When the verification ends, `GET /api/runs/$RUN_ID` returns the report under `re
 
 `matches` means the node already holds the planned values, `differs` means the node exists with other values, and `missing` means the node does not exist. `verify` reports at most 2,000 changes and prints `operations not reported: COUNT` for the rest. A result of `differs` does not make `verify` fail. `verify` fails when a check fails, or when it cannot read the nodes from the destination.
 
+`verify` can leave out changes that an earlier write reached. When a write stops without recording how far it got, for example because its worker was stopped, and a later resume then fails, the changes after the last change that resume sent are not checked, although the earlier write may have written them. `verify` does not report them, and `runs show` counts them as `not reached`. A resume still checks each create among them against Infrahub before it sends it. To compare those changes with what Infrahub holds now, create a new plan instead of resuming.
+
 A resume writes the plan's values over every node that an update reported as `differs`, including a change that someone made in Infrahub after the plan was created. To keep that change, do not resume: create a new plan.
 
 Before each create, whatever its result, the resume reads whether a node already holds the create's key. It creates the node when no node holds the key, and writes the plan's values over the node when this import wrote it. It refuses the create before it writes anything, and the resume stops, when:
@@ -357,6 +359,7 @@ When Sync does not resume a sync, the block says `not started` with the reason, 
 
 - A sync receives at most three automatic resumes. A resume that Sync submitted counts, also when no worker picked it up. A resume that a person starts does not count, and a person can still resume the sync after the limit.
 - The check reads at most 2,000 uncertain changes. A node that differs among the changes it left out is not found, and the resume writes the plan's values over it, unless the change is a create that the resume refuses, as described in [Check the changes with an unknown result](#check-the-changes-with-an-unknown-result). The block prints the count as `not checked`.
+- The check does not read the changes that an earlier write without a failure record may have written after the last change a failed resume sent, as described in [Check the changes with an unknown result](#check-the-changes-with-an-unknown-result). They are not counted in `not checked`.
 - Every condition of `runs resume` applies: the checksum, the checks before the first write and the confirmation of left-out records. The confirmation is taken from the interrupted write: an `apply` or a resume confirmed it, a scheduled `sync` follows the schedule's `write_when_left_out`, and a manual `sync` did not confirm it.
 - While Sync waits for or runs an automatic resume of a scheduled sync, the schedule counts the sync as in progress for its overlap policy. It counts the sync once, when the last automatic resume ends: as succeeded when the plan is applied, and as one failed sync when Sync does not resume it or the resume fails.
 

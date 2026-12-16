@@ -55,7 +55,9 @@ def uncertain_window(  # one keyword per input of the window's rules
     saved). It ends, in this order of preference (spec 039, data-model.md "Uncertain window"):
 
     1. at `last_sent_index`, the highest position the stopped execution sent, which its own
-       failure record names: a grouped apply can have sent operations past the failing one;
+       failure record names: a grouped apply can have sent operations past the failing one.
+       An earlier execution that wrote no failure record (a killed worker) adds nothing to
+       `carried_sent_index`, so the window can end before operations it wrote;
     2. with the failing operation, when it is known (a record written before spec 039, or one of
        an apply that is not grouped);
     3. when the last save attempt succeeded, through the 500th create or update after the start
