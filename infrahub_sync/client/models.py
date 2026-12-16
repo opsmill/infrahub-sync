@@ -1551,8 +1551,9 @@ class FailedOperationDetailResource(_ResourceModel):
 
 
 class FailedOperationResource(_ResourceModel):
-    """One operation a grouped apply's failure record names as refused (spec 039, contracts/apply-record.md).
+    """One operation of a grouped apply's failure record (spec 039, contracts/apply-record.md).
 
+    The operation was refused, or was not sent because the apply stopped; `sent` tells them apart.
     `wrote` is `False` when the refusal is proven not to have written, `None` when that is not
     known. `sent` is `False` for an operation not sent because the apply stopped, which nothing
     refused; `True` in a record written before this field existed. `message` is the destination's message or the refusal's, redacted and capped by the
@@ -1626,7 +1627,7 @@ class StageFailureResource(_ResourceModel):
     # `None` in a record written before this field existed; `applied_operations` then counts.
     operations_written: int | None = Field(default=None, ge=0)
     failed_operation_detail: FailedOperationDetailResource | None = None
-    # Spec 039: each operation refused, each operation sent whose outcome is not known, both in plan
+    # Spec 039: each operation refused or not sent, each operation sent whose outcome is not known, both in plan
     # order, and the highest plan position the execution sent. A record written before this change
     # has none of them: empty lists and `None`.
     failed_operations: tuple[FailedOperationResource, ...] = ()

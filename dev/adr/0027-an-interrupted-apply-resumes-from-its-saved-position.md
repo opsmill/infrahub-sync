@@ -155,4 +155,6 @@ An update is still keyed by its recorded id and is sent again as `<Kind>Update`.
 uncertain operations run through the last position the stopped execution sent, which its failure record names
 (`last_sent_position`); after a successful save, through the 500th create or update plus
 `write_batch_size × write_concurrency`. The body above is unchanged; where it says that each write is a
-convergent upsert, this amendment takes precedence.
+convergent upsert, that apply writes one operation at a time, that the uncertain operations run through the
+500th create or update, or that a resume repeats at most 500 creates and updates, this amendment takes
+precedence.

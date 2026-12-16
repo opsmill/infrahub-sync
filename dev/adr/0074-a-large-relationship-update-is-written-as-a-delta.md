@@ -62,4 +62,6 @@ leaves the relationship out, and is sent by the worker thread of its group after
 that `Update`, also when another operation of the same group was refused. An update with a relationship of 10
 or more peers to resolve is a group of its own. The delta mutations are sent one page at a time, as before,
 through the same request path as a group. An operation counts as applied only when every delta mutation was
-answered without an error. The body above is unchanged; where it says "upsert", read `<Kind>Update`.
+answered without an error. The body above is unchanged; where it describes the upsert of an update, read `<Kind>Update`. A create is
+sent as `<Kind>Create` (ADR 0075) with its relationships in full and is never followed by a delta; a create
+that a resume sends as `<Kind>Update` with the id of a node it found is an update here.

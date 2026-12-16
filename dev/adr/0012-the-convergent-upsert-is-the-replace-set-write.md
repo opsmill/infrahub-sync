@@ -3,7 +3,8 @@
 **Status**: Superseded on 2026-12-15 by
 [ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) — a planned create is sent as
 `<Kind>Create` and a planned update as `<Kind>Update`, in groups; no write is an upsert. The live finding that
-the server replaces a peer list holds for `<Kind>Update` too. The body below is unchanged
+the server replaces a peer list holds for `<Kind>Update` too. The body below is unchanged. Partly amended by
+[ADR 0074](0074-a-large-relationship-update-is-written-as-a-delta.md).
 **Date**: 2026-09-13
 **Source**: ADP-4 (v3-mvp), superseding [ADR 0003](0003-replace-set-flush-is-a-targeted-relationship-write.md)
 

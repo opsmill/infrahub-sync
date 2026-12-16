@@ -129,7 +129,16 @@ class GroupOutcome:
 
     Each mapping is keyed by the write's plan position. `confirmed` holds the node id Infrahub
     answered for each confirmed write, deltas included, also when another alias of the group
-    was refused. `refused` holds Infrahub's refusal of each alias an error's `path[0]` names.
+    was refused. `refused` holds Infrahub's refusal of each alias an error's `path[0]` names, and
+    also these writes:
+
+    - each write not sent because the apply stopped before its request (`sent` is false);
+    - each write of a group whose shed HTTP 429 answers used up the resends, or whose apply
+      stopped during the wait before a resend;
+    - each write of a group that Infrahub answered HTTP 401 or 403 with its own error envelope,
+      before it ran the query;
+    - a confirmed `Update` whose ADR 0074 delta then failed, which takes back its confirmation.
+
     `unconfirmed` holds each write whose outcome is not known, with the reason. A position is in
     at most one of the three.
 

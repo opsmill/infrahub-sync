@@ -57,6 +57,7 @@ from infrahub_sync.configuration.infrahub_lineage import (
     parse_infrahub_lineage_settings,
 )
 from infrahub_sync.configuration.infrahub_write_settings import (
+    SDK_RATE_LIMIT_BACKOFF_BASE,
     infrahub_backoff_max_setting,
     infrahub_bool_setting,
     infrahub_non_negative_int_setting,
@@ -233,7 +234,6 @@ _RATE_LIMIT_SETTINGS = (
 DEFAULT_RATE_LIMIT_MAX_RETRIES = 30
 # The SDK's environment variable of the number of resends, which wins over the default of 30.
 _MAX_RETRIES_VARIABLE = "INFRAHUB_RATE_LIMIT_MAX_RETRIES"
-_DEFAULT_RATE_LIMIT_BACKOFF_BASE = 0.5
 _DEFAULT_RATE_LIMIT_BACKOFF_MAX = 60.0
 # The header and value Infrahub's admission layer writes on an HTTP 429 answer it sends before any
 # handler runs (research R8). Only such an answer proves the request wrote nothing.
@@ -3136,7 +3136,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         return _ShedResendPolicy(
             enabled=bool(setting("rate_limit_retry_enabled", default=True)),
             max_retries=int(setting("rate_limit_max_retries", default=max_retries_default)),
-            backoff_base=float(setting("rate_limit_backoff_base", default=_DEFAULT_RATE_LIMIT_BACKOFF_BASE)),
+            backoff_base=float(setting("rate_limit_backoff_base", default=SDK_RATE_LIMIT_BACKOFF_BASE)),
             backoff_max=float(setting("rate_limit_backoff_max", default=_DEFAULT_RATE_LIMIT_BACKOFF_MAX)),
         )
 

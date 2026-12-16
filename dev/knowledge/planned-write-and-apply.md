@@ -165,7 +165,9 @@ Two checks protect a create's key, and they check different things:
   ([ADR 0013](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0013-writes-are-keyed-by-recorded-id-and-complete-hfid.md)). On infrahub-sdk
   1.23.2 that render reports an `hfid` the issued mutation does not carry, so it passed writes that
   were unkeyed on the wire, and it refused relationship-crossing kinds the server converges. No
-  product code reads a private SDK render.
+  product code checks a write against that render. The write path still renders each mutation
+  through two private SDK methods, `_generate_input_data(exclude_hfid=True)` and
+  `_generate_mutation_query()` (step 6).
 
 #### How each action is keyed
 
@@ -365,8 +367,9 @@ SDK to turn Python `None` into a relationship id.
 
 The destination ends holding exactly the peers the plan names. The `<Kind>Update` of step 7 is what
 does it (the live test of spec 039, T004, proved on Infrahub 1.11.9 and 1.12.5 that it replaces a list, as
-ADR 0012 proved of the upsert): it carries each cardinality-many relationship as the plan's resolved peer list, and it is the
-operation's only destination write. No destination read is involved.
+ADR 0012 proved of the upsert): it carries each cardinality-many relationship as the plan's resolved peer list. An update whose current peers were read leaves those relationships out of its
+`Update`, except one with an edge allocated from a resource pool, and writes them as the delta of
+ADR 0074 after it.
 
 **Surplus-peer removal is the server's replace semantics, not something the client can express one
 peer at a time.** The SDK renders the **complete** reduced peer list the plan names — `[{id: …}, …]` —
@@ -463,11 +466,22 @@ the same plan again.
 
 `failed_operation_wrote` is the exception, and it carries exactly one claim: `None` means the reach
 is unknown — what every failure meant before it existed — and `False` means the operation is **proven**
-to have written nothing. Only two things may claim it. A refusal raised before the SDK write
-(`UnkeyedCreateRefusedError`, `UnaccountedIdentityComponentError`, `NullRelationshipValueError`,
-`PeerNotFoundError`, `PeerAmbiguousError`) attempted no mutation at all. And `StaleDestinationIdError`
-carries the destination's own not-found for an `<Kind>Update` by id, a path that creates nothing. `True` is
-never set: an operation that failed *after* dispatching is precisely the case that cannot be known.
+to have written nothing. Only these may claim it:
+
+- Any failure while the operation is prepared, before its group's request: preparation only reads,
+  so it attempted no mutation at all. Examples are `UnkeyedCreateRefusedError`,
+  `UnaccountedIdentityComponentError`, `NullRelationshipValueError`, `PeerNotFoundError`,
+  `PeerAmbiguousError`, and the refusals of the resume's existence check, `CreateNodeExistsError`,
+  `CreateKeyAmbiguousError` and `CreateKeyUnfilterableError`.
+- `StaleDestinationIdError` carries the destination's own not-found for an `<Kind>Update` by id, a
+  path that creates nothing.
+- `WriteRequestShedError`: Infrahub answered every send of the group with a shed HTTP 429, which it
+  writes before any handler runs. A shed answer to an ADR 0074 delta sent after a confirmed `Update`
+  does not claim it: the node was written, so `wrote` is `None`.
+- An HTTP 401 or 403 that Infrahub answered with its own error envelope, before it ran the query.
+- A write not sent because the apply stopped (`sent = False`).
+
+`True` is never set: an operation that failed *after* dispatching is precisely the case that cannot be known.
 
 `may_have_partially_written` is then `failed_operation is not None and failed_operation_wrote is not
 False`, or, with groups, any refused operation whose `wrote` is not `False` or any unconfirmed

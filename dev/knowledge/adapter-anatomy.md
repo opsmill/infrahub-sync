@@ -114,7 +114,7 @@ loading either side, so it has no model instances to call. It dispatches to one 
 
 ```python
 def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolver) -> str:
-    """Execute one planned operation, returning the destination node id (FR-013)."""
+    """Execute one planned operation, returning the destination node id."""
 ```
 
 It is one of **two** members of that surface — `PlannedWriteDestination` in
