@@ -474,7 +474,14 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         self._barrier()
 
     def _abort(self) -> None:
-        """Cancel the queued groups, set the stop signal, then wait for the running groups (FR-011a)."""
+        """Cancel the queued groups, set the stop signal, then wait for the running groups (FR-011a).
+
+        The error that started the stop is the one raised. A running group whose worker thread
+        raises meanwhile is left unconfirmed by `_harvest`; its error is logged with its class and
+        positions, and the wait goes on, so the write lock is released only after every running
+        group returned. A worker can raise any exception (a defect of the destination included),
+        so no narrower class can be listed here.
+        """
         for future in list(self.in_flight):
             if future.cancel():
                 self.sent.remove(self.in_flight.pop(future))
@@ -482,10 +489,18 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         while self.in_flight:
             done, _ = wait(self.in_flight, return_when=FIRST_COMPLETED)
             for future in sorted(done, key=lambda f: self.in_flight[f].first):
+                group = self.in_flight[future]
                 try:
                     self._harvest(future)
-                except Exception:  # noqa: BLE001, S112  # pylint: disable=broad-exception-caught  # the first error is raised
-                    continue
+                except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # logged; the first error is raised
+                    # The class only: the text of a worker's error can hold a request or an answer.
+                    logger.warning(
+                        "A group raised while the grouped apply was stopping; it is recorded as not confirmed",
+                        run_id=self.run_id,
+                        error_type=type(exc).__name__,
+                        first_position=group.first,
+                        last_position=group.last,
+                    )
 
     def _harvest(self, future: Future[GroupOutcome]) -> None:
         """Record the answer of one group; a defect of its worker thread leaves it unconfirmed and is raised."""

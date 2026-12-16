@@ -1021,6 +1021,43 @@ def test_an_interrupt_while_a_group_waits_to_resend_after_http_429_refuses_it_as
     assert record.unconfirmed_operations == ()
 
 
+def test_a_worker_defect_while_the_apply_stops_is_logged_and_the_first_error_is_raised(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A group that raises while the engine waits for the running groups is logged, not dropped (FR-011a)."""
+    operations = _creates(3)
+    secret = "token-in-the-request"  # noqa: S105  # a test value
+
+    def defect(positions: tuple[int, ...], stop: threading.Event) -> GroupOutcome | None:
+        if positions != (0,):
+            return None
+        stop.wait(GATE_TIMEOUT)
+        raise ValueError(secret)
+
+    interrupt = KeyboardInterrupt()
+    destination = _Destination(batch_size=1, concurrency=2, answer=defect, raise_at={1: interrupt})
+
+    with (
+        caplog.at_level(logging.WARNING, logger="infrahub_sync.potenda.grouped_apply"),
+        pytest.raises(KeyboardInterrupt) as raised,
+    ):
+        _apply(destination, operations)
+
+    assert raised.value is interrupt
+    assert destination.stop_at_answer == {}, "The group raised after the stop signal, before it answered."
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert record.unconfirmed_operations == (operations[0].operation_id,)
+    lines = [
+        entry.getMessage()
+        for entry in caplog.records
+        if entry.name == "infrahub_sync.potenda.grouped_apply" and entry.levelno >= logging.WARNING
+    ]
+    assert len(lines) == 1
+    for part in ("ValueError", f"run_id={RUN_ID}", "first_position=0", "last_position=0"):
+        assert part in lines[0]
+    assert secret not in lines[0]
+
+
 def test_an_interrupt_while_an_update_has_delta_pages_left_leaves_it_unconfirmed() -> None:
     operations = _creates(3)
 
