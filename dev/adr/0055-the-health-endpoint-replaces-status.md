@@ -2,9 +2,9 @@
 
 **Status**: Accepted
 **Date**: 2026-11-24
-**Source**: `dev/specs/029-api-health/spec.md` (FR-001 to FR-013),
-`dev/specs/029-api-health/research.md` (R-1 to R-8),
-`dev/specs/029-api-health/contracts/health-api.md`
+**Source**: `dev/specs/archive/029-api-health/spec.md` (FR-001 to FR-013),
+`dev/specs/archive/029-api-health/research.md` (R-1 to R-8),
+`dev/specs/archive/029-api-health/contracts/health-api.md`
 
 Amends [ADR 0043](0043-the-web-interface-is-served-at-the-root-and-the-api-under-api.md): the
 unauthenticated route that 0043 names, `/api/status`, is replaced by `/api/health`, and the

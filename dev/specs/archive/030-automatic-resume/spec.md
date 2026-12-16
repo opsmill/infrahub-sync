@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-23
 
-**Status**: Draft
+**Status**: Extracted
 
 **Input**: The idea brief "Automatic resume of an interrupted apply", grilled with the user on 2026-11-23. Every
 decision in the brief was confirmed by the user. The brief continues the item "automatic resume when a worker
