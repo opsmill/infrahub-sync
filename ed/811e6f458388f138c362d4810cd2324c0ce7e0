@@ -1,0 +1,198 @@
+docs/docs/integrations/ipfabric.mdx
+  s_cf4bc2ce3b5482::t_1713b3a53b56d9 20-21
+dev/adr/0009-optional-integrations-live-in-their-own-package.md
+  s_cf4bc2ce3b5482::t_a4a816f8ed19c0 4,65-86
+docs/docs/reference/incremental-extraction.mdx
+  s_cf4bc2ce3b5482::t_21230cab0a915a 25
+docs/docs/reference/sync-http-api.mdx
+  s_cf4bc2ce3b5482::t_2507e93c6ff28b 190-191
+dev/adr/0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md
+  s_cf4bc2ce3b5482::t_3948b895b270f8 3
+docs/docs/integrations/aci.mdx
+  s_cf4bc2ce3b5482::t_bd1f5f7a6b78d7 28-29
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_cf4bc2ce3b5482::t_cbec393b9d08b8 87
+  s_cf4bc2ce3b5482::t_3436ed4d2e8876 189,195,202,213,223,263,265,268,271,273-279,301,307,318,321,324,330-331,337
+  s_cf4bc2ce3b5482::t_d8f0d60795cf4e 335
+  s_cf4bc2ce3b5482::t_fb8353680d5228 133,156,296,298,310,332-334
+  s_cf4bc2ce3b5482::t_d9dfd13f56ce0d 3,6,12-13,21-25,43,45,47,49-51,53,55,58-59,62-65,82-84,99,101,103,105,108-109,112,114,119,122,130,132,134,136,139,146,149-151,154,160,172,176-178,181
+  s_cf4bc2ce3b5482::t_f71d9a58eb54f0 155
+tests/cli/test_parity_and_closure.py
+  s_cf4bc2ce3b5482::t_5140efc5ec759a 513-520
+docs/docs/deploy/security/accounts.mdx
+  s_cf4bc2ce3b5482::t_3d2891883b5e23 22-23,34-36
+  s_cf4bc2ce3b5482::t_009a8c6e4d6c52 37
+docs/docs/integrations/prometheus.mdx
+  s_cf4bc2ce3b5482::t_3ea9ffa05afa98 233
+  s_cf4bc2ce3b5482::t_7262b573e39472 35-37
+docs/docs/media/sync-stages.svg
+  s_cf4bc2ce3b5482::t_9c4204684698cc 1
+  s_cf4bc2ce3b5482::t_c4832aabc27ccc 2-88,90-91
+  s_cf4bc2ce3b5482::t_2adb2747ff221e 89
+docs/docs/reference/glossary.mdx
+  s_cf4bc2ce3b5482::t_2507e93c6ff28b 127
+changelog/+docs-review-fixes.changed.md
+  s_cf4bc2ce3b5482::t_05e91c0a675788 1
+dev/adr/0061-only-registered-code-runs-in-a-run.md
+  s_cf4bc2ce3b5482::t_3948b895b270f8 3
+tests/compose/test_documentation.py
+  s_cf4bc2ce3b5482::t_9f6dd1cf9b1494 510-512
+docs/docs/get-started/first-sync.mdx
+  s_cf4bc2ce3b5482::t_62d120876a1099 70,75
+  s_cf4bc2ce3b5482::t_ca065830345ddc 82
+  s_cf4bc2ce3b5482::t_6696098ea3cd92 58
+dev/adr/0005-translate-run-failures-only-at-the-remote-boundary.md
+  s_cf4bc2ce3b5482::t_3948b895b270f8 3-4,79-88
+docs/docs/integrations/webex.mdx
+  s_cf4bc2ce3b5482::t_e6ec213e6f4f20 25,29
+dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md
+  s_cf4bc2ce3b5482::t_3948b895b270f8 3
+docs/docs/deploy/install/adapters.mdx
+  s_cf4bc2ce3b5482::t_e256f30136c153 47,50,52
+  s_cf4bc2ce3b5482::t_114959c019ee68 88
+  s_cf4bc2ce3b5482::t_1e8e36ef6d99fd 13
+docs/docs/integrations/msgraph.mdx
+  s_cf4bc2ce3b5482::t_735739385f2763 37
+  s_cf4bc2ce3b5482::t_2b5fe163ad1c90 243
+  s_cf4bc2ce3b5482::t_6bb3aba5b03bdd 29
+docs/docs/get-started/demo.mdx
+  s_cf4bc2ce3b5482::t_fb8353680d5228 31,41,54
+  s_cf4bc2ce3b5482::t_7334e0b9c14758 52
+  s_cf4bc2ce3b5482::t_11f98558f88dc9 27-30,32-40,42-51,53,55-57
+docs/docs/integrations/netbox.mdx
+  s_cf4bc2ce3b5482::t_7a58e0f465f032 24-29
+  s_cf4bc2ce3b5482::t_3ea9ffa05afa98 199
+docs/docs/integrations/genericrestapi.mdx
+  s_cf4bc2ce3b5482::t_3ea9ffa05afa98 260
+  s_cf4bc2ce3b5482::t_97eb871e9c6419 39
+  s_cf4bc2ce3b5482::t_ba6ca3be9b6415 41-44
+docker-compose.yml
+  s_cf4bc2ce3b5482::t_3765db0591cc2d 306
+  s_cf4bc2ce3b5482::t_ecf942393ffe4f 66-67
+  s_cf4bc2ce3b5482::t_f43573b81c4044 2,4-8,10,16-19,31-32,35,37-58,65,68,77,86-88,100,102,118,120,128-129,160,165,179-180,206,213,220,223-224,256,258,262,264,266-270,292,344
+docs/docs/guides/rest-api-without-adapter.mdx
+  s_cf4bc2ce3b5482::t_0ea5c045edc17d 84,86
+  s_cf4bc2ce3b5482::t_d69aa53fef4748 50-53
+docs/docs/integrations/overview.mdx
+  s_cf4bc2ce3b5482::t_4ef7e1c0fb963f 67
+  s_cf4bc2ce3b5482::t_fb0ce3d603d91b 12,14,16,18
+docs/docs/integrations/nautobot.mdx
+  s_cf4bc2ce3b5482::t_f52d6bce4326e3 18-19
+  s_cf4bc2ce3b5482::t_f2601ff7ea8764 129
+docs/docs/integrations/peering-manager.mdx
+  s_cf4bc2ce3b5482::t_472a17fc9fa223 51
+docs/docs/introduction/how-it-works.mdx
+  s_cf4bc2ce3b5482::t_61dd442c70198b 6-7
+  s_cf4bc2ce3b5482::t_a0c407ba97a24c 24-25,27
+  s_cf4bc2ce3b5482::t_99c81d285ae28a 26
+docs/docs/integrations/install-an-adapter.mdx
+  s_cf4bc2ce3b5482::t_5140efc5ec759a 102
+  s_cf4bc2ce3b5482::t_58464eea3bbcdb 1-20,22-23,26-77,79-86,89-101,104-106,108-131,133-138
+  s_cf4bc2ce3b5482::t_ffb84b1d88bfef 21
+  s_cf4bc2ce3b5482::t_4e52d78671b7cc 87-88
+  s_cf4bc2ce3b5482::t_6c4ee78cd80e49 107
+  s_cf4bc2ce3b5482::t_6db1e031d0f493 25
+  s_cf4bc2ce3b5482::t_2685bb9ebbe99b 24
+  s_cf4bc2ce3b5482::t_e66b0c3f45aa5e 78,103,132
+infrahub_sync/testcontainers/docker-compose.yml
+  s_cf4bc2ce3b5482::t_0be0958e460070 66-67
+  s_cf4bc2ce3b5482::t_b6981b35a66a4c 2,4-8,10,16-19,31-32,35,37-58,65,68,77,86-88,100,102,118,120,128-129,160,165,179-180,206,213,220,223-224,256,258,262,264,266-270,292,306,344
+dev/adr/0043-the-web-interface-is-served-at-the-root-and-the-api-under-api.md
+  s_cf4bc2ce3b5482::t_c809124dae6c3e 7-8
+docs/docs/guides/inventory-from-discovery.mdx
+  s_cf4bc2ce3b5482::t_8b706f49ae318b 63
+  s_cf4bc2ce3b5482::t_52d2f51404f824 28
+docs/docs/readme.mdx
+  s_cf4bc2ce3b5482::t_bff91d76df85ae 8
+dev/adr/README.md
+  s_cf4bc2ce3b5482::t_1d991f0c391a51 23,26,31-32,53,91-92,130-131,159-160,178,228,236,240,262
+  s_cf4bc2ce3b5482::t_3948b895b270f8 20,210
+docs/sidebars.ts
+  s_cf4bc2ce3b5482::t_6fc92c5fa73861 37
+dev/guidelines/documentation-vocabulary.md
+  s_cf4bc2ce3b5482::t_2507e93c6ff28b 216
+dev/adr/0054-a-package-can-be-validated-before-it-is-registered.md
+  s_cf4bc2ce3b5482::t_a4a816f8ed19c0 3-4,160-181
+docs/docs/development-stack.mdx
+  s_cf4bc2ce3b5482::t_96f63f6d5fba65 500
+  s_cf4bc2ce3b5482::t_4f1575b7be0bc7 499
+docs/docs/get-started/install.mdx
+  s_cf4bc2ce3b5482::t_255d401e3942c9 53
+  s_cf4bc2ce3b5482::t_9ca81723ac9834 107,111
+  s_cf4bc2ce3b5482::t_c2465b09d03a24 82
+  s_cf4bc2ce3b5482::t_ee550584e2ec51 100-102
+docs/docs/contributing.mdx
+  s_cf4bc2ce3b5482::t_011de0a10c813d 167,231
+docs/docs/integrations/slurpit.mdx
+  s_cf4bc2ce3b5482::t_ed84ba9f54da14 36
+  s_cf4bc2ce3b5482::t_3ea9ffa05afa98 155
+AGENTS.md
+  s_cf4bc2ce3b5482::t_adaee0f91dcc82 174-175
+  s_cf4bc2ce3b5482::t_a4a816f8ed19c0 152,154
+  s_cf4bc2ce3b5482::t_b08f2fbdaab851 151
+  s_cf4bc2ce3b5482::t_700b32b3ccf3aa 153,155
+dev/adr/0066-built-in-roles-grant-the-operations-of-an-account.md
+  s_cf4bc2ce3b5482::t_5e343c6627c7a3 3-4,97-111
+docs/docs/deploy/maintain/upgrade.mdx
+  s_cf4bc2ce3b5482::t_86a0ebafdceb93 144,147-148,198,279,293
+dev/adr/0006-resolve-remote-configurations-file-by-file.md
+  s_19cbe41d45c39f::t_c75968b4584648 3-4,69-78
+dev/adr/0007-canonical-plan-fingerprint-as-equivalence-oracle.md
+  s_19cbe41d45c39f::t_a64c730d7f2d45 3-4,55-62
+dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md
+  s_19cbe41d45c39f::t_a34c16ddb3e00f 3
+dev/adr/0029-the-development-stack-is-one-compose-file-with-profiles.md
+  s_214a4a345fc6e7::t_c349682b35722e 4,98-111
+dev/adr/0040-a-v2-configuration-converts-locally-by-v2-rules.md
+  s_a3fcb248410164::t_e76c69e4d19e1f 7,106-122
+dev/adr/0048-demo-assets-ship-in-the-wheel.md
+  s_214a4a345fc6e7::t_1a02c98d988e0f 4,62-76
+dev/adr/0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md
+  s_19cbe41d45c39f::t_4a8875aa5f1edd 3
+dev/adr/0062-an-adapter-has-one-active-version-with-history-and-activation.md
+  s_19cbe41d45c39f::t_2c239cddd349d6 3
+dev/adr/0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md
+  s_19cbe41d45c39f::t_ed935de105614d 3
+dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md
+  s_19cbe41d45c39f::t_a3e8c58e7f7f79 6,157-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ed811e6f458388f138c362d4810cd2324c0ce7e0",
+  "prompts": {},
+  "sessions": {
+    "s_19cbe41d45c39f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a566e66ce607bb2a7",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_214a4a345fc6e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ad15abb110aec6528",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a3fcb248410164": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a581fb57dde5e505c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cf4bc2ce3b5482": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7863616a-67ac-4142-9bd1-583efe1eb2cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
