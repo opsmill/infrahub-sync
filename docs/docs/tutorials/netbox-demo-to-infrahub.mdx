@@ -5,7 +5,7 @@ description: Install Infrahub Sync with Docker Compose, start a local Infrahub i
 
 By the end of this tutorial, the data of the [public NetBox demo](https://demo.netbox.dev) is in the Infrahub branch `netbox-import`, and you have opened a Proposed Change to review it. You do each step once, with real data, so that you know which part of Infrahub Sync does what before you configure a sync of your own. You start with no Infrahub Sync deployment and no schema; step 1 starts a local Infrahub if you do not have one. The tutorial takes about 30 minutes.
 
-To watch the same import without the setup steps, follow [Try Infrahub Sync with the NetBox demo](../get-started/demo.mdx). To sync your own system, follow [Run your first sync](../get-started/first-sync.mdx).
+To watch the same import without the setup steps, follow [Quick start](../get-started/demo.mdx). To sync your own system, follow [Run your first sync](../get-started/first-sync.mdx).
 
 **Prerequisites**:
 
@@ -44,11 +44,11 @@ The Infrahub web interface opens with a navigation menu on the left.
 
 Infrahub Sync runs as a service: the Sync API, a worker, Prefect, PostgreSQL and object storage, started from the Infrahub Sync container image with Docker Compose. You run the `infrahub-sync` CLI on your machine, and it sends each command to the Sync API. The worker reads NetBox and writes to Infrahub; the CLI connects to neither.
 
-Follow the **Docker Compose** tab of [Install Infrahub Sync](../get-started/install.mdx), in a new directory such as `~/infrahub-sync`:
+Follow the **Docker Compose** tab of [Install Infrahub Sync](../deploy/install/install.mdx), in a new directory such as `~/infrahub-sync`:
 
-1. [Start the service](../get-started/install.mdx#start-the-service).
-2. [Install the CLI](../get-started/install.mdx#install-the-cli), at the version of the image that the service runs.
-3. [Connect the CLI to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api), with the API token of the `admin` account, or sign in as `admin` with `infrahub-sync login`.
+1. [Start the service](../deploy/install/install.mdx#start-the-service).
+2. [Install the CLI](../deploy/install/install.mdx#install-the-cli), at the version of the image that the service runs.
+3. [Connect the CLI to the Sync API](../deploy/install/install.mdx#connect-the-cli-to-the-sync-api), with the API token of the `admin` account, or sign in as `admin` with `infrahub-sync login`.
 
 Run every remaining command from that directory, in the shell where you connected the CLI. The `admin` account is an administrator, so it can do every step of this tutorial: install the adapter, store the credentials and register the sync configuration.
 

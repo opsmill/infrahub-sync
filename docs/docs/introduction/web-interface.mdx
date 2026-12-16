@@ -91,7 +91,7 @@ Every signed-in account views configurations, runs, plans, schedules, adapters a
 
 ## Open the web interface
 
-The Sync service serves the web interface at the root of its address, on the same port as the Sync API. With Docker Compose, the address is by default `http://127.0.0.1:8001`. The web interface needs no other port, service or setting. To start the service, follow [Install Infrahub Sync](../get-started/install.mdx).
+The Sync service serves the web interface at the root of its address, on the same port as the Sync API. With Docker Compose, the address is by default `http://127.0.0.1:8001`. The web interface needs no other port, service or setting. To start the service, follow [Install Infrahub Sync](../deploy/install/install.mdx).
 
 Each person signs in with the name and password of their account. An administrator creates the account; see [Manage accounts](../deploy/security/accounts.mdx).
 
@@ -102,4 +102,4 @@ When the Sync API refuses a sign-in, the page shows "The account name or the pas
 
 The header of every page shows the signed-in account. Its menu opens **My account** and offers **Sign out**, which signs out every tab and window at the same address in this browser profile. The web interface shows the sign-in form again when your session ends, for example after 8 hours without a request; [Sign in from a workstation](../deploy/security/accounts.mdx#sign-in-from-a-workstation) lists when a session ends.
 
-The Sync API is served under `/api` on the same port, for example `http://127.0.0.1:8001/api/health`. See [Call the Sync HTTP API](../automate/http-api.mdx) for the routes, and [Connect the CLI to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api) for the address that the CLI reads.
+The Sync API is served under `/api` on the same port, for example `http://127.0.0.1:8001/api/health`. See [Call the Sync HTTP API](../automate/http-api.mdx) for the routes, and [Connect the CLI to the Sync API](../deploy/install/install.mdx#connect-the-cli-to-the-sync-api) for the address that the CLI reads.

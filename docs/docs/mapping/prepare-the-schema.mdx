@@ -3,7 +3,7 @@ title: Prepare the Infrahub schema
 description: Load the kinds, attributes and relationships that a sync configuration writes to into the Infrahub branch that receives the data, before you validate or plan a sync.
 ---
 
-The Infrahub branch that receives a sync needs a schema that defines every kind, attribute and relationship that the sync configuration maps. Infrahub Sync writes only to what the schema of that branch already holds. Registering a sync configuration does not load a schema, and the `infrahub-sync` commands do not create or change one, with one exception: `infrahub-sync demo prepare netbox` loads the schema of the NetBox demo, as [Try Infrahub Sync with the NetBox demo](../get-started/demo.mdx) describes. You load the schema into Infrahub yourself, with `infrahubctl`.
+The Infrahub branch that receives a sync needs a schema that defines every kind, attribute and relationship that the sync configuration maps. Infrahub Sync writes only to what the schema of that branch already holds. Registering a sync configuration does not load a schema, and the `infrahub-sync` commands do not create or change one, with one exception: `infrahub-sync demo prepare netbox` loads the schema of the NetBox demo, as [Quick start](../get-started/demo.mdx) describes. You load the schema into Infrahub yourself, with `infrahubctl`.
 
 NetBox and Nautobot come with a predefined data model. Infrahub holds the data model that your team defines in its schema, so a team that starts with a new Infrahub instance decides on the schema first, before any data is synced.
 

@@ -510,7 +510,7 @@ def test_netbox_tutorial_starts_and_authenticates_the_service_boundary() -> None
     text = (ROOT / "docs/docs/tutorials/netbox-demo-to-infrahub.mdx").read_text(encoding="utf-8")
 
     required = (
-        "../get-started/install.mdx#connect-the-cli-to-the-sync-api",
+        "../deploy/install/install.mdx#connect-the-cli-to-the-sync-api",
         "infrahub-sync login",
         "infrahub-sync whoami",
         "infrahub-sync credentials create netbox-token",

@@ -23,7 +23,7 @@ released image.
 Run from source builds the image for your host's own architecture, so it runs on any platform
 Docker supports, including Apple Silicon. A source build has passed the pull request checks,
 but not the release checks that each published image passes; see
-[Install Infrahub Sync](./get-started/install.mdx#two-ways-to-run-v3).
+[Install Infrahub Sync](./deploy/install/install.mdx#two-ways-to-run-v3).
 
 ### Get the source
 
@@ -137,7 +137,7 @@ already uses port 8000, export another port before you start the stack, for exam
 `export INFRAHUB_PORT=8090`. Every task reads the port from the resolved Compose file, so
 `dev.smoke` and `dev.seed` use the same value.
 
-The Sync API of this stack and of a Docker Compose installation ([Install Infrahub Sync](./get-started/install.mdx)) both
+The Sync API of this stack and of a Docker Compose installation ([Install Infrahub Sync](./deploy/install/install.mdx)) both
 default to host port 8001, which leaves port 8000 to Infrahub. To run that deployment and this
 stack at the same time, export another `SYNC_API_PORT` here or set `INFRAHUB_SYNC_API_PORT` in
 the deployment's `.env`.
@@ -453,7 +453,7 @@ To use an S3-compatible store you run instead of the bundled one, set these vari
 
 The development stack reads the credentials from `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY`, not
 from the `INFRAHUB_SYNC_S3_ACCESS_KEY` and `INFRAHUB_SYNC_S3_SECRET_KEY` of the
-Docker Compose installation ([Install Infrahub Sync](./get-started/install.mdx)). When they are unset, the Sync processes use the
+Docker Compose installation ([Install Infrahub Sync](./deploy/install/install.mdx)). When they are unset, the Sync processes use the
 bundled store's development keys. `dev.deps` prints the endpoint as the object store. If
 `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` is set while the endpoint still names the bundled store,
 `dev.deps`, `dev.api` and `dev.worker` refuse to start and name both settings.
@@ -502,160 +502,16 @@ the command that deletes it.
 
 ## Run a first sync
 
-This path imports the official NetBox demo data from a local NetBox into a branch of a local
-Infrahub started from Infrahub's own Compose file. It takes about 30 minutes, most of it the
-apply.
+[Run your first sync](./get-started/first-sync.mdx) gives the steps of a first sync: install the
+adapter, store the credentials, load the schema, register a sync configuration, then plan and apply.
+The steps are the same on the stack. `uv run invoke dev.demo` prepares the NetBox demo with one
+command, as [The demo flow](#the-demo-flow) describes.
 
-`uv run invoke dev.demo` prepares the same import with one command, on the development stack's
-own Infrahub instead of the one that step 1 starts. To follow that path, read
-[Import NetBox demo data in one command](./get-started/demo.mdx).
-
-1. Start a local Infrahub with Infrahub's own Compose file. Put it in a directory outside
-   the checkout, because the checkout's root already holds a `docker-compose.yml`, the Sync
-   operator deployment. Keep the project name `infrahub`: it names the Docker network,
-   `infrahub_default`, that the worker joins in step 5.
-
-    ```bash
-    mkdir -p ~/infrahub-local && cd ~/infrahub-local
-    curl https://infrahub.opsmill.io > docker-compose.yml
-    docker compose -p infrahub up -d --wait
-    cd -
-    ```
-
-   The first start takes a few minutes while Docker downloads the images. Infrahub then
-   answers on `http://localhost:8000`.
-
-   Infrahub's Compose file publishes port 8000 on every network interface of your machine,
-   and the admin token in step 2 and the `admin` / `infrahub` login in step 9 are published
-   defaults. On a machine that other people can reach, export `INFRAHUB_INITIAL_ADMIN_TOKEN`
-   and `INFRAHUB_INITIAL_ADMIN_PASSWORD` with values of your own before this first start,
-   because Infrahub creates the admin account only when it initializes its database. Then use
-   that token for `INFRAHUB_API_TOKEN` in step 2 and that password to log in.
-
-2. Set the Infrahub address and token. The token is the default admin token that
-   Infrahub's Compose file creates (`INFRAHUB_INITIAL_ADMIN_TOKEN`):
-
-    ```bash
-    export INFRAHUB_ADDRESS=http://localhost:8000
-    export INFRAHUB_API_TOKEN=06438eb2-8019-4776-878c-0941b1f1d1ec
-    ```
-
-3. Load the destination schema, the `infrahub/traditional-infrastructure-sot`
-   collection from the Infrahub Marketplace:
-
-    ```bash
-    uv run infrahubctl marketplace get infrahub/traditional-infrastructure-sot \
-      --collection --output-dir .netbox/schemas
-    uv run infrahubctl schema load .netbox/schemas --wait 120
-    ```
-
-   `marketplace get` can fail with `Marketplace request failed: ReadTimeout`. If it
-   does, load the copy of the same 16 files that the nightly tests use instead:
-
-    ```bash
-    uv run infrahubctl schema load tests/data/nightly_schema --wait 120
-    ```
-
-4. Start the local NetBox with the official demo data. The first start takes several
-   minutes. NetBox is published on `127.0.0.1:8082`, and the command prints the
-   `nbt_...` API token:
-
-    ```bash
-    uv run invoke netbox.seed --dataset demo
-    ```
-
-5. Export both tokens, then start the Sync stack on Infrahub's network. `dev.start` stores
-   them in the Sync API as the stored credentials `netbox-token` and `infrahub-token`, which the
-   example sync configuration names. Keep the three exports in the shell that runs the `dev` tasks. If you
-   use another shell, export all three again there:
-
-    ```bash
-    export INFRAHUB_SYNC_DEV_NETBOX_TOKEN=nbt_devnetboxkey.devnetboxseedtoken0000000000000000000000
-    export INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN="${INFRAHUB_API_TOKEN:?export INFRAHUB_API_TOKEN from step 2 first}"
-    export INFRAHUB_SYNC_DEV_INFRAHUB_NETWORK=infrahub_default
-    uv run invoke dev.start
-    ```
-
-   The worker joins NetBox's and Infrahub's Docker networks, and `dev.start` prints
-   `it reads NetBox at http://netbox:8080` and `it reaches Infrahub at http://infrahub-server:8000`.
-   `dev.start` and `dev.restart` connect the worker again each time they recreate it, and the
-   NetBox tasks do the same when NetBox is recreated. If you change a credential later, export
-   the new value and run `uv run invoke dev.start` again, or run
-   `uv run infrahub-sync credentials set <name>`. The worker is not recreated for it.
-
-6. Write a copy of the example sync configuration for this stack, and register it:
-
-    ```bash
-    uv run invoke netbox.demo-configuration --dev-stack
-    export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
-    export INFRAHUB_SYNC_API_TOKEN=infrahub-sync-dev-token
-    uv run infrahub-sync configs register .netbox/from-netbox.local.yml \
-      --reason "register local NetBox import"
-    ```
-
-   The copy, `.netbox/from-netbox.local.yml`, is `examples/netbox_to_infrahub/sync-configuration.yml`
-   with two URLs changed: the source is `http://netbox:8080`, and the destination is
-   `http://infrahub-server:8000`. These are the service names on the two networks the
-   worker joined in step 5. Inside the worker container, `localhost` is the container
-   itself. The worker uses the URLs in the registered sync configuration; environment variables such
-   as `INFRAHUB_ADDRESS` do not change them.
-
-   The output includes a `config_id` field. A synthetic example, in the format the command prints:
-
-   ```text
-   config_id: 20261005T1200-1234abcd
-   ```
-
-   Your own command prints a different value, and it is not the sync configuration name. Use the value your command
-   printed in place of `<config-id>` in the commands below. If you change the sync configuration later, register
-   the change with `configs version <config-id> <sync-configuration.yml>`. `configs register` refuses a sync configuration
-   whose name another configuration already has, and prints that `configs version` command.
-
-7. Create a destination branch and plan the import:
-
-    ```bash
-    uv run infrahubctl branch create netbox-import
-    uv run infrahub-sync plan --config-id <config-id> --version 1 \
-      --branch netbox-import --reason "plan local NetBox import"
-    ```
-
-   The plan takes about two minutes. The CLI prints the `run_id`, the `plan_checksum`,
-   and the operation counts by kind. On 2026-09-29 the plan held 1,687 creates across
-   20 kinds. The plan holds no delete for the nodes that Infrahub creates itself, such as
-   the built-in `default` IP namespace. Apply never executes a delete.
-
-8. Review the plan, then apply it by its checksum:
-
-    ```bash
-    uv run infrahub-sync runs plan <run-id>
-    uv run infrahub-sync apply <run-id> --expected-checksum <checksum> \
-      --branch netbox-import --reason "apply local NetBox import"
-    ```
-
-   The apply writes only the reviewed operations to the `netbox-import` branch. How long
-   it takes depends on the destination: against Infrahub's own Compose file on 2026-10-05,
-   an apply of 1,609 operations took 46 seconds. The CLI waits up to 30 minutes by default.
-
-9. Run the same `plan` again. After a successful apply, the new plan holds no
-   delete of the `default` namespace. Open `http://localhost:8000`, log in
-   with `admin` and `infrahub`, and select the `netbox-import` branch to browse the
-   imported objects.
-
-To stop everything and delete its data, remove the Sync stack first. While the worker is
-connected to Infrahub's network, `docker compose -p infrahub down` cannot remove that
-network and reports `Resource is still in use`.
-
-```bash
-uv run invoke dev.destroy
-uv run invoke netbox.destroy
-cd ~/infrahub-local && docker compose -p infrahub down --volumes
-```
-
-Without `--volumes`, `docker compose -p infrahub down` stops Infrahub and keeps its data.
-
-To register your own sync configuration instead of the example, continue with
-[Write a sync configuration](./mapping/write-a-configuration.mdx) and [Create, review and apply a plan](./plan-and-apply/create-review-apply.mdx).
-Use the addresses the worker container can reach, as in step 6.
+On the stack, the worker reads the addresses in the registered sync configuration, and inside the
+worker container `localhost` is the container itself. Use the addresses that the worker reaches, such
+as `http://netbox:8080` for the local NetBox and `http://infrahub-server:8000` for an Infrahub on its
+own Docker network. `uv run invoke netbox.demo-configuration --dev-stack` writes a copy of the example
+sync configuration with these two addresses, to `.netbox/from-netbox.local.yml`.
 
 ## Task reference
 

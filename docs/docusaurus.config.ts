@@ -34,7 +34,7 @@ const config: Config = {
         redirects: [
           {
             from: '/guides/installation',
-            to: '/get-started/install',
+            to: '/deploy/install/install',
           },
           {
             from: '/guides/creation',
@@ -62,7 +62,7 @@ const config: Config = {
           },
           {
             from: '/installation',
-            to: '/get-started/install',
+            to: '/deploy/install/install',
           },
           {
             from: '/tutorials/nautobot-to-existing-infrahub',
@@ -74,7 +74,7 @@ const config: Config = {
           },
           {
             from: '/quickstart-compose',
-            to: '/get-started/install',
+            to: '/deploy/install/install',
           },
           {
             from: '/adapters/aci',
@@ -286,7 +286,11 @@ const config: Config = {
           },
           {
             from: '/get-started/quickstart-compose',
-            to: '/get-started/install',
+            to: '/deploy/install/install',
+          },
+          {
+            from: '/get-started/install',
+            to: '/deploy/install/install',
           },
           {
             from: '/use-with-an-ai-agent',

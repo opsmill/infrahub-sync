@@ -653,7 +653,7 @@ records the upstream commit and the local additions.
   `tests/compose/test_compose_contract.py`, one for each file, fail on an image named by tag
   alone; the byte-equal test covers the copy. The Sync image itself is pinned by tag in the
   root file (ADR 0016) and built from the checkout in the development stack.
-  [Install Infrahub Sync](../../docs/docs/get-started/install.mdx) is the operator page.
+  [Install Infrahub Sync](../../docs/docs/deploy/install/install.mdx) is the operator page.
 - [`examples/`][src-examples] holds seventeen directories, and they are not uniform. Five —
   `aci_to_infrahub`, `custom_adapter`, `netbox_to_infrahub`,
   `prometheus_to_infrahub (node_exporter)` and `slurpit_to_infrahub` — pair a `config.yml` with

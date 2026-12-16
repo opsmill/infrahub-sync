@@ -126,7 +126,7 @@ A Sync API pod or a worker pod that the start check refuses logs what it found i
 what it expected, then exits. Kubernetes restarts the pod, with a longer delay after each failure, until the
 bootstrap Job has written the record. Read the log of the pod that stopped with
 `kubectl -n infrahub-sync logs <pod name> --previous`. For the log line and the order in which the services
-start, read [Start order and the bootstrap record](./install/overview.mdx#start-order-and-the-bootstrap-record).
+start, read [Start order and the bootstrap record](./install/install.mdx#start-order-and-the-bootstrap-record).
 
 {/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129), so this section covers only the start check. How the bootstrap Job reports a failure and how the pods report health are not documented. The maintainer of the chart can supply them. */}
 
@@ -169,7 +169,7 @@ data of a source system causes, read the Troubleshooting section of the page of 
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | Registration is refused with the finding `credential-not-found`, or a sync is refused before it starts | The sync configuration names a stored credential that does not exist. Infrahub Sync refuses a version that names a deleted credential in the same way. | An administrator or a Credential Manager creates it with `infrahub-sync credentials create NAME`, which asks for the value and does not show it. Read [Create a credential](../integrations/credentials.mdx#create-a-credential). For the other causes, read [When a run cannot get its values](../integrations/credentials.mdx#when-a-run-cannot-get-its-values). |
-| Registration is refused with the finding `missing-adapter` | No adapter is installed under the name that the sync configuration declares, or the name is misspelled. | Check the spelling and the case of the name. An Adapter Manager or an administrator installs the adapter version. Read [Install an adapter version](./install/adapters.mdx#install-an-adapter-version). |
+| Registration is refused with the finding `missing-adapter` | No adapter is installed under the name that the sync configuration declares, or the name is misspelled. | Check the spelling and the case of the name. An Adapter Manager or an administrator installs the adapter version. Read [Install a version of the adapter](../integrations/install-an-adapter.mdx#install-a-version-of-the-adapter). |
 | A sync fails with the failure type `adapter_unavailable` | The worker cannot load the adapter that the `source` of the sync configuration names. | `infrahub-sync runs show RUN_ID` prints the cause and the action. For each cause, read [When a run cannot load its adapter](./install/adapters.mdx#when-a-run-cannot-load-its-adapter). |
 | `plan` or `sync` fails with `failure type: system_unreachable`, and the log of the worker says that the name of a host is not known | The worker is not connected to the container network that holds the host that the sync configuration names. In the worker, `localhost` is the worker container itself, not the host. | Give the sync configuration an address that the worker reaches from its own network, register a new version of the sync configuration, and plan again. |
 

@@ -22,7 +22,7 @@ command-line client sends requests to that service.
 - **V3 CLI:** install it from [PyPI](https://pypi.org/project/infrahub-sync/) at the version of
   your deployment: `uv tool install "infrahub-sync==<version>"`. Until version 3.0.0,
   PyPI holds only pre-releases of V3, which pip and uv install only when you name the version. See
-  [Install the CLI](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install#install-the-cli).
+  [Install the CLI](https://feature-v3-develop.infrahub-sync.pages.dev/deploy/install/install#install-the-cli).
 - **V2** is the 2.x line on PyPI and on the `main` branch. Its documentation is at
   [docs.infrahub.app/sync](https://docs.infrahub.app/sync). To stay on V2, pin
   `infrahub-sync<3`.
@@ -62,7 +62,7 @@ Both run the same Sync service. A source build has passed the pull request check
 not the release checks that each published image passes.
 
 To run the container image, follow
-[Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install).
+[Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/deploy/install/install).
 To run from source, continue below.
 
 ---
@@ -255,7 +255,7 @@ which imports the NetBox demo data into a local Infrahub.
 
 | | |
 |---|---|
-| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/mapping/write-a-configuration) · [Create, review and apply a plan](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) |
+| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/deploy/install/install) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/mapping/write-a-configuration) · [Create, review and apply a plan](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/create-review-apply) |
 | **Full documentation** | [Infrahub Sync V3 docs](https://feature-v3-develop.infrahub-sync.pages.dev/) |
 | **All adapters** | [Choose an adapter](https://feature-v3-develop.infrahub-sync.pages.dev/integrations/overview) |
 | **Configuration reference** | [Sync configuration reference](https://feature-v3-develop.infrahub-sync.pages.dev/reference/config) · [CLI reference](https://feature-v3-develop.infrahub-sync.pages.dev/reference/cli) |

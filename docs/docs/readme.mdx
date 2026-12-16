@@ -12,7 +12,7 @@ Infrahub Sync loads infrastructure data into Infrahub from the systems where a t
 - **Keep Infrahub current from a system that another team owns.** Run the same sync configuration again whenever the source changes. Each sync plans only the differences, and an apply writes only those differences. See [Keep Infrahub current from a system another team owns](./guides/keep-in-sync.mdx).
 - **Move from NetBox or Nautobot one model at a time.** Map one model, sync it, and map the next one, while the old system stays in use. See [Migrate from NetBox or Nautobot](./guides/migrate-from-netbox-nautobot.mdx).
 - **Build inventory from what is deployed on the network.** Read the state that IP Fabric or Slurp'it discovered into Infrahub. See [Build inventory from IP Fabric or Slurp'it](./guides/inventory-from-discovery.mdx).
-- **Load real data into a trial Infrahub.** Sync the public NetBox demo into a local Infrahub to evaluate Infrahub with realistic data. See [Try Infrahub Sync with the NetBox demo](./get-started/demo.mdx).
+- **Load real data into a trial Infrahub.** Sync the public NetBox demo into a local Infrahub to evaluate Infrahub with realistic data. See [Quick start](./get-started/demo.mdx).
 
 ## Review the changes of a sync before they are written
 
@@ -37,7 +37,7 @@ You can work with Infrahub Sync in the web interface, with the CLI, with the Pyt
 
 ## Where to go next
 
-- [Try Infrahub Sync with the NetBox demo](./get-started/demo.mdx) shows a first sync before you install anything, and [Install Infrahub Sync](./get-started/install.mdx) installs the service on one server. [Run your first sync](./get-started/first-sync.mdx) follows the installation.
+- [Quick start](./get-started/demo.mdx) shows a first sync before you install anything, and [Install Infrahub Sync](./deploy/install/install.mdx) installs the service on one server. [Run your first sync](./get-started/first-sync.mdx) follows the installation.
 - [Choose an adapter](./integrations/overview.mdx) explains how to check that your system has an adapter and how to store the credentials it needs.
 - [Overview of the Mapping section](./mapping/overview.mdx) explains how to decide which source records become which nodes in Infrahub.
 - [Plan and apply a sync](./plan-and-apply/overview.mdx) explains how to view a plan and apply exactly what you saved.

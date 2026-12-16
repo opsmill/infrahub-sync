@@ -34,7 +34,7 @@ DOCUMENT_IDS = (
     "deploy/maintain/v2-to-v3",
     "deploy/observe/health",
     "deploy/observe/logs",
-    "get-started/install",
+    "deploy/install/install",
     "get-started/first-sync",
     "history-and-recovery/recover",
     "plan-and-apply/create-review-apply",
@@ -44,7 +44,7 @@ DOCUMENT_IDS = (
     "development-stack",
 )
 PAGES = [DOCS / f"{document_id}.mdx" for document_id in DOCUMENT_IDS]
-INSTALL_PAGE = DOCS / "get-started" / "install.mdx"
+INSTALL_PAGE = DOCS / "deploy" / "install" / "install.mdx"
 CONFIGURE_PAGE = DOCS / "deploy" / "install" / "configure.mdx"
 TROUBLESHOOTING = REPO_ROOT / "docs" / "docs" / "deploy" / "troubleshoot.mdx"
 SIDEBAR = REPO_ROOT / "docs" / "sidebars.ts"
@@ -420,7 +420,7 @@ def test_the_install_page_warns_that_the_default_credentials_are_public() -> Non
 
     assert warning, "the section that starts the deployment has no warning"
     assert "public" in warning.group(1)
-    assert "../deploy/install/configure.mdx" in warning.group(1)
+    assert "./configure.mdx" in warning.group(1)
     assert "Set the three required values" not in install
 
 

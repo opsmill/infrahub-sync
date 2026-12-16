@@ -66,8 +66,8 @@ key or the token is lost or changed.
 ## Replace the internal passwords
 
 For an installation that holds real data, set a random value for each of the six internal credentials
-before the first start. [Internal credentials and their defaults](#internal-credentials-and-their-defaults)
-lists them.
+before the first start. [Internal credentials](../../reference/service-settings.mdx#internal-credentials)
+lists them with their defaults.
 
 A password that is part of a database connection string must be URL-safe, and hexadecimal output is.
 To use another password, set the whole connection string; see
@@ -91,33 +91,27 @@ This section is for Docker Compose. On Kubernetes, the credentials Secret holds 
 Compose starts with no `.env`. A variable that `.env` does not set, or sets to an empty value, takes
 the default written in `docker-compose.yml`.
 
-### Account and encryption values and their defaults
+The account and encryption values, and the credentials that the services use between themselves,
+each have a public default. Replace them before the installation holds real data, as
+[Set the account and encryption values](#set-the-account-and-encryption-values) and
+[Replace the internal passwords](#replace-the-internal-passwords) describe.
+[Required secrets](../../reference/service-settings.mdx#required-secrets) and
+[Internal credentials](../../reference/service-settings.mdx#internal-credentials) give the services
+that read each variable.
 
-These defaults are public. Replace them before the installation holds real data, as
-[Set the account and encryption values](#set-the-account-and-encryption-values) describes.
-
-| Variable | Default | Used by |
-| --- | --- | --- |
-| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | `infrahub-sync-admin` | `sync-api`: the password of the `admin` account |
-| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | `infrahub-sync-admin-token` | `sync-api`: the API token of the `admin` account |
-| `INFRAHUB_SYNC_API_TOKEN` | `infrahub-sync-admin-token` | `cli`: the API token that the `cli` service presents |
-| `INFRAHUB_SYNC_ENCRYPTION_KEY` | `aW5mcmFodWItc3luYy1wdWJsaWMtZGVmYXVsdC1rZXk=` | `sync-api`: the key of stored credentials |
-| `INFRAHUB_SYNC_WORKER_TOKEN` | `infrahub-sync-worker-token` | `sync-api`, `sync-worker`: the token of the `worker` account |
-
-### Internal credentials and their defaults
-
-The services of the file use these credentials between themselves, on the network of the deployment.
-None of these services publishes a port. Each credential has a fixed default. An empty value counts as
-unset, so Compose uses the default.
-
-| Variable | Default | Used by |
-| --- | --- | --- |
-| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | `infrahub-sync-postgres-admin` | `postgres`, `db-bootstrap` |
-| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | `infrahub-sync-product` | `db-bootstrap` and the Sync services: the product database role |
-| `INFRAHUB_SYNC_PREFECT_PASSWORD` | `infrahub-sync-prefect` | `db-bootstrap`, `prefect-server`: the Prefect database role |
-| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `infrahub-sync-prefect-api` | `prefect-server` and the Sync services: the Prefect API credential |
-| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `infrahub-sync` | `object-store` and the Sync services |
-| `INFRAHUB_SYNC_S3_SECRET_KEY` | `infrahub-sync-object-store` | `object-store` and the Sync services |
+| Variable | Default |
+| --- | --- |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | `infrahub-sync-admin` |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | `infrahub-sync-admin-token` |
+| `INFRAHUB_SYNC_API_TOKEN` | `infrahub-sync-admin-token` |
+| `INFRAHUB_SYNC_ENCRYPTION_KEY` | `aW5mcmFodWItc3luYy1wdWJsaWMtZGVmYXVsdC1rZXk=` |
+| `INFRAHUB_SYNC_WORKER_TOKEN` | `infrahub-sync-worker-token` |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | `infrahub-sync-postgres-admin` |
+| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | `infrahub-sync-product` |
+| `INFRAHUB_SYNC_PREFECT_PASSWORD` | `infrahub-sync-prefect` |
+| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `infrahub-sync-prefect-api` |
+| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `infrahub-sync` |
+| `INFRAHUB_SYNC_S3_SECRET_KEY` | `infrahub-sync-object-store` |
 
 ### An example `.env`
 
@@ -170,12 +164,12 @@ EOF
 mv -f "$env_file" .env
 ```
 
-The `cli` service keeps no file between calls, so it cannot keep a sign-in session. It presents
-`INFRAHUB_SYNC_API_TOKEN` instead. Both variables default to the same public token,
-`infrahub-sync-admin-token`, so the `cli` service authenticates as `admin` with no `.env`. On a new deployment the only API token that exists is the `admin`
-token, so the script gives `INFRAHUB_SYNC_API_TOKEN` the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`.
-If you change the `admin` token, change both lines to the same value. To give the `cli` service a
-token of another account, see [Give a script an API token](../security/accounts.mdx#give-a-script-an-api-token).
+The `cli` service keeps no file between calls, so it presents `INFRAHUB_SYNC_API_TOKEN` and not a
+sign-in session. On a new deployment the only API token that exists is the `admin` token, so the script
+gives `INFRAHUB_SYNC_API_TOKEN` the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`. If you change the
+`admin` token, change both lines to the same value. [Settings of the CLI and the Python
+client](../../reference/service-settings.mdx#settings-of-the-cli-and-the-python-client) gives the
+default of `INFRAHUB_SYNC_API_TOKEN`. To give the `cli` service a token of another account, see [Give a script an API token](../security/accounts.mdx#give-a-script-an-api-token).
 
 The `admin` password is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`. You need it to sign in as
 `admin` with `infrahub-sync login`.
@@ -463,7 +457,7 @@ Then check the result on the [Check health](../observe/health.mdx) page.
 
 ## Related pages
 
-- [Install Infrahub Sync](../../get-started/install.mdx): the first start.
+- [Install Infrahub Sync](./install.mdx): the first start.
 - [Protect stored credentials and secrets](../security/secrets.mdx): the encryption key and the worker token.
 - [Trust a private certificate authority](./private-ca.mdx): a source, Infrahub or a store that uses a private certificate.
 - [Review changes in a Proposed Change](../../plan-and-apply/proposed-change.mdx): the Infrahub permissions that a scheduled sync needs.
