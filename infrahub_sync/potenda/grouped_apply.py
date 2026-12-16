@@ -262,9 +262,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
                 reason = self._walk()
                 # Every group in flight finishes, without the stop signal (research R8).
                 self._drain()
-                if self.lost is not None:
-                    # A worker thread found the write lock lost before a resend.
-                    raise self.lost
+                # A worker thread found the write lock lost before a resend.
+                self._raise_if_lost()
             except BaseException as exc:
                 # A lost write lock, an interrupt or a defect (spec FR-011a).
                 self._abort()
@@ -453,6 +452,11 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         future = executor.submit(self.destination.send_planned_group, group.writes, self.stop)
         self.in_flight[future] = group
         return None
+
+    def _raise_if_lost(self) -> None:
+        """Raise the error of a proof of the write lock that failed on a worker thread, if one did."""
+        if self.lost is not None:
+            raise self.lost
 
     def _prove(self) -> None:
         """Prove the write lock, under the lock that serializes every proof; raise a loss seen by a worker."""

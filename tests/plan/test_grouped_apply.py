@@ -53,8 +53,8 @@ from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
 from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
 from tests.adapters.test_infrahub_grouped_writes import (
     MutationTransport,
-    _alone_refused,  # noqa: PLC2701  # the answer of a transient database error
-    _shed,  # noqa: PLC2701  # the answer of a shed HTTP 429
+    _alone_refused,  # the answer of a transient database error
+    _shed,  # the answer of a shed HTTP 429
     adapter_with,
     site_create,
 )
@@ -902,7 +902,7 @@ def _queueing_executor(queued: int) -> type[ThreadPoolExecutor]:
 class _InlineExecutor(ThreadPoolExecutor):
     """An executor that answers each group before `submit` returns, as a fast destination can."""
 
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:  # noqa: ANN401
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:  # noqa: ANN401, PLR6301
         future: Future[Any] = Future()
         try:
             future.set_result(fn(*args, **kwargs))

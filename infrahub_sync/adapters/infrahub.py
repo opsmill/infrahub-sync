@@ -4235,7 +4235,7 @@ def _key_components_of_paths(node_schema: NodeSchemaAPI, paths: Sequence[str]) -
 _NUMERIC_ATTRIBUTE_KINDS = frozenset({"Number", "NumberPool", "Bandwidth", "Float", "Decimal"})
 
 
-def _numeric_attributes(node_schema: NodeSchemaAPI) -> frozenset[str]:
+def _numeric_attributes(node_schema: MainSchemaTypesAPI) -> frozenset[str]:
     """The names of the kind's attributes whose values a key compares as numbers."""
     return frozenset(
         attribute.name

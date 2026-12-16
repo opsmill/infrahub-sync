@@ -393,7 +393,12 @@ def test_a_create_whose_human_friendly_id_the_server_allocates_is_read_on_the_co
     client = DestinationClient(
         {
             TICKET_KIND: [
-                {"id": "ticket-1", "number": {"value": 7}, "name": {"value": "t-1"}, "description": {"value": "changed"}}
+                {
+                    "id": "ticket-1",
+                    "number": {"value": 7},
+                    "name": {"value": "t-1"},
+                    "description": {"value": "changed"},
+                }
             ]
         }
     )
