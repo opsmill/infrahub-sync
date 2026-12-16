@@ -1,0 +1,19 @@
+docs/docs/deploy/install/install.mdx
+  s_f88d089cb21454::t_f12cc21d77197d 227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "91ec562045fdb3cdb02176d8c7dacc88c8d7a5e9",
+  "prompts": {},
+  "sessions": {
+    "s_f88d089cb21454": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aefa1284-668f-4667-bbd6-c395b3fe8dea",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
