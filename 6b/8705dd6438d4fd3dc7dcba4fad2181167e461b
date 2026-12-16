@@ -1,0 +1,19 @@
+tests/plan/test_grouped_apply.py
+  s_f88d089cb21454::t_1de528d4c17919 1007-1008
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6b8705dd6438d4fd3dc7dcba4fad2181167e461b",
+  "prompts": {},
+  "sessions": {
+    "s_f88d089cb21454": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aefa1284-668f-4667-bbd6-c395b3fe8dea",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
