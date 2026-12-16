@@ -146,7 +146,7 @@ The settings belong to the configuration version. A plan applies only with the v
 
 ### Load on the Infrahub server
 
-Groups shorten an apply that writes many nodes, and they add load on the Infrahub server. The figures below come from one machine (macOS on Apple Silicon, Docker with 9 CPUs) and Infrahub 1.11.9, with the NetBox tier M benchmark of this repository, three repetitions or more of each case. CPU is in percent of one CPU, sampled every 2 seconds during the apply.
+Groups shorten an apply that writes many nodes, and they add load on the Infrahub server. The figures below come from one machine (macOS on Apple Silicon, Docker with 9 processor cores) and Infrahub 1.11.9, with the NetBox tier M benchmark of this repository, three repetitions or more of each case. CPU is in percent of one CPU, sampled every 2 seconds during the apply.
 
 | Case | One write at a time (1 and 1) | Groups (20 and 5) |
 |------|-------------------------------|-------------------|
@@ -159,7 +159,7 @@ Groups shorten an apply that writes many nodes, and they add load on the Infrahu
 
 - Before the apply sent such writes again, 2 of 6 first syncs with groups stopped because Infrahub refused one create with an error of its database (HTTP status 500 for that create; one message asked to retry the transaction). The apply now sends again a write that Infrahub refuses with that error: see [A database error that asks for a retry](#a-database-error-that-asks-for-a-retry). None of the first syncs at 1 and 1 stopped.
 - A sync with few changes is not shorter with groups: most of its time is spent reading the peers of each operation, one query at a time, before the operation is written.
-- On the earlier Infrahub Sync 2 adapter, the change that introduced groups ([#485](https://github.com/opsmill/infrahub-sync/pull/485)) measured, on Infrahub 1.12.5 with 9 vCPUs, the creation of 10,000 devices at 63 nodes a second before the change, 62 at 1 and 1, 289 at 20 and 5, and 422 at 20 and 16. At 20 and 16 a sync used about 4.4 CPUs on the Infrahub server and about 2 CPUs on its database, and the server answered some requests with HTTP 429.
+- On the earlier Infrahub Sync 2 adapter, the change that introduced groups ([#485](https://github.com/opsmill/infrahub-sync/pull/485)) measured, on Infrahub 1.12.5 with 9 virtual processor cores, the creation of 10,000 devices at 63 nodes a second before the change, 62 at 1 and 1, 289 at 20 and 5, and 422 at 20 and 16. At 20 and 16 a sync used about 4.4 processor cores on the Infrahub server and about 2 processor cores on its database, and the server answered some requests with HTTP 429.
 
 If other users or tools share the Infrahub server, start with small values and watch its CPU and its HTTP 429 answers. To return to one write at a time, set both settings to 1.
 
