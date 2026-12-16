@@ -1,0 +1,21 @@
+infrahub_sync/potenda/grouped_apply.py
+  s_a2212dc4701636::t_c9f341782c736c 610-625
+tests/plan/test_grouped_apply.py
+  s_a2212dc4701636::t_96c3a7a40dbd1c 1096-1117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fc08ec11031fb6a94229b1f97f503f2e68bffd3",
+  "prompts": {},
+  "sessions": {
+    "s_a2212dc4701636": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98e06a18-b370-4a90-8a67-02a217bc1e73",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
