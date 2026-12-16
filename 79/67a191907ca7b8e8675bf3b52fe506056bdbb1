@@ -1,0 +1,22 @@
+docs/docs/history-and-recovery/recover.mdx
+  s_d8da8adcf94648::t_fe6658d840d446 362
+  s_d8da8adcf94648::t_3add9ad4d4ccf0 217-218
+infrahub_sync/service/resume_view.py
+  s_d8da8adcf94648::t_0bb50a2eb2535f 58-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7967a191907ca7b8e8675bf3b52fe506056bdbb1",
+  "prompts": {},
+  "sessions": {
+    "s_d8da8adcf94648": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6170153c-03b5-4246-9336-9d218f201d55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
