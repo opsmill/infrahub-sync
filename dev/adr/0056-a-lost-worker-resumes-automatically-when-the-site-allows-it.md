@@ -2,8 +2,8 @@
 
 **Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
 **Date**: 2026-11-24, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
-**Source**: `dev/specs/030-automatic-resume/spec.md` (FR-002, FR-004, FR-008 to FR-020),
-`dev/specs/030-automatic-resume/research.md` (R1 to R5, R8 to R12, R15)
+**Source**: `dev/specs/archive/030-automatic-resume/spec.md` (FR-002, FR-004, FR-008 to FR-020),
+`dev/specs/archive/030-automatic-resume/research.md` (R1 to R5, R8 to R12, R15)
 
 ## Context
 

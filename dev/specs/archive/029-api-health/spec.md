@@ -2,7 +2,7 @@
 
 **Feature Branch**: `029-api-health`
 **Created**: 2026-11-23
-**Status**: Draft
+**Status**: Extracted
 **Input**: INFP-663 requirement 3, "Health checks for the Sync API and the workers on Compose"
 ([INFP-663](https://opsmill.atlassian.net/browse/INFP-663)). The design follows the Infrahub
 endpoint `GET /api/health` of [opsmill/infrahub#11473](https://github.com/opsmill/infrahub/pull/11473).

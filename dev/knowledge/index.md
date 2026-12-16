@@ -71,6 +71,9 @@ rules see [Guidelines](../guidelines/index.md); for step-by-step procedures see
   dependencies, the retirement of direct planning, and the Prefect behaviors that schedules depend on.
 - [Run the Sync service from source](service-from-source.md) — installing the service profile, deploying the
   service flow, starting a worker and starting the API from a repository checkout.
+- [Deployment health](deployment-health.md) — how `GET /api/health` builds its answer: the four
+  component checks, rounds and the time limit, the error categories, the shared worker liveness
+  rule, and the worker container's health check.
 
 ### Repository workflow
 
