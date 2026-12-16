@@ -152,7 +152,7 @@ Labels no longer shape the release notes — they only decide the version bump (
 
 ## Releasing Sync with the list of maintained adapters
 
-From 3.0, the Sync package carries `infrahub_sync/maintained_adapters.json`: for each adapter that OpsMill maintains in `https://github.com/opsmill/infrahub-sync-adapters`, the name, the repository, the directory, the tag (`<name>/v<version>`) and the full commit SHA of the version that this Sync release installs. A start of the Sync API installs a listed version when a new deployment needs the Infrahub adapter, or when the active version came from the listed repository and directory and cannot run under the new Sync release. The list does not name the Infrahub adapter, which is part of the Sync package, so a start of a new deployment installs no adapter.
+From 3.0, the Sync package carries `infrahub_sync/maintained_adapters.json`: for each adapter that OpsMill maintains in `https://github.com/opsmill/infrahub-sync-adapters`, the name, the repository, the directory, the tag (`<name>/v<version>`) and the full commit SHA of the version that this Sync release installs. A start of the Sync API installs a listed version when the active version came from the listed repository and directory and cannot run under the new Sync release. The list does not name the Infrahub adapter, which is part of the Sync package, so a start of a new deployment installs no adapter.
 
 The list leaves out `ipfabricsync`: one of its libraries comes from another package index, so the check below, which reads the default package index, gives `adapter-library-no-wheel` for it.
 

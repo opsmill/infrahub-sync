@@ -520,8 +520,7 @@ The product store side, in `infrahub_sync/product_store/`:
 by `invoke adapters.provided-libraries`. Sync verifies no signature of an adapter: the signature,
 its key list and the list of maintained names were removed (decision F of 2026-11-30).
 
-`tasks/adapters.py` holds `adapters.provided-libraries`. The Sync image carries no adapter and no list
-of adapters.
+`tasks/adapters.py` holds `adapters.provided-libraries`. The Sync image carries no adapter. The Sync package carries the list of maintained adapters, `maintained_adapters.json`, which a start of the Sync API reads.
 [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx) is the operator page.
 
 #### Adapter projects {#adapter-projects}
