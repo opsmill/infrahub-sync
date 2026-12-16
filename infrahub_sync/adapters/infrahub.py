@@ -411,8 +411,8 @@ _NODE_NOT_FOUND_CODE = "NODE_NOT_FOUND"
 _NODE_NOT_FOUND_HTTP_STATUS = 404
 
 
-def _proves_node_not_found(errors: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether one of the errors of an `Update` alias proves that its id matches no node.
+def _proves_node_not_found(errors: Sequence[Mapping[str, Any]], node_id: str) -> bool:
+    """Whether one of the errors of an `Update` alias proves that its own id, `node_id`, matches no node.
 
     `<Kind>Update` with an `id` that matches no node is answered with one error whose
     `extensions.code` is `NODE_NOT_FOUND` **and** whose `extensions.http_status` is 404, and
@@ -421,13 +421,20 @@ def _proves_node_not_found(errors: Sequence[Mapping[str, Any]]) -> bool:
     `wrote = False` is a claim that suppresses reconciliation. The caller passes only the
     errors whose `path[0]` is the alias of that `Update`, never the other errors of the
     answer (critique E7).
+
+    The error must also name `node_id` in `extensions.data.identifier`: Infrahub answers the
+    same code and status for a peer of the input that matches no node, with the peer's id there
+    (research R1, "A not-found peer of an update").
     """
     for error in errors:
         extensions = error.get("extensions") if isinstance(error, Mapping) else None
+        data = extensions.get("data") if isinstance(extensions, Mapping) else None
         if (
             isinstance(extensions, Mapping)
             and extensions.get("code") == _NODE_NOT_FOUND_CODE
             and extensions.get("http_status") == _NODE_NOT_FOUND_HTTP_STATUS
+            and isinstance(data, Mapping)
+            and data.get("identifier") == node_id
         ):
             return True
     return False
@@ -3784,7 +3791,11 @@ class _ParsedAnswer:
             return False
         if alias_errors:
             error = _graphql_error(errors=alias_errors, query=query, variables=variables)
-            if write.mutation.endswith("Update") and write.known_id and _proves_node_not_found(alias_errors):
+            if (
+                write.mutation.endswith("Update")
+                and write.known_id
+                and _proves_node_not_found(alias_errors, write.known_id)
+            ):
                 message = _stale_destination_id_message(write)
                 stale = StaleDestinationIdError(message)
                 stale.__cause__ = error

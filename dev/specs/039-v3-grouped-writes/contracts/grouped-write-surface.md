@@ -91,9 +91,11 @@ mutation ($v1: ..., $v2: ...) {
   with neither is unconfirmed, and an error that names no alias makes every write without an id unconfirmed.
 - A body that is not JSON, a timeout, a lost connection, or any other `infrahub_sdk.exceptions.Error`: every
   write of the group is unconfirmed.
-- A `NODE_NOT_FOUND` with `http_status` 404 in the error whose `path[0]` is the alias of an `Update`:
-  `StaleDestinationIdError`, `wrote = False`, subject to research R1. Only that error is read, never the
-  class of an exception or the other errors of the answer.
+- A `NODE_NOT_FOUND` with `http_status` 404 and `data.identifier` equal to the write's `known_id`, in the
+  error whose `path[0]` is the alias of an `Update`: `StaleDestinationIdError`, `wrote = False`, subject to
+  research R1. Only that error is read, never the class of an exception or the other errors of the answer.
+  A `NODE_NOT_FOUND` that names another id, such as a peer of the input, or no id, is Infrahub's refusal
+  with `wrote = None`.
 - A write whose alias, in an HTTP 200 answer, has one error, with `extensions.code` `UNDEFINED_ERROR` and a message that is exactly
   that of a Neo4j transient error class (research R1, today only `Neo.TransientError.Transaction.Outdated`),
   and whose `PreparedWrite.transient_resend` is true, is sent again alone, as alias `m0` of a request of

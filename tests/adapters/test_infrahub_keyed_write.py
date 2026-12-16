@@ -333,6 +333,8 @@ def not_found_error(
         extensions["code"] = code
     if http_status is not None:
         extensions["http_status"] = http_status
+    # The catalogue's payload names the id that matched no node: here the update's own id.
+    extensions["data"] = {"node_kind": SITE_KIND, "identifier": STALE_ID}
     errors: list[dict[str, Any]] = (
         [
             {"message": "one", "extensions": {"code": code}},

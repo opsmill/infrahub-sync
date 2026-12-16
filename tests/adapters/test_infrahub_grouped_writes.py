@@ -493,12 +493,41 @@ def test_a_write_limit_that_is_not_an_integer_of_at_least_one_is_refused(value: 
 # ---------------------------------------------------------------------------------------
 
 
-def _not_found(alias: str) -> dict[str, Any]:
+def _not_found(alias: str, identifier: str = DEFAULT_DESTINATION_ID, kind: str = SITE_KIND) -> dict[str, Any]:
+    """Infrahub's error for a node id that matches no node, with the payload of its catalogue (both versions)."""
     return {
-        "message": f"Unable to find the node {DEFAULT_DESTINATION_ID} / {SITE_KIND} in the database.",
+        "message": f"Unable to find the node {identifier} / {kind} in the database.",
         "path": [alias],
-        "extensions": {"code": "NODE_NOT_FOUND", "http_status": 404},
+        "extensions": {
+            "code": "NODE_NOT_FOUND",
+            "http_status": 404,
+            "data": {"node_kind": kind, "identifier": identifier},
+        },
     }
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _not_found("m0", identifier="0f8d1b6e-peer-id-of-the-input", kind=TEAM_KIND),
+        {
+            "message": f"Unable to find the node {DEFAULT_DESTINATION_ID} / {SITE_KIND} in the database.",
+            "path": ["m0"],
+            "extensions": {"code": "NODE_NOT_FOUND", "http_status": 404},
+        },
+    ],
+    ids=["a-peer-id-of-the-input", "no-identifier"],
+)
+def test_node_not_found_that_does_not_name_the_update_id_is_infrahubs_refusal(error: dict[str, Any]) -> None:
+    """A peer of the input that matches no node is answered with the same code and status, naming the peer."""
+    answer = {"data": {"m0": None}, "errors": [error]}
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(answer))
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_update(), peers, 0)], threading.Event())
+
+    assert outcome.refused == {0: Refusal(message=error["message"], wrote=None)}
+    assert not isinstance(outcome.errors[0], StaleDestinationIdError)
+    assert isinstance(outcome.errors[0], GraphQLError)
 
 
 def test_node_not_found_on_the_update_alias_is_a_stale_id_proven_not_written() -> None:
