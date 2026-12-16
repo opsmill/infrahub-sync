@@ -54,6 +54,7 @@ from tests.adapters.test_infrahub_planned_write import (
     rendered_related_id,
     rendered_relationship_ids,
 )
+from tests.helpers.infrahub_group_post import use_recording_client
 from tests.plan.artifact_fixtures import CONFIG_VERSION, write_artifact
 from tests.plan.ownership_fixtures import granted_ownership
 
@@ -178,8 +179,8 @@ def test_writable_rule_key_allows_repeated_writes_with_a_read_only_display_id() 
             assert match is not None, "The actual SDK mutation must carry the writable key."
             hostname = match.group(1)
             node_id = self.persisted.setdefault(hostname, f"saved-node-{len(self.persisted) + 1}")
-            self.events.append(("mutation", ("TestRuleUpsert", query)))
-            return {"TestRuleUpsert": {"ok": True, "object": {"id": node_id}}}
+            self.events.append(("mutation", ("TestRuleCreate", query)))
+            return {"TestRuleCreate": {"ok": True, "object": {"id": node_id}}}
 
         def read_back(self, hostname: str) -> list[str]:
             """Query the simulated destination by its persisted writable key."""
@@ -189,13 +190,14 @@ def test_writable_rule_key_allows_repeated_writes_with_a_read_only_display_id() 
     stateful_client = StatefulRuleClient()
     stateful_client.schema.set_cache(BranchSchema(hash="fixture", nodes=dict(adapter.schema)))
     adapter.client = stateful_client
+    use_recording_client(adapter, stateful_client)
     operation = make_operation(kind="TestRule", identity={"hostname": "edge-1"}, payload={"hostname": "edge-1"})
 
     first = adapter.apply_planned_operation(operation=operation, peers=peers)
     second = adapter.apply_planned_operation(operation=operation, peers=peers)
 
     assert first == second
-    assert stateful_client.mutation_names == ["TestRuleUpsert", "TestRuleUpsert"]
+    assert stateful_client.mutation_names == ["TestRuleCreate", "TestRuleCreate"]
     assert stateful_client.read_back("edge-1") == [first]
 
 
@@ -218,7 +220,7 @@ def test_read_only_hfid_relationship_accepts_a_complete_writable_constraint() ->
 
     adapter.apply_planned_operation(operation=operation, peers=PeerResolver(adapter))
 
-    assert client.mutation_names == [f"{DEVICE_KIND}Upsert"]
+    assert client.mutation_names == [f"{DEVICE_KIND}Create"]
 
 
 def update_operation(
@@ -266,7 +268,7 @@ def test_an_update_renders_a_scalar_top_level_id_equal_to_the_recorded_destinati
 
     adapter.apply_planned_operation(operation=operation, peers=peers)
 
-    assert client.mutation_names == [f"{SITE_KIND}Upsert"], "One convergent upsert, as for any operation."
+    assert client.mutation_names == [f"{SITE_KIND}Update"], "One keyed Update, as for any update (spec 039)."
     _name, query = client.mutations[0]
     assert top_level_scalar_id(query) == DESTINATION_ID
 
@@ -331,6 +333,8 @@ def not_found_error(
         extensions["code"] = code
     if http_status is not None:
         extensions["http_status"] = http_status
+    # The catalogue's payload names the id that matched no node: here the update's own id.
+    extensions["data"] = {"node_kind": SITE_KIND, "identifier": STALE_ID}
     errors: list[dict[str, Any]] = (
         [
             {"message": "one", "extensions": {"code": code}},
@@ -481,7 +485,7 @@ def test_a_create_on_a_no_hfid_kind_with_a_covered_constraint_is_written() -> No
     )
 
     assert adapter.apply_planned_operation(operation=operation, peers=peers) == NODE_ID
-    assert client.mutation_names == [f"{CONSTRAINED_KIND}Upsert"]
+    assert client.mutation_names == [f"{CONSTRAINED_KIND}Create"]
 
 
 def test_a_create_on_a_no_hfid_kind_with_a_partially_covered_constraint_is_refused() -> None:
@@ -584,7 +588,7 @@ def test_an_update_missing_an_hfid_component_still_reaches_the_recorded_id_write
     operation = update_operation(kind=ORPHAN_KIND, identity={"name": "orphan-a"}, payload={"name": "orphan-a"})
 
     assert adapter.apply_planned_operation(operation=operation, peers=peers) == NODE_ID
-    assert client.mutation_names == [f"{ORPHAN_KIND}Upsert"], "The update is written, not refused."
+    assert client.mutation_names == [f"{ORPHAN_KIND}Update"], "The update is written, not refused."
     _name, query = client.mutations[0]
     assert top_level_scalar_id(query) == DESTINATION_ID
 

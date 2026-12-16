@@ -59,7 +59,25 @@ PORT_SCHEMA = NodeSchemaAPI(
     ],
     relationships=[],
 )
-LOCAL_SCHEMAS: dict[str, NodeSchemaAPI] = {**SCHEMAS, PORT_KIND: PORT_SCHEMA}
+# A human-friendly ID on a value the server allocates (`number` is read only): a ticket is created
+# through its uniqueness constraint on `name`, so a create of it is read on `name`, as the resume reads it.
+TICKET_KIND = "TestTicket"
+TICKET_SCHEMA = NodeSchemaAPI(
+    id="ticket-schema",
+    name="Ticket",
+    namespace="Test",
+    label="Ticket",
+    default_filter="name__value",
+    human_friendly_id=["number__value"],
+    uniqueness_constraints=[["name__value"]],
+    attributes=[
+        AttributeSchemaAPI(id="ticket-number", name="number", kind=AttributeKind.NUMBER, read_only=True),
+        AttributeSchemaAPI(id="ticket-name", name="name", kind=AttributeKind.TEXT, optional=False, unique=True),
+        AttributeSchemaAPI(id="ticket-description", name="description", kind=AttributeKind.TEXT, optional=True),
+    ],
+    relationships=[],
+)
+LOCAL_SCHEMAS: dict[str, NodeSchemaAPI] = {**SCHEMAS, PORT_KIND: PORT_SCHEMA, TICKET_KIND: TICKET_SCHEMA}
 
 
 def _site_update(description: str = "planned") -> Any:  # noqa: ANN401
@@ -368,6 +386,34 @@ def test_a_create_keyed_across_a_relationship_is_matched_on_its_resolved_peer() 
     assert read.node is not None
     assert read.planned_peers == {"site": frozenset({"site-a-id"})}
     assert compare_planned_operation(on_site_a, read) == "matches"
+
+
+def test_a_create_whose_human_friendly_id_the_server_allocates_is_read_on_the_constraint_its_create_covers() -> None:
+    """`verify` reads a create on the key the resume's existence check uses, so an existing ticket is not missing."""
+    client = DestinationClient(
+        {
+            TICKET_KIND: [
+                {
+                    "id": "ticket-1",
+                    "number": {"value": 7},
+                    "name": {"value": "t-1"},
+                    "description": {"value": "changed"},
+                }
+            ]
+        }
+    )
+    adapter = make_adapter(client)
+    adapter.schema[TICKET_KIND] = TICKET_SCHEMA
+    operation = make_operation(
+        kind=TICKET_KIND, identity={"name": "t-1"}, payload={"name": "t-1", "description": "planned"}
+    )
+
+    reads = adapter.read_planned_nodes([operation])
+
+    assert compare_planned_operation(operation, reads[operation.operation_id]) == "differs"
+    [query] = client.node_reads(TICKET_KIND)
+    assert query["name__values"] == ["t-1"]
+    assert not any(name.startswith("number") for name in query if name.endswith(("__values", "__value")))
 
 
 def test_a_create_whose_key_peer_does_not_exist_is_missing() -> None:

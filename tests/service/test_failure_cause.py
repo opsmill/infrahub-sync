@@ -30,8 +30,13 @@ from infrahub_sync.client.models import (
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
 from infrahub_sync.plan.errors import OperationApplyFailedError
-from infrahub_sync.plan.models import ApplyRecord
-from infrahub_sync.potenda import InvalidRecord, SideLoadError
+from infrahub_sync.plan.models import ApplyRecord, FailedOperation
+from infrahub_sync.potenda import (
+    GROUPED_UNCERTAIN_NEXT_ACTION,
+    InvalidRecord,
+    SideLoadError,
+    _grouped_failure_text,  # noqa: PLC2701  # the grouped apply's next action
+)
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError
 from infrahub_sync.runtime_schema.errors import DestinationBranchNotFoundError
 from infrahub_sync.service.failure_cause import (
@@ -40,6 +45,7 @@ from infrahub_sync.service.failure_cause import (
     MAX_DESTINATION_RESPONSE_READ_BYTES,
     RESUMABLE_WRITE_NEXT_ACTION,
     adapter_load_details,
+    failed_operations_evidence,
     failure_record,
     operator_cause,
     resumable_next_action,
@@ -618,6 +624,19 @@ def test_the_resume_advice_skips_a_failure_fixed_in_the_source(inner: BaseExcept
     exc = _from(OperationApplyFailedError("failed", apply_record=ApplyRecord(failed_operation="op_1")), inner)
 
     assert resumable_next_action(exc, (), declarations=PACKAGED_DECLARATIONS) == expected
+
+
+def test_a_grouped_apply_with_an_unconfirmed_write_names_a_resume() -> None:
+    """A group request that timed out keeps its saved plan: the new-plan advice gives way to verify, then resume."""
+    inner = ServerNotResponsiveError(url="https://infrahub.example.test", timeout=5)
+    record = ApplyRecord(unconfirmed_operations=("op_1",))
+    _summary, _reach, next_action = _grouped_failure_text(inner, record, destination=None)
+    exc = _from(OperationApplyFailedError("failed", apply_record=record, next_action=next_action), inner)
+
+    assert next_action == GROUPED_UNCERTAIN_NEXT_ACTION
+    assert resumable_next_action(exc, (), declarations=PACKAGED_DECLARATIONS) == {
+        "next_action": RESUMABLE_WRITE_NEXT_ACTION
+    }
 
 
 def test_the_next_action_of_a_version_that_is_not_valid_names_configs_version_and_schedules_change() -> None:
@@ -1295,3 +1314,34 @@ def test_each_failed_write_type_decided_by_a_status_records_the_body(status: int
 
     assert recorded["failure_type"] == failure_type
     assert recorded["destination_response"] == _REQUIRED
+
+
+def test_the_refused_operations_of_a_failure_record_are_redacted_and_capped() -> None:
+    """Spec 039 T023: whatever the destination stored, the record holds no secret and no long text."""
+    secret = "a-run-secret-value-0123456789"  # noqa: S105  # a test value
+    record = ApplyRecord(
+        failed_operations=(
+            FailedOperation(
+                operation_id="op-1",
+                wrote=None,
+                message=f"Refused {secret} " + "y" * 5000,
+                action="create",
+                kind="DcimDevice",
+                identity={"name": "z" * 500},
+            ),
+        )
+    )
+
+    (failed,) = failed_operations_evidence(record, [secret])
+
+    assert secret not in failed["message"]
+    assert failed["message"].startswith("Refused ***")
+    assert len(failed["message"]) <= MAX_REJECTED_WRITE_MESSAGE
+    assert len(failed["identity"]["name"]) <= 128
+    assert (failed["operation_id"], failed["action"], failed["kind"], failed["wrote"], failed["sent"]) == (
+        "op-1",
+        "create",
+        "DcimDevice",
+        None,
+        True,
+    )

@@ -595,7 +595,10 @@ $ infrahub-sync runs cancel [OPTIONS] {run_id}
 Resume an interrupted apply from the run&#x27;s saved position, after a `verify` passed.
 
 The resume applies the rest of the run&#x27;s saved plan in a new execution on the same run. It writes
-the plan&#x27;s values over every operation that `verify` reported as differing from the plan.
+the plan&#x27;s values over every update that `verify` reported as differing from the plan. On an
+Infrahub destination, it reads before each create whether a node already holds the create&#x27;s
+key: it creates the node when none does, writes over the node when this import wrote it, and
+otherwise refuses the create before it writes anything.
 
 **Usage**:
 

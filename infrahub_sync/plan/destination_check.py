@@ -97,7 +97,7 @@ def comparable_value(value: Any) -> Any:
         return str(value)
 
 
-def _decimal_value(value: Any) -> Decimal | None:
+def decimal_value(value: Any) -> Decimal | None:
     """Return a number read in any form as an exact `Decimal`, or `None` when it is not a finite number.
 
     A float is taken by its shortest representation, so a planned 1.1 equals a `Decimal("1.1")`
@@ -127,8 +127,8 @@ def _attribute_holds(planned: Any, read: Any) -> bool:
     so 42 matches 42.0 and "1.50" matches 1.5. Any other value compares by `comparable_value`.
     """
     if isinstance(planned, float):
-        expected = _decimal_value(planned)
-        return expected is not None and _decimal_value(read) == expected
+        expected = decimal_value(planned)
+        return expected is not None and decimal_value(read) == expected
     return comparable_value(read) == comparable_value(planned)
 
 

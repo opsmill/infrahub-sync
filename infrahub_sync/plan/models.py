@@ -772,7 +772,53 @@ class PlanSummary(BaseModel):
 
 
 @dataclass(frozen=True)
-class ApplyRecord:
+class FailedOperation:
+    """One operation that Infrahub or a check refused during an apply (spec 039, data-model.md).
+
+    `wrote` is `False` when the refusal is proven not to have written, and `None` when that is
+    not known; `True` is never set. `message` is Infrahub's message for the operation, or the
+    refusal's, and never holds the request's variables. `action`, `kind` and `identity` are read
+    from the plan. `sent` is `False` for an operation that was not sent, or not sent again after
+    a shed HTTP 429, because the apply stopped: neither Infrahub nor a check refused it, and it
+    wrote nothing (`wrote` is `False`). It stays in `failed_operations`, so the saved position
+    and the resume treat it as before.
+    """
+
+    operation_id: str
+    wrote: bool | None
+    message: str
+    action: str
+    kind: str
+    identity: Mapping[str, Any]
+    sent: bool = True
+
+    def __post_init__(self) -> None:
+        """Refuse `wrote = True`, and an operation not sent whose `wrote` is not `False`."""
+        if self.wrote is not None and self.wrote is not False:
+            msg = f"FailedOperation {self.operation_id!r}: wrote must be False or None, not {self.wrote!r}."
+            raise ValueError(msg)
+        if not self.sent and self.wrote is not False:
+            msg = (
+                f"FailedOperation {self.operation_id!r}: an operation not sent (sent=False) wrote nothing, "
+                f"so wrote must be False, not {self.wrote!r}."
+            )
+            raise ValueError(msg)
+
+    def as_summary(self) -> dict[str, Any]:
+        """Render the operation as one object of the `failed_operations` summary key."""
+        return {
+            "operation_id": self.operation_id,
+            "action": self.action,
+            "kind": self.kind,
+            "identity": dict(self.identity),
+            "wrote": self.wrote,
+            "sent": self.sent,
+            "message": self.message,
+        }
+
+
+@dataclass(frozen=True)
+class ApplyRecord:  # pylint: disable=too-many-instance-attributes
     """What one apply did, handed from the engine to its caller (FR-017, FR-020, AD062, AD069).
 
     Not an artifact record — nothing here is written to `plan/`. It is the value
@@ -807,6 +853,67 @@ class ApplyRecord:
     # key, and not part of the record's equality.
     operations_written: int | None = dataclass_field(default=None, compare=False)
     failed_operation_detail: Mapping[str, Any] | None = dataclass_field(default=None, compare=False)
+    # Spec 039 (data-model.md): each operation Infrahub or a check refused, and each operation
+    # sent whose outcome is not known, both in plan order; and the highest plan position this
+    # execution sent, `None` when it sent nothing. With groups, `applied_operations` can hold
+    # operations after `failed_operation`.
+    failed_operations: tuple[FailedOperation, ...] = ()
+    unconfirmed_operations: tuple[str, ...] = ()
+    last_sent_position: int | None = None
+    # The writes the destination sent again, alone, after Infrahub refused them with a transient
+    # database error (the product owner's decision of 2026-12-15); 0 when it sent none.
+    transient_resends: int = 0
+
+    def __post_init__(self) -> None:
+        """Derive `failed_operation` and `failed_operation_wrote` from the two lists (spec 039).
+
+        `failed_operation` is the first operation, in plan order, of `failed_operations` and
+        `unconfirmed_operations`. The record holds no positions, so it derives the operation only
+        when one list is set; when both are, the engine, which knows the order, names it. Its
+        `wrote` is always read from the list that holds it (`None` for an unconfirmed one), so
+        the record cannot contradict itself. A record without either list keeps the values it
+        was given, as the one-at-a-time loop builds it.
+        """
+        if self.last_sent_position is not None and self.last_sent_position < 0:
+            msg = f"ApplyRecord: last_sent_position must be at least 0, not {self.last_sent_position}."
+            raise ValueError(msg)
+        if self.transient_resends < 0:
+            msg = f"ApplyRecord: transient_resends must be at least 0, not {self.transient_resends}."
+            raise ValueError(msg)
+        if not self.failed_operations and not self.unconfirmed_operations:
+            return
+        named = self.failed_operation
+        if named is None:
+            if self.failed_operations and self.unconfirmed_operations:
+                msg = (
+                    "ApplyRecord: name failed_operation when both failed_operations and unconfirmed_operations "
+                    "are set; the record holds no positions to order them."
+                )
+                raise ValueError(msg)
+            named = self.failed_operations[0].operation_id if self.failed_operations else self.unconfirmed_operations[0]
+            object.__setattr__(self, "failed_operation", named)
+        else:
+            given_wrote = self.failed_operation_wrote
+            wrote = self._wrote_of(named)
+            if given_wrote is not None and given_wrote is not wrote:
+                msg = (
+                    f"ApplyRecord: failed_operation_wrote {given_wrote!r} contradicts the record of "
+                    f"{named!r}, whose wrote is {wrote!r}."
+                )
+                raise ValueError(msg)
+        object.__setattr__(self, "failed_operation_wrote", self._wrote_of(named))
+
+    def _wrote_of(self, identifier: str) -> bool | None:
+        """The `wrote` value of one operation of the two lists; refuse an operation in neither."""
+        for failed in self.failed_operations:
+            if failed.operation_id == identifier:
+                return failed.wrote
+        if identifier in self.unconfirmed_operations:
+            return None
+        msg = (
+            f"ApplyRecord: failed_operation {identifier!r} is in neither failed_operations nor unconfirmed_operations."
+        )
+        raise ValueError(msg)
 
     @property
     def skipped_delete_count(self) -> int:
@@ -834,14 +941,21 @@ class ApplyRecord:
         id-keyed upsert, which creates nothing. Reporting those as possibly-partial made
         every such refusal indistinguishable from a real interruption and sent an operator
         to reconcile a destination that was never touched (S6).
+
+        With groups (spec 039), any refused operation whose `wrote` is not `False`, and any
+        operation whose outcome is not known, also make the marker true.
         """
-        return self.failed_operation is not None and self.failed_operation_wrote is not False
+        if self.failed_operation is not None and self.failed_operation_wrote is not False:
+            return True
+        return bool(self.unconfirmed_operations) or any(failed.wrote is not False for failed in self.failed_operations)
 
     def as_summary_keys(self) -> dict[str, Any]:
         """Render the record as the run-summary keys, ready to merge (AD062).
 
         Two JSON arrays of identifiers, one integer, the failing identifier or `null`, and
-        the partial-write marker, under the key names below. This method is the only place
+        the partial-write marker, under the key names below; and, since spec 039, the refused
+        operations (one object each), the unconfirmed identifiers, the last sent position or
+        `null`, and the count of resends after a transient database error. This method is the only place
         those names are written. Every key is always present: "nothing was applied" and
         "nothing failed" must be readable from the run rather than inferred from an absent
         key.
@@ -853,6 +967,10 @@ class ApplyRecord:
             "failed_operation": self.failed_operation,
             "failed_operation_wrote": self.failed_operation_wrote,
             "may_have_partially_written": self.may_have_partially_written,
+            "failed_operations": [failed.as_summary() for failed in self.failed_operations],
+            "unconfirmed_operations": list(self.unconfirmed_operations),
+            "last_sent_position": self.last_sent_position,
+            "transient_resends": self.transient_resends,
         }
 
 

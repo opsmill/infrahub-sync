@@ -1,0 +1,972 @@
+{
+  "source": "The file dev/specs/039-table-comparison-core/measurements/netbox-tiers.json at commit 4cc8a25d1693d01d9b9c04bb34d4c69ead5299a0, on the branch of an abandoned prototype of a Rust comparison core (not merged). That branch was deleted, so the commit may no longer be available on GitHub; the figures are kept in this file.",
+  "note": "An extract, copied without change of value: the NetBox tier M records of the v3 engine that spec 039 uses as its baseline. before_rust_prototype is the engine before that prototype; delivery_1 and delivery_2 are two commits of the prototype. Every record was measured on Infrahub 1.11.9 on macOS on Apple Silicon (Docker virtual machine with 9 CPUs).",
+  "cold": {
+    "before_rust_prototype (5519fff)": [
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "cold",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 32.236702,
+        "apply_seconds": 269.529383,
+        "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "cold",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 41.945997,
+        "apply_seconds": 407.783789,
+        "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      }
+    ],
+    "delivery_1 (5f037c9)": [
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "cold",
+        "repetition": 1,
+        "commit": "5f037c90b039988637e41a9c50c0f4f0879002ea",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 29.856832,
+        "apply_seconds": 265.240882,
+        "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "cold",
+        "repetition": 1,
+        "commit": "5f037c90b039988637e41a9c50c0f4f0879002ea",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 32.532937,
+        "apply_seconds": 264.35814,
+        "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      }
+    ],
+    "delivery_2 (faf8a4a)": [
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "cold",
+        "repetition": 1,
+        "commit": "faf8a4ab5b6ba667904090b6ad0a27af50a1e14d",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 28.837094,
+        "apply_seconds": 258.786811,
+        "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "cold",
+        "repetition": 1,
+        "commit": "faf8a4ab5b6ba667904090b6ad0a27af50a1e14d",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 30.255675,
+        "apply_seconds": 261.766921,
+        "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "cold",
+        "repetition": 1,
+        "commit": "faf8a4ab5b6ba667904090b6ad0a27af50a1e14d",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 28.544984,
+        "apply_seconds": 265.067842,
+        "operations_digest": "c2b49f7265e1ac3db06493207a5097f2a339f1b9ae7a68680269930f6c13c15a",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      }
+    ]
+  },
+  "warm_and_changed": {
+    "before_rust_prototype": [
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "warm",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 33.884504,
+        "apply_seconds": 0.442699,
+        "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "warm",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 36.296532,
+        "apply_seconds": 0.454733,
+        "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "warm",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 28.536928,
+        "apply_seconds": 0.441317,
+        "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "changed",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 33.754649,
+        "apply_seconds": 12.858958,
+        "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4814,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2405,
+          "IpamNamespace": 7,
+          "IpamPrefix": 302,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "changed",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 36.693656,
+        "apply_seconds": 12.740251,
+        "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4814,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2405,
+          "IpamNamespace": 7,
+          "IpamPrefix": 302,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "changed",
+        "repetition": 1,
+        "commit": "5519fff24d3f93f5c8395e81974529186341173a",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 35.807631,
+        "apply_seconds": 13.101402,
+        "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4814,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2405,
+          "IpamNamespace": 7,
+          "IpamPrefix": 302,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      }
+    ],
+    "delivery_2": [
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "warm",
+        "repetition": 1,
+        "commit": "3bfae31ef9d10618a1f8c6c754709cdca79bb33c",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 34.773703,
+        "apply_seconds": 0.501688,
+        "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "warm",
+        "repetition": 1,
+        "commit": "3bfae31ef9d10618a1f8c6c754709cdca79bb33c",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 29.308571,
+        "apply_seconds": 0.498437,
+        "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "warm",
+        "repetition": 1,
+        "commit": "3bfae31ef9d10618a1f8c6c754709cdca79bb33c",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 30.259201,
+        "apply_seconds": 0.471286,
+        "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4800,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2400,
+          "IpamNamespace": 7,
+          "IpamPrefix": 300,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "changed",
+        "repetition": 1,
+        "commit": "3bfae31ef9d10618a1f8c6c754709cdca79bb33c",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 29.313394,
+        "apply_seconds": 12.624906,
+        "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4814,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2405,
+          "IpamNamespace": 7,
+          "IpamPrefix": 302,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "changed",
+        "repetition": 1,
+        "commit": "3bfae31ef9d10618a1f8c6c754709cdca79bb33c",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 30.435975,
+        "apply_seconds": 13.179906,
+        "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4814,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2405,
+          "IpamNamespace": 7,
+          "IpamPrefix": 302,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      },
+      {
+        "line": "v3",
+        "tier": "M",
+        "scenario": "changed",
+        "repetition": 1,
+        "commit": "3bfae31ef9d10618a1f8c6c754709cdca79bb33c",
+        "infrahub_version": "1.11.9",
+        "plan_seconds": 37.264488,
+        "apply_seconds": 12.234549,
+        "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+        "problems": 0,
+        "left_out": 0,
+        "kept": 0,
+        "status": "ok",
+        "infrahub_counts": {
+          "BuiltinTag": 40,
+          "DcimCircuit": 40,
+          "DcimDevice": 800,
+          "DcimDeviceType": 12,
+          "DcimPlatform": 6,
+          "InterfaceLag": 800,
+          "InterfacePhysical": 4814,
+          "InterfaceVirtual": 800,
+          "IpamAggregate": 12,
+          "IpamIPAddress": 2405,
+          "IpamNamespace": 7,
+          "IpamPrefix": 302,
+          "IpamRouteTarget": 12,
+          "IpamVLAN": 120,
+          "IpamVLANGroup": 6,
+          "IpamVRF": 6,
+          "LocationRack": 30,
+          "LocationSite": 10,
+          "OrganizationManufacturer": 4,
+          "OrganizationProvider": 6,
+          "OrganizationRIR": 3
+        }
+      }
+    ]
+  },
+  "warm_and_changed_median_and_range": {
+    "warm": {
+      "before_rust_prototype": {
+        "plan_seconds": {
+          "median": 33.88,
+          "min": 28.54,
+          "max": 36.3
+        },
+        "source_read": {
+          "median": 23.78,
+          "min": 23.53,
+          "max": 23.89
+        },
+        "destination_read": {
+          "median": 12.92,
+          "min": 12.49,
+          "max": 13.93
+        },
+        "comparing": {
+          "median": 0.44,
+          "min": 0.28,
+          "max": 0.46
+        },
+        "checking": {
+          "median": 0.37,
+          "min": 0.36,
+          "max": 0.54
+        },
+        "saving": {
+          "median": 0.22,
+          "min": 0.21,
+          "max": 0.22
+        },
+        "waiting": {
+          "median": 8.26,
+          "min": 3.22,
+          "max": 10.72
+        },
+        "preparing": {
+          "median": 0.69,
+          "min": 0.68,
+          "max": 0.69
+        },
+        "peak_rss_mb": {
+          "median": 603.27,
+          "min": 581.57,
+          "max": 614.07
+        },
+        "wall_seconds": {
+          "median": 34.68,
+          "min": 29.2,
+          "max": 36.91
+        }
+      },
+      "delivery_2": {
+        "plan_seconds": {
+          "median": 30.26,
+          "min": 29.31,
+          "max": 34.77
+        },
+        "source_read": {
+          "median": 25.01,
+          "min": 24.28,
+          "max": 25.14
+        },
+        "destination_read": {
+          "median": 12.37,
+          "min": 12.0,
+          "max": 15.23
+        },
+        "comparing": {
+          "median": 0.03,
+          "min": 0.03,
+          "max": 0.03
+        },
+        "checking": {
+          "median": 0.34,
+          "min": 0.34,
+          "max": 0.4
+        },
+        "saving": {
+          "median": 0.21,
+          "min": 0.21,
+          "max": 0.21
+        },
+        "waiting": {
+          "median": 4.64,
+          "min": 2.98,
+          "max": 8.32
+        },
+        "preparing": {
+          "median": 0.69,
+          "min": 0.67,
+          "max": 0.7
+        },
+        "peak_rss_mb": {
+          "median": 447.75,
+          "min": 439.14,
+          "max": 453.34
+        },
+        "wall_seconds": {
+          "median": 31.38,
+          "min": 30.3,
+          "max": 35.84
+        }
+      },
+      "operations_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actions": {
+        "create": 0,
+        "delete": 0,
+        "update": 0
+      },
+      "deletes_recorded_not_executed": 0
+    },
+    "changed": {
+      "before_rust_prototype": {
+        "plan_seconds": {
+          "median": 35.81,
+          "min": 33.75,
+          "max": 36.69
+        },
+        "source_read": {
+          "median": 25.24,
+          "min": 24.19,
+          "max": 25.82
+        },
+        "destination_read": {
+          "median": 12.0,
+          "min": 11.92,
+          "max": 12.05
+        },
+        "comparing": {
+          "median": 0.76,
+          "min": 0.75,
+          "max": 0.76
+        },
+        "checking": {
+          "median": 2.07,
+          "min": 2.02,
+          "max": 2.09
+        },
+        "saving": {
+          "median": 0.23,
+          "min": 0.23,
+          "max": 0.23
+        },
+        "waiting": {
+          "median": 6.78,
+          "min": 4.19,
+          "max": 8.66
+        },
+        "preparing": {
+          "median": 0.69,
+          "min": 0.69,
+          "max": 0.71
+        },
+        "peak_rss_mb": {
+          "median": 622.66,
+          "min": 614.12,
+          "max": 624.69
+        },
+        "wall_seconds": {
+          "median": 49.87,
+          "min": 47.6,
+          "max": 49.88
+        }
+      },
+      "delivery_2": {
+        "plan_seconds": {
+          "median": 30.44,
+          "min": 29.31,
+          "max": 37.26
+        },
+        "source_read": {
+          "median": 23.61,
+          "min": 23.26,
+          "max": 23.86
+        },
+        "destination_read": {
+          "median": 12.29,
+          "min": 12.0,
+          "max": 12.7
+        },
+        "comparing": {
+          "median": 0.28,
+          "min": 0.28,
+          "max": 0.28
+        },
+        "checking": {
+          "median": 2.09,
+          "min": 2.04,
+          "max": 2.41
+        },
+        "saving": {
+          "median": 0.22,
+          "min": 0.22,
+          "max": 0.23
+        },
+        "waiting": {
+          "median": 3.83,
+          "min": 2.44,
+          "max": 9.72
+        },
+        "preparing": {
+          "median": 0.7,
+          "min": 0.67,
+          "max": 0.71
+        },
+        "peak_rss_mb": {
+          "median": 470.79,
+          "min": 468.73,
+          "max": 476.62
+        },
+        "wall_seconds": {
+          "median": 44.3,
+          "min": 42.13,
+          "max": 49.76
+        }
+      },
+      "operations_digest": "99a537e26e2a1b8a51b9b67d206769f5b28ff90377e3529297cd891cede07635",
+      "actions": {
+        "create": 21,
+        "delete": 0,
+        "update": 71
+      },
+      "deletes_recorded_not_executed": 11
+    }
+  },
+  "warm_and_changed_how": [
+    "Tier M, scenarios warm and changed, three repetitions each on each line, the two lines in turn. A warm cell first runs and checks an unmeasured cold sync, then measures a second sync with no source change; a changed cell applies the fixed 1 % NetBox changes after that cold sync, then measures a sync.",
+    "Same runner, wrapper and dumps as the other runs. The wrapper also keeps the 'Read path' lines that the worker logged during the measured sync (docker logs since the start of that sync) and stores them as read_paths with each record. The engine before the Rust comparison prototype logs no such line."
+  ]
+}

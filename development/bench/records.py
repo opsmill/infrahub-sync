@@ -264,6 +264,10 @@ class ResultRecord:
     left_out: int | None = None
     kept: int | None = None
     problems: int | None = None
+    # The destination write settings the cell registered (spec 039, research R12): None when the
+    # option was not given and the sync configuration's default applied. Kept on a failed record too.
+    write_batch_size: int | None = None
+    write_concurrency: int | None = None
 
     def append(self, path: Path) -> None:
         """Append exactly one JSON line, clearing times and plan step fields on every invalid result."""
@@ -283,16 +287,28 @@ class ResultRecord:
 
 
 def medians(path: Path) -> list[dict[str, Any]]:
-    """Compare valid medians only within the same harness, mapping, and destination image."""
+    """Compare valid medians only within the same harness, mapping, and destination image.
+
+    The write settings are part of the identity of a run, not of the cell: a v2 record carries
+    none, so a v3 run of each setting is compared with the same v2 median in its own row.
+    """
     if not path.exists():
         return []
-    cells: dict[tuple[str, str, str, str, str, str], dict[tuple[str, str, str, str], list[float]]] = defaultdict(
-        lambda: defaultdict(list)
-    )
+    cells: dict[
+        tuple[str, str, str, str, str, str],
+        dict[tuple[str, str, str, str, int | None, int | None], list[float]],
+    ] = defaultdict(lambda: defaultdict(list))
     for line in path.read_text(encoding="utf-8").splitlines():
         record = json.loads(line)
         if record["status"] == "ok" and record["wall_seconds"] is not None:
-            identity = record["line"], record["version"], record["commit"], record["variant"]
+            identity = (
+                record["line"],
+                record["version"],
+                record["commit"],
+                record["variant"],
+                record.get("write_batch_size"),
+                record.get("write_concurrency"),
+            )
             provenance = (
                 record.get("harness_commit") or "",
                 record.get("mapping_sha256") or "",
@@ -319,6 +335,8 @@ def medians(path: Path) -> list[dict[str, Any]]:
                         "v3_version": f"{right[1]}@{right[2]}" if right else None,
                         "v2_seconds": median(identities[left]) if left else None,
                         "v3_seconds": median(identities[right]) if right else None,
+                        "v3_write_batch_size": right[4] if right else None,
+                        "v3_write_concurrency": right[5] if right else None,
                     }
                 )
     return rows

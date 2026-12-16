@@ -188,6 +188,21 @@ def test_build_client_of_a_registered_configuration_reads_no_worker_variable(mon
     assert client.config.tls_insecure is False
 
 
+@pytest.mark.parametrize(("variable", "expected"), [(None, 10), ("7", 7)])
+def test_build_client_keeps_the_sdk_resends_after_http_429(
+    monkeypatch: pytest.MonkeyPatch, variable: str | None, expected: int
+) -> None:
+    """The branch review reads `INFRAHUB_RATE_LIMIT_MAX_RETRIES`, else the SDK's 10, as before spec 039."""
+    monkeypatch.delenv("INFRAHUB_RATE_LIMIT_MAX_RETRIES", raising=False)
+    if variable is not None:
+        monkeypatch.setenv("INFRAHUB_RATE_LIMIT_MAX_RETRIES", variable)
+    settings = {"url": "http://infrahub.invalid:8000", "token": TOKEN, "_infrahub_sync_registered_context": True}
+
+    client = build_client(settings, RUN_BRANCH)
+
+    assert client.config.rate_limit_max_retries == expected
+
+
 def test_build_client_without_a_token_is_a_missing_credential(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("INFRAHUB_API_TOKEN", raising=False)
     settings = {"url": "http://infrahub.invalid:8000", "_infrahub_sync_registered_context": True}

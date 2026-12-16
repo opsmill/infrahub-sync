@@ -114,7 +114,7 @@ loading either side, so it has no model instances to call. It dispatches to one 
 
 ```python
 def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolver) -> str:
-    """Execute one planned operation convergently. Returns the destination node id."""
+    """Execute one planned operation, returning the destination node id."""
 ```
 
 It is one of **two** members of that surface — `PlannedWriteDestination` in
@@ -135,8 +135,8 @@ Other commands, including plan review, are unaffected. `infrahub` is the only ad
 implements the surface. The declaration of an installed adapter states the role `source` only, so no
 installed adapter can be a destination.
 
-An implementation must execute the single recorded operation convergently (a re-apply must not
-duplicate), return the destination node id, resolve every relationship peer through the
+An implementation must execute the single recorded operation without duplicating a node on a re-apply
+(the Infrahub adapter refuses a create of a node that exists, ADR 0075), return the destination node id, resolve every relationship peer through the
 supplied `peers` resolver rather than through any loaded store, and **decline a `delete`** by
 raising `SkippedDeleteOperation` instead of executing it. That last obligation is defensive:
 the engine filters deletes out of its own apply loop and never dispatches one to the write

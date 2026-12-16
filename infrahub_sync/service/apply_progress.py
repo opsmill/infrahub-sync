@@ -90,6 +90,16 @@ class StoreApplyProgressObserver:
         self._first_failure_at: float | None = None
         # Set once the store answers that the execution ended; never cleared.
         self._execution_ended = False
+        # `batch_size x concurrency` of a grouped apply, saved with each marker (spec 039).
+        self._group_span: int | None = None
+
+    def uses_group_span(self, span: int) -> None:
+        """Record the group span of a grouped apply, so each saved marker carries it (spec 039, T029).
+
+        Optional for an observer: the grouped apply calls it once before its first group when it
+        is present. An apply without groups never calls it, and its markers carry no span.
+        """
+        self._group_span = span
 
     def committed(self, index: int, operation: PlannedOperation) -> None:
         """Remember the committed operation, and save when 500 commits or 30 seconds passed."""
@@ -147,6 +157,7 @@ class StoreApplyProgressObserver:
                 total=self._total,
                 start_after=self._start_after,
                 saved_at=self._now(),
+                group_span=self._group_span,
             )
             stored = self._projection.record_apply_progress(self._run_id, self._flow_run_id, marker)
         except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught

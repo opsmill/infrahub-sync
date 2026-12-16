@@ -34,6 +34,7 @@ from infrahub_sync.client.models import (
     SchedulePage,
     ScheduleResource,
     VerifyRunRequest,
+    stage_failure_resource,
 )
 from infrahub_sync.product_store.models import PrefectExecutionLink, ProductRun
 from infrahub_sync.service.models import public_run_resource
@@ -1039,3 +1040,47 @@ def test_health_report_accepts_any_number_and_order_of_components() -> None:
         "object_store",
         "database",
     ]
+
+
+def test_a_stage_failure_reads_the_grouped_apply_keys() -> None:
+    """Spec 039, contracts/apply-record.md "Client model"."""
+    record = stage_failure_resource(
+        {
+            "stage": "apply",
+            "failed_operations": [
+                {
+                    "operation_id": "op-1",
+                    "action": "create",
+                    "kind": "DcimDevice",
+                    "identity": {"name": "edge-01"},
+                    "wrote": None,
+                    "message": "m" * 5000,
+                }
+            ],
+            "unconfirmed_operations": ["op-2", "op-3"],
+            "last_sent_position": 4219,
+        }
+    )
+
+    assert record is not None
+    assert record.failed_operations[0].operation_id == "op-1"
+    assert record.failed_operations[0].wrote is None
+    assert len(record.failed_operations[0].message or "") == 5000, "A long message never drops the record."
+    assert record.unconfirmed_operations == ("op-2", "op-3")
+    assert record.last_sent_position == 4219
+
+
+def test_a_stage_failure_recorded_before_grouped_writes_has_their_defaults() -> None:
+    record = stage_failure_resource(
+        {
+            "stage": "apply",
+            "failed_operation": "op-1",
+            "failed_operation_wrote": None,
+            "failed_operation_detail": {"action": "update", "kind": "DcimDevice", "identity": {"name": "edge-01"}},
+        }
+    )
+
+    assert record is not None
+    assert record.failed_operations == ()
+    assert record.unconfirmed_operations == ()
+    assert record.last_sent_position is None

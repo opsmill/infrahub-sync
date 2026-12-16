@@ -20,19 +20,24 @@ from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.exceptions import GraphQLError, ServerNotResponsiveError
 
 from infrahub_sync import DiffSyncMixin, IncrementalConfig, resolve_effective_diffsync_flags
-from infrahub_sync.infrahub_errors import cause_chain, classify_infrahub_error
+from infrahub_sync.infrahub_errors import cause_chain, classify_infrahub_error, quotable_text
 from infrahub_sync.load_report import source_record_id
 
 # These plan imports are cheap; imports that reach pyarrow stay deferred below.
 from infrahub_sync.plan.config_version import resolve_config_version, validate_config_version
 from infrahub_sync.plan.errors import (
     ApplyRecordInvariantError,
+    CreateKeyAmbiguousError,
+    CreateKeyUnfilterableError,
+    CreateNodeExistsError,
     LeftOutConfirmationRequiredError,
     OperationApplyFailedError,
     PlanArtifactError,
     PlanFormatApplyUnsupportedError,
     PlanVerificationError,
     SkippedDeleteOperation,
+    StaleDestinationIdError,
+    WriteRequestShedError,
 )
 from infrahub_sync.plan.models import (
     ACTIONS,
@@ -42,6 +47,7 @@ from infrahub_sync.plan.models import (
     ordered_checks,
 )
 from infrahub_sync.plan.write_surface import (
+    GroupedWriteDestination,
     LineageResolvingDestination,
     PlannedWriteDestination,
     destination_builtin_node_ids,
@@ -546,6 +552,7 @@ if TYPE_CHECKING:
     from infrahub_sync.cache.cursors import CursorState
     from infrahub_sync.plan.models import PlanManifest, PlannedOperation, PreWriteCheck, VerificationFailure
     from infrahub_sync.plan.ownership import WriteOwnership
+    from infrahub_sync.plan.peer_resolver import PeerResolver
     from infrahub_sync.plan.reader import LoadedPlan, RawPlanArtifact
     from infrahub_sync.potenda.apply_progress import ApplyProgressObserver
     from infrahub_sync.potenda.plan_step import PlanStepObserver, PlanStepPartName
@@ -696,7 +703,7 @@ def _validate_infrahub_plan_payload(
     return True
 
 
-def _failure_reach_and_remedy(exc: Exception, *, record: ApplyRecord) -> tuple[str, str | None]:
+def _failure_reach_and_remedy(exc: Exception | None, *, record: ApplyRecord) -> tuple[str, str | None]:
     """How far the failing operation got, and what the operator should do about it.
 
     Three cases, and the message and the next action have to agree on which one it is.
@@ -728,6 +735,122 @@ def _failure_reach_and_remedy(exc: Exception, *, record: ApplyRecord) -> tuple[s
         "this operation may itself have written part of its change before failing — re-applying the plan converges it",
         None,
     )
+
+
+# The refusals of a grouped apply that name their own remedy: each proves its operation wrote
+# nothing, and each needs a new plan rather than the same plan applied again (spec 039).
+_REFUSALS_WITH_OWN_REMEDY: tuple[type[PlanArtifactError], ...] = (
+    StaleDestinationIdError,
+    CreateKeyAmbiguousError,
+    CreateKeyUnfilterableError,
+    CreateNodeExistsError,
+    WriteRequestShedError,
+)
+# How many refused operations the message of a grouped apply lists before it counts the others.
+_LISTED_REFUSALS = 5
+# The longest part of a refusal's message, or of an identity value, that the failure's message quotes.
+_LISTED_MESSAGE_TEXT = 200
+_LISTED_NAME_TEXT = 128
+
+# The next action of a grouped apply whose record holds an operation that may have written.
+# Applying the same plan again is not a remedy: its `Create` of a node that now exists is refused.
+GROUPED_UNCERTAIN_NEXT_ACTION = (
+    "Nothing was rolled back: the operations applied stay written, and an operation that was refused "
+    "or not confirmed may have written part of its change. Resolve the underlying error, then re-run "
+    "`plan` and apply the new plan: a new plan records as an update each node that already exists in "
+    "Infrahub."
+)
+
+
+def _listed_operation(operation_id: str, action: str, kind: str, identity: Mapping[str, Any]) -> str:
+    """One operation as the failure's message names it: id, action, kind and identity, each capped."""
+    parts = " ".join(
+        f"{quotable_text(str(key), limit=_LISTED_NAME_TEXT)}={quotable_text(str(value), limit=_LISTED_NAME_TEXT)}"
+        for key, value in identity.items()
+    )
+    named = f"{operation_id} {action} {kind}"
+    return f"{named} {parts}" if parts else named
+
+
+def _refused_operations_text(record: ApplyRecord) -> str:
+    """The refused operations of a grouped apply: the first five with their message, then a count (FR-011).
+
+    Built from the record only: each message there is already redacted and capped by the
+    destination, and is quoted again here, shorter. Never from an exception's text, which can
+    hold the request and its variables.
+    """
+    refused = [failed for failed in record.failed_operations if failed.sent]
+    not_sent = len(record.failed_operations) - len(refused)
+    # An operation not sent because the apply stopped is counted apart: nothing refused it.
+    unsent_text = f"{not_sent} operation(s) were not sent because the apply stopped" if not_sent else ""
+    if not refused:
+        return unsent_text
+    listed = "; ".join(
+        f"{_listed_operation(failed.operation_id, failed.action, failed.kind, failed.identity)} "
+        f"({quotable_text(failed.message, limit=_LISTED_MESSAGE_TEXT)})"
+        for failed in refused[:_LISTED_REFUSALS]
+    )
+    more = len(refused) - _LISTED_REFUSALS
+    text = f"{len(refused)} operation(s) were refused: {listed}" + (f"; and {more} more" if more > 0 else "")
+    if any(failed.action == "create" and failed.wrote is not False for failed in refused):
+        text += ". For each refused create: if its node already exists in Infrahub, a new plan records it as an update"
+    return f"{text}. {unsent_text}" if unsent_text else text
+
+
+def _grouped_reach_and_remedy(exc: Exception | None, *, record: ApplyRecord) -> tuple[str, str]:
+    """How far the operations of a grouped apply got, and the next action (spec 039, FR-011, research R9).
+
+    Read from the whole record, not from the named operation alone: with groups, the first
+    failed operation can be proven not written while a later one was refused or not confirmed.
+    No case tells the operator to apply the same plan again: its `Create` of a node that now
+    exists is refused, which the one-at-a-time loop's "re-applying converges it" did not foresee.
+    """
+    named_wrote = record.failed_operation_wrote
+    if named_wrote is False:
+        reach = "this operation wrote nothing"
+    elif record.failed_operation in record.unconfirmed_operations:
+        reach = "the destination did not confirm whether this operation was written"
+    else:
+        reach = "the destination refused this operation, and whether it wrote part of its change is not known"
+    unconfirmed = len(record.unconfirmed_operations)
+    if unconfirmed and record.failed_operation not in record.unconfirmed_operations:
+        reach += f"; {unconfirmed} operation(s) sent were not confirmed and may have written"
+    elif unconfirmed > 1:
+        reach += f"; {unconfirmed} operation(s) sent were not confirmed in all"
+    if not record.may_have_partially_written:
+        if isinstance(exc, _REFUSALS_WITH_OWN_REMEDY):
+            return reach, exc.next_action
+        return reach, OperationApplyFailedError.NOT_WRITTEN_NEXT_ACTION
+    if isinstance(exc, GraphQLError) and _uniqueness_refusal_summary(exc) is not None:
+        return reach, OperationApplyFailedError.UNIQUENESS_NEXT_ACTION
+    return reach, GROUPED_UNCERTAIN_NEXT_ACTION
+
+
+def _grouped_failure_text(
+    exc: Exception | None, record: ApplyRecord, *, destination: str | None
+) -> tuple[str, str, str | None]:
+    """The summary, reach and next action of the failed operation a grouped apply names (spec 039).
+
+    `exc` is the exception of the operation: raised by its preparation, or given by its group's
+    answer (`GroupOutcome.errors`), so the summary, the uniqueness summary and the cause chain are
+    those of the one-at-a-time loop. `None` when there is none: the summary then says only whether
+    the destination refused the write or did not confirm it, because the refusal's text is the
+    destination's (the record holds it, in `failed_operations`). The reach lists the refused
+    operations (FR-011).
+    """
+    if exc is not None:
+        summary = _operational_failure_summary(exc, destination=destination)
+    elif record.failed_operation in record.unconfirmed_operations:
+        summary = "a write whose outcome the destination did not confirm"
+    elif any(failed.operation_id == record.failed_operation and not failed.sent for failed in record.failed_operations):
+        summary = "a write not sent because the apply stopped"
+    else:
+        summary = "a refusal by the destination"
+    reach, next_action = _grouped_reach_and_remedy(exc, record=record)
+    refused = _refused_operations_text(record)
+    if refused:
+        reach = f"{reach}. {refused}"
+    return summary, reach, next_action
 
 
 def _report_progress(progress: ApplyProgressObserver | None, report: Callable[[ApplyProgressObserver], object]) -> bool:
@@ -1739,6 +1862,7 @@ class Potenda:
         confirm_left_out: bool = False,
         progress: ApplyProgressObserver | None = None,
         start_after: int | None = None,
+        resume: bool = False,
     ) -> ApplyRecord:
         """Apply this run's saved plan artifact to the destination, and return what it did.
 
@@ -1762,6 +1886,11 @@ class Potenda:
         `applied` with the skipped identifiers, their count, and one `WARNING` naming that
         count — pinned at that level because `--quiet` floors the package logger there
         (FR-016, FR-017, AD055, AD089).
+
+        A destination with grouped writes (`GroupedWriteDestination`, spec 039) is applied in
+        groups at every limit (`grouped_apply.apply_in_groups`); any other destination one
+        operation at a time (`_apply_one_at_a_time`). Both return the same record and raise the
+        same errors.
 
         This method **writes no run file** (AD069). It returns the record; the CLI is the
         single writer and merges `as_summary_keys()` into `run_file.summary` before saving.
@@ -1794,6 +1923,10 @@ class Potenda:
                 neither dispatched nor recorded by this apply, recorded deletes included;
                 every pre-write check still runs on the whole plan first (research R6).
                 `None` applies the plan from its first operation.
+            resume: The apply is the service's resume stage (spec 039, research R10). A grouped
+                destination then checks each create against the destination before it sends it.
+                Not derived from `start_after`: a resume whose stopped execution saved no
+                position starts at the first operation and still checks.
 
         Returns:
             The `ApplyRecord`: the ordered applied identifiers (whose final element is
@@ -1890,6 +2023,106 @@ class Potenda:
         # writes those again and counts them once, as its own.
         written_before = sum(operation.action != "delete" for operation in operations[:first])
 
+        if isinstance(destination, GroupedWriteDestination):
+            # Spec 039 (FR-023): a destination with grouped writes is always applied in groups, at
+            # every limit; with limits 1 and 1 each group holds one operation, so the resume's
+            # check of its creates runs at every setting.
+            from functools import partial
+
+            from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
+
+            completed = apply_in_groups(
+                destination=destination,
+                operations=operations,
+                first=first,
+                peers=peers,
+                ownership=ownership,
+                run_id=run_id,
+                written_before=written_before,
+                hooks=ApplyHooks(
+                    operational=_operational_apply_failures(destination_name),
+                    report=partial(_report_progress, progress),
+                    summarize=partial(_operational_failure_summary, destination=destination_name),
+                    describe=partial(_grouped_failure_text, destination=destination_name),
+                ),
+                resume=resume,
+            )
+        else:
+            completed = self._apply_one_at_a_time(
+                destination=destination,
+                operations=operations,
+                first=first,
+                peers=peers,
+                ownership=ownership,
+                progress=progress,
+                run_id=run_id,
+                written_before=written_before,
+                destination_name=destination_name,
+            )
+        applied = list(completed.applied_operations)
+        skipped_deletes = list(completed.skipped_delete_operations)
+
+        # The closing proof, before anything may record this apply as complete: a hold
+        # lost after the last operation means nobody can say the destination was left as
+        # the plan describes, so it must not become a success.
+        try:
+            ownership.after_final_operation()
+        except BaseException as exc:
+            exc.apply_record = completed  # ty: ignore[unresolved-attribute]
+            raise
+
+        # AFTER the loop and off the rejection path (AD069): a partial apply breaks both
+        # clauses by construction, so checking unconditionally would replace a clear
+        # destination-rejection message with an invariant error, and checking inside the
+        # loop would fail on the first iteration.
+        # A resume accounts only for the operations after `start_after`; the ones before it are
+        # in the record of the execution that reached them (R6).
+        planned_ids = {operation.operation_id for operation in operations[first:]}
+        recorded_ids = set(applied) | set(skipped_deletes)
+        expected_count = loaded.manifest.operations_count - first
+        if recorded_ids != planned_ids or len(applied) + len(skipped_deletes) != expected_count:
+            msg = (
+                f"The apply of run {run_id!r} completed but its record does not account for the plan: "
+                f"{len(applied)} applied and {len(skipped_deletes)} delete(s) skipped against "
+                f"{expected_count} recorded operation(s) to apply; "
+                f"{sorted(planned_ids - recorded_ids)} are in neither set and "
+                f"{sorted(recorded_ids - planned_ids)} are in no plan."
+            )
+            # The **real** record travels with it: every non-delete operation above was
+            # written before this check ran, so an empty one would misreport a fully applied
+            # run as having applied nothing.
+            raise ApplyRecordInvariantError(msg, apply_record=completed)
+
+        if skipped_deletes:
+            logger.warning(
+                "Apply of run %s: %d recorded delete operation(s) were not executed. Applying deletes "
+                "is not supported; their identifiers are recorded on the run under "
+                "'skipped_delete_operations'.",
+                run_id,
+                len(skipped_deletes),
+            )
+
+        return completed
+
+    def _apply_one_at_a_time(  # pylint: disable=too-many-arguments  # one keyword per input of the loop
+        self,
+        *,
+        destination: PlannedWriteDestination,
+        operations: Sequence[PlannedOperation],
+        first: int,
+        peers: PeerResolver,
+        ownership: WriteOwnership,
+        progress: ApplyProgressObserver | None,
+        run_id: str,
+        written_before: int,
+        destination_name: str | None,
+    ) -> ApplyRecord:
+        """Apply the operations from `first` one at a time, for a destination without grouped writes.
+
+        The loop of `apply_plan` before spec 039, unchanged: see `apply_plan` for the rules it keeps.
+        Returns the record of a completed loop; raises as `apply_plan` documents.
+        """
+        operations_total = len(operations)
         applied: list[str] = []
         skipped_deletes: list[str] = []
         for index in range(first, operations_total):
@@ -1985,47 +2218,6 @@ class Potenda:
             skipped_delete_operations=tuple(skipped_deletes),
             operations_written=written_before + len(applied),
         )
-
-        # The closing proof, before anything may record this apply as complete: a hold
-        # lost after the last operation means nobody can say the destination was left as
-        # the plan describes, so it must not become a success.
-        try:
-            ownership.after_final_operation()
-        except BaseException as exc:
-            exc.apply_record = completed  # ty: ignore[unresolved-attribute]
-            raise
-
-        # AFTER the loop and off the rejection path (AD069): a partial apply breaks both
-        # clauses by construction, so checking unconditionally would replace a clear
-        # destination-rejection message with an invariant error, and checking inside the
-        # loop would fail on the first iteration.
-        # A resume accounts only for the operations after `start_after`; the ones before it are
-        # in the record of the execution that reached them (R6).
-        planned_ids = {operation.operation_id for operation in operations[first:]}
-        recorded_ids = set(applied) | set(skipped_deletes)
-        expected_count = loaded.manifest.operations_count - first
-        if recorded_ids != planned_ids or len(applied) + len(skipped_deletes) != expected_count:
-            msg = (
-                f"The apply of run {run_id!r} completed but its record does not account for the plan: "
-                f"{len(applied)} applied and {len(skipped_deletes)} delete(s) skipped against "
-                f"{expected_count} recorded operation(s) to apply; "
-                f"{sorted(planned_ids - recorded_ids)} are in neither set and "
-                f"{sorted(recorded_ids - planned_ids)} are in no plan."
-            )
-            # The **real** record travels with it: every non-delete operation above was
-            # written before this check ran, so an empty one would misreport a fully applied
-            # run as having applied nothing.
-            raise ApplyRecordInvariantError(msg, apply_record=completed)
-
-        if skipped_deletes:
-            logger.warning(
-                "Apply of run %s: %d recorded delete operation(s) were not executed. Applying deletes "
-                "is not supported; their identifiers are recorded on the run under "
-                "'skipped_delete_operations'.",
-                run_id,
-                len(skipped_deletes),
-            )
-
         return completed
 
     def check_plan(

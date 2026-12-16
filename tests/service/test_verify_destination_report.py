@@ -188,7 +188,8 @@ def test_the_window_holds_the_next_500_operations_when_the_last_save_succeeded()
 
     report = _report(run, operations, _Reader())
 
-    assert _reported_positions(report, operations) == list(range(100, 100 + UNCERTAIN_AFTER_SUCCESSFUL_SAVE))
+    # 500 commits, plus a group span of 1 when the marker records none (spec 039).
+    assert _reported_positions(report, operations) == list(range(100, 100 + UNCERTAIN_AFTER_SUCCESSFUL_SAVE + 1))
 
 
 def test_the_window_counts_500_commits_when_recorded_deletes_sit_between_them() -> None:
@@ -199,7 +200,7 @@ def test_the_window_counts_500_commits_when_recorded_deletes_sit_between_them() 
     report = _report(run, operations, _Reader())
 
     creates_after_the_marker = [index for index in range(100, 1_200) if operations[index].action != "delete"]
-    assert _reported_positions(report, operations) == creates_after_the_marker[:UNCERTAIN_AFTER_SUCCESSFUL_SAVE]
+    assert _reported_positions(report, operations) == creates_after_the_marker[: UNCERTAIN_AFTER_SUCCESSFUL_SAVE + 1]
 
 
 def test_the_progress_view_counts_recorded_deletes_inside_the_window_as_uncertain() -> None:
@@ -212,8 +213,9 @@ def test_the_progress_view_counts_recorded_deletes_inside_the_window_as_uncertai
     )
 
     assert view is not None
-    # 500 creates and the 166 recorded deletes between them: positions 100 to 765.
-    assert [(entry.committed, entry.uncertain, entry.not_reached) for entry in view.by_kind] == [(100, 666, 434)]
+    # 500 creates, one more for the group span of 1 (spec 039), and the 166 recorded deletes
+    # between them: positions 100 to 766.
+    assert [(entry.committed, entry.uncertain, entry.not_reached) for entry in view.by_kind] == [(100, 667, 433)]
 
 
 @pytest.mark.parametrize(
@@ -290,7 +292,8 @@ def test_a_running_resume_shows_the_next_500_after_its_own_marker_as_uncertain()
     )
 
     assert view is not None
-    assert [(entry.committed, entry.uncertain, entry.not_reached) for entry in view.by_kind] == [(200, 500, 500)]
+    # 500 commits, plus a group span of 1 when the marker records none (spec 039).
+    assert [(entry.committed, entry.uncertain, entry.not_reached) for entry in view.by_kind] == [(200, 501, 499)]
 
 
 def test_an_older_failure_record_without_an_execution_identifier_does_not_bound_the_window() -> None:
@@ -604,3 +607,35 @@ def test_a_defect_in_the_destination_read_records_its_class_and_never_its_text(
     assert LEAKED_ADDRESS not in json.dumps(stored.results)
     assert LEAKED_ADDRESS not in caplog.text
     assert harness.writes == []
+
+
+def test_the_window_of_a_grouped_failure_record_ends_at_its_last_sent_position() -> None:
+    """Spec 039, T030: the record the worker stores (`as_summary_keys`) ends the window past the failing operation."""
+    from infrahub_sync.plan.models import ApplyRecord, FailedOperation
+
+    operations = _operations(60)
+    failing = operations[14]
+    record = ApplyRecord(
+        applied_operations=tuple(
+            operation.operation_id for index, operation in enumerate(operations[:40]) if index != 14
+        ),
+        failed_operation=failing.operation_id,
+        operations_total=len(operations),
+        failed_operations=(
+            FailedOperation(
+                operation_id=failing.operation_id,
+                wrote=None,
+                message="Refused",
+                action="create",
+                kind=KIND,
+                identity=dict(failing.identity),
+            ),
+        ),
+        last_sent_position=39,
+    )
+    failure = {"error_type": "OperationApplyFailedError", **record.as_summary_keys()}
+    run = _interrupted_run(operations, marker=9, failure=failure)
+
+    report = _report(run, operations, _Reader())
+
+    assert _reported_positions(report, operations) == list(range(10, 40))

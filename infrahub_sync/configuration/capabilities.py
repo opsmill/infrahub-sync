@@ -27,6 +27,7 @@ from infrahub_sync.adapter_files.declaration import (
 )
 
 from .infrahub_lineage import validate_infrahub_lineage_settings
+from .infrahub_write_settings import infrahub_positive_int_setting, infrahub_write_setting_checks
 from .models import _SETTING_NAME, SyncConfiguration, ValidationFinding, is_renderable_setting_path
 
 AdapterRole = Literal["source", "destination"]
@@ -173,20 +174,6 @@ def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[s
     return selected
 
 
-def infrahub_positive_int_setting(name: str, value: object) -> int | None:
-    """Return the integer setting `name` of the Infrahub adapter, or None when it is not set.
-
-    Raises:
-        ValueError: The setting is not an integer of at least 1.
-    """
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        msg = f"Infrahub adapter setting '{name}' must be an integer of at least 1, got {value!r}"
-        raise ValueError(msg)
-    return value
-
-
 def _validate_infrahub_settings(
     sync_configuration: SyncConfiguration, role: AdapterRole
 ) -> tuple[ValidationFinding, ...]:
@@ -206,6 +193,8 @@ def _validate_infrahub_settings(
             "invalid-max-concurrent-execution",
             lambda: infrahub_positive_int_setting("max_concurrent_execution", settings["max_concurrent_execution"]),
         ),
+        # The write settings of spec 039 (contracts/infrahub-write-settings.md).
+        *infrahub_write_setting_checks(settings),
         # A valid list of 3.0.0a7 registers and has no effect: an adapter validator reports errors only.
         ("parallel_read_kinds", "invalid-parallel-read-kinds", lambda: infrahub_parallel_read_kinds(settings, mapped)),
     )
