@@ -187,8 +187,8 @@ request body other than the password fields of the sign-in and password routes b
 ### Roles and permissions
 
 Every account other than `worker` holds the permissions below, with or without a role. They let
-an account view everything that is not the value of a stored credential, and run syncs on the
-runs and schedules of every account:
+an account view everything except the values of stored credentials, other accounts, role requests
+and adapter sources, and run syncs on the runs and schedules of every account:
 
 - the views `read-configurations`, `read-runs`, `read-plans`, `read-results`, `read-logs`,
   `read-artifacts`, `read-plan-schedules`, `read-write-schedules`, `read-adapters`,

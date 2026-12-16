@@ -1,7 +1,7 @@
 # 54. A package can be validated before it is registered
 
-**Status**: Accepted
-**Date**: 2026-11-19, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-a-configuration-manager-can-check-a-package))
+**Status**: Accepted; amended by [ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) and [ADR 0072](0072-destination-adapters-read-their-schema-through-a-class-method.md)
+**Date**: 2026-11-19, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-a-configuration-manager-can-check-a-package)) and 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-package-is-the-sync-configuration-and-a-destination-check-is-queued))
 **Source**: `dev/specs/025-register-config-web/spec.md` (FR-001 to FR-006, FR-020, FR-021,
 decisions D-8 and D-9),
 `dev/specs/025-register-config-web/research.md` (R1, R2, R3, R8, R10),
@@ -157,3 +157,25 @@ register any package. ADR 0066 trusts a Configuration Manager with the use of ev
 because the role chooses the address each stored credential is sent to. So the risks that the body
 accepts for administrators are accepted for the role too: with a branch, the check sends the
 destination token to the address the package names, and a crafted document can make the parser use much memory.
+
+## Amendment, 2026-12-16: the package is the sync configuration, and a destination check is queued
+
+The file that this record calls a package is now called a sync configuration, and the code names
+changed with it:
+
+- `_check_parsed_configuration` and `check_configuration` in `infrahub_sync/product_store/configs.py`
+  replace `_check_parsed_package` and `check_package`.
+- `_document_configuration` in `infrahub_sync/service/config_routes.py` replaces `_document_package`.
+- `SyncClient.check_configuration` replaces `SyncClient.check_package`, and the CLI command is
+  `infrahub-sync configs check CONFIGURATION`.
+- The body of `POST /configs/validate` holds exactly one of `configuration` or `document`.
+- The checksum of a stored version is `configuration_checksum`.
+- The refusal of a check is recorded with the operation `check-sync-configuration`. The refusal of
+  the check of a registered version with a branch is recorded with `check-config-destination`.
+
+[ADR 0072](0072-destination-adapters-read-their-schema-through-a-class-method.md) changes the check with a destination. With a branch or `destination=true`,
+`POST /configs/validate` runs the checks that read no destination, queues a destination check job for a
+sync worker, and answers `202` with the job. `GET /configs/checks/{check_id}` returns its state and its
+result. Without a branch and without `destination=true`, the route answers with the findings, as the
+body above describes. The body
+above is unchanged.

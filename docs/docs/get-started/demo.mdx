@@ -24,6 +24,37 @@ You need:
 
 ## Start the demo
 
+:::info What the demo runs
+
+`uv run invoke dev.demo` starts the `demo` preset of the development stack, on your machine:
+
+- The Sync service: the Sync API with the web interface, a worker and a Prefect server, from an image that the task builds from your checkout, with PostgreSQL and object storage from their own images.
+- A local Infrahub 1.11.9, from the image `registry.opsmill.io/opsmill/infrahub`. The task loads the schema of the demo into it and creates the branch `netbox-demo-1`. It loads no data into Infrahub: the data reaches Infrahub only when you apply a plan.
+- A local NetBox 4.7, from the image `netboxcommunity/netbox:v4.7-5.1.1`, which holds the NetBox `demo` dataset of [netbox-community/netbox-demo-data](https://github.com/netbox-community/netbox-demo-data). The task downloads the dataset at a fixed commit and checks its SHA-256 checksum before it loads it.
+
+The development stack has another preset, `preview`, which also starts a local Infrahub and a local NetBox but loads a test dataset into Infrahub. The demo does not use it.
+
+:::
+
+:::note Ports that the demo publishes
+
+By default, the demo publishes every port on `127.0.0.1` only, so other machines cannot reach it. These ports must be free:
+
+- `8000`: Infrahub
+- `8001`: the Sync API and the web interface
+- `8082`: NetBox
+- `4230`: the Prefect UI
+- `5440`: PostgreSQL
+- `9010`: the object storage
+
+:::
+
+:::warning Network access
+
+The first `dev.demo` needs access to the internet. Docker pulls the images, the task downloads the web interface source when your checkout does not have it and the NetBox `demo` dataset from GitHub, and the Sync API fetches the NetBox adapter from [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) at a fixed commit.
+
+:::
+
 1. Clone the V3 branch and install the development environment:
 
     ```bash
@@ -41,8 +72,6 @@ You need:
     ```bash
     uv run invoke dev.demo
     ```
-
-    {/* TODO: `dev.demo` installs the NetBox adapter from `opsmill/infrahub-sync-adapters`, which is private at this commit; until it is public, the task needs `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` (tasks/dev.py lines 1387-1388). The maintainers of the adapters repository can say whether it is public when this page is released. */}
 
    The task:
 

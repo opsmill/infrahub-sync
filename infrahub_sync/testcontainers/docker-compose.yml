@@ -1,58 +1,22 @@
 ---
-# The supported single-host Infrahub Sync deployment.
+# Infrahub Sync on a single host. Requires Docker Compose 2.24 or later.
 #
-# Run it in three steps, with Docker Compose 2.24 or later (this file carries the
-# database bootstrap script as a top-level `configs` entry with inline `content`):
-#
-#   1. Fetch this file for the release you want:
-#        curl -fsSLO https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml
-#   2. Write a `.env` beside it that sets the three required credentials:
-#      INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD, INFRAHUB_SYNC_ENCRYPTION_KEY and
-#      INFRAHUB_SYNC_WORKER_TOKEN. Compose stops before any container starts,
-#      naming each one that is missing.
-#   3. docker compose up -d
-#
-# Every Sync service runs `${INFRAHUB_SYNC_DOCKER_IMAGE}:${VERSION}`. `VERSION`
-# defaults to this file's release; `INFRAHUB_SYNC_DOCKER_IMAGE` defaults to
-# `registry.opsmill.io/opsmill/infrahub-sync`. The release tasks keep the `VERSION`
-# pin in step with the package version. Every other image carries its digest, so a re-pointed
-# tag cannot change what this file runs.
-#
-# Two properties this file exists to hold:
-#
-#   * the API and the worker share no mount, no writable volume, and no scratch
-#     directory. Run state crosses between them through PostgreSQL and the
-#     object store, never through a filesystem.
-#   * only PostgreSQL and the object store keep data across a restart, with
-#     one exception that holds no state of a run: the sync workers keep their
-#     installed adapter versions on a volume, which they can install again.
-#     Every other writable path is tmpfs and disappears with its container.
-#
-# The credentials that only the services of this file use between themselves
-# have fixed defaults, so a test deployment needs only the three credentials
-# above: the PostgreSQL passwords, the object store keys and the Prefect API
-# credential.
-# None of these services publishes a port. The defaults are public, because they
-# are written in this file, so set your own values in `.env` for any deployment
-# that holds real data. The `admin` password and the worker token are accepted
-# on the published port, and the encryption key protects stored credentials, so
-# none of the three has a default.
-#
-# The connection strings are built from the role, database and password
-# settings, and stay overridable as a whole; a password used in them must be
-# URL-safe, or the matching URL must be set instead.
+# Set INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD, INFRAHUB_SYNC_ENCRYPTION_KEY and
+# INFRAHUB_SYNC_WORKER_TOKEN in a `.env` file beside this file, then run `docker compose up -d`.
+# Every other value has a default. The defaults of the internal credentials are written in this
+# file, so replace them for a deployment that holds real data.
+# Every setting is described at https://docs.infrahub.app/sync (Reference > Service settings).
 
-# The image's three declared writable roots. A tmpfs mount takes its own
-# ownership, so a bare mount would arrive root-owned and the runtime user could
-# not write to it however the image created the directory underneath.
+# The writable directories of the Sync image, owned by its runtime user.
 x-sync-scratch: &sync-scratch
   - "/var/lib/infrahub-sync:uid=10001,gid=10001,mode=0700"
   - "/var/lib/infrahub-sync/prefect:uid=10001,gid=10001,mode=0700"
   - "/tmp/infrahub-sync:uid=10001,gid=10001,mode=0700"
 
-# Everything a Sync process needs to reach its durable state. The API, the
-# worker, and the bootstrap job resolve these independently: they are given the
-# same endpoints, never the same filesystem.
+x-sync-ca: &sync-ca
+  - &sync-ca-mount "${INFRAHUB_SYNC_CA_CERTIFICATES:-sync-ca-certificates}:/etc/infrahub-sync/ca:ro"
+
+# The PostgreSQL databases, the object store and the Prefect API of every Sync process.
 x-sync-storage: &sync-storage
   INFRAHUB_SYNC_DATABASE_URL: "${INFRAHUB_SYNC_DATABASE_URL:-postgresql://\
     ${INFRAHUB_SYNC_PRODUCT_ROLE:-infrahub_sync}:\
@@ -60,39 +24,48 @@ x-sync-storage: &sync-storage
     @postgres:5432/${INFRAHUB_SYNC_PRODUCT_DATABASE:-infrahub_sync}}"
   INFRAHUB_SYNC_S3_BUCKET: "${INFRAHUB_SYNC_S3_BUCKET:-infrahub-sync}"
   INFRAHUB_SYNC_S3_PREFIX: "${INFRAHUB_SYNC_S3_PREFIX:-infrahub-sync}"
-  # The bundled store by default. To use an S3-compatible store the team runs, set the
-  # endpoint and the addressing style in `.env`, and leave the bundled store out with
-  # INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0; sync-bootstrap refuses either setting without
-  # the other.
   INFRAHUB_SYNC_S3_ENDPOINT_URL: "${INFRAHUB_SYNC_S3_ENDPOINT_URL:-http://object-store:9000}"
   INFRAHUB_SYNC_S3_ADDRESSING_STYLE: "${INFRAHUB_SYNC_S3_ADDRESSING_STYLE:-path}"
-  # Where the CA mount below lands; each process trusts the certificates in it next to the
-  # public roots (infrahub_sync/service/trust_store.py).
   INFRAHUB_SYNC_CA_DIRECTORY: "/etc/infrahub-sync/ca"
   INFRAHUB_SYNC_S3_REGION: "${INFRAHUB_SYNC_S3_REGION:-us-east-1}"
-  AWS_ACCESS_KEY_ID: "${INFRAHUB_SYNC_S3_ACCESS_KEY:-infrahub-sync}"
-  AWS_SECRET_ACCESS_KEY: "${INFRAHUB_SYNC_S3_SECRET_KEY:-infrahub-sync-object-store}"
+  AWS_ACCESS_KEY_ID: &s3-access-key "${INFRAHUB_SYNC_S3_ACCESS_KEY:-infrahub-sync}"
+  AWS_SECRET_ACCESS_KEY: &s3-secret-key "${INFRAHUB_SYNC_S3_SECRET_KEY:-infrahub-sync-object-store}"
   INFRAHUB_SYNC_SERVICE_WORK_POOL: "${INFRAHUB_SYNC_WORK_POOL:-infrahub-sync}"
   PREFECT_API_URL: "http://prefect-server:4200/api"
-  # The Prefect server refuses every API call without this value, because a
-  # caller that can create a deployment in the work pool decides what the worker
-  # runs. Each Sync process presents it; the CLI service is not given it.
-  PREFECT_API_AUTH_STRING: "${INFRAHUB_SYNC_PREFECT_AUTH_STRING:-infrahub-sync-prefect-api}"
+  PREFECT_API_AUTH_STRING: &prefect-auth-string "${INFRAHUB_SYNC_PREFECT_AUTH_STRING:-infrahub-sync-prefect-api}"
 
-# The operator's CA certificates, read-only. INFRAHUB_SYNC_CA_CERTIFICATES names a host
-# directory of *.pem and *.crt files; unset, the mount is an empty named volume and the
-# services trust only the image's public roots. It holds public certificates, never a key.
-x-sync-ca: &sync-ca
-  - "${INFRAHUB_SYNC_CA_CERTIFICATES:-sync-ca-certificates}:/etc/infrahub-sync/ca:ro"
+# The settings that sync-api and sync-worker share: the worker token, the package indexes and
+# the proxy of adapter installs. NO_PROXY keeps the calls between containers off the proxy.
+x-sync-runtime: &sync-runtime
+  INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
+  INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
+  PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
+  INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
+  INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS:-}"
+  INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
+  HTTPS_PROXY: "${HTTPS_PROXY:-}"
+  HTTP_PROXY: "${HTTP_PROXY:-}"
+  NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+  https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
+  http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
+  no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
+    sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+
+# Set INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0 to leave the bundled object store out.
+x-object-store: &object-store
+  scale: ${INFRAHUB_SYNC_BUNDLED_OBJECT_STORE:-1}
+  image: >-
+    pgsty/silo:RELEASE.2026-10-18T00-00-00Z@sha256:2636fc4155d9a7e41ff58cdb65ddd13ba9304e67184e13c25bc5cb34016269d7
 
 services:
   postgres:
     image: "postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"
     restart: unless-stopped
     environment:
-      POSTGRES_USER: "${INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE:-postgres}"
-      POSTGRES_PASSWORD: "${INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD:-infrahub-sync-postgres-admin}"
-      POSTGRES_DB: "${INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE:-postgres}"
+      POSTGRES_USER: &postgres-admin-role "${INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE:-postgres}"
+      POSTGRES_PASSWORD: &postgres-admin-password >-
+        ${INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD:-infrahub-sync-postgres-admin}
+      POSTGRES_DB: *postgres-admin-role
     volumes:
       - "postgres-data:/var/lib/postgresql/data"
     healthcheck:
@@ -101,8 +74,7 @@ services:
       timeout: 5s
       retries: 30
 
-  # Separate owner roles and separate databases, created before anything
-  # connects as an owner. Run twice it observes both and changes nothing.
+  # Creates the product and Prefect roles and databases. Safe to run again.
   db-bootstrap:
     image: "postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"
     restart: "no"
@@ -111,9 +83,9 @@ services:
         condition: service_healthy
     environment:
       PGHOST: "postgres"
-      PGUSER: "${INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE:-postgres}"
-      PGDATABASE: "${INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE:-postgres}"
-      PGPASSWORD: "${INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD:-infrahub-sync-postgres-admin}"
+      PGUSER: *postgres-admin-role
+      PGDATABASE: *postgres-admin-role
+      PGPASSWORD: *postgres-admin-password
       INFRAHUB_SYNC_PRODUCT_DATABASE: "${INFRAHUB_SYNC_PRODUCT_DATABASE:-infrahub_sync}"
       INFRAHUB_SYNC_PRODUCT_ROLE: "${INFRAHUB_SYNC_PRODUCT_ROLE:-infrahub_sync}"
       INFRAHUB_SYNC_PRODUCT_PASSWORD: "${INFRAHUB_SYNC_PRODUCT_PASSWORD:-infrahub-sync-product}"
@@ -125,14 +97,9 @@ services:
         target: /usr/local/bin/databases.sh
     entrypoint: ["/bin/sh", "/usr/local/bin/databases.sh"]
 
-  # A new volume, and a volume an earlier image wrote as root, is owned by root.
-  # Repair its ownership once in a short-lived service so the long-running server
-  # never needs root, even during startup.
+  # Gives the object store volume to the object store user, so the server never runs as root.
   object-store-init:
-    # 0 leaves the bundled store out: Compose creates no container for it.
-    scale: ${INFRAHUB_SYNC_BUNDLED_OBJECT_STORE:-1}
-    image: >-
-      pgsty/silo:RELEASE.2026-10-18T00-00-00Z@sha256:2636fc4155d9a7e41ff58cdb65ddd13ba9304e67184e13c25bc5cb34016269d7
+    <<: *object-store
     restart: "no"
     user: "0"
     entrypoint: ["/bin/sh", "-ec"]
@@ -148,14 +115,9 @@ services:
     volumes:
       - "object-store-data:/data"
 
+  # Silo, a maintained build of the MinIO server (AGPLv3, https://github.com/pgsty/silo).
   object-store:
-    # Silo, a maintained build of the MinIO server. Source:
-    # https://github.com/pgsty/silo, licensed under the AGPLv3. It reads the
-    # MINIO_* settings below and accepts the `server` command.
-    # 0 leaves the bundled store out: Compose creates no container for it.
-    scale: ${INFRAHUB_SYNC_BUNDLED_OBJECT_STORE:-1}
-    image: >-
-      pgsty/silo:RELEASE.2026-10-18T00-00-00Z@sha256:2636fc4155d9a7e41ff58cdb65ddd13ba9304e67184e13c25bc5cb34016269d7
+    <<: *object-store
     restart: unless-stopped
     user: "65532:65532"
     command: ["server", "/data"]
@@ -163,10 +125,8 @@ services:
       object-store-init:
         condition: service_completed_successfully
     environment:
-      MINIO_ROOT_USER: "${INFRAHUB_SYNC_S3_ACCESS_KEY:-infrahub-sync}"
-      MINIO_ROOT_PASSWORD: "${INFRAHUB_SYNC_S3_SECRET_KEY:-infrahub-sync-object-store}"
-      # The browser console is a second published surface this topology does not
-      # offer, so it is not started rather than merely left unpublished.
+      MINIO_ROOT_USER: *s3-access-key
+      MINIO_ROOT_PASSWORD: *s3-secret-key
       MINIO_BROWSER: "off"
     volumes:
       - "object-store-data:/data"
@@ -176,11 +136,6 @@ services:
       timeout: 5s
       retries: 30
 
-  # The Prefect server runs from the Sync image, so it serves the Prefect version
-  # the Sync API, the worker and the bootstrap job call, and this file pulls no
-  # Prefect image. It publishes no port: the Sync processes reach it on the
-  # deployment's own network. The Prefect UI is off; the documented override
-  # snippet turns it on and publishes it on loopback.
   prefect-server:
     image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a7}"
     restart: unless-stopped
@@ -196,26 +151,18 @@ services:
       db-bootstrap:
         condition: service_completed_successfully
     environment:
-      # PostgreSQL, not the container-local SQLite Prefect would otherwise use:
-      # this server keeps no state of its own, which is why it needs no volume
-      # and why a replacement container resumes from the same records.
       PREFECT_SERVER_DATABASE_CONNECTION_URL: "${INFRAHUB_SYNC_PREFECT_DATABASE_URL:-postgresql+asyncpg://\
         ${INFRAHUB_SYNC_PREFECT_ROLE:-prefect}:\
         ${INFRAHUB_SYNC_PREFECT_PASSWORD:-infrahub-sync-prefect}\
         @postgres:5432/${INFRAHUB_SYNC_PREFECT_DATABASE:-prefect}}"
       PREFECT_SERVER_API_HOST: "0.0.0.0"
       PREFECT_SERVER_API_PORT: "4200"
+      # The Prefect UI is off. "Open the Prefect UI" in the documentation turns it on.
       PREFECT_UI_ENABLED: "false"
-      # Set even with the UI off, so the override snippet only has to turn the
-      # UI on and publish its port. Loopback whatever INFRAHUB_SYNC_BIND_ADDRESS
-      # is, because the snippet publishes the Prefect port on 127.0.0.1 only.
       PREFECT_SERVER_UI_API_URL: >-
         http://127.0.0.1:${INFRAHUB_SYNC_PREFECT_PORT:-4200}/api
       PREFECT_SERVER_ANALYTICS_ENABLED: "false"
-      # Basic authentication on the whole API, the UI's calls included: the UI
-      # asks for this value once and sends it with each request. Prefect leaves
-      # only the health and readiness probes open, which the check below uses.
-      PREFECT_SERVER_API_AUTH_STRING: "${INFRAHUB_SYNC_PREFECT_AUTH_STRING:-infrahub-sync-prefect-api}"
+      PREFECT_SERVER_API_AUTH_STRING: *prefect-auth-string
     read_only: true
     tmpfs: *sync-scratch
     healthcheck:
@@ -229,15 +176,8 @@ services:
       retries: 30
       start_period: 20s
 
-  # One completion-style job converges everything durable this deployment needs:
-  # the product schema, the artifact bucket, the process work pool, and the
-  # installed deployment. It is safe to repeat, and it is the only place any of
-  # that is created -- an API or a worker that converged bootstrap state on
-  # startup would make every restart a write.
-  #
-  # It registers nothing. A started deployment holds an empty configuration
-  # registry until an operator registers a sync configuration through the API, so this job
-  # takes no configuration input and reaches no destination.
+  # Creates the product schema, the bucket, the work pool and the Prefect deployment.
+  # Safe to run again. It registers no sync configuration.
   sync-bootstrap:
     image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a7}"
     restart: "no"
@@ -247,7 +187,6 @@ services:
         condition: service_completed_successfully
       object-store:
         condition: service_healthy
-        # Absent when the bundled store is left out.
         required: false
       prefect-server:
         condition: service_healthy
@@ -264,67 +203,25 @@ services:
       sync-bootstrap:
         condition: service_completed_successfully
     environment:
-      <<: *sync-storage
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      HTTP_PROXY: "${HTTP_PROXY:-}"
-      # The operator's entries, then the services reached inside the Compose network and loopback, so a
-      # host proxy never carries a call between containers. No comma is added when the operator sets none.
-      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
-      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
-      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
-      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
-        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
-      # The package indexes that installs read (spec 031, FR-066, FR-068): empty means the public
-      # index. The additional indexes are separated by spaces. The optional netrc secret below holds
-      # the user names and passwords of the indexes; any installed adapter can read it.
-      INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
-      INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS:-}"
-      INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
-      # Loopback belongs to the host publication below. A container listening on
-      # loopback alone would be unreachable from its own published port.
+      <<: [*sync-storage, *sync-runtime]
       INFRAHUB_SYNC_SERVICE_HOST: "0.0.0.0"
-      # The password of the `admin` account, at least 12 characters. The API applies
-      # it at each start: change it here and recreate the container to change it.
       INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD: >-
         ${INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD:?INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required}
-      # Optional: one API token of the `admin` account, at least 16 printable ASCII
-      # characters with no space at either end, not starting with `ifs_pat_` or
-      # `ifs_ses_`. Empty or unset: `admin` has no token.
       INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN: "${INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN:-}"
-      # Optional: the seconds without activity after which a session ends, at least
-      # 60. Empty or unset: 28800.
       INFRAHUB_SYNC_SESSION_IDLE_SECONDS: "${INFRAHUB_SYNC_SESSION_IDLE_SECONDS:-}"
-      INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
-      # true: after the worker of a write disappears, the Sync API runs verify and resumes the
-      # run by itself. Read by sync-api only.
       INFRAHUB_SYNC_AUTOMATIC_RESUME: "${INFRAHUB_SYNC_AUTOMATIC_RESUME-false}"
-      PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
-      # The key that encrypts stored credentials: 32 bytes, base64-encoded. Only the API
-      # is given it. Generate one with
-      #   python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
-      # Changing it is not supported, and losing it means entering every credential again.
+      # Only the Sync API holds the key that encrypts stored credentials.
       INFRAHUB_SYNC_ENCRYPTION_KEY: "${INFRAHUB_SYNC_ENCRYPTION_KEY:?INFRAHUB_SYNC_ENCRYPTION_KEY is required}"
-      # The token of the `worker` account, which reads the values of stored credentials for
-      # a run. The same rules as INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN, and another value. The
-      # API applies it at each start; the worker below sends the same value.
-      INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
-      # Optional: the Prefect UI address that run responses and `runs show` link
-      # each flow run to. The UI is off unless the operator applies the override
-      # in "Turn the Prefect UI on" (docs/docs/deploy/observe/logs.mdx); then use
-      # http://127.0.0.1:${INFRAHUB_SYNC_PREFECT_PORT:-4200}. An empty value turns
-      # the link off.
       INFRAHUB_SYNC_PREFECT_UI_URL: "${INFRAHUB_SYNC_PREFECT_UI_URL:-}"
-      # Each health check's time limit, in seconds (1 to 60), and the live workers below which
-      # GET /api/health answers 503. The healthcheck below stays on /api/version.
       INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT: "${INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT:-3}"
       INFRAHUB_SYNC_HEALTH_MIN_WORKERS: "${INFRAHUB_SYNC_HEALTH_MIN_WORKERS:-1}"
     read_only: true
     volumes: *sync-ca
-    # The three scratch roots of every Sync service, and the mount that allows loading compiled code,
-    # as on sync-worker: the Sync API installs the Infrahub adapter there (spec 031, FR-030a, FR-092).
-    secrets:
+    secrets: &runtime-netrc
       - source: runtime-netrc
         target: runtime-netrc
+    # The scratch directories, and a directory that allows compiled code, where the Sync API
+    # installs the Infrahub adapter.
     tmpfs:
       - "/var/lib/infrahub-sync:uid=10001,gid=10001,mode=0700"
       - "/var/lib/infrahub-sync/prefect:uid=10001,gid=10001,mode=0700"
@@ -346,10 +243,6 @@ services:
   sync-worker:
     image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a7}"
     restart: unless-stopped
-    # A registered run reads its declared configuration from PostgreSQL and
-    # resolves both adapters from installed code, so this container is given no
-    # configuration mount at all -- there is nothing on a worker filesystem for
-    # a run to depend on.
     command:
       - "python"
       - "-m"
@@ -360,64 +253,21 @@ services:
       sync-bootstrap:
         condition: service_completed_successfully
     environment:
-      <<: *sync-storage
-      INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
-      PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
-      # The API ages a worker out of the live set after three missed heartbeats
-      # or thirty seconds, whichever is longer. Ten seconds puts a stopped or
-      # paused worker at that thirty-second floor instead of Prefect's ninety.
+      <<: [*sync-storage, *sync-runtime]
       PREFECT_WORKER_HEARTBEAT_SECONDS: "${PREFECT_WORKER_HEARTBEAT_SECONDS:-10}"
-      # The worker holds no source or destination credential. For each run it reads the
-      # values of the stored credentials that the run names from the Sync API, at this
-      # address, with the token of the `worker` account: the same value as on sync-api.
+      # The worker reads the stored credentials of a run from the Sync API.
       INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
-      INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
-      # The package indexes that installs read (spec 031, FR-066, FR-068): empty means the public
-      # index. The additional indexes are separated by spaces. The optional netrc secret below holds
-      # the user names and passwords of the indexes; any installed adapter can read it.
-      INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
-      INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS:-}"
-      INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      HTTP_PROXY: "${HTTP_PROXY:-}"
-      # The operator's entries, then the services reached inside the Compose network and loopback, so a
-      # host proxy never carries a call between containers. No comma is added when the operator sets none.
-      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
-      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
-      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
-      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
-        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
-      # The worker installs each adapter version here, below `installed/`. Each install has its
-      # own `uv` cache, in a scratch directory of that install on this volume, which no other
-      # install reads (spec 031, FR-030a, T256). Each run compares the installed directory with its manifest
-      # before the import.
       INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
     read_only: true
-    # The read-only CA mount, and one disk volume for the installed adapter versions and the
-    # cache of `uv`. A named volume allows loading compiled code (Docker mounts it without
-    # `noexec`): an adapter whose libraries carry compiled code (ipfabricsync, msgraphsync) cannot
-    # load from a `noexec` mount. The two share one file system, so `uv` links files instead of
-    # copying them, and a restart that keeps the volume finds its versions ready. The image
-    # creates the directory owned by the runtime user, and Docker copies that owner to a new
-    # volume. Only the worker loads adapter code from a volume; the Sync API keeps a tmpfs.
+    # The installed adapter versions stay on a volume, which allows compiled code.
     volumes:
-      - "${INFRAHUB_SYNC_CA_CERTIFICATES:-sync-ca-certificates}:/etc/infrahub-sync/ca:ro"
+      - *sync-ca-mount
       - "sync-worker-adapters:/var/lib/infrahub-sync-unpack"
-    secrets:
-      - source: runtime-netrc
-        target: runtime-netrc
-    # The three scratch roots of every Sync service, unchanged and noexec (the Docker default for
-    # a tmpfs mount).
-    tmpfs:
-      - "/var/lib/infrahub-sync:uid=10001,gid=10001,mode=0700"
-      - "/var/lib/infrahub-sync/prefect:uid=10001,gid=10001,mode=0700"
-      - "/tmp/infrahub-sync:uid=10001,gid=10001,mode=0700"
-    # Looks only at this worker's own process: its event loop writes the alive file on a
-    # timer that calls no other service, so an outage of PostgreSQL or Prefect leaves this
-    # container healthy, and a hung process makes it unhealthy (spec 029, R-7). Docker runs no
-    # health check in a paused container, so a paused container shows as paused, not unhealthy.
-    # The command is WORKER_HEALTHCHECK_COMMAND in infrahub_sync/service/worker_alive.py.
-    healthcheck: &sync-worker-healthcheck
+    secrets: *runtime-netrc
+    tmpfs: *sync-scratch
+    # Checks only that the worker process is responsive, not PostgreSQL or Prefect.
+    # The same command as WORKER_HEALTHCHECK_COMMAND in infrahub_sync/service/worker_alive.py.
+    healthcheck:
       test:
         - "CMD"
         - "python"
@@ -439,16 +289,7 @@ services:
       retries: 3
       start_period: 60s
 
-  # The operator's client, in the same image, behind a profile so no ordinary
-  # start creates it. Call it as `docker compose run --rm --no-deps -T cli ...`:
-  # it publishes nothing, waits for nothing, and keeps no volume. It reaches the
-  # Sync API and nothing else, so it is given no storage, Prefect, source or
-  # destination credential -- and no Docker socket, so no command run through it
-  # can change the deployment it belongs to.
-  #
-  # The image's own non-root user runs it; nothing here overrides that. Its
-  # entrypoint replaces the image's tini, so `init` puts Docker's own init
-  # process in front of the command; that works with images built before tini.
+  # The Sync CLI. Run it with `docker compose run --rm --no-deps -T cli <command>`.
   cli:
     image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a7}"
     profiles: ["cli"]
@@ -456,23 +297,13 @@ services:
     entrypoint: ["infrahub-sync"]
     init: true
     environment:
-      # The API on the deployment's own network, and an API token of an account: the
-      # value of INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN, or a token that an account
-      # created. Empty when unset, so a call against an authenticated deployment
-      # refuses at the API rather than failing here.
       INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
       INFRAHUB_SYNC_API_TOKEN: "${INFRAHUB_SYNC_API_TOKEN:-}"
     read_only: true
     tmpfs: *sync-scratch
 
 configs:
-  # Converge the two owner roles and the two databases this deployment needs, as
-  # the PostgreSQL administrator. Safe to repeat: a second run finds both roles
-  # and both databases and changes nothing.
-  #
-  # Compose interpolates this content, so every shell `$` is written `$$`: the
-  # script reads its values from the container environment at run time, and no
-  # value is baked into the rendered file.
+  # Compose interpolates this content, so every shell `$` is written `$$`.
   db-bootstrap-script:
     content: |
       #!/bin/sh
@@ -510,15 +341,12 @@ configs:
       echo "infrahub-sync: product and Prefect roles and databases are present"
 
 secrets:
-  # /dev/null is an empty netrc when no package index needs a user name and a password.
+  # /dev/null is an empty netrc file, for package indexes that need no password.
   runtime-netrc:
     file: "${INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE:-/dev/null}"
 
 volumes:
   postgres-data:
   object-store-data:
-  # Empty, and never written: the default source of the read-only CA mount.
   sync-ca-certificates:
-  # The installed adapter versions of the sync workers and the cache of `uv` (spec 031, T256).
-  # Removing it only makes each worker install the active versions again.
   sync-worker-adapters:

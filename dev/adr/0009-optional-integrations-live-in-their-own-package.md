@@ -1,7 +1,7 @@
 # 9. Optional integrations live in their own package and are proven absent in CI
 
 **Status**: Accepted
-**Date**: 2026-07-31
+**Date**: 2026-07-31, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-service-package-imports-prefect-too))
 **Source**: `dev/specs/archive/002-prefect-managed-remote-run/research.md`
 (non-probe research decisions), `contracts/prefect-flow.md` §6
 
@@ -62,3 +62,25 @@ module, for no gain.
 
 **Asserting the import boundary in-process only** — unsound in the full-extra environment,
 where collection has already imported Prefect before the assertion runs.
+
+## Amendment, 2026-12-16: the service package imports Prefect too
+
+`infrahub_sync/orchestration/` is no longer the only place that imports `prefect`. The Sync service
+package imports it too, in `infrahub_sync/service/`: `flow.py`, `worker.py`, `orchestration.py`,
+`serve.py`, `bootstrap.py`, `deploy.py`, `prefect_server.py` and `schedule_cadence.py`. The boundary
+now covers two packages, and the vendored `opsmill_prefect_extras/` that the service package uses also
+imports `prefect`. `tests/test_no_prefect_import.py` checks that the base package imports neither
+`infrahub_sync.service` nor `infrahub_sync.orchestration`, nor `opsmill_prefect_extras`.
+
+The CI legs changed with it, in `.github/workflows/workflow-tests.yml`:
+
+- The full leg installs `--extra dev --extra prefect --extra service`, and checks that `boto3`,
+  `fastapi`, `prefect`, `psycopg` and `uvicorn` can be imported.
+- The base leg installs `--extra dev` and leaves out `infrahub-testcontainers`, `testcontainers`,
+  `prefect-client`, `fastapi` and `uvicorn` with `--no-install-package`, because the `dev` extra
+  would bring them. Before the suite runs, it fails when `boto3`, `botocore`, `fastapi`, `prefect`,
+  `psycopg` or `uvicorn` can be imported.
+
+`infrahub_sync/orchestration/flow.py` now holds the retired direct flow, which refuses every request
+([ADR 0061](0061-only-registered-code-runs-in-a-run.md)), and the log bridge that the sync worker
+uses. The body above is unchanged and records the decision as it was taken.

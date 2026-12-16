@@ -50,10 +50,9 @@ Run the remaining commands on the Docker host. For a remote host, connect throug
 
 ### Get the file {#get-the-file}
 
-Fetch `docker-compose.yml` from the release tag that you want to run. A tag is the bare version, for example `3.0.0`:
+Download `docker-compose.yml` into the current directory from the release tag that you want to run. A tag is the bare version, for example `3.0.0`:
 
 ```bash
-mkdir infrahub-sync && cd infrahub-sync
 curl -fsSLO https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml
 ```
 
@@ -80,7 +79,7 @@ The object store runs `pgsty/silo:RELEASE.2026-10-18T00-00-00Z`, pinned by diges
 
 ### Set the three required values
 
-Compose provides defaults for the credentials that only its services use. It requires an `admin` password, an encryption key for stored credentials, and a `worker` token. Create those three values in `.env`. The optional `admin` API token lets the bundled CLI sign in:
+Every value in `docker-compose.yml` has a default except three: the `admin` password, the encryption key for stored credentials, and the `worker` token. Compose stops before any container starts until `.env` sets them. This script writes all three to `.env`, with an `admin` API token that lets the bundled CLI sign in:
 
 ```sh
 rand() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
@@ -98,16 +97,18 @@ mv -f "$env_file" .env
 docker compose config --quiet
 ```
 
-`config --quiet` prints nothing when all three required values are set, and names each missing value otherwise. Keep `.env` out of version control and never `source` it. Use the defaults for the internal credentials of the services only on a test deployment. For a deployment that holds real data, set your own values, as [The `.env` file](../deploy/install/configure.mdx#configuration-prerequisites) describes. That page lists every variable that `.env` can set, including the image version.
+`config --quiet` prints nothing when all three values are set, and names each missing value otherwise. Keep `.env` out of version control and never `source` it.
+
+The other defaults, including the passwords that the services use between themselves, are written in `docker-compose.yml` and are the same in every deployment. Keep them only on a test deployment. For a deployment that holds real data, override them in `.env`, as [The `.env` file](../deploy/install/configure.mdx#configuration-prerequisites) describes. That page lists every variable that `.env` can set, including the image version.
 
 ### Start the deployment
 
 ```sh
-docker compose up -d --wait --wait-timeout 420
+docker compose up -d --wait
 curl -s http://127.0.0.1:8001/api/health
 ```
 
-`up -d --wait` pulls the images, runs the bootstrap jobs, and returns once every service is healthy. `--wait` has no time limit of its own, so `--wait-timeout 420` makes the command fail after 420 seconds when a service does not become healthy.
+`up -d --wait` pulls the images, runs the bootstrap jobs, and returns once every service is healthy.
 
 In the `/api/health` response, `status` must be `healthy`, which needs `workers.live_workers` to be at least `workers.minimum` (1 by default). Shortly after the start, `status` can read `unhealthy` until the worker has sent its first heartbeat, and the Sync API then answers with HTTP status 503. Repeat the request after a few seconds. If `status` stays `unhealthy`, read `dependencies` and `workers` in the answer: a `dependencies` entry with `status` `down` and its `error`, or `workers.live_workers` below `workers.minimum`, identifies the cause. [Troubleshoot a deployment](../deploy/troubleshoot.mdx) gives the action for each cause, and for a failed `up`. A `healthy` answer confirms that the deployment is running. It does not check a source system or a destination. To check the workers in more detail, see [Status](../deploy/observe/health.mdx#the-status-procedure-of-a-compose-deployment).
 

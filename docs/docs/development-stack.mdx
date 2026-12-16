@@ -496,9 +496,8 @@ spaces, before you start the stack.
    schema and registers its configuration.
 
 The Sync API of the stack fetches the commit from GitHub, so the stack needs access to the network.
-While `opsmill/infrahub-sync-adapters` is private, set `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` to a
-token that can read it before the first `dev.demo`; the task stores it as the token of the adapter
-source. When an adapter source named `opsmill` names another repository, the task stops and prints
+To read the repository with a token, set `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` before the first `dev.demo`; the task stores it as the token
+of the adapter source. When an adapter source named `opsmill` names another repository, the task stops and prints
 the command that deletes it.
 
 ## Run a first sync

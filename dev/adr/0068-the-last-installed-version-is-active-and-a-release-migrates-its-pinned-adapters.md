@@ -1,6 +1,6 @@
 # 68. Only the last installed version is active, and a Sync release migrates the maintained adapters it pins
 
-**Status**: Accepted
+**Status**: Accepted; amends [ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md)
 **Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications, session of 2026-12-05, decisions 7, 10
 and 14; session of 2026-12-07, questions 5, 6, 10, 11, 14, 17, 18 and 21),

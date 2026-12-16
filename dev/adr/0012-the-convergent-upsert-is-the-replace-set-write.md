@@ -1,6 +1,6 @@
 # 12. The convergent upsert is the replace-set write
 
-**Status**: Accepted
+**Status**: Accepted; partly amended by [ADR 0074](0074-a-large-relationship-update-is-written-as-a-delta.md)
 **Date**: 2026-09-13
 **Source**: ADP-4 (v3-mvp), superseding [ADR 0003](0003-replace-set-flush-is-a-targeted-relationship-write.md)
 

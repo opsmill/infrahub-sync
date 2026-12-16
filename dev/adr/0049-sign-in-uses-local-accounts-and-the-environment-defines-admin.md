@@ -1,6 +1,6 @@
 # 49. Sign-in uses local accounts in the product store, and the environment defines the `admin` account
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md)
 **Date**: 2026-11-18, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-an-account-manager-manages-accounts))
 **Source**: `dev/specs/archive/022-local-accounts/spec.md` (decisions D-1 to D-5 and D-9,
 FR-020 to FR-023, Assumptions), `dev/specs/archive/022-local-accounts/research.md` (R2 to R6,

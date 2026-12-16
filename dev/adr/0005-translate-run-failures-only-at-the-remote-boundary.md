@@ -1,7 +1,7 @@
 # 5. Translate run failures only at the remote boundary
 
-**Status**: Accepted
-**Date**: 2026-07-31
+**Status**: Partly superseded by [ADR 0061](0061-only-registered-code-runs-in-a-run.md)
+**Date**: 2026-07-31, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-direct-prefect-flow-is-retired))
 **Source**: `dev/specs/archive/002-prefect-managed-remote-run/critiques/collation-r1.md` (D009),
 `contracts/execution-surface.md`
 
@@ -76,3 +76,13 @@ Wrap inside `execute_run` and add a CLI layer that unwraps back into the three o
 behaviours. Rejected: it has to reproduce three behaviours from metadata, needs a
 stage-typed attribute to tell a construction `ValueError` from a load `ValueError`, and
 rewrites the tracebacks and wording it exists to preserve.
+
+## Amendment, 2026-12-16: the direct Prefect flow is retired
+
+[ADR 0061](0061-only-registered-code-runs-in-a-run.md) retires the direct Prefect flow in 3.0: it refuses every request before it reads a
+configuration. `run_remote_request`, the remote-only composition that this record makes the one place
+that translates and redacts failures, stays in `infrahub_sync/execution.py`, but no code in
+`infrahub_sync/` calls it; only tests do. A run in a deployment is a registered run that the Sync API
+starts and a sync worker runs through `execute_run`. The rule that `execute_run` raises the original
+exception types and never wraps them still holds. The body above is unchanged and records the decision
+as it was taken.

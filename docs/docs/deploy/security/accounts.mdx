@@ -19,8 +19,8 @@ defined by the environment of the installation; see
 
 ## Built-in roles {#built-in-roles}
 
-Every signed-in account, with or without a role, can view everything except the values of stored
-credentials, and can run syncs:
+Every signed-in account, with or without a role, can view the configurations and runs of every
+account, and can run syncs:
 
 - view configurations and their versions, runs, saved plans and their problems, results, logs,
   artifacts, schedules, events, adapters with their versions and history, and the names and fields of
@@ -30,6 +30,10 @@ credentials, and can run syncs:
 - cancel the running stage of any account's run, and withdraw a finished plan;
 - create, change, pause, resume, delete and take over schedules;
 - sign in and out, change its own password, and manage its own API tokens.
+
+No account can view the value of a stored credential. To view other accounts and role requests, an
+account needs the Account Manager role or must be an administrator. Only an administrator can view
+adapter sources.
 
 A role adds the management of one kind of resource, for the whole installation:
 

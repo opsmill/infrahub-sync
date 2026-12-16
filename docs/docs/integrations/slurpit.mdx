@@ -33,20 +33,9 @@ Version 1.0.1 of the adapter declares the source role only. When a sync configur
 
 ## Requirements
 
-- **An installed version of the adapter.** The Sync image does not include it. An administrator records the `opsmill/infrahub-sync-adapters` repository once as an [adapter source](../deploy/install/adapters.mdx#record-an-adapter-source). An Adapter Manager or an administrator then installs the adapter from it, as [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) describes:
+- **An installed version of the adapter**, `slurpitsync`, from the directory `adapters/slurpitsync` at the tag `slurpitsync/v1.0.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the steps. Until a version is installed, registration refuses a sync configuration whose source is `slurpitsync`, with `missing-adapter`.
 
   {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
-
-  ```bash
-  infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
-  infrahub-sync adapters install --source opsmill --ref slurpitsync/v1.0.1 --directory adapters/slurpitsync
-  ```
-
-  {/* TODO(release): the repository is private today, so `sources create` asks for an access token. Remove this note when the repository is public. */}
-
-  `sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so the command needs a token that can read it. For a public repository, add `--public` to create the adapter source with no token.
-
-  Until a version is installed, registration refuses a sync configuration whose source is `slurpitsync`, with `missing-adapter`.
 
 - **Access to a package index from the sync workers.** Each sync worker installs the Slurp’it SDK (`slurpit-sdk`, version 0.9.52 or later and earlier than 0.10) and the libraries that the SDK requires, including `python-toon`, for the installed version, from the package index that [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes) configures. You do not build a custom image.
 
@@ -163,7 +152,7 @@ When `plan` or a later command fails, it prints `<stage> failed: <ErrorClass>`, 
 
 | What you see | Cause | What to change |
 | --- | --- | --- |
-| Registration reports `missing-adapter` | No version of `slurpitsync` is installed | Install a version, as in [Requirements](#requirements) |
+| Registration reports `missing-adapter` | No version of `slurpitsync` is installed | Install a version, as in [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) |
 | Registration reports `adapter-role-mismatch` | The sync configuration names `slurpitsync` as its destination | Name it as the source |
 | Registration reports `inline-credential-value` | The source block names no credential, and its settings hold an `api_key` or `token` value | Remove the value, and name a stored credential with `credential` |
 | Registering the file fails when it is read, naming `api_key` or `token` in `settings` | The block names a credential and also writes a credential setting | Remove the setting from `settings` |

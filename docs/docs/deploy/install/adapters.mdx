@@ -10,7 +10,7 @@ An adapter is the code that connects Infrahub Sync to one kind of system, such a
 
 A configuration names an adapter and no version. Each sync loads the version that is active when it starts, and records the adapter name, the version, the commit SHA and the SHA-256 of the lock that it loaded. To go back to an earlier version, install its tag again.
 
-To choose an adapter, see [Choose an adapter](../../integrations/overview.mdx). To write an adapter of your own, see [Build an adapter](../../automate/build-an-adapter.mdx).
+To choose an adapter, see [Choose an adapter](../../integrations/overview.mdx). For the short path to install an adapter that OpsMill maintains, and why adapters are installed from Git, see [Install an adapter maintained by OpsMill](../../integrations/install-an-adapter.mdx). To write an adapter of your own, see [Build an adapter](../../automate/build-an-adapter.mdx).
 
 ## Who can do what
 
@@ -44,12 +44,12 @@ An adapter source is a Git repository that an install reads: a name, an `https:/
 An administrator records the adapter source once. This example records the OpsMill repository, which holds the maintained adapters:
 
 ```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters --public
 ```
 
-The `opsmill/infrahub-sync-adapters` repository is private today, so the command asks for a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
+The `opsmill/infrahub-sync-adapters` repository is public, so `--public` records the adapter source with no token. For a private repository, leave out `--public`: the command asks for a token that can read the repository. [Install an adapter maintained by OpsMill](../../integrations/install-an-adapter.mdx) gives the short path for the adapters that OpsMill maintains.
 
-{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. The repository has no tag yet. */}
+{/* TODO(release): opsmill/infrahub-sync-adapters has no tag yet. */}
 
 These commands list, view, change and delete adapter sources:
 
@@ -85,9 +85,7 @@ Open **Adapters**. An administrator or an Adapter Manager sees the install contr
 3. Choose **Check**. The check runs every check of an install and stores nothing. The answer shows below the form, with the configurations that are not valid with the version.
 4. Choose **Install `<name>` `<version>`** in the answer. **Install without a check** installs at once.
 
-To install a later version of an adapter, choose **Update** on its row. The form is filled in with the adapter source, the directory and the beginning of the tag, so that you type the version only. An administrator can also choose **Add a source** in the column on the left. The page fills in the name from the address and selects the new source with its install form open. To record the OpsMill repository, choose **Add a source**, enter `https://github.com/opsmill/infrahub-sync-adapters` as the **Repository address**, keep **Private: needs a token**, and enter a token that can read the repository. **Add the OpsMill repository** records it with no token in one step, so an install from that source fails until the repository is public.
-
-{/* TODO(release): when opsmill/infrahub-sync-adapters is public, remove the sentences about the private repository in the web tab, and say that **Add the OpsMill repository** records it in one step. */}
+To install a later version of an adapter, choose **Update** on its row. The form is filled in with the adapter source, the directory and the beginning of the tag, so that you type the version only. An administrator can also choose **Add a source** in the column on the left. The page fills in the name from the address and selects the new source with its install form open. To record the OpsMill repository, choose **Add a source**, then **Add the OpsMill repository**. The page records the public repository with no token in one step, with the name `opsmill-infrahub-sync-adapters`. The button shows only while no adapter source has the address of that repository.
 
   </TabItem>
   <TabItem value="cli" label="CLI">

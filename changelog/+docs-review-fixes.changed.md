@@ -1,0 +1,1 @@
+Add a page that explains how to install an adapter maintained by OpsMill and why adapters are installed from Git, replace the text diagram of the stages of a sync with a drawn one, shorten the Compose file, and correct documentation and ADRs that no longer matched the code.

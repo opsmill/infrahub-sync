@@ -1,7 +1,7 @@
 # 66. Built-in roles grant the operations of an account
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
-**Date**: 2026-12-07, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md), [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md) and [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md)
+**Date**: 2026-12-07, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed)) and 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-no-activation-and-no-adapter-source-token-for-a-worker))
 **Source**: `dev/specs/034-delegate-account-roles/spec.md` (FR-01 to FR-10, SC-01 to SC-05),
 `dev/specs/034-delegate-account-roles/contracts/authorization.md`,
 `dev/specs/034-delegate-account-roles/data-model.md`, `dev/specs/034-delegate-account-roles/acceptance.md`
@@ -94,3 +94,18 @@ instance.
 ## Amendment, 2026-12-08: plan approval is removed
 
 [ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. No role or account approves a plan; the separation of planning, approving and applying no longer applies. The body above is unchanged; where it describes plan approval, this amendment takes precedence.
+
+## Amendment, 2026-12-16: no activation and no adapter source token for a worker
+
+Two operations that the body above names no longer exist:
+
+- **Activating a kept adapter version.** [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md) makes the version installed most recently the active
+  version, and no command or route activates an earlier version. The Adapter Manager role adds the
+  install of an adapter version only.
+- **The worker route that released the token of an adapter source for a build.** [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md) removes the
+  build worker: the Sync API fetches the source itself, and the token of an adapter source never
+  leaves the Sync API. The routes of the `worker` account release stored credential values for a run
+  in progress and for a destination check, and return the states of the earlier proposed changes of a
+  schedule (`infrahub_sync/service/credential_routes.py`).
+
+The body above is unchanged.

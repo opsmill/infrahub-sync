@@ -141,12 +141,11 @@ as `configs register`, the Sync API may already have stored the change: read it 
   <TabItem value="compose" label="Docker Compose" default>
 
 ```bash
-docker compose up -d --wait --wait-timeout 420
+docker compose up -d --wait
 ```
 
-Compose recreates only the services whose image changed. `--wait` has no time limit of its own, so
-`--wait-timeout 420` makes the command fail after 420 seconds when a service does not become healthy. When
-the image of `sync-bootstrap` changes, that job runs again and applies the Prefect deployment and writes the
+Compose recreates only the services whose image changed, and `--wait` returns when every service is
+healthy. When the image of `sync-bootstrap` changes, that job runs again and applies the Prefect deployment and writes the
 bootstrap record before `sync-api` and `sync-worker` start. A Sync API or worker that reads a bootstrap record of
 another version stops with a line that starts with `refusing to start:`.
 
@@ -196,7 +195,7 @@ leaves `.env` in place:
 
 ```bash
 docker compose down --volumes --remove-orphans
-docker compose up -d --wait --wait-timeout 420
+docker compose up -d --wait
 ```
 
 The second command is a cold start: it creates the two databases, the product schema, the bucket, the work
@@ -277,7 +276,7 @@ docker compose ps
 `docker compose ps` shows no running container. To start the deployment again:
 
 ```bash
-docker compose up -d --wait --wait-timeout 420
+docker compose up -d --wait
 ```
 
 `up` starts PostgreSQL, the object store and the Prefect server as well as the Sync API and the worker.
@@ -291,5 +290,5 @@ docker compose restart sync-api sync-worker
 ```
 
 A restart keeps the stored records. It does not start stopped dependencies, and it does not read a changed
-`.env`; use `docker compose up -d --wait --wait-timeout 420` for both. To delete the records, see
+`.env`; use `docker compose up -d --wait` for both. To delete the records, see
 [Replace the installation with a fresh one](#reset-the-deployment).

@@ -47,9 +47,10 @@ To write one, and for an Adapter Manager or an administrator to install it from 
 
 ## Prepare
 
-1. Install the `genericrestapi` adapter. An Adapter Manager or an administrator installs it from the
-   `opsmill/infrahub-sync-adapters` repository, after an administrator has recorded that repository as an
-   adapter source. Replace `<source>` with the name of the adapter source:
+1. Install the `genericrestapi` adapter, as
+   [Install an adapter maintained by OpsMill](../integrations/install-an-adapter.mdx) describes. Replace
+   `<source>` with the name of the adapter source that an administrator recorded for the
+   `opsmill/infrahub-sync-adapters` repository:
 
    {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
@@ -80,9 +81,9 @@ To write one, and for an Adapter Manager or an administrator to install it from 
    infrahubctl schema load examples/genericrestapi_to_infrahub/schema.yml
    ```
 
-See [Install the adapter](../integrations/genericrestapi.mdx#requirements),
+See [the requirements of the Generic REST API adapter](../integrations/genericrestapi.mdx#requirements),
 [The fields of the stored credential](../integrations/genericrestapi.mdx#the-fields-of-the-stored-credential),
-[Install and manage adapters](../deploy/install/adapters.mdx#record-an-adapter-source),
+[Install an adapter maintained by OpsMill](../integrations/install-an-adapter.mdx),
 [Store source credentials](../integrations/credentials.mdx) and
 [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx).
 

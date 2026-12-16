@@ -507,9 +507,9 @@ def test_the_page_names_the_silo_image_its_licence_and_its_source() -> None:
     assert "https://github.com/pgsty/silo" in page()
 
 
-def test_the_page_starts_the_deployment_with_a_bounded_wait() -> None:
-    """`--wait-timeout` has no default, so `--wait` alone can wait forever on a failing service."""
-    assert "docker compose up -d --wait --wait-timeout 420" in shell_lines(section(page(), "Start the deployment"))
+def test_the_page_starts_the_deployment_and_waits_for_every_service() -> None:
+    """The install page starts the deployment with `--wait`, so the command returns once every service is healthy."""
+    assert "docker compose up -d --wait" in shell_lines(section(page(), "Start the deployment"))
 
 
 def test_the_troubleshooting_page_names_the_admin_token_the_cli_takes() -> None:

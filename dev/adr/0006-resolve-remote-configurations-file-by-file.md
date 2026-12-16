@@ -1,7 +1,7 @@
 # 6. Resolve remote configurations file by file
 
-**Status**: Accepted
-**Date**: 2026-07-31
+**Status**: Superseded by [ADR 0061](0061-only-registered-code-runs-in-a-run.md)
+**Date**: 2026-07-31, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-direct-prefect-flow-is-retired))
 **Source**: `dev/specs/archive/002-prefect-managed-remote-run/critiques/collation-r1.md` (D010),
 `contracts/execution-surface.md`
 
@@ -66,3 +66,13 @@ has two call sites.
 Reuse `get_all_sync` as-is and document the eager behaviour. Rejected: the promised remote
 failure shape becomes undeliverable, the blast radius of one bad file stays, and the
 content-leak path through pydantic's `input_value` echo stays open.
+
+## Amendment, 2026-12-16: the direct Prefect flow is retired
+
+[ADR 0061](0061-only-registered-code-runs-in-a-run.md) retires the direct Prefect flow in 3.0: it refuses every request before it reads a
+configuration. `resolve_sync_instance` in `infrahub_sync/execution.py`, the tolerant walk that this
+record describes, is called only by `run_remote_request`, and no code in `infrahub_sync/` calls
+`run_remote_request`; only tests do. `utils.get_instance` and `utils.get_all_sync`, the CLI lookup
+that this record compares it with, are removed. A run reads its sync configuration from a version
+that the Sync API stores, not from a directory of `config.yml` files. The body above is unchanged and
+records the decision as it was taken.

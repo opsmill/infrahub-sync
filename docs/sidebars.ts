@@ -34,6 +34,7 @@ const sidebars: SidebarsConfig = {
       label: 'Integrations',
       link: {type: 'doc', id: 'integrations/overview'},
       items: [
+        'integrations/install-an-adapter',
         'integrations/aci',
         'integrations/genericrestapi',
         'integrations/infrahub',

@@ -1,7 +1,7 @@
 # 29. The development stack is one Compose file with profiles, run by one `dev` namespace
 
 **Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
-**Date**: 2026-10-22, amended 2026-11-17 (see [Amendment, 2026-11-17](#amendment-2026-11-17-presets-decide-the-profiles)), and 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
+**Date**: 2026-10-22, amended 2026-11-17 (see [Amendment, 2026-11-17](#amendment-2026-11-17-presets-decide-the-profiles)), 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed)), and 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-demo-preset-and-the-dockerfile-path))
 **Source**: `dev/specs/archive/008-prefect-from-sync-image/research.md` (R5, R6, R7),
 `dev/specs/archive/008-prefect-from-sync-image/spec.md` (D-6, D-8, D-9, D-10, D-12)
 
@@ -95,3 +95,17 @@ of these that applies:
 ## Amendment, 2026-12-08: plan approval is removed
 
 [ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. The development stack no longer sets the approval setting `${REQUIRE_APPROVAL-false}`. The body above is unchanged; where it describes plan approval, this amendment takes precedence.
+
+## Amendment, 2026-12-16: the demo preset and the Dockerfile path
+
+- **The `demo` preset.** `tasks/dev.py` has a fourth preset, `demo`: the `infrahub` preset and the
+  local NetBox with the `demo` dataset, ready for the NetBox demo. `dev.demo` starts it directly,
+  installs the `netbox` adapter, and runs `infrahub-sync demo prepare` on the host. In the selection
+  rules of the 2026-11-17 amendment, `--preset` or `INFRAHUB_SYNC_DEV_PRESET` combined with an
+  Infrahub network is refused for every preset that runs a local Infrahub, `demo` included. The
+  containers never select `demo`, as they never select `preview`.
+- **The Dockerfile path.** The build-inputs label is the SHA-256 of `development/Dockerfile`, in place
+  of the root `Dockerfile`, with `pyproject.toml` and `uv.lock` (`BUILD_INPUT_FILES` in
+  `tasks/dev.py`).
+
+The body above is unchanged.

@@ -148,9 +148,11 @@ needs the Sync API and connects to the destination. Each command's flags are in 
 [`docs/docs/reference/cli.mdx`](docs/docs/reference/cli.mdx); the roles are in
 [`docs/docs/deploy/security/accounts.mdx`](docs/docs/deploy/security/accounts.mdx#built-in-roles).
 
-Every signed-in account except `worker`, with or without a role, views everything that is not a
-secret value and runs syncs: `plan`, `verify`, `sync`, `apply`, `runs resume` and `runs cancel` on
-the runs of every account, and every `schedules` command. Four roles add management:
+Every signed-in account except `worker`, with or without a role, views everything except secret
+values, other accounts, role requests and adapter sources, and runs syncs: `plan`, `verify`,
+`sync`, `apply`, `runs resume` and `runs cancel` on the runs of every account, and every `schedules`
+command. Viewing other accounts and role requests needs Account Manager or an administrator; viewing
+adapter sources needs an administrator. Four roles add management:
 
 | Role | Commands it adds |
 |------|------------------|
@@ -169,7 +171,8 @@ defined by the environment cannot be changed, except by `accounts unlock`.
 
 Read-only and safe at any time: `configs` inspection, `runs list` / `show` / `plan` / `results` /
 `artifacts`, `whoami`, `login` / `logout`, `adapters list` / `show` / `history`,
-`adapters install --check`, `adapters sources list` / `show`, `credentials list` / `show`, and
+`adapters install --check`, `adapters sources list` / `show` (administrator only),
+`credentials list` / `show`, and
 `demo prepare netbox` (it prepares the NetBox demo, can run again, and never plans or applies).
 `diff` is a hidden, deprecated alias of `plan`. No command prints a stored credential or an
 adapter-source token; `tokens create` prints an API token once. `INFRAHUB_SYNC_API_TOKEN`, when
