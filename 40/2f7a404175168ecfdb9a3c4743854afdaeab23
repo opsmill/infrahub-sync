@@ -1,0 +1,32 @@
+dev/specs/039-v3-grouped-writes/research.md
+  s_a2212dc4701636::t_8771ab59ff6767 562-565
+tests/plan/test_grouped_apply.py
+  s_a2212dc4701636::t_b76bbe568056f2 14,17,21
+  s_a2212dc4701636::t_1833603f5c9221 866-900
+infrahub_sync/potenda/grouped_apply.py
+  s_ad2af3b268bcf8::t_5c531922c848ac 201-203,494-495,516-517,603,658
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "402f7a404175168ecfdb9a3c4743854afdaeab23",
+  "prompts": {},
+  "sessions": {
+    "s_a2212dc4701636": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98e06a18-b370-4a90-8a67-02a217bc1e73",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_ad2af3b268bcf8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a9810b19627ffba9c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
