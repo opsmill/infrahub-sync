@@ -1,0 +1,232 @@
+tests/integration/test_infrahub_replace_set_shrink_integration.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-11,74-76,180,207-220,324,333,367,375-376,387,389,401,425
+infrahub_sync/service/apply_progress.py
+  s_f88d089cb21454::t_1ce704a55370b3 93-102,160
+tests/plan/test_apply_record.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-219
+pyproject.toml
+  s_f88d089cb21454::t_1ce704a55370b3 17,132
+tests/plan/test_models.py
+  s_f88d089cb21454::t_1ce704a55370b3 959-962,971-974
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-20x5.json
+  s_f88d089cb21454::t_1ce704a55370b3 1-676
+tests/service/test_flow_and_prefect.py
+  s_f88d089cb21454::t_1ce704a55370b3 35,46,649-650,1414-1501
+  s_f88d089cb21454::t_7672d8f4380777 1502-1503
+tests/service/test_read_progress.py
+  s_f88d089cb21454::t_1ce704a55370b3 482-483
+dev/knowledge/schema-mapping.md
+  s_f88d089cb21454::t_1ce704a55370b3 99,102,104,110
+tests/service/test_resume_run.py
+  s_f88d089cb21454::t_1ce704a55370b3 799-800,804,824-827,1318-1319
+dev/specs/039-v3-grouped-writes/contracts/apply-record.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-89
+dev/specs/039-v3-grouped-writes/research.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-1060
+infrahub_sync/client/models.py
+  s_f88d089cb21454::t_1ce704a55370b3 1553-1572,1630-1642
+tests/integration/test_infrahub_keyed_write_integration.py
+  s_f88d089cb21454::t_1ce704a55370b3 4-8,13,27-28,56,79-81,403-421,488,491,493-496,501,506-509,511-512,518-520,557-560,584,586-587,594-595,608,615-616,647,654,807,814,840,852
+tests/test_benchmark_runner.py
+  s_f88d089cb21454::t_1ce704a55370b3 79-91,508-656,672-698
+  s_f88d089cb21454::t_f54bd2b5b2f8ea 699-700
+docs/docs/reference/cli.mdx
+  s_f88d089cb21454::t_1ce704a55370b3 598-601
+tests/cli/test_client_commands.py
+  s_f88d089cb21454::t_1ce704a55370b3 2398-2399
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-default.json
+  s_f88d089cb21454::t_1ce704a55370b3 1-480
+infrahub_sync/plan/errors.py
+  s_f88d089cb21454::t_1ce704a55370b3 19,24,419-510,718-720
+dev/specs/039-v3-grouped-writes/measurements/changed-apply-profile-before.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-102
+infrahub_sync/service/failure_cause.py
+  s_f88d089cb21454::t_1ce704a55370b3 69-74,205-208,223,703-705,1259-1280
+  s_f88d089cb21454::t_bafb8f027fa2b8 1281-1282
+dev/specs/039-v3-grouped-writes/measurements/baseline-d014c3420-install-step.diff
+  s_f88d089cb21454::t_1ce704a55370b3 1-16
+tests/service/test_branch_review_operations.py
+  s_f88d089cb21454::t_1ce704a55370b3 191-205
+dev/knowledge/apply-guard.md
+  s_f88d089cb21454::t_1ce704a55370b3 42-54
+tasks/bench.py
+  s_f88d089cb21454::t_1ce704a55370b3 15,164-180,598-604,616-617,623,664-665,684-693,697,797-803,819-820,836-837
+dev/specs/039-v3-grouped-writes/plan.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-161
+docs/docs/integrations/infrahub.mdx
+  s_f88d089cb21454::t_1ce704a55370b3 103-108,126-199,279-280,283-284,295
+tests/service/test_verify_destination_report.py
+  s_f88d089cb21454::t_1ce704a55370b3 191-192,203,216-218,295-296,610-641
+dev/specs/039-v3-grouped-writes/critiques/critique-independent-20261214.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-259
+infrahub_sync/cli.py
+  s_f88d089cb21454::t_1ce704a55370b3 2056-2068,2525-2526,2542-2545,2735-2738
+development/bench/records.py
+  s_f88d089cb21454::t_1ce704a55370b3 267-270,290-294,297-300,304-311,338-339
+tests/plan/test_grouped_apply_peer_reads.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-426
+tests/service/test_resume_view.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-289
+tests/service/test_failure_cause.py
+  s_f88d089cb21454::t_1ce704a55370b3 33-39,48,629-641,1317-1347
+infrahub_sync/service/flow.py
+  s_f88d089cb21454::t_1ce704a55370b3 114,189,200,1777-1780,2257-2259,2440-2447,2471-2475,2491-2494
+tests/adapters/test_infrahub_planned_write.py
+  s_f88d089cb21454::t_1ce704a55370b3 71,474-484,645,850,940-944,956,1326,1348,1365,1386,1424,1451,1804,1809,1834,1841,1856-1857,1895-1899,1913-1915,2198,2224,2329
+dev/specs/039-v3-grouped-writes/alignment-check.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-31
+dev/specs/039-v3-grouped-writes/measurements/changed-apply-profile-after.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-103
+dev/specs/039-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-134
+infrahub_sync/plan/write_surface.py
+  s_f88d089cb21454::t_1ce704a55370b3 17-19,25-26,51-306
+dev/knowledge/planned-write-and-apply.md
+  s_f88d089cb21454::t_1ce704a55370b3 58-62,66-75,90-97,109-111,113-116,119-125,133,135-137,139-140,144,148,168-170,178-179,253-255,257-259,290,359,368-372,380,384,386-387,389,444-446,449-452,461-465,469-484,487-488,502-574,699-706,711-714,751-787,913-916
+changelog/+v3-grouped-writes.changed.md
+  s_f88d089cb21454::t_1ce704a55370b3 1
+docs/docs/history-and-recovery/recover.mdx
+  s_f88d089cb21454::t_1ce704a55370b3 179,217-227,353,361-362
+tests/adapters/test_infrahub_rate_limit_settings.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-187
+dev/specs/039-v3-grouped-writes/contracts/infrahub-write-settings.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-44
+tests/plan/test_destination_binding.py
+  s_f88d089cb21454::t_1ce704a55370b3 254,267,270,335-343
+  s_f88d089cb21454::t_ace58866aa7b41 344-345
+tests/test_destination_check.py
+  s_f88d089cb21454::t_1ce704a55370b3 62-80,391-416
+  s_f88d089cb21454::t_513f27c6d76901 417-418
+tests/plan/test_errors.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-73
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-report.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-242
+tests/cli/test_stopped_apply_output.py
+  s_f88d089cb21454::t_1ce704a55370b3 78-158
+dev/specs/039-v3-grouped-writes/tasks.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-392
+tests/adapter_files/test_packaged_declarations.py
+  s_f88d089cb21454::t_1ce704a55370b3 100-103,108-109
+tests/integration/test_infrahub_grouped_write_integration.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-794
+tests/plan/test_grouped_apply.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-1644
+infrahub_sync/utils.py
+  s_f88d089cb21454::t_1ce704a55370b3 377,396-397,413
+dev/adr/0013-writes-are-keyed-by-recorded-id-and-complete-hfid.md
+  s_f88d089cb21454::t_1ce704a55370b3 71-73
+infrahub_sync/plan/destination_check.py
+  s_f88d089cb21454::t_1ce704a55370b3 100,130-131
+dev/specs/039-v3-grouped-writes/measurements/baseline-tier-m.json
+  s_f88d089cb21454::t_1ce704a55370b3 1-972
+tests/adapters/test_infrahub_grouped_writes.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-1690
+dev/adr/0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-155
+tests/service/test_verify_destination.py
+  s_f88d089cb21454::t_1ce704a55370b3 39,61-62,94-104,139,146-157
+  s_f88d089cb21454::t_2823e3307fefdb 158
+infrahub_sync/plan/keying.py
+  s_f88d089cb21454::t_1ce704a55370b3 220,224-234,251-310
+  s_f88d089cb21454::t_a10ee312be3744 311-312
+dev/specs/039-v3-grouped-writes/measurements/baseline-d014c3420.json
+  s_f88d089cb21454::t_1ce704a55370b3 1-865
+tests/client/test_models.py
+  s_f88d089cb21454::t_1ce704a55370b3 37,1043-1086
+dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md
+  s_f88d089cb21454::t_1ce704a55370b3 3-7
+dev/knowledge/plan-artifact.md
+  s_f88d089cb21454::t_1ce704a55370b3 149
+dev/specs/039-v3-grouped-writes/data-model.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-151
+dev/specs/039-v3-grouped-writes/measurements/v3-apply-profile.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-115
+infrahub_sync/potenda/__init__.py
+  s_f88d089cb21454::t_1ce704a55370b3 23,30-32,39-40,50,555,706,740-855,1865,1890-1894,1926-1929,2026-2125
+infrahub_sync/configuration/infrahub_write_settings.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-143
+tests/adapters/test_infrahub_large_relationships.py
+  s_f88d089cb21454::t_1ce704a55370b3 130,222,238,253
+dev/specs/039-v3-grouped-writes/measurements/grouped-writes-1x1.json
+  s_f88d089cb21454::t_1ce704a55370b3 1-372
+tests/cache/test_apply_plan.py
+  s_f88d089cb21454::t_1ce704a55370b3 152-155
+tests/helpers/infrahub_group_post.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-87
+tests/plan/test_apply_gate.py
+  s_f88d089cb21454::t_1ce704a55370b3 18,31,190-198,203-204
+dev/specs/039-v3-grouped-writes/measurements/follow-ups-2026-12-15.json
+  s_f88d089cb21454::t_1ce704a55370b3 1-1537
+tests/integration/test_saved_plan_apply_integration.py
+  s_f88d089cb21454::t_1ce704a55370b3 239-245,259-261,286,291,1092-1192
+infrahub_sync/adapters/infrahub.adapter.json
+  s_f88d089cb21454::t_1ce704a55370b3 15-18,22-24
+tests/service/test_apply_progress_observer.py
+  s_f88d089cb21454::t_1ce704a55370b3 13-15,24,270-297
+tests/plan/test_apply_conformance.py
+  s_f88d089cb21454::t_1ce704a55370b3 49,180,187,210,472,568,587,613,779-780,788,790,806,844
+tests/configuration/test_infrahub_write_settings.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-133
+dev/specs/039-v3-grouped-writes/spec.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-585
+infrahub_sync/adapters/infrahub.py
+  s_f88d089cb21454::t_1ce704a55370b3 6,8,11,13,18,26-35,37,48,59-66,68,70,83,87,101,125-132,137-139,152,184-277,311,416-417,419-429,431-451,490-494,766-768,771-781,785,794-798,804-813,817-818,850-855,859-928,1464-1470,1472,1618-1619,2535-2540,2542-2545,2557-2559,2561-2564,2580-2596,2598,2600-2602,2606-2615,2618,2625-2626,2631-2672,2693-2701,2704,2719-2720,2757-2758,2765,2782-2787,2818,2821,2829,2831,2834-2836,2839-2840,2866-3202,3204-3243,3245-3322,3327-3332,3337-3343,3345,3347-3355,3365,3372,3385,3389,3411,3415,3421,3437,3450,3458-3463,3486-3492,3547,3551-3557,3577-3579,3589,3609,3619-3623,3629,3690-4073,4219-4258,4269-4272,4293,4297-4303,4315,4319-4333
+  s_f88d089cb21454::t_4431ccdc52de3e 4334-4335
+dev/adr/0074-a-large-relationship-update-is-written-as-a-delta.md
+  s_f88d089cb21454::t_1ce704a55370b3 3,56-67
+tests/plan/test_infrahub_warm_destination.py
+  s_f88d089cb21454::t_1ce704a55370b3 37,583
+dev/knowledge/adapter-anatomy.md
+  s_f88d089cb21454::t_1ce704a55370b3 117,138-139
+tests/test_execution_surface.py
+  s_f88d089cb21454::t_1ce704a55370b3 793-799,1882-1904
+  s_f88d089cb21454::t_46355b57170281 1905-1906
+dev/specs/039-v3-grouped-writes/quickstart.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-81
+tests/plan/test_write_surface.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-177
+infrahub_sync/product_store/models.py
+  s_f88d089cb21454::t_1ce704a55370b3 95-98,108
+infrahub_sync/execution.py
+  s_f88d089cb21454::t_1ce704a55370b3 992,1014,1118,1149,1245,1266-1268,1326
+dev/specs/039-v3-grouped-writes/checklists/requirements.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-35
+infrahub_sync/potenda/grouped_apply.py
+  s_f88d089cb21454::t_1ce704a55370b3 1-769
+dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md
+  s_f88d089cb21454::t_1ce704a55370b3 3-4,141-160
+infrahub_sync/configuration/capabilities.py
+  s_f88d089cb21454::t_1ce704a55370b3 30,196-197
+docs/docs/reference/sync-http-api.mdx
+  s_f88d089cb21454::t_1ce704a55370b3 2229-2234
+dev/specs/039-v3-grouped-writes/critiques/critique-2026-12-14.md
+  s_f88d089cb21454::t_1ce704a55370b3 1-157
+tests/adapters/test_infrahub_keyed_write.py
+  s_f88d089cb21454::t_1ce704a55370b3 57,182-183,193,200,223,271,336-337,488,591
+infrahub_sync/plan/models.py
+  s_f88d089cb21454::t_1ce704a55370b3 775-821,856-916,944-946,948-950,956-958,970-973
+dev/adr/README.md
+  s_f88d089cb21454::t_1ce704a55370b3 41,83,270-275
+infrahub_sync/service/resume_view.py
+  s_f88d089cb21454::t_1ce704a55370b3 14-15,27,39,45-47,55-72,76-78,84,88-89,153-157,162-166,180-235,245-247,260-264,266-282
+tests/dev_stack/smoke/test_resume_interrupted_apply.py
+  s_f88d089cb21454::t_1ce704a55370b3 192-195
+uv.lock
+  s_f88d089cb21454::t_882db798ad8455 1017-1018
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8a7579534ab4f96f228b5eb9448343be1a058dea",
+  "prompts": {},
+  "sessions": {
+    "s_f88d089cb21454": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aefa1284-668f-4667-bbd6-c395b3fe8dea",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
