@@ -1,0 +1,48 @@
+docs/docs/deploy/install/configure.mdx
+  s_cf4bc2ce3b5482::t_d534890454ae7a 43
+  s_cf4bc2ce3b5482::t_cfb5d07a0d233f 44
+  s_cf4bc2ce3b5482::t_3673fc59bd86c9 25-27
+  s_cf4bc2ce3b5482::t_289fc6c312ccce 395-396
+docs/docs/integrations/install-an-adapter.mdx
+  s_cf4bc2ce3b5482::t_4d4d1826b421b6 52-53,81-82,84-85,138-140
+docs/docs/deploy/security/accounts.mdx
+  s_cf4bc2ce3b5482::t_df390dc0ebf7e0 59-67
+scripts/capture_ui_screenshots.py
+  s_cf4bc2ce3b5482::t_e121f3e0980c0f 597-599,601,607-611,613,618
+  s_cf4bc2ce3b5482::t_b090d6d81af3fd 585,600,602-606,612,614,616-617
+  s_cf4bc2ce3b5482::t_60335922880c2b 228-229,232-245
+  s_cf4bc2ce3b5482::t_60188f0654a456 12
+  s_cf4bc2ce3b5482::t_31e41cf6eb8baa 615
+  s_a2212dc4701636::t_e98c5d3a19d6cd 246,619
+docs/docs/get-started/install.mdx
+  s_cf4bc2ce3b5482::t_1a13aa53029909 53-55,58
+docs/docs/get-started/demo.mdx
+  s_cf4bc2ce3b5482::t_f2e27ac3d61eb3 32,108-109,119-121,174-197,209
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_cf4bc2ce3b5482::t_301b6ef8451aab 63-68
+  s_cf4bc2ce3b5482::t_56fbdc59fbc3fd 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d19eb7f1fad3fba7fcc309faf22de0025b914768",
+  "prompts": {},
+  "sessions": {
+    "s_a2212dc4701636": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98e06a18-b370-4a90-8a67-02a217bc1e73",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cf4bc2ce3b5482": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7863616a-67ac-4142-9bd1-583efe1eb2cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
