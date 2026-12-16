@@ -28,7 +28,7 @@ uv run invoke format
 uv run invoke lint
 ```
 
-`invoke lint` runs ruff → pylint → yamllint → ty.
+`invoke lint` runs rumdl → ruff → yamllint → ty, matching CI. Pylint is opt-in: `uv run invoke linter.lint-pylint`.
 
 **CLI sanity after changes:**
 

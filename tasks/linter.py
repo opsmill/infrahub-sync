@@ -9,12 +9,11 @@ CURRENT_DIRECTORY = Path(__file__).parent.resolve()
 MAIN_DIRECTORY = "."
 
 
-@task(name="format")
+@task(name="lint")
 def lint_all(context: Context) -> None:
-    """This will run all linter."""
+    """Run the linters that CI enforces. Pylint is opt-in via `lint-pylint`."""
 
     lint_ruff(context)
-    lint_pylint(context)
     lint_yaml(context)
     lint_ty(context)
 
