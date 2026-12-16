@@ -1093,6 +1093,28 @@ def test_a_refusal_before_any_request_keeps_wrote_false_beside_a_group_in_flight
     assert raised.value.__cause__ is refusal
 
 
+def _read_failure() -> GraphQLError:
+    return GraphQLError(errors=[{"message": "The read of the peers failed."}])
+
+
+def test_a_failed_preparation_names_the_first_operation_not_applied_and_the_prepared_ones_not_sent() -> None:
+    """The operations prepared into the open group are dropped unsent when a later preparation fails."""
+    operations = _creates(3)
+    destination = _Destination(batch_size=10, concurrency=1, raise_at={2: _read_failure()})
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations)
+
+    assert destination.groups == []
+    record = raised.value.apply_record
+    assert record.applied_operations == ()
+    assert record.failed_operation == operations[2].operation_id
+    message = str(raised.value)
+    assert "The 0 operation(s) applied before it stay written" in message
+    assert "2 operation(s) prepared before it were not sent" in message
+    assert f"the first operation not applied is {operations[0].operation_id!r}" in message
+
+
 # The failure's message and next action (T022, spec FR-011) -----------------------------------------
 
 

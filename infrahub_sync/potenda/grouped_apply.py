@@ -607,6 +607,22 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             f"Applying operation {self.operations[named].operation_id!r} of run {self.run_id!r} to the destination "
             f"failed with {summary}. The {before} operation(s) applied before it stay written,{also} and {reach}."
         )
+        # The operations prepared into the open group when the preparation of the named one failed
+        # were never sent; every group sent is answered by now, so no other operation before it is
+        # neither applied nor recorded.
+        unsent = [
+            index
+            for index in range(self.first, named)
+            if self.operations[index].action != "delete"
+            and index not in self.applied
+            and index not in self.failed
+            and index not in self.unconfirmed
+        ]
+        if unsent:
+            msg += (
+                f" The {len(unsent)} operation(s) prepared before it were not sent; the first operation not "
+                f"applied is {self.operations[unsent[0]].operation_id!r}."
+            )
         error = OperationApplyFailedError(msg, apply_record=record, next_action=next_action)
         error.__cause__ = exc
         return error
