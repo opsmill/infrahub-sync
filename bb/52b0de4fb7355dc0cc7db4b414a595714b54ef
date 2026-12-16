@@ -1,0 +1,19 @@
+.github/file-filters.yml
+  s_f88d089cb21454::t_f10122f3bc2032 65-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bb52b0de4fb7355dc0cc7db4b414a595714b54ef",
+  "prompts": {},
+  "sessions": {
+    "s_f88d089cb21454": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aefa1284-668f-4667-bbd6-c395b3fe8dea",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
