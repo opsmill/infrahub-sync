@@ -241,6 +241,8 @@ _ADMISSION_HEADER = "X-Infrahub-Admission"
 _ADMISSION_SHED = "shed"
 _HTTP_TOO_MANY_REQUESTS = 429
 _HTTP_OK = 200
+_HTTP_UNAUTHORIZED = 401
+_HTTP_FORBIDDEN = 403
 # The tracker of a group request (research R4).
 _GROUP_TRACKER = "mutation-planned-group"
 # The resend of one write after a transient database error, the product owner's decision of
@@ -3186,7 +3188,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         secrets = getattr(self, "_message_secrets", ())
         try:
             response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER, stop=stop)
-            body = _decode_mutation_answer(response)
         except _ShedAnswerError as shed:
             # Only shed answers were received, so no mutation of the group ran (research R8).
             for write in writes:
@@ -3195,6 +3196,17 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         except (InfrahubSDKError, httpx.HTTPError) as exc:
             for write in writes:
                 answer.leave_unconfirmed(write, f"The request failed: {type(exc).__name__}.", exc)
+            return answer
+        try:
+            body = _decode_mutation_answer(response)
+        except (InfrahubSDKError, httpx.HTTPError) as exc:
+            # Infrahub's own HTTP 401 or 403 is answered before any mutation of the request runs (research R4).
+            refusal = _refused_before_execution(response, secrets) if isinstance(exc, AuthenticationError) else None
+            for write in writes:
+                if refusal is not None:
+                    answer.refuse(write, refusal, exc)
+                else:
+                    answer.leave_unconfirmed(write, f"The request failed: {type(exc).__name__}.", exc)
             return answer
         parsed = _ParsedAnswer.of(body, len(writes))
         # A write refused with a transient database error is sent again alone, after the others are read.
@@ -3909,6 +3921,51 @@ def _decode_mutation_answer(response: httpx.Response) -> Mapping[str, Any]:
         msg = "The answer to a mutation request is not a JSON object."
         raise GraphQLError(errors=[{"message": msg}], message=msg)
     return body
+
+
+def _refused_before_execution(response: httpx.Response, secrets: Sequence[str]) -> Refusal | None:
+    """The refusal of a group request that Infrahub answered HTTP 401 or 403 itself, or `None`.
+
+    Infrahub authenticates the request and checks its permissions before it runs the query, and
+    answers a failure of either with its catalogue envelope: `data` null, and errors whose
+    `extensions.code` is a name and whose `extensions.http_status` is the status of the answer
+    (research R4, "An HTTP 401 or 403 of a group request"). Once the query runs, Infrahub answers
+    HTTP 200. So such an answer proves that no mutation of the request ran: `wrote = False`. An
+    answer without that envelope, such as one from a proxy in front of Infrahub, proves nothing.
+    """
+    status = response.status_code
+    if status not in {_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN}:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    messages = _catalogue_envelope_messages(body, status)
+    if messages is None:
+        return None
+    message = f"Infrahub refused the request with HTTP {status} before running any of its mutations: " + "; ".join(
+        messages
+    )
+    return Refusal(message=_refusal_text(message, secrets), wrote=False)
+
+
+def _catalogue_envelope_messages(body: Any, status: int) -> list[str] | None:
+    """The messages of Infrahub's envelope of an error raised before the query ran, or `None` for another body."""
+    if not isinstance(body, Mapping) or body.get("data") is not None:
+        return None
+    errors = body.get("errors")
+    if not isinstance(errors, list) or not errors:
+        return None
+    messages: list[str] = []
+    for error in errors:
+        extensions = error.get("extensions") if isinstance(error, Mapping) else None
+        if not isinstance(extensions, Mapping):
+            return None
+        code = extensions.get("code")
+        if not isinstance(code, str) or not code or extensions.get("http_status") != status:
+            return None
+        messages.append(str(error.get("message", "")))
+    return messages
 
 
 def _errors_by_alias(errors: Any, count: int) -> tuple[dict[int, list[dict[str, Any]]], list[dict[str, Any]]]:

@@ -89,6 +89,11 @@ mutation ($v1: ..., $v2: ...) {
 - A JSON answer: each alias whose `data["m<i>"]["object"]["id"]` is set confirms its write, whether or not
   the answer holds errors. Each error whose `path[0]` is an alias of the group refuses that write. An alias
   with neither is unconfirmed, and an error that names no alias makes every write without an id unconfirmed.
+- HTTP 401 or 403 with Infrahub's envelope of an error raised before the query ran (`data` null, each error
+  with a string `extensions.code` and `extensions.http_status` equal to the status): every write of the group
+  is refused with `wrote = False` and Infrahub's message; its error is the SDK's `AuthenticationError`
+  (research R4, "An HTTP 401 or 403 of a group request"). HTTP 401 or 403 without that envelope: every write
+  is unconfirmed.
 - A body that is not JSON, a timeout, a lost connection, or any other `infrahub_sdk.exceptions.Error`: every
   write of the group is unconfirmed.
 - A `NODE_NOT_FOUND` with `http_status` 404 and `data.identifier` equal to the write's `known_id`, in the

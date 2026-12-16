@@ -299,6 +299,43 @@ unit test. Whether `Config` accepts a copy with changed fields (`model_copy(upda
 it from the `HTTPStatusError`, as `execute_graphql` does; unit test
 `test_a_403_answer_keeps_the_status_on_the_cause_so_a_missing_permission_is_not_a_refused_token`.
 
+### An HTTP 401 or 403 of a group request (code review of 2026-12-16)
+
+**Question**: does Infrahub answer HTTP 401 or 403 to a mutation request before any mutation of it runs? Until
+this review, every write of such a group was recorded as not confirmed.
+
+**Reading of the source**, identical in `infrahub-v1.11.9` and `infrahub-v1.12.5` apart from line numbers (cited
+as 1.11.9 / 1.12.5), in `backend/infrahub/graphql/app.py`:
+
+- The request is authenticated first: `authentication_token(...)` (line 131 of 1.11.9) or
+  `authenticate_connection(...)` (line 118 of 1.12.5). A refused token raises `AuthorizationError`
+  (`backend/infrahub/auth/auth.py`, for example "Invalid token"), whose `HTTP_CODE` is 401
+  (`backend/infrahub/exceptions.py`, line 278 / 351).
+- `_handle_http_request` then checks the permissions of the analyzed query with
+  `await self._evaluate_permissions(...)` (line 243 / 240). A missing permission raises
+  `PermissionDeniedError`, whose `HTTP_CODE` is 403 (`exceptions.py`, line 293 / 366), and the handler
+  re-raises it.
+- Only after both does it run the query, `execute_graphql_query(...)` (line 274 / 271), and the answer of an
+  executed query is always `JSONResponse(..., status_code=200)` (line 300 / 297). An error raised by a
+  resolver, a `PermissionDeniedError` included, is caught by graphql-core and answered inside that HTTP 200.
+- The exceptions raised before the execution leave the application through the handlers registered in
+  `backend/infrahub/server.py` (`add_exception_handler(ForwardableError, ...)` and `(Error, ...)`, line
+  248-249 / 256-257). `generic_api_exception_handler` (`backend/infrahub/api/exception_handlers.py`)
+  answers a path under `/graphql` with `_graphql_envelope`: `data` null, and one error per message whose
+  `extensions` hold the catalogue `code` (a name), `http_status` and `data`; the answer's status is the
+  exception's `HTTP_CODE` (line 74 of both).
+
+**Decision**: an HTTP 401 or 403 answer whose body is that envelope (`data` null, at least one error, each
+with a string `extensions.code` and an `extensions.http_status` equal to the status of the answer) proves
+that no mutation of the request ran. Each write of the group is then refused with `wrote = False`, with
+Infrahub's message, and the SDK's `AuthenticationError`, raised from the `httpx.HTTPStatusError`, stays the
+error of each write, so `classify_infrahub_error` still tells a missing permission from a refused token. Any
+other 401 or 403, such as one from a proxy in front of Infrahub, proves nothing and leaves every write
+unconfirmed, as before. This applies to the first request of a group only: a 401 or 403 on a page of an
+ADR 0074 delta comes after the node's `Update` ran, and the resend after a transient database error keeps its
+earlier handling. Unit tests `test_infrahubs_own_401_or_403_refuses_every_write_of_the_group_as_not_written`
+and `test_a_403_without_infrahubs_envelope_leaves_the_group_unconfirmed`.
+
 ## R5. Operations sent alone, and the ADR 0074 delta
 
 **Decision**:

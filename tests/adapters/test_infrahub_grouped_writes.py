@@ -663,6 +663,73 @@ def test_a_403_answer_keeps_the_status_on_the_cause_so_a_missing_permission_is_n
     assert classification.problem == "missing_permission"
 
 
+def _infrahub_refusal(status: int, code: str, message: str) -> httpx.Response:
+    """Infrahub's own answer to a request refused before its execution: its catalogue envelope (research R4)."""
+    body = {
+        "data": None,
+        "errors": [{"message": message, "extensions": {"code": code, "http_status": status, "data": {}}}],
+    }
+    return httpx.Response(status, json=body, request=httpx.Request("POST", "http://infrahub.test/graphql"))
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "problem"),
+    [(403, "PERMISSION_DENIED", "missing_permission"), (401, "AUTHENTICATION_REQUIRED", None)],
+    ids=["403", "401"],
+)
+def test_infrahubs_own_401_or_403_refuses_every_write_of_the_group_as_not_written(
+    status: int, code: str, problem: str | None
+) -> None:
+    """Infrahub answers 401 and 403 before it runs any mutation of the request, with its catalogue envelope."""
+    message = "The requested operation was not authorized"
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_infrahub_refusal(status, code, message)))
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(2)]
+
+    outcome = adapter.send_planned_group(writes, threading.Event())
+
+    assert len(transport.requests) == 1
+    assert outcome.unconfirmed == {}
+    assert set(outcome.refused) == {0, 1}
+    assert all(refusal.wrote is False for refusal in outcome.refused.values())
+    assert message in outcome.refused[0].message
+    assert f"HTTP {status}" in outcome.refused[0].message
+    error = outcome.errors[0]
+    assert isinstance(error, AuthenticationError)
+    assert isinstance(error.__cause__, httpx.HTTPStatusError)
+    if problem is not None:
+        classification = classify_infrahub_error(error)
+        assert classification is not None
+        assert classification.problem == problem
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "data": None,
+            "errors": [{"message": "Forbidden", "extensions": {"code": "PERMISSION_DENIED", "http_status": 500}}],
+        },
+        {
+            "data": {"m0": None},
+            "errors": [{"message": "Forbidden", "extensions": {"code": "PERMISSION_DENIED", "http_status": 403}}],
+        },
+        {"data": None, "errors": [{"message": "Forbidden", "extensions": {"http_status": 403}}]},
+        {"data": None, "errors": []},
+        ["Forbidden"],
+    ],
+    ids=["other-status", "data-beside", "no-code", "no-error", "not-an-object"],
+)
+def test_a_403_without_infrahubs_envelope_leaves_the_group_unconfirmed(body: object) -> None:
+    """A proxy in front of Infrahub can answer 403 too; only Infrahub's envelope proves no mutation ran."""
+    forbidden = httpx.Response(403, json=body, request=httpx.Request("POST", "http://infrahub.test/graphql"))
+    adapter, _transport, peers = adapter_with(transport=MutationTransport(forbidden))
+
+    outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 0)], threading.Event())
+
+    assert set(outcome.unconfirmed) == {0}
+    assert outcome.refused == {}
+
+
 def test_a_refusal_is_raised_as_a_graphql_error_with_an_sdk_without_the_error_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
