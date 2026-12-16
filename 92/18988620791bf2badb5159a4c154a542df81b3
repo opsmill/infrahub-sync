@@ -1,0 +1,38 @@
+dev/adr/0074-a-large-relationship-update-is-written-as-a-delta.md
+  s_d8da8adcf94648::t_af58f18e2f83f2 65-67
+dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md
+  s_d8da8adcf94648::t_f3b9e1494fd2f8 158-160
+infrahub_sync/client/models.py
+  s_d8da8adcf94648::t_e8fcaffa67c8ea 1630
+  s_d8da8adcf94648::t_2d2a4714104d87 1554,1556
+dev/adr/0012-the-convergent-upsert-is-the-replace-set-write.md
+  s_d8da8adcf94648::t_58ca0e9ed972c4 6-7
+dev/knowledge/adapter-anatomy.md
+  s_d8da8adcf94648::t_23422dd45fdd55 117
+dev/knowledge/planned-write-and-apply.md
+  s_d8da8adcf94648::t_126d8cc24a8906 168-170
+  s_d8da8adcf94648::t_765065c7ed3127 370-371
+  s_d8da8adcf94648::t_d53c4585cba786 468-481
+infrahub_sync/adapters/infrahub.py
+  s_d8da8adcf94648::t_58dd63c5cf513d 60,3139
+infrahub_sync/plan/write_surface.py
+  s_d8da8adcf94648::t_be8b606c22a32f 132-141
+docs/docs/integrations/infrahub.mdx
+  s_d8da8adcf94648::t_1202f95a7b6706 170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9218988620791bf2badb5159a4c154a542df81b3",
+  "prompts": {},
+  "sessions": {
+    "s_d8da8adcf94648": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6170153c-03b5-4246-9336-9d218f201d55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
