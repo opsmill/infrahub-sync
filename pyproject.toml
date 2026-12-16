@@ -106,7 +106,7 @@ service = [
 # that pin must equal the `prefect` pin above, which `tests/test_release_pin.py`
 # checks in `uv.lock`. Move both pins together.
 testcontainers = [
-    "infrahub-testcontainers>=1.11.9,<2",
+    "infrahub-testcontainers>=1.12.5,<2",
     "testcontainers>=4.8,<4.9",
 ]
 dev = [
@@ -130,7 +130,7 @@ dev = [
     # nightly checks run it, so it stays out of the base install, the `service` extra and the
     # image; Infrahub Sync itself talks to Infrahub through the bare `infrahub-sdk`.
     "infrahub-sdk[ctl]>=1.23,<2",
-    "infrahub-testcontainers>=1.11.9,<2",
+    "infrahub-testcontainers>=1.12.5,<2",
     "testcontainers>=4.8,<4.9",
 ]
 screenshots = [

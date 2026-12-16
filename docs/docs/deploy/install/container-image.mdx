@@ -9,7 +9,7 @@ the worker and the start-up job run from the Infrahub Sync image. In Docker Comp
 the object storage image; the CLI also runs from the Infrahub Sync image and the Sync API serves
 the web interface.
 In a Kubernetes release, the start-up job is the bootstrap Job
-([What a Kubernetes release contains](./overview.mdx#what-a-kubernetes-release-contains)). You
+([What a Kubernetes release contains](./install.mdx#what-a-kubernetes-release-contains)). You
 approve and pin the Infrahub Sync image, and that approval covers each part that runs from it. Look here for the tag to pull, the platforms,
 the paths the image writes to, and the commands that check who built it.
 
@@ -144,12 +144,13 @@ The image holds one adapter: the Infrahub adapter. It stays in the image until i
 `opsmill/infrahub-sync-adapters`.
 {/* TODO: when the Infrahub adapter moves to opsmill/infrahub-sync-adapters is not known. The maintainers of Infrahub Sync can supply it. */}
 
-An Adapter Manager or an administrator installs every other adapter from an adapter source, a Git
-repository over HTTPS. For the adapters that OpsMill maintains, the source is
-`opsmill/infrahub-sync-adapters`, and the tag of a version is `<adapter>/v<version>`. The Sync API reads
-the repository with the `git` program in the image. Each worker installs the stored version and its
-libraries with the `uv` program in the image. The image holds both programs, each at a fixed version.
-[Install and manage adapters](./adapters.mdx) describes the install.
+Every other adapter is installed from a Git repository, and adding one does not change the image. The
+Sync API reads the repository with the `git` program in the image. Each worker installs the stored
+version and its libraries with the `uv` program in the image. The image holds both programs, each at a
+fixed version. For the adapters that OpsMill maintains, the repository is
+`opsmill/infrahub-sync-adapters`, the directory is `adapters/<name>` and the tag of a version is
+`<adapter>/v<version>`. [Install an adapter maintained by OpsMill](../../integrations/install-an-adapter.mdx)
+gives the steps.
 
 ## Image labels
 

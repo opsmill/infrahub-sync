@@ -1,6 +1,6 @@
 # 67. Adapters are installed from Git and stored in the product store, with no build worker and no adapter file
 
-**Status**: Accepted; amended by [ADR 0073](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
+**Status**: Accepted; amended by [ADR 0073](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md); amends [ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md)
 **Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed)) and 2026-12-09 (see [Amendment, 2026-12-09](#amendment-2026-12-09-a-directory-source-replaces-workspace-members))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications, sessions of 2026-12-05 and 2026-12-07),
 `dev/specs/031-registered-adapters/handoff-2026-12-05.md` ("Amendments of the constitution and records needed",

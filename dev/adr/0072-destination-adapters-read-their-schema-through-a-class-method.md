@@ -3,7 +3,7 @@
 **Status**: Accepted. The destination check as a worker job was accepted on 2026-12-08, with the product owner's
 amendment of constitution principle VI to version 4.1.0. Amends
 [ADR 0057](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md).
-**Date**: 2026-12-08
+**Date**: 2026-12-08, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-sync-configuration-names-and-adr-0054))
 **Source**: `dev/specs/036-write-non-infrahub-destinations/spec.md` (FR-003, FR-005, FR-006, FR-022, FR-024),
 `dev/specs/036-write-non-infrahub-destinations/research.md` (R1, R2, R4, R8),
 `dev/specs/036-write-non-infrahub-destinations/contracts/destination-adapter.md`,
@@ -154,3 +154,14 @@ The answer `202` on the two existing routes is a breaking change of the HTTP API
   result to return and needs no credential.
 - **Keep the Infrahub check synchronous and queue only the other destinations** (R8). Rejected by the product owner
   on 2026-12-08: every destination runs in the worker, not mixed.
+
+## Amendment, 2026-12-16: the sync configuration names and ADR 0054
+
+The file that this record calls a package is now called a sync configuration. The class method that
+Sync calls is `read_destination_schema(sync_configuration, branch)`: its first parameter is the parsed
+sync configuration (`infrahub_sync/runtime_schema/worker.py`, `dev/guides/adding-an-adapter.md`).
+
+The destination check as a worker job also changes [ADR 0054](0054-a-package-can-be-validated-before-it-is-registered.md). With a branch or `destination=true`,
+`POST /configs/validate` runs the checks that read no destination, queues a destination check job for a
+sync worker and answers `202` with the job (`check_configuration` in `infrahub_sync/service/config_routes.py`).
+Without them, the route answers with the findings, as ADR 0054 describes. The body above is unchanged.

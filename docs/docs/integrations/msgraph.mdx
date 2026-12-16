@@ -26,28 +26,13 @@ Version 1.0.1 of the adapter declares the source role only: it reads from Micros
 
 Before the first sync, you need:
 
-- An installed version of the adapter. Until a version is installed, registration refuses a sync configuration that names `msgraphsync` with the finding `missing-adapter`, and a sync of an already registered one fails with `adapter-not-installed`.
+- An installed version of the adapter, `msgraphsync`, from the directory `adapters/msgraphsync` at the tag `msgraphsync/v1.0.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the steps. Until a version is installed, registration refuses a sync configuration that names `msgraphsync` with the finding `missing-adapter`, and a sync of an already registered one fails with `adapter-not-installed`.
 - An application registration in the Entra ID tenant, with Microsoft Graph permissions and admin consent. An Entra ID administrator creates it.
 - A client secret of that application registration, and its Directory (tenant) ID and Application (client) ID.
 - Network access from the sync workers to the Microsoft sign-in service and to Microsoft Graph.
 - A schema in Infrahub that holds the kinds you map, such as the kinds of the example. Registering a sync configuration does not load a schema. See [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx).
 
-### Install the adapter
-
-The adapter is a project of the `opsmill/infrahub-sync-adapters` repository, in the directory `adapters/msgraphsync`. The Sync image does not include it. An administrator records the repository as an [adapter source](../deploy/install/adapters.mdx#record-an-adapter-source) once, and an Adapter Manager or an administrator installs a version from it. An install names a tag of the repository:
-
-{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
-
-```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
-infrahub-sync adapters install --source opsmill --ref msgraphsync/v1.0.1 --directory adapters/msgraphsync
-infrahub-sync adapters show msgraphsync
-```
-
-`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
-{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
-
-Each sync worker then installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. For the install, see [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version); for the mount, see [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
+Each sync worker installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. See [Installed adapter versions on the worker](../deploy/install/adapters.mdx#installed-versions-on-the-sync-workers).
 
 ### Register the application in Entra ID
 
@@ -253,7 +238,7 @@ The adapter checks the settings, the collection names and the `members` fields w
 
 ### Registration reports `missing-adapter`, or the sync fails with `adapter-not-installed` or `adapter-unpack-dir-noexec`
 
-`missing-adapter` and `adapter-not-installed` mean that `msgraphsync` has no active version: [install one](#install-the-adapter). `adapter-unpack-dir-noexec` means that the adapter directory of the worker, set by `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, is on a mount that does not allow running compiled code. Move it to a mount that does.
+`missing-adapter` and `adapter-not-installed` mean that `msgraphsync` has no active version: [install one](./install-an-adapter.mdx). `adapter-unpack-dir-noexec` means that the adapter directory of the worker, set by `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, is on a mount that does not allow running compiled code. Move it to a mount that does.
 
 ### Access token request fails
 

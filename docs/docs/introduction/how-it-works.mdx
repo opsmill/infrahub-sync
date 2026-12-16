@@ -3,6 +3,8 @@ title: How Infrahub Sync works
 description: Read the parts of a sync and the stages it goes through, from a registered configuration to the written result and its recovery.
 ---
 
+import SyncStagesDiagram from '../media/sync-stages.svg';
+
 A sync reads a source system and Infrahub, compares them, and saves a plan: the list of changes that would make Infrahub match the source. Nothing is written to Infrahub until the plan is applied. Applying writes exactly the plan that was saved, so the changes a person reviewed are the changes written to Infrahub.
 
 The destination is Infrahub unless the sync configuration names another adapter as its destination, and the installed version of that adapter declares the role `destination`. Peering Manager can have that role ([Write to a system other than Infrahub](../integrations/overview.mdx#write-to-a-system-other-than-infrahub)). The stages below are those of a write to Infrahub; the text says where a write to another destination differs.
@@ -19,21 +21,10 @@ You register a configuration with Infrahub Sync. A registered version never chan
 
 ## The stages of a sync
 
-```text
-configuration (a registered version)
-        |
-        v
-  plan:    read the source and Infrahub, compare them, write nothing
-        |
-        v
-  saved plan  ->  review (a person)  ->  verify (optional)
-        |
-        v
-  apply:   write exactly the saved plan to Infrahub
-        |
-        v
-  run:     the record of the plan, the result and the history
-```
+<figure>
+  <SyncStagesDiagram style={{width: '100%', height: 'auto'}} />
+  <figcaption>A sync plans, a person reviews the saved plan and can verify it, then apply writes that plan. After a write that fails, you create a new plan; after a write that is interrupted, you verify the sync, then resume it.</figcaption>
+</figure>
 
 **Plan.** The worker reads the source system and Infrahub in full, both at the same time, and saves a plan. The plan lists the nodes to create and update, the relationships that change, the deletions it records, and the source records it left out, each with the reason. A record that cannot be written as it is, such as a value that is not one of the choices of a Dropdown attribute, is left out together with every record that requires it. A record that refers to a left-out record only optionally stays in the plan. See [Create a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan) and [Incremental extraction](../reference/incremental-extraction.mdx) for what a full read means in the supported service.
 

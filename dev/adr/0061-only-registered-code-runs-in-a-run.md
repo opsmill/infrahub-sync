@@ -1,7 +1,7 @@
 # 61. Only registered code runs in a run
 
-**Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md), [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md) and [ADR 0070](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md)
-**Date**: 2026-11-26
+**Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md), [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md) and [ADR 0070](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md); supersedes [ADR 0006](0006-resolve-remote-configurations-file-by-file.md) and [ADR 0007](0007-canonical-plan-fingerprint-as-equivalence-oracle.md), and partly supersedes [ADR 0005](0005-translate-run-failures-only-at-the-remote-boundary.md), by retiring the direct Prefect flow
+**Date**: 2026-11-26, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-direct-prefect-flow-is-retired))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (FR-015, FR-026 to FR-030f, FR-032a),
 `dev/specs/031-registered-adapters/research.md` (R3, R10, R15, R23, R24, R25),
 `dev/specs/031-registered-adapters/contracts/adapter-file.md`,
@@ -113,3 +113,12 @@ the admission rule of the worker forbids.
 **Keep an unpacked copy that the run process cannot write.** No mechanism holds while the worker and the
 process of a run are the same user. The comparison before each use is the fallback that the product owner
 named for this case.
+
+## Amendment, 2026-12-16: the direct Prefect flow is retired
+
+This record retires the direct Prefect flow in 3.0: it refuses every request before it reads a
+configuration. A run in a deployment is a registered run that the Sync API starts and a sync worker
+runs. This retirement supersedes [ADR 0006](0006-resolve-remote-configurations-file-by-file.md) and
+[ADR 0007](0007-canonical-plan-fingerprint-as-equivalence-oracle.md), and partly supersedes
+[ADR 0005](0005-translate-run-failures-only-at-the-remote-boundary.md). The body above is unchanged and
+records the decision as it was taken.

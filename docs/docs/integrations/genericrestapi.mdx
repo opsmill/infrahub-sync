@@ -36,24 +36,12 @@ handles its nested data and authentication, as [Choose an adapter](./overview.md
 The adapter's declaration allows it only as a source. Registration refuses a sync configuration
 that names `genericrestapi` as its destination, with the finding `adapter-role-mismatch`.
 
-## Install the adapter {#requirements}
+## Requirements {#requirements}
 
-The Sync image includes only the Infrahub adapter. Before a sync configuration can name
-`genericrestapi`, an Adapter Manager or an administrator installs a version of it from the
-`adapters/genericrestapi` directory of the `opsmill/infrahub-sync-adapters` repository, on the
-Adapters page of the web interface or with the CLI. Replace `<source>` with the name of the
-adapter source that an administrator recorded for that repository:
-
-{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
-
-```bash
-infrahub-sync adapters install --source <source> --ref genericrestapi/v1.1.0 --directory adapters/genericrestapi \
-  --reason "Generic REST API adapter 1.1.0"
-```
-
-[Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) describes the
-adapter sources, the checks of an install and the history of each adapter. The adapter needs no
-library beyond the ones Sync provides.
+Infrahub Sync includes only the Infrahub adapter. Before a sync configuration can name
+`genericrestapi`, install a version of it from the directory `adapters/genericrestapi`, at the tag
+`genericrestapi/v1.1.0`, as [Install an adapter maintained by OpsMill](./install-an-adapter.mdx)
+describes. The adapter needs no library beyond the ones Infrahub Sync provides.
 
 Until a version is active, registration reports `missing-adapter` for a sync configuration whose
 source is `genericrestapi`, and a run is refused with `adapter-not-installed`.
@@ -267,7 +255,7 @@ on the Prefect flow run of the sync; see
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Registration reports `missing-adapter` | No version of `genericrestapi` is active | Install the adapter; see [Install the adapter](#requirements) |
+| Registration reports `missing-adapter` | No version of `genericrestapi` is active | Install a version, as in [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) |
 | Registration reports `undeclared-setting` | The source block has a setting the adapter does not accept, such as `params` | Remove the setting |
 | Registration reports `unsafe-rest-request-endpoint` | A `mapping` is a full address, or holds a query string | Set the mapping to a relative path |
 | Registration reports `credential-not-used` or `credential-method-unknown` | The credential does not match `auth_method` | Name a credential only for a method that needs one, and use a method from the table |

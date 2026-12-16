@@ -6,7 +6,14 @@ description: Set the values that an Infrahub Sync installation needs before it h
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-An Infrahub Sync installation starts from one file with defaults, and some defaults are suitable only for a trial. The internal passwords of PostgreSQL, Prefect and the object storage are written in a public file, and automatic resume is off. If the installation will hold real data, change these values before the first start: the database script sets the password of a role only when it creates the role, so a changed password is not applied to an existing role.
+A Docker Compose installation starts from one file with a default for every value, and some defaults are suitable only for a trial. These defaults are written in a public file:
+
+- the password and the API token of the `admin` account;
+- the key that encrypts stored credentials;
+- the token of the `worker` account;
+- the internal passwords of PostgreSQL, Prefect and the object storage.
+
+Automatic resume is also off by default. If the installation will hold real data, change these values before the first start. The database script sets the password of a role only when it creates the role, so a changed password is not applied to an existing role. A new encryption key makes the credentials stored with the earlier key unreadable.
 
 [Service settings](../../reference/service-settings.mdx) lists every setting with its default and accepted values.
 
@@ -15,7 +22,9 @@ An Infrahub Sync installation starts from one file with defaults, and some defau
 <Tabs groupId="installation" queryString>
   <TabItem value="compose" label="Docker Compose" default>
 
-Docker Compose reads settings from the `.env` file in the directory of `docker-compose.yml`.
+`docker-compose.yml` gives every setting a default, so the deployment starts with no `.env` file. To
+change a setting, write it in a `.env` file in the directory of `docker-compose.yml`. A value in `.env`
+replaces the default.
 
   </TabItem>
   <TabItem value="kubernetes" label="Kubernetes">
@@ -29,17 +38,25 @@ Compose `.env` file, so `kubectl create secret generic <name> --from-env-file=.e
   </TabItem>
 </Tabs>
 
-## Set the three required values
+## Set the account and encryption values
 
-Three values have no default, and Docker Compose does not start without them:
+`docker-compose.yml` gives each of these three values a public default, the same in every deployment.
+Replace all three before the installation holds real data:
 
 - `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`, the password of the `admin` account. It has 12 to 1,024
-  characters of valid UTF-8 text.
+  characters of valid UTF-8 text. You can change it later; see
+  [Recover or rotate the `admin` account](#recover-or-rotate-the-admin-account).
 - `INFRAHUB_SYNC_ENCRYPTION_KEY`, the key that encrypts stored credentials. It is 32 bytes,
-  base64-encoded. Changing it is not supported, and without it an administrator must enter every stored
-  credential again. Keep a copy outside the installation.
+  base64-encoded. Set it before the first stored credential: the Sync API refuses to read a credential
+  stored with another key, so changing it is not supported, and without it an administrator must enter
+  every stored credential again. Keep a copy outside the installation.
 - `INFRAHUB_SYNC_WORKER_TOKEN`, the token of the `worker` account, which reads the values of stored
-  credentials for a run. It has at least 16 printable ASCII characters and must differ from the `admin` token.
+  credentials for a run. It has at least 16 printable ASCII characters, must not start with `ifs_pat_`
+  or `ifs_ses_`, and must differ from the `admin` token. You can change it later; see
+  [Protect stored credentials and secrets](../security/secrets.mdx).
+
+On Docker Compose, [An example `.env`](#an-example-env) shows these variables and a script that
+generates them. The Helm chart has no default for them.
 
 The tokens and passwords of the systems that a sync reads from and writes to are not settings. An
 administrator stores them in Infrahub Sync; see [Store source credentials](../../integrations/credentials.mdx).
@@ -49,8 +66,8 @@ key or the token is lost or changed.
 ## Replace the internal passwords
 
 For an installation that holds real data, set a random value for each of the six internal credentials
-before the first start. [Internal credentials and their defaults](#internal-credentials-and-their-defaults)
-lists them.
+before the first start. [Internal credentials](../../reference/service-settings.mdx#internal-credentials)
+lists them with their defaults.
 
 A password that is part of a database connection string must be URL-safe, and hexadecimal output is.
 To use another password, set the whole connection string; see
@@ -71,35 +88,37 @@ This release has no tested procedure for rotating the database and object store 
 
 This section is for Docker Compose. On Kubernetes, the credentials Secret holds the same values.
 
-When one of the three required values is missing, Compose stops before any container starts and
-names each missing variable, for example:
+Compose starts with no `.env`. A variable that `.env` does not set, or sets to an empty value, takes
+the default written in `docker-compose.yml`.
 
-```text
-required variable INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is missing a value: INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required
-```
+The account and encryption values, and the credentials that the services use between themselves,
+each have a public default. Replace them before the installation holds real data, as
+[Set the account and encryption values](#set-the-account-and-encryption-values) and
+[Replace the internal passwords](#replace-the-internal-passwords) describe.
+[Required secrets](../../reference/service-settings.mdx#required-secrets) and
+[Internal credentials](../../reference/service-settings.mdx#internal-credentials) give the services
+that read each variable.
 
-### Internal credentials and their defaults
-
-The services of the file use these credentials between themselves, on the network of the deployment.
-None of these services publishes a port. Each credential has a fixed default, so a test deployment
-starts with only the three required values set. An empty value counts as unset, so Compose uses the
-default.
-
-| Variable | Default | Used by |
-| --- | --- | --- |
-| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | `infrahub-sync-postgres-admin` | `postgres`, `db-bootstrap` |
-| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | `infrahub-sync-product` | `db-bootstrap` and the Sync services: the product database role |
-| `INFRAHUB_SYNC_PREFECT_PASSWORD` | `infrahub-sync-prefect` | `db-bootstrap`, `prefect-server`: the Prefect database role |
-| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `infrahub-sync-prefect-api` | `prefect-server` and the Sync services: the Prefect API credential |
-| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `infrahub-sync` | `object-store` and the Sync services |
-| `INFRAHUB_SYNC_S3_SECRET_KEY` | `infrahub-sync-object-store` | `object-store` and the Sync services |
+| Variable | Default |
+| --- | --- |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | `infrahub-sync-admin` |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | `infrahub-sync-admin-token` |
+| `INFRAHUB_SYNC_API_TOKEN` | `infrahub-sync-admin-token` |
+| `INFRAHUB_SYNC_ENCRYPTION_KEY` | `aW5mcmFodWItc3luYy1wdWJsaWMtZGVmYXVsdC1rZXk=` |
+| `INFRAHUB_SYNC_WORKER_TOKEN` | `infrahub-sync-worker-token` |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | `infrahub-sync-postgres-admin` |
+| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | `infrahub-sync-product` |
+| `INFRAHUB_SYNC_PREFECT_PASSWORD` | `infrahub-sync-prefect` |
+| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `infrahub-sync-prefect-api` |
+| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `infrahub-sync` |
+| `INFRAHUB_SYNC_S3_SECRET_KEY` | `infrahub-sync-object-store` |
 
 ### An example `.env`
 
 Every value below is a placeholder. Replace each one with a random value of your own:
 
 ```dotenv
-# Required credentials
+# Account and encryption values: replace the public defaults
 INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD=<admin password, at least 12 characters>
 INFRAHUB_SYNC_ENCRYPTION_KEY=<32 random bytes, base64-encoded>
 INFRAHUB_SYNC_WORKER_TOKEN=<worker token, at least 16 characters, not the admin token>
@@ -145,11 +164,12 @@ EOF
 mv -f "$env_file" .env
 ```
 
-The `cli` service keeps no file between calls, so it cannot keep a sign-in session. It presents
-`INFRAHUB_SYNC_API_TOKEN` instead. On a new deployment the only API token that exists is the `admin`
-token, so the script gives `INFRAHUB_SYNC_API_TOKEN` the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`.
-If you change the `admin` token, change both lines to the same value. To give the `cli` service a
-token of another account, see [Give a script an API token](../security/accounts.mdx#give-a-script-an-api-token).
+The `cli` service keeps no file between calls, so it presents `INFRAHUB_SYNC_API_TOKEN` and not a
+sign-in session. On a new deployment the only API token that exists is the `admin` token, so the script
+gives `INFRAHUB_SYNC_API_TOKEN` the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`. If you change the
+`admin` token, change both lines to the same value. [Settings of the CLI and the Python
+client](../../reference/service-settings.mdx#settings-of-the-cli-and-the-python-client) gives the
+default of `INFRAHUB_SYNC_API_TOKEN`. To give the `cli` service a token of another account, see [Give a script an API token](../security/accounts.mdx#give-a-script-an-api-token).
 
 The `admin` password is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`. You need it to sign in as
 `admin` with `infrahub-sync login`.
@@ -199,7 +219,7 @@ included.
 </Tabs>
 
 At its next start, the Sync API stores the new password and ends every sign-in session of `admin`
-when the password changed. It replaces the `admin` token, or removes it when the variable is empty,
+when the password changed. It replaces the `admin` token, or removes it when the variable is empty on Kubernetes (Docker Compose gives an empty value the default token),
 and it ends a refusal after repeated failed sign-ins for `admin`. No other account changes. You change
 other accounts through the CLI or the Sync API; see [Manage accounts](../security/accounts.mdx).
 
@@ -366,7 +386,8 @@ default, its accepted values and the container that reads it. A value outside th
 <Tabs groupId="installation" queryString>
   <TabItem value="compose" label="Docker Compose" default>
 
-Each variable is a line of `.env`. A change applies after you recreate the containers that read it;
+`docker-compose.yml` holds the default of each variable. To replace a default, add the variable as a
+line of `.env`. A change applies after you recreate the containers that read it;
 see [Apply a change and check it](#apply-a-change-and-check-it).
 
   </TabItem>
@@ -436,7 +457,7 @@ Then check the result on the [Check health](../observe/health.mdx) page.
 
 ## Related pages
 
-- [Install Infrahub Sync](../../get-started/install.mdx): the first start.
+- [Install Infrahub Sync](./install.mdx): the first start.
 - [Protect stored credentials and secrets](../security/secrets.mdx): the encryption key and the worker token.
 - [Trust a private certificate authority](./private-ca.mdx): a source, Infrahub or a store that uses a private certificate.
 - [Review changes in a Proposed Change](../../plan-and-apply/proposed-change.mdx): the Infrahub permissions that a scheduled sync needs.

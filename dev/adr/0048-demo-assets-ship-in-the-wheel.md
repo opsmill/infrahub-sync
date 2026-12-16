@@ -1,7 +1,7 @@
 # 48. The NetBox demo's schema and package ship in the wheel
 
 **Status**: Accepted
-**Date**: 2026-11-18
+**Date**: 2026-11-18, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-new-file-names-and-the-dockerfile-path))
 **Source**: `pyproject.toml`, `Dockerfile`, `.dockerignore`, `infrahub_sync/demo/assets.py`,
 `tests/demo/test_wheel_assets.py`, `tests/image/test_demo_assets.py`
 
@@ -59,3 +59,18 @@ the wheel carries.
   the command would not work from a wheel, and the path would become part of the image's contract.
 - **Fetch the schema from the schema library when the command runs.** Rejected: the command must not
   fetch either input from the network, and a request to the schema library can time out.
+
+## Amendment, 2026-12-16: new file names and the Dockerfile path
+
+The file that this record calls a package is now called a sync configuration, and the file names
+changed with it:
+
+- The repository file is `examples/netbox_to_infrahub/sync-configuration.yml`, in place of
+  `examples/netbox_to_infrahub/package.yml`.
+- `force-include` in `pyproject.toml` places it in the wheel as
+  `infrahub_sync/demo/assets/netbox/sync-configuration.yml`, in place of `netbox/package.yml`. The
+  directory `infrahub_sync/demo/assets/` exists only in a built wheel, not in the repository.
+
+The `Dockerfile` that this record names is now `development/Dockerfile`. It copies the same two source
+paths into the build stage, and `.dockerignore` stays at the root of the repository. The body above is
+unchanged.

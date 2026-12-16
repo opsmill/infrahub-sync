@@ -86,8 +86,8 @@ def test_resolves_without_its_optional_settings(profiles: tuple[str, ...]) -> No
 def test_the_settings_of_stored_credentials_resolve_to_a_development_value(setting: str) -> None:
     """A clean checkout stores credentials: the key and the worker token have fixed development values.
 
-    The root `docker-compose.yml` guards both with `${VAR:?}`, because an operator must choose
-    them. Here they are public development values, as the password and the token of `admin` are.
+    The root `docker-compose.yml` gives both a public default that an operator is told to
+    replace. Here they are public development values, as the password and the token of `admin` are.
     """
     resolved = _resolved_or_skip()
     if resolved.returncode != 0:

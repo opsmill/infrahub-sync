@@ -4,7 +4,7 @@
 [ADR 0057](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md) — the converted package names one stored credential in each block that uses
 authentication (`credential: <name>`), in place of `$credential` references and a `credentials`
 block, and the report lists the credentials to create. The body below is unchanged.
-**Date**: 2026-11-14
+**Date**: 2026-11-14, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-conversion-reads-adapter-declarations-from-the-sync-api))
 **Source**: `dev/specs/archive/006-v2-configuration-conversion/research.md` (R1 to R4, R6 to R9),
 `dev/specs/archive/006-v2-configuration-conversion/spec.md` (FR-006, FR-019, FR-020, FR-030)
 
@@ -103,3 +103,21 @@ the machine where it runs:
   `NETBOX_ADDRESS`.
 - **Refusing `*_env_vars` settings.** Rejected: they say only where v2 looked for a value, and
   the command already applies that; they are dropped and listed in the report.
+
+## Amendment, 2026-12-16: the conversion reads adapter declarations from the Sync API
+
+- **The command calls the Sync API for adapter declarations.** A source adapter, and a destination
+  adapter other than Infrahub, is an installed adapter in V3. `configs convert` reads the declaration
+  of the active version of each such adapter from the Sync API (`declarations_from_api` in
+  `infrahub_sync/configuration/conversion_declarations.py`, called by `_conversion_declarations` in
+  `infrahub_sync/cli.py`). The declaration of the Infrahub adapter comes from the Sync package. A
+  configuration whose adapters are all part of Sync needs no Sync API. The rule of the decision above
+  that the command does not call the Sync API no longer holds, and neither does the rule that it opens
+  no network connection except with `--live-schema`; the rule that it never reads a credential value
+  still holds.
+- **New names.** The file that this record calls a package is now called a sync configuration. The
+  check that runs before the command writes parses the result with `parse_sync_configuration`
+  (`infrahub_sync/configuration/models.py`) in place of `parse_configuration_package`, then runs
+  `collect_findings`.
+
+The body above is unchanged.

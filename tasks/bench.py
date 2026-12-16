@@ -67,7 +67,7 @@ if TYPE_CHECKING:
 ROOT = netbox.REPO_ROOT
 STATE = netbox.STATE_DIR / "bench"
 RESULTS = netbox.STATE_DIR / "benchmarks" / "results.jsonl"
-INFRAHUB_VERSION = "1.11.9"
+INFRAHUB_VERSION = "1.12.5"
 INFRAHUB_IMAGE = "registry.opsmill.io/opsmill/infrahub"
 # The outcome of a `sync` that completed and stopped for review of the records its plan
 # leaves out (`infrahub_sync.service.flow.LEFT_OUT_STOP_OUTCOME`; the service extra is not

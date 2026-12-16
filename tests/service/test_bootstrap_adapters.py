@@ -6,9 +6,9 @@ as it, and an answer shows it by its name. Each case of the job replaces every p
 job, as the earlier cases of the start rule did.
 
 The Sync API installs the versions that the list of maintained adapters names when bootstrap or the
-migration needs them (T273). The list ships empty; the cases below use a list of the test, a local
-Git repository served over HTTPS with a token, and a local package index. Nothing reaches another
-computer.
+migration needs them (T273). The case of the shipped list uses a store of a new deployment, which needs
+no install; the other cases use a list of the test, a local Git repository served over HTTPS with a
+token, and a local package index. Nothing reaches another computer.
 """
 
 from __future__ import annotations
@@ -242,26 +242,59 @@ def test_the_adapter_version_shows_the_actor_of_bootstrap_by_its_name(
 
 
 class _Untouchable:
-    """A store and an installer that fail on any call: the empty list reads and writes nothing."""
+    """A store and an installer that fail on any call."""
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - any attribute of the stand-in
-        pytest.fail(f"the pass with an empty list called {name}")
+        pytest.fail(f"the pass called {name}")
 
 
-def test_the_shipped_empty_list_reads_writes_and_fetches_nothing() -> None:
-    """Decision of T265: the list ships empty, so the pass is no write, no read and no fetch."""
+class _NewDeployment(_Untouchable):
+    """The store of a new deployment: no active version and no pending install; any other call fails."""
+
+    def __init__(self) -> None:
+        self.active_reads: list[str] = []
+
+    @staticmethod
+    def read_pending_installs() -> tuple[PendingInstall, ...]:
+        return ()
+
+    def read_active_version(self, adapter_name: str) -> None:
+        self.active_reads.append(adapter_name)
+
+
+def test_an_empty_list_reads_writes_and_fetches_nothing() -> None:
+    """An empty list is no write, no read and no fetch."""
     untouchable = cast("Any", _Untouchable())
 
     pending = adapter_bootstrap.converge_listed_adapters(
         untouchable,
         untouchable,
-        packaged_maintained_adapters(),
+        (),
         provided=packaged_provided_libraries(),
         machine="x86_64",
         now=lambda: NOW,
     )
 
     assert pending == ()
+
+
+def test_the_shipped_list_installs_nothing_in_a_new_deployment() -> None:
+    """The shipped list names no `infrahub`: a start creates no adapter source, installs nothing, fetches nothing."""
+    listed = packaged_maintained_adapters()
+    store = _NewDeployment()
+
+    pending = adapter_bootstrap.converge_listed_adapters(
+        cast("Any", store),
+        cast("Any", _Untouchable()),
+        listed,
+        provided=packaged_provided_libraries(),
+        machine="x86_64",
+        now=lambda: NOW,
+    )
+
+    assert listed
+    assert pending == ()
+    assert store.active_reads == [entry.name for entry in listed]
 
 
 @pytest.fixture(name="authority", scope="module")

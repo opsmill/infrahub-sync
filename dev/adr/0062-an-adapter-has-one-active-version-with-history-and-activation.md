@@ -1,6 +1,6 @@
 # 62. An adapter has one active version, with history and activation of kept versions
 
-**Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md) and [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
+**Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md) and [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md); amended by [ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md)
 **Date**: 2026-11-30, implementation notes 2026-12-01, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-an-adapter-manager-installs-and-activates-versions))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, FR-013 to FR-017,
 FR-022 to FR-026c, FR-032, FR-041a to FR-044, FR-051 to FR-059), `dev/specs/031-registered-adapters/research.md`

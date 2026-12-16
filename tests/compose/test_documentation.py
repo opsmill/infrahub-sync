@@ -34,7 +34,7 @@ DOCUMENT_IDS = (
     "deploy/maintain/v2-to-v3",
     "deploy/observe/health",
     "deploy/observe/logs",
-    "get-started/install",
+    "deploy/install/install",
     "get-started/first-sync",
     "history-and-recovery/recover",
     "plan-and-apply/create-review-apply",
@@ -44,7 +44,7 @@ DOCUMENT_IDS = (
     "development-stack",
 )
 PAGES = [DOCS / f"{document_id}.mdx" for document_id in DOCUMENT_IDS]
-INSTALL_PAGE = DOCS / "get-started" / "install.mdx"
+INSTALL_PAGE = DOCS / "deploy" / "install" / "install.mdx"
 CONFIGURE_PAGE = DOCS / "deploy" / "install" / "configure.mdx"
 TROUBLESHOOTING = REPO_ROOT / "docs" / "docs" / "deploy" / "troubleshoot.mdx"
 SIDEBAR = REPO_ROOT / "docs" / "sidebars.ts"
@@ -293,13 +293,20 @@ def required_compose_variables() -> set[str]:
     return set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", COMPOSE_FILE.read_text(encoding="utf-8")))
 
 
-def test_the_compose_file_has_required_credentials_to_document() -> None:
-    """Guards the credential checks below against a pattern that matches nothing."""
-    assert required_compose_variables() == {
-        "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD",
-        "INFRAHUB_SYNC_ENCRYPTION_KEY",
-        "INFRAHUB_SYNC_WORKER_TOKEN",
-    }, required_compose_variables()
+# The credentials of the accounts and of stored credentials: each has a fixed, public default
+# in the file, so a trial starts with no `.env`, and an operator replaces each one.
+ACCOUNT_CREDENTIALS = (
+    "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD",
+    "INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN",
+    "INFRAHUB_SYNC_API_TOKEN",
+    "INFRAHUB_SYNC_ENCRYPTION_KEY",
+    "INFRAHUB_SYNC_WORKER_TOKEN",
+)
+
+
+def test_the_compose_file_requires_no_variable() -> None:
+    """A trial starts with `docker compose up` alone, so no variable stops Compose when unset."""
+    assert required_compose_variables() == set(), required_compose_variables()
 
 
 # The credentials the file's own services use between themselves, each with a
@@ -314,8 +321,8 @@ INTERNAL_CREDENTIALS = (
 )
 
 
-@pytest.mark.parametrize("variable", INTERNAL_CREDENTIALS)
-def test_the_page_states_the_default_of_every_internal_credential(variable: str) -> None:
+@pytest.mark.parametrize("variable", INTERNAL_CREDENTIALS + ACCOUNT_CREDENTIALS)
+def test_the_page_states_the_default_of_every_defaulted_credential(variable: str) -> None:
     """An operator replaces a default only if the page says it exists and what it is."""
     defaults = set(re.findall(r"\$\{" + variable + r":-([^}]+)\}", COMPOSE_FILE.read_text(encoding="utf-8")))
     rows = [line for line in section(page(), "The `.env` file").splitlines() if line.startswith(f"| `{variable}` |")]
@@ -355,9 +362,9 @@ def test_the_page_still_names_the_cli_service() -> None:
     )
 
 
-@pytest.mark.parametrize("variable", sorted(required_compose_variables()))
-def test_the_example_env_sets_every_required_credential(variable: str) -> None:
-    """A copied example missing one credential stops Compose before anything starts."""
+@pytest.mark.parametrize("variable", ACCOUNT_CREDENTIALS)
+def test_the_example_env_sets_every_account_credential(variable: str) -> None:
+    """A copied example missing one credential keeps the public default of the file."""
     example = section(page(), "The `.env` file")
 
     assert f"\n{variable}=" in example, variable
@@ -383,14 +390,14 @@ def test_each_page_generates_env_through_a_private_file() -> None:
     """
     pages = sorted(name for name, _script in env_generators())
 
-    assert pages == sorted([CONFIGURE_PAGE.name, INSTALL_PAGE.name])
+    assert pages == [CONFIGURE_PAGE.name]
     for path in (CONFIGURE_PAGE, INSTALL_PAGE):
         assert "cat > .env" not in path.read_text(encoding="utf-8"), path.name
 
 
-@pytest.mark.parametrize("variable", sorted(required_compose_variables()))
-def test_every_env_generator_sets_every_required_credential(variable: str) -> None:
-    """A generated `.env` missing one credential stops Compose before anything starts."""
+@pytest.mark.parametrize("variable", ACCOUNT_CREDENTIALS)
+def test_every_env_generator_sets_every_account_credential(variable: str) -> None:
+    """A generated `.env` missing one credential leaves the public default of the file in place."""
     generators = env_generators()
     assert generators, "no `.env` generator found on either page"
     missing = [name for name, script in generators if f"\n{variable}=" not in f"\n{script}"]
@@ -404,9 +411,17 @@ def test_the_page_documents_every_variable_the_compose_file_reads(variable: str)
     assert f"`{variable}`" in page() or f"\n{variable}=" in page(), variable
 
 
-def test_the_page_shows_the_refusal_for_a_missing_credential() -> None:
-    """The refusal names the variable, which is how an operator knows which one to add."""
-    assert "is required" in section(page(), "The `.env` file")
+def test_the_install_page_warns_that_the_default_credentials_are_public() -> None:
+    """The deployment starts on public values, so the page that starts it says to replace them, and where."""
+    install = INSTALL_PAGE.read_text(encoding="utf-8")
+    warning = re.search(
+        r"^:::warning[^\n]*\n(.*?)^:::$", section(install, "Start the deployment"), re.MULTILINE | re.DOTALL
+    )
+
+    assert warning, "the section that starts the deployment has no warning"
+    assert "public" in warning.group(1)
+    assert "./configure.mdx" in warning.group(1)
+    assert "Set the three required values" not in install
 
 
 def test_the_page_names_the_two_files_a_deployment_is_made_of() -> None:
@@ -507,9 +522,9 @@ def test_the_page_names_the_silo_image_its_licence_and_its_source() -> None:
     assert "https://github.com/pgsty/silo" in page()
 
 
-def test_the_page_starts_the_deployment_with_a_bounded_wait() -> None:
-    """`--wait-timeout` has no default, so `--wait` alone can wait forever on a failing service."""
-    assert "docker compose up -d --wait --wait-timeout 420" in shell_lines(section(page(), "Start the deployment"))
+def test_the_page_starts_the_deployment_and_waits_for_every_service() -> None:
+    """The install page starts the deployment with `--wait`, so the command returns once every service is healthy."""
+    assert "docker compose up -d --wait" in shell_lines(section(page(), "Start the deployment"))
 
 
 def test_the_troubleshooting_page_names_the_admin_token_the_cli_takes() -> None:

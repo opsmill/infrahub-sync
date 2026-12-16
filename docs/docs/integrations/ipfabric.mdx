@@ -17,25 +17,10 @@ Version 1.0.1 of the adapter is a source only: the adapter writes nothing to IP 
 Before the first sync, you need:
 
 - **An IP Fabric server of major version 8.** The adapter uses version 8 of the IP Fabric Python library, which refuses a server of another major version with the message `OS Major Version … does not match SDK Major Version …`.
-- **An installed version of the adapter.** Infrahub Sync includes only the Infrahub adapter. An administrator records the `opsmill/infrahub-sync-adapters` repository once as an [adapter source](../deploy/install/adapters.mdx#record-an-adapter-source), and an Adapter Manager or an administrator installs `ipfabricsync` from it. Without an installed version, Infrahub Sync reports `missing-adapter` when you register a sync configuration that names it, and refuses a sync with `adapter-not-installed`.
+- **An installed version of the adapter**, `ipfabricsync`, from the directory `adapters/ipfabricsync` at the tag `ipfabricsync/v1.0.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) gives the steps. Without an installed version, Infrahub Sync reports `missing-adapter` when you register a sync configuration that names it, and refuses a sync with `adapter-not-installed`.
 - **The package index of `urllib3-future`.** The adapter's library needs `urllib3-future`, and the version on the public Python Package Index would replace the `urllib3` library of Infrahub Sync. The adapter's lock names a separate index for it instead. Add `https://jawah.github.io/urllib3.future/isolation/simple/`, or a mirror that serves the same files, to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and on each sync worker, and restart them. Without it, the install is refused with `adapter-library-no-wheel`. See [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes).
 - **A sync worker that can load compiled libraries.** The adapter's libraries include compiled code, so the worker's adapter directory must be on a mount without `noexec`. Otherwise a sync is refused with `adapter-unpack-dir-noexec`. See [Installed versions on the sync workers](../deploy/install/adapters.mdx#installed-versions-on-the-sync-workers).
 - **Network access** from each sync worker to the IP Fabric address.
-
-To install the adapter, an administrator records the OpsMill repository as an adapter source once, then an Adapter Manager or an administrator installs the version:
-
-{/* TODO(release): the tag `ipfabricsync/v1.0.1` follows the tag pattern `<adapter>/v<version>` of opsmill/infrahub-sync-adapters, but that repository has no tags and is private at the time of writing. The adapter's owner confirms the tag name and whether the repository is public at release; if it stays private, the source needs a token. */}
-
-```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
-infrahub-sync adapters install --source opsmill --ref ipfabricsync/v1.0.1 --directory adapters/ipfabricsync \
-  --reason "Install the IP Fabric adapter"
-```
-
-`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
-{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
-
-For what an install checks, and how to check an install before you make it, see [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version).
 
 ## Store the IP Fabric token
 

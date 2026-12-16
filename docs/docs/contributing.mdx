@@ -23,7 +23,7 @@ release is cut.
 For V3 development, clone the `feature/v3-develop` branch. The default `main` branch
 contains V2 and does not define the `prefect` and `service` extras required below.
 This is the "Run from source" route. To run the container image instead, follow
-[Install Infrahub Sync](./get-started/install.mdx).
+[Install Infrahub Sync](./deploy/install/install.mdx).
 
 ```bash
 git clone --branch feature/v3-develop https://github.com/opsmill/infrahub-sync.git
@@ -161,10 +161,12 @@ stack is not running.
 
 Every pull request runs lint, the uv check and the unit tests.
 
+When a pull request changes `infrahub_sync/maintained_adapters.json`, `infrahub_sync/provided_libraries.json`, `uv.lock` or the release check, and on every release pull request, CI also runs the release check of the list of maintained adapters (`uv run invoke tests.tests-maintained-adapters`). The check reads each listed adapter from GitHub and the requirements of its locked wheels from PyPI, and fails when this release cannot run a listed version.
+
 When a pull request changes an image input, CI also builds the container image for
 `linux/amd64` and `linux/arm64` on native runners and runs the image smoke test on each. The
 image inputs are `development/Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`, the package
-source, the NetBox demo's schema and package that the wheel carries, the root
+source, the NetBox demo's schema and sync configuration that the wheel carries, the root
 `docker-compose.yml`, `tests/image/`, and the workflow and filter files that declare this check. The build pushes nothing and uses no registry credentials, so a pull request
 from a fork runs the same check as one from an internal branch.
 
@@ -228,7 +230,7 @@ affected file narrowly and manually.
    the site configuration is verified by building the site and reading the affected pages on
    both versions, including the version menu and the route each page resolves to.
 5. **Keep V3-only material on the current line.** The Sync API service, the configuration
-   registry, the package envelope, and the Compose deployment do not exist in V2. Do not
+   registry, the sync configuration format, and the Compose deployment do not exist in V2. Do not
    describe them in the snapshot, and do not link the snapshot to pages that describe them.
 6. **Keep shared components and assets compatible with both lines.** `docs/src/**` and
    `docs/static/**` render inside both versions. A change that assumes current-line content,

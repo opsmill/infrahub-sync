@@ -1,18 +1,16 @@
 ---
 title: Sync the public NetBox demo into Infrahub
-description: Start a local Infrahub and the Sync service, install the NetBox adapter, and import the public NetBox demo into an Infrahub branch that you review in a Proposed Change.
+description: Install Infrahub Sync with Docker Compose, start a local Infrahub if you do not have one, install the NetBox adapter, and import the public NetBox demo into an Infrahub branch that you review in a Proposed Change.
 ---
 
-By the end of this tutorial, the data of the [public NetBox demo](https://demo.netbox.dev) is in the Infrahub branch `netbox-import`, and you have opened a Proposed Change to review it. You do each step once, with real data, so that you know which part of Infrahub Sync does what before you configure a sync of your own. You start with no Infrahub, no schema and no Sync service. The tutorial takes about 30 minutes.
+By the end of this tutorial, the data of the [public NetBox demo](https://demo.netbox.dev) is in the Infrahub branch `netbox-import`, and you have opened a Proposed Change to review it. You do each step once, with real data, so that you know which part of Infrahub Sync does what before you configure a sync of your own. You start with no Infrahub Sync deployment and no schema; step 1 starts a local Infrahub if you do not have one. The tutorial takes about 30 minutes.
 
-To watch the same import without the setup steps, follow [Try Infrahub Sync with the NetBox demo](../get-started/demo.mdx). To sync your own system, follow [Run your first sync](../get-started/first-sync.mdx).
+To watch the same import without the setup steps, follow [Quick start](../get-started/demo.mdx). To sync your own system, follow [Run your first sync](../get-started/first-sync.mdx).
 
 **Prerequisites**:
 
-- [Docker](https://docs.docker.com/get-docker/) installed and running (Docker Desktop or OrbStack)
-- [Git](https://git-scm.com/downloads)
-- [uv](https://docs.astral.sh/uv/getting-started/installation/), the Python package manager
-- [Python](https://www.python.org/downloads/) 3.11 to 3.13
+- [Docker](https://docs.docker.com/get-docker/) installed and running (Docker Desktop or OrbStack), with Docker Compose 2.24 or later
+- [Python](https://www.python.org/downloads/) 3.11 to 3.13, for the `infrahub-sync` CLI and `infrahubctl`
 
 :::warning Public demo data
 Anyone can edit the public NetBox demo, so the counts, names and sample data differ from the examples in this tutorial. Other people also add records that the plan leaves out, such as two devices with the same name or two identical addresses with no VRF. [When a run fails](#when-a-run-fails) and [Troubleshooting](#troubleshooting) show how to find the record that caused it.
@@ -20,7 +18,11 @@ Anyone can edit the public NetBox demo, so the counts, names and sample data dif
 
 ## Step 1: Start Infrahub
 
-Infrahub publishes a Docker Compose file for a local instance. Put it in a directory of its own, outside the Infrahub Sync checkout that you clone in step 2, because that checkout already holds a `docker-compose.yml`.
+:::note Skip this step if you already have an Infrahub
+This step is only for readers who have no Infrahub instance to write to. If you have one, go to [step 2](#step-2-install-infrahub-sync), and wherever this tutorial shows `http://localhost:8000` and the default admin token, use the address of your instance and an API token that can load a schema, create a branch and write the kinds of the mapping. Use a test instance or an instance that holds no other schema: step 3 loads a schema collection, and an existing kind that overlaps it, such as `InfraDevice`, prevents the load.
+:::
+
+Infrahub publishes a Docker Compose file for a local instance. Put it in a directory of its own, because the Infrahub Sync deployment of step 2 has its own `docker-compose.yml`.
 
 ```bash
 mkdir -p ~/infrahub-local && cd ~/infrahub-local
@@ -38,32 +40,32 @@ Open [http://localhost:8000](http://localhost:8000) and log in from the bottom-l
 The Infrahub web interface opens with a navigation menu on the left.
 :::
 
-## Step 2: Get Infrahub Sync
+## Step 2: Install Infrahub Sync
 
-The checkout provides the `infrahub-sync` command, `infrahubctl`, the Sync service image and the example sync configuration that this tutorial uses.
+Infrahub Sync runs as a service: the Sync API, a worker, Prefect, PostgreSQL and object storage, started from the Infrahub Sync container image with Docker Compose. You run the `infrahub-sync` CLI on your machine, and it sends each command to the Sync API. The worker reads NetBox and writes to Infrahub; the CLI connects to neither.
 
-```bash
-cd ~
-git clone --branch feature/v3-develop https://github.com/opsmill/infrahub-sync.git
-cd infrahub-sync
-uv sync --extra dev --extra prefect --extra service
-```
+Follow the **Docker Compose** tab of [Install Infrahub Sync](../deploy/install/install.mdx), in a new directory such as `~/infrahub-sync`:
 
-{/* TODO(release): replace the branch with the tag of the release that this page documents. */}
+1. [Start the service](../deploy/install/install.mdx#start-the-service).
+2. [Install the CLI](../deploy/install/install.mdx#install-the-cli), at the version of the image that the service runs.
+3. [Connect the CLI to the Sync API](../deploy/install/install.mdx#connect-the-cli-to-the-sync-api), with the API token of the `admin` account, or run `unset INFRAHUB_SYNC_API_TOKEN` and sign in as `admin` with `infrahub-sync login`. While `INFRAHUB_SYNC_API_TOKEN` is set, the CLI sends the token and not the saved session.
 
-{/* TODO: whether this tutorial starts the Sync service from the container image, as the demo is planned to (open question 14 of the documentation plan), or from a checkout is not decided. The product owner can say which. */}
+Run every remaining command from that directory, in the shell where you connected the CLI. The `admin` account is an administrator, so it can do every step of this tutorial: install the adapter, store the credentials and register the sync configuration.
 
-The default branch of the repository, `main`, is V2. Run every remaining command from the `infrahub-sync` directory.
-
-Check that the command is available:
-
-```bash
-uv run infrahub-sync --help
-```
+:::success Check
+`infrahub-sync whoami` prints `actor: admin` and `administrator: true`.
+:::
 
 ## Step 3: Load a schema into Infrahub
 
 Infrahub stores data according to its schema, so Infrahub needs the kinds of nodes that the sync creates before Infrahub Sync can import anything. The schema of this tutorial covers locations, devices, interfaces, IPAM and organizations. It is not a copy of the NetBox data model. A real migration can keep the parts of NetBox that matter to you and adapt the model to your own workflows.
+
+You load the schema, and later create the branch, with `infrahubctl`, the Infrahub command-line tool. Install it in a virtual environment of its own, in the same directory:
+
+```bash
+python3 -m venv .schema-tools
+.schema-tools/bin/python -m pip install 'infrahub-sdk[ctl]'
+```
 
 Export the address and the API token of the local Infrahub for `infrahubctl`:
 
@@ -77,16 +79,12 @@ This is the default admin token that Infrahub's Compose file creates. Do not reu
 Download the schema, which the [Infrahub Marketplace](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot) publishes as the collection `infrahub/traditional-infrastructure-sot`, then load it:
 
 ```bash
-uv run infrahubctl marketplace get infrahub/traditional-infrastructure-sot \
-  --collection --output-dir .netbox/schemas
-uv run infrahubctl schema load .netbox/schemas --wait 120
+.schema-tools/bin/infrahubctl marketplace get infrahub/traditional-infrastructure-sot \
+  --collection --output-dir schemas
+.schema-tools/bin/infrahubctl schema load schemas --wait 120
 ```
 
-The first command writes the 16 schema files of the collection into `.netbox/schemas/`, which Git ignores. If it fails with `Marketplace request failed: ReadTimeout`, load the copy of the same 16 files that the nightly tests use instead:
-
-```bash
-uv run infrahubctl schema load tests/data/nightly_schema/traditional-infrastructure-sot --wait 120
-```
+The first command writes the 16 schema files of the collection into `schemas/`. If it fails with `Marketplace request failed: ReadTimeout`, the Marketplace did not answer in time.
 
 :::success Check
 After you refresh the local Infrahub web interface, the left navigation shows additional kinds, such as locations and devices.
@@ -98,53 +96,30 @@ Infrahub Sync needs a token to read data from the public NetBox demo.
 
 1. Open the [public NetBox demo](https://demo.netbox.dev) and log in with the username `admin` and the password `admin`.
 2. Open your user profile and create an API token.
-3. Copy the complete generated token value.
+3. Copy the complete generated token value, which starts with `nbt_`. Do not copy only the short **Key** field.
 
-Export the token. The development tasks read this variable and store its value in the Sync API as the stored credential `netbox-token`:
+## Step 5: Store the credentials
 
-```bash
-export INFRAHUB_SYNC_DEV_NETBOX_TOKEN="nbt_..."
-```
+The sync configuration of step 7 holds no token. It names two stored credentials: `netbox-token` for NetBox and `infrahub-token` for Infrahub. The Sync API stores their values, and the worker gets both values from the Sync API for each sync, so the worker container holds no NetBox token and no Infrahub token.
 
-Export the complete `nbt_...` value. Do not add an authorization prefix such as `Bearer`, and do not copy only the short **Key** field.
-
-## Step 5: Start the Sync service
-
-The Sync service is the Sync API, a worker that connects to NetBox and Infrahub, a Prefect server, PostgreSQL and object storage. The development stack builds the service image from your checkout and starts all of them in containers.
-
-Give the development tasks the Infrahub token. They store its value in the Sync API as the stored credential `infrahub-token`:
+Create both credentials. Each command asks for the value and does not echo it:
 
 ```bash
-export INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN="${INFRAHUB_API_TOKEN}"
+infrahub-sync credentials create netbox-token
+infrahub-sync credentials create infrahub-token
 ```
 
-Start the stack against the network of Infrahub:
+For `netbox-token`, paste the complete `nbt_...` value from step 4, with no authorization prefix such as `Bearer`. For `infrahub-token`, paste the Infrahub API token of step 3.
 
-```bash
-uv run invoke dev.start --infrahub-network infrahub_default
-```
-
-`dev.start` builds the image from your checkout when the image is missing or its build inputs changed. It waits until every service is healthy, then connects the worker to the Docker network of Infrahub, `infrahub_default`. The network is named after the project name `infrahub` that you gave to `docker compose -p` in step 1. The task prints the Sync API address, its bearer token and the Prefect UI address.
-
-When the Sync API is healthy, `dev.start` stores the two tokens that you exported and prints `Stored the credentials the shipped examples name: infrahub-token, netbox-token`. The example sync configuration names these two stored credentials. The worker gets both values from the Sync API for each run, so its container holds no NetBox token and no Infrahub token.
-
-Point the CLI at the Sync API and check the service:
-
-```bash
-export INFRAHUB_SYNC_API_URL="http://127.0.0.1:8001"
-export INFRAHUB_SYNC_API_TOKEN="infrahub-sync-dev-token"
-curl -sf "${INFRAHUB_SYNC_API_URL}/api/health"
-```
-
-The response reports `"status": "healthy"` when every component is up and a worker is live. `curl -f` fails when the answer is `503`. The API token authenticates the CLI to the Sync API. It is separate from the stored credential `infrahub-token`, which the worker uses to reach Infrahub.
+The API token that the CLI sends to the Sync API is separate from the stored credential `infrahub-token`, which the worker uses to reach Infrahub.
 
 View the two stored credentials. The output shows their names, fields and revisions, and never a value:
 
 ```bash
-uv run infrahub-sync credentials list
+infrahub-sync credentials list
 ```
 
-To replace a value later, run `uv run infrahub-sync credentials set netbox-token`. The command asks for the new token without echoing it, and the next sync uses it, with no container restart. See [Store source credentials](../integrations/credentials.mdx).
+To replace a value later, run `infrahub-sync credentials set netbox-token`. The command asks for the new token without echoing it, and the next sync uses it, with no container restart. See [Store source credentials](../integrations/credentials.mdx).
 
 :::success Check
 `credentials list` shows `netbox-token` and `infrahub-token`.
@@ -152,42 +127,35 @@ To replace a value later, run `uv run infrahub-sync credentials set netbox-token
 
 ## Step 6: Install the NetBox adapter
 
-The Sync image holds no adapter. An adapter version installs from a Git repository, and the Sync API refuses to register a sync configuration whose source is NetBox until an active version of the NetBox adapter exists. The `admin` account that you use here can install adapter versions.
+The Infrahub Sync image includes only the Infrahub adapter, and the Sync API refuses to register a sync configuration whose source is NetBox until an active version of the NetBox adapter exists. Install the NetBox adapter from the OpsMill adapter repository, as [Install an adapter maintained by OpsMill](../integrations/install-an-adapter.mdx) describes, with these values:
 
-```bash
-uv run infrahub-sync adapters sources create opsmill \
-  --address https://github.com/opsmill/infrahub-sync-adapters
-uv run infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory adapters/netbox \
-  --reason "NetBox adapter for the tutorial"
-```
-
-`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
-{/* TODO(release): remove the sentence about the private repository, and add `--public` to the command, when opsmill/infrahub-sync-adapters is public. */}
-
-{/* TODO: the NetBox adapter page marks the tag `netbox/v1.0.1` as to be confirmed at release (docs/docs/integrations/netbox.mdx line 27). The maintainers of opsmill/infrahub-sync-adapters can confirm the first released tag, and whether the repository is public: for a private repository, the first command asks for an access token (add --public for a public repository). */}
+- Repository address: `https://github.com/opsmill/infrahub-sync-adapters`
+- Tag or commit: `netbox/v1.1.0`
+- Directory: `adapters/netbox`
 
 :::success Check
-`uv run infrahub-sync adapters list` shows an active version of the NetBox adapter.
+`infrahub-sync adapters list` shows an active version of the NetBox adapter.
 :::
 
 [NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Install and manage adapters](../deploy/install/adapters.mdx) describes upgrades and removals.
 
 ## Step 7: Write and register the sync configuration
 
-A sync configuration is a YAML file that names the source system and the destination, with the stored credentials they use, and maps the fields of the source to the fields of the destination. This tutorial uses the example `examples/netbox_to_infrahub/sync-configuration.yml`, which is named `from-netbox`. Copy it and set its Infrahub address to one that the worker can reach:
+A sync configuration is a YAML file that names the source system and the destination, with the stored credentials they use, and maps the fields of the source to the fields of the destination. This tutorial uses the example `examples/netbox_to_infrahub/sync-configuration.yml` of the Infrahub Sync repository, which is named `from-netbox`. Download it from the release tag that your deployment runs, and set its Infrahub address to one that the worker can reach:
 
 ```bash
-mkdir -p .netbox
-sed 's#url: "http://localhost:8000"#url: "http://infrahub-server:8000"#' \
-  examples/netbox_to_infrahub/sync-configuration.yml > .netbox/sync-configuration.yml
-grep -n 'url:' .netbox/sync-configuration.yml
+curl -fsSL https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/examples/netbox_to_infrahub/sync-configuration.yml \
+  | sed 's#url: "http://localhost:8000"#url: "http://host.docker.internal:8000"#' > sync-configuration.yml
+grep -n 'url:' sync-configuration.yml
 ```
 
-The `grep` prints the two addresses: `https://demo.netbox.dev` for the source system, and `http://infrahub-server:8000` for the destination. The worker runs in a container, and inside a container `localhost` is the container itself, not your machine. On the network of Infrahub, which the worker joined when you ran `invoke dev.start`, the API container of Infrahub answers at its service name, `infrahub-server`, on port 8000.
+The `grep` prints the two addresses: `https://demo.netbox.dev` for the source system, and `http://host.docker.internal:8000` for the destination. The worker runs in a container, and inside a container `localhost` is the container itself, not your machine. Docker Desktop and OrbStack resolve `host.docker.internal` to your machine, where Infrahub publishes port 8000.
+
+On Linux, the worker of the Infrahub Sync Compose file does not resolve `host.docker.internal`. Write `http://<host-IP>:8000` in its place, with the IP address of the Docker host. If you skipped step 1, write the address of your own Infrahub that the worker can reach.
 
 The worker reads `source.settings.url` and `destination.settings.url` from the registered sync configuration, not from the environment. `INFRAHUB_ADDRESS` is read only by `infrahubctl`. The file holds no token: the source names the stored credential `netbox-token` and the destination names `infrahub-token`, each with a `credential` key.
 
-Open `.netbox/sync-configuration.yml` and read the keys under `configuration`:
+Open `sync-configuration.yml` and read the keys under `configuration`:
 
 - `name` identifies the sync configuration.
 - `source` configures the NetBox adapter.
@@ -199,14 +167,16 @@ Open `.netbox/sync-configuration.yml` and read the keys under `configuration`:
 Register the sync configuration with the Sync API:
 
 ```bash
-uv run infrahub-sync configs register .netbox/sync-configuration.yml \
+infrahub-sync configs register sync-configuration.yml \
   --reason "register NetBox demo import"
 ```
 
-Record the `config_id` and the `registry_version` that the command prints. Every later command names the sync configuration by these two values. If you edit the file later, `configs version <config-id> .netbox/sync-configuration.yml` registers the change as a new version, because a registered version does not change.
+If you run the CLI through the `cli` service of the Compose deployment instead, mount the file into the container first; see [Registering a sync configuration](../plan-and-apply/create-review-apply.mdx#registering-a-sync-configuration).
+
+Record the `config_id` and the `registry_version` that the command prints. Every later command names the sync configuration by these two values. If you edit the file later, `configs version <config-id> sync-configuration.yml` registers the change as a new version, because a registered version does not change.
 
 :::success Check
-`uv run infrahub-sync configs list` shows `from-netbox`.
+`infrahub-sync configs list` shows `from-netbox`.
 :::
 
 ## Step 8: Create a branch and a plan
@@ -214,20 +184,20 @@ Record the `config_id` and the `registry_version` that the command prints. Every
 Infrahub tracks changes in branches, so you can review a batch of imported data in a Proposed Change before it reaches `main`. Create a branch to hold the import:
 
 ```bash
-uv run infrahubctl branch create netbox-import
+.schema-tools/bin/infrahubctl branch create netbox-import
 ```
 
 Create a plan for that branch. The plan lists the changes that a sync would make, and writes nothing to Infrahub:
 
 ```bash
-uv run infrahub-sync plan \
+infrahub-sync plan \
   --config-id <config-id> \
   --version <version> \
   --branch netbox-import \
   --reason "review NetBox demo import"
 ```
 
-The worker reads NetBox and Infrahub, compares them and saves the plan. The command waits for the plan, then prints a summary that includes the checksum of the plan. To view the plan again, run `uv run infrahub-sync runs plan <run-id> --detail`.
+The worker reads NetBox and Infrahub, compares them and saves the plan. The command waits for the plan, then prints a summary that includes the checksum of the plan. To view the plan again, run `infrahub-sync runs plan <run-id> --detail`.
 
 :::success Check
 Into an empty branch, most of the planned changes are creates. The exact counts depend on the current data of the public demo. If the command prints `phase: plan-failed`, see [When a run fails](#when-a-run-fails).
@@ -238,7 +208,7 @@ Into an empty branch, most of the planned changes are creates. The exact counts 
 Apply the plan that you reviewed, with its checksum, so that the apply writes exactly those changes:
 
 ```bash
-uv run infrahub-sync apply <run-id> \
+infrahub-sync apply <run-id> \
   --expected-checksum <checksum> \
   --branch netbox-import \
   --reason "import NetBox demo data"
@@ -248,7 +218,7 @@ The apply writes the nodes and the relationships into the branch `netbox-import`
 
 To check that the branch matches NetBox, create the same plan again. After a successful import, the plan lists no creates or updates, apart from records that other people changed in the demo in the meantime. The plan can still list deletes, and an apply records them but never runs them. Use `runs plan <run-id> --detail` to see which ones. The plan lists no deletion for the nodes that Infrahub creates itself, such as the built-in `default` IP namespace. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx).
 
-The `sync` command is the one-step alternative: `uv run infrahub-sync sync --config-id <config-id> --version <version> --branch netbox-import --reason "..."` creates a plan and applies it in the same run, with no review of the plan. It asks you to confirm the destination branch before it starts.
+The `sync` command is the one-step alternative: `infrahub-sync sync --config-id <config-id> --version <version> --branch netbox-import --reason "..."` creates a plan and applies it in the same run, with no review of the plan. It asks you to confirm the destination branch before it starts.
 
 If an apply stops before the end, the nodes that it wrote stay in the branch and nothing is rolled back. See [Recover a failed sync](../history-and-recovery/recover.mdx), which explains how to resume it or create a new plan.
 
@@ -288,17 +258,23 @@ For a larger migration, start with a clear schema, map a small set of kinds, fil
 
 ## Stop the local services
 
-Stopping and deleting are separate steps, so you can keep the imported data. Stop the Sync service first. While the worker is connected to the network of Infrahub, `docker compose -p infrahub down` cannot remove that network and reports `Resource is still in use`.
+Stopping and deleting are separate steps, so you can keep the imported data.
 
-To remove the Sync service and its data (the registered sync configurations, runs and plans), run this from the `infrahub-sync` directory:
+To stop Infrahub Sync and keep its data (the registered sync configurations, the stored credentials, the installed adapter versions, the runs and the plans), run this from the Infrahub Sync directory:
 
 ```bash
-uv run invoke dev.destroy
+docker compose down
 ```
 
-The image built from your checkout stays, so the next `uv run invoke dev.start` does not build it again.
+To stop Infrahub Sync and delete its data, add `--volumes`. This cannot be undone:
 
-To stop Infrahub and keep its data, run this from the Infrahub directory:
+```bash
+docker compose down --volumes
+```
+
+[Stop, restart, and reset](../deploy/maintain/upgrade.mdx#stop-restart-and-reset) describes the other ways to stop a deployment.
+
+If you started Infrahub in step 1, stop it the same way. To stop Infrahub and keep its data, run this from the Infrahub directory:
 
 ```bash
 cd ~/infrahub-local
@@ -315,21 +291,21 @@ docker compose -p infrahub down --volumes
 
 When a run fails, `plan`, `apply` and `sync` print the phase of the run, for example `phase: plan-failed`. When the Sync API recorded the class of the error, they also print `<stage> failed: <ErrorClass>`, a `cause:` line and a `hint:` line. For the causes and what to do about each one, see [Recover a failed sync](../history-and-recovery/recover.mdx).
 
-When that output does not explain the failure, read the record and the log of the run, then the flow run:
+When that output does not explain the failure, read the record and the log of the run:
 
-1. Print the record of the run. It repeats the failure lines and includes the `prefect_flow_run_url` line:
+1. Print the record of the run. It repeats the failure lines:
 
     ```bash
-    uv run infrahub-sync runs show <run-id>
+    infrahub-sync runs show <run-id>
     ```
 
 2. Print the log of the run. The `ERROR` line names the error class:
 
     ```bash
-    uv run infrahub-sync runs logs <run-id>
+    infrahub-sync runs logs <run-id>
     ```
 
-3. Open the address on the `prefect_flow_run_url` line. It is the flow run of the failed stage in the Prefect UI, and the state message of a failed flow run contains the full error. The development stack publishes the Prefect UI at `http://127.0.0.1:4230`.
+3. If the log does not explain the failure either, read the flow run of the failed stage in the Prefect UI: the state message of a failed flow run contains the full error. The Compose deployment does not serve the Prefect UI by default, so the `prefect_flow_run_url` line of the record reads `<none>`. [Open the Prefect UI](../deploy/observe/logs.mdx#open-the-prefect-ui) describes how to turn it on for the time you need it.
 
 For the errors that the public demo data produces, see [Troubleshooting](#troubleshooting).
 
@@ -337,23 +313,26 @@ For the errors that the public demo data produces, see [Troubleshooting](#troubl
 
 ### Registration or a plan is refused with `credential-not-found`
 
-The sync configuration names the stored credentials `netbox-token` and `infrahub-token`. The Sync API refuses to register the configuration, or to start a sync of it, while one of them does not exist. `dev.start` stores a credential only when it has a value for it. Export `INFRAHUB_SYNC_DEV_NETBOX_TOKEN` and `INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN`, then run `dev.start` again:
+The sync configuration names the stored credentials `netbox-token` and `infrahub-token`. The Sync API refuses to register the configuration, or to start a sync of it, while one of them does not exist. Run `infrahub-sync credentials list` to view which ones exist, then create each missing one as in [step 5](#step-5-store-the-credentials), for example:
 
 ```bash
-export INFRAHUB_SYNC_DEV_NETBOX_TOKEN="<your-netbox-token>"
-export INFRAHUB_SYNC_DEV_INFRAHUB_TOKEN="06438eb2-8019-4776-878c-0941b1f1d1ec"
-uv run invoke dev.start --infrahub-network infrahub_default
+infrahub-sync credentials create netbox-token
 ```
 
-You can also create a missing credential with `uv run infrahub-sync credentials create netbox-token`. The command asks for the token and does not echo it.
+The command asks for the token and does not echo it.
 
 ### Registration is refused with `missing-adapter`
 
 No active version of the NetBox adapter exists. Install one as in [step 6](#step-6-install-the-netbox-adapter).
 
-### A sync cannot reach `infrahub-server`
+### A sync cannot reach Infrahub
 
-The error of the flow run names `infrahub-server` and says that the name or service is not known. The worker is not connected to the network of Infrahub. That happens when Infrahub started after the Sync service, when a `docker compose up` recreated the worker without `invoke dev.start`, or when Infrahub runs under another Compose project name. Run `uv run invoke dev.start --infrahub-network infrahub_default` again: it connects the worker to that network when the network exists. For another project name, pass its network instead, for example `--infrahub-network lab_default` for `docker compose -p lab`.
+The log of the run, which `infrahub-sync runs logs <run-id>` prints, names the Infrahub address of the sync configuration, such as `host.docker.internal`. The worker cannot reach the address in `destination.settings.url`:
+
+- On Linux, the worker does not resolve `host.docker.internal`. Write the IP address of the Docker host in the sync configuration, as [step 7](#step-7-write-and-register-the-sync-configuration) describes.
+- Infrahub does not run, or does not publish port 8000 on the Docker host. Check that `http://localhost:8000` opens on the Docker host.
+
+After you change the sync configuration, register the change as a new version with `infrahub-sync configs version <config-id> sync-configuration.yml`, then create a new plan with that version.
 
 ### A plan reports destination models missing from the schema
 

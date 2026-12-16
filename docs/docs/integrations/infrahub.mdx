@@ -37,7 +37,7 @@ The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. Th
 
 The sync also needs an Infrahub account with the [permissions listed below](#permissions-of-the-infrahub-account) and an API token for that account.
 
-The nightly end-to-end suite runs the adapter against Infrahub 1.11.9. Other versions are not tested, and not excluded either; see [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
+The nightly end-to-end suite runs the adapter against Infrahub 1.12.5. Other versions are not tested, and not excluded either; see [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
 
 ## The stored credential
 
@@ -237,7 +237,7 @@ The import account is the Infrahub account behind the token the sync uses. Infra
 
 A V2 file named a group as `source: data-sync`. When you convert a V2 file as [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) describes, that name becomes `{kind: CoreAccountGroup, name: data-sync}`.
 
-{/* TODO(Q2): the sentence that the four kinds are branch-agnostic, and the previous page's description of a lookup by an earlier name after a rename on an older branch, were measured on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.11.9: check both on that version, then name it and restore the rename case. */}
+{/* TODO(Q2): the sentence that the four kinds are branch-agnostic, and the previous page's description of a lookup by an earlier name after a rename on an older branch, were measured on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.12.5: check both on that version, then name it and restore the rename case. */}
 
 ### Owner
 
@@ -288,7 +288,7 @@ The account needs no permission to delete, because apply does not delete; to rea
 
 When Infrahub refuses a request with HTTP 403, the run reports the permission Infrahub named, so you can add permissions one refusal at a time. A scheduled sync that writes to a review branch needs more permissions to open the Proposed Change; they are listed under [What the Infrahub token needs](../plan-and-apply/proposed-change.mdx#what-the-infrahub-token-needs).
 
-{/* TODO(Q2): the previous page measured these permissions on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.11.9: check the permissions on that version, then name it here. */}
+{/* TODO(Q2): the previous page measured these permissions on one Infrahub version that no source names. The nightly end-to-end suite now runs Infrahub 1.12.5: check the permissions on that version, then name it here. */}
 
 ## What the adapter writes
 

@@ -1338,7 +1338,7 @@ def test_dev_demo_installs_the_netbox_adapter_from_github_before_demo_prepare(
     adapter_calls = [call for call in credential_store.calls if call[0] in {"create-adapter-source", "install"}]
     assert adapter_calls == [
         ("create-adapter-source", "opsmill", "https://github.com/opsmill/infrahub-sync-adapters.git"),
-        ("install", "opsmill", "1814498101e0e9c163ff32e249e587c6423cd021 adapters/netbox"),
+        ("install", "opsmill", "cabb0c797c3b3b50326b77bcc5e43e6e7248fa4d adapters/netbox"),
     ]
     assert credential_store.adapter_source_tokens == {"opsmill": None}
     assert ("http://127.0.0.1:8001", digest(dev.API_TOKEN)) in credential_store.opened

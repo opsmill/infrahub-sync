@@ -23,7 +23,7 @@ The mapping syntax, scheduling and recovery from a failed sync are on other page
 
 ## Before you start
 
-- You installed Infrahub Sync and you are signed in. See [Install Infrahub Sync](./install.mdx).
+- You installed Infrahub Sync and you are signed in. See [Install Infrahub Sync](../deploy/install/install.mdx).
 - You have a destination Infrahub that you can write to, and an Infrahub API token that can load a schema and write the mapped kinds on your branch. [Infrahub adapter](../integrations/infrahub.mdx#permissions-of-the-infrahub-account) lists the permissions.
 - You have an API token for the source system that can read every endpoint the mapping names.
 - You have accounts with these roles. A single administrator account can do every step, or several accounts can share the steps:
@@ -38,7 +38,7 @@ The mapping syntax, scheduling and recovery from a failed sync are on other page
 
   An account without the role is refused with `403 forbidden`. See [Built-in roles](../deploy/security/accounts.mdx#built-in-roles).
 
-The web interface and the CLI do each step. The tabs show both, and your choice applies to every tab on the page. For the CLI, [Connect the CLI to the Sync API](./install.mdx#connect-the-cli-to-the-sync-api) describes the two environment variables it needs. [Ways to work with Infrahub Sync](../introduction/interfaces.mdx) compares these interfaces with the Python client and the HTTP API, which use the same Sync API.
+The web interface and the CLI do each step. The tabs show both, and your choice applies to every tab on the page. For the CLI, [Connect the CLI to the Sync API](../deploy/install/install.mdx#connect-the-cli-to-the-sync-api) describes the two environment variables it needs. [Ways to work with Infrahub Sync](../introduction/interfaces.mdx) compares these interfaces with the Python client and the HTTP API, which use the same Sync API.
 
 ## Step 1: Choose the adapter
 
@@ -48,39 +48,16 @@ If no adapter exists for your system and it has a REST API, see the [Generic RES
 
 ## Step 2: Install the adapter
 
-Infrahub Sync includes only the Infrahub adapter, so a new deployment has no NetBox adapter. Until an active version of the adapter is installed, registering a sync configuration that names it reports `missing-adapter`. An administrator saves the OpsMill adapter repository as an adapter source, and an Adapter Manager or an administrator installs a version from it.
+Infrahub Sync includes only the Infrahub adapter, so a new deployment has no NetBox adapter. Until an active version of the adapter is installed, registering a sync configuration that names it reports `missing-adapter`.
 
-{/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+Install the NetBox adapter from the OpsMill repository, `https://github.com/opsmill/infrahub-sync-adapters`, with these values:
 
-<Tabs groupId="interface" queryString>
-  <TabItem value="web" label="Web interface" default>
+- **Directory**: `adapters/netbox`
+- **Tag**: `netbox/v1.1.0`
 
-1. Open **Adapters**. As an administrator, select **Add a source**. Enter `https://github.com/opsmill/infrahub-sync-adapters` as the **Repository address**, keep **Private: needs a token**, enter a token that can read the repository, and select **Save the source**. The repository is private today. **Add the OpsMill repository** saves it with no token, so an install from that source fails until the repository is public.
-2. Select the saved adapter source, then **Install from** and its name. Enter `netbox/v1.0.1` as the tag and `adapters/netbox` as the directory.
+An administrator records the repository as an adapter source once, and an Adapter Manager or an administrator installs the version. [Install an adapter maintained by OpsMill](../integrations/install-an-adapter.mdx) gives both steps in the web interface, the CLI, the Python client and the HTTP API. Run `infrahub-sync adapters list`, or open **Adapters**, to check that the version is active.
 
-   ![The install form of an adapter source with netbox/v1.0.1 and adapters/netbox filled in](../media/web-interface/adapter-install.png)
-3. Select **Check** to run the checks of an install without storing anything, or **Install without a check**.
-
-An Adapter Manager who is not an administrator does not see the saved adapter sources. They select **Install from a saved source** and enter the name of a source that an administrator saved.
-
-  </TabItem>
-  <TabItem value="cli" label="CLI">
-
-```bash
-infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
-infrahub-sync adapters install --source opsmill --ref netbox/v1.0.1 --directory adapters/netbox \
-  --reason "NetBox adapter 1.0.1"
-```
-
-`sources create` asks for an access token without displaying it, or reads it from standard input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so give a token that can read it. For a public repository, add `--public` to record the adapter source with no token.
-{/* TODO(release): when opsmill/infrahub-sync-adapters is public, remove the sentences about the private repository here and in the web tab, add `--public` to the command, and make the web step select **Add the OpsMill repository**. */}
-
-Run `infrahub-sync adapters list` to check that the version is active.
-
-  </TabItem>
-</Tabs>
-
-[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements, and [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) describes upgrades and removals.
+[NetBox adapter](../integrations/netbox.mdx#requirements) describes the requirements of the adapter.
 
 ## Step 3: Store the credentials
 

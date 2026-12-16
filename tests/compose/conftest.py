@@ -159,9 +159,10 @@ ADAPTER_UNPACK_OPTIONS = f"{SCRATCH_OPTIONS},exec,size=512m"
 ADAPTER_UNPACK_SETTING = "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR"
 ADAPTER_VOLUME = "sync-worker-adapters"
 
-# Non-secret stand-ins for every operator input the file requires. They only
-# have to be well formed: the contract suite never starts a container, so no
-# value here reaches a process. A resolved model is what is under test.
+# Non-secret stand-ins for the credentials an operator replaces. Each replaces the
+# file's public default, so a value that reaches a service is the operator's.
+# They only have to be well formed: the contract suite never starts a container,
+# so no value here reaches a process. A resolved model is what is under test.
 CONTRACT_ENVIRONMENT: dict[str, str] = {
     "INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD": "contract-administrator-password",
     "INFRAHUB_SYNC_PRODUCT_PASSWORD": "contract-product-password",
@@ -415,7 +416,7 @@ def _infrahub_environment() -> dict[str, str]:
 
 @pytest.fixture(scope="session")
 def infrahub_fixture(sync_image: str) -> Iterator[dict[str, str]]:
-    """One pinned Infrahub 1.11.9, seeded with the smoke schema, device, and branch.
+    """One pinned Infrahub 1.12.5, seeded with the smoke schema, device, and branch.
 
     Test infrastructure, never a service of the operator deployment: it is started
     from the development stack's own pinned files, published on its own port, and

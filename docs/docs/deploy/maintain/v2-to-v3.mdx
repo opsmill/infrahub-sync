@@ -17,7 +17,7 @@ the top navigation.
 
 | Area | V2 | 3.0 |
 | --- | --- | --- |
-| Installation | One command on a workstation read the source, computed the changes and wrote to the destination. | 3.0 is a deployment of several services: the Sync API, workers, Prefect, PostgreSQL and object storage. The CLI sends requests to the Sync API. See [Install Infrahub Sync](../../get-started/install.mdx). |
+| Installation | One command on a workstation read the source, computed the changes and wrote to the destination. | 3.0 is a deployment of several services: the Sync API, workers, Prefect, PostgreSQL and object storage. The CLI sends requests to the Sync API. See [Install Infrahub Sync](../install/install.mdx). |
 | Interfaces | The command line. | The web interface, the CLI, the Python client and the HTTP API, which all use the Sync API. |
 | Configuration and credentials | A project directory held `config.yml`. V2 read addresses and tokens from environment variables such as `NETBOX_ADDRESS` and `NETBOX_TOKEN`, or from the file. | One file, `sync-configuration.yml`. Each adapter block names a stored credential, and a Credential Manager or an administrator stores the value in Infrahub Sync. See [Store source credentials](../../integrations/credentials.mdx). |
 | Code generation | The `generate` command created adapter and model code before a run. | There is no generation step. |
@@ -197,7 +197,7 @@ The web interface refuses a V2 `config.yml` that you drop on it, with a message 
 
 | V2 task | In 3.0 | Page |
 | --- | --- | --- |
-| Install and run the command | Install the deployment, and reach the Sync API | [Install Infrahub Sync](../../get-started/install.mdx) |
+| Install and run the command | Install the deployment, and reach the Sync API | [Install Infrahub Sync](../install/install.mdx) |
 | Check what was tested, and the limits | | [Supported platforms and limits](../install/platforms-and-limits.mdx) |
 | Write `config.yml` | Write a sync configuration | [Write a sync configuration](../../mapping/write-a-configuration.mdx) |
 | `list` | `configs list`; register, validate and version a configuration | [Register and validate a sync configuration](../../mapping/register-and-validate.mdx) |

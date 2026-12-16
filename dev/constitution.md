@@ -138,7 +138,7 @@ Security is enforced at the boundary, and secrets never leak.
 - Credentials MUST come from environment variables, a secret manager, or the stored credentials
   of the Sync API — never committed, printed, or logged.
 - The Sync API MAY store the credentials of sources and destinations in its database. Each value
-  MUST be encrypted with a key that only the Sync API holds. The Sync API MUST release a value
+  MUST be encrypted with a key that only the Sync API holds (except for the default key of the Compose file, see the exception below). The Sync API MUST release a value
   only through the worker route that releases the values of a run in progress, or to a sync worker
   that holds an active claim of a destination check job that an account holding manage-configurations
   started; the release
@@ -151,10 +151,13 @@ Security is enforced at the boundary, and secrets never leak.
   that created it, in the answer to its creation, and nowhere else.
 - Exception for the Compose file: the root `docker-compose.yml` MAY give a fixed default to a
   credential that only its own services use between themselves, on the deployment's own network,
-  when none of those services publishes a port. The file and the operator documentation MUST
-  state each default and say to replace it for a deployment that holds real data. A credential
-  that the published port accepts, the key that encrypts stored credentials, and a credential of
-  a source or destination system MUST NOT have a default value. See
+  when none of those services publishes a port. It MAY also give a fixed default to the password and the
+  API token of the `admin` account, the token of the `worker` account and the key that encrypts
+  stored credentials, so that a trial starts with no settings (amended to 4.2.0 on 2026-12-16 by the
+  product owner). The file and the operator documentation MUST state each default and say to
+  replace it for a deployment that holds real data; the installation page MUST warn that these
+  defaults are public. A credential of a source or destination system MUST NOT have a default
+  value. See
   [ADR 0059](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0059-the-compose-file-defaults-its-internal-credentials.md).
 - Exception for the access tokens of adapter sources: the Sync API MAY store the access token of an adapter
   source, with the address of that source. The token MUST be encrypted with the key that encrypts stored
@@ -201,7 +204,7 @@ reversible.
 - Credentials only via environment variables, a secret manager, or the stored credentials of the
   Sync API, which are encrypted in the Sync database and released only through the worker route of
   a run; no secrets in code, logs, tracebacks, or example configurations. The exceptions are the
-  internal-credential defaults of the root `docker-compose.yml` and the access tokens of adapter sources,
+  credential defaults of the root `docker-compose.yml` and the access tokens of adapter sources,
   which never leave the Sync API, that Principle VI allows.
 - Default to read-only; the mutating `sync` and `apply` commands require the human approval that
   Principle I defines, and confirmed targets.
@@ -276,4 +279,4 @@ This constitution is the authoritative reference for development standards in th
   sets the principles those documents
   implement. Where they appear to conflict, the constitution governs.
 
-**Version**: 4.1.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-09
+**Version**: 4.2.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-16

@@ -1,0 +1,216 @@
+---
+title: Install an adapter maintained by OpsMill
+description: Record the OpsMill adapter repository as an adapter source, install a version of an adapter from it with the web interface, the CLI, the Python client or the HTTP API, and learn why adapters are installed from Git and how their libraries reach the workers.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+OpsMill maintains the adapters for NetBox, Nautobot, IP Fabric, Slurp’it, Cisco ACI, Prometheus, Peering Manager, Webex, Microsoft Graph and the Generic REST API in the [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. Infrahub Sync includes only the Infrahub adapter, so you install each of the others before a sync configuration can name it. Until the adapter has an active version, registration refuses a sync configuration that names it with the finding `missing-adapter`, and a sync of a configuration that is already registered fails with `adapter-not-installed`. The list that each release re-installs on upgrade is a different set: it leaves out IP Fabric and adds `djangorestapi`, a base adapter that other adapters depend on. See [Adapters in a new deployment](../deploy/install/adapters.mdx#adapters-in-a-new-deployment).
+
+The install takes two steps. An administrator records the repository as an adapter source once for the deployment. An Adapter Manager or an administrator then installs a version of each adapter that your configurations name. Each adapter page gives the directory of the adapter in the repository and the tag of the version to install.
+
+## Why adapters are installed from Git {#why-adapters-are-installed-from-git}
+
+Each adapter is a project of its own in the `opsmill/infrahub-sync-adapters` repository, in the directory `adapters/<name>`, with its own version number. A version is tagged in that repository as `<adapter>/v<version>`, such as `netbox/v1.1.0`, and declares the Infrahub Sync versions it supports. An adapter can therefore get a new version without a new Infrahub Sync release, and you choose when to install it.
+
+When you install a version, the Sync API reads the project from Git at the tag or the commit that you name, checks its files, and stores them in the product database with the commit SHA. A tag that moves later changes nothing in the deployment, because the Sync API recorded the commit. The workers never read Git: each worker installs the version from the stored files, and every sync records the adapter version, the commit SHA and the SHA-256 of the `uv.lock` that it used.
+
+### How the libraries of an adapter are installed
+
+Infrahub Sync provides a set of Python libraries, such as `httpx`, `pydantic` and `infrahub-sdk`, at fixed versions. Each release lists them in `provided_libraries.json`. An adapter uses these libraries at the versions that Infrahub Sync provides, and each worker installs only the other libraries that the `uv.lock` of the adapter names:
+
+- During the install request, the Sync API reads the metadata of each locked library from the package index, for both processor types of the image, `linux/amd64` and `linux/arm64`. No code of the adapter or of a library runs.
+- The Sync API refuses the install when a locked library needs a version of a provided library that Infrahub Sync does not provide (`adapter-library-version`), when a locked library needs a library that neither the lock nor Infrahub Sync has (`adapter-library-missing`), or when the package of the adapter itself holds compiled code (`adapter-source-compiled-code`). A library of the lock may hold compiled code.
+- Each worker installs the libraries from its package index as binary wheels only, and checks each wheel against the SHA-256 that the lock records. It keeps each version in its own directory below `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Without that setting, each sync installs the version into its own scratch directory.
+
+For you as the operator, this means:
+
+- Adding or updating an adapter does not change the container image. You do not build an image of your own.
+- The Sync API needs access to the Git repository and to the package index. Each worker needs access to the package index, or to a mirror of it, and never to Git. [Set the package indexes](../deploy/install/adapters.mdx#set-the-package-indexes) describes the settings.
+- An adapter whose libraries hold compiled code, such as `ipfabricsync` and `msgraphsync`, runs only when the worker directory of installed versions is on a mount that allows loading compiled code. Otherwise a sync is refused with `adapter-unpack-dir-noexec`.
+- After an upgrade of Infrahub Sync, an installed version can stop being able to run, for example when it does not support the new Infrahub Sync version. `infrahub-sync adapters list` then shows `not-supported` for the active version: install a version that supports the release.
+
+The code of an adapter runs inside the worker, with the access of the worker, so install versions only from a source that you trust. [What an adapter can access during a run](../deploy/install/adapters.mdx#adapter-runtime-access) gives the details, and [How an adapter reaches a sync](../deploy/install/adapters.mdx#how-an-adapter-reaches-a-sync) shows each step from the repository to a sync.
+
+## Before you start
+
+- **An Adapter Manager role or an administrator account** for the install. Every signed-in account except `worker` can list the adapters and view their history. [Built-in roles](../deploy/security/accounts.mdx#built-in-roles) describes how to grant the role.
+- **An administrator account** to record the adapter source. An Adapter Manager installs from an adapter source by its name, and cannot create one.
+- **Network access** from the Sync API to `https://github.com` and to the package index, and from each worker to the package index.
+
+## Record the OpsMill repository as an adapter source
+
+An administrator does this once for the deployment. The repository is public, so the adapter source needs no token.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+1. Open **Adapters** and choose **Add a source** in the column on the left.
+2. Choose **Add the OpsMill repository**. The button shows only while no adapter source has the address of that repository.
+
+   ![The Add an adapter source form of the Adapters page, with the Add the OpsMill repository button above the address field](../media/web-interface/adapter-add-source.png)
+
+The page records the adapter source with the name `opsmill-infrahub-sync-adapters`, computed from the address. Give that name to `--source` when you install with the CLI.
+
+To record another repository, such as a fork, choose **Add a source** and fill in its address. The page fills in the name from the address and selects the new source with its install form open.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters --public
+```
+
+`--public` records the adapter source with no token. The name of the adapter source, here `opsmill`, cannot be changed later.
+
+  </TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import SyncClient
+
+with SyncClient.from_environment() as client:
+    source = client.create_adapter_source("opsmill", "https://github.com/opsmill/infrahub-sync-adapters")
+    print(source.name, source.address)
+```
+
+Without `token`, the adapter source has no token. A refusal raises `APIError`: `409 adapter-source-exists` for a name that is taken, `422 adapter-source-address-invalid` for an address that is not accepted.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/adapter-sources" \
+  --header "Idempotency-Key: create-adapter-source-opsmill" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "name": "opsmill",
+    "address": "https://github.com/opsmill/infrahub-sync-adapters",
+    "token": null
+  }'
+```
+
+The route answers `201` with the adapter source, `409 adapter-source-exists` for a name that is taken, and `422 adapter-source-address-invalid` for an address that is not accepted.
+
+  </TabItem>
+</Tabs>
+
+[Record an adapter source](../deploy/install/adapters.mdx#record-an-adapter-source) describes the other options, such as a private fork that needs a token.
+
+## Install a version of the adapter
+
+An install names the adapter source, a tag or a full commit SHA, and the directory of the adapter in the repository. The tag has the form `<adapter>/v<version>`. A reference of 40 lower-case hexadecimal characters is a commit. Any other reference must be a tag of the repository, and a branch is never read. The directory is a relative path with no `.` or `..` part.
+
+The same steps install a version from any adapter source, such as an adapter of your own.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+1. Open **Adapters**. In the column on the left, choose the adapter source, then **Install from `<name>`**. An Adapter Manager who is not an administrator cannot list adapter sources: under **All adapters**, choose **Install from a saved source**, and type the name of the adapter source in **Adapter source name**.
+2. Type the **Tag or commit**, such as `netbox/v1.1.0`, and the **Directory**, such as `adapters/netbox`. **Reason** is optional; the history of the adapter and the audit record keep it.
+
+   ![The install form of an adapter source with the tag netbox/v1.1.0 and the directory adapters/netbox filled in](../media/web-interface/adapter-install.png)
+3. Choose **Check**. The Sync API runs every check of an install and changes nothing. The answer lists each configuration that is not valid with the version.
+
+   ![The answer of a check: version 1.1.1 of the NetBox adapter can be installed and would replace 1.1.0 as the active version, with an Install button](../media/web-interface/adapter-install-check.png)
+4. Choose **Install `<name>` `<version>`** in the answer. When some configurations are not valid, the button reads **Install `<name>` `<version>` anyway**. **Install without a check** installs at once.
+
+To install a later version of an adapter that is already installed, choose **Update** on its row. The form is filled in with the adapter source, the directory and the beginning of the tag.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+`--source` takes the name of the adapter source: `opsmill` when you recorded it with the CLI as above, `opsmill-infrahub-sync-adapters` when you recorded it with **Add the OpsMill repository**. `infrahub-sync adapters sources list` shows the name to an administrator.
+
+Check the install first. `--check` runs every check of an install and changes nothing:
+
+```bash
+infrahub-sync adapters install --source opsmill --ref netbox/v1.1.0 --directory adapters/netbox --check
+```
+
+Then install the version:
+
+```bash
+infrahub-sync adapters install --source opsmill --ref netbox/v1.1.0 --directory adapters/netbox \
+  --reason "NetBox adapter 1.1.0"
+```
+
+- The source, the reference and the directory are required. `--ref` takes a tag or a full commit SHA of 40 characters; a branch is never read.
+- `--reason` is optional. The history of the adapter and the audit record keep it.
+- Without `--yes` and without `--check`, the command asks for confirmation. When standard input is not a terminal, add `--yes`: without it, the command sends no request and exits with the code 2.
+- The command prints the `idempotency_key` first, so that you can send a request that got no answer again with `--idempotency-key`. It then prints the adapter name, the version, the checksum of the stored source, the version that was active before and the `history_id`.
+- It prints one `not_valid:` line for each configuration that is not valid with the version, with the schedules that name its versions, and a `finding:` line for each finding. It exits with the code 0 when the version is active, also when some configurations are not valid, and prints the warning on standard error as well. It exits with the code 1 when the Sync API refuses the install, with the code and the cause.
+
+</TabItem>
+  <TabItem value="python" label="Python client">
+
+```python
+from infrahub_sync.client import SyncClient
+
+with SyncClient.from_environment() as client:
+    answer = client.install_from_adapter_source(
+        "opsmill",
+        "netbox/v1.1.0",
+        directory="adapters/netbox",
+        reason="NetBox adapter 1.1.0",
+    )
+    print(answer.adapter.name, answer.adapter.version, answer.summary.not_valid)
+```
+
+The first argument is the name of the adapter source. `reason` is optional. `check=True` runs every check and stores nothing. The call waits up to 660 seconds for the answer. A refusal raises `APIError` with the code of the refusal.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/adapters/install/adapter-source" \
+  --header "Idempotency-Key: install-netbox-1.1.0" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "adapter_source": "opsmill",
+    "reference": "netbox/v1.1.0",
+    "directory": "adapters/netbox",
+    "reason": "NetBox adapter 1.1.0",
+    "check": false
+  }'
+```
+
+The route answers `201` when the active version changed and `200` otherwise, also for a check. A refusal of a check of the source answers `422`, and a repository or a package index that does not answer gives `502`. [Call the Sync HTTP API](../automate/http-api.mdx) describes `$SYNC_URL`, `$CURL_CONFIG` and the `Idempotency-Key` header, and [Registered adapters](../reference/sync-http-api.mdx#registered-adapters) lists the routes.
+
+  </TabItem>
+</Tabs>
+
+The Sync API keeps answering other requests while it reads the repository. [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version) describes what the Sync API does during the request.
+
+:::warning
+
+The version that you install becomes the active version of the adapter for every configuration whose source names it, also when some of those configurations are not valid with it. A sync of a configuration version that is not valid is refused before it reads anything, with `adapter-version-not-validated`. Check the install first, and register a corrected version of each configuration that the check lists.
+
+No command makes an earlier version active again. To go back, install the tag or the commit of the earlier version again.
+
+:::
+
+[What an install refuses](../deploy/install/adapters.mdx#files-that-sync-refuses-at-registration) lists each refusal with its cause.
+
+## View the installed versions
+
+```bash
+infrahub-sync adapters list
+infrahub-sync adapters show netbox
+infrahub-sync adapters history netbox
+```
+
+- `adapters list` shows each adapter with its active version, where it was installed from, whether it supports this Infrahub Sync version, and on how many workers it is ready.
+- `adapters show NAME` shows the active version with its checksum and its source, each version of the adapter, and each configuration version that is not valid with the active version.
+- `adapters history NAME` shows each install of the adapter, newest first, with the account and the reason.
+
+The **Adapters** page of the web interface lists each adapter with its active version, the tag and the directory it was installed from, and on how many workers it is ready.
+
+![The Adapters page listing six adapters, each with its active version, its tag, its directory and an Update button](../media/web-interface/adapters.png)
+
+## Related pages
+
+- [Choose an adapter](./overview.mdx): which adapter reads which system, and the directory of each adapter in the repository.
+- [Install and manage adapters](../deploy/install/adapters.mdx): adapter sources with a token, the removal of a version, the settings of the workers and the full list of refusals.
+- [Build an adapter](../automate/build-an-adapter.mdx): write an adapter of your own and install it the same way.

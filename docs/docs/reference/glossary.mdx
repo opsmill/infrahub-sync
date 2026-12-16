@@ -124,7 +124,7 @@ A role lets an account manage one part of Infrahub Sync. There are four roles, a
 - Credential Manager creates, changes and deletes stored credentials.
 - Account Manager creates and manages accounts that are not administrators, and grants the roles that the Account Manager holds.
 
-An account without a role can view everything except the values of stored credentials, and can plan, verify, apply, resume and cancel syncs. The `worker` account has no role. Some actions need an administrator whatever the roles of the account. The CLI and the HTTP API write the roles as `configuration-manager`, `adapter-manager`, `credential-manager` and `account-manager`. See [Manage accounts](../deploy/security/accounts.mdx#built-in-roles).
+An account without a role can view everything except the values of stored credentials, other accounts, role requests and adapter sources, and can plan, verify, apply, resume and cancel syncs. The `worker` account has no role. Some actions need an administrator whatever the roles of the account. The CLI and the HTTP API write the roles as `configuration-manager`, `adapter-manager`, `credential-manager` and `account-manager`. See [Manage accounts](../deploy/security/accounts.mdx#built-in-roles).
 
 ## Run
 

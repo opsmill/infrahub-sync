@@ -187,8 +187,8 @@ request body other than the password fields of the sign-in and password routes b
 ### Roles and permissions
 
 Every account other than `worker` holds the permissions below, with or without a role. They let
-an account view everything that is not the value of a stored credential, and run syncs on the
-runs and schedules of every account:
+an account view everything except the values of stored credentials, other accounts, role requests
+and adapter sources, and run syncs on the runs and schedules of every account:
 
 - the views `read-configurations`, `read-runs`, `read-plans`, `read-results`, `read-logs`,
   `read-artifacts`, `read-plan-schedules`, `read-write-schedules`, `read-adapters`,
@@ -668,7 +668,8 @@ An adapter item of `GET /adapters`:
   install and `migration` for the replacement of an active version that cannot run. `cause` is the
   cause code of the last attempt, or the class name of an error. The Sync API tries again every 300
   seconds, and an install of any version of the adapter through the Sync API ends it. The list of
-  maintained adapters of this release is empty, so a start installs nothing.
+  maintained adapters of this release does not name `infrahub`, so a start installs a listed version
+  only in place of an active version that cannot run.
 
 An adapter version resource:
 
@@ -1172,7 +1173,7 @@ refuse it and does not record it.
 | `adapters.configurations_not_valid` | The number of configurations that the install of the active version of their adapter listed as not valid, and that were not validated with that version since then. `null` when the status is `unknown`. |
 | `adapters.workers_reporting` | The number of workers that recorded their installed versions in the last 180 seconds. A worker records them after each install pass and every 60 seconds. |
 | `adapters.workers_with_preheat_error` | How many of those workers have a last install error. |
-| `adapters.pending_installs` | The number of installs of a listed version that a start could not make. The list of maintained adapters of this release is empty, so it is `0`. |
+| `adapters.pending_installs` | The number of installs of a listed version that a start could not make. With the list of maintained adapters of this release, it is `0` unless a start could not replace an active version that cannot run. |
 | `adapters.versions` | With a token only. Each active version that a run would refuse, by adapter name. Empty when the status is `unknown`. |
 | `adapters.versions[].causes` | The cause codes, as the failure of a run states them: `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided` or `adapter-library-missing`. |
 | `adapters.versions[].configurations` | The number of configurations whose source names the adapter. It can be `0`. |

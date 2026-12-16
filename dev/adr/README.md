@@ -17,18 +17,19 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0004 — Deletes are recorded but never executed](0004-deletes-are-recorded-but-never-executed.md)
   — the delete contract and the rule that a plan may only record what it can know.
 - [0005 — Translate run failures only at the remote boundary](0005-translate-run-failures-only-at-the-remote-boundary.md)
-  — how the shared execution surface gains typed sanitized failures without changing CLI
+  — **partly superseded by 0061** — how the shared execution surface gains typed sanitized failures without changing CLI
   behaviour.
 - [0006 — Resolve remote configurations file by file](0006-resolve-remote-configurations-file-by-file.md)
-  — why the remote surface walks the configuration directory tolerantly instead of reusing
+  — **superseded by 0061** — why the remote surface walks the configuration directory tolerantly instead of reusing
   the eager CLI lookup.
 - [0007 — A canonical plan fingerprint is the equivalence oracle between run paths](0007-canonical-plan-fingerprint-as-equivalence-oracle.md)
-  — how "the remote path produced the same plan" becomes a testable claim.
+  — **superseded by 0061** — how "the remote path produced the same plan" becomes a testable claim.
 - [0008 — Declare Redis directly instead of using the diffsync extra](0008-declare-redis-directly-instead-of-the-diffsync-extra.md)
   — **superseded by 0044** — the dependency conflict that forced a base declaration change, and
   why the floor is permissive.
 - [0009 — Optional integrations live in their own package and are proven absent in CI](0009-optional-integrations-live-in-their-own-package.md)
-  — the import boundary for an optional integration and the three mechanisms that enforce it.
+  — the import boundary for an optional integration and the three mechanisms that enforce it. Its amendment of
+  2026-12-16 records that `infrahub_sync/service/` imports Prefect too, and the current CI legs.
 - [0010 — A managed write holds one configuration guard and ends in a verdict, not a retry](0010-a-managed-write-ends-in-a-verdict-not-a-retry.md)
   — **partly superseded by 0027** — how a configuration's writes are serialized, why the
   ownership boundary is required rather than optional, and why an uncertain write is terminal
@@ -49,7 +50,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why the artifact handoff became a Harbor build-and-push workflow, how a tag waits for every
   platform's smoke test, and when `latest` moves.
 - [0016 — The Compose deployment is one tag-pinned file](0016-the-compose-deployment-is-one-tag-pinned-file.md)
-  — **partly superseded by 0045** — why the wrapper and digest binding became a root `docker-compose.yml` pinned by the
+  — **partly superseded by 0059** — why the wrapper and digest binding became a root `docker-compose.yml` pinned by the
   release commit, and what was given up.
 - [0019 — Prefect is an internal component of Sync](0019-prefect-is-an-internal-component-of-sync.md)
   — why Sync runs its own Prefect server and PostgreSQL server instead of Infrahub's task
@@ -87,7 +88,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   standard variant, and why the volume repair step stays.
 - [0029 — The development stack is one Compose file with profiles, run by one `dev` namespace](0029-the-development-stack-is-one-compose-file-with-profiles.md)
   — **amended by 0071** — why the preview stack was merged into one file with `sync` and `infrahub` profiles, why the
-  tasks read settings from the resolved Compose file, and when the image rebuilds.
+  tasks read settings from the resolved Compose file, and when the image rebuilds. Its amendment of 2026-12-16 records
+  the `demo` preset and the path `development/Dockerfile`.
 - [0030 — The end-to-end test class inherits Infrahub's, and the Prefect pins move together](0030-the-end-to-end-test-class-inherits-infrahubs.md)
   — why `TestInfrahubSyncDocker` inherits `TestInfrahubDocker`, and why the `prefect` and
   `prefect-client` pins must name one version.
@@ -125,7 +127,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   workers count as live, and what grows in the `worker_environments` table.
 - [0040 — A v2 configuration converts to a package locally, by v2's own rules](0040-a-v2-configuration-converts-locally-by-v2-rules.md)
   — **partly superseded by 0057** — why `configs convert` is a local command, why fixed tables reproduce v2's environment
-  variables and authentication methods, and why it never reads a credential value.
+  variables and authentication methods, and why it never reads a credential value. Its amendment of 2026-12-16
+  records that the command reads adapter declarations from the Sync API.
 - [0041 — An IP namespace that a uniqueness constraint needs and the file does not map converts to the `default` namespace](0041-an-unmapped-ip-namespace-converts-to-the-default-namespace.md)
   — why `--live-schema` reads the destination schema and maps an unmapped IP namespace to
   `default` as a peer that exists only in the destination.
@@ -153,7 +156,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0048 — The NetBox demo's schema and package ship in the wheel](0048-demo-assets-ship-in-the-wheel.md)
   — why the wheel carries the demo schema and the `from-netbox` package through `force-include`
   instead of a second copy in git or an image-only path, and why `demo prepare` falls back to the
-  repository paths in an editable install.
+  repository paths in an editable install. Its amendment of 2026-12-16 records the file name
+  `sync-configuration.yml` and the path `development/Dockerfile`.
 - [0051 — A schedule's cadence is a Prefect schedule, and the worker admits each scheduled start](0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md)
   — why each Sync schedule is a Prefect schedule matched by slug, why the worker writes the run of
   a scheduled start, how one run for each start is guaranteed, and which starts get no flow run.
@@ -171,7 +175,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — **amended by 0071** — why records hold `acct_` identifiers that one middleware shows as names, and why a deletion
   changes no past record.
 - [0054 — A package can be validated before it is registered](0054-a-package-can-be-validated-before-it-is-registered.md)
-  — **amended by 0066** — why `POST /configs/validate` and `configs check` run the checks of a registered version on a
+  — **amended by 0066 and 0072** — why `POST /configs/validate` and `configs check` run the checks of a registered version on a
   package that is not registered, why the route requires an administrator, and why the service
   parses the file.
 - [0055 — `GET /api/health` replaces `GET /api/status`](0055-the-health-endpoint-replaces-status.md)
@@ -193,9 +197,9 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   lives in its own project under `adapters/<name>/`, why the Infrahub adapter stays in the Sync
   package, and the migration plan for the adapters that are not moved yet.
 - [0059 — The Compose file defaults its internal credentials](0059-the-compose-file-defaults-its-internal-credentials.md)
-  — why the six credentials used only between the Compose services have fixed defaults, and why
-  the `admin` password, the worker token and the encryption key stay required. Partly
-  supersedes 0016.
+  — why the six credentials used only between the Compose services have fixed defaults. Partly
+  supersedes 0016. Its amendment of 2026-12-16 gives public defaults to the `admin` password and
+  API token, the worker token and the encryption key, so a trial starts with no `.env`.
 - [0060 — A configuration uses one adapter version, and a move changes it](0060-a-configuration-uses-one-adapter-version.md)
   — **superseded by 0062** — why the adapter version belonged to the configuration and not to a
   configuration version, why Sync records each validation, what a move validated, and why no adapter
@@ -203,7 +207,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0061 — Only registered code runs in a run](0061-only-registered-code-runs-in-a-run.md)
   — **partly superseded by 0067, 0068, 0069 and 0070** — why a run loads only the registered adapter version of its configuration and no installed code,
   what the worker verifies before any read and any credential, and why a kept unpacked copy is compared
-  with the file before each use.
+  with the file before each use. Supersedes 0006 and 0007, and partly supersedes 0005.
 - [0062 — An adapter has one active version, with history and activation of kept versions](0062-an-adapter-has-one-active-version-with-history-and-activation.md)
   — **partly superseded by 0067, 0068 and 0069; amended by 0066** — why every configuration of an adapter runs its active version, what an install validates and why it
   warns instead of waiting, why an activation of a kept version needs no build, which files are kept, and
@@ -221,7 +225,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — **superseded by 0067** — why the deployment configures the build worker’s package indexes, credentials, proxy and trust settings,
   while the Sync API still releases the adapter source token to the worker that claimed the build.
 - [0066 — Built-in roles grant the operations of an account](0066-built-in-roles-grant-the-operations-of-an-account.md)
-  — **amended by 0071** — why every account views everything that is not a secret value and runs syncs, why four management roles
+  — **amended by 0071, 0067 and 0068** — why every account views everything that is not a secret value and runs syncs, why four management roles
   are the whole catalog, the operations that stay with administrators, delegation by Account Managers, why the
   upgrade needs no migration, and why a queued write, a resume and a schedule start check that the account is
   still active. Amends 0049, 0054, 0062 and 0063.
@@ -229,13 +233,13 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — **amended by 0073** — the amendment of constitution principle VI, with record 0069 to version 3.0.0: why the Sync API fetches a
   source once and stores it in PostgreSQL, why the token of an adapter source never leaves the Sync API, why
   sync workers read the package index settings, and why a deployment needs network access. Supersedes 0058 and
-  0065; partly supersedes 0061, 0063 and 0064.
+  0065; partly supersedes 0061, 0063 and 0064; amends 0066.
 - [0068 — Only the last installed version is active, and a Sync release migrates the maintained adapters it pins](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md)
   — why the version installed most recently is active, why one name and version keeps one checksum, how the
   list of a release pins each maintained adapter by commit, which adapters a start replaces, and the order of a
-  Sync release. Partly supersedes 0061 and 0062.
+  Sync release. Partly supersedes 0061 and 0062; amends 0066.
 - [0069 — The Infrahub adapter and the Generic REST adapter leave the Sync package](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
-  — **amended by 0073** — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
+  — **amended by 0068 and 0073** — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
   Infrahub adapter from Git, why verify, apply and resume use the version that the plan recorded, and why
   `genericrestapi` becomes a project of the adapters repository that other adapters depend on. Partly supersedes
   0061, 0062 and 0064. Its amendment of 2026-12-09 records that 0073 replaces its text that names a uv workspace
@@ -255,7 +259,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   Sync API without a schema-read function, why the peer resolver is a Protocol that names no adapter, and why the
   destination check of the configuration page is a worker job for every destination. It amends constitution
   principle VI to version 4.1.0: the Sync API releases the destination credential to the claim of a destination
-  check job.
+  check job. Amends 0054 and 0057.
 - [0073 — An adapter lock may take another directory of the same repository as a `directory` source](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
   — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
   why every other local source stays refused, how the stored source and its checksum hold each directory, and

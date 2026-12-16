@@ -34,8 +34,17 @@ from infrahub_sync.testcontainers.helpers import (
 
 INSTALLED_VERSION = importlib.metadata.version("infrahub-sync")
 EXTRA_FILE = Path(__file__).resolve().parent / "extra.override.yml"
-# A variable the root file requires with `${NAME:?message}`.
+# A variable the root file would require with `${NAME:?message}`; it requires none.
 REQUIRED_VARIABLE = re.compile(r"\$\{(?P<name>[A-Z_][A-Z0-9_]*):\?")
+# The credentials whose default in the root file is public. The test project sets its own value
+# of each, so no test deployment runs on the values every operator is told to replace.
+PUBLIC_DEFAULT_CREDENTIALS = {
+    "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD",
+    "INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN",
+    "INFRAHUB_SYNC_API_TOKEN",
+    "INFRAHUB_SYNC_ENCRYPTION_KEY",
+    "INFRAHUB_SYNC_WORKER_TOKEN",
+}
 
 
 # A value Compose would change if `.env` held it unquoted: `$NAME`, `$$` and `${NAME}` are
@@ -159,12 +168,21 @@ def test_an_empty_export_falls_back_only_to_a_test_default(name: str, expected: 
     assert values == {name: expected}
 
 
-def test_every_required_variable_of_the_root_file_has_a_test_default() -> None:
-    required = set(REQUIRED_VARIABLE.findall(PACKAGED_COMPOSE_FILE.read_text(encoding="utf-8")))
+def test_the_root_file_requires_no_variable() -> None:
+    assert set(REQUIRED_VARIABLE.findall(PACKAGED_COMPOSE_FILE.read_text(encoding="utf-8"))) == set()
 
-    assert required, "the root file requires no variable; the pattern no longer matches it"
-    assert required <= set(TEST_DEFAULTS)
-    assert required <= set(compose_variables())
+
+def test_every_credential_with_a_public_default_has_its_own_test_default() -> None:
+    text = PACKAGED_COMPOSE_FILE.read_text(encoding="utf-8")
+    file_defaults = {
+        name: set(re.findall(r"\$\{" + name + r":-([^}]+)\}", text)) for name in PUBLIC_DEFAULT_CREDENTIALS
+    }
+
+    assert set(TEST_DEFAULTS) >= PUBLIC_DEFAULT_CREDENTIALS
+    assert set(compose_variables()) >= PUBLIC_DEFAULT_CREDENTIALS
+    for name, defaults in file_defaults.items():
+        assert len(defaults) == 1, f"{name} has no single default in the root file"
+        assert TEST_DEFAULTS[name] not in defaults, f"the test project uses the public default of {name}"
 
 
 def test_a_value_with_a_line_break_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

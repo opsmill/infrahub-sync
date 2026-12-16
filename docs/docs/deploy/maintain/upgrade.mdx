@@ -59,10 +59,15 @@ but one configuration of each name, or replace the database.
 
 {/* TODO: the number of the first release that refuses a database of an earlier alpha. The changelog fragments of the unreleased code describe the refusal, and the latest pre-release does not contain it. A maintainer can name the release when it is published, and say where its notes tell the reader. Source: changelog/+remove-plan-approval.removed.md. */}
 
-On Docker Compose, you can also leave the old installation untouched: start the new release in a new
-directory, with a new `.env` and empty state, and keep the old directory and its volumes. If both use the
-same ports, stop the old installation first. See
-[Moving from an older version](../../get-started/install.mdx#moving-from-an-older-version).
+### Keep the old Compose installation {#moving-from-an-older-version}
+
+On Docker Compose, you can also leave the old installation untouched. Start the new release in a new
+directory, with empty state and, if you use one, a new `.env`. If the old installation uses the same ports,
+stop it first, and keep its directory and volumes. Do not point the new installation at the old data.
+Register your sync configurations again, and review a fresh plan before you apply it.
+
+Infrahub Sync 3.0 has no in-place migration of state and no verified rollback procedure. It does not move
+or clean up the nodes that an older version created in your destination.
 
 ### An earlier alpha with plan approval
 
@@ -88,8 +93,8 @@ The order of these steps matters, because replacing the worker ends the run that
    postpone the upgrade.
 3. Keep a copy of anything that you need outside the installation: the sync configuration files, the
    `.env` file or the values file of the chart, and the output of the `runs show`, `runs plan` and `runs
-   results` commands for records that you want to keep. `.env` holds `INFRAHUB_SYNC_ENCRYPTION_KEY`, and
-   stored credentials cannot be read without it. To check a configuration after the upgrade, save the
+   results` commands for records that you want to keep. `.env` holds `INFRAHUB_SYNC_ENCRYPTION_KEY` when
+   you replaced its default, and stored credentials cannot be read without it. To check a configuration after the upgrade, save the
    output of `infrahub-sync configs show CONFIG_ID --version VERSION`. Infrahub Sync has no backup or
    restore procedure.
 4. If a write ended without a record of what reached the destination, resolve it first, as
@@ -104,7 +109,7 @@ The order of these steps matters, because replacing the worker ends the run that
   <TabItem value="compose" label="Docker Compose" default>
 
 Set `VERSION` in `.env`, and fetch the `docker-compose.yml` of the same release, as
-[Get the file](../../get-started/install.mdx#get-the-file) describes. The file sets the default of
+[Get the file](../install/install.mdx#get-the-file) describes. The file sets the default of
 `VERSION` to its own release. A variable exported in your shell overrides the same name in `.env`, so check
 that `VERSION` is not exported. See [Choose an image](../install/container-image.mdx#choose-an-image) for
 the details.
@@ -123,13 +128,13 @@ helm show chart oci://registry.opsmill.io/opsmill/chart/infrahub-sync --version 
 
 To run another Sync release with the same chart, set `image.tag`. Every Sync pod then runs that tag. The
 release must contain the start check; read
-[Minimum Sync version](../install/overview.mdx#minimum-sync-version).
+[Minimum Sync version](../install/install.mdx#minimum-sync-version).
 
   </TabItem>
 </Tabs>
 
 Install the CLI of the same release on each workstation, as
-[Install the CLI](../../get-started/install.mdx#install-the-cli) describes. A CLI reports a `compatibility`
+[Install the CLI](../install/install.mdx#install-the-cli) describes. A CLI reports a `compatibility`
 finding when the Sync API does not offer the API version that it uses, and a `protocol` finding when a
 response does not have the shape that it expects. After a `protocol` finding from a command that writes, such
 as `configs register`, the Sync API may already have stored the change: read it with
@@ -141,12 +146,11 @@ as `configs register`, the Sync API may already have stored the change: read it 
   <TabItem value="compose" label="Docker Compose" default>
 
 ```bash
-docker compose up -d --wait --wait-timeout 420
+docker compose up -d --wait
 ```
 
-Compose recreates only the services whose image changed. `--wait` has no time limit of its own, so
-`--wait-timeout 420` makes the command fail after 420 seconds when a service does not become healthy. When
-the image of `sync-bootstrap` changes, that job runs again and applies the Prefect deployment and writes the
+Compose recreates only the services whose image changed, and `--wait` returns when every service is
+healthy. When the image of `sync-bootstrap` changes, that job runs again and applies the Prefect deployment and writes the
 bootstrap record before `sync-api` and `sync-worker` start. A Sync API or worker that reads a bootstrap record of
 another version stops with a line that starts with `refusing to start:`.
 
@@ -196,7 +200,7 @@ leaves `.env` in place:
 
 ```bash
 docker compose down --volumes --remove-orphans
-docker compose up -d --wait --wait-timeout 420
+docker compose up -d --wait
 ```
 
 The second command is a cold start: it creates the two databases, the product schema, the bucket, the work
@@ -243,7 +247,7 @@ other accounts and API tokens again, as [Manage accounts](../security/accounts.m
 the rest in this order, because each step needs the one before it:
 
 1. Install each adapter version that your sync configurations name, as
-   [Install an adapter version](../install/adapters.mdx#install-an-adapter-version) describes. The Infrahub
+   [Install a version of the adapter](../../integrations/install-an-adapter.mdx#install-a-version-of-the-adapter) describes. The Infrahub
    adapter needs no install. Registration refuses a configuration whose adapter has no installed version.
 2. Create each stored credential that your sync configurations name, as
    [Store source credentials](../../integrations/credentials.mdx) describes. Registration refuses a
@@ -277,7 +281,7 @@ docker compose ps
 `docker compose ps` shows no running container. To start the deployment again:
 
 ```bash
-docker compose up -d --wait --wait-timeout 420
+docker compose up -d --wait
 ```
 
 `up` starts PostgreSQL, the object store and the Prefect server as well as the Sync API and the worker.
@@ -291,5 +295,5 @@ docker compose restart sync-api sync-worker
 ```
 
 A restart keeps the stored records. It does not start stopped dependencies, and it does not read a changed
-`.env`; use `docker compose up -d --wait --wait-timeout 420` for both. To delete the records, see
+`.env`; use `docker compose up -d --wait` for both. To delete the records, see
 [Replace the installation with a fresh one](#reset-the-deployment).

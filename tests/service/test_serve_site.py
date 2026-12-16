@@ -94,7 +94,9 @@ def test_build_service_passes_the_schedule_service_factory_to_the_api(
     replacement = object()
     captured: dict[str, object] = {}
 
-    def _app(*_args: object, schedules: object, credential_cipher: object, health_checker: object) -> object:
+    def _app(
+        *_args: object, schedules: object, credential_cipher: object, health_checker: object, **_listed: object
+    ) -> object:
         del credential_cipher, health_checker
         captured["schedules"] = schedules
         return captured

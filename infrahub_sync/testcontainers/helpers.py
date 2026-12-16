@@ -67,7 +67,7 @@ TEST_ENCRYPTION_KEY = "aW5mcmFodWItc3luYy10ZXN0LWVuY3J5cHRpb24ta2U="
 # Sync API (`infrahub_admin_token` returns the value).
 INFRAHUB_ADMIN_TOKEN_VARIABLE = "INFRAHUB_TESTING_INITIAL_ADMIN_TOKEN"
 
-# Test-only values for the variables the root file requires, and the ports and tokens a
+# Test-only values for the credentials the root file defaults, and the ports and tokens a
 # test deployment needs. None of them is a real credential. The passwords are URL-safe
 # because the root file builds connection strings from them. Port `0` asks Docker for a
 # free loopback port; `sync_api_url` reads the port Docker chose.

@@ -395,7 +395,7 @@ def operator_environment(  # noqa: PLR0913 -- every input of one `.env` varies i
 ) -> Path:
     """Write the `.env` one deployment runs on, and return it.
 
-    The shape the operator documentation asks for: every required credential, the
+    The shape the operator documentation asks for: every credential with a public default, the
     image under test as `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, and the
     API token of the `admin` account a second time as `INFRAHUB_SYNC_API_TOKEN`,
     which is what the `cli` service presents to the API. The passwords are the session's

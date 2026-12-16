@@ -148,9 +148,11 @@ needs the Sync API and connects to the destination. Each command's flags are in 
 [`docs/docs/reference/cli.mdx`](docs/docs/reference/cli.mdx); the roles are in
 [`docs/docs/deploy/security/accounts.mdx`](docs/docs/deploy/security/accounts.mdx#built-in-roles).
 
-Every signed-in account except `worker`, with or without a role, views everything that is not a
-secret value and runs syncs: `plan`, `verify`, `sync`, `apply`, `runs resume` and `runs cancel` on
-the runs of every account, and every `schedules` command. Four roles add management:
+Every signed-in account except `worker`, with or without a role, views everything except secret
+values, other accounts, role requests and adapter sources, and runs syncs: `plan`, `verify`,
+`sync`, `apply`, `runs resume` and `runs cancel` on the runs of every account, and every `schedules`
+command. Viewing other accounts and role requests needs Account Manager or an administrator; viewing
+adapter sources needs an administrator. Four roles add management:
 
 | Role | Commands it adds |
 |------|------------------|
@@ -169,7 +171,8 @@ defined by the environment cannot be changed, except by `accounts unlock`.
 
 Read-only and safe at any time: `configs` inspection, `runs list` / `show` / `plan` / `results` /
 `artifacts`, `whoami`, `login` / `logout`, `adapters list` / `show` / `history`,
-`adapters install --check`, `adapters sources list` / `show`, `credentials list` / `show`, and
+`adapters install --check`, `adapters sources list` / `show` (administrator only),
+`credentials list` / `show`, and
 `demo prepare netbox` (it prepares the NetBox demo, can run again, and never plans or applies).
 `diff` is a hidden, deprecated alias of `plan`. No command prints a stored credential or an
 adapter-source token; `tokens create` prints an API token once. `INFRAHUB_SYNC_API_TOKEN`, when
@@ -206,7 +209,7 @@ The commands that write, delete or cannot be reversed are listed under
 ### Adapters
 
 - `infrahub` is still a module of the Sync package (`infrahub_sync/adapters/`), until it moves to the adapters repository. It has no adapter version, and its name is reserved. A destination is Infrahub or an installed adapter whose declaration has the role `destination` (Peering Manager); only Infrahub has branches.
-- The maintained source adapters live in [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters), one project for each under `adapters/<name>/` of that repository: `aci`, `genericrestapi`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`. This repository holds none of them. An Adapter Manager or an administrator installs a project from an adapter source, a Git repository, at a tag or a commit; the Sync API stores its source, the sync workers install it, and a run loads the active version of the adapter that its configuration uses. A run whose source is `genericrestapi` needs an installed version too. The list of maintained adapters that a start installs (`infrahub_sync/maintained_adapters.json`) ships empty until that repository has release tags.
+- The maintained source adapters live in [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters), one project for each under `adapters/<name>/` of that repository: `aci`, `djangorestapi`, `genericrestapi`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`. This repository holds none of them. An Adapter Manager or an administrator installs a project from an adapter source, a Git repository, at a tag or a commit; the Sync API stores its source, the sync workers install it, and a run loads the active version of the adapter that its configuration uses. A run whose source is `genericrestapi` needs an installed version too. The list of maintained adapters (`infrahub_sync/maintained_adapters.json`) names a tag and a commit for each of those adapters except `ipfabricsync` (see [RELEASING.md](RELEASING.md#releasing-sync-with-the-list-of-maintained-adapters)). A start installs none of them in a new deployment; it replaces an active version installed from that repository when the version cannot run under the release. `uv run invoke tests.tests-maintained-adapters` checks the list against GitHub and PyPI.
 - A sync configuration names its source adapter by `source.name` only. A source whose adapter has no registered version is refused with the finding `missing-adapter`, and a sync configuration that sets `source.adapter` with `adapter-override-not-supported`.
 - A new source adapter is a project of its own in that repository, never a module of the Sync package ([ADR 0067](dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0069](dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)). Follow [`dev/guides/adding-an-adapter.md`](dev/guides/adding-an-adapter.md). An adapter provides a read-only `diff` pathway, validated before `sync` is enabled. Its unit tests live in its project.
 

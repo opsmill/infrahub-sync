@@ -32,33 +32,11 @@ with the finding `adapter-role-mismatch`.
 
 ## Requirements
 
-- **An active version of the adapter.** The Sync image does not include the `prometheus` adapter.
-  An administrator records the `opsmill/infrahub-sync-adapters` repository as an adapter source, and an
-  Adapter Manager or an administrator installs the adapter from it. Until the adapter has an active version, the Sync API refuses to register a sync
+- **An active version of the adapter**, `prometheus`, from the directory `adapters/prometheus` at
+  the tag `prometheus/v1.0.1`. [Install an adapter maintained by OpsMill](./install-an-adapter.mdx)
+  gives the steps. Until the adapter has an active version, the Sync API refuses to register a sync
   configuration whose source is `prometheus`, with `missing-adapter`, and a run of such a sync
   configuration fails with `adapter-not-installed`.
-
-  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
-
-  ```bash
-  infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
-  infrahub-sync adapters install --source opsmill --ref prometheus/v1.0.1 --directory adapters/prometheus
-  ```
-
-  The first command, which needs an administrator, records the repository as an adapter source once
-  per deployment. It asks for an access token without displaying it, or reads it from standard
-  input with `--token-stdin`. The `opsmill/infrahub-sync-adapters` repository is private today, so
-  give a token that can read it. For a public repository, add `--public` to record the adapter
-  source with no token. On the **Adapters** page of the web interface, an administrator records the
-  same repository with **Add a source**: enter `https://github.com/opsmill/infrahub-sync-adapters` as
-  the **Repository address**, keep **Private: needs a token**, and enter a token that can read the
-  repository. **Add the OpsMill repository** saves it with no token, so an install from that source
-  fails until the repository is public. The page computes the name of the source from the address,
-  and you give that name to `--source`. See
-  [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) for what an
-  install checks.
-
-  {/* TODO(release): remove the sentences about the private repository, add `--public` to the command, and name **Add the OpsMill repository** for the web interface, when opsmill/infrahub-sync-adapters is public. */}
 - **No extra library.** The adapter parses the Prometheus text format with `prometheus-client`,
   which Infrahub Sync already provides.
 - **A network path from the sync worker.** The worker opens the connection to the exporter or the
@@ -250,7 +228,7 @@ clause names.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| Registration reports `missing-adapter` | The adapter has no active version | Install a version, as in [Requirements](#requirements) |
+| Registration reports `missing-adapter` | The adapter has no active version | Install a version, as in [Install an adapter maintained by OpsMill](./install-an-adapter.mdx) |
 | A run fails with `adapter-not-installed` | The run cannot load the adapter | Follow [When a run cannot load its adapter](../deploy/install/adapters.mdx#when-a-run-cannot-load-its-adapter) |
 | Registration reports `adapter-role-mismatch` | The sync configuration names `prometheus` as its destination | Name `prometheus` as the source, as in [Direction](#direction) |
 | Registration reports `undeclared-setting` | `settings` holds a key that is not in [Settings](#settings), such as `headers` or `params` | Remove the key |

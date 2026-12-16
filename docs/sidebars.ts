@@ -18,7 +18,7 @@ const sidebars: SidebarsConfig = {
       label: 'Get started',
       items: [
         'get-started/demo',
-        'get-started/install',
+        {type: 'ref', id: 'deploy/install/install', label: 'Install Infrahub Sync'},
         'get-started/first-sync',
       ],
     },
@@ -34,6 +34,7 @@ const sidebars: SidebarsConfig = {
       label: 'Integrations',
       link: {type: 'doc', id: 'integrations/overview'},
       items: [
+        'integrations/install-an-adapter',
         'integrations/aci',
         'integrations/genericrestapi',
         'integrations/infrahub',
@@ -114,6 +115,7 @@ const sidebars: SidebarsConfig = {
           label: 'Install & configure',
           link: {type: 'doc', id: 'deploy/install/overview'},
           items: [
+            'deploy/install/install',
             'deploy/install/configure',
             'deploy/install/adapters',
             'deploy/install/container-image',
@@ -153,20 +155,20 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Development resources',
       items: [
-        'automate/build-an-adapter',
         'automate/python-client',
         'automate/http-api',
         'automate/ai-agent',
+        'automate/build-an-adapter',
       ],
     },
     {
       type: 'category',
       label: 'Reference',
       items: [
+        'reference/cli',
         'reference/config',
         'reference/schema-mapping',
         'reference/python-api',
-        'reference/cli',
         'reference/incremental-extraction',
         'reference/durable-product-records',
         'reference/cache-layout',

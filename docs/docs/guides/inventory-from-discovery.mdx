@@ -25,14 +25,12 @@ The adapter pages list the requirements for each tool: [IP Fabric adapter](../in
 
 ## Install the adapter and store the credential
 
-Both adapters read their credential from a stored credential with one field, `token`: the IP Fabric API token, or the Slurp'it API key. The sync configuration names the credential and never holds the value. The commands below are the CLI commands. The Adapters and Credentials pages of the web interface do the same; see [Install and manage adapters](../deploy/install/adapters.mdx#install-an-adapter-version) and [Store source credentials](../integrations/credentials.mdx).
+Both adapters read their credential from a stored credential with one field, `token`: the IP Fabric API token, or the Slurp'it API key. The sync configuration names the credential and never holds the value. The commands below are the CLI commands. The Adapters and Credentials pages of the web interface do the same; see [Install an adapter maintained by OpsMill](../integrations/install-an-adapter.mdx) and [Store source credentials](../integrations/credentials.mdx).
 
 <Tabs groupId="discovery-tool" queryString>
   <TabItem value="ipfabric" label="IP Fabric" default>
 
 IP Fabric needs a server of major version 8. Before you install, add the package index of `urllib3-future` to the Sync API and to each sync worker, as the [requirements of the IP Fabric adapter](../integrations/ipfabric.mdx#requirements) describe. Without it, the install is refused with `adapter-library-no-wheel`.
-
-{/* TODO(release): confirm the tag name */}
 
 ```bash
 infrahub-sync adapters install --source opsmill --ref ipfabricsync/v1.0.1 --directory adapters/ipfabricsync
@@ -48,8 +46,6 @@ The source block of the sync configuration sets `base_url`, the address of the I
 
 Slurp'it needs the plannings that your mapping reads. Each sync worker installs the Slurp'it SDK from a package index, so you do not build an image.
 
-{/* TODO(release): confirm the tag name */}
-
 ```bash
 infrahub-sync adapters install --source opsmill --ref slurpitsync/v1.0.1 --directory adapters/slurpitsync
 infrahub-sync credentials create slurpit-api-key
@@ -60,7 +56,7 @@ The source block of the sync configuration sets `url`, the address of the Slurp'
   </TabItem>
 </Tabs>
 
-`--source opsmill` names an adapter source that an administrator recorded from `opsmill/infrahub-sync-adapters`; [Record an adapter source](../deploy/install/adapters.mdx#record-an-adapter-source) describes the command. [Install an adapter version](../deploy/install/adapters.mdx#install-an-adapter-version) describes what an install checks.
+`--source opsmill` names an adapter source that an administrator recorded from `opsmill/infrahub-sync-adapters`. [Install an adapter maintained by OpsMill](../integrations/install-an-adapter.mdx) describes how to record it and how to check an install before you make it.
 
 ## Map the discovered devices and interfaces
 

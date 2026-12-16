@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 470" role="img" aria-label="A sync starts from a registered version of a sync configuration. Plan reads the source and Infrahub and writes nothing. The saved plan holds the changes and a checksum. A person reviews the plan, can verify it, and applies it. Apply writes the saved plan, named by its checksum. A sync command plans and applies in one step, with no review. The write ends in one of three ways. It is applied. It fails, with a phase such as apply-failed, because a change did not write; you then create a new plan. Or it is interrupted, because it is not known whether a change wrote; after a verify passes, a resume writes the rest of the saved plan. Every stage of one sync is recorded in its run." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
+  <defs>
+    <marker id="stages-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+
+  <!-- The run that records one sync -->
+  <rect x="180" y="15" width="850" height="445" rx="10" stroke="currentColor" stroke-opacity="0.45" stroke-dasharray="5 4"/>
+  <text x="196" y="446" fill="currentColor" font-weight="600" font-size="12">One sync, recorded as a run: the plan, the result and the history</text>
+
+  <!-- Stages -->
+  <g stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.06">
+    <rect x="20" y="80" width="150" height="70" rx="8" stroke-dasharray="5 4"/>
+    <rect x="190" y="80" width="150" height="70" rx="8"/>
+    <rect x="360" y="80" width="150" height="70" rx="8"/>
+    <rect x="530" y="80" width="150" height="70" rx="8"/>
+    <rect x="700" y="80" width="150" height="70" rx="8" stroke-dasharray="5 4"/>
+    <rect x="870" y="80" width="150" height="70" rx="8"/>
+    <rect x="410" y="240" width="210" height="70" rx="8"/>
+    <rect x="640" y="240" width="200" height="70" rx="8"/>
+    <rect x="870" y="240" width="150" height="70" rx="8"/>
+    <rect x="640" y="370" width="200" height="70" rx="8"/>
+    <rect x="870" y="370" width="150" height="70" rx="8"/>
+  </g>
+
+  <!-- Stage names -->
+  <g fill="currentColor" text-anchor="middle" font-weight="600">
+    <text x="95" y="106">Configuration</text>
+    <text x="265" y="106">Plan</text>
+    <text x="435" y="106">Saved plan</text>
+    <text x="605" y="106">Review</text>
+    <text x="775" y="106">Verify (optional)</text>
+    <text x="945" y="106">Apply</text>
+    <text x="515" y="266">Write failed</text>
+    <text x="740" y="266">Write interrupted</text>
+    <text x="945" y="266">Applied</text>
+    <text x="740" y="396">Verify (required)</text>
+    <text x="945" y="396">Resume</text>
+  </g>
+
+  <!-- Stage descriptions -->
+  <g fill="currentColor" fill-opacity="0.85" text-anchor="middle" font-size="11">
+    <text x="95" y="125">a registered version</text>
+    <text x="95" y="140">that never changes</text>
+    <text x="265" y="125">reads the source and</text>
+    <text x="265" y="140">Infrahub; writes nothing</text>
+    <text x="435" y="125">the changes and</text>
+    <text x="435" y="140">their checksum</text>
+    <text x="605" y="125">a person reads</text>
+    <text x="605" y="140">the plan</text>
+    <text x="775" y="125">runs apply's checks;</text>
+    <text x="775" y="140">writes nothing</text>
+    <text x="945" y="125">writes the saved plan,</text>
+    <text x="945" y="140">named by its checksum</text>
+    <text x="515" y="285">apply-failed or sync-failed:</text>
+    <text x="515" y="300">the change did not write</text>
+    <text x="740" y="285">not known whether the</text>
+    <text x="740" y="300">change wrote (ambiguous)</text>
+    <text x="945" y="285">the plan's creates and</text>
+    <text x="945" y="300">updates are written</text>
+    <text x="740" y="415">must pass before</text>
+    <text x="740" y="430">a resume</text>
+    <text x="945" y="415">writes the rest of</text>
+    <text x="945" y="430">the saved plan</text>
+  </g>
+
+  <!-- Transitions -->
+  <g stroke="currentColor" stroke-width="1.5" marker-end="url(#stages-arrow)">
+    <path d="M170,115 H188"/>
+    <path d="M340,115 H358"/>
+    <path d="M510,115 H528"/>
+    <path d="M680,115 H698"/>
+    <path d="M850,115 H868"/>
+    <path d="M945,150 V238"/>
+    <path d="M945,195 H515 V238"/>
+    <path d="M740,195 V238"/>
+    <path d="M410,275 H265 V152"/>
+    <path d="M740,310 V368"/>
+    <path d="M840,405 H868"/>
+    <path d="M945,370 V312"/>
+  </g>
+  <path d="M265,80 V52 H945 V78" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#stages-arrow)"/>
+
+  <!-- Transition labels -->
+  <g fill="currentColor" font-size="11" text-anchor="middle">
+    <text x="605" y="44">sync: plans and applies in one step, with no review</text>
+    <text x="337" y="279">create a new plan</text>
+  </g>
+</svg>

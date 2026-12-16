@@ -30,7 +30,7 @@ A team that loads data into Infrahub under a change process finds problems befor
 ## Before you start
 
 - A registered and validated version of a sync configuration. [Register and validate a sync configuration](../mapping/register-and-validate.mdx) describes both steps.
-- The CLI connected to the Sync API. [Connect the CLI to the Sync API](../get-started/install.mdx#connect-the-cli-to-the-sync-api) describes it. The Python client and the HTTP API need an API token instead.
+- The CLI connected to the Sync API. [Connect the CLI to the Sync API](../deploy/install/install.mdx#connect-the-cli-to-the-sync-api) describes it. The Python client and the HTTP API need an API token instead.
 - The branch that the sync writes to, when the destination is Infrahub. A version that declares a branch always writes to it. Otherwise the branch of the plan is the one you give, and `main` when you give none. You give the same branch to the apply, because the apply refuses a plan whose recorded branch differs. In the web interface you type the branch name to confirm it.
 
 A destination other than Infrahub has no branches. The Sync API refuses a plan request that names a branch for such a destination (`destination-has-no-branches`), and the web interface shows no branch field. {/* TODO: a maintainer to say which checks of `verify` and of the check before each write a destination other than Infrahub runs. The code compares the recorded destination URL and branch with the live ones; whether the field check runs for every adapter is not known. */}
@@ -440,7 +440,12 @@ sync configuration preparation, registration, validation, and a first plan. Cont
 here for the full operator sequence and lifecycle commands. After changing
 `.env`, run `docker compose up -d --wait` so services receive the new
 environment. Source credentials are optional for startup but required for a run
-that uses them.
+that uses them. The examples that read `INFRAHUB_SYNC_API_TOKEN` from `.env` need the
+token there. A deployment started with no `.env` uses the public default `admin` token,
+`infrahub-sync-admin-token`, and has no token in `.env` for those examples to read: replace
+each `sed` command in them with the literal `infrahub-sync-admin-token`, or create `.env`
+with `INFRAHUB_SYNC_API_TOKEN=infrahub-sync-admin-token`. See
+[An example `.env`](../deploy/install/configure.mdx#an-example-env).
 
 ### Registering a sync configuration
 

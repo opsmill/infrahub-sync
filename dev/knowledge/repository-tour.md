@@ -499,7 +499,7 @@ The Sync API and the worker side, in `infrahub_sync/service/`:
 | `adapter_removal.py` | The removal of an adapter version that is not active by an administrator: it removes the stored source and records the account and the reason |
 | `adapter_access_routes.py`, `adapter_access_actions.py`, `adapter_access_models.py` | The adapter sources: their routes, actions and models |
 | `adapter_bootstrap.py` | The install of the versions that the list of maintained adapters names, by a start of the Sync API, with the actor `sync:bootstrap`, shown as `Sync (start)` |
-| `maintained_adapters.py` | The reader of the list of maintained adapters of the Sync package, `maintained_adapters.json`, which ships empty |
+| `maintained_adapters.py` | The reader of the list of maintained adapters of the Sync package, `maintained_adapters.json`, and the release check of the list, `listed_version_causes`, which `invoke tests.tests-maintained-adapters` runs |
 | `adapter_health.py` | The health check `adapters` and its report at the start of the Sync API: causes, readiness, pre-heat errors and pending installs |
 | `adapter_preheat.py` | The pre-heat on a sync worker: one `LISTEN` connection on `infrahub_sync_adapters`, the install of each active version, the readiness rows every 60 seconds, and the removal of inactive versions |
 | `worker_install.py` | The install of a version on a sync worker from its stored source, and the loading settings of a worker |
@@ -520,8 +520,7 @@ The product store side, in `infrahub_sync/product_store/`:
 by `invoke adapters.provided-libraries`. Sync verifies no signature of an adapter: the signature,
 its key list and the list of maintained names were removed (decision F of 2026-11-30).
 
-`tasks/adapters.py` holds `adapters.provided-libraries`. The Sync image carries no adapter and no list
-of adapters.
+`tasks/adapters.py` holds `adapters.provided-libraries`. The Sync image carries no adapter. The Sync package carries the list of maintained adapters, `maintained_adapters.json`, which a start of the Sync API reads.
 [Install and manage adapters](../../docs/docs/deploy/install/adapters.mdx) is the operator page.
 
 #### Adapter projects {#adapter-projects}
@@ -653,7 +652,7 @@ records the upstream commit and the local additions.
   `tests/compose/test_compose_contract.py`, one for each file, fail on an image named by tag
   alone; the byte-equal test covers the copy. The Sync image itself is pinned by tag in the
   root file (ADR 0016) and built from the checkout in the development stack.
-  [Install Infrahub Sync](../../docs/docs/get-started/install.mdx) is the operator page.
+  [Install Infrahub Sync](../../docs/docs/deploy/install/install.mdx) is the operator page.
 - [`examples/`][src-examples] holds seventeen directories, and they are not uniform. Five —
   `aci_to_infrahub`, `custom_adapter`, `netbox_to_infrahub`,
   `prometheus_to_infrahub (node_exporter)` and `slurpit_to_infrahub` — pair a `config.yml` with

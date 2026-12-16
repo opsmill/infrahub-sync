@@ -7,7 +7,7 @@ property that would survive an edit to the YAML but change what runs is not a
 property this suite can be fooled by.
 
 The exceptions read the file's text on purpose: the image reference form and the
-`:?` guard on each credential are properties of how the file is written, which
+default of each credential are properties of how the file is written, which
 interpolation erases before a model exists.
 """
 
@@ -54,15 +54,19 @@ SYNC_IMAGE_FORM = re.compile(
     r':\$\{VERSION:-(?P<version>[0-9][0-9A-Za-z.+-]*)\}"\s*$'
 )
 # The credentials that the published API port accepts, or that protect the
-# stored credentials: never defaulted, so each is guarded with `:?`.
-REQUIRED_CREDENTIALS = (
-    "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD",
-    "INFRAHUB_SYNC_ENCRYPTION_KEY",
-    "INFRAHUB_SYNC_WORKER_TOKEN",
-)
+# stored credentials (ADR 0059, amendment of 2026-12-16). Each has one fixed,
+# public default that the Sync API accepts, so a trial starts with no `.env`; the
+# documentation tells an operator to replace them.
+ACCOUNT_CREDENTIALS = {
+    "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD": "infrahub-sync-admin",
+    "INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN": "infrahub-sync-admin-token",
+    # The `cli` service presents the token of `admin`, so it authenticates with no `.env`.
+    "INFRAHUB_SYNC_API_TOKEN": "infrahub-sync-admin-token",
+    "INFRAHUB_SYNC_ENCRYPTION_KEY": "aW5mcmFodWItc3luYy1wdWJsaWMtZGVmYXVsdC1rZXk=",
+    "INFRAHUB_SYNC_WORKER_TOKEN": "infrahub-sync-worker-token",
+}
 # The credentials only the file's own services use between themselves, none of
-# which publishes a port. Each has one fixed, non-empty default, so a test
-# deployment starts with the required credentials alone.
+# which publishes a port. Each has one fixed, non-empty default.
 DEFAULTED_CREDENTIALS = {
     "INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD": "infrahub-sync-postgres-admin",
     "INFRAHUB_SYNC_PRODUCT_PASSWORD": "infrahub-sync-product",
@@ -572,7 +576,7 @@ def test_the_runtime_index_settings_are_read_from_their_own_variables() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Required and defaulted credentials
+# Defaulted credentials
 # ---------------------------------------------------------------------------
 
 
@@ -584,20 +588,6 @@ def credential_references(name: str) -> list[str]:
     """
     pattern = r"(?<!\$)\$\{" + name + r"(?![A-Z0-9_])([^}]*)\}"
     return re.findall(pattern, COMPOSE_FILE.read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize("name", REQUIRED_CREDENTIALS)
-def test_every_reference_to_a_credential_is_guarded_with_a_required_marker(name: str) -> None:
-    """Read from the text: each `${NAME...}` is `${NAME:?...}`, so no default can creep in.
-
-    A model cannot answer this, because interpolation has already replaced every
-    reference with its value by the time one exists.
-    """
-    references = credential_references(name)
-    unguarded = [reference for reference in references if not reference.startswith(":?")]
-
-    assert references, f"the file never references {name}"
-    assert unguarded == [], f"{name} is referenced without a :? guard: {unguarded}"
 
 
 @pytest.mark.parametrize(("name", "default"), sorted(DEFAULTED_CREDENTIALS.items()))
@@ -613,16 +603,45 @@ def test_every_reference_to_an_internal_credential_carries_the_same_default(name
     assert set(references) == {f":-{default}"}, f"{name} is referenced with {sorted(set(references))}"
 
 
-@pytest.mark.parametrize("name", REQUIRED_CREDENTIALS)
-def test_a_missing_credential_stops_compose_naming_it(compose_version: str, name: str) -> None:
-    """Compose refuses before any container exists, and the refusal says which one."""
+@pytest.mark.parametrize(("name", "default"), sorted(ACCOUNT_CREDENTIALS.items()))
+def test_every_reference_to_an_account_credential_carries_the_same_public_default(name: str, default: str) -> None:
+    """Read from the text: one default per credential, so the API and the worker agree on it.
+
+    The value is fixed and public, which is why the documentation tells an operator to replace it.
+    """
+    references = credential_references(name)
+
+    assert references, f"the file never references {name}"
+    assert set(references) == {f":-{default}"}, f"{name} is referenced with {sorted(set(references))}"
+
+
+def test_with_no_setting_the_file_resolves_to_values_the_sync_services_accept(compose_version: str) -> None:
+    """A trial starts with no `.env`: Compose resolves the file, and each service's checks pass.
+
+    The values are read from the resolved model, so a default that Compose renders differently
+    from the text, or that a setting check refuses, fails here before any container starts.
+    """
     del compose_version
-    without = {key: value for key, value in CONTRACT_ENVIRONMENT.items() if key != name}
+    settings = pytest.importorskip("infrahub_sync.service.settings", reason="needs the `service` extra")
+    result = compose(["--profile", "cli", "config", "--format", "json"], environment={})
+    assert result.returncode == 0, "docker compose config refused the file with no setting"
+    resolved = json.loads(result.unredacted_stdout())
+    api = service(resolved, "sync-api")["environment"]
+    worker = service(resolved, "sync-worker")["environment"]
+    cli = service(resolved, CLI_SERVICE)["environment"]
 
-    refused = compose(["config", "--quiet"], environment=without)
+    admin = settings.admin_account_settings(api)
+    stored = settings.credential_settings(api)
+    worker_settings = settings.worker_settings(worker)
 
-    assert refused.returncode != 0, f"Compose resolved the file without {name}"
-    assert f"{name} is required" in refused.unredacted(), "the refusal does not name the missing credential"
+    expected_password = ACCOUNT_CREDENTIALS["INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD"]
+    expected_token = ACCOUNT_CREDENTIALS["INFRAHUB_SYNC_WORKER_TOKEN"]
+    assert admin.password == expected_password, "the admin password is not the default of the file"
+    assert admin.token == ACCOUNT_CREDENTIALS["INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN"], "the admin token is not the default"
+    assert cli[CLIENT_CREDENTIAL] == admin.token, "the cli service does not present the default admin token"
+    assert len(stored.encryption_key) == settings.ENCRYPTION_KEY_BYTES
+    same_token = worker_settings.token == stored.worker_token == expected_token
+    assert same_token, "the worker token is not the default of the file on both services"
 
 
 # ---------------------------------------------------------------------------
@@ -1107,7 +1126,7 @@ def test_direct_compose_local_image_override_drops_the_digest(
     assert result.returncode == 0, result.stderr
     configured = services(json.loads(result.stdout))
     for name in ("task-manager", "infrahub-server", "task-worker"):
-        assert configured[name]["image"] == "local-infrahub:1.11.9"
+        assert configured[name]["image"] == "local-infrahub:1.12.5"
 
 
 def test_direct_compose_digest_override_replaces_the_shipped_digest(compose_version: str) -> None:
@@ -1122,7 +1141,7 @@ def test_direct_compose_digest_override_replaces_the_shipped_digest(compose_vers
     )
     assert result.returncode == 0, result.stderr
     configured = services(json.loads(result.stdout))
-    expected = f"registry.opsmill.io/opsmill/infrahub:1.11.9{digest}"
+    expected = f"registry.opsmill.io/opsmill/infrahub:1.12.5{digest}"
     for name in ("task-manager", "infrahub-server", "task-worker"):
         assert configured[name]["image"] == expected
         assert TAGGED_INDEX_REFERENCE.fullmatch(configured[name]["image"])

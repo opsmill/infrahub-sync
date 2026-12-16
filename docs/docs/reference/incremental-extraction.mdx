@@ -18,11 +18,11 @@ To confirm this for a run, view it with `infrahub-sync runs show`, which prints 
 Validation reports the warning `optional-feature-unqualified` when the source adapter does not declare support for incremental extraction in its capability declaration (`incremental_extraction`). A warning does not prevent a sync. See [Validation messages](./validation-messages.mdx). The declarations of these adapters set `incremental_extraction` to `true`:
 
 - Infrahub, bundled with Infrahub Sync.
-- NetBox and Nautobot, in `opsmill/infrahub-sync-adapters` (checked on `origin/main`).
+- NetBox and Nautobot, in `opsmill/infrahub-sync-adapters`, at the tags `netbox/v1.1.0` and `nautobot/v1.1.0`.
 
-The other adapters in `opsmill/infrahub-sync-adapters` set it to `false`. When one of these is the source adapter and the sync configuration declares `incremental`, validation reports the warning. When the source adapter declares support, validation reports no warning, and the run still reads in full.
+The other adapters in `opsmill/infrahub-sync-adapters` set it to `false` at their tags. When one of these is the source adapter and the sync configuration declares `incremental`, validation reports the warning. When the source adapter declares support, validation reports no warning, and the run still reads in full.
 
-{/* TODO(release): `opsmill/infrahub-sync-adapters` is private today and no adapter tag exists yet. State how a reader gets the adapter declarations once the first tag is published. Who can supply it: the maintainers. */}
+The declaration of an adapter version is the file `adapters/<name>/infrahub-sync-adapter.json` of [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) at the tag `<name>/v<version>`. To read the declaration of an installed version, run `infrahub-sync adapters show <name> <version> --declaration`.
 
 ## Moving a 2.x configuration
 

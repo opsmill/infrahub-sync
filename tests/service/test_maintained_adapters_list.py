@@ -2,8 +2,8 @@
 
 The list is ``infrahub_sync/maintained_adapters.json`` (decision of T265). Each entry gives the
 ``name``, the ``repository`` address, the ``directory`` of the adapter in that repository, the
-``tag`` (``<name>/v<version>``, FR-047) and the full ``commit`` SHA. The list ships empty; the code
-that it drives is tested with a list of the test.
+``tag`` (``<name>/v<version>``, FR-047) and the full ``commit`` SHA. The reader is tested with lists
+of the test; ``tests/test_maintained_adapters_release_check.py`` checks the shipped list.
 """
 
 from __future__ import annotations
@@ -39,10 +39,10 @@ def _document(*entries: Mapping[str, Any]) -> bytes:
     return json.dumps({"adapters": list(entries)}).encode()
 
 
-def test_the_list_of_the_configuration_ships_empty() -> None:
-    """Decision of T265: no entry until the cut-over of the adapters."""
+def test_the_list_of_the_package_is_read() -> None:
+    """The file of the package has the shape of the contract and names at least one adapter."""
     assert MAINTAINED_ADAPTERS_FILE_NAME == "maintained_adapters.json"
-    assert packaged_maintained_adapters() == ()
+    assert packaged_maintained_adapters()
 
 
 def test_an_entry_is_read_with_its_five_fields() -> None:

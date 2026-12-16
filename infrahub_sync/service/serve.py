@@ -301,8 +301,8 @@ def build_app(
         delivered_write_targets=DELIVERED_SCHEDULE_WRITE_TARGETS,
         secrets=resolver.secret_values,
     )
-    # The list of maintained adapters of the Sync package (spec 031, T272). It ships empty, and an
-    # empty list starts no pass of the install of listed versions (T273).
+    # The list of maintained adapters of the Sync package (spec 031, T272). An empty list starts no
+    # pass of the install of listed versions (T273).
     listed_adapters = packaged_maintained_adapters()
     return app_factory(
         service,

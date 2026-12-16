@@ -1,7 +1,7 @@
 # 7. A canonical plan fingerprint is the equivalence oracle between run paths
 
-**Status**: Accepted
-**Date**: 2026-07-31
+**Status**: Superseded by [ADR 0061](0061-only-registered-code-runs-in-a-run.md)
+**Date**: 2026-07-31, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-direct-prefect-flow-is-retired))
 **Source**: `dev/specs/archive/002-prefect-managed-remote-run/spec.md` (D001),
 `contracts/run-result-and-errors.md`
 
@@ -52,3 +52,11 @@ Compare `run.json` summaries only — too coarse to detect a differing plan with
 counts. Diff the Parquet files directly — row order and file-level metadata are not stable
 across runs. Put the helper in `execution.py` — drags `pyarrow` into the seam module for no
 benefit, since all Parquet I/O already lives under `infrahub_sync/cache/`.
+
+## Amendment, 2026-12-16: the direct Prefect flow is retired
+
+[ADR 0061](0061-only-registered-code-runs-in-a-run.md) retires the direct Prefect flow in 3.0: it refuses every request before it reads a
+configuration. The remote run path that this record compares with the CLI path no longer produces a
+plan, so there are no two run paths to compare. `compute_plan_fingerprint` stays in
+`infrahub_sync/cache/fingerprint.py`, and only `tests/test_plan_fingerprint.py` calls it. The body
+above is unchanged and records the decision as it was taken.

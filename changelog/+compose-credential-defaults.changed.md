@@ -1,0 +1,1 @@
+The Compose file gives public default values to the `admin` password and API token, the encryption key and the worker token, so a trial deployment starts with no `.env` and its `cli` service signs in as `admin`. Replace them before the deployment holds real data.
