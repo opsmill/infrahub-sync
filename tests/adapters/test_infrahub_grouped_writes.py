@@ -1206,6 +1206,51 @@ def test_a_kind_whose_human_friendly_id_the_server_allocates_is_keyed_on_the_con
     assert not any(name.startswith("number") for name in read)
 
 
+VLAN_KIND = "TestVlan"
+# A key of a number and a text: the number matches by numeric value, the text by its exact characters.
+VLAN_SCHEMA = NodeSchemaAPI(
+    id="vlan-schema",
+    name="Vlan",
+    namespace="Test",
+    label="Vlan",
+    default_filter="vlan_id__value",
+    human_friendly_id=["vlan_id__value", "code__value"],
+    attributes=[
+        AttributeSchemaAPI(id="vlan-id", name="vlan_id", kind=AttributeKind.NUMBER, optional=False),
+        AttributeSchemaAPI(id="vlan-code", name="code", kind=AttributeKind.TEXT, optional=False),
+    ],
+    relationships=[],
+)
+
+
+@pytest.mark.parametrize(
+    ("planned", "read", "found"),
+    [
+        ((42.0, "a"), (42, "a"), "one"),
+        ((42, "a"), (42.0, "a"), "one"),
+        ((42, "042"), (42, "42"), "none"),
+        ((42, "a"), (43, "a"), "none"),
+    ],
+    ids=["planned-float-read-int", "planned-int-read-float", "text-keeps-its-characters", "another-number"],
+)
+def test_a_number_component_matches_by_numeric_value_and_a_text_component_by_its_characters(
+    planned: tuple[Any, str], read: tuple[Any, str], found: str
+) -> None:
+    adapter, client, peers = existence_adapter()
+    client.live_schema.nodes[VLAN_KIND] = VLAN_SCHEMA
+    client.schema.set_cache(client.live_schema)
+    adapter.schema = {**adapter.schema, VLAN_KIND: VLAN_SCHEMA}
+    client.nodes_by_kind[VLAN_KIND] = [
+        client.node(VLAN_KIND, "vlan-1", vlan_id=(read[0], IMPORT_ACCOUNT_ID), code=(read[1], IMPORT_ACCOUNT_ID))
+    ]
+    identity = {"vlan_id": planned[0], "code": planned[1]}
+    operation = make_operation(kind=VLAN_KIND, identity=identity, payload=identity)
+
+    answer = adapter.existing_create_ids([operation], peers)[operation.operation_id]
+
+    assert answer.state == found
+
+
 def test_a_key_whose_peer_resolves_to_no_node_is_unfilterable_and_never_none() -> None:
     adapter, client, peers = existence_adapter()
     operation = port_create("eth0", server="srv-missing")

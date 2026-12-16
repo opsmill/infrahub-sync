@@ -66,7 +66,7 @@ from infrahub_sync.configuration.infrahub_write_settings import (
 from infrahub_sync.generator import has_field
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE, classify_infrahub_error, quotable_text
 from infrahub_sync.plan.canonical import canonical_json_bytes
-from infrahub_sync.plan.destination_check import DestinationNode, PlannedNodeRead, comparable_value
+from infrahub_sync.plan.destination_check import DestinationNode, PlannedNodeRead, comparable_value, decimal_value
 from infrahub_sync.plan.errors import (
     ImportAccountMismatchError,
     NamedLineageNodeNotFoundError,
@@ -3005,6 +3005,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 operation.operation_id: planned_keys[operation.operation_id] for operation in kind_operations
             }
             node_schema = self.client.schema.all()[kind]
+            numeric = _numeric_attributes(node_schema)
             names = {name for name, _ in components}
             exclude = [
                 *(name for name in node_schema.attribute_names if name not in names),
@@ -3018,7 +3019,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 exclude=exclude,
                 **_create_filters(components, kind_operations, keys),
             ):
-                node_key = _node_create_key(node, components)
+                node_key = _node_create_key(node, components, numeric)
                 if node_key is not None:
                     index.setdefault(node_key, []).append(node)
             for operation, key in keyed_operations:
@@ -3076,7 +3077,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                     return ExistingNode.unfilterable_on(path)
                 components.append((name, False))
                 key[name] = value
-                values.append(_key_text(value))
+                values.append(_key_text(value, numeric=name in _numeric_attributes(node_schema)))
         return tuple(components), key, tuple(values)
 
     def _create_key_paths(self, operation: PlannedOperation, node_schema: NodeSchemaAPI) -> list[str] | None:
@@ -3543,6 +3544,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         Also returns the ids of the operations whose key several destination nodes share.
         """
         kind = node_schema.kind
+        numeric = _numeric_attributes(node_schema)
         shapes: dict[tuple[_KeyComponent, ...], list[PlannedOperation]] = {}
         for operation in operations:
             if _keyed_by_identity(operation):
@@ -3572,7 +3574,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                     found[operation.operation_id] = node
         for components, shape_operations in shapes.items():
             keys = {
-                operation.operation_id: _planned_create_key(operation, components, planned[operation.operation_id])
+                operation.operation_id: _planned_create_key(
+                    operation, components, planned[operation.operation_id], numeric
+                )
                 for operation in shape_operations
             }
             if all(key is None for key in keys.values()):
@@ -3582,7 +3586,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             for node in self.client.filters(
                 kind=kind, populate_store=False, include=include, exclude=exclude, **filters
             ):
-                key = _node_create_key(node, components)
+                key = _node_create_key(node, components, numeric)
                 if key is not None:
                     index.setdefault(key, []).append(node)
             for operation_id, key in keys.items():
@@ -4225,8 +4229,33 @@ def _key_components_of_paths(node_schema: NodeSchemaAPI, paths: Sequence[str]) -
     return components
 
 
-def _key_text(value: Any) -> str:
-    """One key component in a comparable, hashable form."""
+# The attribute kinds whose values a key compares as numbers. The SDK's schema (infrahub-sdk 1.24.0)
+# declares Number, NumberPool and Bandwidth; "Float" and "Decimal" are compared by their names, so a
+# kind that a later schema declares under those names is compared as a number too.
+_NUMERIC_ATTRIBUTE_KINDS = frozenset({"Number", "NumberPool", "Bandwidth", "Float", "Decimal"})
+
+
+def _numeric_attributes(node_schema: NodeSchemaAPI) -> frozenset[str]:
+    """The names of the kind's attributes whose values a key compares as numbers."""
+    return frozenset(
+        attribute.name
+        for attribute in node_schema.attributes
+        if str(getattr(attribute.kind, "value", attribute.kind)) in _NUMERIC_ATTRIBUTE_KINDS
+    )
+
+
+def _key_text(value: Any, *, numeric: bool = False) -> str:
+    """One key component in a comparable, hashable form.
+
+    A value of a numeric attribute is compared by its numeric value: 42, 42.0 and "42.0" are the
+    same key, as Infrahub can read a number back as an int, a float or a decimal string. Any other
+    value is compared by its canonical JSON form, so the texts "042" and "42" stay two keys. A
+    boolean is never a number here.
+    """
+    if numeric:
+        number = decimal_value(value)
+        if number is not None:
+            return format(number.normalize(), "f")
     return canonical_json_bytes(comparable_value(value)).decode("utf-8")
 
 
@@ -4237,7 +4266,10 @@ def _planned_attribute_value(operation: PlannedOperation, name: str) -> Any:
 
 
 def _planned_create_key(
-    operation: PlannedOperation, components: Sequence[_KeyComponent], planned_peers: Mapping[str, frozenset[str] | None]
+    operation: PlannedOperation,
+    components: Sequence[_KeyComponent],
+    planned_peers: Mapping[str, frozenset[str] | None],
+    numeric: frozenset[str] = frozenset(),
 ) -> tuple[str, ...] | None:
     """The key a planned create is matched on, or `None` when no node can match it.
 
@@ -4258,12 +4290,17 @@ def _planned_create_key(
             value = _planned_attribute_value(operation, name)
             if value is None:
                 return None
-            values.append(_key_text(value))
+            values.append(_key_text(value, numeric=name in numeric))
     return tuple(values)
 
 
-def _node_create_key(node: InfrahubNodeSync, components: Sequence[_KeyComponent]) -> tuple[str, ...] | None:
-    """The same key, read from a destination node, or `None` when a component has no value."""
+def _node_create_key(
+    node: InfrahubNodeSync, components: Sequence[_KeyComponent], numeric: frozenset[str] = frozenset()
+) -> tuple[str, ...] | None:
+    """The same key, read from a destination node, or `None` when a component has no value.
+
+    `numeric` names the attributes compared as numbers (`_numeric_attributes`).
+    """
     values: list[str] = []
     for name, is_relationship in components:
         if is_relationship:
@@ -4275,7 +4312,7 @@ def _node_create_key(node: InfrahubNodeSync, components: Sequence[_KeyComponent]
             value = getattr(getattr(node, name, None), "value", None)
             if value is None:
                 return None
-            values.append(_key_text(value))
+            values.append(_key_text(value, numeric=name in numeric))
     return tuple(values)
 
 

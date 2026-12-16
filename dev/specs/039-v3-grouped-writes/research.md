@@ -781,6 +781,12 @@ and group in a resume only. A first apply sends no read.
   function, `_create_key_paths`. When no key is complete, `verify` still reads the human-friendly ID or, for a
   kind that declares none, the identity's direct values, as before; a key peer that resolves to no node is
   still `missing` for `verify`.
+- Both reads matched a node's key against the create's key by comparing JSON texts, so a planned 42.0 did not
+  match a number read back as 42. A component of a numeric attribute is now compared by its numeric value;
+  every other component keeps its JSON text, so the texts "042" and "42" stay two keys. The numeric kinds are
+  those of the SDK's schema in infrahub-sdk 1.24.0: `Number`, `NumberPool` and `Bandwidth`. That SDK refuses
+  any other kind name, so a `Float` or `Decimal` attribute cannot reach this adapter today; both names are
+  compared as numbers too, in case a later schema declares them. A boolean is never compared as a number.
 
 **Alternatives**:
 
