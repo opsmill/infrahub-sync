@@ -1004,7 +1004,8 @@ def test_a_transport_error_on_the_second_of_three_groups_leaves_only_that_group_
         _apply(destination, operations)
 
     record = raised.value.apply_record
-    assert destination.groups == [(0,), (1,), (2,)]
+    # Three groups are in flight together, so the order in which the threads record their send is not fixed.
+    assert sorted(destination.groups) == [(0,), (1,), (2,)]
     assert record.applied_operations == (operations[0].operation_id, operations[2].operation_id)
     assert record.unconfirmed_operations == (operations[1].operation_id,)
     assert record.failed_operation == operations[1].operation_id
