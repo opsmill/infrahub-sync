@@ -790,7 +790,13 @@ def test_a_shipped_example_stops_over_collecting_without_losing_its_credential(
     credential_key: str,
 ) -> None:
     """Narrowing must drop the ordinary value and keep the real one, per example."""
-    instance = next(i for i in get_all_sync(directory=str(EXAMPLES_DIR)) if i.name == example_name)
+    # Two shipped examples share the name `from-peeringdb`, and the order of the directory listing
+    # decides which one comes first. Select the one that holds the credential this test checks.
+    instance = next(
+        i
+        for i in get_all_sync(directory=str(EXAMPLES_DIR))
+        if i.name == example_name and credential_key in (i.source.settings or {})
+    )
     secrets = collect_secret_values(instance, environ={})
     assert unwanted_value not in secrets
     settings = instance.source.settings or {}
