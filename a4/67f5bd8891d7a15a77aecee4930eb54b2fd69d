@@ -1,0 +1,32 @@
+dev/specs/039-v3-grouped-writes/contracts/grouped-write-surface.md
+  s_a2212dc4701636::t_249e29f28b99da 92-96
+dev/specs/039-v3-grouped-writes/research.md
+  s_a2212dc4701636::t_c2479893b98776 302-337
+  s_a2212dc4701636::t_ee3c33ddb823a4 338
+tests/adapters/test_infrahub_grouped_writes.py
+  s_a2212dc4701636::t_a7ee671fbccb37 666-723,726
+  s_a2212dc4701636::t_93a770360322ea 724-725,727-732
+infrahub_sync/adapters/infrahub.py
+  s_a2212dc4701636::t_22d35d00df4947 3943-3953,3968
+  s_a2212dc4701636::t_a32ee2ff33a36d 3205-3209
+  s_a2212dc4701636::t_61ef46aedf3486 3926-3942,3954-3961,3966-3967,3969-3970
+  s_a2212dc4701636::t_883cef61f50178 3200-3204
+  s_a2212dc4701636::t_8cc03926bb0798 3962-3965
+  s_a2212dc4701636::t_252905b306b88b 244-245,3210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a467f5bd8891d7a15a77aecee4930eb54b2fd69d",
+  "prompts": {},
+  "sessions": {
+    "s_a2212dc4701636": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98e06a18-b370-4a90-8a67-02a217bc1e73",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
