@@ -196,7 +196,7 @@ Then: install `infrahub-sync==3.0.0a8`. A range such as `infrahub-sync>=3,<4` do
 
 ## Full changelog
 
-{/* vale off */}
+<!-- vale off -->
 
 ### Security
 
@@ -673,4 +673,4 @@ Then: install `infrahub-sync==3.0.0a8`. A range such as `infrahub-sync>=3,<4` do
 - `invoke netbox.seed --dataset demo` loads the official NetBox demo data, pinned to one commit and verified by SHA-256, into the local development NetBox, and `invoke netbox.demo-package` writes a copy of the `from-netbox` package that points at it.
 - `invoke netbox.up` and `invoke netbox.seed` now return as soon as the local NetBox is ready, because its health check uses `curl` instead of `wget`, which the pinned NetBox image does not include.
 
-{/* vale on */}
+<!-- vale on -->
