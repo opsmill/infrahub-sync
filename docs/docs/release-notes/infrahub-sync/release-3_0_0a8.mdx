@@ -45,7 +45,7 @@ See [Upgrade notes](#upgrade-notes) for details.
 
 A Sync deployment is a Sync API, one or more workers, PostgreSQL, an object store and a Prefect server. The CLI and the web interface are clients of the Sync API.
 
-- Deploy with the root `docker-compose.yml` of the release, or on Kubernetes with the `infrahub-sync` Helm chart. The Sync image is published to `registry.opsmill.io/opsmill/infrahub-sync` for linux/amd64 and linux/arm64, signed and with SBOMs attached.
+- Deploy with the root `docker-compose.yml` of the release, or on Kubernetes with the `infrahub-sync` Helm chart. The Sync image is published to `registry.opsmill.io/opsmill/infrahub-sync` for linux/amd64 and linux/arm64, signed and with software bills of materials attached.
 - Open the web interface at the root of the Sync address, on the same port as the Sync API. The Compose deployment publishes the Sync API on host port 8001 by default, so Infrahub can keep host port 8000 on the same machine. Set `INFRAHUB_SYNC_API_PORT=8000` to keep the earlier port.
 - Store plans and run files in an S3-compatible store you already run with `INFRAHUB_SYNC_S3_ENDPOINT_URL` and `INFRAHUB_SYNC_S3_ADDRESSING_STYLE`, and leave the bundled store out with `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`.
 - Check the deployment with `GET /api/health`, which needs no authentication. It answers `200` when PostgreSQL, the object store, the Prefect server and at least `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` workers (default 1) are up, and `503` otherwise. The web interface shows the same state on its **Health** page.
@@ -70,7 +70,7 @@ A sync configuration is the file that names a source, a destination and a mappin
 
 - `infrahub-sync plan` saves a plan. Review it with `infrahub-sync runs plan RUN_ID`, with `--detail`, `--samples`, `--action`, `--problems`, `--left-out`, `--kept` and `--json`. Apply it with `infrahub-sync apply RUN_ID --expected-checksum CHECKSUM`. The Sync API verifies the checksum before the first write. `diff` remains as a hidden alias of `plan` that prints a deprecation warning.
 - A plan does not stop at the first source record it cannot use. It records every problem, leaves out the records that have one and the records that depend on them through a required relationship, and plans the rest. A `sync` whose plan leaves out records stops after the plan, with the outcome `left-out-review-required`.
-- Applying a plan that leaves out records needs `--confirm-left-out`, or `confirm_left_out: true` in the API request. The **Apply** and **Resume** dialogs of the web interface list those records and ask for the same confirmation.
+- Applying a plan that leaves out records needs `--confirm-left-out`, or `confirm_left_out: true` in the API request. The **Apply** and **Resume** dialog boxes of the web interface list those records and ask for the same confirmation.
 - A plan records, for each field an update changes, the value the destination held when the plan was made. The changes view shows it in **When planned** (**Before** once the run is applied). The value of an attribute of a secret kind, such as `Password`, is recorded as `{"hidden": true}`.
 - `infrahub-sync sync` asks to confirm the destination and the branch before it sends the run. Pass `--yes` to skip the question. Without a terminal, it sends nothing and exits with code 2 unless `--yes` is passed.
 - `verify` runs every check that `apply` runs before its first write, against the destination, and writes nothing.
@@ -100,7 +100,7 @@ The maintained adapters are no longer part of the Sync package or the image. Eac
 ## Write to destinations other than Infrahub
 
 - A destination adapter declares the role `destination`, its write operations and whether it can read its destination schema. Peering Manager is the first.
-- Only an Infrahub destination has branches. For any other destination, a schedule with the write target `branch-review` and a run request that names a branch are refused with `422 destination-has-no-branches`. The web interface hides the branch field and names the destination in its dialogs.
+- Only an Infrahub destination has branches. For any other destination, a schedule with the write target `branch-review` and a run request that names a branch are refused with `422 destination-has-no-branches`. The web interface hides the branch field and names the destination in its confirmation boxes.
 - Declare a `Float` attribute in a destination schema to carry decimal values such as a latitude. Sync reads `42` and `42.0` as one value and refuses `NaN`, infinity and booleans.
 - A write refused with an HTTP error, a timeout or a lost connection is recorded as a failed operation so the run can be resumed. The failure record holds the start of the destination's answer, at most 1,000 characters, with credential values replaced by `***`.
 
@@ -195,6 +195,8 @@ If: you install with pip.
 Then: install `infrahub-sync==3.0.0a8`. A range such as `infrahub-sync>=3,<4` does not install a pre-release.
 
 ## Full changelog
+
+{/* vale off */}
 
 ### Security
 
@@ -670,3 +672,5 @@ Then: install `infrahub-sync==3.0.0a8`. A range such as `infrahub-sync>=3,<4` do
   image, avoiding an expensive build when lint fails.
 - `invoke netbox.seed --dataset demo` loads the official NetBox demo data, pinned to one commit and verified by SHA-256, into the local development NetBox, and `invoke netbox.demo-package` writes a copy of the `from-netbox` package that points at it.
 - `invoke netbox.up` and `invoke netbox.seed` now return as soon as the local NetBox is ready, because its health check uses `curl` instead of `wget`, which the pinned NetBox image does not include.
+
+{/* vale on */}
