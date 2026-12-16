@@ -1,0 +1,46 @@
+tests/compose/fixture-override.yaml
+  s_cf4bc2ce3b5482::t_657b2d8b125808 5
+dev/guides/netbox-benchmark-runner.md
+  s_cf4bc2ce3b5482::t_904237c7496d6b 10,64,135
+pyproject.toml
+  s_cf4bc2ce3b5482::t_b99260a1418181 109,133
+tests/compose/test_compose_contract.py
+  s_cf4bc2ce3b5482::t_657b2d8b125808 1129,1144
+development/docker-compose.infrahub.yml
+  s_cf4bc2ce3b5482::t_8847e3e15a1e5e 64,66,76,78,81,85,113,123,139-140,191,215,292-293
+  s_cf4bc2ce3b5482::t_657b2d8b125808 309,344,391
+docs/docs/integrations/infrahub.mdx
+  s_cf4bc2ce3b5482::t_904237c7496d6b 40,160,208
+docs/docs/deploy/install/platforms-and-limits.mdx
+  s_cf4bc2ce3b5482::t_904237c7496d6b 38,45
+docs/docs/integrations/netbox.mdx
+  s_cf4bc2ce3b5482::t_904237c7496d6b 38
+changelog/+infrahub-1-12-5-pin.housekeeping.md
+  s_cf4bc2ce3b5482::t_6aadf7aaceac26 1
+tests/compose/conftest.py
+  s_cf4bc2ce3b5482::t_657b2d8b125808 419
+dev/guidelines/testing-tiers.md
+  s_cf4bc2ce3b5482::t_186f23e094d866 771-772
+tasks/bench.py
+  s_cf4bc2ce3b5482::t_0df7bc5f459f8a 70
+tests/test_benchmark_runner.py
+  s_cf4bc2ce3b5482::t_439035e8fe9d93 363,1191,1198,1208
+uv.lock
+  s_cf4bc2ce3b5482::t_919675a60b250c 1019-1020,1063,1073,1075
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "086ecc3f23ef308c7d5aa5947c987fcf7cab6a74",
+  "prompts": {},
+  "sessions": {
+    "s_cf4bc2ce3b5482": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7863616a-67ac-4142-9bd1-583efe1eb2cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
