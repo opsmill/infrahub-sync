@@ -35,7 +35,7 @@ Some names differ between `.env` and the container that reads the value. The Com
 
 ## Required secrets
 
-The Sync API does not start without these three credentials. The Compose file gives each one a public default, the same in every deployment, so a trial starts with no `.env`. Replace them before the installation holds real data, as [Set the account and encryption values](../deploy/install/configure.mdx#set-the-account-and-encryption-values) describes. The Helm chart has no default for them.
+The Sync API needs these three credentials. The Compose file gives each one a public default, the same in every deployment, so the Sync API starts with no `.env`. Anyone who has read this documentation knows these defaults. Do not run them on a Sync API that other users or networks can reach: keep `INFRAHUB_SYNC_BIND_ADDRESS` on its default, `127.0.0.1`, until you replace all three values, and replace them before the installation holds real data, as [Set the account and encryption values](../deploy/install/configure.mdx#set-the-account-and-encryption-values) describes. The Helm chart has no default for them.
 
 | Variable | Default | Read by | What it sets |
 | --- | --- | --- | --- |
