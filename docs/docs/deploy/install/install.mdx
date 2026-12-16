@@ -224,7 +224,7 @@ describes. A port forward ends when the Sync API pod is replaced, for example by
 it again.
 
 From inside the cluster, run the CLI from the Sync image in a pod that is deleted when the command
-ends. The command takes the token from the variable that `read -rs` set:
+ends. The command takes the token from the variable that `read -rs` set. `read -rs` keeps the token out of your shell history, but `--env` writes the expanded value into the `kubectl` command line, which other users on your machine can view in the process list, and into the pod specification, which anyone who can read pods in the namespace can view. Use this form only on a machine that no other user can sign in to, and prefer the port forward above otherwise:
 
 ```bash
 read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
