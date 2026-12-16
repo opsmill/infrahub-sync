@@ -194,7 +194,7 @@ stays in all of them and the conflict is not counted as resolved.
 
 | Setting | Required | Default | Meaning |
 | ------- | -------- | ------- | ------- |
-| `url` | yes | | Base URL, for example `https://192.0.2.10`. The adapter posts to `<url>/jsonrpc`. |
+| `url` | yes | | Base URL, for example `https://192.0.2.10`. The adapter posts to `<url>/jsonrpc`. Environment variable `FORTIMANAGER_URL`, which takes precedence. |
 | `username`, `password` | yes, unless `token` | | Session login. Read from settings or the environment variables `FORTIMANAGER_USERNAME` and `FORTIMANAGER_PASSWORD`. |
 | `token` | yes, unless `username` and `password` | | API key sent as `Authorization: Bearer <token>`; no login or logout. Environment variable `FORTIMANAGER_TOKEN`. When both are set, `token` wins. |
 | `verify_ssl` | no | `true` | TLS certificate verification. |

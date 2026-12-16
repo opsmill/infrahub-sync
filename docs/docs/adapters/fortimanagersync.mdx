@@ -50,7 +50,7 @@ username/password and is sent as `Authorization: Bearer <token>`.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `url` | Required | HTTP(S) origin; requests go to `/jsonrpc`. |
+| `url` | Required | HTTP(S) origin; requests go to `/jsonrpc`. The environment variable `FORTIMANAGER_URL` takes precedence. |
 | `username`, `password` | Required without token | Session credentials. |
 | `token` | Required without session credentials | API key. |
 | `verify_ssl` | `true` | Verify the TLS certificate. |

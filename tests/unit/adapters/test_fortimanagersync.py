@@ -140,7 +140,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(requests.Session, "post", refuse)
-    for key in ("FORTIMANAGER_TOKEN", "FORTIMANAGER_USERNAME", "FORTIMANAGER_PASSWORD"):
+    for key in ("FORTIMANAGER_URL", "FORTIMANAGER_TOKEN", "FORTIMANAGER_USERNAME", "FORTIMANAGER_PASSWORD"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(fmg.time, "sleep", lambda _: None)
 
@@ -616,6 +616,25 @@ def test_environment_session_credentials(monkeypatch: pytest.MonkeyPatch) -> Non
         "user": "environment-reader",
         "passwd": "environment-password",
     }
+
+
+def test_environment_url_overrides_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORTIMANAGER_URL", "https://192.0.2.10/")
+    instance, fake = client(monkeypatch, url="https://198.51.100.20")
+    instance.rows("sys/status")
+    assert instance.url == "https://192.0.2.10/jsonrpc"
+    assert len(fake.requests) == 1
+
+
+def test_setting_url_without_environment() -> None:
+    instance = fmg.FortimanagerClient({"url": "https://198.51.100.20", "token": "test-api-key"})
+    assert instance.url == "https://198.51.100.20/jsonrpc"
+
+
+def test_environment_url_is_validated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORTIMANAGER_URL", "https://user:secret@198.51.100.20")
+    with pytest.raises(ValueError, match="url must be an HTTP"):
+        fmg.FortimanagerClient({"token": "test-api-key"})
 
 
 @pytest.mark.parametrize(

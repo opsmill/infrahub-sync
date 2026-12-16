@@ -91,7 +91,7 @@ class FortimanagerClient:
     """Allowlisted JSON-RPC reads with bounded retries and session authentication."""
 
     def __init__(self, settings: dict[str, Any]) -> None:
-        base = settings.get("url", "")
+        base = os.environ.get("FORTIMANAGER_URL") or settings.get("url", "")
         if not isinstance(base, str):
             msg = "FortiManager: url must be an HTTP(S) origin"
             raise TypeError(msg)
