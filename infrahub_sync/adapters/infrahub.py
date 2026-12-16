@@ -3043,16 +3043,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
 
         Returns `ExistingNode.unfilterable_on(component)` when the key cannot be read.
         """
-        mapped = set(operation.payload or {})
-        mapped.update(reference.field for reference in operation.relationships or () if not reference.empties_one_peer)
-        paths = first_complete_key(
-            node=node_schema,
-            identity_fields=operation.identity,
-            mapped_fields=mapped,
-            schemas=self.schema,
-            identity=operation.identity,
-            check_values=_has_unwritable_hfid_component(node_schema),
-        )
+        paths = self._create_key_paths(operation, node_schema)
         if not paths:
             return ExistingNode.unfilterable_on("(none: no key of the kind is complete for this create)")
         cardinality = {relationship.name: relationship.cardinality for relationship in node_schema.relationships}
@@ -3087,6 +3078,26 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 key[name] = value
                 values.append(_key_text(value))
         return tuple(components), key, tuple(values)
+
+    def _create_key_paths(self, operation: PlannedOperation, node_schema: NodeSchemaAPI) -> list[str] | None:
+        """The key a create is matched on: the first one its create coverage check finds complete.
+
+        The human-friendly ID, then each uniqueness constraint (`first_complete_key`). The resume's
+        existence check (`existing_create_ids`) and the `verify` read (`read_planned_nodes`) both
+        match a create on this key, so they find the same node: a kind whose human-friendly ID
+        holds a value the server allocates is matched on the constraint its create covers.
+        `None` when no key is complete.
+        """
+        mapped = set(operation.payload or {})
+        mapped.update(reference.field for reference in operation.relationships or () if not reference.empties_one_peer)
+        return first_complete_key(
+            node=node_schema,
+            identity_fields=operation.identity,
+            mapped_fields=mapped,
+            schemas=self.schema,
+            identity=operation.identity,
+            check_values=_has_unwritable_hfid_component(node_schema),
+        )
 
     def _mutation_client(self) -> InfrahubClientSync:
         """The SDK client of mutation requests: the adapter client's configuration, without its resends.
@@ -3471,10 +3482,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         query per key shape, filtered on every key component: an attribute on its values, a
         relationship on its peers' ids. Each create is then matched exactly on every
         component, the way the destination matches the create's upsert. A relationship
-        component is matched on the peer id the plan's peer resolves to. A kind that declares
-        no human-friendly ID is keyed on the identity's direct values that are not null, as
-        the peer resolver keys it, so each create of such a kind is keyed on the attributes it
-        sets.
+        component is matched on the peer id the plan's peer resolves to. The key of a create is
+        the first one its create coverage check finds complete (`_create_key_paths`), the key
+        the resume's existence check reads, so a kind whose human-friendly ID the server
+        allocates is read on the constraint its create covers. When no key is complete, a create
+        is keyed on its human-friendly ID; a kind that declares none is keyed on the identity's
+        direct values that are not null, as the peer resolver keys it, so each create of such a
+        kind is keyed on the attributes it sets.
 
         A key that several destination nodes share is ambiguous, as the peer resolver refuses
         it: the read records no node for it and marks it `ambiguous`, never one of the nodes.
@@ -3532,7 +3546,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         shapes: dict[tuple[_KeyComponent, ...], list[PlannedOperation]] = {}
         for operation in operations:
             if _keyed_by_identity(operation):
-                shapes.setdefault(tuple(_create_key_components(node_schema, operation)), []).append(operation)
+                paths = self._create_key_paths(operation, node_schema)
+                components = (
+                    _key_components_of_paths(node_schema, paths)
+                    if paths
+                    else _create_key_components(node_schema, operation)
+                )
+                shapes.setdefault(tuple(components), []).append(operation)
         every_component = list(dict.fromkeys(component for shape in shapes for component in shape))
         include, exclude = _planned_read_selection(node_schema, operations, every_component)
         found: dict[str, InfrahubNodeSync] = {}
@@ -4186,6 +4206,19 @@ def _create_key_components(node_schema: NodeSchemaAPI, operation: PlannedOperati
         names = sorted(name for name in _direct_identity_values(operation.identity) if name in attributes)
     components: list[_KeyComponent] = []
     for name in names:
+        component = (name, name in relationships)
+        if (name in relationships or name in attributes) and component not in components:
+            components.append(component)
+    return components
+
+
+def _key_components_of_paths(node_schema: NodeSchemaAPI, paths: Sequence[str]) -> list[_KeyComponent]:
+    """The fields of a key given as component paths (`name__value`, `site__name__value`), each once."""
+    relationships = set(node_schema.relationship_names)
+    attributes = set(node_schema.attribute_names)
+    components: list[_KeyComponent] = []
+    for path in paths:
+        name = path.split(_COMPONENT_PATH_SEPARATOR, 1)[0]
         component = (name, name in relationships)
         if (name in relationships or name in attributes) and component not in components:
             components.append(component)

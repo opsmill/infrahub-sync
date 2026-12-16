@@ -772,6 +772,16 @@ and group in a resume only. A first apply sends no read.
   `infrahub_sync/execution.py`. `execute_run` takes it as the private keyword `_resume`. Automatic resume
   (ADR 0056) submits the same `resume` stage of `flow.py`, so the one place that sets it covers both.
 
+**Second code review of 2026-12-16**:
+
+- `verify` (`read_planned_nodes`) read a create on its human-friendly ID, while this check reads it on the first
+  key its create coverage check finds complete. For a kind whose human-friendly ID holds a value the server
+  allocates, such as a ticket number, `verify` found no node and reported `missing` for a ticket that exists
+  and differs, and an automatic resume goes on after `missing`. Both reads now choose the key with one
+  function, `_create_key_paths`. When no key is complete, `verify` still reads the human-friendly ID or, for a
+  kind that declares none, the identity's direct values, as before; a key peer that resolves to no node is
+  still `missing` for `verify`.
+
 **Alternatives**:
 
 - Send `Create` and, on a "node exists" refusal, read the node and send `Update`. Rejected: the refusal
