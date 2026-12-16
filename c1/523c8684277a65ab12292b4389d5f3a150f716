@@ -1,0 +1,88 @@
+docs/docs/deploy/install/adapters.mdx
+  s_cf4bc2ce3b5482::t_63a736dea2647a 32
+  s_cf4bc2ce3b5482::t_99d94918a1c4e7 34
+  s_cf4bc2ce3b5482::t_6b278b5b651acb 35
+infrahub_sync/service/adapter_bootstrap.py
+  s_cf4bc2ce3b5482::t_303e3764ac118f 21-23
+docs/docs/integrations/overview.mdx
+  s_cf4bc2ce3b5482::t_55b765061dede4 14
+dev/knowledge/repository-tour.md
+  s_cf4bc2ce3b5482::t_4ae75a1d47edfd 502
+RELEASING.md
+  s_cf4bc2ce3b5482::t_5b15ab1c5791bd 163
+  s_cf4bc2ce3b5482::t_98c48793e2b9e4 155-157
+tests/service/test_maintained_adapters_list.py
+  s_cf4bc2ce3b5482::t_a636105da1cc5f 42-43,45
+  s_cf4bc2ce3b5482::t_7ee91afae8a3f7 5-6
+dev/guides/adding-an-adapter.md
+  s_cf4bc2ce3b5482::t_1fafecd3bd5db7 524-529
+infrahub_sync/service/maintained_adapters.py
+  s_cf4bc2ce3b5482::t_8b6dde7e107eef 13-17
+tests/service/test_serve_site.py
+  s_cf4bc2ce3b5482::t_b1e2237b88e37a 97-99
+.github/file-filters.yml
+  s_cf4bc2ce3b5482::t_bcfab5d8bae702 52-68
+.github/workflows/workflow-tests.yml
+  s_cf4bc2ce3b5482::t_7530a78fd5e0f8 127-160
+  s_cf4bc2ce3b5482::t_262df4166b8a9e 32
+tests/compose/test_bootstrap_idempotence.py
+  s_cf4bc2ce3b5482::t_331e17ca8fac19 111-113
+  s_cf4bc2ce3b5482::t_a3ea2ab899f61d 173,176
+dev/guidelines/testing-tiers.md
+  s_cf4bc2ce3b5482::t_f0432c9f479fef 109
+docs/docs/contributing.mdx
+  s_cf4bc2ce3b5482::t_eef6e14ab49c81 165
+  s_cf4bc2ce3b5482::t_3051d5ebca9cb8 164
+tests/service/test_schedule_routes.py
+  s_cf4bc2ce3b5482::t_b1e2237b88e37a 177-182
+docs/docs/reference/sync-http-api.mdx
+  s_cf4bc2ce3b5482::t_8533e21c91d8a5 1176
+  s_cf4bc2ce3b5482::t_f4c3f056d5facd 671-672
+AGENTS.md
+  s_cf4bc2ce3b5482::t_8e9f1134fe5c16 212
+tasks/tests.py
+  s_cf4bc2ce3b5482::t_192ec014b1cf6a 75-98,103,116
+tests/test_maintained_adapters_release_check.py
+  s_cf4bc2ce3b5482::t_e250adbae55efb 19,28
+  s_cf4bc2ce3b5482::t_2138bc5a1762be 8-13
+  s_cf4bc2ce3b5482::t_3cd439e32d971d 36
+  s_cf4bc2ce3b5482::t_bbfc678e1b87da 49-50,53-78
+tests/service/test_bootstrap_adapters.py
+  s_cf4bc2ce3b5482::t_a1b709dd2423f9 245,248,251-256,259-266,272-289,295,297
+  s_cf4bc2ce3b5482::t_8d036bed5b4217 9-11
+  s_cf4bc2ce3b5482::t_ace887b8efe4e3 257-258
+infrahub_sync/service/serve.py
+  s_cf4bc2ce3b5482::t_01e7f6dcac0cf6 304-305
+changelog/+maintained-adapters-list.added.md
+  s_cf4bc2ce3b5482::t_4f87261b6e77d5 1
+dev/adr/0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md
+  s_cf4bc2ce3b5482::t_04662b4f0531b3 4,173-185
+dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md
+  s_cf4bc2ce3b5482::t_c163409548b11f 4,138-143
+infrahub_sync/maintained_adapters.json
+  s_edceaaaf27bf13::t_48145e9b8d16b6 2-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c1523c8684277a65ab12292b4389d5f3a150f716",
+  "prompts": {},
+  "sessions": {
+    "s_cf4bc2ce3b5482": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7863616a-67ac-4142-9bd1-583efe1eb2cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_edceaaaf27bf13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a4ece92702d3ec8bf",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
