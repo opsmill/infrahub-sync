@@ -1,0 +1,19 @@
+tests/test_execution_surface.py
+  s_e375a167052103::t_4b3f18d665d4d6 793-799
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "385426209229a1e6dc1ce875b79aa71a2a947751",
+  "prompts": {},
+  "sessions": {
+    "s_e375a167052103": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "235bc649-3fd6-474c-8f34-60f93c4bc9a7",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
