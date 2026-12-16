@@ -768,8 +768,8 @@ sync configuration names through the Sync API before it registers the sync confi
 
 The Infrahub version comes from `infrahub-testcontainers`: by default it is the version of
 the installed `infrahub-testcontainers` package. The `testcontainers` extra requires
-`infrahub-testcontainers` 1.11.9 or later, and `uv.lock` pins 1.11.9, so the fixture runs
-Infrahub 1.11.9. Set `INFRAHUB_TESTING_IMAGE_VER` to run another Infrahub version.
+`infrahub-testcontainers` 1.12.5 or later, and `uv.lock` pins 1.12.5, so the fixture runs
+Infrahub 1.12.5. Set `INFRAHUB_TESTING_IMAGE_VER` to run another Infrahub version.
 
 ### Related
 

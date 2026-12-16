@@ -1,0 +1,1 @@
+The development stack, the preview stack, the compose test fixture and the `testcontainers` fixture run Infrahub 1.12.5; the Compose files pin it by digest. The NetBox benchmark runs the 1.12.5 tag. The included Infrahub file follows the upstream file for 1.12.5, which adds new configuration variables and a Neo4j JVM option that mitigates CVE-2026-114938.
