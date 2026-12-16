@@ -166,7 +166,19 @@ Then [create a plan](#create-a-plan) for `netbox-demo-1` again, in the web inter
 
 :::
 
-To import again into an empty branch, prepare a new branch with [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) and its `--branch` option. If a sync fails, see [Recover a failed sync](../history-and-recovery/recover.mdx).
+To import again into an empty branch, export the variables that the end of the `dev.demo` output printed, then prepare a new branch:
+
+```bash
+uv run infrahub-sync demo prepare netbox \
+  --netbox-url http://netbox:8080 \
+  --infrahub-url http://infrahub-server:8000 \
+  --infrahub-address "$INFRAHUB_ADDRESS" \
+  --branch netbox-demo-2
+```
+
+`--netbox-url` and `--infrahub-url` are the addresses that the worker uses on the container network; `dev.demo` registered the sync configuration with these two addresses. `--infrahub-address` is the address of Infrahub from your machine. Then create a plan for `netbox-demo-2`. See [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) for its options.
+
+If a sync fails, see [Recover a failed sync](../history-and-recovery/recover.mdx).
 
 ## Remove the demo
 
