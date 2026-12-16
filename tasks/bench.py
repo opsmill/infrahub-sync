@@ -12,7 +12,7 @@ import shlex
 import shutil
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -794,6 +794,13 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
             )
 
 
+def _write_setting_cell(row: dict[str, Any], key: str) -> str:
+    """The write setting of a row's v3 run: empty without a v3 run, `default` when the run left it unset."""
+    if row["v3_version"] is None:
+        return ""
+    return "default" if row[key] is None else str(row[key])
+
+
 @task
 def report(_context: Context) -> None:
     """Print medians of valid samples only, with separate line/version identities."""
@@ -809,6 +816,8 @@ def report(_context: Context) -> None:
         "v2 version/commit",
         "v2 seconds",
         "v3 version/commit",
+        "v3 write batch size",
+        "v3 write concurrency",
         "v3 seconds",
     ):
         table.add_column(label)
@@ -824,6 +833,8 @@ def report(_context: Context) -> None:
             row["v2_version"] or "",
             f"{row['v2_seconds']:.3f}" if row["v2_seconds"] is not None else "",
             row["v3_version"] or "",
+            _write_setting_cell(row, "v3_write_batch_size"),
+            _write_setting_cell(row, "v3_write_concurrency"),
             f"{row['v3_seconds']:.3f}" if row["v3_seconds"] is not None else "",
         )
     Console().print(table)

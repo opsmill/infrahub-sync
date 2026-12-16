@@ -669,6 +669,35 @@ def test_report_compares_lines_without_pooling_versions(tmp_path) -> None:
     assert [row["v3_seconds"] for row in rows] == [2, 2]
 
 
+def test_report_keeps_v3_runs_with_different_write_settings_in_separate_medians(tmp_path) -> None:
+    path = tmp_path / "results.jsonl"
+    ResultRecord("v2", "2", "abc", "S", "cold", "full", 1, status="ok", wall_seconds=8, peak_rss_mb=1).append(path)
+    for batch_size, concurrency, seconds in [(None, None, 4), (None, None, 6), (1, 1, 30), (1, 1, 50), (50, 10, 2)]:
+        ResultRecord(
+            "v3",
+            "3",
+            "abc",
+            "S",
+            "cold",
+            "full",
+            1,
+            status="ok",
+            wall_seconds=seconds,
+            peak_rss_mb=1,
+            write_batch_size=batch_size,
+            write_concurrency=concurrency,
+        ).append(path)
+
+    rows = medians(path)
+
+    assert {(row["v3_write_batch_size"], row["v3_write_concurrency"]): row["v3_seconds"] for row in rows} == {
+        (None, None): 5,
+        (1, 1): 40,
+        (50, 10): 2,
+    }
+    assert [row["v2_seconds"] for row in rows] == [8, 8, 8]
+
+
 def test_report_task_prints_side_by_side_medians(tmp_path, monkeypatch, capsys) -> None:
     path = tmp_path / "results.jsonl"
     for line, version, seconds in [("v2", "2", 4), ("v3", "3", 2)]:
