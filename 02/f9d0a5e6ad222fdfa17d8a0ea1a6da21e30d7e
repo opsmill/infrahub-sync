@@ -1,0 +1,27 @@
+docs/docs/deploy/install/adapters.mdx
+  s_f88d089cb21454::t_9ddb859f007dfd 32
+docs/docs/deploy/install/configure.mdx
+  s_f88d089cb21454::t_2c426ff4181427 222
+docs/docs/deploy/troubleshoot.mdx
+  s_f88d089cb21454::t_be6e5178e1b632 114,150
+docs/docs/integrations/install-an-adapter.mdx
+  s_f88d089cb21454::t_239d2c76466178 9
+docs/docs/reference/service-settings.mdx
+  s_f88d089cb21454::t_d5dabed18a8983 80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "02f9d0a5e6ad222fdfa17d8a0ea1a6da21e30d7e",
+  "prompts": {},
+  "sessions": {
+    "s_f88d089cb21454": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aefa1284-668f-4667-bbd6-c395b3fe8dea",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
