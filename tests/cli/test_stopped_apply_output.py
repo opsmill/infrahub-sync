@@ -116,6 +116,34 @@ def test_runs_show_prints_the_refused_and_unconfirmed_counts_of_a_grouped_apply(
     assert lines[failed + 2] == "operations not confirmed: 20"
 
 
+def test_runs_show_counts_the_operations_not_sent_because_the_apply_stopped_apart(client: MagicMock) -> None:  # noqa: F811
+    """An operation the apply did not send because it stopped is not one Infrahub refused."""
+    failure = _grouped_apply_failure()
+    failure["failed_operations"].append(
+        {
+            "operation_id": "op_0000000000000003",
+            "action": "create",
+            "kind": "DcimDevice",
+            "identity": {"name": "edge-03"},
+            "wrote": False,
+            "sent": False,
+            "message": "Not sent: the apply stopped before this request.",
+        }
+    )
+    resource = _run(operation="apply", phase="apply-interrupted", outcome="ambiguous")
+    stopped = resource.run.model_copy(update={"results": {"apply_failure": failure}})
+    client.get_run.return_value = resource.model_copy(update={"run": stopped})
+
+    result = _invoke(client, "runs", "show", _RUN_ID)
+
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    failed = next(index for index, line in enumerate(lines) if line.startswith("failed operation: "))
+    assert lines[failed + 1] == "refused operations: 2 (first: op_518aada155d790ad create DcimDevice name=edge-01)"
+    assert lines[failed + 2] == "operations not sent because the apply stopped: 1"
+    assert lines[failed + 3] == "operations not confirmed: 20"
+
+
 def test_runs_show_prints_no_count_for_a_run_recorded_before_grouped_writes(client: MagicMock) -> None:  # noqa: F811
     resource = _run(operation="apply", phase="apply-interrupted", outcome="ambiguous")
     stopped = resource.run.model_copy(update={"results": {"apply_failure": _stopped_apply_failure()}})

@@ -778,7 +778,10 @@ class FailedOperation:
     `wrote` is `False` when the refusal is proven not to have written, and `None` when that is
     not known; `True` is never set. `message` is Infrahub's message for the operation, or the
     refusal's, and never holds the request's variables. `action`, `kind` and `identity` are read
-    from the plan.
+    from the plan. `sent` is `False` for an operation that was not sent, or not sent again after
+    a shed HTTP 429, because the apply stopped: neither Infrahub nor a check refused it, and it
+    wrote nothing (`wrote` is `False`). It stays in `failed_operations`, so the saved position
+    and the resume treat it as before.
     """
 
     operation_id: str
@@ -787,11 +790,18 @@ class FailedOperation:
     action: str
     kind: str
     identity: Mapping[str, Any]
+    sent: bool = True
 
     def __post_init__(self) -> None:
-        """Refuse `wrote = True`: an operation that failed after it was sent cannot be known to have written."""
+        """Refuse `wrote = True`, and an operation not sent whose `wrote` is not `False`."""
         if self.wrote is not None and self.wrote is not False:
             msg = f"FailedOperation {self.operation_id!r}: wrote must be False or None, not {self.wrote!r}."
+            raise ValueError(msg)
+        if not self.sent and self.wrote is not False:
+            msg = (
+                f"FailedOperation {self.operation_id!r}: an operation not sent (sent=False) wrote nothing, "
+                f"so wrote must be False, not {self.wrote!r}."
+            )
             raise ValueError(msg)
 
     def as_summary(self) -> dict[str, Any]:
@@ -802,6 +812,7 @@ class FailedOperation:
             "kind": self.kind,
             "identity": dict(self.identity),
             "wrote": self.wrote,
+            "sent": self.sent,
             "message": self.message,
         }
 

@@ -1002,7 +1002,8 @@ def test_an_interrupt_while_a_group_waits_to_resend_after_http_429_refuses_it_as
     def refused_unsent(positions: tuple[int, ...]) -> GroupOutcome:
         return GroupOutcome(
             refused={
-                position: Refusal(message="Not sent again: the apply stopped.", wrote=False) for position in positions
+                position: Refusal(message="Not sent again: the apply stopped.", wrote=False, sent=False)
+                for position in positions
             }
         )
 
@@ -1017,6 +1018,8 @@ def test_an_interrupt_while_a_group_waits_to_resend_after_http_429_refuses_it_as
     assert destination.stop_at_answer == {(0,): True}
     assert record.failed_operation == operations[0].operation_id
     assert record.failed_operation_wrote is False
+    assert record.failed_operations[0].sent is False
+    assert record.as_summary_keys()["failed_operations"][0]["sent"] is False
     assert record.applied_operations == ()
     assert record.unconfirmed_operations == ()
 
@@ -1185,6 +1188,29 @@ def test_the_refused_operations_are_listed_five_then_counted() -> None:
     for operation in creates[5:]:
         assert operation.operation_id not in reach
     assert "and 2 more" in reach
+
+
+def test_the_operations_not_sent_because_the_apply_stopped_are_not_counted_as_refused() -> None:
+    creates = _creates(3)
+    not_sent = tuple(
+        FailedOperation(
+            operation_id=operation.operation_id,
+            wrote=False,
+            message="Not sent: the apply stopped before this request.",
+            action=operation.action,
+            kind=operation.kind,
+            identity=dict(operation.identity),
+            sent=False,
+        )
+        for operation in creates[1:]
+    )
+    record = ApplyRecord(failed_operations=(_failed(creates[0], wrote=None), *not_sent))
+
+    _summary, reach, _next_action = _grouped_failure_text(None, record, destination=None)
+
+    assert "1 operation(s) were refused" in reach
+    assert "2 operation(s) were not sent because the apply stopped" in reach
+    assert creates[1].operation_id not in reach
 
 
 def test_a_first_operation_proven_not_written_beside_an_unconfirmed_one_is_not_reported_as_harmless() -> None:

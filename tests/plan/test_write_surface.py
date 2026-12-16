@@ -130,6 +130,14 @@ def test_a_refusal_never_claims_it_wrote() -> None:
         Refusal(message="refused", wrote=True)
 
 
+def test_a_refusal_not_sent_never_claims_it_may_have_written() -> None:
+    """A write the apply did not send because it stopped wrote nothing; it is not Infrahub's refusal."""
+    assert Refusal(message="refused", wrote=None).sent is True
+    assert Refusal(message="not sent", wrote=False, sent=False).sent is False
+    with pytest.raises(ValueError, match="sent"):
+        Refusal(message="not sent", wrote=None, sent=False)
+
+
 def test_a_group_outcome_names_each_position_once() -> None:
     outcome = GroupOutcome(
         confirmed={0: "node-0"},

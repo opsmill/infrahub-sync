@@ -104,16 +104,22 @@ class Refusal:
 
     `message` is Infrahub's message for the alias, never the request's variables. `wrote` is
     `False` only when it is proven that the write wrote nothing (research R1), and `None`
-    otherwise; `True` is never set.
+    otherwise; `True` is never set. `sent` is `False` for a write that the destination did not
+    send, or did not send again after a shed HTTP 429, because the apply stopped: Infrahub did
+    not refuse it, and it wrote nothing, so `wrote` is then `False`.
     """
 
     message: str
     wrote: bool | None
+    sent: bool = True
 
     def __post_init__(self) -> None:
-        """Refuse `wrote = True`."""
+        """Refuse `wrote = True`, and a write not sent whose `wrote` is not `False`."""
         if self.wrote is not None and self.wrote is not False:
             msg = f"Refusal: wrote must be False or None, not {self.wrote!r}."
+            raise ValueError(msg)
+        if not self.sent and self.wrote is not False:
+            msg = f"Refusal: a write not sent (sent=False) wrote nothing, so wrote must be False, not {self.wrote!r}."
             raise ValueError(msg)
 
 

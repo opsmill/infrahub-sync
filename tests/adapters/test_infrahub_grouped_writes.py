@@ -373,7 +373,9 @@ def test_the_stop_signal_sends_no_request() -> None:
     outcome = adapter.send_planned_group([prepare(adapter, site_create(), peers, 2)], stop)
 
     assert transport.requests == []
-    assert outcome.refused == {2: Refusal(message="Not sent: the apply stopped before this request.", wrote=False)}
+    assert outcome.refused == {
+        2: Refusal(message="Not sent: the apply stopped before this request.", wrote=False, sent=False)
+    }
 
 
 # ---------------------------------------------------------------------------------------
@@ -878,6 +880,7 @@ def test_shed_http_429_answers_past_rate_limit_max_retries_refuse_the_group_as_n
     assert len(transport.requests) == 3, "Two resends after the first request."
     assert set(outcome.refused) == {0, 1}
     assert all(refusal.wrote is False for refusal in outcome.refused.values())
+    assert all(refusal.sent for refusal in outcome.refused.values()), "Infrahub refused them under load."
     assert outcome.confirmed == {}
     assert outcome.unconfirmed == {}
 
@@ -924,6 +927,7 @@ def test_the_stop_signal_during_the_wait_before_a_resend_sends_nothing_more() ->
     assert stop.waits == [30.0]
     assert set(outcome.refused) == {0, 1}
     assert all(refusal.wrote is False for refusal in outcome.refused.values())
+    assert not any(refusal.sent for refusal in outcome.refused.values()), "Not sent again because the apply stopped."
 
 
 def test_a_shed_http_429_on_a_delta_page_is_sent_again() -> None:

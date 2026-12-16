@@ -1320,9 +1320,10 @@ def test_the_refused_operations_of_a_failure_record_are_redacted_and_capped() ->
     assert failed["message"].startswith("Refused ***")
     assert len(failed["message"]) <= MAX_REJECTED_WRITE_MESSAGE
     assert len(failed["identity"]["name"]) <= 128
-    assert (failed["operation_id"], failed["action"], failed["kind"], failed["wrote"]) == (
+    assert (failed["operation_id"], failed["action"], failed["kind"], failed["wrote"], failed["sent"]) == (
         "op-1",
         "create",
         "DcimDevice",
         None,
+        True,
     )

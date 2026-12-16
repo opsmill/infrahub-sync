@@ -16,6 +16,7 @@ New keys, always present:
       "kind": "DcimDevice",
       "identity": {"name": "edge-01"},
       "wrote": null,
+      "sent": true,
       "message": "<the message of Infrahub's error for this alias>"
     }
   ],
@@ -32,6 +33,11 @@ New keys, always present:
   transport failed, or that was answered only with a shed HTTP 429, is not counted. 0 when there were none.
 - `message` is Infrahub's message for the alias, or the refusal's message. It never holds the request's
   variables.
+- `sent` (added on 2026-12-16, code review) is `false` for an operation that the apply did not send, or did
+  not send again after a shed HTTP 429, because it stopped (a lost write lock, an interrupt or a defect). Its
+  `wrote` is then always `false`. Neither Infrahub nor a check refused it; it stays in `failed_operations`, so
+  the saved position and the resume are unchanged. `true` for every other entry, and in a record written
+  before this key existed.
 - Infrahub's wording of a message is not part of this contract.
 
 ## Meaning, for a reader of the run
@@ -40,6 +46,7 @@ New keys, always present:
 | --- | --- |
 | `applied_operations` | written: Infrahub answered with its node id (and confirmed its deltas), also when another operation of its group was refused. |
 | `failed_operations` with `wrote: false` | not written, proven. |
+| `failed_operations` with `sent: false` | not sent because the apply stopped; not written. |
 | `failed_operations` with `wrote: null` | refused by Infrahub; whether it wrote is not proven. |
 | `unconfirmed_operations` | sent; outcome not known. |
 | none of the above, position after `last_sent_position` | not sent. |
@@ -58,12 +65,17 @@ operation" line:
 
 ```text
 refused operations: 1 (first: op-… create DcimDevice name=edge-01)
+operations not sent because the apply stopped: 3
 operations not confirmed: 20
 ```
+
+`refused operations` counts the entries of `failed_operations` whose `sent` is `true`; `operations not sent
+because the apply stopped` counts the others. Each line is printed only when its count is not 0.
 
 No new flag.
 
 ## Client model
 
 `infrahub_sync/client/models.py` gains the four keys as optional fields with defaults (empty tuple,
-`None`, 0), so a client reads a run recorded before this change.
+`None`, 0), so a client reads a run recorded before this change. `FailedOperationResource.sent` defaults to
+`true`.

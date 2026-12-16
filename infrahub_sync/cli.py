@@ -2053,12 +2053,17 @@ def _failure_lines(failure: Mapping[str, Any], record: StageFailureResource | No
         identity = _identity_text(detail.identity or {})
         partial = " (may have written part of its change)" if failure.get("may_have_partially_written") is True else ""
         yield f"failed operation: {failed_operation} {detail.action} {detail.kind}{' ' + identity if identity else ''}{partial}"
-    if record.failed_operations:
+    refused = [failed for failed in record.failed_operations if failed.sent]
+    if refused:
         # Spec 039 (contracts/apply-record.md, "CLI"): the count, and the first in plan order.
-        first = record.failed_operations[0]
+        first = refused[0]
         named = " ".join(part for part in (first.operation_id, first.action, first.kind) if part)
         identity = _identity_text(first.identity or {})
-        yield f"refused operations: {len(record.failed_operations)} (first: {named}{' ' + identity if identity else ''})"
+        yield f"refused operations: {len(refused)} (first: {named}{' ' + identity if identity else ''})"
+    not_sent = len(record.failed_operations) - len(refused)
+    if not_sent:
+        # Not refused by Infrahub: the apply stopped before it sent them, or sent them again.
+        yield f"operations not sent because the apply stopped: {not_sent}"
     if record.unconfirmed_operations:
         yield f"operations not confirmed: {len(record.unconfirmed_operations)}"
 

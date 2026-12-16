@@ -39,7 +39,7 @@ raw answer: its status, its headers, `data` and `errors` (research R4).
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `confirmed` | Mapping[position, str] | The node id Infrahub answered in `data` for each confirmed write, deltas included, also when another alias of the group was refused. |
-| `refused` | Mapping[position, Refusal] | Infrahub's message for each alias an error's `path[0]` names, and `wrote` (`False` only when proven, see research R1). A group whose resends after a shed HTTP 429 are used up, whose wait before a resend ended on the stop signal, or whose request was not sent because the stop signal was set, is refused with `wrote = False`. |
+| `refused` | Mapping[position, Refusal] | Infrahub's message for each alias an error's `path[0]` names, and `wrote` (`False` only when proven, see research R1). A group whose resends after a shed HTTP 429 are used up, whose wait before a resend ended on the stop signal, or whose request was not sent because the stop signal was set, is refused with `wrote = False`. `Refusal.sent` is `False` for the last two, which Infrahub did not refuse (code review of 2026-12-16); `sent = False` requires `wrote = False`. |
 | `unconfirmed` | Mapping[position, str] | The writes whose outcome is not known, with the reason: transport failure, timeout, a body that is not JSON, an HTTP 429 without the shed marker, an alias that the answer neither confirms nor refuses, an error that names no alias, delta pages cut short by the stop signal. |
 | `errors` | Mapping[position, exception] | For a refused or unconfirmed write, the exception the one-at-a-time write raised for it. The engine reads it only to describe the failure and to chain it as the cause. Not part of the outcome's equality (research R9, finding during implementation). |
 | `resends` | int | The requests that sent one write again, alone, after a transient database error (spec D15), and that Infrahub answered (not shed with HTTP 429, and not failed in transport); 0 when none. A write confirmed by a resend is in `confirmed`; one still refused after 3 resends is in `refused` with `wrote = None`; one whose resend failed in transport is in `unconfirmed`. |
@@ -89,13 +89,14 @@ Existing fields stay. New fields:
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `failed_operations` | tuple[FailedOperation, ...] | In plan order. Each operation Infrahub or a check refused. |
+| `failed_operations` | tuple[FailedOperation, ...] | In plan order. Each operation Infrahub or a check refused, and each operation not sent because the apply stopped (`sent = False`). |
 | `unconfirmed_operations` | tuple[str, ...] | In plan order. Each operation sent whose outcome is not known. |
 | `last_sent_position` | int or None | The highest plan position this execution sent. `None` when it sent nothing. |
 | `transient_resends` | int | At least 0. The resends of single writes after a transient database error, in every group of this execution (spec D15, 2026-12-15). |
 
 `FailedOperation`: `operation_id`, `wrote` (`False` or `None`), `message` (Infrahub's message, or the
-refusal's), `action`, `kind`, `identity`.
+refusal's), `action`, `kind`, `identity`, and `sent` (`True` by default; `False`, with `wrote = False`, for
+an operation not sent, or not sent again after a shed HTTP 429, because the apply stopped).
 
 Derived values:
 

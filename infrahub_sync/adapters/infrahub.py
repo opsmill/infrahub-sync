@@ -3181,7 +3181,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         if stop.is_set():
             for write in writes:
                 answer.refuse(
-                    write, Refusal(message="Not sent: the apply stopped before this request.", wrote=False), None
+                    write,
+                    Refusal(message="Not sent: the apply stopped before this request.", wrote=False, sent=False),
+                    None,
                 )
             return answer
         query, variables = _render_group_request(writes)
@@ -3189,9 +3191,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         try:
             response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER, stop=stop)
         except _ShedAnswerError as shed:
-            # Only shed answers were received, so no mutation of the group ran (research R8).
+            # Only shed answers were received, so no mutation of the group ran (research R8). When the
+            # apply stopped during the wait, the group was not sent again: nothing refused it.
+            refusal = Refusal(message=shed.message, wrote=False, sent=not shed.stopped)
             for write in writes:
-                answer.refuse(write, Refusal(message=shed.message, wrote=False), WriteRequestShedError(shed.message))
+                answer.refuse(write, refusal, WriteRequestShedError(shed.message))
             return answer
         except (InfrahubSDKError, httpx.HTTPError) as exc:
             for write in writes:

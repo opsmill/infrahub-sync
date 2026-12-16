@@ -1263,6 +1263,7 @@ def failed_operations_evidence(record: ApplyRecord, secrets: Sequence[str]) -> l
             "kind": _name(failed.kind),
             "identity": _identity_value(dict(failed.identity)),
             "wrote": failed.wrote,
+            "sent": failed.sent,
             "message": quotable_text(redact(failed.message, forms), limit=MAX_REJECTED_WRITE_MESSAGE),
         }
         for failed in record.failed_operations

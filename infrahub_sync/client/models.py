@@ -1554,7 +1554,8 @@ class FailedOperationResource(_ResourceModel):
     """One operation a grouped apply's failure record names as refused (spec 039, contracts/apply-record.md).
 
     `wrote` is `False` when the refusal is proven not to have written, `None` when that is not
-    known. `message` is the destination's message or the refusal's, redacted and capped by the
+    known. `sent` is `False` for an operation not sent because the apply stopped, which nothing
+    refused; `True` in a record written before this field existed. `message` is the destination's message or the refusal's, redacted and capped by the
     worker; the reader sets no bound of its own, so a record it cannot validate is never dropped
     for its length.
     """
@@ -1564,6 +1565,7 @@ class FailedOperationResource(_ResourceModel):
     kind: str | None = None
     identity: dict[str, Any] | None = None
     wrote: bool | None = None
+    sent: bool = True
     message: str | None = None
 
 

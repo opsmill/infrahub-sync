@@ -779,9 +779,12 @@ def _refused_operations_text(record: ApplyRecord) -> str:
     destination, and is quoted again here, shorter. Never from an exception's text, which can
     hold the request and its variables.
     """
-    refused = record.failed_operations
+    refused = [failed for failed in record.failed_operations if failed.sent]
+    not_sent = len(record.failed_operations) - len(refused)
+    # An operation not sent because the apply stopped is counted apart: nothing refused it.
+    unsent_text = f"{not_sent} operation(s) were not sent because the apply stopped" if not_sent else ""
     if not refused:
-        return ""
+        return unsent_text
     listed = "; ".join(
         f"{_listed_operation(failed.operation_id, failed.action, failed.kind, failed.identity)} "
         f"({quotable_text(failed.message, limit=_LISTED_MESSAGE_TEXT)})"
@@ -791,7 +794,7 @@ def _refused_operations_text(record: ApplyRecord) -> str:
     text = f"{len(refused)} operation(s) were refused: {listed}" + (f"; and {more} more" if more > 0 else "")
     if any(failed.action == "create" and failed.wrote is not False for failed in refused):
         text += ". For each refused create: if its node already exists in Infrahub, a new plan records it as an update"
-    return text
+    return f"{text}. {unsent_text}" if unsent_text else text
 
 
 def _grouped_reach_and_remedy(exc: Exception | None, *, record: ApplyRecord) -> tuple[str, str]:
@@ -839,6 +842,8 @@ def _grouped_failure_text(
         summary = _operational_failure_summary(exc, destination=destination)
     elif record.failed_operation in record.unconfirmed_operations:
         summary = "a write whose outcome the destination did not confirm"
+    elif any(failed.operation_id == record.failed_operation and not failed.sent for failed in record.failed_operations):
+        summary = "a write not sent because the apply stopped"
     else:
         summary = "a refusal by the destination"
     reach, next_action = _grouped_reach_and_remedy(exc, record=record)

@@ -523,7 +523,9 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
                 self.peers.remember(operation.kind, operation.identity, node_id)
             else:
                 if refusal is not None:
-                    self.failed[position] = self._failed(operation, wrote=refusal.wrote, message=refusal.message)
+                    self.failed[position] = self._failed(
+                        operation, wrote=refusal.wrote, message=refusal.message, sent=refusal.sent
+                    )
                 else:
                     self.unconfirmed[position] = operation.operation_id
                 # The exception the one-at-a-time write would have raised: it describes the failure
@@ -549,7 +551,9 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
 
     # The record -------------------------------------------------------------------------------
 
-    def _failed(self, operation: PlannedOperation, *, wrote: bool | None, message: str) -> FailedOperation:
+    def _failed(
+        self, operation: PlannedOperation, *, wrote: bool | None, message: str, sent: bool = True
+    ) -> FailedOperation:
         return FailedOperation(
             operation_id=operation.operation_id,
             wrote=wrote,
@@ -557,6 +561,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             action=operation.action,
             kind=operation.kind,
             identity=dict(operation.identity),
+            sent=sent,
         )
 
     def _first_not_applied(self) -> int:

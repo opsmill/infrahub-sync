@@ -63,6 +63,7 @@ def test_the_new_summary_keys_hold_every_field_of_a_refused_operation() -> None:
             "kind": "DcimDevice",
             "identity": {"name": "edge-01"},
             "wrote": None,
+            "sent": True,
             "message": "A node with that name already exists.",
         }
     ]
@@ -184,6 +185,22 @@ def test_a_refused_operation_never_claims_it_wrote() -> None:
     """`wrote` is `False` (proven) or `None` (not known); `True` is never set (data-model.md)."""
     with pytest.raises(ValueError, match="wrote"):
         _refused("op_b", wrote=True)
+
+
+def test_an_operation_not_sent_never_claims_it_may_have_written() -> None:
+    with pytest.raises(ValueError, match="sent"):
+        FailedOperation(
+            operation_id="op_b", wrote=None, message="Not sent.", action="create", kind="K", identity={}, sent=False
+        )
+
+
+def test_an_operation_not_sent_is_marked_in_the_summary() -> None:
+    not_sent = FailedOperation(
+        operation_id="op_b", wrote=False, message="Not sent.", action="create", kind="K", identity={}, sent=False
+    )
+
+    assert not_sent.as_summary()["sent"] is False
+    assert _refused("op_c", wrote=None).as_summary()["sent"] is True
 
 
 def test_a_negative_last_sent_position_is_refused() -> None:
