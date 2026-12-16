@@ -23,7 +23,7 @@ You register a configuration with Infrahub Sync. A registered version never chan
 
 <figure>
   <SyncStagesDiagram style={{width: '100%', height: 'auto'}} />
-  <figcaption>A sync plans, a person reviews the saved plan and can verify it, then apply writes that plan. After a write that fails, you create a new plan in a new sync; after a write that is interrupted, you verify the sync, then resume it.</figcaption>
+  <figcaption>A sync plans, a person reviews the saved plan and can verify it, then apply writes that plan. After a write that fails, you create a new plan; after a write that is interrupted, you verify the sync, then resume it.</figcaption>
 </figure>
 
 **Plan.** The worker reads the source system and Infrahub in full, both at the same time, and saves a plan. The plan lists the nodes to create and update, the relationships that change, the deletions it records, and the source records it left out, each with the reason. A record that cannot be written as it is, such as a value that is not one of the choices of a Dropdown attribute, is left out together with every record that requires it. A record that refers to a left-out record only optionally stays in the plan. See [Create a plan](../plan-and-apply/create-review-apply.mdx#create-a-plan) and [Incremental extraction](../reference/incremental-extraction.mdx) for what a full read means in the supported service.

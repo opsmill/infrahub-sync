@@ -213,7 +213,7 @@ on a page. Writers and reviewers check pages against this list, and so does the 
       own account, and hold no role that the Account Manager does not hold. A grant or revocation of a role
       that the Account Manager does not hold, or of their own roles, goes to an administrator as a request.
 - Without a role, every account except `worker` can view everything except the values of stored
-  credentials, other accounts, role requests and adapter sources, plan, verify, apply, resume and cancel the syncs of every account, and manage schedules.
+  credentials, other accounts, role requests and adapter sources, and can plan, verify, apply, resume and cancel the syncs of every account, and manage schedules.
 - Some actions need an administrator, whatever roles the account holds:
     - deciding role requests;
     - giving or removing administrator rights;

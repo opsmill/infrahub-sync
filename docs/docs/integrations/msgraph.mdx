@@ -32,7 +32,7 @@ Before the first sync, you need:
 - Network access from the sync workers to the Microsoft sign-in service and to Microsoft Graph.
 - A schema in Infrahub that holds the kinds you map, such as the kinds of the example. Registering a sync configuration does not load a schema. See [Prepare the Infrahub schema](../mapping/prepare-the-schema.mdx).
 
-Each sync worker installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. See [Installed adapter versions on the worker](../deploy/install/adapters.mdx#adapter-unpack-directory).
+Each sync worker installs the adapter with the two Microsoft libraries it uses, `msgraph-sdk` and `azure-identity`. These libraries contain compiled code, so the worker loads them only from an adapter directory on a mount that allows running code. See [Installed adapter versions on the worker](../deploy/install/adapters.mdx#installed-versions-on-the-sync-workers).
 
 ### Register the application in Entra ID
 

@@ -138,7 +138,7 @@ Security is enforced at the boundary, and secrets never leak.
 - Credentials MUST come from environment variables, a secret manager, or the stored credentials
   of the Sync API — never committed, printed, or logged.
 - The Sync API MAY store the credentials of sources and destinations in its database. Each value
-  MUST be encrypted with a key that only the Sync API holds. The Sync API MUST release a value
+  MUST be encrypted with a key that only the Sync API holds (except for the default key of the Compose file, see the exception below). The Sync API MUST release a value
   only through the worker route that releases the values of a run in progress, or to a sync worker
   that holds an active claim of a destination check job that an account holding manage-configurations
   started; the release

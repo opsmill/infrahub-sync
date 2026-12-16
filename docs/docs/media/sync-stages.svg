@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 470" role="img" aria-label="A sync starts from a registered version of a sync configuration. Plan reads the source and Infrahub and writes nothing. The saved plan holds the changes and a checksum. A person reviews the plan, can verify it, and applies it. Apply writes the saved plan, named by its checksum. A sync command plans and applies in one step, with no review. The write ends in one of three ways. It is applied. It fails, with a phase such as apply-failed, because a change did not write; you then create a new plan in a new sync. Or it is interrupted, because it is not known whether a change wrote; after a verify passes, a resume writes the rest of the saved plan. Every stage of one sync is recorded in its run." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 470" role="img" aria-label="A sync starts from a registered version of a sync configuration. Plan reads the source and Infrahub and writes nothing. The saved plan holds the changes and a checksum. A person reviews the plan, can verify it, and applies it. Apply writes the saved plan, named by its checksum. A sync command plans and applies in one step, with no review. The write ends in one of three ways. It is applied. It fails, with a phase such as apply-failed, because a change did not write; you then create a new plan. Or it is interrupted, because it is not known whether a change wrote; after a verify passes, a resume writes the rest of the saved plan. Every stage of one sync is recorded in its run." font-family="Inter, system-ui, sans-serif" font-size="13" fill="none" stroke="none">
   <defs>
     <marker id="stages-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
@@ -85,7 +85,6 @@
   <!-- Transition labels -->
   <g fill="currentColor" font-size="11" text-anchor="middle">
     <text x="605" y="44">sync: plans and applies in one step, with no review</text>
-    <text x="337" y="267">create a new plan</text>
-    <text x="337" y="291">in a new sync</text>
+    <text x="337" y="279">create a new plan</text>
   </g>
 </svg>

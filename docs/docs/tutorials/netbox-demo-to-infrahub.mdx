@@ -48,7 +48,7 @@ Follow the **Docker Compose** tab of [Install Infrahub Sync](../deploy/install/i
 
 1. [Start the service](../deploy/install/install.mdx#start-the-service).
 2. [Install the CLI](../deploy/install/install.mdx#install-the-cli), at the version of the image that the service runs.
-3. [Connect the CLI to the Sync API](../deploy/install/install.mdx#connect-the-cli-to-the-sync-api), with the API token of the `admin` account, or sign in as `admin` with `infrahub-sync login`.
+3. [Connect the CLI to the Sync API](../deploy/install/install.mdx#connect-the-cli-to-the-sync-api), with the API token of the `admin` account, or run `unset INFRAHUB_SYNC_API_TOKEN` and sign in as `admin` with `infrahub-sync login`. While `INFRAHUB_SYNC_API_TOKEN` is set, the CLI sends the token and not the saved session.
 
 Run every remaining command from that directory, in the shell where you connected the CLI. The `admin` account is an administrator, so it can do every step of this tutorial: install the adapter, store the credentials and register the sync configuration.
 

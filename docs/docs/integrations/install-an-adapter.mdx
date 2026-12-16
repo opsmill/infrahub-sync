@@ -35,7 +35,7 @@ The code of an adapter runs inside the worker, with the access of the worker, so
 
 ## Before you start
 
-- **An Adapter Manager role or an administrator account** for the install. Every signed-in account can list the adapters and view their history. [Built-in roles](../deploy/security/accounts.mdx#built-in-roles) describes how to grant the role.
+- **An Adapter Manager role or an administrator account** for the install. Every signed-in account except `worker` can list the adapters and view their history. [Built-in roles](../deploy/security/accounts.mdx#built-in-roles) describes how to grant the role.
 - **An administrator account** to record the adapter source. An Adapter Manager installs from an adapter source by its name, and cannot create one.
 - **Network access** from the Sync API to `https://github.com` and to the package index, and from each worker to the package index.
 

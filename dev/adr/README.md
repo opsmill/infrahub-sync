@@ -239,7 +239,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   list of a release pins each maintained adapter by commit, which adapters a start replaces, and the order of a
   Sync release. Partly supersedes 0061 and 0062; amends 0066.
 - [0069 — The Infrahub adapter and the Generic REST adapter leave the Sync package](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
-  — **amended by 0073** — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
+  — **amended by 0068 and 0073** — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
   Infrahub adapter from Git, why verify, apply and resume use the version that the plan recorded, and why
   `genericrestapi` becomes a project of the adapters repository that other adapters depend on. Partly supersedes
   0061, 0062 and 0064. Its amendment of 2026-12-09 records that 0073 replaces its text that names a uv workspace

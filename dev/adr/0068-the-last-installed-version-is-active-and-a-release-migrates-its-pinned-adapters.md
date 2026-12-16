@@ -182,4 +182,4 @@ still installs nothing in a new deployment; it replaces an active version instal
 repository and directory when that version cannot run under the release. The release check runs over the
 real entries in the CI job `maintained-adapters` and in `uv run invoke tests.tests-maintained-adapters`
 (marker `integration`); the offline unit tier checks only the shape of the list. The body above is unchanged;
-where it says the list ships empty and that no CI job checks it, this amendment takes precedence.
+where the 2026-12-08 amendment says the list ships empty and that no CI job checks it, this amendment takes precedence.

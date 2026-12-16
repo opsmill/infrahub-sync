@@ -112,8 +112,9 @@ the machine where it runs:
   `infrahub_sync/configuration/conversion_declarations.py`, called by `_conversion_declarations` in
   `infrahub_sync/cli.py`). The declaration of the Infrahub adapter comes from the Sync package. A
   configuration whose adapters are all part of Sync needs no Sync API. The rule of the decision above
-  that the command does not call the Sync API no longer holds; the rule that it never reads a
-  credential value still holds.
+  that the command does not call the Sync API no longer holds, and neither does the rule that it opens
+  no network connection except with `--live-schema`; the rule that it never reads a credential value
+  still holds.
 - **New names.** The file that this record calls a package is now called a sync configuration. The
   check that runs before the command writes parses the result with `parse_sync_configuration`
   (`infrahub_sync/configuration/models.py`) in place of `parse_configuration_package`, then runs

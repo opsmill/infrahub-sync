@@ -5,7 +5,7 @@
 # The defaults, the `admin` password and token, the encryption key and the worker token
 # included, are written in this file and are the same in every deployment. Replace them in a
 # `.env` file beside this file before the deployment holds real data.
-# Every setting is described at https://docs.infrahub.app/sync (Reference > Service settings).
+# Every setting is described at https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/docs/docs/reference/service-settings.mdx (Service settings).
 
 # The writable directories of the Sync image, owned by its runtime user.
 x-sync-scratch: &sync-scratch
