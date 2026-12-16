@@ -1,0 +1,19 @@
+dev/adr/0061-only-registered-code-runs-in-a-run.md
+  s_0873021aeb25a3::t_a1d795ca32c4cb 4,116-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "edf442911ce7801970839dd83121d8dc61f080e9",
+  "prompts": {},
+  "sessions": {
+    "s_0873021aeb25a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9ddde52-6b8b-4c1e-a625-242a77188a74",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
