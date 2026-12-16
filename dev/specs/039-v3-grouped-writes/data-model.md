@@ -115,7 +115,8 @@ Invariant on a completed apply: unchanged (`applied ∪ skipped deletes` equals 
 ## Run summary and failure record
 
 `as_summary_keys()` adds `failed_operations` (list of objects with the fields above, `identity` included),
-`unconfirmed_operations`, `last_sent_position` and, since 2026-12-15, `transient_resends`. The failure record of the service stores the same keys.
+`unconfirmed_operations`, `last_sent_position` and, since 2026-12-15, `transient_resends`. The failure record of the service stores the same keys,
+and, since the second code review of 2026-12-16, `carried_last_sent_position` (contracts/apply-record.md).
 Each key is always present, as today. A record written before this change has none of them; readers treat
 an absent key as an empty list or `None`.
 
@@ -138,6 +139,12 @@ The column is JSON, so no migration.
     3. when the last save is known to have succeeded: the 500th create or update after the start, plus
        `group_span` more; the distance limit of the grouped loop makes this a bound (independent review E4);
     4. otherwise every remaining operation.
+- The end is never before the highest position an earlier write execution of the run sent (second code review
+  of 2026-12-16): the largest of `carried_last_sent_position` in the latest record and the
+  `last_sent_position` and `carried_last_sent_position` of every earlier record still stored. Those
+  operations may have been written while no commit marker passed them. A position at or before the marker
+  changes nothing, because the window starts after the marker. For example: a first apply sent up to position
+  99 and saved the marker at 19; a resume sent up to 39 and failed; the window is 20 to 99.
 
 ## Settings of the Infrahub destination
 

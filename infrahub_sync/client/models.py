@@ -1632,6 +1632,10 @@ class StageFailureResource(_ResourceModel):
     failed_operations: tuple[FailedOperationResource, ...] = ()
     unconfirmed_operations: tuple[str, ...] = ()
     last_sent_position: int | None = Field(default=None, ge=0)
+    # The highest plan position an earlier write execution of the run sent, carried by this record
+    # because a later execution of the same purpose replaces the earlier record. `None` when no
+    # earlier execution named one, and in a record written before this field existed.
+    carried_last_sent_position: int | None = Field(default=None, ge=0)
     # The writes sent again, alone, after a transient database error (the product owner's decision of
     # 2026-12-15). 0 in a record written before this change.
     transient_resends: int = Field(default=0, ge=0)

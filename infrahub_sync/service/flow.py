@@ -196,7 +196,7 @@ from .models import PlanResource
 from .orchestration import SERVICE_FLOW_NAME, run_name
 from .plan_step import StorePlanStepObserver
 from .read_progress import StoreSideReadObserver, record_waiting
-from .resume_view import uncertain_positions
+from .resume_view import earlier_last_sent_position, uncertain_positions
 from .run_artifact import publish_run_artifact
 from .schedule_admission import EarlierProposedChangesUnreadableError, admit_scheduled_start
 from .scratch import StageScratch, stage_scratch
@@ -2467,6 +2467,11 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         # same purpose that never records a failure leaves this record in place (spec 016,
         # research R11). The progress view uses a record only when it names the latest write.
         evidence["flow_run_id"] = flow_run_id
+        if stage != "verify":
+            # The highest position an earlier write execution of the run sent: a later execution of
+            # the same purpose replaces that execution's record, so this one carries what it named
+            # (second code review of 2026-12-16, data-model.md "Uncertain window").
+            evidence["carried_last_sent_position"] = earlier_last_sent_position(stored, flow_run_id)
         results: dict[str, Any] = {f"{stage}_failure": evidence}
         if left_out is not None:
             results["left_out"] = left_out

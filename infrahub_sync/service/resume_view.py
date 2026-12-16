@@ -44,6 +44,7 @@ def uncertain_window(  # one keyword per input of the window's rules
     last_save_failed: bool,
     last_sent_index: int | None = None,
     group_span: int = 1,
+    carried_sent_index: int | None = None,
 ) -> range:
     """Return the positions of the operations that may or may not have reached the destination.
 
@@ -63,6 +64,10 @@ def uncertain_window(  # one keyword per input of the window's rules
        not answered, and a recorded delete is not a commit; the recorded deletes between them are
        inside the window;
     4. otherwise at the end of the plan (critique E3, FR-005, research R11).
+
+    `carried_sent_index` is the highest position an earlier write execution of the run sent
+    (`earlier_last_sent_position`). The window never ends before it: those operations may have
+    been written while no commit marker passed them (second code review of 2026-12-16).
     """
     total = len(writes)
     start = min(total, 0 if position is None else position + 1)
@@ -78,6 +83,8 @@ def uncertain_window(  # one keyword per input of the window's rules
             if writes[end]:
                 commits += 1
             end += 1
+    if carried_sent_index is not None:
+        end = max(end, min(total, carried_sent_index + 1))
     return range(start, end)
 
 
@@ -197,6 +204,35 @@ def _not_applied_ids(failure: Mapping[str, object]) -> list[str]:
     return ids
 
 
+def _sent_position(value: object) -> int | None:
+    """A position a failure record names, or `None` when it names none."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def earlier_last_sent_position(run: ProductRun, flow_run_id: str | None) -> int | None:
+    """The highest position a write execution before `flow_run_id` sent, by the failure records still stored.
+
+    Each record counts its own `last_sent_position` and the `carried_last_sent_position` it
+    carried from the executions before it. Results are merged by purpose, so a later execution
+    of the same purpose replaces an earlier one's record; the position each record carries keeps
+    what the replaced record named. `None` when no earlier record names a position.
+    """
+    positions: list[int] = []
+    for link in run.prefect_executions:
+        if link.flow_run_id == flow_run_id:
+            break
+        if link.purpose not in WRITE_PURPOSES:
+            continue
+        failure = _failure_of(run, link)
+        if failure is None:
+            continue
+        for key in ("last_sent_position", "carried_last_sent_position"):
+            position = _sent_position(failure.get(key))
+            if position is not None:
+                positions.append(position)
+    return max(positions, default=None)
+
+
 def uncertain_positions(run: ProductRun, operations: Sequence[tuple[str, str]]) -> range:
     """The uncertain window of an interrupted run, over the saved plan's operations in stored order.
 
@@ -204,7 +240,9 @@ def uncertain_positions(run: ProductRun, operations: Sequence[tuple[str, str]]) 
     the one named by the failure record the latest write execution wrote itself.
 
     Whether the last save succeeded follows research R11 (`_last_save_succeeded`). When it
-    is not known to have succeeded, every remaining operation is uncertain.
+    is not known to have succeeded, every remaining operation is uncertain. The window also
+    covers what an earlier write execution sent past the marker: the largest of the position
+    the latest record carries and the positions the earlier records still stored name.
     """
     marker = run_apply_progress(run)
     position = None if marker is None else marker.position
@@ -223,6 +261,14 @@ def uncertain_positions(run: ProductRun, operations: Sequence[tuple[str, str]]) 
     group_span = 1 if own_marker is None or own_marker.group_span is None else own_marker.group_span
     last_save_failed = not _last_save_succeeded(latest, failure, operations)
     writes = [action != "delete" for _operation_id, action in operations]
+    carried = [
+        value
+        for value in (
+            None if failure is None else _sent_position(failure.get("carried_last_sent_position")),
+            earlier_last_sent_position(run, None if latest is None else latest.flow_run_id),
+        )
+        if value is not None
+    ]
     return uncertain_window(
         position,
         writes,
@@ -230,6 +276,7 @@ def uncertain_positions(run: ProductRun, operations: Sequence[tuple[str, str]]) 
         last_save_failed=last_save_failed,
         last_sent_index=last_sent_index,
         group_span=group_span,
+        carried_sent_index=max(carried, default=None),
     )
 
 

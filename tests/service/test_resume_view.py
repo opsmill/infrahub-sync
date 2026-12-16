@@ -17,6 +17,7 @@ from infrahub_sync.product_store import ApplyProgress, PrefectExecutionLink, Pro
 from infrahub_sync.service.resume_view import (
     UNCERTAIN_AFTER_SUCCESSFUL_SAVE,
     _last_save_succeeded,  # noqa: PLC2701  # the rule under test
+    earlier_last_sent_position,
     uncertain_positions,
     uncertain_window,
 )
@@ -181,3 +182,108 @@ def test_a_record_without_a_failing_operation_compares_the_marker_with_the_last_
     run = _run(failure=failure)
 
     assert _last_save_succeeded(run.prefect_executions[-1], failure, OPERATIONS) is True
+
+
+# --- positions an earlier execution sent past the marker (second code review of 2026-12-16) ----
+
+
+def _execution(flow_run_id: str, purpose: str) -> PrefectExecutionLink:
+    """A write execution that saved `MARKER` and was interrupted."""
+    return PrefectExecutionLink(
+        flow_run_id=flow_run_id,
+        purpose=purpose,
+        attempt=1,
+        terminal_at=SAVED_AT,
+        terminal_state="interrupted",
+        terminal_outcome="ambiguous",
+        apply_progress=ApplyProgress(
+            position=MARKER, operation_id=_operation_id(MARKER), total=TOTAL, saved_at=SAVED_AT
+        ),
+    )
+
+
+def _sent_to(flow_run_id: str, last_sent: int, **extra: Any) -> dict[str, Any]:  # noqa: ANN401
+    """The failure record of an execution that failed at position 25 after sending up to `last_sent`."""
+    return {
+        "flow_run_id": flow_run_id,
+        "error_type": "OperationApplyFailedError",
+        "failed_operation": _operation_id(25),
+        "applied_operations": _applied(range(MARKER + 1)),
+        "last_sent_position": last_sent,
+        **extra,
+    }
+
+
+def _runs_of(executions: tuple[PrefectExecutionLink, ...], results: dict[str, Any]) -> ProductRun:
+    return ProductRun(
+        run_id="interrupted-run",
+        operation="plan",
+        configuration_reference="config@1",
+        started_at=SAVED_AT,
+        phase="resume-interrupted",
+        reconciliation_required=True,
+        results=results,
+        prefect_executions=executions,
+    )
+
+
+def test_an_interrupted_resume_keeps_the_positions_the_first_apply_sent_past_the_marker() -> None:
+    """The first apply sent to 99 with the marker at 19; the resume sent to 39 and failed: 20 to 99 stay uncertain."""
+    run = _runs_of(
+        (_execution("first-apply", "apply"), _execution("first-resume", "resume")),
+        {"apply_failure": _sent_to("first-apply", 99), "resume_failure": _sent_to("first-resume", 39)},
+    )
+
+    assert uncertain_positions(run, OPERATIONS) == range(20, 100)
+
+
+def test_a_second_interrupted_resume_keeps_what_the_first_resume_sent_through_its_carried_position() -> None:
+    """The second resume's record replaced the first one's, so the position it carried keeps 100 to 120."""
+    run = _runs_of(
+        (
+            _execution("first-apply", "apply"),
+            _execution("first-resume", "resume"),
+            _execution("second-resume", "resume"),
+        ),
+        {
+            "apply_failure": _sent_to("first-apply", 99),
+            "resume_failure": _sent_to("second-resume", 45, carried_last_sent_position=120),
+        },
+    )
+
+    assert uncertain_positions(run, OPERATIONS) == range(20, 121)
+
+
+def test_the_position_a_failing_execution_carries_is_the_largest_its_earlier_executions_sent() -> None:
+    """What `flow.py` stores in the second resume's record, before that record replaces the first resume's."""
+    run = _runs_of(
+        (
+            _execution("first-apply", "apply"),
+            _execution("first-resume", "resume"),
+            _execution("second-resume", "resume"),
+        ),
+        {"apply_failure": _sent_to("first-apply", 99), "resume_failure": _sent_to("first-resume", 120)},
+    )
+
+    assert earlier_last_sent_position(run, "second-resume") == 120
+    assert earlier_last_sent_position(run, "first-resume") == 99
+    assert earlier_last_sent_position(run, "first-apply") is None
+
+
+def test_a_carried_position_the_marker_passed_does_not_widen_the_window() -> None:
+    run = _runs_of(
+        (_execution("first-apply", "apply"), _execution("first-resume", "resume")),
+        {"apply_failure": _sent_to("first-apply", 10), "resume_failure": _sent_to("first-resume", 39)},
+    )
+
+    assert uncertain_positions(run, OPERATIONS) == range(20, 40)
+
+
+def test_a_carried_position_does_not_shorten_a_window_that_runs_to_the_end_of_the_plan() -> None:
+    """A latest execution that recorded no failure after a failed save leaves every remaining operation uncertain."""
+    run = _runs_of(
+        (_execution("first-apply", "apply"), _execution("killed-resume", "resume")),
+        {"apply_failure": _sent_to("first-apply", 99)},
+    )
+
+    assert uncertain_positions(run, OPERATIONS) == range(20, TOTAL)

@@ -654,6 +654,17 @@ T028.
 - `_last_save_succeeded` takes the plan's operations, to find the highest applied position below the first
   failed or unconfirmed operation of the record.
 
+**Second code review of 2026-12-16**: the window's end came only from the latest write execution's record.
+When a first apply sent up to position 99 with the marker at 19, and a resume then sent up to 39 and failed,
+the window was 20 to 39, and positions 40 to 99, which the first apply may have written, were left out. The
+end is now never before the highest position an earlier write execution sent and the marker has not passed.
+The failure records are stored by purpose, so a second resume replaces the first resume's record; reading the
+stored records alone would lose what the first resume sent. So each write execution's failure record carries
+`carried_last_sent_position`, the highest position the records stored before it name, its own carried
+position included, and the view takes the largest of that position and the earlier records still stored. It
+is a floor on the end, not a replacement of `last_sent_position`: a latest execution that recorded no failure
+still leaves every remaining operation uncertain.
+
 **Alternatives**: keep one `failed_operation`. Rejected: a group can fail on several operations, and the
 others in flight can be confirmed or not; the operator must read each from the run (constitution II).
 

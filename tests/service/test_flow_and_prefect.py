@@ -646,6 +646,8 @@ def test_service_apply_failure_retains_partial_write_evidence(
         "active_run_id": None,
         # The execution that wrote the record (spec 016, research R11).
         "flow_run_id": stored.prefect_executions[0].flow_run_id,
+        # No earlier write execution sent anything (spec 039, second code review of 2026-12-16).
+        "carried_last_sent_position": None,
     }
     assert stored.prefect_executions[0].terminal_state == "interrupted"
 
@@ -1447,6 +1449,7 @@ def test_a_named_operation_not_written_beside_an_unconfirmed_one_is_ambiguous(
     assert stored.phase == "apply-interrupted"
     assert evidence["unconfirmed_operations"] == ["op-second"]
     assert evidence["last_sent_position"] == 41
+    assert evidence["carried_last_sent_position"] is None, "No earlier write execution sent anything."
     assert evidence["transient_resends"] == 2
     assert [failed["operation_id"] for failed in evidence["failed_operations"]] == ["op-first"]
     for key in ("failed_operations", "unconfirmed_operations", "last_sent_position", "transient_resends"):

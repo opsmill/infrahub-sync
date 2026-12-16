@@ -58,6 +58,14 @@ The failure record of an apply, `sync` or resume execution holds the new keys be
 `interrupted`/`ambiguous` when `may_have_partially_written` is true, as today; it is now true also for an
 unconfirmed operation.
 
+The failure record of an apply, `sync` or resume execution also holds `carried_last_sent_position` (added on
+2026-12-16, second code review): the highest plan position that an earlier write execution of the same run
+sent, read from the failure records stored when this one is written, each with the position it carried
+itself (`resume_view.earlier_last_sent_position`). `null` when no earlier execution named a position. The
+records are stored by purpose, so a second resume replaces the first resume's record; this key keeps what the
+replaced record named. It is not a key of the run summary, and a record written before it existed has none:
+readers treat an absent key as `null`.
+
 ## CLI
 
 `infrahub-sync runs show` (and the failure line of `apply` / `sync`) prints, after the existing "failed
