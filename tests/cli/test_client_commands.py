@@ -2395,7 +2395,8 @@ def test_a_verify_of_an_interrupted_run_prints_each_operations_state_and_the_ove
         "operation op_0000000000000002 DcimDevice update: differs",
         "operation op_0000000000000003 DcimInterface create: missing",
         *truncation_lines,
-        "note: runs resume writes the plan's values over every operation reported as differs",
+        "note: runs resume writes the plan's values over every update reported as differs, "
+        "and over the node of a create only when this import wrote that node",
     ]
 
 

@@ -2522,7 +2522,8 @@ def _echo_verification_operations(verification: dict[str, Any]) -> None:
 
     One `operation ID KIND ACTION: STATE` line per reported operation, the count the report
     left out when it was truncated, and, whenever there is a report, the note that a resume
-    writes the plan's values over every operation reported as differs.
+    writes the plan's values over every update reported as differs, and over the node of a
+    create only when this import wrote that node.
     """
     operations = verification.get("operations")
     if not isinstance(operations, list):
@@ -2538,7 +2539,10 @@ def _echo_verification_operations(verification: dict[str, Any]) -> None:
     truncated = verification.get("operations_truncated")
     if isinstance(truncated, int) and not isinstance(truncated, bool) and truncated > 0:
         typer.echo(f"operations not reported: {truncated}")
-    typer.echo("note: runs resume writes the plan's values over every operation reported as differs")
+    typer.echo(
+        "note: runs resume writes the plan's values over every update reported as differs, "
+        "and over the node of a create only when this import wrote that node"
+    )
 
 
 @app.command("whoami")
@@ -2728,7 +2732,10 @@ def runs_resume(
     """Resume an interrupted apply from the run's saved position, after a `verify` passed.
 
     The resume applies the rest of the run's saved plan in a new execution on the same run. It writes
-    the plan's values over every operation that `verify` reported as differing from the plan.
+    the plan's values over every update that `verify` reported as differing from the plan. On an
+    Infrahub destination, it reads before each create whether a node already holds the create's
+    key: it creates the node when none does, writes over the node when this import wrote it, and
+    otherwise refuses the create before it writes anything.
     """
     with _client_errors():
         client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)

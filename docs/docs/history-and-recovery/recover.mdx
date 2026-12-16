@@ -176,7 +176,7 @@ The command prints one line for each reported change:
 operation OPERATION_ID DcimInterface create: matches
 operation OPERATION_ID DcimInterface update: differs
 operation OPERATION_ID DcimInterface create: missing
-note: runs resume writes the plan's values over every operation reported as differs
+note: runs resume writes the plan's values over every update reported as differs, and over the node of a create only when this import wrote that node
 ```
 
   </TabItem>
@@ -214,7 +214,15 @@ When the verification ends, `GET /api/runs/$RUN_ID` returns the report under `re
 
 `matches` means the node already holds the planned values, `differs` means the node exists with other values, and `missing` means the node does not exist. `verify` reports at most 2,000 changes and prints `operations not reported: COUNT` for the rest. A result of `differs` does not make `verify` fail. `verify` fails when a check fails, or when it cannot read the nodes from the destination.
 
-A resume writes the plan's values over every node reported as `differs`, including a change that someone made in Infrahub after the plan was created. To keep that change, do not resume: create a new plan.
+A resume writes the plan's values over every node that an update reported as `differs`, including a change that someone made in Infrahub after the plan was created. To keep that change, do not resume: create a new plan.
+
+Before each create, whatever its result, the resume reads whether a node already holds the create's key. It creates the node when no node holds the key, and writes the plan's values over the node when this import wrote it. It refuses the create before it writes anything, and the resume stops, when:
+
+- the node exists in Infrahub and this import did not write it;
+- several nodes hold the key, so the resume cannot tell which one to update;
+- the resume cannot read whether a node holds the key, for example because a value of the key is empty or names a peer that does not resolve to one node.
+
+After such a refusal, create a new plan. [A create of a node that already exists](../integrations/infrahub.mdx#a-create-of-a-node-that-already-exists) gives the next action for each case.
 
 When the destination is not Infrahub, `verify` runs the checks that precede a write but reports no per-change result, because only the Infrahub adapter reads the nodes of a plan. You then decide from the destination itself whether to resume or to create a new plan.
 
@@ -340,7 +348,7 @@ When Sync does not resume a sync, the block says `not started` with the reason, 
 | `no-progress` | The previous automatic resume did not move the saved position forward. |
 | `limit-reached` | The sync already received three automatic resumes. |
 | `check-failed` | The check failed, for example because the destination was unreachable, or it did not compare the changes with the destination, as for a destination other than Infrahub. The reason names the cause. |
-| `check-found-differs` | The check reported one or more nodes as `differs`. A resume would write the plan's values over them, so a person reviews them. |
+| `check-found-differs` | The check reported one or more nodes as `differs`. A resume could write the plan's values over them, so a person reviews them. |
 | `not-picked-up` | No worker picked up the check or the resume in time. |
 | `refused` | The Sync API refused the check or the resume, for example because a condition of `runs resume` was not met. The reason names the code. |
 | `person-took-over` | A person ran `verify` or `runs resume` while Sync waited for a live worker. |
@@ -348,7 +356,7 @@ When Sync does not resume a sync, the block says `not started` with the reason, 
 ### Limits of automatic resume
 
 - A sync receives at most three automatic resumes. A resume that Sync submitted counts, also when no worker picked it up. A resume that a person starts does not count, and a person can still resume the sync after the limit.
-- The check reads at most 2,000 uncertain changes. A node that differs among the changes it left out is not found, and the resume writes the plan's values over it. The block prints the count as `not checked`.
+- The check reads at most 2,000 uncertain changes. A node that differs among the changes it left out is not found, and the resume writes the plan's values over it, unless the change is a create that the resume refuses, as described in [Check the changes with an unknown result](#check-the-changes-with-an-unknown-result). The block prints the count as `not checked`.
 - Every condition of `runs resume` applies: the checksum, the checks before the first write and the confirmation of left-out records. The confirmation is taken from the interrupted write: an `apply` or a resume confirmed it, a scheduled `sync` follows the schedule's `write_when_left_out`, and a manual `sync` did not confirm it.
 - While Sync waits for or runs an automatic resume of a scheduled sync, the schedule counts the sync as in progress for its overlap policy. It counts the sync once, when the last automatic resume ends: as succeeded when the plan is applied, and as one failed sync when Sync does not resume it or the resume fails.
 

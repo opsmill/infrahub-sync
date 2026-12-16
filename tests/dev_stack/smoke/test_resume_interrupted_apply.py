@@ -189,7 +189,10 @@ def test_a_killed_apply_resumes_to_the_state_of_an_uninterrupted_apply(smoke_env
         smoke_env, "verify", run_id, "--reason", REASON, artifacts=artifacts, artifact_name="verify"
     )
     assert verified.returncode == 0, f"{verified.stdout}\n{verified.stderr}"
-    assert "note: runs resume writes the plan's values over every operation reported as differs" in verified.stdout
+    assert (
+        "note: runs resume writes the plan's values over every update reported as differs, "
+        "and over the node of a create only when this import wrote that node"
+    ) in verified.stdout
 
     run_cli(
         smoke_env,

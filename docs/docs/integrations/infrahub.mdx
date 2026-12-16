@@ -185,7 +185,11 @@ A resume of an interrupted run reads, before each create, whether a node already
 
 - when no node holds it, the resume creates the node;
 - when the node holds the source of this import on its key values, the resume updates that node;
-- when the node holds another source or none, the resume refuses the operation before it writes anything: the node exists in Infrahub and this import did not write it. Make a new plan, which records it as an update.
+- when the node holds another source or none, the resume refuses the operation before it writes anything: the node exists in Infrahub and this import did not write it. Make a new plan, which records it as an update;
+- when several nodes hold the key, the resume refuses the operation before it writes anything, because it cannot tell which node to update. Remove the duplicate nodes in Infrahub, or make a new plan;
+- when the resume cannot read whether a node holds the key, for example because a value of the key is empty or names a peer that does not resolve to one node, it refuses the operation before it writes anything. Make a new plan.
+
+The resume reads this for every create, whatever `verify` reported for it.
 
 ### Connection
 
