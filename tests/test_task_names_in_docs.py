@@ -1,7 +1,8 @@
 """No workflow, page or agent guide runs a task name the Invoke rename removed.
 
 `dev/specs/archive/008-prefect-from-sync-image/contracts/invoke-tasks.md` lists the removed names.
-The versioned 2.x documentation describes the earlier release and is not searched.
+The versioned 2.x documentation describes the earlier release and is not searched. The release notes
+are not searched either: a release note records the tasks that its release removed by name.
 """
 
 from __future__ import annotations
@@ -12,12 +13,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+RELEASE_NOTES = ROOT / "docs" / "docs" / "release-notes"
 
 SEARCHED = (
     *sorted((ROOT / ".github").rglob("*.yml")),
     *sorted((ROOT / ".github").rglob("*.py")),
-    *sorted((ROOT / "docs" / "docs").rglob("*.md")),
-    *sorted((ROOT / "docs" / "docs").rglob("*.mdx")),
+    *sorted(path for path in (ROOT / "docs" / "docs").rglob("*.md") if RELEASE_NOTES not in path.parents),
+    *sorted(path for path in (ROOT / "docs" / "docs").rglob("*.mdx") if RELEASE_NOTES not in path.parents),
     ROOT / "docs" / "sidebars.ts",
     ROOT / "AGENTS.md",
     ROOT / "README.md",
