@@ -77,7 +77,7 @@ Both settings below are read by `sync-api`.
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
-| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | `infrahub-sync-admin-token`, public: replace it before the installation holds real data | One API token of the `admin` account: at least 16 printable ASCII characters with no space at either end, not starting with `ifs_pat_` or `ifs_ses_`. Empty means `admin` has no API token. `sync-api` applies it at each start. |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | `infrahub-sync-admin-token`, public: replace it before the installation holds real data | One API token of the `admin` account: at least 16 printable ASCII characters with no space at either end, not starting with `ifs_pat_` or `ifs_ses_`. In the Compose file, an empty value takes the default, so `admin` always has an API token there; only the Helm chart treats an empty value as no token. `sync-api` applies it at each start. |
 | `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` | `28800` (8 hours) | The number of seconds without activity after which a sign-in session ends. A whole number from 60 to 999999999999. Empty means the default. |
 
 The environment defines the `admin` and `worker` accounts. The API and the CLI refuse every change to the password, the tokens, the level or the state of `admin`, so its password and its token change only through these variables and a restart of `sync-api`. `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`, which defined the callers in earlier releases, is no longer read. A process that still has it starts and ignores it.

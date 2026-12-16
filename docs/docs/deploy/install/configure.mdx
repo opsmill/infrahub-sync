@@ -219,7 +219,7 @@ included.
 </Tabs>
 
 At its next start, the Sync API stores the new password and ends every sign-in session of `admin`
-when the password changed. It replaces the `admin` token, or removes it when the variable is empty,
+when the password changed. It replaces the `admin` token, or removes it when the variable is empty on Kubernetes (Docker Compose gives an empty value the default token),
 and it ends a refusal after repeated failed sign-ins for `admin`. No other account changes. You change
 other accounts through the CLI or the Sync API; see [Manage accounts](../security/accounts.mdx).
 
