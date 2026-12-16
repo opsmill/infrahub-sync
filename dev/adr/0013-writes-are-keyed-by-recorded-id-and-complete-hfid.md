@@ -68,7 +68,9 @@ is covered — the destination refuses the duplicate there — and refused other
 projecting onto one destination human-friendly ID are refused rather than silently converged.
 
 **The private-render gate is gone**, with `_require_keyed_render`, `UnkeyedWriteRefusedError` and the
-tests that pinned them. No product code reads a private SDK render.
+tests that pinned them. No product code checks a write against a private SDK render. The write
+path still renders each mutation through two private SDK methods, `_generate_input_data(exclude_hfid=True)`
+and `_generate_mutation_query()`.
 
 The two keying mechanisms are not symmetric, and that asymmetry is the point: an update can be keyed
 by something the plan recorded, a create cannot. Every condition that refuses a create therefore stays
