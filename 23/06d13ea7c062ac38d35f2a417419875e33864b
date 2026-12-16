@@ -1,0 +1,50 @@
+tests/service/test_flow_and_prefect.py
+  s_a2212dc4701636::t_5e7199dfaa5162 649-650
+  s_ad2af3b268bcf8::t_057b4f5fcb0666 1452
+dev/specs/039-v3-grouped-writes/contracts/apply-record.md
+  s_ad2af3b268bcf8::t_833ceb7d2d612a 61-68
+dev/specs/039-v3-grouped-writes/data-model.md
+  s_ad2af3b268bcf8::t_1ad8c003b89caa 118-119,142-147
+dev/specs/039-v3-grouped-writes/research.md
+  s_ad2af3b268bcf8::t_7b027d3fb1e5e0 657-667
+infrahub_sync/client/models.py
+  s_ad2af3b268bcf8::t_63ceded591a841 1635-1638
+infrahub_sync/service/flow.py
+  s_ad2af3b268bcf8::t_1114229cb1f75d 199,2470-2474
+infrahub_sync/service/resume_view.py
+  s_cf4bc2ce3b5482::t_4d7f13842df40c 47,67-70,86-87,207-235,243-245,264-271,279
+tests/service/test_resume_view.py
+  s_ad2af3b268bcf8::t_fc699a71daf579 20,185-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2306d13ea7c062ac38d35f2a417419875e33864b",
+  "prompts": {},
+  "sessions": {
+    "s_a2212dc4701636": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98e06a18-b370-4a90-8a67-02a217bc1e73",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_ad2af3b268bcf8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a9810b19627ffba9c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_cf4bc2ce3b5482": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7863616a-67ac-4142-9bd1-583efe1eb2cc",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
