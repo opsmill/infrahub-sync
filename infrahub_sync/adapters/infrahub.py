@@ -3219,18 +3219,27 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         a confirmed write is applied, a refusal stays a refusal with `wrote = None`, and a request
         that fails leaves the write unconfirmed. When the resends are used up, or the stop signal
         is set, the last refusal stands.
+
+        `answer.resends` counts only a resend that Infrahub answered: not a resend whose transport
+        failed, and not one answered only with a shed HTTP 429, which no handler read.
         """
         for attempt in range(TRANSIENT_RESEND_LIMIT):
             if stop.wait(_transient_resend_wait(attempt)):
                 return
             query, variables = _render_group_request([write])
-            answer.resends += 1
             try:
                 response = self._post_mutation(query=query, variables=variables, tracker=_GROUP_TRACKER, stop=stop)
-                body = _decode_mutation_answer(response)
             except _ShedAnswerError:
                 # No handler ran, so the resend wrote nothing either: the refusal of the last answer stands.
                 return
+            except (InfrahubSDKError, httpx.HTTPError) as exc:
+                answer.leave_unconfirmed(
+                    write, f"The resend after a transient database error failed: {type(exc).__name__}.", exc
+                )
+                return
+            answer.resends += 1
+            try:
+                body = _decode_mutation_answer(response)
             except (InfrahubSDKError, httpx.HTTPError) as exc:
                 answer.leave_unconfirmed(
                     write, f"The resend after a transient database error failed: {type(exc).__name__}.", exc

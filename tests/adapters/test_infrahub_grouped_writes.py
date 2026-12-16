@@ -1352,10 +1352,35 @@ def test_a_transient_resend_that_fails_in_transport_leaves_the_write_unconfirmed
     outcome = adapter.send_planned_group(writes, RecordingStop())
 
     assert len(transport.requests) == 2
-    assert outcome.resends == 1
+    assert outcome.resends == 0, "A resend whose transport failed got no answer, so it is not counted."
     assert set(outcome.unconfirmed) == {1}
     assert 1 not in outcome.refused
     assert outcome.confirmed == {0: "id-m0", 2: "id-m2"}
+
+
+def test_a_transient_resend_answered_only_with_a_shed_http_429_is_not_counted() -> None:
+    adapter, transport, peers = adapter_with(transport=MutationTransport(_database_error("m1"), _shed("0")))
+    adapter.write_settings = {"rate_limit_max_retries": 0}
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert len(transport.requests) == 2
+    assert outcome.resends == 0, "Infrahub shed the resend before any handler ran, so it is not counted."
+    assert outcome.refused == {1: Refusal(message=OUTDATED, wrote=None)}
+
+
+def test_a_transient_resend_answered_with_an_http_error_status_is_counted() -> None:
+    """An answer that is not shed counts, whatever its status: the resend reached Infrahub."""
+    adapter, _transport, peers = adapter_with(
+        transport=MutationTransport(_database_error("m1"), _answer(502, text="Bad gateway"))
+    )
+    writes = [prepare(adapter, site_create(f"site-{index}"), peers, index) for index in range(3)]
+
+    outcome = adapter.send_planned_group(writes, RecordingStop())
+
+    assert outcome.resends == 1
+    assert set(outcome.unconfirmed) == {1}
 
 
 def test_a_transient_resend_refused_otherwise_is_refused_with_its_new_message() -> None:

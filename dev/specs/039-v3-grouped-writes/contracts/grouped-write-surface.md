@@ -98,7 +98,8 @@ mutation ($v1: ..., $v2: ...) {
   that of a Neo4j transient error class (research R1, today only `Neo.TransientError.Transaction.Outdated`),
   and whose `PreparedWrite.transient_resend` is true, is sent again alone, as alias `m0` of a request of
   its own, at most 3 times, after `stop.wait` of 0.25 s to 0.5 s, 0.5 s to 1 s, then 1 s to 2 s (spec D15,
-  2026-12-15). Each resend is read as a group of one and counted in `GroupOutcome.resends`. A write still
+  2026-12-15). Each resend is read as a group of one. `GroupOutcome.resends` counts a resend that Infrahub
+  answered, not one whose transport failed or that was answered only with a shed HTTP 429. A write still
   refused keeps the refusal of its last answer, with `wrote = None`; a resend that fails in transport leaves
   the write unconfirmed; the stop signal ends the resends and the last refusal stands. The deltas of a
   confirmed `Update` follow its confirmed resend. An error in a whole-request answer that names no alias is

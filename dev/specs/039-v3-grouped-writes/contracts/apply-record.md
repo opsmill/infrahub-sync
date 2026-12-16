@@ -28,7 +28,8 @@ New keys, always present:
 - `failed_operations` and `unconfirmed_operations` are in plan order; empty lists when nothing failed.
 - `last_sent_position` is `null` when the execution sent nothing.
 - `transient_resends` (added on 2026-12-15, spec D15) counts the requests that sent one write again, alone,
-  after Infrahub refused it with a transient database error; 0 when there were none.
+  after Infrahub refused it with a transient database error, and that Infrahub answered: a resend whose
+  transport failed, or that was answered only with a shed HTTP 429, is not counted. 0 when there were none.
 - `message` is Infrahub's message for the alias, or the refusal's message. It never holds the request's
   variables.
 - Infrahub's wording of a message is not part of this contract.
