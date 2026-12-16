@@ -257,8 +257,11 @@ class GroupedWriteDestination(Protocol):
         """Send one request with one aliased mutation per write, then the deltas of each confirmed `Update`.
 
         May run on a worker thread. Reads `stop` before every request it sends and sends
-        nothing once it is set. Touches no resolver, progress observer or write lock. Returns an
-        outcome for every write it received; raises only for a defect.
+        nothing once it is set. Waits before a resend with `stop.wait(delay)` and sends the resend
+        only when that wait returns false: the engine's signal proves the write lock again at the
+        end of the wait, and returns true when it is lost. Touches no resolver, progress observer
+        or write lock itself. Returns an outcome for every write it received; raises only for a
+        defect.
         """
 
     def existing_create_ids(

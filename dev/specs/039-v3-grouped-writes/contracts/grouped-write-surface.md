@@ -27,9 +27,12 @@ class GroupedWriteDestination(Protocol):
 - `send_planned_group` may run on a worker thread. It sends one request with one aliased mutation per write
   (`m0`, `m1`, ...), then the deltas of each confirmed `Update`, also when another alias of the group was
   refused. It reads `stop` before every request it sends (the group, each delta page, each resend after a
-  shed HTTP 429 or a transient database error) and sends nothing once it is set; a wait before a resend is `stop.wait(delay)`.
-  A group not sent because `stop` is set is refused with `wrote = False` and `sent = False`. It does not
-  touch the resolver, the progress observer or the write lock. It returns a `GroupOutcome` for every write it
+  shed HTTP 429 or a transient database error) and sends nothing once it is set; a wait before a resend is `stop.wait(delay)`,
+  and the resend is sent only when that wait returns false. The engine's signal proves the write lock again
+  when the wait ends without the signal, and returns true when the lock is lost (second code review of
+  2026-12-16, research R8). A group not sent because `stop` is set is refused with `wrote = False` and
+  `sent = False`. It does not touch the resolver or the progress observer, and does not call the write lock
+  itself. It returns a `GroupOutcome` for every write it
   received; it raises only for a defect.
 - A write with `alone = True` is always the only write of its group.
 - `GroupOutcome.errors` holds, for each refused or unconfirmed write, the exception the one-at-a-time
@@ -124,5 +127,8 @@ raise the same errors.
 
 The engine owns the stop signal. It sets it on an interrupt, a defect or a lost write lock, not on an
 operational failure of a group or `should_stop()` (research R8), and returns or raises only after every
-running group returned (spec FR-011a). It submits no
+running group returned (spec FR-011a). The signal it passes proves the write lock at the end of every
+`stop.wait(delay)` that the signal did not end, under the same lock as the proof before each group, so a
+resend never goes out after the lock is lost. A loss found there sets the signal, and the engine raises the
+error of that proof after the running groups returned, with the record. It submits no
 group past the distance limit of spec FR-004.

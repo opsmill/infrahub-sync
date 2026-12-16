@@ -518,9 +518,10 @@ assumption and to state the longest wait.
 - `rate_limit_retry_enabled: false` turns the adapter's resend off: a shed 429 then refuses the group at once,
   with `wrote = False`.
 
-During that wait the dispatching thread runs no write-lock check for the waiting group: the check that
-authorized it stays the last one until the next group is submitted, as today, where one upsert could wait in
-the SDK's loop (10 × 60 s at the SDK's defaults). The new ADR records the longest wait (R13).
+During that wait the dispatching thread runs no write-lock check for the waiting group. Since the second code
+review of 2026-12-16, the worker thread proves the write lock itself before each resend (see below), so the
+check that authorized the group no longer stands for a resend sent minutes later. The new ADR records the
+longest wait (R13).
 
 **Finding during implementation (T018–T021, 2026-12-15)**:
 
@@ -563,6 +564,17 @@ after the other, while groups wait. The profile of the `changed` apply (R12) mea
   keeps only what the record and the end log need: the highest position sent and the number of groups sent.
   The rendered writes of an answered group are then released, so a large plan does not hold every rendered
   mutation in memory. A group cancelled before it started is not counted as sent, as before.
+- A resend after a shed HTTP 429, or after a transient database error, could go out after the write lock was
+  lost, because the dispatching thread waits for the running groups and proves the lock only before it
+  submits a group. The stop signal the engine passes to `send_planned_group` now proves the write lock at the
+  end of each `stop.wait(delay)` that the signal did not end, through `ownership.before_operation()`. One
+  lock serializes every proof, from the dispatching thread and from the worker threads, because the guard
+  holds one database session. When the proof fails, the engine keeps its error, sets the stop signal and the
+  wait returns true: the destination sends nothing more, a group waiting after a shed HTTP 429 is refused
+  with `wrote = False` and `sent = False`, and a write waiting after a transient database error keeps the
+  refusal of its last answer. After the running groups return, the engine raises the error of that proof with
+  the record, as for a lock lost before a group. The protocol keeps its signature; the contract states that a
+  wait before a resend can end on a lost lock.
 
 ## R9. The apply record, the failure record and the uncertain window
 

@@ -11,9 +11,10 @@ dispatching thread and forms groups of creates and updates:
   engine waits until every group in flight is answered (a barrier), because the operation's peers
   are resolved when it joins a group.
 
-Only `send_planned_group` runs on the worker threads. Everything else runs on the dispatching
-thread: the preparation, `ownership.before_operation()` and `should_stop()` once before each group
-is submitted, `peers.remember` and the progress calls. `committed` is reported for the contiguous
+Only `send_planned_group` runs on the worker threads, and the proof of the write lock that the
+stop signal runs at the end of a wait before a resend (`_StopSignal`). Everything else runs on the
+dispatching thread: the preparation, `ownership.before_operation()` and `should_stop()` once before
+each group is submitted, `peers.remember` and the progress calls. `committed` is reported for the contiguous
 prefix of applied positions, in stored order, so a saved position never runs ahead of a commit.
 
 On a destination that reads the peers of several operations at once (`PeerReadingDestination`,
@@ -149,6 +150,25 @@ def _existing_id(operation: PlannedOperation, existing: ExistingNode) -> str | N
     )
 
 
+class _StopSignal(threading.Event):
+    """The stop signal of a grouped apply, which also proves the write lock before each delayed resend.
+
+    A destination waits with `stop.wait(delay)` before it sends a request again (after a shed
+    HTTP 429, or after a transient database error). When that wait ends without the signal,
+    `prove` checks the write lock before the resend goes out; when the lock is lost, `prove` sets
+    the signal and the wait returns true, so the destination sends nothing more.
+    """
+
+    def __init__(self, prove: Callable[[], bool]) -> None:
+        super().__init__()
+        self._prove = prove
+
+    def wait(self, timeout: float | None = None) -> bool:
+        if super().wait(timeout):
+            return True
+        return not self._prove()
+
+
 def _wrote(exc: BaseException) -> bool | None:
     """`False` when the exception proves its operation wrote nothing, `None` otherwise."""
     return False if getattr(exc, "wrote", None) is False else None
@@ -182,7 +202,12 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         self.written_before = written_before
         self.hooks = hooks
         self.limits = destination.write_group_limits()
-        self.stop = threading.Event()
+        # Every proof of the write lock runs under this lock: the dispatching thread proves it before
+        # each group, a worker thread before each delayed resend, and the guard holds one session.
+        self.proof_lock = threading.Lock()
+        # The error of the first proof that failed on a worker thread, raised on the dispatching thread.
+        self.lost: Exception | None = None
+        self.stop = _StopSignal(self._still_owned)
         self.plan_kinds = frozenset(operation.kind for operation in operations)
         # The number of creates and updates before each position, for the distance limit.
         self.writes_before = [0]
@@ -237,6 +262,9 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
                 reason = self._walk()
                 # Every group in flight finishes, without the stop signal (research R8).
                 self._drain()
+                if self.lost is not None:
+                    # A worker thread found the write lock lost before a resend.
+                    raise self.lost
             except BaseException as exc:
                 # A lost write lock, an interrupt or a defect (spec FR-011a).
                 self._abort()
@@ -416,7 +444,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         # it authorizes, as in the one-at-a-time loop.
         if self.hooks.report(methodcaller("should_stop")):
             return "progress"
-        self.ownership.before_operation()
+        self._prove()
         group = _Group(writes=tuple(writes), written=_written_keys(writes))
         executor = self.executor
         if executor is None:  # pragma: no cover - `run` sets it before the walk
@@ -425,6 +453,37 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         future = executor.submit(self.destination.send_planned_group, group.writes, self.stop)
         self.in_flight[future] = group
         return None
+
+    def _prove(self) -> None:
+        """Prove the write lock, under the lock that serializes every proof; raise a loss seen by a worker."""
+        with self.proof_lock:
+            if self.lost is not None:
+                raise self.lost
+            self.ownership.before_operation()
+
+    def _still_owned(self) -> bool:
+        """Before a delayed resend, on a worker thread: whether the write lock is still held.
+
+        On a loss, the error is kept for the dispatching thread, the stop signal is set and the
+        resend is not sent.
+        """
+        if self.stop.is_set():
+            return False
+        try:
+            self._prove()
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # raised on the dispatching thread
+            with self.proof_lock:
+                if self.lost is None:
+                    self.lost = exc
+            # The class only: the text of the error can hold a request or an answer.
+            logger.warning(
+                "The write lock was lost before a resend; nothing more is sent",
+                run_id=self.run_id,
+                error_type=type(exc).__name__,
+            )
+            self.stop.set()
+            return False
+        return True
 
     def _too_far(self, last: int) -> bool:
         """Whether a group ending at `last` would exceed the distance limit of spec FR-004."""

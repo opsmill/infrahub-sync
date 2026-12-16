@@ -51,7 +51,13 @@ from infrahub_sync.potenda import (
 )
 from infrahub_sync.potenda.apply_progress import ApplyProgressLostError
 from infrahub_sync.potenda.grouped_apply import ApplyHooks, apply_in_groups
-from tests.adapters.test_infrahub_grouped_writes import MutationTransport, adapter_with, site_create
+from tests.adapters.test_infrahub_grouped_writes import (
+    MutationTransport,
+    _alone_refused,  # noqa: PLC2701  # the answer of a transient database error
+    _shed,  # noqa: PLC2701  # the answer of a shed HTTP 429
+    adapter_with,
+    site_create,
+)
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
 from tests.plan.ownership_fixtures import granted_ownership
 
@@ -707,6 +713,64 @@ def _counted_apply(*, batch_size: int, concurrency: int, count: int) -> tuple[_C
         resume=False,
     )
     return transport, record
+
+
+@pytest.mark.parametrize(
+    ("first_answer", "request_count"),
+    [(_shed("0"), 1), (_alone_refused(), 1)],
+    ids=["shed-http-429", "transient-database-error"],
+)
+def test_a_write_lock_lost_before_a_delayed_resend_sends_nothing_more_and_is_raised(
+    first_answer: Any,  # noqa: ANN401
+    request_count: int,
+) -> None:
+    """The lock is proven again after each wait before a resend; on loss nothing is sent and the loss is raised."""
+    transport = MutationTransport(first_answer)
+    adapter, _, peers = adapter_with(transport=transport)
+    adapter.write_settings = {"write_batch_size": 1, "write_concurrency": 1}
+    ownership = _Ownership(lose_at=2)
+
+    with pytest.raises(_LockLostError) as raised:
+        apply_in_groups(
+            destination=adapter,
+            operations=[site_create("site-0")],
+            first=0,
+            peers=peers,
+            ownership=ownership,
+            run_id=RUN_ID,
+            written_before=0,
+            hooks=_hooks(None),
+            resume=False,
+        )
+
+    assert len(transport.requests) == request_count
+    assert ownership.proofs == 2
+    record = raised.value.apply_record  # ty: ignore[unresolved-attribute]
+    assert record.applied_operations == ()
+    assert record.last_sent_position == 0
+
+
+def test_a_write_lock_lost_before_a_shed_resend_records_the_write_as_not_sent() -> None:
+    transport = MutationTransport(_shed("0"))
+    adapter, _, peers = adapter_with(transport=transport)
+    adapter.write_settings = {"write_batch_size": 1, "write_concurrency": 1}
+
+    with pytest.raises(_LockLostError) as raised:
+        apply_in_groups(
+            destination=adapter,
+            operations=[site_create("site-0")],
+            first=0,
+            peers=peers,
+            ownership=_Ownership(lose_at=2),
+            run_id=RUN_ID,
+            written_before=0,
+            hooks=_hooks(None),
+            resume=False,
+        )
+
+    [failed] = raised.value.apply_record.failed_operations  # ty: ignore[unresolved-attribute]
+    assert failed.wrote is False
+    assert failed.sent is False
 
 
 def test_limits_one_and_one_send_each_mutation_alone_and_the_next_request_after_the_answer() -> None:
