@@ -1,0 +1,19 @@
+dev/adr/0013-writes-are-keyed-by-recorded-id-and-complete-hfid.md
+  s_d8da8adcf94648::t_51abc7b12139b1 71-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "faf5e5c7ac8462f7463c5eccb43906fd62e23997",
+  "prompts": {},
+  "sessions": {
+    "s_d8da8adcf94648": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6170153c-03b5-4246-9336-9d218f201d55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
