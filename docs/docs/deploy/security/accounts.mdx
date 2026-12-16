@@ -56,6 +56,15 @@ A new account has no role. A refused request names the roles that allow it, for 
 requires Credential Manager or an administrator`. To view your own roles and permissions, run
 `infrahub-sync whoami`, or open **My account** in the web interface.
 
+On a new installation, no account holds a role, and `admin` is the only account a person can sign in
+with. `admin` is an administrator, so it can already do everything that the four roles allow. The
+**Accounts** page shows it as **Administrator**, with **No assigned roles**. An administrator never
+holds a role: Infrahub Sync refuses a role change for an administrator, and the web interface offers
+**Change a role** only for an active account that is not an administrator. To give a person one of the
+roles, [add an account for the person](#add-a-person), then grant the role from the Actions menu of
+the account, or with `infrahub-sync accounts grant-role NAME ROLE`; see
+[Change what an account can do](#change-what-an-account-can-do).
+
 ## Sign in from a workstation {#sign-in-from-a-workstation}
 
 Sign in with the account name. Leave `INFRAHUB_SYNC_API_TOKEN` unset:

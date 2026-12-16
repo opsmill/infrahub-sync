@@ -29,7 +29,7 @@ You need:
 `uv run invoke dev.demo` starts the `demo` preset of the development stack, on your machine:
 
 - The Sync service: the Sync API with the web interface, a worker and a Prefect server, from an image that the task builds from your checkout, with PostgreSQL and object storage from their own images.
-- A local Infrahub 1.11.9, from the image `registry.opsmill.io/opsmill/infrahub`. The task loads the schema of the demo into it and creates the branch `netbox-demo-1`. It loads no data into Infrahub: the data reaches Infrahub only when you apply a plan.
+- A local Infrahub 1.12.5, from the image `registry.opsmill.io/opsmill/infrahub`. The task loads the schema of the demo into it and creates the branch `netbox-demo-1`. It loads no data into Infrahub: the data reaches Infrahub only when you apply a plan.
 - A local NetBox 4.7, from the image `netboxcommunity/netbox:v4.7-5.1.1`, which holds the NetBox `demo` dataset of [netbox-community/netbox-demo-data](https://github.com/netbox-community/netbox-demo-data). The task downloads the dataset at a fixed commit and checks its SHA-256 checksum before it loads it.
 
 The development stack has another preset, `preview`, which also starts a local Infrahub and a local NetBox but loads a test dataset into Infrahub. The demo does not use it.
@@ -105,8 +105,8 @@ Infrahub holds the imported data on the branch `netbox-demo-1`, so `main` does n
 
 In the Infrahub Sync web interface:
 
-1. Open `http://127.0.0.1:8001`. On **Sign in to Infrahub Sync**, enter the account name `admin` and the password from `ADMIN_ACCOUNT_PASSWORD`, then select **Sign in**.
-2. Open the `from-netbox` configuration and select **Start run**.
+1. Open `http://127.0.0.1:8001`. On **Sign in to Infrahub Sync**, enter `admin` in **Account name** and `infrahub-sync-dev-password` in **Password**, then select **Sign in**. This password is the default of the development stack; if you set `ADMIN_ACCOUNT_PASSWORD` before you started the demo, enter that value instead.
+2. In **Configurations**, open the `from-netbox` configuration and select **Start run**.
 3. In **Destination branch**, enter `netbox-demo-1`. Select **Plan for review**, then select **Create plan**.
 
    ![The Start a run dialog with a destination branch and Plan for review selected](../media/web-interface/start-run-dialog.png)
@@ -116,7 +116,9 @@ The web interface opens the page of the new run. The plan appears there when the
   </TabItem>
   <TabItem value="cli" label="CLI">
 
-Export the variables that the output printed, then create the plan:
+Run the two `export` lines that the end of the `dev.demo` output printed, in the shell where you run the CLI. You do not need `infrahub-sync login`: `INFRAHUB_SYNC_API_TOKEN` gives the CLI the API token of the `admin` account, `infrahub-sync-dev-token` by default in the development stack.
+
+Create the plan:
 
 ```bash
 uv run infrahub-sync plan --config-id <config-id> --version <version> \
@@ -169,7 +171,30 @@ Open Infrahub at `http://127.0.0.1:8000`, log in with `admin` and `infrahub`, an
 
 ## Create a plan again
 
-Create a plan for the same branch again, in the tab that you used before. After a successful apply, the new plan lists no creates, because the branch already holds the data of the dataset.
+Create a plan for the same branch again. After a successful apply, the new plan lists no creates, because the branch already holds the data of the dataset.
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+1. In **Configurations**, open the `from-netbox` configuration and select **Start run**.
+2. In **Destination branch**, enter `netbox-demo-1`. Select **Plan for review**, then select **Create plan**.
+
+The web interface opens the page of the new run, where the plan appears when the worker has saved it.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+In the shell where you exported the variables of the `dev.demo` output:
+
+```bash
+uv run infrahub-sync plan --config-id <config-id> --version <version> \
+  --branch netbox-demo-1 --reason "demo"
+```
+
+  </TabItem>
+</Tabs>
+
+### Import again into a new branch
 
 To import again into an empty branch, export the variables that the end of the `dev.demo` output printed, then prepare a new branch:
 
@@ -181,7 +206,7 @@ uv run infrahub-sync demo prepare netbox \
   --branch netbox-demo-2
 ```
 
-`--netbox-url` and `--infrahub-url` are the addresses that the worker uses on the container network; `dev.demo` registered the sync configuration with these two addresses. `--infrahub-address` is the address of Infrahub from your machine: the command reads it from the `INFRAHUB_ADDRESS` variable that you exported, so it matches the port that the output printed. The command reports `unchanged` for the schema and the sync configuration, which it loaded and registered before, and creates the branch `netbox-demo-2`. Then create a plan for `netbox-demo-2`. See [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) for its options, and for how to prepare a Sync service and an Infrahub that you already run instead of the local demo.
+`--netbox-url` and `--infrahub-url` are the addresses that the worker uses on the container network; `dev.demo` registered the sync configuration with these two addresses. `--infrahub-address` is the address of Infrahub from your machine: the command reads it from the `INFRAHUB_ADDRESS` variable that you exported, so it matches the port that the output printed. The command reports `unchanged` for the schema and the sync configuration, which it loaded and registered before, and creates the branch `netbox-demo-2`. Then create a plan as above, with `netbox-demo-2` as the destination branch. See [`infrahub-sync demo prepare netbox`](../reference/cli.mdx#infrahub-sync-demo-prepare-netbox) for its options, and for how to prepare a Sync service and an Infrahub that you already run instead of the local demo.
 
 If a sync fails, see [Recover a failed sync](../history-and-recovery/recover.mdx).
 

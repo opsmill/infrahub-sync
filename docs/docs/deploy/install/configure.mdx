@@ -22,7 +22,9 @@ Automatic resume is also off by default. If the installation will hold real data
 <Tabs groupId="installation" queryString>
   <TabItem value="compose" label="Docker Compose" default>
 
-Docker Compose reads settings from the `.env` file in the directory of `docker-compose.yml`.
+`docker-compose.yml` gives every setting a default, so the deployment starts with no `.env` file. To
+change a setting, write it in a `.env` file in the directory of `docker-compose.yml`. A value in `.env`
+replaces the default.
 
   </TabItem>
   <TabItem value="kubernetes" label="Kubernetes">
@@ -38,9 +40,8 @@ Compose `.env` file, so `kubectl create secret generic <name> --from-env-file=.e
 
 ## Set the account and encryption values
 
-The Sync API does not start without these three values. `docker-compose.yml` gives each one a public
-default, the same in every deployment, so a trial starts with no `.env`. Replace all three before the
-installation holds real data:
+`docker-compose.yml` gives each of these three values a public default, the same in every deployment.
+Replace all three before the installation holds real data:
 
 - `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`, the password of the `admin` account. It has 12 to 1,024
   characters of valid UTF-8 text. You can change it later; see
@@ -391,7 +392,8 @@ default, its accepted values and the container that reads it. A value outside th
 <Tabs groupId="installation" queryString>
   <TabItem value="compose" label="Docker Compose" default>
 
-Each variable is a line of `.env`. A change applies after you recreate the containers that read it;
+`docker-compose.yml` holds the default of each variable. To replace a default, add the variable as a
+line of `.env`. A change applies after you recreate the containers that read it;
 see [Apply a change and check it](#apply-a-change-and-check-it).
 
   </TabItem>

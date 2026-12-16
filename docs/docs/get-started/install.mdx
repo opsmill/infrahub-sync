@@ -50,10 +50,12 @@ Run the remaining commands on the Docker host. For a remote host, connect throug
 
 ### Get the file {#get-the-file}
 
-Download `docker-compose.yml` into the current directory from the release tag that you want to run. A tag is the bare version, for example `3.0.0`:
+Download `docker-compose.yml` of the release that you want to run. Replace `<version>` with the bare version of the release, for example `3.0.0`:
+
+{/* TODO(release): the reviewer asked for a download from the OpsMill registry, such as `curl https://registry.opsmill.io/opsmill/infrahub-sync > docker-compose.yml`, like `curl https://infrahub.opsmill.io > docker-compose.yml` for Infrahub. On 2026-12-16 that address and its variants returned the HTML page of the registry with HTTP status 200, not the Compose file, and no release workflow publishes the file there. Change this command when a release step publishes the file at an OpsMill address. */}
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml > docker-compose.yml
 ```
 
 The file pins the Sync image of the release it was taken from. Every other image is pinned by its digest, so a tag that is moved to another image cannot change what the file runs. Run every `docker compose` command on this page from the directory that holds `docker-compose.yml`.

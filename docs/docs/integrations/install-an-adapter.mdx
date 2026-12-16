@@ -49,6 +49,8 @@ An administrator does this once for the deployment. The repository is public, so
 1. Open **Adapters** and choose **Add a source** in the column on the left.
 2. Choose **Add the OpsMill repository**. The button shows only while no adapter source has the address of that repository.
 
+   ![The Add an adapter source form of the Adapters page, with the Add the OpsMill repository button above the address field](../media/web-interface/adapter-add-source.png)
+
 The page records the adapter source with the name `opsmill-infrahub-sync-adapters`, computed from the address. Give that name to `--source` when you install with the CLI.
 
   </TabItem>
@@ -76,7 +78,11 @@ An install names the adapter source, a tag or a full commit SHA, and the directo
 
 1. Open **Adapters**. In the column on the left, choose the adapter source, then **Install from `<name>`**. An Adapter Manager who is not an administrator cannot list adapter sources: under **All adapters**, choose **Install from a saved source**, and type the name of the adapter source in **Adapter source name**.
 2. Type the **Tag or commit**, such as `netbox/v1.0.1`, and the **Directory**, such as `adapters/netbox`. **Reason** is optional; the history of the adapter and the audit record keep it.
+
+   ![The install form of an adapter source with the tag netbox/v1.0.1 and the directory adapters/netbox filled in](../media/web-interface/adapter-install.png)
 3. Choose **Check**. The Sync API runs every check of an install and changes nothing. The answer lists each configuration that is not valid with the version.
+
+   ![The answer of a check: netbox 1.0.2 can be installed and would replace 1.0.1 as the active version, with an Install netbox 1.0.2 button](../media/web-interface/adapter-install-check.png)
 4. Choose **Install `<name>` `<version>`** in the answer. When some configurations are not valid, the button reads **Install `<name>` `<version>` anyway**. **Install without a check** installs at once.
 
 To install a later version of an adapter that is already installed, choose **Update** on its row. The form is filled in with the adapter source, the directory and the beginning of the tag.
@@ -129,7 +135,9 @@ infrahub-sync adapters history netbox
 - `adapters show NAME` shows the active version with its checksum and its source, each version of the adapter, and each configuration version that is not valid with the active version.
 - `adapters history NAME` shows each install of the adapter, newest first, with the account and the reason.
 
-The **Adapters** page of the web interface lists each adapter with its active version.
+The **Adapters** page of the web interface lists each adapter with its active version, the tag and the directory it was installed from, and on how many workers it is ready.
+
+![The Adapters page listing six adapters, each with its active version, its tag, its directory and an Update button](../media/web-interface/adapters.png)
 
 ## Related pages
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess  # noqa: S404 - launches the checked-in Vite executable without a shell
 import sys
@@ -224,7 +225,24 @@ class SampleAPI:
             return self._check(body)
         if path == "/schedules/next-starts":
             return self._schedule_starts(body)
+        if path == "/adapters/install/adapter-source":
+            return self._install_check(body)
         return None
+
+    @staticmethod
+    def _install_check(body: Any) -> dict[str, Any] | None:  # noqa: ANN401 - request JSON
+        """Answer the check of an install from an adapter source; an install itself stays unmodeled."""
+        if not isinstance(body, dict) or body.get("check") is not True:
+            return None
+        return {
+            "adapter": {"name": "netbox", "version": "1.0.2", "sha256": None},
+            "previous_version": "1.0.1",
+            "check": True,
+            "history_id": None,
+            "configurations_not_valid": [],
+            "summary": {"validated": 1, "not_valid": 0},
+            "libraries_checked": True,
+        }
 
     @staticmethod
     def _schedule_starts(body: Any) -> dict[str, Any] | None:  # noqa: ANN401 - request JSON
@@ -564,7 +582,7 @@ def _check_schedules(page: Page, base_url: str, shots: Shots) -> None:
 
 
 def _check_adapters(page: Page, base_url: str, shots: Shots) -> None:
-    """Check the adapters list and the install form of an adapter source."""
+    """Check the adapters list, the new source form, the install form and the answer of a check."""
     _visit(page, base_url, "/adapters")
     expect(page.get_by_text("peeringmanager").first).to_be_visible()
     _capture(page, "adapters.png", shots)
@@ -575,6 +593,29 @@ def _check_adapters(page: Page, base_url: str, shots: Shots) -> None:
     page.get_by_label("Directory").fill("adapters/netbox")
     expect(page.get_by_role("button", name="Check", exact=True)).to_be_enabled()
     _capture(page, "adapter-install.png", shots, full_page=False)
+
+    _visit(page, base_url, "/adapters")
+    page.get_by_text("opsmill-adapters").first.click()
+    page.get_by_role("button", name="Install from opsmill-adapters").click()
+    page.get_by_label("Tag or commit").fill("netbox/v1.0.2")
+    page.get_by_label("Directory").fill("adapters/netbox")
+    page.get_by_role("button", name="Check", exact=True).click()
+    expect(page.get_by_text("Check passed: netbox 1.0.2 can be installed").first).to_be_visible()
+    _capture(page, "adapter-install-check.png", shots, full_page=False)
+
+    # The Add the OpsMill repository button shows only while no adapter source has the address of
+    # that repository: show a deployment with no adapter source and no adapter for this screen only.
+    empty_lists = re.compile(r".*/api/(adapters|adapter-sources)(\?.*)?$")
+
+    def no_adapters(route: Route) -> None:
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"items": [], "next_cursor": None}))
+
+    page.route(empty_lists, no_adapters)
+    _visit(page, base_url, "/adapters")
+    page.get_by_text("Add a source").first.click()
+    expect(page.get_by_role("button", name="Add the OpsMill repository")).to_be_visible()
+    _capture(page, "adapter-add-source.png", shots, full_page=False)
+    page.unroute(empty_lists, no_adapters)
 
 
 def _check_credentials(page: Page, base_url: str, shots: Shots) -> None:

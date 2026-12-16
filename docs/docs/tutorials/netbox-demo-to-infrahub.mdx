@@ -52,13 +52,6 @@ Follow the **Docker Compose** tab of [Install Infrahub Sync](../get-started/inst
 
 Run every remaining command from that directory, in the shell where you connected the CLI. The `admin` account is an administrator, so it can do every step of this tutorial: install the adapter, store the credentials and register the sync configuration.
 
-The tutorial loads the schema and creates the branch with `infrahubctl`, the Infrahub command-line tool. Install it in a virtual environment of its own:
-
-```bash
-python3 -m venv .schema-tools
-.schema-tools/bin/python -m pip install 'infrahub-sdk[ctl]'
-```
-
 :::success Check
 `infrahub-sync whoami` prints `actor: admin` and `administrator: true`.
 :::
@@ -66,6 +59,13 @@ python3 -m venv .schema-tools
 ## Step 3: Load a schema into Infrahub
 
 Infrahub stores data according to its schema, so Infrahub needs the kinds of nodes that the sync creates before Infrahub Sync can import anything. The schema of this tutorial covers locations, devices, interfaces, IPAM and organizations. It is not a copy of the NetBox data model. A real migration can keep the parts of NetBox that matter to you and adapt the model to your own workflows.
+
+You load the schema, and later create the branch, with `infrahubctl`, the Infrahub command-line tool. Install it in a virtual environment of its own, in the same directory:
+
+```bash
+python3 -m venv .schema-tools
+.schema-tools/bin/python -m pip install 'infrahub-sdk[ctl]'
+```
 
 Export the address and the API token of the local Infrahub for `infrahubctl`:
 
