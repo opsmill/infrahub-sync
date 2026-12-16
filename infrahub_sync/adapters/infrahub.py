@@ -3351,7 +3351,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 result = data.get(mutation) if isinstance(data, Mapping) else None
                 if not isinstance(result, Mapping) or result.get("ok") is not True:
                     msg = f"The destination did not answer {mutation} of {delta.field!r} with ok."
-                    raise GraphQLError(errors=[{"message": msg}], query=query, variables=variables, message=msg)
+                    raise GraphQLError(errors=[{"message": msg}], query=query, variables=variables)
         return True
 
     def _resolve_peers_in_batches(
@@ -3947,7 +3947,7 @@ def _decode_mutation_answer(response: httpx.Response) -> Mapping[str, Any]:
     body = decode_json(response=response)
     if not isinstance(body, Mapping):
         msg = "The answer to a mutation request is not a JSON object."
-        raise GraphQLError(errors=[{"message": msg}], message=msg)
+        raise GraphQLError(errors=[{"message": msg}])
     return body
 
 

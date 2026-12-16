@@ -364,6 +364,49 @@ def test_a_failed_delta_takes_back_the_confirmation_and_records_the_operation_as
     assert len(transport.requests) == 2, "No delta page after the failed one."
 
 
+class Sdk123GraphQLError(GraphQLError):
+    """`GraphQLError` with the signature of infrahub-sdk 1.23.x, which takes no `message` argument."""
+
+    def __init__(self, errors: list[dict[str, Any]], query: str | None = None, variables: dict | None = None) -> None:
+        super().__init__(errors=errors, query=query, variables=variables)
+
+
+@pytest.mark.parametrize(
+    ("delta_answer", "expected"),
+    [
+        pytest.param([], "The answer to a mutation request is not a JSON object.", id="answer-not-an-object"),
+        pytest.param(
+            {"data": {"RelationshipRemove": {"ok": False}}},
+            "The destination did not answer RelationshipRemove of 'members' with ok.",
+            id="page-not-ok",
+        ),
+    ],
+)
+def test_a_delta_answer_the_adapter_cannot_confirm_is_refused_on_infrahub_sdk_1_23(
+    delta_answer: Any,  # noqa: ANN401
+    expected: str,
+) -> None:
+    """The adapter builds these errors with the arguments that infrahub-sdk 1.23.x accepts, so no `TypeError`."""
+    client = RecordingClient()
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
+    adapter, _transport, peers = adapter_with(client, MutationTransport(None, delta_answer), owner=OWNER_ID)
+    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
+    operation = make_operation(
+        kind=TEAM_KIND,
+        action="update",
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members(["tag-c"])],
+    )
+
+    with patch("infrahub_sync.adapters.infrahub.GraphQLError", Sdk123GraphQLError):
+        outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], threading.Event())
+
+    assert outcome.confirmed == {}
+    assert outcome.refused[5].wrote is None
+    assert expected in outcome.refused[5].message
+
+
 def test_the_stop_signal_sends_no_request() -> None:
     """Research R8: a set stop signal is read before the request, and the group is refused unsent."""
     adapter, transport, peers = adapter_with()
