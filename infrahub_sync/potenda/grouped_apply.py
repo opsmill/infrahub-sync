@@ -315,7 +315,9 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
                 operation=operation, position=index, peers=self.peers, existing_id=existing_id
             )
         except self.hooks.operational as exc:
-            self.failed[index] = self._failed(operation, wrote=_wrote(exc), message=self.hooks.summarize(exc))
+            # The preparation sends no mutation: its peer reads, the current-node read and the
+            # resume's existence read only read. So the operation wrote nothing, whatever failed.
+            self.failed[index] = self._failed(operation, wrote=False, message=self.hooks.summarize(exc))
             self.errors[index] = exc
             return None
         except BaseException as exc:

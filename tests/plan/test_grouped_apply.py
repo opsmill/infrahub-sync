@@ -1097,6 +1097,36 @@ def _read_failure() -> GraphQLError:
     return GraphQLError(errors=[{"message": "The read of the peers failed."}])
 
 
+@pytest.mark.parametrize("stage", ["preparation", "existence-read"])
+def test_an_sdk_error_while_preparing_is_recorded_as_not_written(stage: str) -> None:
+    """Preparing an operation sends no mutation, so an error of its reads proves it wrote nothing."""
+    operations = _creates(3)
+    error = _read_failure()
+    destination = _Destination(batch_size=1, concurrency=1, raise_at={1: error} if stage == "preparation" else None)
+    if stage == "existence-read":
+
+        def failing_read(window: Sequence[PlannedOperation], peers: _Resolver) -> Mapping[str, ExistingNode]:
+            del peers
+            if any(operation.operation_id == operations[1].operation_id for operation in window):
+                raise error
+            return {operation.operation_id: ExistingNode.none for operation in window}
+
+        destination.existing_create_ids = failing_read  # ty: ignore[invalid-assignment]
+
+    with pytest.raises(OperationApplyFailedError) as raised:
+        _apply(destination, operations, resume=stage == "existence-read")
+
+    record = raised.value.apply_record
+    assert raised.value.__cause__ is error
+    assert record.failed_operation == operations[1].operation_id
+    assert record.failed_operation_wrote is False
+    assert record.may_have_partially_written is False
+    assert record.applied_operations == (operations[0].operation_id,)
+    _summary, reach, next_action = _grouped_failure_text(error, record, destination=None)
+    assert reach.startswith("this operation wrote nothing")
+    assert next_action == OperationApplyFailedError.NOT_WRITTEN_NEXT_ACTION
+
+
 def test_a_failed_preparation_names_the_first_operation_not_applied_and_the_prepared_ones_not_sent() -> None:
     """The operations prepared into the open group are dropped unsent when a later preparation fails."""
     operations = _creates(3)
