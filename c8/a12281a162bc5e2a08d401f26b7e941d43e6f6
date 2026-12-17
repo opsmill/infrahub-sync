@@ -1,0 +1,57 @@
+infrahub_sync/client/__init__.py
+  s_0873021aeb25a3::t_015fc88fc402c3 61,176
+docs/docs/deploy/security/accounts.mdx
+  s_0873021aeb25a3::t_3c2852e86a35d9 109-110,124-126
+frontend/src/routes/accounts.tsx
+  s_0873021aeb25a3::t_6f78aa513cd434 486-491
+  s_0873021aeb25a3::t_24281bd3f62f49 485,496,503,505-507
+infrahub_sync/client/models.py
+  s_0873021aeb25a3::t_ed069c7d13b6cb 1891-1896
+infrahub_sync/service/account_routes.py
+  s_0873021aeb25a3::t_ed069c7d13b6cb 67,145-146
+  s_0873021aeb25a3::t_015fc88fc402c3 42
+infrahub_sync/cli_accounts.py
+  s_0873021aeb25a3::t_a0e9b6e8af0632 186-193,199,460-465
+tests/service/test_role_accounts.py
+  s_0873021aeb25a3::t_35d4f2421615c5 439,441,444,448,451-464,469-483
+  s_0873021aeb25a3::t_5fdc6d6c02cd02 465-468
+tests/service/test_account_routes.py
+  s_0873021aeb25a3::t_712792fecd30b0 111
+frontend/src/api/actions.ts
+  s_0873021aeb25a3::t_6f78aa513cd434 205-206
+infrahub_sync/service/account_actions.py
+  s_0873021aeb25a3::t_ed069c7d13b6cb 188-191,270-275,689-693,698-699,708-710,724-725,749-752
+changelog/+create-account-with-roles.added.md
+  s_0873021aeb25a3::t_3c2852e86a35d9 1
+infrahub_sync/client/client.py
+  s_0873021aeb25a3::t_a0e9b6e8af0632 1476,1479-1481,1499
+  s_0873021aeb25a3::t_015fc88fc402c3 73
+infrahub_sync/product_store/store.py
+  s_0873021aeb25a3::t_105192ee8c9f11 6078-6083,6099-6118,6122,6133,6237
+  s_0873021aeb25a3::t_48b11f2b9d76cf 1733,6026,6038-6039,6046,6076-6077,6084,6119-6121,6123-6132,6134-6152,6238-6244,9401,9424
+  s_0873021aeb25a3::t_e7ec038539f196 6153
+docs/docs/reference/sync-http-api.mdx
+  s_0873021aeb25a3::t_3c2852e86a35d9 255
+tests/cli/test_account_commands.py
+  s_0873021aeb25a3::t_729f8e4047897d 446-458
+frontend/src/api/types.generated.ts
+  s_0873021aeb25a3::t_8dbc4acbd2f257 2288-2291,2427-2462,7189
+docs/docs/reference/cli.mdx
+  s_0873021aeb25a3::t_4820141b8e46c4 1185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8a12281a162bc5e2a08d401f26b7e941d43e6f6",
+  "prompts": {},
+  "sessions": {
+    "s_0873021aeb25a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9ddde52-6b8b-4c1e-a625-242a77188a74",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
