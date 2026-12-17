@@ -1,0 +1,26 @@
+changelog/+helm-chart-3-0-0a8-docs.housekeeping.md
+  s_c6c808b6b03dd3::t_15f92a14339392 1
+docs/docs/reference/service-settings.mdx
+  s_c6c808b6b03dd3::t_c0bc6dcd78c446 8-10
+docs/docs/deploy/install/adapters.mdx
+  s_c6c808b6b03dd3::t_eb5c319638dfc7 217-219
+  s_c6c808b6b03dd3::t_295bd111ead401 202
+docs/docs/deploy/install/install.mdx
+  s_c6c808b6b03dd3::t_bf5ed17e674293 344-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "12826e776f7625d8682f95a5356934f6118d5fd7",
+  "prompts": {},
+  "sessions": {
+    "s_c6c808b6b03dd3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "db7cb95d-a966-4a6a-8d2e-2f863abffa85",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
