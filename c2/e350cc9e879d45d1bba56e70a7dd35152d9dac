@@ -1,0 +1,78 @@
+infrahub_sync/client/client.py
+  s_0873021aeb25a3::t_6480c840b26705 1468-1474,1476,1478,1483-1484
+  s_0873021aeb25a3::t_e690c4bab56bbf 1490-1491
+  s_0873021aeb25a3::t_d900bb42a7e3ef 19
+  s_0873021aeb25a3::t_99c74d2037551e 185
+frontend/src/api/actions.ts
+  s_0873021aeb25a3::t_67410b3991e6b5 7
+  s_0873021aeb25a3::t_01e872d9466349 204-207,212,217-223
+infrahub_sync/cli_accounts.py
+  s_0873021aeb25a3::t_a26ab8b377f2ff 450-452,457,462
+docs/docs/deploy/security/accounts.mdx
+  s_0873021aeb25a3::t_f5dde778217aea 122-124
+  s_0873021aeb25a3::t_1d02348b0d839c 107-109
+infrahub_sync/product_store/accounts.py
+  s_0873021aeb25a3::t_31b09b40d54c4c 440-445
+docs/docs/reference/cli.mdx
+  s_0873021aeb25a3::t_1d02348b0d839c 1136,1170,1185
+changelog/+create-account-with-roles.added.md
+  s_0873021aeb25a3::t_ee61a48bd215b3 1
+frontend/src/features/accounts/RolePicker.test.tsx
+  s_0873021aeb25a3::t_9ab07144c0641d 1-9,11-40,42-72
+  s_0873021aeb25a3::t_a41bcf7e413d80 10,41
+infrahub_sync/service/account_actions.py
+  s_0873021aeb25a3::t_be1f31c82085f6 113
+  s_0873021aeb25a3::t_cb1d8af19cfd3a 186,188-189,195,686-687,693-698,712,722-728,733-735
+  s_0873021aeb25a3::t_a057c9552b9eaa 112,114
+frontend/src/features/accounts/RolePicker.tsx
+  s_0873021aeb25a3::t_d7331f8c03c6d4 59-64,163
+  s_0873021aeb25a3::t_bdc4425dd9f4f0 101
+  s_0873021aeb25a3::t_de6706d9806e70 158,161
+  s_0873021aeb25a3::t_1c533bb2282b8f 1-58,65-100,102-157,159-160,162,164-201
+frontend/src/api/create-account.test.ts
+  s_0873021aeb25a3::t_4b34bfa8cbd72c 1-42,50-55,59
+  s_0873021aeb25a3::t_c06d3a5e6f67bb 43-49,56-58
+infrahub_sync/product_store/store.py
+  s_0873021aeb25a3::t_43bc9e3b07d48c 6072
+  s_0873021aeb25a3::t_31b09b40d54c4c 6054
+  s_0873021aeb25a3::t_be1f31c82085f6 1732,1735,6024,6027,6034-6035,6040,6042-6043,6068-6071,9337,9340,9359,9362-9364
+docs/docs/reference/python-api.mdx
+  s_0873021aeb25a3::t_f5dde778217aea 154
+frontend/src/routes/accounts.tsx
+  s_0873021aeb25a3::t_01e872d9466349 32-36,38,265,456,460,467,485-491
+  s_0873021aeb25a3::t_96a3f211db70cb 37,39
+  s_0873021aeb25a3::t_901b68a5724ade 472-473
+  s_0873021aeb25a3::t_abb9848ecfec6f 574-585
+  s_0873021aeb25a3::t_e849648f05235f 586
+tests/service/test_role_accounts.py
+  s_0873021aeb25a3::t_e07e6512481d33 403-413,415-468
+  s_0873021aeb25a3::t_c079e356b86d58 401-402,414
+docs/docs/reference/sync-http-api.mdx
+  s_0873021aeb25a3::t_f5dde778217aea 255
+tests/cli/test_account_commands.py
+  s_0873021aeb25a3::t_adbc33737d8909 420-445
+frontend/src/features/accounts/RoleDialog.tsx
+  s_0873021aeb25a3::t_85ee468f343efb 1,6-7,17-26,33-73,79,83-86,88-135,143-145,149-155,157,159-161,163-173
+  s_0873021aeb25a3::t_01e872d9466349 9-10
+frontend/src/features/accounts/RoleDialog.test.tsx
+  s_0873021aeb25a3::t_ffd44ed194d25a 38-42
+  s_0873021aeb25a3::t_7fdd923a84de09 2,7,10,14-15,27-37,43-69,71-82,84-87,91-93,97,101-102,104,106-112
+frontend/src/api/types.generated.ts
+  s_0873021aeb25a3::t_11d44dd079c92a 2286,2288-2289,2301-2302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2e350cc9e879d45d1bba56e70a7dd35152d9dac",
+  "prompts": {},
+  "sessions": {
+    "s_0873021aeb25a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9ddde52-6b8b-4c1e-a625-242a77188a74",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
