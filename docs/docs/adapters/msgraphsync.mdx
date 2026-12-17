@@ -9,7 +9,7 @@ import ReferenceLink from "../../src/components/Card";
 
 Microsoft Graph is the API that applications use to read data from Microsoft cloud services. Microsoft Entra ID, previously Azure Active Directory, is the Microsoft cloud directory of users, groups and applications, and one of the services that Graph serves.
 
-The `msgraphsync` adapter reads users, groups and group membership from Microsoft Entra ID through Microsoft Graph, and loads them as nodes of the kinds defined in your Infrahub schema. It sends `GET` requests only.
+The `msgraphsync` adapter reads users, groups and group membership from Microsoft Entra ID through Microsoft Graph, and loads them as nodes of the kinds defined in your Infrahub schema. It reads data with `GET` requests, including GET-only operations grouped in `POST /$batch` requests. It never changes directory objects.
 
 The adapter does not:
 
@@ -51,7 +51,7 @@ The adapter reads the directory as an application, so the tenant needs an applic
 2. Under **API permissions**, add these Microsoft Graph permissions of type **Application** (not Delegated):
     - `User.Read.All`, to read users.
     - `Group.Read.All`, to read groups and their members. `GroupMember.Read.All` can replace `Group.Read.All`: it also allows the adapter to read groups and their members, with access to fewer group properties.
-    - `Member.Read.Hidden`, only when the configuration maps group members and the tenant has groups with hidden membership. Without it, Graph refuses the member read of such a group with HTTP 403 and the sync stops.
+    - `Member.Read.Hidden`, only when the configuration maps group members or sets `exclude_parent_groups`, and the tenant has groups with hidden membership. Without it, Graph refuses the member read of such a group with HTTP 403 and the sync stops.
 3. Grant admin consent for the tenant. Application permissions have no effect until an administrator grants consent.
 4. For `auth: client_secret`, create a client secret under **Certificates & secrets**. Note the **Directory (tenant) ID** and the **Application (client) ID** shown on the overview page of the application.
 
@@ -146,7 +146,7 @@ The `mapping` of each `schema_mapping` entry names the collection the entry read
 - `users` or `groups`: every user or every group, without a filter.
 - A name defined under `settings.collections`: a read of users or groups with an optional filter.
 
-A collection definition accepts four keys:
+A collection definition accepts five keys:
 
 | Key | Required | Default | Content |
 | --- | --- | --- | --- |
@@ -154,6 +154,7 @@ A collection definition accepts four keys:
 | `filter` | No | none | An OData `$filter` expression, sent to Microsoft Graph unchanged. |
 | `advanced_query` | No | `false` | `true` sends the request as a Graph advanced query. |
 | `member_of` | No | none | A non-empty group object ID. Only valid with `resource: users`; reads the users that belong to this group. |
+| `exclude_parent_groups` | No | `false` | `true` leaves out every group that has at least one group as a direct member. Only valid with `resource: groups`. See [Groups that contain other groups](#groups-that-contain-other-groups). |
 
 A collection cannot be called `users` or `groups`: these names already mean a read of every user or every group.
 
@@ -200,7 +201,7 @@ The adapter requests only the properties it needs, with `$select`. For each coll
 - The variables that each transform expression reads, unless an earlier transform of the entry writes them. For example, `{{ department }} / {{ jobTitle }}` adds `department` and `jobTitle`, and `{{ displayName | upper }}` written to `displayName` adds `displayName`.
 - The properties of `settings.select` for that resource.
 
-The list never contains `members` on groups: the adapter reads members with separate requests.
+The `$select` list never contains `members` on groups: when direct membership is needed, the adapter adds `$expand=members($select=id)` to the group list instead.
 
 Add a property with `settings.select` when Graph must return a property that none of these reads.
 
@@ -224,18 +225,46 @@ To load the members of each group, add a field with `mapping: members` and a `re
         reference: IdentityEmployee
 ```
 
-`members` is not a Graph property: the adapter reads the members of every group of the collection and stores their IDs under that key. The `membership` setting selects the Graph request:
+The adapter stores the sorted, unique IDs of user members under `members`. With `membership: direct` (the default), it adds `$expand=members($select=id)` to the groups collection query, preserving `$select`, `$filter` and the configured page size. It keeps only expanded entries whose `@odata.type` is `#microsoft.graph.user`.
 
-| `membership` | Request per group | Members kept |
-| --- | --- | --- |
-| `direct` (default) | `GET /groups/{id}/members/microsoft.graph.user` | Users that are members of the group. |
-| `transitive` | `GET /groups/{id}/transitiveMembers/microsoft.graph.user` | Users that are members of the group or of any group nested in it. |
+[Microsoft Graph limits expanded directory relationships](https://learn.microsoft.com/en-us/graph/query-parameters#expand) to 20 entries without a continuation link. A group with fewer than 20 expanded entries needs no further request. A group with 20 entries may be truncated, so the adapter reads its complete membership through `GET /groups/{id}/members/microsoft.graph.user` and replaces the expansion with that result. All expanded object types count toward the limit, including groups, devices and service principals.
 
-The `microsoft.graph.user` cast makes Graph return only users: members of other types, such as groups, devices and service principals, are not read. Graph requires `$count=true` and the header `ConsistencyLevel: eventual` for the cast, so the adapter sends both on every member read. A user reached through several nested groups appears once.
+Full direct membership reads are grouped in [JSON batches](https://learn.microsoft.com/en-us/graph/json-batching) of at most 20 GET operations per `POST /$batch`. The adapter follows every member page and handles each response separately. Throttled or temporarily unavailable operations use their own `Retry-After` and the existing `max_retries` policy; successful operations are kept. Permission failures stop the read, including hidden-membership failures that require `Member.Read.Hidden`.
 
-The adapter sends these requests only when an entry maps `members`, and only for the groups that pass the `filters` of at least one such entry. When one of these entries has no filters, or filters on `members`, the adapter reads the members of every group of the collection. It sends at least one request per group and reads four groups at a time, so on a tenant with many groups the member reads make up most of the requests of a run. A `filter` on the groups collection, or `filters` on the entry, reduce their number.
+With `membership: transitive`, the adapter keeps the separate `GET /groups/{id}/transitiveMembers/microsoft.graph.user` reads, up to four groups at a time. This includes users in nested groups, with duplicate users kept once. The user cast on full membership reads requires `$count=true` and `ConsistencyLevel: eventual`; the adapter sends both on every page.
+
+The adapter reads full memberships only for groups that pass the `filters` of at least one entry that maps `members`. An entry without filters, or with a filter on `members`, makes every group eligible. Groups excluded by these entry filters receive no full read even when their expansion reaches 20 entries.
+
+Graph does not support `$expand` with advanced queries. For groups collections with `advanced_query: true`, the adapter preserves the advanced list query and reads the full direct membership of each eligible group in batches. Users collections using `member_of` keep their existing reads.
 
 A `mapping: members` field without a `reference` stops the sync before any request: `schema_mapping 'IdentityGroup', field 'members': 'mapping: members' holds the IDs of the group's user members and needs a 'reference' to the kind that loads those users.`
+
+### Groups that contain other groups
+
+With `membership: direct`, a group that contains another group (a parent group) loads with its direct user members only: the users of the groups it contains are missing. To sync only groups whose member list is complete, set `exclude_parent_groups: true` on the groups collection:
+
+```yaml
+collections:
+  security_groups:
+    resource: groups
+    filter: "securityEnabled eq true and NOT groupTypes/any(c:c eq 'Unified')"
+    advanced_query: true
+    exclude_parent_groups: true
+```
+
+The adapter then removes every group that has at least one group as a direct member, before it reads members. The groups those parent groups contain still load, if the collection reads them. A parent group that an earlier run created in the destination stays there with the members it had: a sync does not delete destination records that the source no longer returns, and no later run updates them. Delete those groups in the destination.
+
+To find the parent groups, the adapter checks each group that passes the `filters` of at least one entry naming the collection:
+
+- An expansion with fewer than 20 entries lists every member type, so it needs no further request. An expansion that already lists a group also needs none.
+- A Microsoft 365 group (`groupTypes` contains `Unified`) cannot contain groups, so it needs no request. The adapter adds `groupTypes` to the `$select` of the collection to find these groups.
+- Every other group needs one `GET /groups/{id}/members/microsoft.graph.group?$top=1` operation, grouped in JSON batches of at most 20, with the same retry policy as the full membership reads. This cast also requires `$count=true` and `ConsistencyLevel: eventual`. The adapter follows the next link of an empty page.
+
+A group that Graph no longer finds during this check (HTTP 404), for example a group deleted after the group list was read, is also left out, and the adapter logs a warning with the count.
+
+The setting also works with `membership: transitive`. It still leaves out the parent groups, although in that mode their member lists already include the users of the groups they contain.
+
+The collection log reports the number of groups left out as `parent_groups_excluded`.
 
 ### Members that are not loaded
 
@@ -377,7 +406,7 @@ schema_mapping:
     infrahub-sync sync --name from-msgraphsync --directory examples/
     ```
 
-At the default log level, the adapter logs one line per collection read (records, requests, member requests and retries), one summary line after all reads, and one line per kind loaded (records loaded and records read).
+At the default log level, the adapter logs one line per collection read (records, `parent_groups_excluded`, requests, member requests, retries, `groups_read_in_full` and `batch_calls`), one summary line after all reads, and one line per kind loaded (records loaded and records read). `parent_groups_excluded` counts the groups that `exclude_parent_groups` left out; `groups_read_in_full` counts eligible groups whose membership needed a complete read; `batch_calls` counts batch HTTP attempts, including retries. `requests` counts HTTP attempts, while `member_requests` includes individual member operations inside batches. Compare these counts with the group count to see the request savings.
 
 ## Common issues and troubleshooting
 
