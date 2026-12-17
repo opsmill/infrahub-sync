@@ -16,7 +16,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from infrahub_sync.account_roles import Permission
+from infrahub_sync.account_roles import Permission, Role
 
 from .errors import (
     APIError,
@@ -182,6 +182,7 @@ _NEW_PASSWORD_ARG = "new_password"
 _REASON_ARG = "reason"
 _STATE_ARG = "state"
 _ADMINISTRATOR_ARG = "administrator"
+_ROLES_ARG = "roles"
 _DISABLED_ARG = "disabled"
 _EXPIRES_AT_ARG = "expires_at"
 _TOKEN_ID_ARG = "token_id"
@@ -1464,20 +1465,30 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         return self._request_list("list_accounts", "/accounts", AccountResource, params={"state": state})
 
     def create_account(
-        self, name: str, password: str, *, administrator: bool = False, reason: str | None = None
+        self,
+        name: str,
+        password: str,
+        *,
+        administrator: bool = False,
+        roles: Sequence[Role] = (),
+        reason: str | None = None,
     ) -> AccountResource:
-        """Create an account with its first password.
+        """Create an account with its first password and, optionally, roles.
 
-        The password is sent in the request body only.
+        The password is sent in the request body only. The roles are granted with the creation.
         """
 
         if not isinstance(administrator, bool):
             raise ClientInputError(_ADMINISTRATOR_ARG)
+        if isinstance(roles, str) or not all(isinstance(role, Role) for role in roles):
+            raise ClientInputError(_ROLES_ARG)
         body: dict[str, object] = {
             "name": self._text(name, _NAME_ARG),
             "password": self._text(password, _PASSWORD_ARG),
             "administrator": administrator,
         }
+        if roles:
+            body["roles"] = [role.value for role in roles]
         return self._request_model(
             "create_account",
             "POST",

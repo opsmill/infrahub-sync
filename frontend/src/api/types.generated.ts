@@ -2283,9 +2283,10 @@ export interface components {
         };
         /**
          * CreateAccountRequest
-         * @description The name, the first password and the level of a new account.
+         * @description The name, the first password, the level and the roles of a new account.
          *
-         *     The name and the password have no rule here: each rule has its own refusal code.
+         *     The name and the password have no rule here: each rule has its own refusal code. ``roles`` are
+         *     granted with the creation; a role that appears twice counts once.
          */
         CreateAccountRequest: {
             /** Name */
@@ -2297,6 +2298,8 @@ export interface components {
              * @default false
              */
             administrator: boolean;
+            /** Roles */
+            roles?: components["schemas"]["Role"][];
             /** Reason */
             reason?: string | null;
         };

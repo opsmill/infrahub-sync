@@ -29,7 +29,14 @@ import { announce } from "#/components/announcer";
 import { FOCUS_RAC } from "#/components/classes";
 import { CheckIcon } from "#/components/icons";
 import { Bar, EmptyPanel, ErrorPanel, FilterTabs, Notice, PageMessage } from "#/components/page";
-import { accessLabel, HandoffStatus, RoleDialog } from "#/features/accounts/RoleDialog";
+import {
+  accessLabel,
+  HandoffStatus,
+  type Role,
+  RoleDialog,
+  roleOptions,
+} from "#/features/accounts/RoleDialog";
+import { RolePicker } from "#/features/accounts/RolePicker";
 import { RoleRequests } from "#/features/accounts/RoleRequests";
 import {
   AccountError,
@@ -255,6 +262,7 @@ function AccountsPage({ state }: { state: AccountState }) {
       {creating && (
         <CreateAccountDialog
           canPromote={hasPermission(me.data, "promote-administrators")}
+          principal={me.data}
           onClose={() => closeDialog(undefined, createRef.current)}
         />
       )}
@@ -445,19 +453,24 @@ function AccountsTable({
 function CreateAccountDialog({
   onClose,
   canPromote,
+  principal,
 }: {
   onClose: () => void;
   canPromote: boolean;
+  principal: Principal;
 }) {
   const invalidate = useInvalidateAccounts();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
   const [administrator, setAdministrator] = useState(false);
+  const [roles, setRoles] = useState<Role[]>([]);
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string>();
   /** The field the problem is about, linked to the message while it is shown. */
   const [problemField, setProblemField] = useState<"name" | "password">();
+  /** The picker shows only for a principal that can grant a role: an administrator, or a role holder. */
+  const grantable = principal.administrator || Boolean(principal.roles?.length);
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState(false);
 
@@ -469,7 +482,13 @@ function CreateAccountDialog({
     setProblemField(refused ? (nameMissing ? "name" : "password") : undefined);
     if (refused) return;
     setPending(true);
-    const result = await createAccount(name, password, administrator, reason);
+    const result = await createAccount(
+      name,
+      password,
+      administrator,
+      administrator ? [] : roles,
+      reason
+    );
     // The passwords are not kept after the request, whatever the answer.
     setPassword("");
     setRepeat("");
@@ -551,6 +570,19 @@ function CreateAccountDialog({
             Administrator: can do everything, including what no role allows
           </span>
         </Checkbox>
+      )}
+      {grantable && !administrator && (
+        <RolePicker
+          label="Roles"
+          options={roleOptions(principal, [])}
+          selected={roles}
+          onChange={(role, on) => {
+            setRoles((current) =>
+              on ? [...current.filter((r) => r !== role), role] : current.filter((r) => r !== role)
+            );
+            setError(undefined);
+          }}
+        />
       )}
       <ReasonField id="account-reason" value={reason} onChange={edit(setReason)} />
     </DialogFrame>

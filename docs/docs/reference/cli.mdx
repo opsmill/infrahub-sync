@@ -1133,7 +1133,7 @@ $ infrahub-sync accounts [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `list`: List accounts by name: name, level, state,...
-* `create`: Create an account.
+* `create`: Create an account, with roles if asked.
 * `set-password`: Replace the password of an account.
 * `unlock`: End the refusal of an account&#x27;s sign-ins...
 * `disable`: Disable an account.
@@ -1167,7 +1167,7 @@ $ infrahub-sync accounts list [OPTIONS]
 
 ### `infrahub-sync accounts create`
 
-Create an account. The initial password is asked for twice, without echo.
+Create an account, with roles if asked. The initial password is asked for twice, without echo.
 
 **Usage**:
 
@@ -1182,6 +1182,7 @@ $ infrahub-sync accounts create [OPTIONS] {name}
 **Options**:
 
 * `--administrator`: Give the account the administrator level.
+* `--role <configuration-manager|adapter-manager|credential-manager|account-manager>`: Grant this role with the creation. Repeat the option for several roles.
 * `--password-stdin`: Read the password from standard input instead of a prompt.
 * `--reason <str>`: Optional audit reason for the creation.
 * `--json`: Print the answer of the Sync API as JSON.

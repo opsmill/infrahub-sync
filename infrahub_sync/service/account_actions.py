@@ -109,6 +109,9 @@ ACCOUNT_NAME_INVALID_MESSAGE = (
     "letter or a digit, and is not a name that the product reserves"
 )
 ACCOUNT_NAME_TAKEN_MESSAGE = "an account already has this name"
+ADMINISTRATOR_WITH_ROLES_MESSAGE = (
+    "an administrator can do everything that a role allows: give either the administrator level or roles"
+)
 PASSWORD_TOO_SHORT_MESSAGE = f"a password has at least {PASSWORD_MIN_LENGTH} characters"
 PASSWORD_TOO_LONG_MESSAGE = f"a password has at most {PASSWORD_MAX_LENGTH} characters"
 PASSWORD_INVALID_MESSAGE = "a password holds only characters that UTF-8 can encode"
@@ -180,14 +183,16 @@ class SignInRequest(_SecretRequest):
 
 
 class CreateAccountRequest(_SecretRequest):
-    """The name, the first password and the level of a new account.
+    """The name, the first password, the level and the roles of a new account.
 
-    The name and the password have no rule here: each rule has its own refusal code.
+    The name and the password have no rule here: each rule has its own refusal code. ``roles`` are
+    granted with the creation; a role that appears twice counts once.
     """
 
     name: str
     password: str
     administrator: StrictBool = False
+    roles: list[Role] = Field(default_factory=list, max_length=len(Role))
     reason: Reason = None
 
 
@@ -678,12 +683,19 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
 
     Raises:
         ServiceAPIError: ``422 secret-parameter-refused``, ``account-name-invalid``, ``password-too-short``,
-            ``password-too-long`` or ``password-invalid``, ``409 account-name-taken``, ``503 sign-in-busy``.
+            ``password-too-long``, ``password-invalid`` or ``administrator-with-roles``, ``403 forbidden``
+            when the actor cannot grant a role itself, ``409 account-name-taken``, ``503 sign-in-busy``.
     """
     operation = "create-account"
     _require_safe_reason(service, principal, operation, body.reason)
     if body.administrator:
         require_account_access(service, principal, operation, administrator=True)
+    roles = tuple(dict.fromkeys(body.roles))
+    if roles and body.administrator:
+        raise ServiceAPIError(422, "administrator-with-roles", ADMINISTRATOR_WITH_ROLES_MESSAGE)
+    if any(role not in principal.roles for role in roles) and not principal.administrator:
+        # A role the actor does not hold is a request for an administrator to decide, never a direct grant.
+        raise decision_refusal(service, principal.actor, principal.actor, operation, "forbidden")
     _require_account_name(body.name)
     projection = service.accounts.projection
     # Before the hash: a name that is taken costs no hash computation.
@@ -697,6 +709,7 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
             managed_by=AccountAuthority(principal.actor, principal.credential_id),
             password_hash=password_hash,
             administrator=body.administrator,
+            roles=roles,
             now=service.accounts.now(),
             event_for=lambda account_id: _event(
                 service,
@@ -706,10 +719,20 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
                 operation=operation,
                 reason=body.reason,
             ),
+            role_event_for=lambda account_id, role: _event(
+                service,
+                ACCOUNT_ROLE_CHANGED,
+                actor=principal.actor,
+                account_id=account_id,
+                operation=f"grant-{role.value}",
+            ),
             secrets=service.accounts.secrets,
         )
     except AccountNameTakenError:
         raise ServiceAPIError(409, "account-name-taken", ACCOUNT_NAME_TAKEN_MESSAGE) from None
+    except RoleDecisionError as exc:
+        # The actor lost its right between the check and the write.
+        raise decision_refusal(service, principal.actor, principal.actor, operation, str(exc)) from None
     return _resource(service, account)
 
 

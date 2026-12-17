@@ -1729,8 +1729,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         administrator: bool = False,
         environment_managed: bool = False,
         custodian_id: str | None = None,
+        roles: Sequence[Role] = (),
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        role_event_for: Callable[[str, Role], AuditEvent] | None = None,
         managed_by: AccountAuthority | None = None,
     ) -> Account: ...
 
@@ -6019,19 +6021,26 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         administrator: bool = False,
         environment_managed: bool = False,
         custodian_id: str | None = None,
+        roles: Sequence[Role] = (),
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        role_event_for: Callable[[str, Role], AuditEvent] | None = None,
         managed_by: AccountAuthority | None = None,
     ) -> Account:
         """Create an active account with a new identifier and a new short identifier.
 
         ``event_for`` builds the event of the creation from the new identifier; the event is
         written in the transaction of the account, so a failure of either writes neither.
+        ``roles`` are granted in the same transaction, each with the event that ``role_event_for``
+        builds. Only an administrator grants any role; an Account Manager grants the roles it holds.
 
         Raises:
             AccountNameTakenError: an account that is not deleted has this name, in any letter case.
             AccountIdentifierAllocationError: every generated identifier was already in use.
+            RoleDecisionError: ``managed_by`` may not grant one of the roles, or no ``managed_by`` was given.
         """
+        if roles and managed_by is None:
+            raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
         created_at = _now(now)
         for _attempt in range(_ACCOUNT_IDENTIFIER_ATTEMPTS):
             try:
@@ -6042,6 +6051,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         manager = account_statements.require_manager(
                             subjects, managed_by.actor, administrator=administrator
                         )
+                        account_statements.require_roles_grantable(manager, roles)
                         custodian_id = None if manager.administrator else managed_by.actor
                     account = account_statements.create_account(
                         cursor,
@@ -6055,7 +6065,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     )
                     if event_for is not None:
                         self._insert_event(cursor, event_for(account.account_id))
-                    return account
+                    for role in roles:
+                        account_statements.set_account_role(cursor, self._sql, account.account_id, role, granted=True)
+                        if role_event_for is not None:
+                            self._insert_event(cursor, role_event_for(account.account_id, role))
+                    return account.model_copy(update={"roles": tuple(sorted(roles, key=lambda role: role.value))})
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # DB-API drivers do not share an integrity-error base class;
                 # inspect only documented SQLite/PostgreSQL uniqueness markers.
@@ -9320,8 +9334,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         administrator: bool = False,
         environment_managed: bool = False,
         custodian_id: str | None = None,
+        roles: Sequence[Role] = (),
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        role_event_for: Callable[[str, Role], AuditEvent] | None = None,
         managed_by: AccountAuthority | None = None,
         secrets: Sequence[str] = (),
     ) -> Account:
@@ -9340,8 +9356,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             administrator=administrator,
             environment_managed=environment_managed,
             custodian_id=custodian_id,
+            roles=roles,
             now=now,
             event_for=None if event_for is None else lambda account_id: _redact_event(event_for(account_id), secrets),
+            role_event_for=None
+            if role_event_for is None
+            else lambda account_id, role: _redact_event(role_event_for(account_id, role), secrets),
         )
 
     def lookup_account(self, account_id: str) -> Account | None:

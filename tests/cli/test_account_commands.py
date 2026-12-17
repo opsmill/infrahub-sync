@@ -417,6 +417,32 @@ def test_accounts_create_reads_the_password_from_standard_input(sync_api: FakeSy
     _assert_no_secret(result)
 
 
+def test_accounts_create_sends_each_role_option(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["POST /accounts"] = httpx.Response(201, json=_account("carol"))
+
+    result = _invoke(
+        "accounts",
+        "create",
+        "carol",
+        "--role",
+        "adapter-manager",
+        "--role",
+        "credential-manager",
+        "--password-stdin",
+        "--json",
+        stdin=f"{PASSWORD}\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert sync_api.body() == {
+        "name": "carol",
+        "password": PASSWORD,
+        "administrator": False,
+        "roles": ["adapter-manager", "credential-manager"],
+    }
+    _assert_no_secret(result)
+
+
 @pytest.mark.parametrize(
     "command",
     [("accounts", "create", "carol"), ("accounts", "set-password", "carol")],

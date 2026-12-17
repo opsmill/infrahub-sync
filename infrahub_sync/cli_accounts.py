@@ -447,16 +447,19 @@ def accounts_create(  # pylint: disable=too-many-positional-arguments
     ctx: typer.Context,
     name: str = typer.Argument(..., help="Name of the new account."),
     administrator: bool = typer.Option(False, "--administrator", help="Give the account the administrator level."),  # noqa: FBT003
+    role: list[Role] | None = typer.Option(
+        None, "--role", help="Grant this role with the creation. Repeat the option for several roles."
+    ),
     password_stdin: bool = typer.Option(False, "--password-stdin", help=_PASSWORD_STDIN_HELP),  # noqa: FBT003
     reason: str | None = typer.Option(None, "--reason", help="Optional audit reason for the creation."),
     as_json: bool = typer.Option(False, "--json", help=_JSON_HELP),  # noqa: FBT003
 ) -> None:
-    """Create an account. The initial password is asked for twice, without echo."""
+    """Create an account, with roles if asked. The initial password is asked for twice, without echo."""
     support = _support()
     with support.client_errors():
         client = support.client(ctx)
         password = _read_password("Initial password", from_stdin=password_stdin, twice=True)
-        account = client.create_account(name, password, administrator=administrator, reason=reason)
+        account = client.create_account(name, password, administrator=administrator, roles=role or (), reason=reason)
         _echo_account(account, as_json=as_json)
 
 
