@@ -1,0 +1,19 @@
+changelog/231.fixed.md
+  s_8d9d1cdf2310fc::t_938d997188bb3d 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "59072a3b02a0bf1a5994a4304279f59602094892",
+  "prompts": {},
+  "sessions": {
+    "s_8d9d1cdf2310fc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f9cb8b5-341d-4278-8f37-36cace41fa01",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
