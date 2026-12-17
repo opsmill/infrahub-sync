@@ -1,0 +1,20 @@
+scripts/capture_ui_screenshots.py
+  s_0873021aeb25a3::t_f35ad55b470723 622-625,628
+  s_0873021aeb25a3::t_ca144eb22cea16 626
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5325f0e7557ba93fb20d0d7033f37539d9920b66",
+  "prompts": {},
+  "sessions": {
+    "s_0873021aeb25a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9ddde52-6b8b-4c1e-a625-242a77188a74",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
