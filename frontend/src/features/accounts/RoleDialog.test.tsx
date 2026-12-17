@@ -34,12 +34,8 @@ const account = (roles: Role[]) => ({
   created_at: "2026-12-01T10:00:00Z",
 });
 
-async function addRole(name: string) {
-  const trigger = screen.getByRole("button", { name: "Add a role" });
-  fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  fireEvent.keyUp(trigger, { key: "ArrowDown" });
-  const item = await screen.findByRole("menuitem", { name: new RegExp(name) });
-  fireEvent.click(item);
+function addRole(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
 }
 
 it("saves nothing until a role changes", () => {
@@ -53,8 +49,8 @@ it("submits one grant for each role that is added, with its own key", async () =
   mutateAsync.mockResolvedValue({ name: "Alice", state: "applied", action: "grant" });
   const onClose = vi.fn();
   render(<RoleDialog requester={principal} onClose={onClose} account={account([])} />);
-  await addRole("Adapter Manager");
-  await addRole("Credential Manager");
+  addRole("Adapter Manager");
+  addRole("Credential Manager");
   fireEvent.click(screen.getByRole("button", { name: "Save roles" }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(mutateAsync.mock.calls.map(([request]) => request.body)).toEqual([
@@ -70,19 +66,21 @@ it("submits a revoke for a role that is removed, and keeps the role until saved"
   render(
     <RoleDialog requester={principal} onClose={vi.fn()} account={account(["adapter-manager"])} />
   );
-  fireEvent.click(screen.getByRole("button", { name: "Remove Adapter Manager" }));
-  expect(screen.getByRole("button", { name: "Undo the removal of Adapter Manager" })).toBeTruthy();
+  addRole("Adapter Manager");
+  expect(screen.getByRole("button", { name: /Adapter Manager/ }).getAttribute("aria-pressed")).toBe(
+    "false"
+  );
   fireEvent.click(screen.getByRole("button", { name: "Save roles" }));
   await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
   expect(mutateAsync.mock.calls[0][0].body).toEqual({ role: "adapter-manager", action: "revoke" });
 });
 
-it("undoing a removal leaves nothing to save", () => {
+it("turning a role off and on again leaves nothing to save", () => {
   render(
     <RoleDialog requester={principal} onClose={vi.fn()} account={account(["adapter-manager"])} />
   );
-  fireEvent.click(screen.getByRole("button", { name: "Remove Adapter Manager" }));
-  fireEvent.click(screen.getByRole("button", { name: "Undo the removal of Adapter Manager" }));
+  addRole("Adapter Manager");
+  addRole("Adapter Manager");
   expect(screen.getByRole("button", { name: "Save roles" }).getAttribute("aria-disabled")).toBe(
     "true"
   );
@@ -98,7 +96,7 @@ it("reuses the key of a change on a second submit and reports a pending grant", 
       onClose={vi.fn()}
     />
   );
-  await addRole("Configuration Manager");
+  addRole("Configuration Manager");
   const button = screen.getByRole("button", { name: "Request role changes" });
   fireEvent.click(button);
   await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));

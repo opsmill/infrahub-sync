@@ -30,43 +30,37 @@ function Harness({ options, start = [] }: { options: RoleOption[]; start?: Role[
   );
 }
 
-it("states that no role is chosen, and what every account can do", () => {
+it("lists every role with what it allows and turns a role on and off", () => {
   render(<Harness options={[option("adapter-manager", "Adapter Manager")]} />);
-  expect(screen.getByText("No role")).toBeTruthy();
-  expect(screen.getByText(/Every account can view runs and run syncs/)).toBeTruthy();
+  const row = screen.getByRole("button", { name: /Adapter Manager/ });
+  expect(row.textContent).toContain("Installs adapters.");
+  expect(row.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(row);
+  expect(row.getAttribute("aria-pressed")).toBe("true");
+  expect(row.textContent).toContain("new");
+  fireEvent.click(row);
+  expect(row.getAttribute("aria-pressed")).toBe("false");
 });
 
-it("shows a chosen role with what it allows, and removes it", () => {
+it("says that a role taken off is removed", () => {
   render(
-    <Harness options={[option("adapter-manager", "Adapter Manager")]} start={["adapter-manager"]} />
+    <Harness
+      options={[option("adapter-manager", "Adapter Manager", { held: true })]}
+      start={["adapter-manager"]}
+    />
   );
-  expect(screen.getByText("installs adapters.", { exact: false })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Remove Adapter Manager" }));
-  expect(screen.getByText("No role")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Adapter Manager/ }));
+  expect(screen.getByRole("button", { name: /Adapter Manager/ }).textContent).toContain("removed");
 });
 
-it("marks a change that an administrator must decide", () => {
+it("marks a change that an administrator must decide, and explains it", () => {
   render(
     <Harness
       options={[option("adapter-manager", "Adapter Manager", { availability: "request" })]}
-      start={["adapter-manager"]}
     />
   );
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Adapter Manager/ }));
   expect(screen.getByText("· needs approval")).toBeTruthy();
   expect(screen.getByRole("status").textContent).toMatch(/go to an administrator/);
-});
-
-it("moves focus to the add button after a role is removed", async () => {
-  render(
-    <Harness
-      options={[
-        option("adapter-manager", "Adapter Manager"),
-        option("account-manager", "Account Manager"),
-      ]}
-      start={["adapter-manager"]}
-    />
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Remove Adapter Manager" }));
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a role" }));
 });

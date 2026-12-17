@@ -8,6 +8,7 @@ import {
   createAccount,
   handoffAccount,
   setAccountPassword,
+  useChangeRole,
   useDeleteAccount,
   useDeleteAccountToken,
   useInvalidateAccounts,
@@ -34,6 +35,7 @@ import {
   HandoffStatus,
   type Role,
   RoleDialog,
+  roleLabels,
   roleOptions,
 } from "#/features/accounts/RoleDialog";
 import { RolePicker } from "#/features/accounts/RolePicker";
@@ -469,8 +471,8 @@ function CreateAccountDialog({
   const [problem, setProblem] = useState<string>();
   /** The field the problem is about, linked to the message while it is shown. */
   const [problemField, setProblemField] = useState<"name" | "password">();
-  /** The picker shows only for a principal that can grant a role: an administrator, or a role holder. */
-  const grantable = principal.administrator || Boolean(principal.roles?.length);
+  const changeRole = useChangeRole();
+  const options = roleOptions(principal, []);
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState(false);
 
@@ -482,24 +484,51 @@ function CreateAccountDialog({
     setProblemField(refused ? (nameMissing ? "name" : "password") : undefined);
     if (refused) return;
     setPending(true);
-    const result = await createAccount(
-      name,
-      password,
-      administrator,
-      administrator ? [] : roles,
-      reason
+    // A role that the signed-in account does not hold is requested after the account exists.
+    const wanted = administrator ? [] : roles;
+    const direct = wanted.filter(
+      (role) => options.find((option) => option.role === role)?.availability === "direct"
     );
+    const requested = wanted.filter((role) => !direct.includes(role));
+    const result = await createAccount(name, password, administrator, direct, reason);
     // The passwords are not kept after the request, whatever the answer.
     setPassword("");
     setRepeat("");
-    setPending(false);
     // The lists are read again whatever the answer: a refusal can mean they are out of date.
     void invalidate();
     if (!result.ok) {
+      setPending(false);
       setError(result.error);
       return;
     }
-    announce(`Account ${result.data.name} created.`);
+    const asked: Role[] = [];
+    const failed: Role[] = [];
+    for (const role of requested) {
+      try {
+        await changeRole.mutateAsync({
+          params: {
+            path: { name: result.data.name },
+            header: { "Idempotency-Key": crypto.randomUUID() },
+          },
+          body: { role, action: "grant" },
+        });
+        asked.push(role);
+      } catch {
+        failed.push(role);
+      }
+    }
+    setPending(false);
+    announce(
+      [
+        `Account ${result.data.name} created.`,
+        asked.length &&
+          `Requested ${asked.map((role) => roleLabels[role]).join(", ")}. Pending administrator review.`,
+        failed.length &&
+          `The request for ${failed.map((role) => roleLabels[role]).join(", ")} failed. Use Change roles to ask again.`,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
     onClose();
   }
 
@@ -523,7 +552,12 @@ function CreateAccountDialog({
           <AccountError error={error} />
         ) : undefined
       }
-      submitLabel="Create account"
+      submitLabel={
+        options.some((o) => o.availability === "request" && roles.includes(o.role)) &&
+        !administrator
+          ? "Create account and request roles"
+          : "Create account"
+      }
       pendingLabel="Creating the account"
       isPending={pending}
       onSubmit={submit}
@@ -571,10 +605,10 @@ function CreateAccountDialog({
           </span>
         </Checkbox>
       )}
-      {grantable && !administrator && (
+      {!administrator && (
         <RolePicker
           label="Roles"
-          options={roleOptions(principal, [])}
+          options={options}
           selected={roles}
           onChange={(role, on) => {
             setRoles((current) =>
@@ -674,10 +708,10 @@ function PasswordDialog({
     // The passwords are not kept after the request, whatever the answer.
     setPassword("");
     setRepeat("");
-    setPending(false);
     // The lists are read again whatever the answer: a refusal can mean they are out of date.
     void invalidate();
     if (!result.ok) {
+      setPending(false);
       setError(result.error);
       return;
     }

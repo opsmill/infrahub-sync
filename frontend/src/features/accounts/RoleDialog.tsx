@@ -34,10 +34,10 @@ type Principal = components["schemas"]["PrincipalResource"];
 
 /**
  * The roles a person can choose in the picker, and what happens to each choice.
- * - Creating an account: an administrator grants any role, and an Account Manager grants only
- *   the roles it holds.
- * - Changing an account: an administrator changes any role; an Account Manager changes the roles
- *   it holds directly, and a change to any other role, or to its own account, becomes a request.
+ * - An administrator changes any role at once.
+ * - Any other account changes at once only a role that it holds, on an account that is not its own.
+ *   A change to any other role becomes a request that an administrator decides. A new account is
+ *   not the creator's own account.
  */
 export function roleOptions(
   requester: Principal,
@@ -45,26 +45,14 @@ export function roleOptions(
   account?: { name: string }
 ): RoleOption[] {
   return allRoles.map((role) => {
-    const base = {
+    const holds = requester.roles?.includes(role) ?? false;
+    const own = account !== undefined && requester.actor === account.name;
+    return {
       role,
       label: roleLabels[role],
       does: roleDescriptions[role],
       held: held.includes(role),
-    };
-    if (requester.administrator) return { ...base, availability: "direct" };
-    const holds = requester.roles?.includes(role) ?? false;
-    if (!account) {
-      return holds
-        ? { ...base, availability: "direct" }
-        : {
-            ...base,
-            availability: "refused",
-            note: "Only an administrator, or an Account Manager who holds this role, can grant it when creating an account.",
-          };
-    }
-    return {
-      ...base,
-      availability: holds && requester.actor !== account.name ? "direct" : "request",
+      availability: requester.administrator || (holds && !own) ? "direct" : "request",
     };
   });
 }
