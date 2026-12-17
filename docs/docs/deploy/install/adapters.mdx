@@ -199,7 +199,7 @@ volumes:
 
 ### On Kubernetes
 
-{/* TODO: the Helm chart is not published (opsmill/infrahub-helm#129), so everything in this subsection describes the chart source at commit 6ae56b6 of that pull request, and can change. Loading compiled code from these volumes was not tested on a cluster. A maintainer of opsmill/infrahub-helm can confirm it at release. */}
+{/* TODO: the Helm chart is not published (opsmill/infrahub-helm#129), so everything in this subsection describes the chart source at commit b33903c of that pull request, and can change. Loading compiled code from these volumes was not tested on a cluster. A maintainer of opsmill/infrahub-helm can confirm it at release. */}
 
 The chart mounts a volume on disk, not in memory, at `/var/lib/infrahub-sync-unpack` in the Sync API pod and in the worker pod, and sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` to that path on the worker. The volume of the Sync API is an `emptyDir` limited to 512 MiB.
 
@@ -214,7 +214,9 @@ worker:
       storageClass: ""
 ```
 
-The chart creates the claim `<release>-worker-adapters` with access mode `ReadWriteOnce`. The flock locks hold between processes and containers that share one file system on one node. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
+The chart creates the claim `<release>-worker-adapters` with access mode `ReadWriteOnce`. The flock locks hold between processes and containers that share one file system on one node. Do not mount one `ReadWriteMany` volume in worker pods on several nodes. The chart refuses `worker.adapters.persistence.enabled` with a `worker.replicaCount` above 1, because every worker pod would mount the same claim, and a claim with `ReadWriteOnce` attaches to one node only.
+
+The worker loads compiled code from this claim, so the claim must be mounted without the option `noexec`. Choose a storage class whose `mountOptions` do not contain `noexec`; when `storageClass` is empty, the cluster's default storage class applies. When the claim is mounted with `noexec`, the worker refuses each run of an adapter with compiled code with `adapter-unpack-dir-noexec`.
 
 </TabItem>
 </Tabs>

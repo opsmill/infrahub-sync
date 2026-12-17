@@ -5,7 +5,9 @@ description: Look up an environment variable of an Infrahub Sync installation to
 
 An administrator sets these environment variables when installing a Sync service or changing it. Find the group that holds the setting, then read its default, the values it accepts and the container that reads it. A value that is not accepted usually stops the container that reads it, and a changed value applies only after the containers are recreated. For the steps of an installation, see [Install Infrahub Sync](../deploy/install/install.mdx), and for the choices that most installations make, see [Configure Infrahub Sync](../deploy/install/configure.mdx).
 
-{/* TODO: add the Helm value that sets each variable, as a column of each table, once the Helm chart is published. The chart (opsmill/infrahub-helm pull request 129) is not published; its app version is 3.0.0a8. Until then, [Values and the variables they set](../deploy/install/configure.mdx#settings) lists the values of the chart. Who can supply it: the maintainers of the chart. */}
+On Kubernetes, the Helm chart sets these variables from its values. [Values and the variables they set](../deploy/install/configure.mdx#settings) lists which value sets each variable.
+
+{/* TODO: add the Helm value that sets each variable, as a column of each table, once the Helm chart is published. The chart (opsmill/infrahub-helm pull request 129) is not published. Who can supply it: the maintainers of the chart. */}
 
 ## Where to set a setting and when a change applies
 

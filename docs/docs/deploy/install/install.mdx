@@ -341,9 +341,9 @@ period. A container from an earlier image fails to start, because the image has 
 `/usr/bin/tini`.
 
 The first release that contains the Prefect server, the start check, `tini` and the stored
-credentials is the pre-release that OpsMill published on GitHub on 26 November 2026. The `appVersion`
-of the chart in the open pull request is 3.0.0a8, so a release installed with the default image tag
-runs 3.0.0a8. To run another release, set `image.tag` to its Git tag, as the
+credentials is the pre-release that OpsMill published on GitHub on 26 November 2026. A release
+installed with the default image tag runs the Sync release that the chart's `appVersion` names. To
+run another release, set `image.tag` to its Git tag, as the
 [releases page of Infrahub Sync](https://github.com/opsmill/infrahub-sync/releases) lists it. The image tag
 is the same text as the Git tag ([Container image](./container-image.mdx)). The chart's settings for
 adapter installs need 3.0.0a8 or later; see [Install and manage adapters](./adapters.mdx).
