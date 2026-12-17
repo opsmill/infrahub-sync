@@ -984,3 +984,198 @@ def test_direct_expansion_retains_collection_filter_on_every_page() -> None:
         assert request.url.params["$filter"] == "startswith(displayName,'Invented')"
         assert request.url.params["$top"] == "1"
     assert router.subrequests == []
+
+
+PARENT_SETTINGS = {
+    "collections": {
+        "chosen": {
+            "resource": "groups",
+            "advanced_query": True,
+            "filter": "securityEnabled eq true",
+            "exclude_parent_groups": True,
+        }
+    }
+}
+
+
+def group_cast_subrequests(router: GraphRouter) -> list[httpx.Request]:
+    return [request for request in router.subrequests if request.url.path.endswith("/microsoft.graph.group")]
+
+
+def parent_router() -> GraphRouter:
+    """Three invented groups: a parent, a group with a user and a device, and an empty group."""
+    router = GraphRouter()
+    router.add_records(
+        "/groups", [group_record(100, "Parent"), group_record(101, "Users only"), group_record(102, "Empty")]
+    )
+    router.add_members(graph_id(100), [member_record(graph_id(1)), member_record(graph_id(101), GROUP_ODATA_TYPE)])
+    router.add_members(graph_id(101), [member_record(graph_id(1)), member_record(graph_id(3), DEVICE_ODATA_TYPE)])
+    return router
+
+
+def parent_adapter(router: GraphRouter, settings: dict[str, Any] = PARENT_SETTINGS) -> MsgraphsyncAdapter:
+    return make_adapter(make_config([{**GROUPS_WITH_MEMBERS_ENTRY, "mapping": "chosen"}], settings), router)
+
+
+def test_exclude_parent_groups_drops_groups_with_a_group_member() -> None:
+    router = parent_router()
+
+    records = parent_adapter(router)._records()["chosen"]
+
+    assert {record["id"]: record["members"] for record in records} == {graph_id(101): [graph_id(1)], graph_id(102): []}
+
+
+def test_exclude_parent_groups_reads_no_members_of_a_parent_group() -> None:
+    router = parent_router()
+
+    parent_adapter(router)._records()
+
+    checks = group_cast_subrequests(router)
+    member_reads = [router.relative_path(request) for request in router.subrequests if request not in checks]
+    assert member_reads == [router.members_path(graph_id(101)), router.members_path(graph_id(102))]
+    assert router.paths() == ["/groups", "/$batch", "/$batch"]
+
+
+def test_exclude_parent_groups_check_asks_for_one_group_member_with_eventual_consistency() -> None:
+    router = parent_router()
+
+    parent_adapter(router)._records()
+
+    checks = group_cast_subrequests(router)
+    assert [router.relative_path(request) for request in checks] == [
+        f"/groups/{graph_id(number)}/members/microsoft.graph.group" for number in (100, 101, 102)
+    ]
+    assert all(request.url.params["$top"] == "1" for request in checks)
+    assert all(request.url.params["$select"] == "id" for request in checks)
+    assert all(request.url.params["$count"] == "true" for request in checks)
+    assert all(request.headers["ConsistencyLevel"] == "eventual" for request in checks)
+
+
+def test_exclude_parent_groups_count_is_in_the_collection_log(caplog: pytest.LogCaptureFixture) -> None:
+    router = parent_router()
+    caplog.set_level(logging.INFO, logger=MSGRAPH_LOGGER)
+
+    parent_adapter(router)._records()
+
+    collection_log = next(record.getMessage() for record in caplog.records if "collection read" in record.getMessage())
+    assert "parent_groups_excluded=1" in collection_log.split()
+    assert "records=2" in collection_log.split()
+
+
+def test_exclude_parent_groups_selects_group_types_and_skips_microsoft_365_groups() -> None:
+    router = GraphRouter(honor_select=True)
+    router.add_records(
+        "/groups",
+        [group_record(100, "Microsoft 365", groupTypes=["Unified"]), group_record(101, "Security", groupTypes=[])],
+    )
+    router.add_error(f"/groups/{graph_id(100)}/members/microsoft.graph.group", 400, code="Request_UnsupportedQuery")
+    adapter = make_adapter(make_config([{**GROUPS_ENTRY, "mapping": "chosen"}], PARENT_SETTINGS), router)
+
+    records = adapter._records()["chosen"]
+
+    assert [record["id"] for record in records] == [graph_id(100), graph_id(101)]
+    assert "groupTypes" in router.requests_for("/groups")[0].url.params["$select"].split(",")
+    assert [router.relative_path(request) for request in group_cast_subrequests(router)] == [
+        f"/groups/{graph_id(101)}/members/microsoft.graph.group"
+    ]
+
+
+def test_exclude_parent_groups_follows_an_empty_page_to_the_next_one() -> None:
+    router = GraphRouter()
+    router.add_records("/groups", [group_record(100, "Parent")])
+    router.add_pages(
+        router.members_path(graph_id(100)),
+        [[member_record(graph_id(1))], [member_record(graph_id(101), GROUP_ODATA_TYPE)]],
+    )
+    adapter = make_adapter(make_config([{**GROUPS_ENTRY, "mapping": "chosen"}], PARENT_SETTINGS), router)
+
+    assert adapter._records()["chosen"] == []
+    assert len(group_cast_subrequests(router)) == 2
+
+
+def test_exclude_parent_groups_leaves_out_a_group_that_graph_no_longer_finds(caplog: pytest.LogCaptureFixture) -> None:
+    router = GraphRouter()
+    router.add_records("/groups", [group_record(100, "Deleted"), group_record(101, "Kept")])
+    router.add_error(f"/groups/{graph_id(100)}/members/microsoft.graph.group", 404, code="Request_ResourceNotFound")
+    adapter = make_adapter(make_config([{**GROUPS_ENTRY, "mapping": "chosen"}], PARENT_SETTINGS), router)
+    caplog.set_level(logging.INFO, logger=MSGRAPH_LOGGER)
+
+    records = adapter._records()["chosen"]
+
+    assert [record["id"] for record in records] == [graph_id(101)]
+    warnings = [record.getMessage() for record in msgraphsync_records(caplog, logging.WARNING)]
+    assert any("parent group check" in message and "groups=1" in message.split() for message in warnings)
+    collection_log = next(record.getMessage() for record in caplog.records if "collection read" in record.getMessage())
+    assert "parent_groups_excluded=0" in collection_log.split()
+
+
+def test_exclude_parent_groups_sends_one_check_per_group_in_batches_of_twenty() -> None:
+    router = GraphRouter()
+    router.add_records("/groups", [group_record(100 + index, f"Invented {index}") for index in range(41)])
+    router.add_members(graph_id(140), [member_record(graph_id(100), GROUP_ODATA_TYPE)])
+    adapter = make_adapter(make_config([{**GROUPS_ENTRY, "mapping": "chosen"}], PARENT_SETTINGS), router)
+
+    records = adapter._records()["chosen"]
+
+    assert len(records) == 40
+    assert graph_id(140) not in {record["id"] for record in records}
+    assert len(group_cast_subrequests(router)) == 41
+    assert router.paths() == ["/groups", "/$batch", "/$batch", "/$batch"]
+
+
+def test_exclude_parent_groups_uses_complete_expansions_and_checks_only_capped_ones() -> None:
+    router = GraphRouter()
+    users = [member_record(graph_id(index)) for index in range(1, 21)]
+    router.add_records(
+        "/groups",
+        [
+            group_record(
+                100,
+                "Expanded parent",
+                members=[member_record(graph_id(1)), member_record(graph_id(9), GROUP_ODATA_TYPE)],
+            ),
+            group_record(101, "Expanded users", members=users[:2]),
+            group_record(102, "Capped parent", members=users),
+            group_record(103, "Capped users", members=users),
+        ],
+    )
+    router.add_members(graph_id(102), [*users, member_record(graph_id(9), GROUP_ODATA_TYPE)])
+    router.add_members(graph_id(103), [*users, member_record(graph_id(21))])
+    settings = {"collections": {"chosen": {"resource": "groups", "exclude_parent_groups": True}}}
+    adapter = make_adapter(make_config([{**GROUPS_WITH_MEMBERS_ENTRY, "mapping": "chosen"}], settings), router)
+
+    records = adapter._records()["chosen"]
+
+    assert [record["id"] for record in records] == [graph_id(101), graph_id(103)]
+    assert [router.relative_path(request) for request in group_cast_subrequests(router)] == [
+        f"/groups/{graph_id(number)}/members/microsoft.graph.group" for number in (102, 103)
+    ]
+    assert records[1]["members"] == sorted(graph_id(index) for index in range(1, 22))
+
+
+def test_exclude_parent_groups_checks_only_groups_that_an_entry_keeps() -> None:
+    router = GraphRouter()
+    router.add_records("/groups", [group_record(100, "Included"), group_record(101, "Excluded")])
+    entry = {
+        **GROUPS_ENTRY,
+        "mapping": "chosen",
+        "filters": [{"field": "displayName", "operation": "==", "value": "Included"}],
+    }
+    adapter = make_adapter(make_config([entry], PARENT_SETTINGS), router)
+
+    adapter._records()
+
+    assert [router.relative_path(request) for request in group_cast_subrequests(router)] == [
+        f"/groups/{graph_id(100)}/members/microsoft.graph.group"
+    ]
+
+
+def test_parent_groups_are_kept_without_the_setting() -> None:
+    router = GraphRouter()
+    router.add_records("/groups", [group_record(100, "Parent")])
+    router.add_members(graph_id(100), [member_record(graph_id(1)), member_record(graph_id(101), GROUP_ODATA_TYPE)])
+    settings = {"collections": {"chosen": {"resource": "groups", "advanced_query": True}}}
+    adapter = make_adapter(make_config([{**GROUPS_WITH_MEMBERS_ENTRY, "mapping": "chosen"}], settings), router)
+
+    assert adapter._records()["chosen"][0]["members"] == [graph_id(1)]
+    assert group_cast_subrequests(router) == []

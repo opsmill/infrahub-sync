@@ -1,0 +1,1 @@
+Add the `exclude_parent_groups` setting to msgraphsync groups collections. It leaves out every group that has at least one group as a direct member, so that every synced group has a complete member list. The adapter finds these groups from complete member expansions, or with one batched request per group, and reports their number as `parent_groups_excluded` in the collection log.
