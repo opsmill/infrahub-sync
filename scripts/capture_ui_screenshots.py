@@ -619,7 +619,13 @@ def _check_accounts(page: Page, base_url: str, shots: Shots) -> None:
     page.get_by_role("button", name="Create an account").click()
     dialog = page.get_by_role("dialog", name="Create an account")
     dialog.get_by_role("textbox", name="Name", exact=True).fill("Martin")
+    configuration_manager = dialog.get_by_role("button", name="Configuration Manager")
+    configuration_manager.click()
+    expect(configuration_manager).to_have_attribute("aria-pressed", "true")
+    # The role rows make the dialog taller than the viewport: show all of it, then restore the viewport.
+    page.set_viewport_size({"width": VIEWPORT["width"], "height": 1000})
     _capture(page, "account-create.png", shots, full_page=False)
+    page.set_viewport_size(VIEWPORT)
 
 
 def _check_health(page: Page, base_url: str, shots: Shots) -> None:
