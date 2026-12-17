@@ -76,7 +76,14 @@ cannot run with this release and configurations that are not valid with their ad
 
 The CLI has no health command. On Docker Compose, `docker compose ps` also shows the state of each
 container.
-{/* TODO: how a reader checks health on Kubernetes. The Kubernetes chart (opsmill/infrahub-helm#129) is not published, and no page describes probes or `/api/health` for it. Who can supply it: a maintainer of the Helm chart. */}
+On Kubernetes, the chart's startup, readiness and liveness probes of the Sync API read
+`/api/version`, not `/api/health`, and the worker has no probe. A Sync API pod therefore stays ready
+when a component is down or no worker is live. To read the health check, forward the port of the Sync
+API Service, for example with `kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000`,
+and send the request to `http://127.0.0.1:8000/api/health`. `settings.healthCheckTimeoutSeconds` and
+`settings.healthMinWorkers` set `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` and
+`INFRAHUB_SYNC_HEALTH_MIN_WORKERS`.
+{/* TODO: the Kubernetes chart (opsmill/infrahub-helm#129) is not published. Check this paragraph against the published chart. Who can supply it: a maintainer of the Helm chart. */}
 
 ## Read the result on a Compose deployment {#read-the-result-on-a-compose-deployment}
 

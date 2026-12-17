@@ -199,11 +199,22 @@ volumes:
 
 ### On Kubernetes
 
-{/* TODO: the Helm chart is not published (infrahub-helm pull request 129, whose chart `appVersion` names an earlier pre-release), so everything in this subsection describes the chart source at commit 8950958 and a change that the chart needs, and can change. A maintainer of opsmill/infrahub-helm can confirm it at release. */}
+{/* TODO: the Helm chart is not published (opsmill/infrahub-helm#129), so everything in this subsection describes the chart source at commit 6ae56b6 of that pull request, and can change. Loading compiled code from these volumes was not tested on a cluster. A maintainer of opsmill/infrahub-helm can confirm it at release. */}
 
-The chart mounts the three scratch directories of the worker as `emptyDir` volumes in memory, with no size limit, and does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Whether these volumes allow loading compiled code on a cluster is not known. The flock locks hold between processes and containers that share one file system on one node. Give each worker pod a volume of its own, or a volume that only pods of one node share. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
+The chart mounts a volume on disk, not in memory, at `/var/lib/infrahub-sync-unpack` in the Sync API pod and in the worker pod, and sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` to that path on the worker. The volume of the Sync API is an `emptyDir` limited to 512 MiB.
 
-The chart has no value for a volume of installed adapter versions. The chart needs one volume for the installed versions of the worker, mounted without `noexec`, with `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` set to its path. A volume on disk keeps the installed versions across a restart of the pod, and an `emptyDir` volume loses them, so that the worker installs them again.
+The volume of the worker is an `emptyDir` by default, so a restarted worker pod installs the active versions again. To keep the installed versions across a restart, give the worker a volume claim of its own:
+
+```yaml
+worker:
+  adapters:
+    persistence:
+      enabled: true
+      size: 5Gi
+      storageClass: ""
+```
+
+The chart creates the claim `<release>-worker-adapters` with access mode `ReadWriteOnce`. The flock locks hold between processes and containers that share one file system on one node. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
 
 </TabItem>
 </Tabs>
@@ -250,7 +261,7 @@ Then run `docker compose up -d --wait`, which recreates the services with the ne
 
 {/* TODO: the chart is not published; see the note under "On Kubernetes" above. */}
 
-The chart has no `settings` value for the settings of adapter installs. Set a variable through `api.extraEnv` and `worker.extraEnv`, on each process that reads it:
+The chart has no `settings` value for the size and count limits of adapter installs. Set a variable through `api.extraEnv` and `worker.extraEnv`, on each process that reads it:
 
 ```yaml
 api:
@@ -307,9 +318,27 @@ Set `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URL
 
 {/* TODO: the chart is not published; see the note under "On Kubernetes" above. */}
 
-The chart has no value for the package indexes, a `netrc` Secret, a proxy or an extra volume. At commit 8950958 the chart's only ways to pass these settings are `api.extraEnv` and `worker.extraEnv`. The chart needs the package index settings and a Secret that holds the `netrc` file, mounted in the Sync API pod and the worker pods, with `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` set to its path. The `netrc` file holds a `machine` entry for each index host. Give it an account that can only read the index.
+Set the package indexes, the `netrc` Secret and the proxy in the values of the chart. The chart passes them to the Sync API and the worker, not to the Prefect server or the bootstrap Job:
 
-Pass `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms to both processes when a proxy is needed. Include the Sync API, the object store, Prefect and the sources and destinations that a sync reaches directly in `NO_PROXY`. A sync run inherits the environment of the worker. Limit the network of the Sync API pod and the worker pods with a network policy that permits the hosts above.
+```yaml
+runtime:
+  indexUrl: https://pypi.example.com/simple/
+  extraIndexUrls:
+    - https://packages.example.com/simple/
+  netrcSecret:
+    name: sync-index-netrc
+    key: netrc
+proxy:
+  httpProxy: http://proxy.example.com:3128
+  httpsProxy: http://proxy.example.com:3128
+  noProxy: netbox.example.com,s3.example.com
+```
+
+- `runtime.indexUrl` and `runtime.extraIndexUrls` set `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`. The chart joins the extra indexes with spaces.
+- `runtime.netrcSecret.name` names a Secret that you create. The chart mounts it read-only at `/etc/infrahub-sync/netrc` and sets `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the file of `runtime.netrcSecret.key`. The `netrc` file holds a `machine` entry for each index host. Give it an account that can only read the index. The chart does not restart the pods when the Secret changes: run `kubectl rollout restart` on the Sync API and the worker Deployments.
+- `proxy.httpProxy`, `proxy.httpsProxy` and `proxy.noProxy` set `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and their lower-case forms, only when `proxy.httpProxy` or `proxy.httpsProxy` is set. The chart adds the Services of the Sync API, the Prefect server, the object store and PostgreSQL, `.svc`, `.cluster.local`, `localhost` and `127.0.0.1` after `proxy.noProxy`. Set `proxy.noProxy` to the other hosts that bypass the proxy, such as a source or destination of a sync or an external object store.
+
+A sync run inherits the environment of the worker. The chart creates no network policy. To limit the network of the Sync API pod and the worker pods, add a network policy that permits the hosts above.
 
 </TabItem>
 </Tabs>

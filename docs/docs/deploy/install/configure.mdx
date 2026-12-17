@@ -29,7 +29,7 @@ replaces the default.
   </TabItem>
   <TabItem value="kubernetes" label="Kubernetes">
 
-{/* TODO: the Kubernetes tabs on this page describe the chart of opsmill/infrahub-helm pull request 129, which is not published. The chart on that branch has an `appVersion` that names an earlier pre-release. Decide whether the tabs stay until the chart is published. Who can supply it: the product owner. */}
+{/* TODO: the Kubernetes tabs on this page describe the chart of opsmill/infrahub-helm pull request 129, which is not published. The chart on that branch has the `appVersion` 3.0.0a8. Decide whether the tabs stay until the chart is published. Who can supply it: the product owner. */}
 
 You set credentials in the Secret that you name in `credentials.existingSecret`, and the other
 settings in the values file of the Helm chart. Each key of the Secret is the variable name of the
@@ -364,14 +364,12 @@ lists the accepted values.
   </TabItem>
   <TabItem value="kubernetes" label="Kubernetes">
 
-The chart has no `settings` value for it yet. Set the variable on the Sync API through
-`api.extraEnv`. The worker does not read it.
+Set `settings.automaticResume` in the values file, then run `helm upgrade`. The chart passes it to
+the Sync API only, because the worker does not read it.
 
 ```yaml
-api:
-  extraEnv:
-    - name: INFRAHUB_SYNC_AUTOMATIC_RESUME
-      value: "true"
+settings:
+  automaticResume: true
 ```
 
   </TabItem>
@@ -403,6 +401,13 @@ Each value of the chart sets the variable of the same meaning:
 | `settings.workPool` | `infrahub-sync` | `INFRAHUB_SYNC_SERVICE_WORK_POOL` and the worker's `--pool` |
 | `settings.workerQuerySeconds` | `10` | `PREFECT_WORKER_QUERY_SECONDS` |
 | `settings.workerHeartbeatSeconds` | `10` | `PREFECT_WORKER_HEARTBEAT_SECONDS` |
+| `settings.automaticResume` | `false` | `INFRAHUB_SYNC_AUTOMATIC_RESUME`, on the Sync API only |
+| `settings.healthCheckTimeoutSeconds` | `3` | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT`, on the Sync API only |
+| `settings.healthMinWorkers` | `1` | `INFRAHUB_SYNC_HEALTH_MIN_WORKERS`, on the Sync API only |
+| `runtime.indexUrl` | empty, so the public index | `INFRAHUB_SYNC_RUNTIME_INDEX_URL`, set only when given |
+| `runtime.extraIndexUrls` | empty | `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`, joined with spaces, set only when given |
+| `runtime.netrcSecret.name` and `runtime.netrcSecret.key` | empty and `netrc` | `INFRAHUB_SYNC_RUNTIME_NETRC_FILE`, the path of the mounted key, set only when a Secret is named |
+| `proxy.httpProxy`, `proxy.httpsProxy` and `proxy.noProxy` | empty | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and their lower-case forms, set only when a proxy is given |
 | `settings.prefectUiUrl` | empty | `INFRAHUB_SYNC_PREFECT_UI_URL` |
 | `settings.sessionIdleSeconds` | empty, so the Sync API's 28800 seconds (8 hours) apply | `INFRAHUB_SYNC_SESSION_IDLE_SECONDS`, set only when given |
 | `image.tag` | the chart's `appVersion` | The tag of the Sync image, for every Sync pod |
@@ -411,8 +416,9 @@ The Compose variable for the work pool is `INFRAHUB_SYNC_WORK_POOL`. When you ru
 replaces the pods that read a changed value. The chart refuses to render a
 `settings.sessionIdleSeconds` that is not a whole number of at least 60.
 
-The chart has no `settings` value for the settings of adapter installs. Set one through
-`api.extraEnv` and `worker.extraEnv`, on each process that reads it, as
+The `runtime` and `proxy` values reach the Sync API and the worker. The chart has no value for the
+size and count limits of adapter installs. Set one through `api.extraEnv` and `worker.extraEnv`, on
+each process that reads it, as
 [Install and manage adapters](./adapters.mdx#settings-of-the-deployment-for-adapter-files) describes.
 
 The chart restarts the pods that read a Secret or ConfigMap only when the chart creates that Secret or
