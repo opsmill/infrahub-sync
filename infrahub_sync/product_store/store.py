@@ -6041,7 +6041,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         Raises:
             AccountNameTakenError: an account that is not deleted has this name, in any letter case.
             AccountIdentifierAllocationError: every generated identifier was already in use.
-            RoleDecisionError: ``managed_by`` may not grant one of the roles, or no ``managed_by`` was given.
+            RoleDecisionError: ``managed_by`` may not grant one of the roles, or no ``managed_by`` was given
+                (``forbidden``); an account that may know the password does not hold what the roles allow
+                (``account-handoff-required``).
         """
         if (roles or requested_roles) and managed_by is None:
             raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
@@ -6073,6 +6075,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         account_statements.set_account_role(cursor, self._sql, account.account_id, role, granted=True)
                         if role_event_for is not None:
                             self._insert_event(cursor, role_event_for(account.account_id, role))
+                    if roles and custodian_id is not None:
+                        # As for a later grant, every account that may know the password must hold
+                        # what the roles allow. The custodians are the manager and the accounts that
+                        # may know its password, which the manager's lock above already holds.
+                        subjects, custodians = account_statements.lock_access_participants(
+                            cursor, self._sql, account.account_id
+                        )
+                        account_statements.require_custody(subjects[account.account_id], subjects, custodians)
                     for role in requested_roles:
                         self._request_role_at_creation(
                             cursor,

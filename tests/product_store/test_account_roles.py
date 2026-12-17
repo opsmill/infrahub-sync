@@ -222,6 +222,25 @@ def test_handoff_of_a_manager_preserves_custody_of_previously_provisioned_peers(
         projection.set_account_role(leaf.account_id, Role.CONFIGURATION_MANAGER, granted=True)
 
 
+def test_a_role_granted_with_the_creation_needs_every_custodian_to_hold_it(projection: ProductProjection) -> None:
+    first = projection.create_account(name="first", password_hash=None)
+    for role in (Role.ACCOUNT_MANAGER, Role.CONFIGURATION_MANAGER):
+        projection.set_account_role(first.account_id, role, granted=True)
+    middle = projection.create_account(name="middle", password_hash=None, custodian_id=first.account_id)
+    for role in (Role.ACCOUNT_MANAGER, Role.CONFIGURATION_MANAGER):
+        projection.set_account_role(middle.account_id, role, granted=True)
+    # `first` may still know the password of `middle`, and so of each account `middle` creates.
+    projection.set_account_role(first.account_id, Role.CONFIGURATION_MANAGER, granted=False)
+    with pytest.raises(RoleDecisionError, match="account-handoff-required"):
+        projection.create_account(
+            name="leaf",
+            password_hash=None,
+            managed_by=AccountAuthority(middle.account_id),
+            roles=(Role.CONFIGURATION_MANAGER,),
+        )
+    assert projection.lookup_account_by_name("leaf") is None
+
+
 def test_handoff_invalidates_in_flight_manager_provisioning(projection: ProductProjection) -> None:
     admin = projection.create_account(name="root", administrator=True, password_hash=None)
     manager = projection.create_account(name="manager", password_hash=None)

@@ -483,6 +483,21 @@ def test_an_administrator_creates_with_every_role_granted_and_none_requested(rol
     assert api.call("GET", "/role-requests", admin).json()["items"] == []
 
 
+def test_a_repeated_role_counts_once_against_the_role_limit(role_accounts: RoleAccounts) -> None:
+    api = role_accounts.api
+    every = [role.value for role in Role]
+
+    created = api.call(
+        "POST",
+        "/accounts",
+        role_accounts.tokens["admin"],
+        json={"name": "new", "password": PASSWORD, "roles": [*every, every[0]]},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["roles"] == sorted(every)
+
+
 def test_creating_an_administrator_with_roles_is_refused(role_accounts: RoleAccounts) -> None:
     api = role_accounts.api
 

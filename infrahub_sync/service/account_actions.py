@@ -194,8 +194,15 @@ class CreateAccountRequest(_SecretRequest):
     name: str
     password: str
     administrator: StrictBool = False
-    roles: list[Role] = Field(default_factory=list, max_length=len(Role))
+    # A repeated role counts once, so the bound on what is sent leaves room for repeats.
+    roles: list[Role] = Field(default_factory=list, max_length=4 * len(Role))
     reason: Reason = None
+
+    @field_validator("roles")
+    @classmethod
+    def _distinct_roles(cls, roles: list[Role]) -> list[Role]:
+        """Keep each role once, in the order it was first sent."""
+        return list(dict.fromkeys(roles))
 
 
 class UpdateAccountRequest(BaseModel):
@@ -696,7 +703,8 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
         ServiceAPIError: ``422 secret-parameter-refused``, ``account-name-invalid``, ``password-too-short``,
             ``password-too-long``, ``password-invalid`` or ``administrator-with-roles``, ``403 forbidden``
             when the actor lost its right to manage accounts, ``409 account-name-taken``,
-            ``503 sign-in-busy``.
+            ``409 account-handoff-required`` when an account that may know the password does not hold
+            what a granted role allows, ``503 sign-in-busy``.
     """
     operation = "create-account"
     _require_safe_reason(service, principal, operation, body.reason)
@@ -744,7 +752,8 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
     except AccountNameTakenError:
         raise ServiceAPIError(409, "account-name-taken", ACCOUNT_NAME_TAKEN_MESSAGE) from None
     except RoleDecisionError as exc:
-        # The actor lost its right between the check and the write.
+        # The actor lost its right between the check and the write, or an account that may know
+        # the password lacks what a granted role allows.
         raise decision_refusal(service, principal.actor, principal.actor, operation, str(exc)) from None
     resource = _resource(service, account)
     return CreatedAccountResource(

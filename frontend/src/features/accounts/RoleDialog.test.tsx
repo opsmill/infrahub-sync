@@ -110,3 +110,42 @@ it("reuses the key of a change on a second submit and reports a pending grant", 
     )
   );
 });
+
+it("after a failure, keeps as done the changes that took effect and sends only the others again", async () => {
+  mutateAsync.mockResolvedValueOnce({ name: "Alice", state: "applied", action: "grant" });
+  mutateAsync.mockRejectedValueOnce(new Error("offline"));
+  mutateAsync.mockResolvedValueOnce({ name: "Alice", state: "applied", action: "grant" });
+  render(<RoleDialog requester={principal} onClose={vi.fn()} account={account([])} />);
+  addRole("Adapter Manager");
+  addRole("Credential Manager");
+  fireEvent.click(screen.getByRole("button", { name: "Save roles" }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /Adapter Manager/ }).textContent).not.toContain("new")
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save roles" }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(3));
+  expect(mutateAsync.mock.calls[2][0].body).toEqual({
+    role: "credential-manager",
+    action: "grant",
+  });
+  expect(mutateAsync.mock.calls[2][0].params.header["Idempotency-Key"]).toBe(
+    mutateAsync.mock.calls[1][0].params.header["Idempotency-Key"]
+  );
+});
+
+it("blocks a grant that waits for a credential handoff, and says why", () => {
+  render(
+    <RoleDialog
+      requester={principal}
+      onClose={vi.fn()}
+      account={{ ...account([]), handoff_required_for: ["credential-manager"] }}
+    />
+  );
+  const row = screen.getByRole("button", { name: /Credential Manager/ });
+  expect(row.hasAttribute("disabled")).toBe(true);
+  expect(row.textContent).toContain("Complete the credential handoff first");
+  expect(screen.getByRole("button", { name: /Adapter Manager/ }).hasAttribute("disabled")).toBe(
+    false
+  );
+});

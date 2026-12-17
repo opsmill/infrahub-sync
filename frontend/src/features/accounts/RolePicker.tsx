@@ -6,8 +6,10 @@ import type { Role } from "./RoleDialog";
  * How a change to a role is handled.
  * - `direct`: the change applies at once.
  * - `request`: the change becomes a request that an administrator decides.
+ * - `handoff`: the grant waits for an administrator's credential handoff and cannot be chosen;
+ *   `note` says why.
  */
-export type RoleAvailability = "direct" | "request";
+export type RoleAvailability = "direct" | "request" | "handoff";
 
 export type RoleOption = {
   role: Role;
@@ -17,6 +19,8 @@ export type RoleOption = {
   /** Whether the account holds the role before this dialog changes anything. */
   held: boolean;
   availability: RoleAvailability;
+  /** Why the role cannot be chosen, shown in place of its description. */
+  note?: string;
 };
 
 /**
@@ -48,6 +52,7 @@ export function RolePicker({
       <ul className="flex flex-col gap-1.5">
         {options.map((option) => {
           const on = selected.includes(option.role);
+          const blocked = option.availability === "handoff" && !on;
           const changed = option.held !== on;
           const request = changed && option.availability === "request";
           const status = request ? "needs approval" : changed ? (on ? "new" : "removed") : null;
@@ -56,9 +61,10 @@ export function RolePicker({
               <button
                 type="button"
                 aria-pressed={on}
+                disabled={blocked}
                 onClick={() => onChange(option.role, !on)}
                 className={cn(
-                  "flex w-full touch-manipulation items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-[background-color,box-shadow] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-foreground focus-visible:outline-offset-2 active:scale-[0.99] motion-reduce:transition-none pointer-coarse:min-h-11 [@media(hover:hover)]:hover:bg-muted",
+                  "flex w-full touch-manipulation items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-[background-color,box-shadow] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-foreground focus-visible:outline-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none pointer-coarse:min-h-11 [@media(hover:hover)]:enabled:hover:bg-muted",
                   request
                     ? "bg-muted outline-1 outline-amber-700 outline-dashed -outline-offset-1"
                     : "shadow-[0_0_0_1px_rgb(0_0_0/0.1)] dark:shadow-[0_0_0_1px_rgb(255_255_255/0.14)]",
@@ -87,7 +93,9 @@ export function RolePicker({
                       </span>
                     )}
                   </span>
-                  <span className="block text-pretty text-subtle text-xs">{option.does}</span>
+                  <span className="block text-pretty text-subtle text-xs">
+                    {blocked && option.note ? option.note : option.does}
+                  </span>
                 </span>
               </button>
             </li>

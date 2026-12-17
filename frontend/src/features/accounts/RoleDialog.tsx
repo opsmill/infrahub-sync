@@ -38,22 +38,32 @@ type Principal = components["schemas"]["PrincipalResource"];
  * - Any other account changes at once only a role that it holds, on an account that is not its own.
  *   A change to any other role becomes a request that an administrator decides. A new account is
  *   not the creator's own account.
+ * - A grant that would apply at once but that the account lists in `handoff_required_for` waits for
+ *   an administrator's credential handoff, so it cannot be chosen.
  */
 export function roleOptions(
   requester: Principal,
   held: readonly Role[],
-  account?: { name: string }
+  account?: { name: string; handoff_required_for?: readonly string[] }
 ): RoleOption[] {
   return allRoles.map((role) => {
     const holds = requester.roles?.includes(role) ?? false;
     const own = account !== undefined && requester.actor === account.name;
-    return {
+    const direct = requester.administrator || (holds && !own);
+    const base = {
       role,
       label: roleLabels[role],
       does: roleDescriptions[role],
       held: held.includes(role),
-      availability: requester.administrator || (holds && !own) ? "direct" : "request",
     };
+    if (direct && !base.held && account?.handoff_required_for?.includes(role)) {
+      return {
+        ...base,
+        availability: "handoff",
+        note: "Complete the credential handoff first: an account that may know this account’s password does not hold this role.",
+      };
+    }
+    return { ...base, availability: direct ? "direct" : "request" };
   });
 }
 
@@ -68,7 +78,11 @@ export function RoleDialog({
   account: components["schemas"]["AccountResource"];
   onClose: () => void;
 }) {
-  const held = account.roles ?? [];
+  /**
+   * The roles the account holds. `account` is read when the dialog opens, so a change that takes
+   * effect here updates this list while the dialog stays open, as after a failure.
+   */
+  const [held, setHeld] = useState<Role[]>(account.roles ?? []);
   const [selected, setSelected] = useState<Role[]>(held);
   /** One key for each change, kept while the dialog is open, so a second click repeats the request. */
   const keys = useRef(new Map<string, string>());
@@ -104,6 +118,16 @@ export function RoleDialog({
           params: { path: { name: account.name }, header: { "Idempotency-Key": keyFor(change) } },
           body: { role: change.role, action: change.action },
         });
+        if (result.state !== "pending") {
+          // The change took effect: it is no longer a change, and a later change of the same role
+          // is a new request with a new key.
+          setHeld((current) =>
+            change.action === "grant"
+              ? [...current.filter((r) => r !== change.role), change.role]
+              : current.filter((r) => r !== change.role)
+          );
+          keys.current.delete(`${change.role}:${change.action}`);
+        }
         const label = roleLabels[change.role];
         done.push(
           result.state === "pending"
@@ -111,8 +135,8 @@ export function RoleDialog({
             : `${label} ${result.action === "grant" ? "granted to" : "removed from"} ${result.name}.`
         );
       } catch {
-        // The failure shows in the dialog. The changes that went through stay done: the account
-        // is read again, so the picker no longer lists them as changes.
+        // The failure shows in the dialog. The changes that took effect are no longer listed as
+        // changes; a pending request keeps its key, so a second submit repeats it.
         if (done.length) announce(done.join(" "));
         return;
       }

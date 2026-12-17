@@ -48,7 +48,8 @@ A role adds the management of one kind of resource, for the whole installation:
   sources, and removing a kept adapter version.
 - The `worker` account holds no role and never receives one.
 
-A new account has no role. A refused request names the roles that allow it, for example `this operation
+A new account holds only the roles granted when it was created; a role requested at creation applies
+once an administrator approves it. A refused request names the roles that allow it, for example `this operation
 requires Credential Manager or an administrator`. To view your own roles and permissions, run
 `infrahub-sync whoami`, or open **My account** in the web interface.
 
@@ -157,8 +158,9 @@ you trust. The person then signs in and replaces it.
   </TabItem>
 </Tabs>
 
-The new account has no role. Grant a role to a person who manages configurations, adapters, credentials
-or accounts.
+The new account holds the roles granted with the creation, and no other. A role requested with the
+creation applies only once an administrator approves the request. Grant a role to a person who manages
+configurations, adapters, credentials or accounts.
 
 ## Change what an account can do
 
@@ -210,8 +212,8 @@ administrator, and a disabled or deleted account.
 When an Account Manager creates an account or sets its password, the Account Manager knows the password.
 Infrahub Sync records that, and refuses a grant that would give the account an operation that such an
 Account Manager cannot perform. It answers `409 account-handoff-required` and does not name the Account
-Managers. The same rule applies to an administrator's grant, to the decision of a role request, and to
-`set-level --administrator`.
+Managers. The same rule applies to an administrator's grant, to a role given with the creation of an
+account, to the decision of a role request, and to `set-level --administrator`.
 
 To lift the restriction, an administrator who is not that account sets a new password that only the person
 will know. In the web interface, select **Complete credential handoff**. In the CLI:
