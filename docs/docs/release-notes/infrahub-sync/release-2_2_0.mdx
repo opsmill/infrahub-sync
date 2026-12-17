@@ -114,7 +114,7 @@ Then: expect the creates and updates of one request that succeed to be kept when
 
 If: a schema mapping uses `not contains`, `in` or `not in` with a string value, or `regex`, on a field that can be empty or null.
 
-Then: check which records the filter now selects. Records with an empty or null field are kept by `not contains` and `not in`, and dropped by `in` and `regex`. `contains` and `not contains` on a number field whose value is `0` now raise `TypeError`, as they already did for other numbers; before, both dropped the record.
+Then: check which records the filter now selects. Records with an empty or null field are kept by `not contains` and `not in`, and dropped by `in` and `regex`. `contains` and `not contains` on a number field whose value is `0` still raise `TypeError` and stop loading that model, as they already did for other numbers; before, both dropped the record.
 
 ### First warm run after the upgrade
 
