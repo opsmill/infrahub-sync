@@ -5,11 +5,13 @@ description: Look up an environment variable of an Infrahub Sync installation to
 
 An administrator sets these environment variables when installing a Sync service or changing it. Find the group that holds the setting, then read its default, the values it accepts and the container that reads it. A value that is not accepted usually stops the container that reads it, and a changed value applies only after the containers are recreated. For the steps of an installation, see [Install Infrahub Sync](../deploy/install/install.mdx), and for the choices that most installations make, see [Configure Infrahub Sync](../deploy/install/configure.mdx).
 
-On Kubernetes, the Helm chart sets these variables from three sources:
+On Kubernetes, the Helm chart sets the variables that the Sync API and the worker read, from three sources:
 
 - Credentials come from the Secret that `credentials.existingSecret` names. Each key of the Secret is the variable name ([Configure Infrahub Sync](../deploy/install/configure.mdx)).
 - Some settings have a value of the chart. [Values and the variables they set](../deploy/install/configure.mdx#settings) lists each of them and the variable it sets.
 - A setting that has no value of the chart, such as a limit of adapter installs, is set through `api.extraEnv` and `worker.extraEnv`, on each process that reads it.
+
+The chart does not set the variables that only the Compose file reads, such as `VERSION`, or the [settings of the CLI and the Python client](#settings-of-the-cli-and-the-python-client). The image tag comes from `image.tag`.
 
 {/* TODO: add the Helm value that sets each variable, as a column of each table, once the Helm chart is published. The chart (opsmill/infrahub-helm pull request 129) is not published. Who can supply it: the maintainers of the chart. */}
 
