@@ -1,0 +1,33 @@
+frontend/src/features/accounts/RoleDialog.test.tsx
+  s_0873021aeb25a3::t_a38812f5f26a03 13-16
+  s_0873021aeb25a3::t_042cba2ea3ed38 7-11,24,161-209
+frontend/src/features/accounts/RolePicker.tsx
+  s_0873021aeb25a3::t_b0760a258d5eeb 11,13,45-47,58-59,61-70
+docs/docs/deploy/security/accounts.mdx
+  s_0873021aeb25a3::t_c2e7a37899d326 111-114
+docs/docs/reference/sync-http-api.mdx
+  s_0873021aeb25a3::t_c2e7a37899d326 235,255
+frontend/src/features/accounts/RoleDialog.tsx
+  s_0873021aeb25a3::t_b0760a258d5eeb 3,88-89,93-101,104,126-141,155-156,158,166-168
+tests/client/test_account_client.py
+  s_0873021aeb25a3::t_b5bdbeb134f233 13,446-448
+  s_0873021aeb25a3::t_27cb52dce89fc9 442-445
+infrahub_sync/client/client.py
+  s_0873021aeb25a3::t_3645b3357873b0 1486-1487,1494-1495
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ebb6a34bada9d73c0feb8bd79fc25a5912d36f65",
+  "prompts": {},
+  "sessions": {
+    "s_0873021aeb25a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9ddde52-6b8b-4c1e-a625-242a77188a74",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
