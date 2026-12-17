@@ -116,8 +116,8 @@ export function RolePicker({
       </ul>
       {needsApproval && (
         <output id={`${id}-approval`} className="block text-pretty text-warning text-xs">
-          Changes marked “needs approval” go to an administrator, who decides. Nothing changes until
-          then.
+          Changes marked “needs approval” go to an administrator, who decides, and apply only once
+          approved. The other changes apply at once.
         </output>
       )}
     </fieldset>

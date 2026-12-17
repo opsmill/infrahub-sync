@@ -183,7 +183,7 @@ export function RoleDialog({
       description={
         requests
           ? "An independent administrator must approve the marked changes before the roles change."
-          : "Every account can view runs and run syncs. A role adds management actions. A change takes effect on the account’s next request."
+          : "Every account can view runs and run syncs. Each management action needs its role or the administrator level. A change takes effect on the account’s next request."
       }
       error={mutation.error ? <AccountError error={mutation.error} /> : undefined}
       submitLabel={
