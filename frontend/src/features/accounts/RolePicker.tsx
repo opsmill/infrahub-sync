@@ -8,8 +8,9 @@ import type { Role } from "./RoleDialog";
  * - `request`: the change becomes a request that an administrator decides.
  * - `handoff`: the grant waits for an administrator's credential handoff and cannot be chosen;
  *   `note` says why.
+ * - `sent`: a request for this role went to an administrator; the role cannot change until then.
  */
-export type RoleAvailability = "direct" | "request" | "handoff";
+export type RoleAvailability = "direct" | "request" | "handoff" | "sent";
 
 export type RoleOption = {
   role: Role;
@@ -41,7 +42,9 @@ export function RolePicker({
 }) {
   const id = useId();
   const needsApproval = options.some(
-    (option) => option.availability === "request" && option.held !== selected.includes(option.role)
+    (option) =>
+      (option.availability === "request" || option.availability === "sent") &&
+      option.held !== selected.includes(option.role)
   );
   return (
     <fieldset
@@ -52,10 +55,19 @@ export function RolePicker({
       <ul className="flex flex-col gap-1.5">
         {options.map((option) => {
           const on = selected.includes(option.role);
-          const blocked = option.availability === "handoff" && !on;
+          const sent = option.availability === "sent";
+          const blocked = sent || (option.availability === "handoff" && !on);
           const changed = option.held !== on;
-          const request = changed && option.availability === "request";
-          const status = request ? "needs approval" : changed ? (on ? "new" : "removed") : null;
+          const request = changed && (option.availability === "request" || sent);
+          const status = sent
+            ? "request sent"
+            : request
+              ? "needs approval"
+              : changed
+                ? on
+                  ? "new"
+                  : "removed"
+                : null;
           return (
             <li key={option.role}>
               <button

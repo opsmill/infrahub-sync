@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useChangeRole } from "#/api/actions";
+import { getToken } from "#/api/token";
 import type { components } from "#/api/types.generated";
 import { announce } from "#/components/announcer";
 import { AccountError } from "#/features/accounts/shared";
@@ -84,13 +85,23 @@ export function RoleDialog({
    */
   const [held, setHeld] = useState<Role[]>(account.roles ?? []);
   const [selected, setSelected] = useState<Role[]>(held);
+  /** The roles whose request went to an administrator: no longer a change, and not sent again. */
+  const [sent, setSent] = useState<Role[]>([]);
   /** One key for each change, kept while the dialog is open, so a second click repeats the request. */
   const keys = useRef(new Map<string, string>());
   const mutation = useChangeRole();
-  const options = roleOptions(requester, held, account);
+  const options = roleOptions(requester, held, account).map((option) =>
+    sent.includes(option.role)
+      ? {
+          ...option,
+          availability: "sent" as const,
+          note: "Request sent. An administrator decides.",
+        }
+      : option
+  );
   const changes: Change[] = options.flatMap((option) => {
     const on = selected.includes(option.role);
-    if (on === option.held) return [];
+    if (on === option.held || option.availability === "sent") return [];
     return [
       {
         role: option.role,
@@ -112,7 +123,22 @@ export function RoleDialog({
 
   async function submit() {
     const done: string[] = [];
-    for (const change of changes) {
+    // The batch belongs to the session that sent it: it stops if another tab signs in as another account.
+    const session = getToken();
+    // Removals first, so that a swap that stops half way never leaves more access than either set.
+    const ordered = [...changes].sort(
+      (a, b) => Number(a.action === "grant") - Number(b.action === "grant")
+    );
+    for (const change of ordered) {
+      if (getToken() !== session) {
+        announce(
+          [...done, "The signed-in account changed, so the other role changes were not sent."].join(
+            " "
+          )
+        );
+        onClose();
+        return;
+      }
       try {
         const result = await mutation.mutateAsync({
           params: { path: { name: account.name }, header: { "Idempotency-Key": keyFor(change) } },
@@ -126,8 +152,10 @@ export function RoleDialog({
               ? [...current.filter((r) => r !== change.role), change.role]
               : current.filter((r) => r !== change.role)
           );
-          keys.current.delete(`${change.role}:${change.action}`);
+        } else {
+          setSent((current) => [...current, change.role]);
         }
+        keys.current.delete(`${change.role}:${change.action}`);
         const label = roleLabels[change.role];
         done.push(
           result.state === "pending"
@@ -135,8 +163,9 @@ export function RoleDialog({
             : `${label} ${result.action === "grant" ? "granted to" : "removed from"} ${result.name}.`
         );
       } catch {
-        // The failure shows in the dialog. The changes that took effect are no longer listed as
-        // changes; a pending request keeps its key, so a second submit repeats it.
+        // The failure shows in the dialog. The changes that took effect, and the requests that
+        // were sent, are no longer listed as changes; the failed change keeps its key, so a second
+        // submit repeats it.
         if (done.length) announce(done.join(" "));
         return;
       }

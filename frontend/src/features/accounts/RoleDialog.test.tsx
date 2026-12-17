@@ -4,8 +4,16 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { components } from "#/api/types.generated";
 import { RoleDialog } from "./RoleDialog";
 
-const { mutateAsync, announce } = vi.hoisted(() => ({ mutateAsync: vi.fn(), announce: vi.fn() }));
+const { mutateAsync, announce, token } = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  announce: vi.fn(),
+  token: { value: "session-one" as string | undefined },
+}));
 vi.mock("#/components/announcer", () => ({ announce }));
+vi.mock("#/api/token", async (original) => ({
+  ...(await original<typeof import("#/api/token")>()),
+  getToken: () => token.value,
+}));
 vi.mock("#/api/actions", () => ({
   useChangeRole: () => ({ mutateAsync, reset: vi.fn(), isPending: false }),
 }));
@@ -13,6 +21,7 @@ afterEach(() => {
   cleanup();
   mutateAsync.mockReset();
   announce.mockClear();
+  token.value = "session-one";
 });
 
 const principal = {
@@ -148,4 +157,53 @@ it("blocks a grant that waits for a credential handoff, and says why", () => {
   expect(screen.getByRole("button", { name: /Adapter Manager/ }).hasAttribute("disabled")).toBe(
     false
   );
+});
+
+it("sends removals before grants, so a stopped swap never adds access", async () => {
+  mutateAsync.mockResolvedValue({ name: "Alice", state: "applied", action: "grant" });
+  render(
+    <RoleDialog requester={principal} onClose={vi.fn()} account={account(["credential-manager"])} />
+  );
+  addRole("Adapter Manager");
+  addRole("Credential Manager");
+  fireEvent.click(screen.getByRole("button", { name: "Save roles" }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+  expect(mutateAsync.mock.calls.map(([request]) => request.body.action)).toEqual([
+    "revoke",
+    "grant",
+  ]);
+});
+
+it("stops the batch when another account signs in", async () => {
+  mutateAsync.mockImplementation(async ({ body }) => {
+    token.value = "session-two";
+    return { name: "Alice", state: "applied", action: body.action };
+  });
+  const onClose = vi.fn();
+  render(<RoleDialog requester={principal} onClose={onClose} account={account([])} />);
+  addRole("Adapter Manager");
+  addRole("Credential Manager");
+  fireEvent.click(screen.getByRole("button", { name: "Save roles" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mutateAsync).toHaveBeenCalledTimes(1);
+  expect(announce.mock.calls.at(-1)?.[0]).toMatch(/signed-in account changed/);
+});
+
+it("locks a role whose request was sent when a later change fails", async () => {
+  mutateAsync.mockResolvedValueOnce({ name: "Alice", state: "pending", action: "grant" });
+  mutateAsync.mockRejectedValueOnce(new Error("offline"));
+  render(
+    <RoleDialog
+      requester={{ ...principal, administrator: false }}
+      onClose={vi.fn()}
+      account={account([])}
+    />
+  );
+  addRole("Configuration Manager");
+  addRole("Adapter Manager");
+  fireEvent.click(screen.getByRole("button", { name: "Request role changes" }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+  const sentRow = await screen.findByRole("button", { name: /Configuration Manager/ });
+  await waitFor(() => expect(sentRow.hasAttribute("disabled")).toBe(true));
+  expect(sentRow.textContent).toContain("request sent");
 });

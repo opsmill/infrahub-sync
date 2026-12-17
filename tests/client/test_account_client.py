@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.client import (
     AccountResource,
     APIError,
@@ -438,6 +439,13 @@ def test_a_refusal_is_a_typed_api_error_without_the_answer_text(
         pytest.param(lambda c: c.list_accounts("deleted"), "state", id="state"),
         pytest.param(lambda c: c.create_token("ci", expires_at=datetime(2027, 1, 1)), "expires_at", id="naive-expiry"),  # noqa: DTZ001
         pytest.param(lambda c: c.create_account("alice", PASSWORD, administrator="yes"), "administrator", id="level"),
+        pytest.param(lambda c: c.create_account("alice", PASSWORD, roles=None), "roles", id="roles-none"),
+        pytest.param(
+            lambda c: c.create_account("alice", PASSWORD, roles=(r for r in Role)), "roles", id="roles-generator"
+        ),
+        pytest.param(
+            lambda c: c.create_account("alice", PASSWORD, roles=["adapter-manager"]), "roles", id="roles-text"
+        ),
         pytest.param(lambda c: c.sign_in("alice", None), "password", id="password-not-text"),
         pytest.param(lambda c: c.change_password(None, NEW_PASSWORD), "current_password", id="current-not-text"),
         pytest.param(lambda c: c.change_password(PASSWORD, 1), "new_password", id="new-not-text"),

@@ -1483,15 +1483,16 @@ class SyncClient:  # pylint: disable=too-many-public-methods
 
         if not isinstance(administrator, bool):
             raise ClientInputError(_ADMINISTRATOR_ARG)
-        if isinstance(roles, str) or not all(isinstance(role, Role) for role in roles):
+        chosen = self._sequence(roles, _ROLES_ARG)
+        if not all(isinstance(role, Role) for role in chosen):
             raise ClientInputError(_ROLES_ARG)
         body: dict[str, object] = {
             "name": self._text(name, _NAME_ARG),
             "password": self._text(password, _PASSWORD_ARG),
             "administrator": administrator,
         }
-        if roles:
-            body["roles"] = [role.value for role in roles]
+        if chosen:
+            body["roles"] = [role.value for role in chosen if isinstance(role, Role)]
         return self._request_model(
             "create_account",
             "POST",
