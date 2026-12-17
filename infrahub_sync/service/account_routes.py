@@ -39,6 +39,7 @@ from .account_actions import (
     AccountState,
     ChangePasswordRequest,
     CreateAccountRequest,
+    CreatedAccountResource,
     CreatedTokenResource,
     CreateTokenRequest,
     DeletedAccountResource,
@@ -63,6 +64,7 @@ from .service import RunService, ServiceAPIError
 __all__ = [
     "PASSWORD_MAX_LENGTH",
     "AccountResource",
+    "CreatedAccountResource",
     "CreatedTokenResource",
     "SessionResource",
     "SignInRequest",
@@ -140,8 +142,8 @@ def _management_router(
     @router.post("/accounts", status_code=201, responses=_ACCOUNT_ERRORS)
     def create_account(
         principal: Annotated[Principal, access("create-account")], body: CreateAccountRequest
-    ) -> AccountResource:
-        """Create an account with its first password."""
+    ) -> CreatedAccountResource:
+        """Create an account with its first password, its roles and the role requests for it."""
         return actions.create_account(service, principal, body)
 
     @router.get("/accounts/{name}", responses=_ACCOUNT_ERRORS)

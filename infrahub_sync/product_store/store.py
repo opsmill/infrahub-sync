@@ -1730,6 +1730,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         custodian_id: str | None = None,
         roles: Sequence[Role] = (),
+        requested_roles: Sequence[Role] = (),
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
         role_event_for: Callable[[str, Role], AuditEvent] | None = None,
@@ -6022,6 +6023,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         custodian_id: str | None = None,
         roles: Sequence[Role] = (),
+        requested_roles: Sequence[Role] = (),
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
         role_event_for: Callable[[str, Role], AuditEvent] | None = None,
@@ -6033,13 +6035,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         written in the transaction of the account, so a failure of either writes neither.
         ``roles`` are granted in the same transaction, each with the event that ``role_event_for``
         builds. Only an administrator grants any role; an Account Manager grants the roles it holds.
+        ``requested_roles`` become pending requests of ``managed_by`` in the same transaction, for an
+        administrator to decide; their events say so.
 
         Raises:
             AccountNameTakenError: an account that is not deleted has this name, in any letter case.
             AccountIdentifierAllocationError: every generated identifier was already in use.
             RoleDecisionError: ``managed_by`` may not grant one of the roles, or no ``managed_by`` was given.
         """
-        if roles and managed_by is None:
+        if (roles or requested_roles) and managed_by is None:
             raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
         created_at = _now(now)
         for _attempt in range(_ACCOUNT_IDENTIFIER_ATTEMPTS):
@@ -6069,6 +6073,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         account_statements.set_account_role(cursor, self._sql, account.account_id, role, granted=True)
                         if role_event_for is not None:
                             self._insert_event(cursor, role_event_for(account.account_id, role))
+                    for role in requested_roles:
+                        self._request_role_at_creation(
+                            cursor,
+                            account_id=account.account_id,
+                            role=role,
+                            managed_by=managed_by,
+                            created_at=created_at,
+                            role_event_for=role_event_for,
+                        )
                     return account.model_copy(update={"roles": tuple(sorted(roles, key=lambda role: role.value))})
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # DB-API drivers do not share an integrity-error base class;
@@ -6082,6 +6095,61 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 raise AccountNameTakenError(msg)
         msg = "Could not choose an unused account identifier"
         raise AccountIdentifierAllocationError(msg)
+
+    def _insert_role_request(
+        self,
+        cursor: _Cursor,
+        *,
+        request_id: str,
+        requester_id: str,
+        target_id: str,
+        role: Role,
+        action: str,
+        created_at: datetime,
+    ) -> None:
+        """Record a pending role request that an administrator decides."""
+        cursor.execute(
+            self._sql(
+                "INSERT INTO account_role_requests (request_id, requester_id, target_id, role, action, state, created_at) "
+                "VALUES (?, ?, ?, ?, ?, 'pending', ?)"
+            ),
+            (request_id, requester_id, target_id, role.value, action, created_at.isoformat()),
+        )
+
+    def _request_role_at_creation(
+        self,
+        cursor: _Cursor,
+        *,
+        account_id: str,
+        role: Role,
+        managed_by: AccountAuthority | None,
+        created_at: datetime,
+        role_event_for: Callable[[str, Role], AuditEvent] | None,
+    ) -> None:
+        """Record a pending grant of ``role`` to a new account, requested by its creator."""
+        if managed_by is None:
+            raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+        request_id = f"req-{uuid4().hex}"
+        self._insert_role_request(
+            cursor,
+            request_id=request_id,
+            requester_id=managed_by.actor,
+            target_id=account_id,
+            role=role,
+            action="grant",
+            created_at=created_at,
+        )
+        if role_event_for is not None:
+            self._insert_event(
+                cursor,
+                role_event_for(account_id, role).model_copy(
+                    update={
+                        "event_type": "infrahub_sync.account.role_requested",
+                        "outcome": "pending",
+                        "details": EventDetails(reason_detail={"request_id": request_id}),
+                    }
+                ),
+            )
 
     def lookup_account(self, account_id: str) -> Account | None:
         """Return the account with this identifier, deleted or not."""
@@ -6166,19 +6234,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             else:
                 if (role in target.roles) == granted:
                     raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
-                cursor.execute(
-                    self._sql(
-                        "INSERT INTO account_role_requests (request_id, requester_id, target_id, role, action, state, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, 'pending', ?)"
-                    ),
-                    (
-                        request_id,
-                        receipt.actor,
-                        target.account_id,
-                        role.value,
-                        "grant" if granted else "revoke",
-                        receipt.created_at.isoformat(),
-                    ),
+                self._insert_role_request(
+                    cursor,
+                    request_id=request_id,
+                    requester_id=receipt.actor,
+                    target_id=target.account_id,
+                    role=role,
+                    action="grant" if granted else "revoke",
+                    created_at=receipt.created_at,
                 )
                 event = event.model_copy(
                     update={
@@ -9335,6 +9398,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         custodian_id: str | None = None,
         roles: Sequence[Role] = (),
+        requested_roles: Sequence[Role] = (),
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
         role_event_for: Callable[[str, Role], AuditEvent] | None = None,
@@ -9357,6 +9421,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             environment_managed=environment_managed,
             custodian_id=custodian_id,
             roles=roles,
+            requested_roles=requested_roles,
             now=now,
             event_for=None if event_for is None else lambda account_id: _redact_event(event_for(account_id), secrets),
             role_event_for=None

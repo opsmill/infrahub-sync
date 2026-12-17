@@ -106,8 +106,8 @@ you trust. The person then signs in and replaces it.
     as deciding role requests or managing adapter sources. To let a person register sync configurations
     or manage accounts, press the Configuration Manager or Account Manager role under **Roles** instead.
     The dialog lists every role with what it allows. An administrator, or an Account Manager who
-    holds the role, grants it with the account. For any other role, the dialog creates the account and
-    sends a role request that an administrator decides, and the row is marked "needs approval". The person
+    holds the role, grants it with the account. For any other role, the row is marked "needs approval",
+    and creating the account also records a role request that an administrator decides. The person
     changes the password on **My account**.
 
     ![The Create an account dialog](../../media/web-interface/account-create.png)
@@ -121,8 +121,9 @@ you trust. The person then signs in and replaces it.
 
     The CLI asks for the password twice, without showing it. In a script, add `--password-stdin`. An
     administrator adds `--administrator` to give the administrator level. Add `--role` once for each
-    role to grant with the creation, for example `--role adapter-manager --role credential-manager`.
-    An Account Manager can grant only the roles it holds. The person replaces the
+    role to give with the creation, for example `--role adapter-manager --role credential-manager`.
+    An Account Manager grants the roles it holds; each other role becomes a role request that an
+    administrator decides, and the command lists it under `requested_roles`. The person replaces the
     password:
 
     ```bash

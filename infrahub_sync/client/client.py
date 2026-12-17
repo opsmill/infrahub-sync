@@ -70,6 +70,7 @@ from .models import (
     ConfigurationVersionPage,
     ConfigurationVersionResource,
     ConfigurationVersionSummaryResource,
+    CreatedAccountResource,
     CreatedTokenResource,
     CreateRunRequest,
     CreateScheduleRequest,
@@ -1472,10 +1473,12 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         administrator: bool = False,
         roles: Sequence[Role] = (),
         reason: str | None = None,
-    ) -> AccountResource:
+    ) -> CreatedAccountResource:
         """Create an account with its first password and, optionally, roles.
 
-        The password is sent in the request body only. The roles are granted with the creation.
+        The password is sent in the request body only. The Sync API grants the roles that the caller
+        may grant with the creation, and records a pending request for each other role; the answer
+        lists those in ``requested_roles``.
         """
 
         if not isinstance(administrator, bool):
@@ -1493,7 +1496,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             "create_account",
             "POST",
             "/accounts",
-            model=AccountResource,
+            model=CreatedAccountResource,
             success={201},
             body=self._with_reason(body, reason),
         )

@@ -8,7 +8,6 @@ import {
   createAccount,
   handoffAccount,
   setAccountPassword,
-  useChangeRole,
   useDeleteAccount,
   useDeleteAccountToken,
   useInvalidateAccounts,
@@ -471,7 +470,6 @@ function CreateAccountDialog({
   const [problem, setProblem] = useState<string>();
   /** The field the problem is about, linked to the message while it is shown. */
   const [problemField, setProblemField] = useState<"name" | "password">();
-  const changeRole = useChangeRole();
   const options = roleOptions(principal, []);
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState(false);
@@ -484,50 +482,29 @@ function CreateAccountDialog({
     setProblemField(refused ? (nameMissing ? "name" : "password") : undefined);
     if (refused) return;
     setPending(true);
-    // A role that the signed-in account does not hold is requested after the account exists.
-    const wanted = administrator ? [] : roles;
-    const direct = wanted.filter(
-      (role) => options.find((option) => option.role === role)?.availability === "direct"
+    // The Sync API grants the roles the signed-in account holds and requests the others.
+    const result = await createAccount(
+      name,
+      password,
+      administrator,
+      administrator ? [] : roles,
+      reason
     );
-    const requested = wanted.filter((role) => !direct.includes(role));
-    const result = await createAccount(name, password, administrator, direct, reason);
     // The passwords are not kept after the request, whatever the answer.
     setPassword("");
     setRepeat("");
+    setPending(false);
     // The lists are read again whatever the answer: a refusal can mean they are out of date.
     void invalidate();
     if (!result.ok) {
-      setPending(false);
       setError(result.error);
       return;
     }
-    const asked: Role[] = [];
-    const failed: Role[] = [];
-    for (const role of requested) {
-      try {
-        await changeRole.mutateAsync({
-          params: {
-            path: { name: result.data.name },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
-          body: { role, action: "grant" },
-        });
-        asked.push(role);
-      } catch {
-        failed.push(role);
-      }
-    }
-    setPending(false);
+    const requested = result.data.requested_roles ?? [];
     announce(
-      [
-        `Account ${result.data.name} created.`,
-        asked.length &&
-          `Requested ${asked.map((role) => roleLabels[role]).join(", ")}. Pending administrator review.`,
-        failed.length &&
-          `The request for ${failed.map((role) => roleLabels[role]).join(", ")} failed. Use Change roles to ask again.`,
-      ]
-        .filter(Boolean)
-        .join(" ")
+      requested.length
+        ? `Account ${result.data.name} created. Requested ${requested.map((role) => roleLabels[role]).join(", ")}. Pending administrator review.`
+        : `Account ${result.data.name} created.`
     );
     onClose();
   }

@@ -443,6 +443,19 @@ def test_accounts_create_sends_each_role_option(sync_api: FakeSyncAPI) -> None:
     _assert_no_secret(result)
 
 
+def test_accounts_create_names_the_roles_requested_for_review(sync_api: FakeSyncAPI) -> None:
+    created = {**_account("carol"), "roles": ["account-manager"], "requested_roles": ["adapter-manager"]}
+    sync_api.answers["POST /accounts"] = httpx.Response(201, json=created)
+
+    result = _invoke(
+        "accounts", "create", "carol", "--role", "adapter-manager", "--password-stdin", stdin=f"{PASSWORD}\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "adapter-manager (pending review)" in result.output
+    _assert_no_secret(result)
+
+
 @pytest.mark.parametrize(
     "command",
     [("accounts", "create", "carol"), ("accounts", "set-password", "carol")],

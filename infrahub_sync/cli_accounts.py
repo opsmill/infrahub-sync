@@ -183,11 +183,20 @@ def handoff_fields(roles: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     return (("handoff_required_for", ", ".join(roles)),) if roles else ()
 
 
+def _requested_fields(account: AccountResource) -> tuple[tuple[str, str], ...]:
+    """Name the roles requested with a creation, pending an administrator's decision."""
+    requested = getattr(account, "requested_roles", ())
+    return (
+        (("requested_roles", ", ".join(role.value for role in requested) + " (pending review)"),) if requested else ()
+    )
+
+
 def _account_fields(account: AccountResource) -> tuple[tuple[str, object], ...]:
     return (
         ("account", account.name),
         ("administrator", account.administrator),
         ("roles", ", ".join(role.value for role in account.roles) or "none"),
+        *_requested_fields(account),
         *handoff_fields(account.handoff_required_for),
         ("disabled", account.disabled),
         ("environment_managed", account.environment_managed),
@@ -448,7 +457,12 @@ def accounts_create(  # pylint: disable=too-many-positional-arguments
     name: str = typer.Argument(..., help="Name of the new account."),
     administrator: bool = typer.Option(False, "--administrator", help="Give the account the administrator level."),  # noqa: FBT003
     role: list[Role] | None = typer.Option(
-        None, "--role", help="Grant this role with the creation. Repeat the option for several roles."
+        None,
+        "--role",
+        help=(
+            "Give this role with the creation; a role you do not hold becomes a request for an "
+            "administrator. Repeat the option for several roles."
+        ),
     ),
     password_stdin: bool = typer.Option(False, "--password-stdin", help=_PASSWORD_STDIN_HELP),  # noqa: FBT003
     reason: str | None = typer.Option(None, "--reason", help="Optional audit reason for the creation."),

@@ -185,8 +185,10 @@ class SignInRequest(_SecretRequest):
 class CreateAccountRequest(_SecretRequest):
     """The name, the first password, the level and the roles of a new account.
 
-    The name and the password have no rule here: each rule has its own refusal code. ``roles`` are
-    granted with the creation; a role that appears twice counts once.
+    The name and the password have no rule here: each rule has its own refusal code. A role that
+    appears twice counts once. An administrator, or an Account Manager that holds a role, grants it
+    with the creation; for any other role, the creation records a pending request of the Account
+    Manager, which an administrator decides.
     """
 
     name: str
@@ -263,6 +265,12 @@ class AccountResource(BaseModel):
     environment_managed: bool
     created_at: datetime
     sign_in_refused_until: datetime | None = None
+
+
+class CreatedAccountResource(AccountResource):
+    """The answer of a creation: the account, and the roles requested for it that an administrator must decide."""
+
+    requested_roles: tuple[Role, ...] = ()
 
 
 class DeletedAccountResource(BaseModel):
@@ -678,13 +686,17 @@ def _resource(service: RunService, account: Account) -> AccountResource:
     )
 
 
-def create_account(service: RunService, principal: Principal, body: CreateAccountRequest) -> AccountResource:
-    """Create an account with its first password; the administrator who asks is the actor of the event.
+def create_account(service: RunService, principal: Principal, body: CreateAccountRequest) -> CreatedAccountResource:
+    """Create an account with its first password; the account that asks is the actor of the events.
+
+    The roles that the actor may grant are granted with the creation. Each other role becomes a
+    pending request of the actor, recorded in the same transaction, for an administrator to decide.
 
     Raises:
         ServiceAPIError: ``422 secret-parameter-refused``, ``account-name-invalid``, ``password-too-short``,
             ``password-too-long``, ``password-invalid`` or ``administrator-with-roles``, ``403 forbidden``
-            when the actor cannot grant a role itself, ``409 account-name-taken``, ``503 sign-in-busy``.
+            when the actor lost its right to manage accounts, ``409 account-name-taken``,
+            ``503 sign-in-busy``.
     """
     operation = "create-account"
     _require_safe_reason(service, principal, operation, body.reason)
@@ -693,9 +705,9 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
     roles = tuple(dict.fromkeys(body.roles))
     if roles and body.administrator:
         raise ServiceAPIError(422, "administrator-with-roles", ADMINISTRATOR_WITH_ROLES_MESSAGE)
-    if any(role not in principal.roles for role in roles) and not principal.administrator:
-        # A role the actor does not hold is a request for an administrator to decide, never a direct grant.
-        raise decision_refusal(service, principal.actor, principal.actor, operation, "forbidden")
+    # A role the actor does not hold is a request for an administrator to decide, never a direct grant.
+    granted = tuple(role for role in roles if principal.administrator or role in principal.roles)
+    requested = tuple(role for role in roles if role not in granted)
     _require_account_name(body.name)
     projection = service.accounts.projection
     # Before the hash: a name that is taken costs no hash computation.
@@ -709,7 +721,8 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
             managed_by=AccountAuthority(principal.actor, principal.credential_id),
             password_hash=password_hash,
             administrator=body.administrator,
-            roles=roles,
+            roles=granted,
+            requested_roles=requested,
             now=service.accounts.now(),
             event_for=lambda account_id: _event(
                 service,
@@ -733,7 +746,10 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
     except RoleDecisionError as exc:
         # The actor lost its right between the check and the write.
         raise decision_refusal(service, principal.actor, principal.actor, operation, str(exc)) from None
-    return _resource(service, account)
+    resource = _resource(service, account)
+    return CreatedAccountResource(
+        **resource.model_dump(), requested_roles=tuple(sorted(requested, key=lambda role: role.value))
+    )
 
 
 def list_accounts(service: RunService, state: AccountState) -> list[AccountResource]:

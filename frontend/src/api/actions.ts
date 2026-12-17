@@ -202,8 +202,8 @@ export const createMyToken = (name: string, expiresAt: string | null, reason: st
   );
 
 /**
- * `POST /accounts`, for an Account Manager or administrator. The roles are granted with the
- * creation; an Account Manager can include only the roles it holds.
+ * `POST /accounts`, for an Account Manager or administrator. The roles the caller holds are granted
+ * with the creation; each other role becomes a pending request, listed in `requested_roles`.
  */
 export const createAccount = (
   name: string,

@@ -2285,8 +2285,10 @@ export interface components {
          * CreateAccountRequest
          * @description The name, the first password, the level and the roles of a new account.
          *
-         *     The name and the password have no rule here: each rule has its own refusal code. ``roles`` are
-         *     granted with the creation; a role that appears twice counts once.
+         *     The name and the password have no rule here: each rule has its own refusal code. A role that
+         *     appears twice counts once. An administrator, or an Account Manager that holds a role, grants it
+         *     with the creation; for any other role, the creation records a pending request of the Account
+         *     Manager, which an administrator decides.
          */
         CreateAccountRequest: {
             /** Name */
@@ -2421,6 +2423,42 @@ export interface components {
             expires_at?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * CreatedAccountResource
+         * @description The answer of a creation: the account, and the roles requested for it that an administrator must decide.
+         */
+        CreatedAccountResource: {
+            /** Name */
+            name: string;
+            /**
+             * Roles
+             * @default []
+             */
+            roles: components["schemas"]["Role"][];
+            /**
+             * Handoff Required For
+             * @default []
+             */
+            handoff_required_for: string[];
+            /** Administrator */
+            administrator: boolean;
+            /** Disabled */
+            disabled: boolean;
+            /** Environment Managed */
+            environment_managed: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Sign In Refused Until */
+            sign_in_refused_until?: string | null;
+            /**
+             * Requested Roles
+             * @default []
+             */
+            requested_roles: components["schemas"]["Role"][];
         };
         /**
          * CreatedTokenResource
@@ -7148,7 +7186,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AccountResource"];
+                    "application/json": components["schemas"]["CreatedAccountResource"];
                 };
             };
             /** @description Unauthorized */
