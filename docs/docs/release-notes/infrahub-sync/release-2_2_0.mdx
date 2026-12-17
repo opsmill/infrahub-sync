@@ -49,7 +49,7 @@ See [Page size and parallel reads](../../adapters/infrahub.mdx#page-size-and-par
 
 ## Write to Infrahub in fewer requests
 
-Creates and updates are now sent to Infrahub in requests of 20 Upsert mutations, up to `max_concurrent_execution` requests at the same time, instead of one node after another. The new `write_batch_size` and `write_concurrency` adapter settings change these values; setting both to `1` saves each node on its own, as before. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+Creates and updates are now sent to Infrahub in requests of 20 Upsert mutations, up to `write_concurrency` requests at the same time, instead of one node after another. The new `write_batch_size` and `write_concurrency` adapter settings change these values; setting both to `1` saves each node on its own, as before. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
 
 An update also sends less:
 
