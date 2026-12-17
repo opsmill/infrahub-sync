@@ -51,7 +51,7 @@ The adapter reads the directory as an application, so the tenant needs an applic
 2. Under **API permissions**, add these Microsoft Graph permissions of type **Application** (not Delegated):
     - `User.Read.All`, to read users.
     - `Group.Read.All`, to read groups and their members. `GroupMember.Read.All` can replace `Group.Read.All`: it also allows the adapter to read groups and their members, with access to fewer group properties.
-    - `Member.Read.Hidden`, only when the configuration maps group members and the tenant has groups with hidden membership. Without it, Graph refuses the member read of such a group with HTTP 403 and the sync stops.
+    - `Member.Read.Hidden`, only when the configuration maps group members or sets `exclude_parent_groups`, and the tenant has groups with hidden membership. Without it, Graph refuses the member read of such a group with HTTP 403 and the sync stops.
 3. Grant admin consent for the tenant. Application permissions have no effect until an administrator grants consent.
 4. For `auth: client_secret`, create a client secret under **Certificates & secrets**. Note the **Directory (tenant) ID** and the **Application (client) ID** shown on the overview page of the application.
 
@@ -146,7 +146,7 @@ The `mapping` of each `schema_mapping` entry names the collection the entry read
 - `users` or `groups`: every user or every group, without a filter.
 - A name defined under `settings.collections`: a read of users or groups with an optional filter.
 
-A collection definition accepts four keys:
+A collection definition accepts five keys:
 
 | Key | Required | Default | Content |
 | --- | --- | --- | --- |
@@ -154,6 +154,7 @@ A collection definition accepts four keys:
 | `filter` | No | none | An OData `$filter` expression, sent to Microsoft Graph unchanged. |
 | `advanced_query` | No | `false` | `true` sends the request as a Graph advanced query. |
 | `member_of` | No | none | A non-empty group object ID. Only valid with `resource: users`; reads the users that belong to this group. |
+| `exclude_parent_groups` | No | `false` | `true` leaves out every group that has at least one group as a direct member. Only valid with `resource: groups`. See [Groups that contain other groups](#groups-that-contain-other-groups). |
 
 A collection cannot be called `users` or `groups`: these names already mean a read of every user or every group.
 
@@ -237,6 +238,33 @@ The adapter reads full memberships only for groups that pass the `filters` of at
 Graph does not support `$expand` with advanced queries. For groups collections with `advanced_query: true`, the adapter preserves the advanced list query and reads the full direct membership of each eligible group in batches. Users collections using `member_of` keep their existing reads.
 
 A `mapping: members` field without a `reference` stops the sync before any request: `schema_mapping 'IdentityGroup', field 'members': 'mapping: members' holds the IDs of the group's user members and needs a 'reference' to the kind that loads those users.`
+
+### Groups that contain other groups
+
+With `membership: direct`, a group that contains another group (a parent group) loads with its direct user members only: the users of the groups it contains are missing. To sync only groups whose member list is complete, set `exclude_parent_groups: true` on the groups collection:
+
+```yaml
+collections:
+  security_groups:
+    resource: groups
+    filter: "securityEnabled eq true and NOT groupTypes/any(c:c eq 'Unified')"
+    advanced_query: true
+    exclude_parent_groups: true
+```
+
+The adapter then removes every group that has at least one group as a direct member, before it reads members. The groups those parent groups contain still load, if the collection reads them. A parent group that an earlier run created in the destination stays there with the members it had: a sync does not delete destination records that the source no longer returns, and no later run updates them. Delete those groups in the destination.
+
+To find the parent groups, the adapter checks each group that passes the `filters` of at least one entry naming the collection:
+
+- An expansion with fewer than 20 entries lists every member type, so it needs no further request. An expansion that already lists a group also needs none.
+- A Microsoft 365 group (`groupTypes` contains `Unified`) cannot contain groups, so it needs no request. The adapter adds `groupTypes` to the `$select` of the collection to find these groups.
+- Every other group needs one `GET /groups/{id}/members/microsoft.graph.group?$top=1` operation, grouped in JSON batches of at most 20, with the same retry policy as the full membership reads. This cast also requires `$count=true` and `ConsistencyLevel: eventual`. The adapter follows the next link of an empty page.
+
+A group that Graph no longer finds during this check (HTTP 404), for example a group deleted after the group list was read, is also left out, and the adapter logs a warning with the count.
+
+The setting also works with `membership: transitive`. It still leaves out the parent groups, although in that mode their member lists already include the users of the groups they contain.
+
+The collection log reports the number of groups left out as `parent_groups_excluded`.
 
 ### Members that are not loaded
 
@@ -378,7 +406,7 @@ schema_mapping:
     infrahub-sync sync --name from-msgraphsync --directory examples/
     ```
 
-At the default log level, the adapter logs one line per collection read (records, requests, member requests, retries, `groups_read_in_full` and `batch_calls`), one summary line after all reads, and one line per kind loaded (records loaded and records read). `groups_read_in_full` counts eligible groups whose membership needed a complete read; `batch_calls` counts batch HTTP attempts, including retries. `requests` counts HTTP attempts, while `member_requests` includes individual member operations inside batches. Compare these counts with the group count to see the request savings.
+At the default log level, the adapter logs one line per collection read (records, `parent_groups_excluded`, requests, member requests, retries, `groups_read_in_full` and `batch_calls`), one summary line after all reads, and one line per kind loaded (records loaded and records read). `parent_groups_excluded` counts the groups that `exclude_parent_groups` left out; `groups_read_in_full` counts eligible groups whose membership needed a complete read; `batch_calls` counts batch HTTP attempts, including retries. `requests` counts HTTP attempts, while `member_requests` includes individual member operations inside batches. Compare these counts with the group count to see the request savings.
 
 ## Common issues and troubleshooting
 

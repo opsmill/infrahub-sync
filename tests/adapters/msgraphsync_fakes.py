@@ -38,6 +38,8 @@ MSGRAPH_ENV = {
 ONE_YEAR_SECONDS = 365 * 24 * 3600
 USER_ODATA_TYPE = "#microsoft.graph.user"
 USER_CAST = "/microsoft.graph.user"
+GROUP_ODATA_TYPE = "#microsoft.graph.group"
+GROUP_CAST = "/microsoft.graph.group"
 
 
 def graph_id(number: int) -> str:
@@ -246,6 +248,9 @@ class GraphRouter:
                 )
             return httpx.Response(200, json={"responses": list(reversed(responses))})
         pages = self._pages.get(path, [[]])
+        if path.endswith(GROUP_CAST) and path not in self._pages:
+            # The group cast serves the group items of the pages added for the members path, as Graph does.
+            pages = self._pages.get(path.removesuffix(GROUP_CAST) + USER_CAST, [[]])
         token = request.url.params.get("$skiptoken")
         index = int(token) if token else 0
         if index >= len(pages):
@@ -253,6 +258,10 @@ class GraphRouter:
         records = pages[index]
         if path.endswith(USER_CAST):
             records = [record for record in records if record.get("@odata.type", USER_ODATA_TYPE) == USER_ODATA_TYPE]
+        if path.endswith(GROUP_CAST):
+            records = [record for record in records if record.get("@odata.type") == GROUP_ODATA_TYPE]
+            top = request.url.params.get("$top")
+            records = records[: int(top)] if top else records
         if self.honor_select:
             select = request.url.params.get("$select")
             if select and request.url.params.get("$expand"):

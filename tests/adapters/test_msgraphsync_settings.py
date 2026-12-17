@@ -315,6 +315,31 @@ def test_member_of_groups_collection_is_refused() -> None:
         )
 
 
+def test_exclude_parent_groups_is_accepted_on_a_groups_collection() -> None:
+    settings = make_settings(
+        {"collections": {"teams": {"resource": "groups", "exclude_parent_groups": True}}}, FULL_ENV
+    )
+
+    assert settings.collections["teams"].exclude_parent_groups is True
+
+
+def test_exclude_parent_groups_defaults_to_false() -> None:
+    settings = make_settings({"collections": {"teams": {"resource": "groups"}}}, FULL_ENV)
+
+    assert settings.collections["teams"].exclude_parent_groups is False
+
+
+@pytest.mark.parametrize("value", ["true", 1, None, []])
+def test_exclude_parent_groups_must_be_a_boolean(value: object) -> None:
+    with pytest.raises(MsgraphConfigError, match=r"collections\.teams\.exclude_parent_groups.*true or false"):
+        make_settings({"collections": {"teams": {"resource": "groups", "exclude_parent_groups": value}}}, FULL_ENV)
+
+
+def test_exclude_parent_groups_on_a_users_collection_is_refused() -> None:
+    with pytest.raises(MsgraphConfigError, match=r"exclude_parent_groups.*only with resource 'groups'"):
+        make_settings({"collections": {"accounts": {"resource": "users", "exclude_parent_groups": True}}}, FULL_ENV)
+
+
 def test_unknown_collection_key_lists_member_of() -> None:
     with pytest.raises(MsgraphConfigError, match="Allowed keys: resource, filter, advanced_query, member_of"):
         make_settings({"collections": {"room_accounts": {"resource": "users", "unknown": True}}}, FULL_ENV)
