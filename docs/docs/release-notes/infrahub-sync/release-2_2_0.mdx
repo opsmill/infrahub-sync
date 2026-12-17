@@ -1,0 +1,153 @@
+---
+title: Release 2.2.0
+description: Read from and write to Infrahub in fewer requests, retry longer when Infrahub is overloaded, and skip Webex records whose references did not resolve.
+---
+
+<table>
+  <tbody>
+    <tr>
+      <th>Release Number</th>
+      <td>2.2.0</td>
+    </tr>
+    <tr>
+      <th>Release Type</th>
+      <td>Feature</td>
+    </tr>
+    <tr>
+      <th>Release Date</th>
+      <td>December 17th, 2026</td>
+    </tr>
+    <tr>
+      <th>Tag</th>
+      <td>[2.2.0](https://github.com/opsmill/infrahub-sync/releases/tag/2.2.0)</td>
+    </tr>
+  </tbody>
+</table>
+
+After upgrading, syncs that read from or write to Infrahub send fewer requests: reads fetch only the fields that the schema mapping uses, pages are read in parallel, and creates and updates go out in groups. Syncs that manage large groups gain the most, because the members of a group are no longer read and written one at a time. When Infrahub answers HTTP 429 because it is overloaded, a sync waits and retries for longer before it fails. A Webex workspace resource can now skip the records whose location the sync did not read. Warm runs with `--no-full-extract` no longer fail when they write to Infrahub.
+
+:::note What to expect after upgrading
+
+- Creates and updates are sent to Infrahub in groups of 20. When some of them fail, the others are kept and the sync stops with an error that lists each failed node.
+- Schema mapping filters keep or drop records with an empty or null field instead of stopping the load of the model, so a filter can now select a different set of records.
+- The first warm run after the upgrade reads the Infrahub resources in full once.
+
+See [Upgrade notes](#upgrade-notes) for details.
+
+:::
+
+## Read Infrahub data in fewer requests
+
+When a sync reads a kind from Infrahub, as the source or as the destination, it now requests less data and sends more requests at the same time. The change applies to full reads and to the incremental reads of a warm run.
+
+- Only the identifiers, attributes and relationships that the schema mapping uses are fetched, instead of every attribute of each node. Generic kinds, and kinds whose schema lacks a mapped field, are read as before. ([#472](https://github.com/opsmill/infrahub-sync/pull/472))
+- All the nodes of a kind are read in pages of 500 nodes, up to 5 pages at the same time, instead of one page of 50 nodes after another. The new `pagination_size` and `max_concurrent_execution` adapter settings change these values; `max_concurrent_execution: 1` reads the pages one after another. ([#472](https://github.com/opsmill/infrahub-sync/pull/472))
+- The peers of a relationship, such as the members of a group, come as references instead of full nodes. The peers that the sync has not read yet are then read by kind, one page of ids per request and with their identifiers only, for all the peer kinds together. Before, a relationship that pointed to a generic needed one request per peer. Peers of kinds that the schema mapping does not cover are skipped with a warning. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+- When the loaded records are matched to the Infrahub nodes that were read, each record is found through an index by `local_id`, built once per kind, instead of by searching every node that was read. When every record has its own `local_id` and each `local_id` is a string, as it is unless a transform changes it, the time this step takes grows in line with the number of nodes instead of with its square. ([#472](https://github.com/opsmill/infrahub-sync/pull/472))
+
+See [Page size and parallel reads](../../adapters/infrahub.mdx#page-size-and-parallel-reads) for the settings.
+
+## Write to Infrahub in fewer requests
+
+Creates and updates are now sent to Infrahub in requests of 20 Upsert mutations, up to `max_concurrent_execution` requests at the same time, instead of one node after another. The new `write_batch_size` and `write_concurrency` adapter settings change these values; setting both to `1` saves each node on its own, as before. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+
+An update also sends less:
+
+- An update usually no longer reads the node from Infrahub before it writes it, because the sync already holds the node id and the peers it read. The node is still read first when the record has no Infrahub id, when the kind is a generic, or when a peer to remove has no known id.
+- An update reads and sends only the fields that change. For a group whose members change, the sync no longer reads every member with all its attributes.
+- When the peers of a relationship that holds several peers change, such as the members of a group, the update sends a `RelationshipAdd` with only the added peers and a `RelationshipRemove` with only the removed peers, instead of the full list of peers. Peers of a kind that the schema mapping does not cover are never removed, and peers listed in a different order no longer count as a change.
+
+See [Grouped writes](../../adapters/infrahub.mdx#grouped-writes) for the settings and how a failed request is reported.
+
+## Retry requests that Infrahub rejects under load
+
+When Infrahub rejects a request with HTTP 429 because it is overloaded, the sync now sends the request again up to 30 times by default, instead of 10. Before each retry, it waits the number of seconds in the `Retry-After` header of the response. When the response has no such header, the wait doubles after each retry, with a random part added. Each wait is at most `rate_limit_backoff_max` seconds, 60 by default, so with the default settings the retries of one request wait at most 30 minutes in total.
+
+The new `rate_limit_retry_enabled`, `rate_limit_max_retries`, `rate_limit_backoff_base` and `rate_limit_backoff_max` settings change this behavior. When `rate_limit_max_retries` is not set, the `INFRAHUB_RATE_LIMIT_MAX_RETRIES` environment variable sets the number of retries. See [Requests that Infrahub rejects under load](../../adapters/infrahub.mdx#requests-that-infrahub-rejects-under-load). ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+
+## Skip Webex records whose references did not resolve
+
+Sync the Webex workspaces of some locations only, without a failure for each workspace whose location the sync did not read. Set the new `skip_unresolved_references: true` option on a Webex resource:
+
+- A record whose single reference does not resolve, such as a workspace in a location that a filter excluded, is dropped.
+- In a list reference, only the items that do not resolve are removed, and the record is kept.
+- The log reports how many records were dropped and how many list items were removed.
+
+The option is off by default. See [Skip rooms in filtered-out locations](../../adapters/webex.mdx#skip-rooms-in-filtered-out-locations). ([#457](https://github.com/opsmill/infrahub-sync/pull/457))
+
+## Bug fixes
+
+### Run warm syncs that write to Infrahub
+
+Run `sync --no-full-extract` when there are changes to write to Infrahub, without the run failing. The destination snapshot now records the Infrahub id of each node, including the nodes the sync creates, so a warm run updates nodes and resolves the peers of their relationships without reading them again. Before, an update was sent without an id, a peer of a created node was sent with its DiffSync key as its id, members of a relationship were dropped, and removals were blocked. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+
+The fix also covers two related cases:
+
+- A node edited in Infrahub since the last run now replaces the record from the snapshot, instead of failing the load with `ObjectAlreadyExists`.
+- A sync with `order:` set in its configuration now records the snapshot and the cursors that the next warm run starts from.
+
+### Load Infrahub data when mapped relationships form a loop
+
+Load the Infrahub side of a sync whose mapped relationships form a loop, such as a device, its primary IP address and the interface of that address, without a `RecursionError`. To build the identifier of a peer, only the identifier fields of the peer are converted. ([#386](https://github.com/opsmill/infrahub-sync/pull/386))
+
+### Filter records with an empty or null field
+
+Apply schema mapping filters to records whose field is empty (`""`) or null, such as a NetBox device with no description, no platform or no primary IP address, without stopping the load of the model. Before, a `TypeError` or `ValueError` from a filter stopped the load of the whole model. Each filter now keeps or drops these records:
+
+- `not contains` keeps them. Before, it dropped them, so they passed neither `contains` nor `not contains`.
+- `not in` with a string value keeps them.
+- `in` with a string value drops them.
+- `regex` drops them, including when the pattern matches an empty string, such as `.*`.
+- `is_ip_within`, `>`, `<`, `>=` and `<=` drop them.
+
+See [Filters](../../reference/schema-mapping.mdx#filters). ([#443](https://github.com/opsmill/infrahub-sync/pull/443))
+
+## Upgrade notes
+
+### Partial failures of grouped writes
+
+If: a sync writes to Infrahub.
+
+Then: expect the creates and updates of one request that succeed to be kept when other creates or updates in the same request fail. The sync then stops with an error that lists each failed node. To save each node on its own, as before, set `write_batch_size: 1` and `write_concurrency: 1`.
+
+### Filters on empty or null fields
+
+If: a schema mapping uses `not contains`, `in` or `not in` with a string value, or `regex`, on a field that can be empty or null.
+
+Then: check which records the filter now selects. Records with an empty or null field are kept by `not contains` and `not in`, and dropped by `in` and `regex`. `contains` and `not contains` on a number field whose value is `0` now raise `TypeError`, as they already did for other numbers; before, both dropped the record.
+
+### First warm run after the upgrade
+
+If: you run `sync --no-full-extract`.
+
+Then: expect the first warm run after the upgrade to read the Infrahub resources in full once. A snapshot written by an earlier version has no Infrahub ids. The next runs read only the changed records.
+
+### Longer retries when Infrahub is overloaded
+
+If: a sync runs against an Infrahub instance that answers HTTP 429.
+
+Then: expect a run to wait up to 30 minutes per request before it fails, instead of failing after 10 retries. To fail sooner, lower `rate_limit_max_retries` or `rate_limit_backoff_max`.
+
+## Full changelog
+
+### Added
+
+- Added the opt-in Webex resource option `skip_unresolved_references` to drop records with unresolved single references and remove only unresolved items from list references, with warning counts for dropped records and removed list items. ([#457](https://github.com/opsmill/infrahub-sync/pull/457))
+
+### Changed
+
+- An update in Infrahub usually no longer reads the node before it writes: the adapter uses the id and the peers the sync already read. It still reads the node first when the record has no Infrahub id, when the kind is a generic, or when a peer to remove has no known id. When the peers of a one-to-many relationship change, such as the members of a group, the adapter sends a `RelationshipAdd` with only the added peers and a `RelationshipRemove` with only the removed peers, each only when it has peers, instead of the full list of peers. Peers of a kind that the `schema_mapping` does not cover are never removed, and peers in another order no longer count as a change. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+- The Infrahub adapter now reads all the nodes of a kind in pages of 500 nodes, up to 5 pages at the same time, instead of one page of 50 nodes after another. The new `pagination_size` and `max_concurrent_execution` adapter settings change these values; `max_concurrent_execution: 1` reads the pages one after another. ([#472](https://github.com/opsmill/infrahub-sync/pull/472))
+- The Infrahub adapter now reads the identifiers of the peers it has not read yet, such as the members of a group, up to `max_concurrent_execution` pages at the same time and for all the peer kinds together, instead of one page after another and one kind after another. `max_concurrent_execution: 1` reads them one after another, as before. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+- The Infrahub adapter now sends its creates and updates in requests of 20 Upsert mutations, up to `max_concurrent_execution` requests at the same time, instead of saving each node one after another. The new `write_batch_size` and `write_concurrency` adapter settings change these values; setting both to `1` saves each node on its own, as before. When some mutations of a request fail, the others are kept, and the sync stops with an error that lists each failed node. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+- When Infrahub rejects a request with HTTP 429 because it is overloaded, the Infrahub adapter now sends it again up to 30 times by default instead of 10. Before each retry it waits the number of seconds in the `Retry-After` header that Infrahub sends, or, when the response has no such header, a wait that doubles after each retry, with a random part. Each wait is at most `rate_limit_backoff_max` seconds, 60 by default, so with the default settings the retries of one request wait at most 30 minutes in total, and at most 15 minutes when every rejection carries a `Retry-After` header, which Infrahub sets to 30 seconds or less. The new settings `rate_limit_retry_enabled`, `rate_limit_max_retries`, `rate_limit_backoff_base` and `rate_limit_backoff_max` change this behavior; when `rate_limit_max_retries` is not set, the environment variable `INFRAHUB_RATE_LIMIT_MAX_RETRIES` sets the number of retries. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+- When a sync loads the nodes of a kind from Infrahub, as the source or as the destination, it now finds the Infrahub node of each loaded record through an index of the records by `local_id`, built once per kind, instead of searching every node read for each record. When each record has its own `local_id` and every `local_id` is a string, as it is unless a transform changes it, the time this step takes now grows in line with the number of nodes instead of with its square. Otherwise the loader searches every node read, as before. The node stored for each record is the same as before. ([#472](https://github.com/opsmill/infrahub-sync/pull/472))
+- When a sync reads a kind from Infrahub, the peers of its relationships, such as the members of a group, now come as references instead of full nodes. The peers that the sync has not read yet are then read by kind, one page of ids per request, with their identifiers only, instead of one request per peer when a relationship points to a generic. Peers of kinds that the sync does not map are skipped with a warning and are no longer read. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+- When a sync reads every node of a kind from Infrahub, as the source or as the destination, it now fetches only the identifiers, attributes and relationships that its schema mapping uses, instead of every attribute of each node. Incremental reads of the nodes changed since the last run select the same fields. Generic kinds and kinds whose schema lacks a mapped field are read as before. ([#472](https://github.com/opsmill/infrahub-sync/pull/472))
+- When a sync updates a node in Infrahub, it now reads only the fields that change before the update, and the update sends only those fields. For a group whose members change, the sync no longer reads every member with all its attributes and no longer sends the attributes that did not change. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+
+### Fixed
+
+- A warm sync run with `--no-full-extract` no longer fails when it has something to write to Infrahub. The destination snapshot now records the Infrahub id of each node, and a node created by the sync records its id too. So a warm run updates nodes and resolves the peers of their relationships, such as the members of a group, without reading them again. Before, an update was sent without an id, a peer of a created node was sent with its DiffSync key as its id, members of a relationship were dropped, and removals were blocked. A node edited in Infrahub since the last run now replaces the record from the snapshot instead of failing the load with `ObjectAlreadyExists`. A sync with `order:` set in its configuration now records the snapshot and the cursors that the next warm run starts from. A snapshot written by an earlier version has no Infrahub ids, so the next warm run reads those resources in full once. ([#483](https://github.com/opsmill/infrahub-sync/pull/483))
+- Loading the Infrahub side of a sync no longer fails with `RecursionError` when the mapped relationships form a loop, such as a device, its primary IP address and the interface of that address. To build the identifier of a peer, the adapter now converts only the identifier fields of the peer. ([#386](https://github.com/opsmill/infrahub-sync/pull/386))
+- Schema mapping filters now handle records whose field is empty (`""`) or null, such as a NetBox device with no description, no platform or no primary IP address. Each filter keeps or drops these records instead of stopping the load of the model: `not contains` now keeps them; `not in` with a string value now keeps them; `in` with a string value now drops them; `regex` now drops them; `is_ip_within`, `>`, `<`, `>=` and `<=` now drop them. Before, a `TypeError` or `ValueError` from a filter stopped the load of the whole model. `contains` and `not contains` now raise `TypeError` for a number field of `0`, as they already did for other numbers. Before, both dropped a record whose field was `0`. ([#443](https://github.com/opsmill/infrahub-sync/pull/443))
