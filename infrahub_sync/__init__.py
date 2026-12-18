@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import functools
 import logging
 import operator
 import re
-from typing import TYPE_CHECKING, Any, ClassVar, Union
+import types
+from typing import TYPE_CHECKING, Any, ClassVar, Union, get_args, get_origin
 
 from infrahub_sync.cache.cursors import CursorTier
 
@@ -162,22 +164,49 @@ def convert_to_int(value: Any) -> int:
         raise ValueError(msg) from exc
 
 
+def _is_blank(field: Any) -> bool:
+    """Return True when a source sent no value for the field: null or an empty string."""
+    # Not `not field`: 0 and False are real values that the comparisons must still see.
+    return field is None or (isinstance(field, str) and not field)
+
+
+def _compare_int(compare: Callable[[int, int], bool], field: Any, value: Any) -> bool:
+    """Compare a field and a value as integers. A blank or null field fails every comparison."""
+    return not _is_blank(field) and compare(convert_to_int(field), convert_to_int(value))
+
+
+def _in_string_or_list(field: Any, value: Any) -> bool:
+    """Check membership: substring when the value is a string, item when it is a list.
+
+    A blank or null field is not part of a string value. A list value is checked as is,
+    so a list that names "" or None still matches a blank or null field.
+    """
+    if isinstance(value, str):
+        return not _is_blank(field) and field in value
+    return bool(value) and field in value
+
+
 FILTERS_OPERATIONS: dict[str, Callable[..., Any]] = {
     "==": operator.eq,
     "!=": operator.ne,
-    ">": lambda field, value: operator.gt(convert_to_int(field), convert_to_int(value)),
-    "<": lambda field, value: operator.lt(convert_to_int(field), convert_to_int(value)),
-    ">=": lambda field, value: operator.ge(convert_to_int(field), convert_to_int(value)),
-    "<=": lambda field, value: operator.le(convert_to_int(field), convert_to_int(value)),
-    "in": lambda field, value: value and field in value,
-    "not in": lambda field, value: field not in value,
-    "contains": lambda field, value: field and value in field,
-    "not contains": lambda field, value: field and value not in field,
+    ">": lambda field, value: _compare_int(operator.gt, field, value),
+    "<": lambda field, value: _compare_int(operator.lt, field, value),
+    ">=": lambda field, value: _compare_int(operator.ge, field, value),
+    "<=": lambda field, value: _compare_int(operator.le, field, value),
+    "in": _in_string_or_list,
+    "not in": lambda field, value: (
+        _is_blank(field) or field not in value if isinstance(value, str) else field not in value
+    ),
+    "contains": lambda field, value: not _is_blank(field) and value in field,
+    # A blank or null field contains nothing, so it passes "not contains".
+    "not contains": lambda field, value: _is_blank(field) or value not in field,
     "is_empty": lambda field: field is None or not field,
     "is_not_empty": lambda field: field is not None and field,
-    "regex": lambda field, pattern: re.match(pattern, field) is not None,
+    # A blank or null field (for example a null nested peer) does not match any pattern, not even ".*".
+    "regex": lambda field, pattern: not _is_blank(field) and re.match(pattern, field) is not None,
     # Netutils
-    "is_ip_within": lambda field, value: is_ip_within_filter(ip=field, ip_compare=value),
+    # A blank or null address (for example a device with no primary IP) is not within any range.
+    "is_ip_within": lambda field, value: not _is_blank(field) and is_ip_within_filter(ip=field, ip_compare=value),
 }
 
 
@@ -227,9 +256,47 @@ class DiffSyncMixin:
         raise NotImplementedError(msg)
 
 
+def _is_list_of_str(annotation: Any) -> bool:
+    """Return whether `annotation` is `list[str]`, optional or not."""
+    if get_origin(annotation) is list:
+        return get_args(annotation) == (str,)
+    if get_origin(annotation) in {Union, types.UnionType}:
+        members = [arg for arg in get_args(annotation) if arg is not types.NoneType]
+        return len(members) == 1 and _is_list_of_str(members[0])
+    return False
+
+
+# `functools.cache`: the name `cache` of this package is its subpackage `infrahub_sync.cache`.
+@functools.cache
+def unordered_attributes(model: type) -> frozenset[str]:
+    """Return the attributes of a DiffSync model whose order does not count.
+
+    The generator types a cardinality-many relationship as `list[str]`, the DiffSync unique ids
+    of its peers, and a `List` attribute as `list[Any]`, whose order counts.
+    """
+    fields = getattr(model, "model_fields", None) or getattr(model, "__fields__", None) or {}
+    names = getattr(model, "_attributes", ()) or ()
+    return frozenset(
+        name for name in names if name in fields and _is_list_of_str(getattr(fields[name], "annotation", None))
+    )
+
+
 class DiffSyncModelMixin:
     # Set on generated subclasses (see generator/templates/diffsync_models.j2).
     local_id: str | None = None
+
+    def get_attrs(self) -> dict[str, Any]:
+        """Return the attributes that DiffSync compares, with the peers of each relationship sorted.
+
+        Source and destination can list the same peers of a cardinality-many relationship in
+        another order; sorting them keeps the comparison from reporting a change.
+        """
+        attrs: dict[str, Any] = super().get_attrs()  # ty: ignore[unresolved-attribute]
+        for name in unordered_attributes(type(self)):
+            value = attrs.get(name)
+            if isinstance(value, list) and all(isinstance(item, str) for item in value):
+                attrs[name] = sorted(value)
+        return attrs
 
     @classmethod
     def apply_filter(cls, field_value: Any, operation: str, value: Any) -> bool:
