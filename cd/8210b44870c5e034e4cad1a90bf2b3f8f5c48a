@@ -1,0 +1,105 @@
+infrahub_sync/__init__.py
+  s_c01a9efb8c838d::t_95900dad68ab0f 294
+infrahub_sync/adapters/genericrestapi.py
+  s_c01a9efb8c838d::t_10e4a021703055 252,272
+infrahub_sync/adapters/peeringmanager.py
+  s_c01a9efb8c838d::t_d038d4d32c634e 68,76,93,101,107
+infrahub_sync/potenda/__init__.py
+  s_c01a9efb8c838d::t_748d5f5cf9f1b7 78,148-149,293,301,310,319,334,506,518
+tests/__init__.py
+  s_c01a9efb8c838d::t_24f58dcdb15543 5
+tests/adapters/msgraphsync_fakes.py
+  s_c01a9efb8c838d::t_a0a976771c39ce 20-21
+tests/adapters/test_msgraphsync_graph.py
+  s_c01a9efb8c838d::t_4eb1c2ca72711f 16
+tests/adapters/test_msgraphsync_settings.py
+  s_c01a9efb8c838d::t_bfca5813d77b00 12
+tests/adapters/test_netbox_incremental.py
+  s_c01a9efb8c838d::t_f280e1e54539a5 97,148
+tests/adapters/test_webex_client.py
+  s_c01a9efb8c838d::t_c17e4b179ae92e 171,179,580,600
+tests/adapters/test_webex_examples.py
+  s_c01a9efb8c838d::t_d51b8eabee9f60 136
+tests/cache/test_concurrent_load.py
+  s_c01a9efb8c838d::t_13eff61b9a31bc 20
+tests/cache/test_schema_subhash_persist.py
+  s_c01a9efb8c838d::t_73a13d8a543eab 30
+infrahub_sync/adapters/aci.py
+  s_150996603f1e2a::t_dbc518ba994f12 9,29-31,236,291
+infrahub_sync/adapters/infrahub.py
+  s_150996603f1e2a::t_1e762735247e47 68,73,848-849,851,1100,1216,1238,1285,1566,1640-1641
+infrahub_sync/adapters/ipfabricsync.py
+  s_150996603f1e2a::t_17aa95816ba3fb 6,20-22,26,39,67,83,98-100
+infrahub_sync/adapters/msgraphsync.py
+  s_150996603f1e2a::t_024a7235397ed3 29,33,41,44,47,50,53,57,60,63,71,74,1083,1127
+infrahub_sync/adapters/nautobot.py
+  s_150996603f1e2a::t_ce14c76dfb8cb8 8-9,28,110,121,179,198,228,260,278
+infrahub_sync/adapters/netbox.py
+  s_150996603f1e2a::t_2709a4c49b70b5 8,27,86,97,144,168,184,217,235
+infrahub_sync/adapters/prometheus.py
+  s_150996603f1e2a::t_48a9c95836d06d 10,495
+infrahub_sync/adapters/slurpitsync.py
+  s_150996603f1e2a::t_a36365f11031de 6,8,21-23,144-145,171,204,226
+infrahub_sync/adapters/utils.py
+  s_150996603f1e2a::t_95facdad69fb06 32
+infrahub_sync/cache/locks.py
+  s_150996603f1e2a::t_1172c0cb8aad02 15,21
+infrahub_sync/cli.py
+  s_150996603f1e2a::t_5a63e3a62dbd85 331
+infrahub_sync/utils.py
+  s_150996603f1e2a::t_3b88a6bf9f713d 44
+tests/adapters/test_infrahub_batched_writes.py
+  s_150996603f1e2a::t_5edb98977fd0b9 14,188-190,386,430
+tests/adapters/test_infrahub_field_selection.py
+  s_150996603f1e2a::t_8a64852ff01d1a 136-137,218,301,303,478,627,635,639-640,700,702,706-707
+tests/adapters/test_infrahub_group_members.py
+  s_150996603f1e2a::t_fc8ca7957722cd 293-296
+tests/adapters/test_infrahub_incremental.py
+  s_150996603f1e2a::t_c94834e21f4f39 57,60,65,94,98,111,115
+tests/adapters/test_infrahub_model_loader_lookup.py
+  s_150996603f1e2a::t_6481d4727d619d 100,103
+tests/adapters/test_infrahub_node_to_diffsync.py
+  s_150996603f1e2a::t_783d79b945f5b8 159
+tests/adapters/test_infrahub_parallel_peer_reads.py
+  s_150996603f1e2a::t_3adc9b0d5f6a56 206-208,411
+tests/adapters/test_infrahub_peer_identifier.py
+  s_150996603f1e2a::t_18137410a4d887 96,215,237,254,257
+tests/adapters/test_nautobot_incremental.py
+  s_150996603f1e2a::t_3b1ae814988809 59,64,85,101,106,122,134
+tests/adapters/test_webex.py
+  s_150996603f1e2a::t_ade466ad560de2 59,90,113,127,154,185,198,210,223,239,251,299,306,322,347,349,379,408,421,437
+tests/cache/test_sync_cache_flow.py
+  s_150996603f1e2a::t_d6da6a49dac5e0 75-76,83,99-101,105-106
+tests/integration/test_infrahub_group_members_integration.py
+  s_150996603f1e2a::t_c570fc0030792a 144,190-191
+tests/integration/test_infrahub_incremental_integration.py
+  s_150996603f1e2a::t_70446637a56991 210-211
+tests/integration/test_infrahub_node_to_diffsync_integration.py
+  s_150996603f1e2a::t_64503a459437af 229
+tests/test_diffsync_model_attribute_order.py
+  s_150996603f1e2a::t_0d00f1e6d74f32 9,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd8210b44870c5e034e4cad1a90bf2b3f8f5c48a",
+  "prompts": {},
+  "sessions": {
+    "s_150996603f1e2a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8218ec1b-1899-46f0-aa24-86ac12f82943",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_c01a9efb8c838d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1e210278-f54d-4c37-9b91-04b0393a2af7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
