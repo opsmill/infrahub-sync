@@ -1,0 +1,31 @@
+AGENTS.md
+  s_3ae4c5b0f44316::t_3f1bfb07753389 315
+dev/specs/040-prometheus-metrics/critiques/critique-20261218-1130.md
+  s_3ae4c5b0f44316::t_858f3b4c4172fc 176-187
+dev/specs/040-prometheus-metrics/contracts/metrics.md
+  s_3ae4c5b0f44316::t_ec413ec75c1f7b 60,63-64,78-89
+dev/specs/040-prometheus-metrics/data-model.md
+  s_3ae4c5b0f44316::t_03efcff56b1082 27,31-32,52-59
+dev/specs/040-prometheus-metrics/research.md
+  s_3ae4c5b0f44316::t_2bb0fad12d1aff 104-109
+dev/specs/040-prometheus-metrics/spec.md
+  s_3ae4c5b0f44316::t_312a6265ed0aed 263-269
+dev/specs/040-prometheus-metrics/tasks.md
+  s_3ae4c5b0f44316::t_e23b68685c7b29 82,86,91-92,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "505c2ad62995e737cd1b9986e0164dfb3fb4c45f",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
