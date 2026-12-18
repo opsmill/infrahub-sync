@@ -437,6 +437,12 @@ def require_manager(subjects: dict[str, Account], actor: str, *, administrator: 
     return manager
 
 
+def require_roles_grantable(manager: Account, roles: Sequence[Role]) -> None:
+    """Require that the manager may grant each role to a new account itself: an administrator any role, others their own."""
+    if not manager.administrator and not set(roles) <= set(manager.roles):
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+
+
 def require_target(subjects: dict[str, Account], target_id: str) -> Account:
     """Read the exact live subject of a role change."""
     target = subjects.get(target_id)

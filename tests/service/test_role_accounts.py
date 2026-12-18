@@ -400,6 +400,119 @@ def test_manager_provisioning_cannot_carry_administrator_privileges(role_account
     assert api.store.lookup_account_by_name("new") is None
 
 
+def test_an_administrator_creates_an_account_with_roles(role_accounts: RoleAccounts) -> None:
+    api = role_accounts.api
+    admin = role_accounts.tokens["admin"]
+
+    created = api.call(
+        "POST",
+        "/accounts",
+        admin,
+        json={
+            "name": "new",
+            "password": PASSWORD,
+            "roles": ["credential-manager", "adapter-manager", "adapter-manager"],
+        },
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["roles"] == ["adapter-manager", "credential-manager"]
+    assert api.call("GET", "/accounts/new", admin).json()["roles"] == ["adapter-manager", "credential-manager"]
+
+
+def test_an_account_manager_creates_an_account_with_a_role_it_holds(role_accounts: RoleAccounts) -> None:
+    api = role_accounts.api
+    api.store.set_account_role(api.identifier("manager-one"), Role.ACCOUNT_MANAGER, granted=True)
+    api.store.set_account_role(api.identifier("manager-one"), Role.CREDENTIAL_MANAGER, granted=True)
+
+    created = api.call(
+        "POST",
+        "/accounts",
+        role_accounts.tokens["manager-one"],
+        json={"name": "new", "password": PASSWORD, "roles": ["credential-manager"]},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["roles"] == ["credential-manager"]
+
+
+def test_an_account_manager_requests_at_creation_a_role_it_does_not_hold(role_accounts: RoleAccounts) -> None:
+    api = role_accounts.api
+    admin = role_accounts.tokens["admin"]
+    api.store.set_account_role(api.identifier("manager-one"), Role.ACCOUNT_MANAGER, granted=True)
+
+    created = api.call(
+        "POST",
+        "/accounts",
+        role_accounts.tokens["manager-one"],
+        json={"name": "new", "password": PASSWORD, "roles": ["adapter-manager", "account-manager"]},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["roles"] == ["account-manager"]
+    assert created.json()["requested_roles"] == ["adapter-manager"]
+    (request,) = api.call("GET", "/role-requests", admin).json()["items"]
+    assert (request["name"], request["role"], request["action"], request["state"], request["requester"]) == (
+        "new",
+        "adapter-manager",
+        "grant",
+        "pending",
+        "manager-one",
+    )
+    requested = [e for e in api.account_events() if e.event_type == "infrahub_sync.account.role_requested"]
+    assert [(e.operation, e.outcome) for e in requested] == [("grant-adapter-manager", "pending")]
+    path = f"/role-requests/{request['request_id']}/decision"
+    # The creator knows the password: approval waits for an administrator's credential handoff.
+    before = api.call("POST", path, {**admin, "Idempotency-Key": "approve"}, json={"decision": "approve"})
+    assert before.json()["error"]["code"] == "account-handoff-required"
+    assert api.call("POST", "/accounts/new/handoff", admin, json={"new_password": NEW_PASSWORD}).status_code == 204
+    decided = api.call("POST", path, {**admin, "Idempotency-Key": "approve"}, json={"decision": "approve"})
+    assert decided.status_code == 200, decided.text
+    assert api.call("GET", "/accounts/new", admin).json()["roles"] == ["account-manager", "adapter-manager"]
+
+
+def test_an_administrator_creates_with_every_role_granted_and_none_requested(role_accounts: RoleAccounts) -> None:
+    api = role_accounts.api
+    admin = role_accounts.tokens["admin"]
+
+    created = api.call(
+        "POST", "/accounts", admin, json={"name": "new", "password": PASSWORD, "roles": ["adapter-manager"]}
+    )
+
+    assert created.json()["requested_roles"] == []
+    assert api.call("GET", "/role-requests", admin).json()["items"] == []
+
+
+def test_a_repeated_role_counts_once_against_the_role_limit(role_accounts: RoleAccounts) -> None:
+    api = role_accounts.api
+    every = [role.value for role in Role]
+
+    created = api.call(
+        "POST",
+        "/accounts",
+        role_accounts.tokens["admin"],
+        json={"name": "new", "password": PASSWORD, "roles": [*every, every[0]]},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["roles"] == sorted(every)
+
+
+def test_creating_an_administrator_with_roles_is_refused(role_accounts: RoleAccounts) -> None:
+    api = role_accounts.api
+
+    refused = api.call(
+        "POST",
+        "/accounts",
+        role_accounts.tokens["admin"],
+        json={"name": "new", "password": PASSWORD, "administrator": True, "roles": ["adapter-manager"]},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "administrator-with-roles"
+    assert api.store.lookup_account_by_name("new") is None
+
+
 def test_changing_a_personal_password_preserves_the_delegated_custodian(role_accounts: RoleAccounts) -> None:
     api = role_accounts.api
     admin = role_accounts.tokens["admin"]

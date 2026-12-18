@@ -16,7 +16,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from infrahub_sync.account_roles import Permission
+from infrahub_sync.account_roles import Permission, Role
 
 from .errors import (
     APIError,
@@ -70,6 +70,7 @@ from .models import (
     ConfigurationVersionPage,
     ConfigurationVersionResource,
     ConfigurationVersionSummaryResource,
+    CreatedAccountResource,
     CreatedTokenResource,
     CreateRunRequest,
     CreateScheduleRequest,
@@ -182,6 +183,7 @@ _NEW_PASSWORD_ARG = "new_password"
 _REASON_ARG = "reason"
 _STATE_ARG = "state"
 _ADMINISTRATOR_ARG = "administrator"
+_ROLES_ARG = "roles"
 _DISABLED_ARG = "disabled"
 _EXPIRES_AT_ARG = "expires_at"
 _TOKEN_ID_ARG = "token_id"
@@ -1464,25 +1466,38 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         return self._request_list("list_accounts", "/accounts", AccountResource, params={"state": state})
 
     def create_account(
-        self, name: str, password: str, *, administrator: bool = False, reason: str | None = None
-    ) -> AccountResource:
-        """Create an account with its first password.
+        self,
+        name: str,
+        password: str,
+        *,
+        administrator: bool = False,
+        roles: Sequence[Role] = (),
+        reason: str | None = None,
+    ) -> CreatedAccountResource:
+        """Create an account with its first password and, optionally, roles.
 
-        The password is sent in the request body only.
+        The password is sent in the request body only. The Sync API grants the roles that the caller
+        may grant with the creation, and records a pending request for each other role; the answer
+        lists those in ``requested_roles``.
         """
 
         if not isinstance(administrator, bool):
             raise ClientInputError(_ADMINISTRATOR_ARG)
+        chosen = self._sequence(roles, _ROLES_ARG)
+        if not all(isinstance(role, Role) for role in chosen):
+            raise ClientInputError(_ROLES_ARG)
         body: dict[str, object] = {
             "name": self._text(name, _NAME_ARG),
             "password": self._text(password, _PASSWORD_ARG),
             "administrator": administrator,
         }
+        if chosen:
+            body["roles"] = [role.value for role in chosen if isinstance(role, Role)]
         return self._request_model(
             "create_account",
             "POST",
             "/accounts",
-            model=AccountResource,
+            model=CreatedAccountResource,
             success={201},
             body=self._with_reason(body, reason),
         )

@@ -1921,6 +1921,12 @@ class AccountResource(_ResourceModel):
     sign_in_refused_until: datetime | None = None
 
 
+class CreatedAccountResource(AccountResource):
+    """The answer of an account creation: the account and the roles requested for it, pending a decision."""
+
+    requested_roles: tuple[Role, ...] = ()
+
+
 class CredentialResource(_ResourceModel):
     """What the Sync API shows of a stored credential: the names of its fields, never their values.
 

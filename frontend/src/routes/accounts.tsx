@@ -29,7 +29,15 @@ import { announce } from "#/components/announcer";
 import { FOCUS_RAC } from "#/components/classes";
 import { CheckIcon } from "#/components/icons";
 import { Bar, EmptyPanel, ErrorPanel, FilterTabs, Notice, PageMessage } from "#/components/page";
-import { accessLabel, HandoffStatus, RoleDialog } from "#/features/accounts/RoleDialog";
+import {
+  accessLabel,
+  HandoffStatus,
+  type Role,
+  RoleDialog,
+  roleLabels,
+  roleOptions,
+} from "#/features/accounts/RoleDialog";
+import { RolePicker } from "#/features/accounts/RolePicker";
 import { RoleRequests } from "#/features/accounts/RoleRequests";
 import {
   AccountError,
@@ -255,6 +263,7 @@ function AccountsPage({ state }: { state: AccountState }) {
       {creating && (
         <CreateAccountDialog
           canPromote={hasPermission(me.data, "promote-administrators")}
+          principal={me.data}
           onClose={() => closeDialog(undefined, createRef.current)}
         />
       )}
@@ -445,19 +454,23 @@ function AccountsTable({
 function CreateAccountDialog({
   onClose,
   canPromote,
+  principal,
 }: {
   onClose: () => void;
   canPromote: boolean;
+  principal: Principal;
 }) {
   const invalidate = useInvalidateAccounts();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
   const [administrator, setAdministrator] = useState(false);
+  const [roles, setRoles] = useState<Role[]>([]);
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string>();
   /** The field the problem is about, linked to the message while it is shown. */
   const [problemField, setProblemField] = useState<"name" | "password">();
+  const options = roleOptions(principal, []);
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState(false);
 
@@ -469,7 +482,14 @@ function CreateAccountDialog({
     setProblemField(refused ? (nameMissing ? "name" : "password") : undefined);
     if (refused) return;
     setPending(true);
-    const result = await createAccount(name, password, administrator, reason);
+    // The Sync API grants the roles the signed-in account holds and requests the others.
+    const result = await createAccount(
+      name,
+      password,
+      administrator,
+      administrator ? [] : roles,
+      reason
+    );
     // The passwords are not kept after the request, whatever the answer.
     setPassword("");
     setRepeat("");
@@ -480,7 +500,12 @@ function CreateAccountDialog({
       setError(result.error);
       return;
     }
-    announce(`Account ${result.data.name} created.`);
+    const requested = result.data.requested_roles ?? [];
+    announce(
+      requested.length
+        ? `Account ${result.data.name} created. Requested ${requested.map((role) => roleLabels[role]).join(", ")}. Pending administrator review.`
+        : `Account ${result.data.name} created.`
+    );
     onClose();
   }
 
@@ -504,7 +529,12 @@ function CreateAccountDialog({
           <AccountError error={error} />
         ) : undefined
       }
-      submitLabel="Create account"
+      submitLabel={
+        options.some((o) => o.availability === "request" && roles.includes(o.role)) &&
+        !administrator
+          ? "Create account and request roles"
+          : "Create account"
+      }
       pendingLabel="Creating the account"
       isPending={pending}
       onSubmit={submit}
@@ -551,6 +581,19 @@ function CreateAccountDialog({
             Administrator: can do everything, including what no role allows
           </span>
         </Checkbox>
+      )}
+      {!administrator && (
+        <RolePicker
+          label="Roles"
+          options={options}
+          selected={roles}
+          onChange={(role, on) => {
+            setRoles((current) =>
+              on ? [...current.filter((r) => r !== role), role] : current.filter((r) => r !== role)
+            );
+            setError(undefined);
+          }}
+        />
       )}
       <ReasonField id="account-reason" value={reason} onChange={edit(setReason)} />
     </DialogFrame>
@@ -642,10 +685,10 @@ function PasswordDialog({
     // The passwords are not kept after the request, whatever the answer.
     setPassword("");
     setRepeat("");
-    setPending(false);
     // The lists are read again whatever the answer: a refusal can mean they are out of date.
     void invalidate();
     if (!result.ok) {
+      setPending(false);
       setError(result.error);
       return;
     }

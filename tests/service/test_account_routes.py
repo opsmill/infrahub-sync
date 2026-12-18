@@ -108,6 +108,7 @@ def test_create_returns_the_account_without_its_identifier_or_its_password(
         "created_at": "2026-11-18T09:00:00Z",
         "sign_in_refused_until": None,
         "roles": [],
+        "requested_roles": [],
         "handoff_required_for": [],
     }
     assert PASSWORD not in response.text

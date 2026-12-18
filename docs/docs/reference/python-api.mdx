@@ -151,7 +151,7 @@ These methods need an Account Manager or an administrator, except `decide_role_r
 | Method | What it does | HTTP route | CLI command |
 | --- | --- | --- | --- |
 | `list_accounts(state)` | Lists accounts that are `active`, `disabled` or `all`. | `GET /accounts` | `accounts list` |
-| `create_account(name, password, administrator, reason)` | Creates an account with its first password. | `POST /accounts` | `accounts create` |
+| `create_account(name, password, *, administrator=False, roles=(), reason=None)` | Creates an account with its first password. An administrator's `roles` are granted. An Account Manager's roles that it holds are granted, and each other role becomes a role request, listed in `requested_roles` of the returned `CreatedAccountResource`. `administrator=True` with roles is refused. | `POST /accounts` | `accounts create` |
 | `get_account(name)` | Returns one account. | `GET /accounts/{name}` | `accounts roles` |
 | `change_account_role(name, request, idempotency_key)` | Grants or revokes one role. `request` is a `RoleChangeRequest`. The answer says whether the change took effect or waits for an administrator. | `POST /accounts/{name}/role-changes` | `accounts grant-role`, `accounts revoke-role` |
 | `list_role_requests(cursor, limit)`, `decide_role_request(request_id, decision, idempotency_key)` | Lists role requests, and records the decision of an independent administrator. `decision` is a `RoleDecisionRequest`. | `GET /role-requests`, `POST /role-requests/{request_id}/decision` | `accounts role-requests`, `accounts decide-role-request` |

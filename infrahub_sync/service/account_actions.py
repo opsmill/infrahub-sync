@@ -109,6 +109,9 @@ ACCOUNT_NAME_INVALID_MESSAGE = (
     "letter or a digit, and is not a name that the product reserves"
 )
 ACCOUNT_NAME_TAKEN_MESSAGE = "an account already has this name"
+ADMINISTRATOR_WITH_ROLES_MESSAGE = (
+    "an administrator can do everything that a role allows: give either the administrator level or roles"
+)
 PASSWORD_TOO_SHORT_MESSAGE = f"a password has at least {PASSWORD_MIN_LENGTH} characters"
 PASSWORD_TOO_LONG_MESSAGE = f"a password has at most {PASSWORD_MAX_LENGTH} characters"
 PASSWORD_INVALID_MESSAGE = "a password holds only characters that UTF-8 can encode"
@@ -180,15 +183,26 @@ class SignInRequest(_SecretRequest):
 
 
 class CreateAccountRequest(_SecretRequest):
-    """The name, the first password and the level of a new account.
+    """The name, the first password, the level and the roles of a new account.
 
-    The name and the password have no rule here: each rule has its own refusal code.
+    The name and the password have no rule here: each rule has its own refusal code. A role that
+    appears twice counts once. An administrator, or an Account Manager that holds a role, grants it
+    with the creation; for any other role, the creation records a pending request of the Account
+    Manager, which an administrator decides.
     """
 
     name: str
     password: str
     administrator: StrictBool = False
+    # A repeated role counts once, so the bound on what is sent leaves room for repeats.
+    roles: list[Role] = Field(default_factory=list, max_length=4 * len(Role))
     reason: Reason = None
+
+    @field_validator("roles")
+    @classmethod
+    def _distinct_roles(cls, roles: list[Role]) -> list[Role]:
+        """Keep each role once, in the order it was first sent."""
+        return list(dict.fromkeys(roles))
 
 
 class UpdateAccountRequest(BaseModel):
@@ -258,6 +272,12 @@ class AccountResource(BaseModel):
     environment_managed: bool
     created_at: datetime
     sign_in_refused_until: datetime | None = None
+
+
+class CreatedAccountResource(AccountResource):
+    """The answer of a creation: the account, and the roles requested for it that an administrator must decide."""
+
+    requested_roles: tuple[Role, ...] = ()
 
 
 class DeletedAccountResource(BaseModel):
@@ -673,17 +693,29 @@ def _resource(service: RunService, account: Account) -> AccountResource:
     )
 
 
-def create_account(service: RunService, principal: Principal, body: CreateAccountRequest) -> AccountResource:
-    """Create an account with its first password; the administrator who asks is the actor of the event.
+def create_account(service: RunService, principal: Principal, body: CreateAccountRequest) -> CreatedAccountResource:
+    """Create an account with its first password; the account that asks is the actor of the events.
+
+    The roles that the actor may grant are granted with the creation. Each other role becomes a
+    pending request of the actor, recorded in the same transaction, for an administrator to decide.
 
     Raises:
         ServiceAPIError: ``422 secret-parameter-refused``, ``account-name-invalid``, ``password-too-short``,
-            ``password-too-long`` or ``password-invalid``, ``409 account-name-taken``, ``503 sign-in-busy``.
+            ``password-too-long``, ``password-invalid`` or ``administrator-with-roles``, ``403 forbidden``
+            when the actor lost its right to manage accounts, ``409 account-name-taken``,
+            ``409 account-handoff-required`` when an account that may know the password does not hold
+            what a granted role allows, ``503 sign-in-busy``.
     """
     operation = "create-account"
     _require_safe_reason(service, principal, operation, body.reason)
     if body.administrator:
         require_account_access(service, principal, operation, administrator=True)
+    roles = tuple(dict.fromkeys(body.roles))
+    if roles and body.administrator:
+        raise ServiceAPIError(422, "administrator-with-roles", ADMINISTRATOR_WITH_ROLES_MESSAGE)
+    # A role the actor does not hold is a request for an administrator to decide, never a direct grant.
+    granted = tuple(role for role in roles if principal.administrator or role in principal.roles)
+    requested = tuple(role for role in roles if role not in granted)
     _require_account_name(body.name)
     projection = service.accounts.projection
     # Before the hash: a name that is taken costs no hash computation.
@@ -697,6 +729,8 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
             managed_by=AccountAuthority(principal.actor, principal.credential_id),
             password_hash=password_hash,
             administrator=body.administrator,
+            roles=granted,
+            requested_roles=requested,
             now=service.accounts.now(),
             event_for=lambda account_id: _event(
                 service,
@@ -706,11 +740,25 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
                 operation=operation,
                 reason=body.reason,
             ),
+            role_event_for=lambda account_id, role: _event(
+                service,
+                ACCOUNT_ROLE_CHANGED,
+                actor=principal.actor,
+                account_id=account_id,
+                operation=f"grant-{role.value}",
+            ),
             secrets=service.accounts.secrets,
         )
     except AccountNameTakenError:
         raise ServiceAPIError(409, "account-name-taken", ACCOUNT_NAME_TAKEN_MESSAGE) from None
-    return _resource(service, account)
+    except RoleDecisionError as exc:
+        # The actor lost its right between the check and the write, or an account that may know
+        # the password lacks what a granted role allows.
+        raise decision_refusal(service, principal.actor, principal.actor, operation, str(exc)) from None
+    resource = _resource(service, account)
+    return CreatedAccountResource(
+        **resource.model_dump(), requested_roles=tuple(sorted(requested, key=lambda role: role.value))
+    )
 
 
 def list_accounts(service: RunService, state: AccountState) -> list[AccountResource]:

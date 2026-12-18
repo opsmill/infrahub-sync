@@ -4,6 +4,7 @@ import { useState } from "react";
 import { $api, fetchClient } from "./client";
 import { scheduleQuery } from "./queries";
 import type { AdapterAnswer, Schedule } from "./types";
+import type { components } from "./types.generated";
 
 /**
  * One idempotency key per intent. A dialog keeps its key while it is open, so pressing the
@@ -200,16 +201,26 @@ export const createMyToken = (name: string, expiresAt: string | null, reason: st
     })
   );
 
-/** `POST /accounts`, for an Account Manager or administrator. */
+/**
+ * `POST /accounts`, for an Account Manager or administrator. The roles the caller holds are granted
+ * with the creation; each other role becomes a pending request, listed in `requested_roles`.
+ */
 export const createAccount = (
   name: string,
   password: string,
   administrator: boolean,
+  roles: components["schemas"]["Role"][],
   reason: string
 ) =>
   sendSecret(() =>
     fetchClient.POST("/accounts", {
-      body: { name: name.trim(), password, administrator, reason: optional(reason) },
+      body: {
+        name: name.trim(),
+        password,
+        administrator,
+        ...(roles.length ? { roles } : {}),
+        reason: optional(reason),
+      },
     })
   );
 

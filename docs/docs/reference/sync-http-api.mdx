@@ -232,7 +232,7 @@ evidence. The `actor` of a run is the name of the account.
 
 An upgrade to a release with roles assigns no role and removes no permission: every account
 starts with no role and keeps viewing and running syncs. A role change stays in force after a
-restart. An account created later also has no role.
+restart. An account created later has no role unless roles are granted with its creation.
 
 ### Sign-in, sign-out and account routes
 
@@ -252,7 +252,7 @@ parameter; the other routes take it in the JSON body.
 | `POST /me/tokens` | any account | Takes `{"name", "expires_at"?}` and returns the new token value once. |
 | `DELETE /me/tokens/{token_id}` | any account | Deletes one API token of the account. |
 | `GET /accounts` | Account Manager or administrator | Lists accounts. Query `state=active`, `disabled` or `all` (the default). |
-| `POST /accounts` | Account Manager or administrator | Takes `{"name", "password", "administrator"?}` and creates an account. Only an administrator sets `administrator` to `true`. |
+| `POST /accounts` | Account Manager or administrator | Takes `{"name", "password", "administrator"?, "roles"?}` and creates an account. Only an administrator sets `administrator` to `true`. `roles` lists built-in roles for the new account. Infrahub Sync grants with the creation every role that an administrator lists, and each role that an Account Manager lists and holds. Each other role that an Account Manager lists becomes a pending role request of that Account Manager, recorded in the same transaction, for an administrator to decide. The answer gives the granted roles in `roles` and the requested ones in `requested_roles`. A request that sets `administrator` to `true` and lists at least one role is refused with `422 administrator-with-roles`, and no account is created. As for a later grant, when an Account Manager who may know the password cannot perform what a role granted with the creation allows, the request is refused with `409 account-handoff-required`, and no account is created (see [Complete a credential handoff](../deploy/security/accounts.mdx#complete-a-credential-handoff)). |
 | `GET /accounts/{name}` | Account Manager or administrator | Returns one account, with `roles` and `handoff_required_for`. |
 | `POST /accounts/{name}/role-changes` | Account Manager or administrator | Takes `{"role", "action"}`, with `action` `grant` or `revoke`, and an `Idempotency-Key` header. Answers `200` with `"state": "applied"` when the change took effect, or `202` with `"state": "pending"` and a `request_id` when an administrator must decide it. See [Role changes and requests](#role-changes-and-requests). |
 | `GET /role-requests` | Account Manager or administrator | Lists role requests: every request for an administrator, the caller's own requests for an Account Manager. Query `cursor` and `limit` (1 to 100, default 50). Returns `{"items": [...], "next_cursor"}`. |
