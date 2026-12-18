@@ -1,0 +1,29 @@
+dev/specs/040-prometheus-metrics/tasks.md
+  s_3ae4c5b0f44316::t_b55278e20f708d 27-29
+pyproject.toml
+  s_3ae4c5b0f44316::t_d8d18500111e87 94-97,100
+infrahub_sync/service/settings.py
+  s_3ae4c5b0f44316::t_cc7ff769f9362c 69
+  s_3ae4c5b0f44316::t_85885d1fd9e213 157-159
+  s_3ae4c5b0f44316::t_de71047c44f21b 156,160-166
+tests/service/test_settings_metrics.py
+  s_3ae4c5b0f44316::t_c51013c54c7aaa 1-41
+uv.lock
+  s_3ae4c5b0f44316::t_de69acd13f252e 998,1031
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "08fde07b151b36e4c6a7b47aa74560d4101d0a3e",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
