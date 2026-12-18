@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import functools
 import logging
 import operator
 import re
-from typing import TYPE_CHECKING, Any, ClassVar, Union
+import types
+from typing import TYPE_CHECKING, Any, ClassVar, Union, get_args, get_origin
 
 from infrahub_sync.cache.cursors import CursorTier
 
@@ -254,9 +256,47 @@ class DiffSyncMixin:
         raise NotImplementedError(msg)
 
 
+def _is_list_of_str(annotation: Any) -> bool:
+    """Return whether `annotation` is `list[str]`, optional or not."""
+    if get_origin(annotation) is list:
+        return get_args(annotation) == (str,)
+    if get_origin(annotation) in {Union, types.UnionType}:
+        members = [arg for arg in get_args(annotation) if arg is not types.NoneType]
+        return len(members) == 1 and _is_list_of_str(members[0])
+    return False
+
+
+# `functools.cache`: the name `cache` of this package is its subpackage `infrahub_sync.cache`.
+@functools.cache
+def unordered_attributes(model: type) -> frozenset[str]:
+    """Return the attributes of a DiffSync model whose order does not count.
+
+    The generator types a cardinality-many relationship as `list[str]`, the DiffSync unique ids
+    of its peers, and a `List` attribute as `list[Any]`, whose order counts.
+    """
+    fields = getattr(model, "model_fields", None) or getattr(model, "__fields__", None) or {}
+    names = getattr(model, "_attributes", ()) or ()
+    return frozenset(
+        name for name in names if name in fields and _is_list_of_str(getattr(fields[name], "annotation", None))
+    )
+
+
 class DiffSyncModelMixin:
     # Set on generated subclasses (see generator/templates/diffsync_models.j2).
     local_id: str | None = None
+
+    def get_attrs(self) -> dict[str, Any]:
+        """Return the attributes that DiffSync compares, with the peers of each relationship sorted.
+
+        Source and destination can list the same peers of a cardinality-many relationship in
+        another order; sorting them keeps the comparison from reporting a change.
+        """
+        attrs: dict[str, Any] = super().get_attrs()  # ty: ignore[unresolved-attribute]
+        for name in unordered_attributes(type(self)):
+            value = attrs.get(name)
+            if isinstance(value, list) and all(isinstance(item, str) for item in value):
+                attrs[name] = sorted(value)
+        return attrs
 
     @classmethod
     def apply_filter(cls, field_value: Any, operation: str, value: Any) -> bool:

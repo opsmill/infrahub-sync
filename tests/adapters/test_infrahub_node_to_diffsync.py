@@ -79,9 +79,10 @@ class FakeRelSchema:
 
 @dataclass
 class FakeRelatedNode:
-    """Stand-in for ``RelatedNodeSync`` — only ``.id``, the peer's id, is read."""
+    """Stand-in for ``RelatedNodeSync``: ``.id``, the peer's id, and ``.typename``, its kind when known."""
 
     id: str
+    typename: str | None = None
 
 
 @dataclass

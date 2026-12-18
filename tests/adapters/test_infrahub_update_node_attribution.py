@@ -24,7 +24,11 @@ from infrahub_sdk.schema import RelationshipCardinality
 from infrahub_sdk.schema.main import NodeSchemaAPI, RelationshipSchemaAPI
 
 from infrahub_sync.adapters import infrahub as infrahub_adapter
-from infrahub_sync.adapters.infrahub import _relationship_input_data, update_node  # noqa: PLC2701
+from infrahub_sync.adapters.infrahub import (
+    ManyRelationshipChange,
+    _relationship_input_data,  # noqa: PLC2701
+    update_node,
+)
 
 SOURCE_ID = "source-account-id"
 OWNER_ID = "owner-account-id"
@@ -77,22 +81,24 @@ class FakeClient:
 
 
 class FakeRelManager:
-    """Cardinality-many manager stand-in — records add/remove calls."""
+    """Cardinality-many manager stand-in — ``update_node`` reads its peers and must not change them."""
 
     def __init__(self, existing_ids: list[str] | None = None) -> None:
         self.peer_ids = list(existing_ids or [])
         self.initialized = True
-        self.added: list[object] = []
-        self.removed: list[str] = []
 
     def fetch(self) -> None:
         self.initialized = True
 
-    def add(self, data: object) -> None:
-        self.added.append(data)
+    @staticmethod
+    def add(data: object) -> None:
+        msg = f"update_node must not add {data} to the manager"
+        raise AssertionError(msg)
 
-    def remove(self, peer_id: str) -> None:
-        self.removed.append(peer_id)
+    @staticmethod
+    def remove(data: object) -> None:
+        msg = f"update_node must not remove {data} from the manager"
+        raise AssertionError(msg)
 
 
 class LazyFakeRelManager(FakeRelManager):
@@ -108,17 +114,6 @@ class LazyFakeRelManager(FakeRelManager):
         self.fetch_count += 1
         self.peer_ids = list(self._remote_ids)
         self.initialized = True
-
-    def add(self, data: object) -> None:
-        super().add(data)
-        if isinstance(data, dict):
-            peer_id = cast("dict[str, object]", data).get("id")
-            if isinstance(peer_id, str) and peer_id not in self.peer_ids:
-                self.peer_ids.append(peer_id)
-
-    def remove(self, peer_id: str) -> None:
-        super().remove(peer_id)
-        self.peer_ids.remove(peer_id)
 
 
 class FakeNode:
@@ -147,14 +142,16 @@ class FakeNode:
         return self.branch
 
 
-def _run_update(node: FakeNode, attrs: dict[str, object], source: str | None = None, owner: str | None = None) -> None:
+def _run_update(
+    node: FakeNode, attrs: dict[str, object], source: str | None = None, owner: str | None = None
+) -> list[ManyRelationshipChange]:
     """Call ``update_node`` on a duck-typed fake node (single scoped type suppression).
 
     ``update_node`` is annotated for ``InfrahubNodeSync`` but only touches members
     ``FakeNode`` provides, so the type mismatch is suppressed here once rather than
     at every call site.
     """
-    update_node(node, attrs, node.client, node.schema, node.client.schema.all(), source=source, owner=owner)  # ty: ignore[invalid-argument-type]
+    return update_node(node, attrs, node.client, node.schema, node.client.schema.all(), source=source, owner=owner)  # ty: ignore[invalid-argument-type]
 
 
 def _make_sdk_relationship_nodes(
@@ -351,14 +348,21 @@ def test_update_node_relationship_many_add_gets_attribution(patch_resolve_peer: 
         many_managers={"tags": manager},
     )
 
-    _run_update(node, {"tags": ["t1-uid", "t2-uid"]}, source=SOURCE_ID, owner=OWNER_ID)
+    changes = _run_update(node, {"tags": ["t1-uid", "t2-uid"]}, source=SOURCE_ID, owner=OWNER_ID)
 
     # Stale peer removed; new peers added WITH attribution.
-    assert manager.removed == ["old-uid"]
-    assert manager.added == [
-        {"id": "t1-uid", "source": SOURCE_ID, "owner": OWNER_ID},
-        {"id": "t2-uid", "source": SOURCE_ID, "owner": OWNER_ID},
+    assert changes == [
+        ManyRelationshipChange(
+            name="tags",
+            remove=["old-uid"],
+            add=[
+                {"id": "t1-uid", "source": SOURCE_ID, "owner": OWNER_ID},
+                {"id": "t2-uid", "source": SOURCE_ID, "owner": OWNER_ID},
+            ],
+        )
     ]
+    # The relationship is left out of the node mutation.
+    assert manager.initialized is False
 
 
 def test_update_node_relationship_many_no_attribution_when_unset(patch_resolve_peer: None) -> None:  # noqa: ARG001
@@ -371,23 +375,22 @@ def test_update_node_relationship_many_no_attribution_when_unset(patch_resolve_p
         many_managers={"tags": manager},
     )
 
-    _run_update(node, {"tags": ["t1-uid"]})
+    changes = _run_update(node, {"tags": ["t1-uid"]})
 
-    assert manager.added == [{"id": "t1-uid"}]
+    assert changes == [ManyRelationshipChange(name="tags", remove=[], add=[{"id": "t1-uid"}])]
 
 
 @pytest.mark.parametrize(
-    ("desired_ids", "expected_ids", "removed_ids", "added_ids"),
+    ("desired_ids", "removed_ids", "added_ids"),
     [
-        (["a-uid", "c-uid"], ["a-uid", "c-uid"], ["b-uid"], ["c-uid"]),
-        ([], [], ["a-uid", "b-uid"], []),
+        (["a-uid", "c-uid"], ["b-uid"], ["c-uid"]),
+        ([], ["a-uid", "b-uid"], []),
     ],
     ids=["replace-peer", "clear-all-peers"],
 )
 def test_update_node_fetches_many_relationship_before_reconciling_peers(
     patch_resolve_peer: None,  # noqa: ARG001
     desired_ids: list[str],
-    expected_ids: list[str],
     removed_ids: list[str],
     added_ids: list[str],
 ) -> None:
@@ -401,12 +404,16 @@ def test_update_node_fetches_many_relationship_before_reconciling_peers(
         many_managers={"tags": manager},
     )
 
-    _run_update(node, {"tags": desired_ids}, source=SOURCE_ID, owner=OWNER_ID)
+    changes = _run_update(node, {"tags": desired_ids}, source=SOURCE_ID, owner=OWNER_ID)
 
     assert manager.fetch_count == 1
-    assert manager.peer_ids == expected_ids
-    assert manager.removed == removed_ids
-    assert manager.added == [{"id": peer_id, "source": SOURCE_ID, "owner": OWNER_ID} for peer_id in added_ids]
+    assert changes == [
+        ManyRelationshipChange(
+            name="tags",
+            remove=removed_ids,
+            add=[{"id": peer_id, "source": SOURCE_ID, "owner": OWNER_ID} for peer_id in added_ids],
+        )
+    ]
 
 
 def test_update_node_keeps_many_peers_when_desired_peer_is_unresolved(
@@ -430,9 +437,8 @@ def test_update_node_keeps_many_peers_when_desired_peer_is_unresolved(
 
     monkeypatch.setattr(infrahub_adapter, "resolve_peer_node", resolve)
     with caplog.at_level(logging.WARNING, logger="infrahub_sync.adapters.infrahub"):
-        _run_update(node, {"tags": ["a-uid", "b-uid", "c-uid"]})
+        changes = _run_update(node, {"tags": ["a-uid", "b-uid", "c-uid"]})
 
-    assert manager.peer_ids == ["a-uid", "b-uid", "c-uid"]
-    assert manager.removed == []
-    assert manager.added == [{"id": "c-uid"}]
+    # "b-uid" is desired but cannot be resolved, so no peer is removed.
+    assert changes == [ManyRelationshipChange(name="tags", remove=[], add=[{"id": "c-uid"}])]
     assert [record.message for record in caplog.records] == ["Unable to find BuiltinTag [b-uid] in the Store - Ignored"]
