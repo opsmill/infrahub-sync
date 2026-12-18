@@ -1,0 +1,32 @@
+dev/specs/040-prometheus-metrics/research.md
+  s_3ae4c5b0f44316::t_916d5fef054985 1-110,114-185
+  s_3ae4c5b0f44316::t_8ebc59239ae17d 111-113
+AGENTS.md
+  s_3ae4c5b0f44316::t_167e2a2ba019e0 315-316
+dev/specs/040-prometheus-metrics/plan.md
+  s_3ae4c5b0f44316::t_187e0720270383 2,4,6-8,18-20,22,25,28,31,33,35,38,41,43-47,65-70,83-87,98-99,114-115,119,134,152
+  s_3ae4c5b0f44316::t_9a8279b1ffd4dd 1,3,5,9-17,21,23-24,26-27,29-30,32,34,36-37,39-40,42,48-64,71-82,88-97,100-113,116-118,120-133,135-151,153
+dev/specs/040-prometheus-metrics/data-model.md
+  s_3ae4c5b0f44316::t_b9055aced5fe18 1-76
+dev/specs/040-prometheus-metrics/quickstart.md
+  s_3ae4c5b0f44316::t_5f3455e82245d9 1-16,18-80
+  s_3ae4c5b0f44316::t_8ebc59239ae17d 17
+dev/specs/040-prometheus-metrics/contracts/metrics.md
+  s_3ae4c5b0f44316::t_c7cd000caa5c5f 1-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1728f5269859aaa2120cfd67facae2b171d314ad",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
