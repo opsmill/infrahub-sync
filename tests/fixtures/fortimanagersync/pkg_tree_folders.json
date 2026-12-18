@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 1,
+      "method": "get",
+      "params": [
+        {
+          "url": "pm/pkg/adom/adom-b",
+          "range": [
+            0,
+            50
+          ]
+        }
+      ]
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "id": 1,
+    "result": [
+      {
+        "data": [
+          {
+            "name": "folder-a",
+            "type": "folder",
+            "subobj": [
+              {
+                "name": "folder-b",
+                "type": "folder",
+                "subobj": [
+                  {
+                    "type": "pkg",
+                    "package settings": {
+                      "central-nat": 0,
+                      "consolidated-firewall-mode": 0,
+                      "ngfw-mode": 0
+                    },
+                    "name": "nested/package",
+                    "oid": 5,
+                    "obj ver": 1,
+                    "scope member": [
+                      {
+                        "name": "value-0803",
+                        "vdom": "name-0007"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "url": "pm/pkg/adom/adom-b"
+      }
+    ]
+  }
+}

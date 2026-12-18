@@ -1,0 +1,117 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 1,
+      "method": "get",
+      "params": [
+        {
+          "url": "pm/pkg/adom/adom-a",
+          "range": [
+            0,
+            50
+          ]
+        }
+      ]
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "id": 1,
+    "result": [
+      {
+        "data": [
+          {
+            "type": "pkg",
+            "package settings": {
+              "central-nat": 0,
+              "consolidated-firewall-mode": 0,
+              "ngfw-mode": 0
+            },
+            "name": "baseline",
+            "oid": 1,
+            "obj ver": 1
+          },
+          {
+            "type": "pkg",
+            "package settings": {
+              "central-nat": 0,
+              "consolidated-firewall-mode": 0,
+              "ngfw-mode": 0
+            },
+            "name": "shared-one",
+            "oid": 2,
+            "obj ver": 1,
+            "scope member": [
+              {
+                "name": "value-0006",
+                "vdom": "name-0007"
+              },
+              {
+                "name": "value-0008",
+                "vdom": "name-0007"
+              },
+              {
+                "name": "value-0006",
+                "vdom": "name-0007"
+              }
+            ]
+          },
+          {
+            "type": "pkg",
+            "package settings": {
+              "central-nat": 0,
+              "consolidated-firewall-mode": 0,
+              "ngfw-mode": 0
+            },
+            "name": "shared/two",
+            "oid": 3,
+            "obj ver": 1,
+            "scope member": [
+              {
+                "name": "value-0006",
+                "vdom": "name-0007"
+              },
+              {
+                "name": "value-0008",
+                "vdom": "name-0007"
+              },
+              {
+                "name": "value-0006",
+                "vdom": "name-0007"
+              }
+            ]
+          },
+          {
+            "type": "pkg",
+            "package settings": {
+              "central-nat": 0,
+              "consolidated-firewall-mode": 0,
+              "ngfw-mode": 0
+            },
+            "name": "device-target",
+            "oid": 4,
+            "obj ver": 1,
+            "scope member": [
+              {
+                "name": "value-0006"
+              },
+              {
+                "name": "device-group-a"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "url": "pm/pkg/adom/adom-a"
+      }
+    ]
+  }
+}

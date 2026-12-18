@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 1,
+      "method": "exec",
+      "params": [
+        {
+          "url": "sys/login/user",
+          "data": {
+            "user": "value-0966",
+            "passwd": "<redacted>"
+          }
+        }
+      ]
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Date": "<redacted>",
+    "Strict-Transport-Security": "<redacted>",
+    "X-Frame-Options": "<redacted>",
+    "Upgrade": "<redacted>",
+    "Connection": "<redacted>",
+    "Vary": "<redacted>",
+    "Content-Encoding": "<redacted>",
+    "X-UA-Compatible": "<redacted>",
+    "X-XSS-Protection": "<redacted>",
+    "X-Content-Type-Options": "<redacted>",
+    "Content-Security-Policy": "<redacted>",
+    "Keep-Alive": "<redacted>",
+    "Transfer-Encoding": "<redacted>",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "result": [
+      {
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "url": "sys/login/user"
+      }
+    ],
+    "session": "<redacted>",
+    "id": 1
+  }
+}
