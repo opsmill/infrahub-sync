@@ -1,0 +1,42 @@
+infrahub_sync/service/serve.py
+  s_3ae4c5b0f44316::t_15109e4cf6e094 362-366
+  s_3ae4c5b0f44316::t_08d256eb4b91dc 374,391-393,396,402
+  s_3ae4c5b0f44316::t_4f49ecbab8a802 377-384,394-395,406-407
+infrahub_sync/service/app.py
+  s_3ae4c5b0f44316::t_f0ca8fe483eac0 948-950
+  s_3ae4c5b0f44316::t_f28f8252e51182 65,640,667-670,952-955
+infrahub_sync/service/metrics.py
+  s_3ae4c5b0f44316::t_43f956a27b0762 76-85
+  s_3ae4c5b0f44316::t_c20354600710f3 435-436,449-451,465,467,469
+  s_3ae4c5b0f44316::t_0af034599352aa 22-30
+  s_3ae4c5b0f44316::t_cc2ba6a9bda6ab 427-434,437-448,452-464,466,468,470-478
+  s_3ae4c5b0f44316::t_96cdbc9bd6b346 278-294,425-426
+  s_3ae4c5b0f44316::t_29c31956d38a80 335-356
+  s_3ae4c5b0f44316::t_a830caba346dc8 44,51
+tests/service/test_metrics_requests.py
+  s_3ae4c5b0f44316::t_c878a2350ab869 84,159,169-175
+  s_3ae4c5b0f44316::t_10020c491e9b02 98,166
+  s_3ae4c5b0f44316::t_96cdbc9bd6b346 120-126
+  s_3ae4c5b0f44316::t_c20354600710f3 21,138-142,145,147,151
+  s_3ae4c5b0f44316::t_ac24531b9eec09 1-20,22-83,85-97,99-119,127-137,143-144,146,148-150,152-158,160-165,167-168,176-188
+tests/service/test_serve_site.py
+  s_3ae4c5b0f44316::t_601c990bc8234a 138,140,153-154
+dev/specs/040-prometheus-metrics/tasks.md
+  s_3ae4c5b0f44316::t_3ff0802c91fce6 111-112,116-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6ddaebbba074f63e5bae13fc2e43ceb16f121070",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
