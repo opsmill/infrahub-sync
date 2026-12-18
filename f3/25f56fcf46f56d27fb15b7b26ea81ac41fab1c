@@ -1,0 +1,35 @@
+dev/specs/040-prometheus-metrics/measurements/measure_scrape.py
+  s_3ae4c5b0f44316::t_78d3533f0bc5ff 40
+  s_3ae4c5b0f44316::t_9ce9744976064e 1,33
+  s_3ae4c5b0f44316::t_2bca7498da6b66 2-32,34-39,41-93
+dev/specs/040-prometheus-metrics/tasks.md
+  s_3ae4c5b0f44316::t_144e488009e689 96
+dev/specs/040-prometheus-metrics/measurements/seed_runs.py
+  s_3ae4c5b0f44316::t_78d3533f0bc5ff 69
+  s_3ae4c5b0f44316::t_9ce9744976064e 1,60,133-149,162-164,169-181,227
+  s_3ae4c5b0f44316::t_e58712612dbb3c 190-192
+  s_3ae4c5b0f44316::t_45e2b8fdec5654 2-35,37-59,61-68,70-132,150-161,165-168,182-189,193-226,228-284
+  s_3ae4c5b0f44316::t_61ccf1b730b622 36
+dev/specs/040-prometheus-metrics/quickstart.md
+  s_3ae4c5b0f44316::t_9fef407b6ad9e0 67-68
+dev/specs/040-prometheus-metrics/measurements/sc-005.md
+  s_3ae4c5b0f44316::t_770d3e8cc959ef 56-59
+  s_3ae4c5b0f44316::t_4a7c63c6828cf3 97-98
+  s_3ae4c5b0f44316::t_e6a57488bf44eb 1-55,60-96,99-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f325f56fcf46f56d27fb15b7b26ea81ac41fab1c",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
