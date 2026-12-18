@@ -69,6 +69,7 @@ class Destination(InfrahubAdapter):
         self, project: SyncConfig, module: ModuleType, records: dict[str, list[dict]] | None = None
     ) -> None:
         Adapter.__init__(self)  # pylint: disable=non-parent-init-called
+        self.target = "destination"
         self.config = project
         self.schema = {}
         self.schema.update(schema())
@@ -97,7 +98,7 @@ class Destination(InfrahubAdapter):
         for attr in self.schema[kind].attributes:
             setattr(node, attr.name, SimpleNamespace(value=data.get(attr.name)))
         for relationship in self.schema[kind].relationships:
-            setattr(node, relationship.name, SimpleNamespace(id=data.get(relationship.name)))
+            setattr(node, relationship.name, SimpleNamespace(id=data.get(relationship.name), typename=None))
         node.save = lambda **_kwargs: self.writes.append(
             (kind, {key: getattr(node, key).value for key in self.schema[kind].attribute_names})
         )

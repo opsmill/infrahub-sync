@@ -43,6 +43,17 @@ for that side / resource and logs an `Incremental disabled: ...` reason.
 Missing per-resource cursors and unsupported cursor tiers include the side
 and resource in the message.
 
+The destination snapshot records the Infrahub id of each node, so a warm
+run updates a node, and refers to it as a peer, without reading it again.
+A snapshot written by an earlier version of `infrahub-sync` has no such
+ids: the next warm run reads each of those resources in full once, and
+logs `Incremental disabled: prior snapshot has no destination ids`.
+
+A node edited in Infrahub since the last run replaces the record that the
+snapshot loaded, including when the edit changed one of its identifiers.
+On Infrahub 1.12, adding a member to a group changes the `updated_at` of
+both the group and the member, so a warm run reads both again.
+
 ## When to keep `--full-extract`
 
 - Investigating a discrepancy and you suspect cached state.
