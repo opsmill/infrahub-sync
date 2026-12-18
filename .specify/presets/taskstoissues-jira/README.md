@@ -1,19 +1,10 @@
 # taskstoissues-jira
 
-A spec-kit preset that **overrides** the native `speckit.taskstoissues` command with a Jira-flavored implementation. One Jira issue is created per `## Phase N:` block in `tasks.md` (not per task line); inter-task `T<NNN>` mentions are resolved at phase granularity and emitted as `Blocks` issue links between phase issues (transitively reduced). All Atlassian traffic goes through the Atlassian MCP.
+A spec-kit preset that **overrides** the native `speckit.taskstoissues` command with a Jira-flavored implementation. One Jira issue is created per `## Phase N:` block in `tasks.md` that has at least one unchecked task (not per task line); a phase whose tasks are all checked gets no issue; inter-task `T<NNN>` mentions are resolved at phase granularity and emitted as `Blocks` issue links between phase issues (transitively reduced). All Atlassian traffic goes through the Atlassian MCP.
 
 ## Install
 
-```bash
-git clone -b v1.3.2 https://github.com/opsmill/opsmill-speckit
-specify preset add --dev opsmill-speckit/presets/taskstoissues-jira
-```
-
-Local development install (from a working tree):
-
-```bash
-specify preset add --dev ./presets/taskstoissues-jira
-```
+Installed by the `opsmill-jira` bundle: see [Install](https://github.com/opsmill/opsmill-speckit#install) in the repo README.
 
 After install, the preset's files live at `.specify/presets/taskstoissues-jira/` in the consumer repo, and `/speckit.taskstoissues` resolves to this preset's command body.
 
@@ -32,10 +23,10 @@ One file: `dev/jira.yml` at the consumer repo root, committed. It holds every Ji
 
 2. Edit `dev/jira.yml` and fill in every REQUIRED field:
 
-   - `cloud` — your Atlassian site URL (e.g. `https://opsmill.atlassian.net/`). Matched against `getAccessibleAtlassianResources` to resolve `cloudId`. The shipped example points at `https://opsmill.atlassian.net/`; replace if your tenant differs.
+   - `cloud` — your Atlassian site URL (e.g. `https://opsmill.atlassian.net`). Matched against `getAccessibleAtlassianResources` to resolve `cloudId`. The shipped example points at `https://opsmill.atlassian.net`; replace if your tenant differs.
    - `default_project_key` — your repo's Jira project key. The shipped placeholder `PROJ` aborts on purpose.
    - `default_issue_type` — issue type for created phase issues (e.g. `Task`, `Story`).
-   - `custom_fields.epic_link` + `custom_fields.team` — real custom field IDs for your Jira instance. Resolve with `mcp__claude_ai_Atlassian__getJiraIssueTypeMetaWithFields` and replace each `customfield_XXXXX` placeholder.
+   - `custom_fields.epic_link` + `custom_fields.team` — real custom field IDs for your Jira instance. Resolve them with the issue type metadata of the Atlassian MCP server and replace each `customfield_XXXXX` placeholder.
    - `team.name` — the Atlassian Team for every created issue. Leave `team.id` empty on first run; the command resolves it from `name` and writes the UUID back. Expect a `dev/jira.yml` diff after the first run — commit it.
    - `labels_default` — labels stamped on every created issue (e.g. `[spec-kit]`).
 
@@ -49,7 +40,7 @@ The command parses the current branch name for `<default_project_key>-\d+` (case
 
 ## Failure mode
 
-The run stops at the first `createJiraIssue` / `createIssueLink` error and prints the partial `phase_number → IssueKey` map. The command is **not** idempotent — delete the listed issues in Jira manually before retrying.
+The run stops at the first `createJiraIssue` / `createJiraIssueLink` error and prints the partial `phase_number → IssueKey` map. The command is **not** idempotent — delete the listed issues in Jira manually before retrying.
 
 ## Provenance
 
