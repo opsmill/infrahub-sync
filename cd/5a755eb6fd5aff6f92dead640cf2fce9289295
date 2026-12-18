@@ -1,0 +1,37 @@
+tests/service/test_metrics_runs.py
+  s_3ae4c5b0f44316::t_1ac6665aa6c617 535-561,567,640,659
+infrahub_sync/service/flow.py
+  s_3ae4c5b0f44316::t_39e309a31cb6d0 2448-2449
+dev/specs/040-prometheus-metrics/research.md
+  s_3ae4c5b0f44316::t_23e6340ffb371d 145-150,155,158-159,163-168,177-181
+  s_3ae4c5b0f44316::t_6e33e7960a2a4b 182
+dev/specs/040-prometheus-metrics/data-model.md
+  s_3ae4c5b0f44316::t_23e6340ffb371d 14,74-76,87-90
+dev/specs/040-prometheus-metrics/spec.md
+  s_3ae4c5b0f44316::t_23e6340ffb371d 275-276,279
+dev/specs/040-prometheus-metrics/contracts/metrics.md
+  s_3ae4c5b0f44316::t_23e6340ffb371d 23,27-29,57
+infrahub_sync/service/metrics.py
+  s_3ae4c5b0f44316::t_e1fad273f55451 202,276
+  s_3ae4c5b0f44316::t_39e309a31cb6d0 78-80,82-85,450,454
+  s_3ae4c5b0f44316::t_93bda86290488d 413
+  s_3ae4c5b0f44316::t_46b02897bc830f 411-412
+docs/docs/deploy/observe/metrics.mdx
+  s_3ae4c5b0f44316::t_23e6340ffb371d 65,126,138-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd5a755eb6fd5aff6f92dead640cf2fce9289295",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
