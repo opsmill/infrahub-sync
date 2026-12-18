@@ -1,0 +1,19 @@
+tests/service/test_metrics_runs.py
+  s_f0135889803ae9::t_9858fe7a2529d2 469
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "62910f9c5daa39334df4727e0767b7cda85d988e",
+  "prompts": {},
+  "sessions": {
+    "s_f0135889803ae9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a8e054bf25a32b850",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
