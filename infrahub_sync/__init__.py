@@ -291,7 +291,7 @@ class DiffSyncModelMixin:
         Source and destination can list the same peers of a cardinality-many relationship in
         another order; sorting them keeps the comparison from reporting a change.
         """
-        attrs: dict[str, Any] = super().get_attrs()  # ty: ignore[unresolved-attribute]
+        attrs: dict[str, Any] = super().get_attrs()  # ty: ignore[missing-attribute]
         for name in unordered_attributes(type(self)):
             value = attrs.get(name)
             if isinstance(value, list) and all(isinstance(item, str) for item in value):

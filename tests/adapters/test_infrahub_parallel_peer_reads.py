@@ -203,9 +203,9 @@ def _adapter(server: FakeInfrahub, concurrency: int, page_size: int = 2) -> Infr
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
-    adapter.InfraSite = InfraSite
-    adapter.InfraDevice = InfraDevice
-    adapter.InfraGroup = InfraGroup
+    adapter.InfraSite = InfraSite  # ty: ignore[missing-attribute]
+    adapter.InfraDevice = InfraDevice  # ty: ignore[missing-attribute]
+    adapter.InfraGroup = InfraGroup  # ty: ignore[missing-attribute]
     return adapter
 
 
@@ -408,7 +408,7 @@ def test_a_failed_page_fails_the_load_of_the_members() -> None:
 def test_a_kind_whose_identifiers_only_cannot_select_is_not_read() -> None:
     server = FakeInfrahub()
     adapter = _adapter(server, concurrency=4)
-    adapter.InfraSite = InfraSiteByLabel  # ty: ignore[unresolved-attribute]
+    adapter.InfraSite = InfraSiteByLabel  # ty: ignore[missing-attribute]
 
     loaded = adapter._read_peers_by_id({"InfraSite": ["site-0"], "InfraDevice": ["device-0"]})
 

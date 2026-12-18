@@ -65,7 +65,7 @@ class PeeringmanagerModel(GenericrestapiModel):
         adapter = self.adapter
         assert adapter is not None
         # `adapter` is typed as the base diffsync.Adapter; `config` and `client` come from the concrete subclass.
-        resource_name = self.__class__.get_resource_name(schema_mapping=adapter.config.schema_mapping)  # ty: ignore[unresolved-attribute]
+        resource_name = self.__class__.get_resource_name(schema_mapping=adapter.config.schema_mapping)  # ty: ignore[missing-attribute]
 
         # Determine the unique identifier for the API request
         unique_identifier = self.local_id if hasattr(self, "local_id") else self.get_unique_id()
@@ -73,7 +73,7 @@ class PeeringmanagerModel(GenericrestapiModel):
 
         # Map incoming attributes to the target attributes based on schema mapping
         mapped_attrs: dict[str, Any] = {}
-        for field in adapter.config.schema_mapping:  # ty: ignore[unresolved-attribute]
+        for field in adapter.config.schema_mapping:  # ty: ignore[missing-attribute]
             if field.name == self.__class__.get_type():
                 for field_mapping in field.fields:
                     # Map source field name to target field name
@@ -90,7 +90,7 @@ class PeeringmanagerModel(GenericrestapiModel):
                                 filtered_nodes = [
                                     node for node in all_nodes_for_reference if node.get_unique_id() in value
                                 ]
-                                mapped_attrs[target_field_name] = [node.local_id for node in filtered_nodes]  # ty: ignore[unresolved-attribute]
+                                mapped_attrs[target_field_name] = [node.local_id for node in filtered_nodes]  # ty: ignore[missing-attribute]
                             else:
                                 # For single references, find the matching node
                                 filtered_node = next(
@@ -98,13 +98,13 @@ class PeeringmanagerModel(GenericrestapiModel):
                                     None,
                                 )
                                 if filtered_node:
-                                    mapped_attrs[target_field_name] = filtered_node.local_id  # ty: ignore[unresolved-attribute]
+                                    mapped_attrs[target_field_name] = filtered_node.local_id  # ty: ignore[missing-attribute]
                         else:
                             mapped_attrs[target_field_name] = value
 
         # Attempt to send the update request to the API
         try:
-            adapter.client.patch(endpoint, data=mapped_attrs)  # ty: ignore[unresolved-attribute]
+            adapter.client.patch(endpoint, data=mapped_attrs)  # ty: ignore[missing-attribute]
             return super().update(attrs)
         except (requests.exceptions.HTTPError, ConnectionError) as exc:
             msg = f"Error during update: {exc!s}"

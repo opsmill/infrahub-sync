@@ -75,7 +75,7 @@ def _merge_changed_records(adapter: Adapter, resource: str, records: Iterable[An
         if local_id:
             if by_local_id is None:
                 by_local_id = {
-                    existing.local_id: existing  # ty: ignore[unresolved-attribute]
+                    existing.local_id: existing  # ty: ignore[missing-attribute]
                     for existing in adapter.get_all(resource)
                     if getattr(existing, "local_id", None)
                 }
@@ -145,8 +145,8 @@ class Potenda:
 
         # Propagate continue_on_error so adapters can skip bad peers in-loop.
         # Adapters that don't read the attribute just ignore it.
-        self.source.continue_on_error = continue_on_error  # ty: ignore[unresolved-attribute]
-        self.destination.continue_on_error = continue_on_error  # ty: ignore[unresolved-attribute]
+        self.source.continue_on_error = continue_on_error  # ty: ignore[missing-attribute]
+        self.destination.continue_on_error = continue_on_error  # ty: ignore[missing-attribute]
 
         self.partition = partition
         self.progress_bar = None
@@ -290,7 +290,7 @@ class Potenda:
 
         cursors = load_cursors(prev_run / "cursors.json", side=side)
         for resource in adapter.top_level:
-            tier_supported = adapter.cursor_tier_for(resource)  # ty: ignore[unresolved-attribute]
+            tier_supported = adapter.cursor_tier_for(resource)  # ty: ignore[missing-attribute]
             cursor = cursors.get(resource)
             model_cls = getattr(adapter, resource, None)
             if model_cls is None:
@@ -298,7 +298,7 @@ class Potenda:
             if cursor is None or tier_supported is CursorTier.NONE:
                 reason = "cursor tier NONE" if tier_supported is CursorTier.NONE else "no cursor in prior run"
                 logger.info("Incremental disabled: %s (side=%s, resource=%s)", reason, side, resource)
-                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[missing-attribute]
                 continue
 
             if side == "B" and not _snapshot_has_local_ids(prev_run / side / f"{resource}.parquet", model_cls):
@@ -307,7 +307,7 @@ class Potenda:
                     side,
                     resource,
                 )
-                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[missing-attribute]
                 continue
 
             hydrate_from_parquet(
@@ -316,7 +316,7 @@ class Potenda:
                 resource=resource,
                 add_row=_add,
             )
-            changed = adapter.list_changed_since(resource, cursor)  # ty: ignore[unresolved-attribute]
+            changed = adapter.list_changed_since(resource, cursor)  # ty: ignore[missing-attribute]
             try:
                 records = [model_cls(**row) for row in changed]
             except ValidationError as exc:
@@ -331,7 +331,7 @@ class Potenda:
                 )
                 for existing in list(adapter.get_all(resource)):
                     adapter.remove(existing)
-                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[unresolved-attribute]
+                adapter.model_loader(model_name=resource, model=model_cls)  # ty: ignore[missing-attribute]
                 continue
             _merge_changed_records(adapter, resource, records)
 
@@ -503,7 +503,7 @@ class Potenda:
         cursors: dict[str, CursorState] = {}
         for parquet_path in side_dir.glob("*.parquet"):
             resource = parquet_path.stem
-            tier = adapter.cursor_tier_for(resource)  # ty: ignore[unresolved-attribute]
+            tier = adapter.cursor_tier_for(resource)  # ty: ignore[missing-attribute]
             if tier is CursorTier.NONE:
                 continue
             table = read_table(str(parquet_path))
@@ -515,7 +515,7 @@ class Potenda:
                 if fallback_ts is not None:
                     cursors[resource] = CursorState(tier=tier, value=fallback_ts.isoformat())
                 continue
-            max_ts = pc.max(table.column("_extract_ts")).as_py()  # ty: ignore[unresolved-attribute]
+            max_ts = pc.max(table.column("_extract_ts")).as_py()  # ty: ignore[missing-attribute]
             cursors[resource] = CursorState(tier=tier, value=max_ts.isoformat())
 
         if cursors:

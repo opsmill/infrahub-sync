@@ -328,7 +328,7 @@ def apply_cmd(
         try:
             from infrahub_sync.cache import compute_schema_subhash
             from infrahub_sync.cache.sidecars import SchemaHashFile
-            from infrahub_sync.utils import _resolve_infrahub_schema  # ty: ignore[unresolved-import]
+            from infrahub_sync.utils import _resolve_infrahub_schema  # ty: ignore[missing-module-member]
 
             schema = _resolve_infrahub_schema(sync_instance, branch=branch)
             current = compute_schema_subhash(sync_instance, schema)

@@ -133,8 +133,8 @@ def _adapter(target: str, client: Any) -> InfrahubAdapter:  # noqa: ANN401
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
-    adapter.InfraSite = InfraSite
-    adapter.InfraDevice = InfraDevice
+    adapter.InfraSite = InfraSite  # ty: ignore[missing-attribute]
+    adapter.InfraDevice = InfraDevice  # ty: ignore[missing-attribute]
     return adapter
 
 
@@ -215,7 +215,7 @@ def test_conversion_reads_a_peer_loaded_with_only_without_a_second_request() -> 
     """
     client = InfrahubClientSync(config=Config(address="http://infrahub.invalid"))
     fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
-    client.get = fetch  # ty: ignore[invalid-assignment]
+    client.get = fetch
     adapter = _adapter("destination", client)
 
     site_selection = _field_selection(SITE_SCHEMA, ["name"])
@@ -298,9 +298,9 @@ def _adapter_with_canned_devices(target: str) -> tuple[InfrahubAdapter, MagicMoc
         return sites if query.split("{")[1].strip().startswith("InfraSite") else response
 
     execute = MagicMock(side_effect=_answer)
-    client.execute_graphql = execute  # ty: ignore[invalid-assignment]
+    client.execute_graphql = execute
     fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
-    client.get = fetch  # ty: ignore[invalid-assignment]
+    client.get = fetch
     adapter = _adapter(target, client)
     Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
     return adapter, execute, fetch
@@ -475,7 +475,7 @@ def test_read_after_an_include_read_reads_the_peers_it_replaced_in_one_page() ->
         branch="main",
     )
     adapter.schema["InfraRack"] = RACK_SCHEMA
-    adapter.InfraRack = InfraRackWithUnknownField  # ty: ignore[unresolved-attribute]
+    adapter.InfraRack = InfraRackWithUnknownField  # ty: ignore[missing-attribute]
     adapter.config.schema_mapping.append(
         SchemaMappingModel(
             name="InfraRack",
@@ -624,9 +624,7 @@ def test_peer_of_a_generic_kind_missing_a_concrete_identifier_is_fetched_again(
         "name": {"value": "leaf1"},
         "location": location_peer,
     }
-    client.execute_graphql = MagicMock(  # ty: ignore[invalid-assignment]
-        return_value={"InfraLocatedDevice": {"count": 1, "edges": [{"node": device}]}}
-    )
+    client.execute_graphql = MagicMock(return_value={"InfraLocatedDevice": {"count": 1, "edges": [{"node": device}]}})
 
     def _get(id: str, **_: Any) -> InfrahubNodeSync:  # noqa: A002, ANN401
         site = InfrahubNodeSync(client=client, schema=LOCATION_SITE_SCHEMA, data={"id": id, "name": {"value": "paris"}})
@@ -634,12 +632,12 @@ def test_peer_of_a_generic_kind_missing_a_concrete_identifier_is_fetched_again(
         return site
 
     fetch = MagicMock(side_effect=_get)
-    client.get = fetch  # ty: ignore[invalid-assignment]
+    client.get = fetch
     adapter = _adapter(target, client)
     Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
     adapter.schema = schemas
-    adapter.InfraLocationSite = InfraLocationSite  # ty: ignore[unresolved-attribute]
-    adapter.InfraLocatedDevice = InfraLocatedDevice  # ty: ignore[unresolved-attribute]
+    adapter.InfraLocationSite = InfraLocationSite  # ty: ignore[missing-attribute]
+    adapter.InfraLocatedDevice = InfraLocatedDevice  # ty: ignore[missing-attribute]
     adapter.config.schema_mapping = [
         SchemaMappingModel(
             name="InfraLocationSite",
@@ -699,14 +697,14 @@ def test_peer_of_a_generic_kind_is_read_by_its_concrete_kind_in_one_page(target:
         return {"InfraLocatedDevice": {"count": 1, "edges": [{"node": device}]}}
 
     execute = MagicMock(side_effect=_answer)
-    client.execute_graphql = execute  # ty: ignore[invalid-assignment]
+    client.execute_graphql = execute
     fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
-    client.get = fetch  # ty: ignore[invalid-assignment]
+    client.get = fetch
     adapter = _adapter(target, client)
     Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
     adapter.schema = schemas
-    adapter.InfraLocationSite = InfraLocationSite  # ty: ignore[unresolved-attribute]
-    adapter.InfraLocatedDevice = InfraLocatedDevice  # ty: ignore[unresolved-attribute]
+    adapter.InfraLocationSite = InfraLocationSite  # ty: ignore[missing-attribute]
+    adapter.InfraLocatedDevice = InfraLocatedDevice  # ty: ignore[missing-attribute]
     adapter.config.schema_mapping = [
         SchemaMappingModel(
             name="InfraLocationSite",

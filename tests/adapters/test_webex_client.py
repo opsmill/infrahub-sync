@@ -168,7 +168,7 @@ def test_rate_limit_retry_after(http: Mock) -> None:
     http.side_effect = [response(status=429, **{"Retry-After": "7"}), response()]
     WebexClient({}).get("/v1/locations")
 
-    webex_client.time.sleep.assert_called_once_with(7.0)  # ty: ignore[unresolved-attribute]
+    webex_client.time.sleep.assert_called_once_with(7.0)  # ty: ignore[missing-attribute]
 
 
 @pytest.mark.parametrize(("settings", "header"), [({}, "301"), ({"max_retry_delay": 5}, "6")])
@@ -176,7 +176,7 @@ def test_retry_after_above_limit_fails_without_sleeping(settings: dict[str, int]
     http.return_value = response(status=429, **{"Retry-After": header})
     with pytest.raises(WebexHTTPError, match="exceeds max_retry_delay"):
         WebexClient(settings).get("/v1/locations")
-    webex_client.time.sleep.assert_not_called()  # ty: ignore[unresolved-attribute]
+    webex_client.time.sleep.assert_not_called()  # ty: ignore[missing-attribute]
     assert http.call_count == 1
 
 
@@ -577,7 +577,7 @@ def test_default_backoff_is_capped_until_retry_exhaustion(status: int, retry_aft
     with pytest.raises(WebexHTTPError, match=r"retries exhausted|retry budget exhausted"):
         WebexClient({"retries": 10}).get("/v1/locations")
     assert http.call_count == 11
-    assert [call.args[0] for call in webex_client.time.sleep.call_args_list] == [  # ty: ignore[unresolved-attribute]
+    assert [call.args[0] for call in webex_client.time.sleep.call_args_list] == [  # ty: ignore[missing-attribute]
         1,
         2,
         4,
@@ -597,7 +597,7 @@ def test_transport_backoff_is_capped(failure: type[requests.RequestException], h
     with pytest.raises(ValueError, match="bounded retries"):
         WebexClient({"retries": 4, "max_retry_delay": 3}).get("/v1/locations")
     assert http.call_count == 5
-    assert [call.args[0] for call in webex_client.time.sleep.call_args_list] == [1, 2, 3, 3]  # ty: ignore[unresolved-attribute]
+    assert [call.args[0] for call in webex_client.time.sleep.call_args_list] == [1, 2, 3, 3]  # ty: ignore[missing-attribute]
 
 
 def test_repeated_endpoint_query_values_survive_pagination(http: Mock) -> None:

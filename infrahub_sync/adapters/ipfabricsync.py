@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 from diffsync import Adapter, DiffSyncModel
 from typing_extensions import Self
@@ -17,10 +17,13 @@ from infrahub_sync import (
 )
 from infrahub_sync.adapters.utils import build_mapping
 
+if TYPE_CHECKING:
+    import builtins
+
 logger = logging.getLogger(__name__)
 
 try:
-    from ipfabric import IPFClient  # ty: ignore[unresolved-import]  # optional dep, see pyproject extras
+    from ipfabric import IPFClient  # ty: ignore[import-not-found]  # optional dep, see pyproject extras
 except ImportError:
     logger.exception("Failed to import ipfabric")
     raise
@@ -33,7 +36,7 @@ ipf_filters = {
 
 
 class IpfabricsyncAdapter(DiffSyncMixin, Adapter):
-    type: ClassVar[str] = "IPFabricsync"
+    type = "IPFabricsync"
 
     def __init__(self, target: str, adapter: SyncAdapter, config: SyncConfig, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -61,7 +64,7 @@ class IpfabricsyncAdapter(DiffSyncMixin, Adapter):
 
         return IPFClient(**settings)
 
-    def model_loader(self, model_name: str, model: type[IpfabricsyncModel]) -> None:
+    def model_loader(self, model_name: str, model: builtins.type[IpfabricsyncModel]) -> None:
         """
         Load and process models using schema mapping filters and transformations.
 
@@ -77,7 +80,7 @@ class IpfabricsyncAdapter(DiffSyncMixin, Adapter):
             table = self.client.fetch_all(element.mapping, filters=ipf_filters.get(element.mapping))
 
             total = len(table)
-            if self.config.source.name.title() == self.type.title():  # ty: ignore[unresolved-attribute]
+            if self.config.source.name.title() == self.type.title():  # ty: ignore[missing-union-attribute]
                 # Filter records
                 filtered_objs = model.filter_records(records=table, schema_mapping=element)
                 logger.info("%s: Loading %d/%d %s", self.type, len(filtered_objs), total, element.mapping)
@@ -92,7 +95,9 @@ class IpfabricsyncAdapter(DiffSyncMixin, Adapter):
                 item = model(**data)
                 self.update_or_add_model_instance(item)
 
-    def ipfabric_dict_to_diffsync(self, obj: dict, mapping: SchemaMappingModel, model: type[IpfabricsyncModel]) -> dict:  # pylint: disable=too-many-branches
+    def ipfabric_dict_to_diffsync(
+        self, obj: dict, mapping: SchemaMappingModel, model: builtins.type[IpfabricsyncModel]
+    ) -> dict:  # pylint: disable=too-many-branches
         data: dict[str, Any] = {"local_id": str(obj["id"])}
 
         for field in mapping.fields:  # pylint: disable=too-many-nested-blocks

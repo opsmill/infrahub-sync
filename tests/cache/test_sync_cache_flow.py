@@ -72,15 +72,15 @@ def test_sync_in_tiers_aggregates_plan_rows_across_tiers(tmp_path: Path) -> None
     )
     # Patch out diff/sync to use the fake diff iterator.
     ptd.diff = lambda: next(diffs_per_call)  # ty: ignore[invalid-assignment]
-    ptd.sync = MagicMock()  # ty: ignore[invalid-assignment]
-    ptd.persist_baseline_counts = MagicMock()  # ty: ignore[invalid-assignment]
+    ptd.sync = MagicMock()
+    ptd.persist_baseline_counts = MagicMock()
 
     ptd.sync_in_tiers(parallel=True)
 
     plan = read_table(str(tmp_path / "plan.parquet"))
     assert sorted(plan.column("resource").to_pylist()) == ["Device", "Tag"]
     assert sorted(plan.column("action").to_pylist()) == ["create", "create"]
-    ptd.persist_baseline_counts.assert_called_once()  # ty: ignore[unresolved-attribute]
+    ptd.persist_baseline_counts.assert_called_once()
 
 
 def test_sync_in_tiers_runs_rowcount_guardrail(tmp_path: Path) -> None:
@@ -96,11 +96,11 @@ def test_sync_in_tiers_runs_rowcount_guardrail(tmp_path: Path) -> None:
         run_dir=tmp_path,
     )
     ptd.diff = lambda: _Diff({"Tag": []})  # ty: ignore[invalid-assignment]
-    ptd.sync = MagicMock()  # ty: ignore[invalid-assignment]
-    ptd.check_rowcount_guardrail = MagicMock()  # ty: ignore[invalid-assignment]
-    ptd.persist_baseline_counts = MagicMock()  # ty: ignore[invalid-assignment]
+    ptd.sync = MagicMock()
+    ptd.check_rowcount_guardrail = MagicMock()
+    ptd.persist_baseline_counts = MagicMock()
 
     ptd.sync_in_tiers(parallel=True, allow_rowcount_drop=True)
 
-    ptd.check_rowcount_guardrail.assert_called_once_with(allow_drop=True)  # ty: ignore[unresolved-attribute]
-    ptd.persist_baseline_counts.assert_called_once()  # ty: ignore[unresolved-attribute]
+    ptd.check_rowcount_guardrail.assert_called_once_with(allow_drop=True)
+    ptd.persist_baseline_counts.assert_called_once()

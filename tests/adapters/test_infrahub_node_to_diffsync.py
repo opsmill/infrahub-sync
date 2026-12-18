@@ -156,7 +156,7 @@ class FakeClient:
 class FakeAdapter(InfrahubAdapter):
     """``InfrahubAdapter`` with its schema mapping and client narrowed to the fakes these tests hold."""
 
-    schema: dict[str, FakeSchema]
+    schema: dict[str, FakeSchema]  # ty: ignore[incompatible-attribute-override]
     client: FakeClient
 
 

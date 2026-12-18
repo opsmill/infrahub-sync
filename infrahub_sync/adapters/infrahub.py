@@ -65,10 +65,12 @@ DEFAULT_PAGINATION_SIZE = 500
 DEFAULT_WRITE_BATCH_SIZE = 20
 
 if TYPE_CHECKING:
+    import builtins
     from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
     from concurrent.futures import Future
 
     from infrahub_sdk.node import RelatedNodeSync, RelationshipManagerSync
+    from infrahub_sdk.node.related_node import RelatedNodeBase
     from infrahub_sdk.schema import MainSchemaTypesAPI
     from infrahub_sdk.store import NodeStoreSync
 
@@ -843,9 +845,10 @@ def update_node(
                         setattr(node, attr_name, peer)
                         relationship: RelatedNodeSync = getattr(node, attr_name)
                         if source:
-                            relationship.source = source
+                            # The SDK sets edge properties with setattr, so they are not declared.
+                            relationship.source = source  # ty: ignore[missing-attribute]
                         if owner:
-                            relationship.owner = owner
+                            relationship.owner = owner  # ty: ignore[missing-attribute]
                     else:
                         # TODO: delete the old relationship data ?
                         pass
@@ -1094,7 +1097,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     def sync_from(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         source: Adapter,
-        diff_class: type[Diff] = Diff,
+        diff_class: builtins.type[Diff] = Diff,
         flags: DiffSyncFlags = DiffSyncFlags.NONE,
         callback: Callable[[str, int, int], None] | None = None,
         diff: Diff | None = None,
@@ -1210,7 +1213,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 return str(local_id)
         return None
 
-    def model_loader(self, model_name: str, model: type[InfrahubModel]) -> None:
+    def model_loader(self, model_name: str, model: builtins.type[InfrahubModel]) -> None:
         """
         Load and process models using schema mapping filters and transformations.
 
@@ -1232,7 +1235,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             # Extract the list of dicts for filtering and transforming
             list_obj = [pair[1] for pair in node_dict_pairs]
 
-            if self.config.source.name.title() == self.type.title():  # ty: ignore[unresolved-attribute]
+            if self.config.source.name.title() == self.type.title():  # ty: ignore[missing-union-attribute]
                 # Filter records
                 filtered_objs = model.filter_records(records=list_obj, schema_mapping=element)
                 logger.info("%s: Loading %d/%d %s", self.type, len(filtered_objs), total, model_name)
@@ -1279,7 +1282,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             raise ValueError(msg)
         return self.client.all(kind=kind, **kwargs, parallel=True)
 
-    def _model_field_selection(self, model_name: str, model: type[InfrahubModel]) -> dict[str, Any]:
+    def _model_field_selection(self, model_name: str, model: builtins.type[InfrahubModel]) -> dict[str, Any]:
         """Return the field selection keyword for the read of every node of `model_name`.
 
         On the source and on the destination, the read fetches only the fields the sync
@@ -1560,7 +1563,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 rel_names.append(rel_schema.name)
         return [*attr_names, *rel_names]
 
-    def _skip_unmapped_peer(self, reference: RelatedNodeSync) -> bool:
+    def _skip_unmapped_peer(self, reference: RelatedNodeBase) -> bool:
         """Return whether a peer reference names a kind that has no DiffSync model, after a warning.
 
         Such a peer cannot be converted, so it is skipped without being read. A reference
@@ -1634,7 +1637,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                     if self._skip_unmapped_peer(peer):
                         continue
                     peer_node = resolve_peer_node(
-                        key=peer.id,
+                        # TODO: the SDK types a peer id as optional; peers of a fetched manager carry one.
+                        key=peer.id,  # ty: ignore[invalid-argument-type]
                         rel_schema=rel_schema,
                         peer_schema=peer_schema,
                         store=self.client.store,

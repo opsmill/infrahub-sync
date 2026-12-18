@@ -27,7 +27,7 @@ def test_schema_subhash_persisted_when_cached_schema_present(tmp_path: Path, mon
         directory=str(tmp_path),
         schema_mapping=[SchemaMappingModel(name="Tag", fields=[SchemaMappingField(name="name")])],
     )
-    inst._cached_schema = {  # ty: ignore[unresolved-attribute]
+    inst._cached_schema = {  # ty: ignore[missing-attribute]
         "Tag": SimpleNamespace(kind="Tag", attributes=[], relationships=[]),
     }
 

@@ -6,7 +6,7 @@ import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import requests
 import urllib3
@@ -25,6 +25,9 @@ from infrahub_sync import (
 )
 
 from .utils import get_value
+
+if TYPE_CHECKING:
+    import builtins
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +233,7 @@ class AciAdapter(DiffSyncMixin, Adapter):
             verify=verify,
         )
 
-    def model_loader(self, model_name: str, model: type[AciModel]) -> None:
+    def model_loader(self, model_name: str, model: builtins.type[AciModel]) -> None:
         """
         Load and process models using schema mapping filters and transformations.
 
@@ -285,7 +288,7 @@ class AciAdapter(DiffSyncMixin, Adapter):
         self,
         obj: dict[str, Any],
         mapping: SchemaMappingModel,
-        model: type[AciModel],
+        model: builtins.type[AciModel],
     ) -> dict[str, Any]:
         """Convert an object to DiffSync format based on the provided mapping schema."""
         obj_id = self._extract_aci_id(obj)

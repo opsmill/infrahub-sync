@@ -7,7 +7,7 @@ from typing import Any
 
 import requests
 from diffsync import Adapter, DiffSyncModel
-from prometheus_client.parser import (  # ty: ignore[unresolved-import]  # optional dep, see pyproject extras
+from prometheus_client.parser import (  # optional dep, see pyproject extras
     text_string_to_metric_families,
 )
 from typing_extensions import Self
@@ -492,7 +492,7 @@ class PrometheusAdapter(DiffSyncMixin, Adapter):
 
                     obj["lookup"] = _mk_lookup(obj)
 
-            if self.config.source.name.title() == self.type.title():  # ty: ignore[unresolved-attribute]
+            if self.config.source.name.title() == self.type.title():  # ty: ignore[missing-union-attribute]
                 filtered_objs = model.filter_records(records=objs, schema_mapping=element)
                 transformed_objs = model.transform_records(records=filtered_objs, schema_mapping=element)
                 logger.info(

@@ -93,7 +93,7 @@ class _Harness(InfrahubAdapter):
     def infrahub_node_to_diffsync(self, node: object, fields: Iterable[str] | None = None) -> dict[str, Any]:
         # Return whatever fake data the test attached to the node, limited to `fields`.
         wanted = set(fields) if fields is not None else None
-        data = dict(node._fake_diffsync_data)  # ty: ignore[unresolved-attribute]
+        data = dict(node._fake_diffsync_data)  # ty: ignore[missing-attribute]
         peer = getattr(node, "_peer", None)
         if peer is not None and (wanted is None or "parent" in wanted):
             data["parent"] = self._resolve_peer_unique_id(parent_node=node, rel_name="parent", peer_node=peer)  # ty: ignore[invalid-argument-type]
@@ -212,7 +212,7 @@ def test_model_loader_does_not_add_filtered_peer() -> None:
     child._peer = parent
     harness.fake_client.nodes = [child, parent]
 
-    harness.model_loader(model_name="LocationGeneric", model=_FakePeerModel)
+    harness.model_loader(model_name="LocationGeneric", model=_FakePeerModel)  # ty: ignore[invalid-argument-type]
 
     stored_child = harness.store.get(model="LocationGeneric", identifier="child|acme")
     assert isinstance(stored_child, _FakePeerModel)
@@ -234,7 +234,7 @@ def test_model_loader_adds_parent_in_unfiltered_tree() -> None:
     child._peer = parent
     harness.fake_client.nodes = [child, parent]
 
-    harness.model_loader(model_name="LocationGeneric", model=_FakePeerModel)
+    harness.model_loader(model_name="LocationGeneric", model=_FakePeerModel)  # ty: ignore[invalid-argument-type]
 
     stored_child = harness.store.get(model="LocationGeneric", identifier="child|acme")
     stored_parent = harness.store.get(model="LocationGeneric", identifier="parent|acme")
@@ -251,10 +251,10 @@ def test_peer_identifiers_only_are_converted() -> None:
     original = harness.infrahub_node_to_diffsync
 
     def recording(node: object, fields: Iterable[str] | None = None) -> dict[str, Any]:
-        calls.append((node.id, tuple(fields) if fields is not None else None))  # ty: ignore[unresolved-attribute]
+        calls.append((node.id, tuple(fields) if fields is not None else None))  # ty: ignore[missing-attribute]
         return original(node, fields)
 
-    harness.infrahub_node_to_diffsync = recording  # ty: ignore[invalid-assignment]
+    harness.infrahub_node_to_diffsync = recording
     parent = _make_node("InfraDevice", "parent-id", {})
     peer = _make_node("LocationGeneric", "peer-id", {"name": "dc-east", "organization": "acme", "devices": ["x"]})
 

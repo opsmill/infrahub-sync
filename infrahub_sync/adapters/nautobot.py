@@ -5,8 +5,8 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
-import pynautobot  # ty: ignore[unresolved-import]  # optional dep, see pyproject extras
-import pynautobot.core.query  # ty: ignore[unresolved-import]  # optional dep, see pyproject extras
+import pynautobot  # ty: ignore[import-not-found]  # optional dep, see pyproject extras
+import pynautobot.core.query  # ty: ignore[import-not-found]  # optional dep, see pyproject extras
 from diffsync import Adapter, DiffSyncModel
 from pydantic import ValidationError
 from typing_extensions import Self
@@ -25,6 +25,7 @@ from .utils import get_value
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    import builtins
     from collections.abc import Iterator
 
 
@@ -106,7 +107,7 @@ class NautobotAdapter(DiffSyncMixin, Adapter):
         self,
         *,
         element: SchemaMappingModel,
-        model: type[NautobotModel],
+        model: builtins.type[NautobotModel],
         raw_records: list[dict],
         already_filtered: bool = False,
     ) -> Iterator[dict]:
@@ -117,7 +118,7 @@ class NautobotAdapter(DiffSyncMixin, Adapter):
         run `filter_records` itself (e.g. to log a filtered count) so records
         aren't filtered twice.
         """
-        if self.config.source.name.title() == self.type.title():  # ty: ignore[unresolved-attribute]
+        if self.config.source.name.title() == self.type.title():  # ty: ignore[missing-union-attribute]
             filtered = (
                 raw_records if already_filtered else model.filter_records(records=raw_records, schema_mapping=element)
             )
@@ -175,7 +176,7 @@ class NautobotAdapter(DiffSyncMixin, Adapter):
         for payload in self._records_to_diffsync(element=element, model=model, raw_records=raw_records):
             yield model(**payload).get_unique_id()
 
-    def model_loader(self, model_name: str, model: type[NautobotModel]) -> None:
+    def model_loader(self, model_name: str, model: builtins.type[NautobotModel]) -> None:
         """
         Load and process models using schema mapping filters and transformations.
 
@@ -194,7 +195,7 @@ class NautobotAdapter(DiffSyncMixin, Adapter):
             raw_records = [dict(node) for node in endpoint.all()]
             total = len(raw_records)
             resource_name = element.mapping.split(".")[-1]
-            if self.config.source.name.title() == self.type.title():  # ty: ignore[unresolved-attribute]
+            if self.config.source.name.title() == self.type.title():  # ty: ignore[missing-union-attribute]
                 filtered = model.filter_records(records=raw_records, schema_mapping=element)
                 # Mirror the NetBox adapter's filtered/total log so operators see
                 # the same detail regardless of source system.
@@ -224,7 +225,7 @@ class NautobotAdapter(DiffSyncMixin, Adapter):
                 self.add(item)
 
     def nautobot_obj_to_diffsync(
-        self, obj: dict[str, Any], mapping: SchemaMappingModel, model: type[NautobotModel]
+        self, obj: dict[str, Any], mapping: SchemaMappingModel, model: builtins.type[NautobotModel]
     ) -> dict:
         obj_id = obj.get("id")
         data: dict[str, Any] = {"local_id": str(obj_id)}
@@ -256,7 +257,7 @@ class NautobotAdapter(DiffSyncMixin, Adapter):
                         matching_nodes = []
                         node_id = node.get("id", None)
                         if node_id:
-                            matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[unresolved-attribute]
+                            matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[missing-attribute]
                             if len(matching_nodes) == 0:
                                 # TODO: If the peer is a Node we are filtering, we could end up not finding it
                                 logger.warning("Unable to locate the node %s %s", field.name, node_id)
@@ -274,7 +275,7 @@ class NautobotAdapter(DiffSyncMixin, Adapter):
                             node_id = node[1] if node[0] == "id" else None
                             if not node_id:
                                 continue
-                        matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[unresolved-attribute]
+                        matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[missing-attribute]
                         if len(matching_nodes) == 0:
                             # TODO: If the peer is a Node we are filtering, we could end up not finding it
                             logger.warning("Unable to locate the node %s %s", field.name, node_id)

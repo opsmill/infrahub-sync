@@ -133,7 +133,7 @@ def source(project: SyncConfig, module: ModuleType, devices: list[dict] | None =
         "/v1/workspaces": [fixture("workspaces.json")],
         "/v1/devices": [{"items": fixture("devices.json")["items"] if devices is None else devices}],
     }
-    adapter.client.pages: Any = Mock(side_effect=lambda path, _params: pages[path])
+    adapter.client.pages = Mock(side_effect=lambda path, _params: pages[path])
     adapter.load()
     return adapter
 
