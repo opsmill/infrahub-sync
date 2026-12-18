@@ -1,0 +1,25 @@
+tests/product_store/test_run_metrics.py
+  s_3ae4c5b0f44316::t_f8c4958a3cd83d 15,21,465-479
+infrahub_sync/product_store/run_metrics.py
+  s_3ae4c5b0f44316::t_2d7f503c6eb859 53-57,86-87,100
+dev/specs/040-prometheus-metrics/research.md
+  s_3ae4c5b0f44316::t_7433f67725223f 102-105
+dev/specs/040-prometheus-metrics/measurements/sc-005.md
+  s_3ae4c5b0f44316::t_64f9e67a0fb877 8-10,105-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42517923b06e24e53260486cf2593912547b9ded",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
