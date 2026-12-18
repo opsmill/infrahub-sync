@@ -94,7 +94,7 @@ def test_list_changed_since_uses_last_updated_filter() -> None:
     fake_model.transform_records.side_effect = lambda **kw: kw["records"]
     fake_model.is_list.return_value = False
     fake_model.fields = None
-    adapter.InfraDevice = fake_model  # ty: ignore[unresolved-attribute]
+    adapter.InfraDevice = fake_model  # ty: ignore[missing-attribute]
 
     cursor = CursorState(tier=CursorTier.TIMESTAMP, value="2026-05-17T10:00:00Z")
     rows = list(adapter.list_changed_since("InfraDevice", cursor))
@@ -145,7 +145,7 @@ def test_list_existing_ids_returns_unique_ids() -> None:
         return instance
 
     fake_model.side_effect = _make_instance
-    adapter.InfraDevice = fake_model  # ty: ignore[unresolved-attribute]
+    adapter.InfraDevice = fake_model  # ty: ignore[missing-attribute]
 
     ids = list(adapter.list_existing_ids("InfraDevice"))
 

@@ -249,7 +249,7 @@ class GenericrestapiAdapter(DiffSyncMixin, Adapter):
                         if isinstance(node, dict):
                             matching_nodes = []
                             node_id = node.get("id", None)
-                            matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[unresolved-attribute]
+                            matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[missing-attribute]
                             if len(matching_nodes) == 0:
                                 msg = f"Unable to locate the node {model} {node_id}"
                                 raise IndexError(msg)
@@ -269,7 +269,7 @@ class GenericrestapiAdapter(DiffSyncMixin, Adapter):
                             node_id = node[1] if node[0] == "id" else None
                             if not node_id:
                                 continue
-                        matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[unresolved-attribute]
+                        matching_nodes = [item for item in nodes if item.local_id == str(node_id)]  # ty: ignore[missing-attribute]
                         if len(matching_nodes) == 0:
                             msg = f"Unable to locate the node {field.reference} {node_id}"
                             raise IndexError(msg)

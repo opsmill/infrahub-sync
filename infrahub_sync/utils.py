@@ -41,7 +41,7 @@ def find_missing_schema_model(
 def render_adapter(
     sync_instance: SyncInstance,
     schema: MutableMapping[str, Union[NodeSchema, GenericSchema]],
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, Path]]:
     files_to_render = (
         ("diffsync_models.j2", "sync_models.py"),
         ("diffsync_adapter.j2", "sync_adapter.py"),

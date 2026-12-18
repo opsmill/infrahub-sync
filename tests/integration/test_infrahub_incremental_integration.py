@@ -207,8 +207,8 @@ def _destination(client: InfrahubClientSync, prefix: str) -> InfrahubAdapter:
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
-    adapter.TestWarmProbe = TestWarmProbe
-    adapter.CoreStandardGroup = CoreStandardGroup
+    adapter.TestWarmProbe = TestWarmProbe  # ty: ignore[missing-attribute]
+    adapter.CoreStandardGroup = CoreStandardGroup  # ty: ignore[missing-attribute]
     return adapter
 
 

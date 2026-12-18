@@ -56,7 +56,7 @@ def _load_locations(adapter: WebexAdapter) -> None:
         ),
     )
     adapter.client.options.resources["LocationSite"] = WebexResource(read_only=True)
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[
             {
                 "items": [
@@ -87,7 +87,7 @@ def test_skip_filtered_location_references(adapter: WebexAdapter, *, enabled: bo
             }
         ]
     )
-    adapter.client.pages: Any = pages
+    adapter.client.pages = pages
     with capture_logs() as logs:
         adapter.model_loader("Record", Record)
     assert len(adapter.get_all("Record")) == (1 if enabled else 3)
@@ -110,9 +110,7 @@ def test_resolved_or_empty_reference_kept(value: object, adapter: WebexAdapter) 
         SchemaMappingField(name="parent", mapping="peer", reference="LocationSite")
     )
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(
-        return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "peer": value}]}]
-    )
+    adapter.client.pages = Mock(return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "peer": value}]}])
     with capture_logs() as logs:
         adapter.model_loader("Record", Record)
     assert len(adapter.get_all("Record")) == 1
@@ -126,9 +124,7 @@ def test_reference_identifier_forms_are_distinct(value: object, adapter: WebexAd
         SchemaMappingField(name="parent", mapping="peer", reference="LocationSite")
     )
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(
-        return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "peer": value}]}]
-    )
+    adapter.client.pages = Mock(return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "peer": value}]}])
     adapter.model_loader("Record", Record)
     assert not adapter.get_all("Record")
 
@@ -155,7 +151,7 @@ def test_list_references_keep_resolved_items(
     mapping.fields.append(SchemaMappingField(name="peers", mapping="nested.peers", reference="LocationSite"))
     mapping.transforms = [SchemaMappingTransform(field="nested", expression="{{ {'peers': sourcePeers} }}")]
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "sourcePeers": items}]}]
     )
     with capture_logs() as logs:
@@ -186,7 +182,7 @@ def test_unloaded_reference_requires_order_even_with_no_records(adapter: WebexAd
         SchemaMappingField(name="parent", mapping="peer", reference="LocationSite")
     )
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(return_value=[{"items": []}])
+    adapter.client.pages = Mock(return_value=[{"items": []}])
     with pytest.raises(ValueError, match=r"Record.*LocationSite must load before.*list LocationSite earlier"):
         adapter.model_loader("Record", Record)
 
@@ -199,7 +195,7 @@ def test_loaded_empty_reference_mapping_drops_nonempty_peers(adapter: WebexAdapt
         SchemaMappingField(name="parent", mapping="peer", reference="LocationSite")
     )
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "peer": "site-key"}]}]
     )
     adapter.model_loader("Record", Record)
@@ -211,7 +207,7 @@ def test_self_reference_is_rejected(adapter: WebexAdapter) -> None:
         SchemaMappingField(name="parent", mapping="parentId", reference="Record")
     )
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "parentId": "ROOM-0"}]}]
     )
     with pytest.raises(ValueError, match=r"Record: field parent references its own mapping"):
@@ -224,7 +220,7 @@ def test_dict_reference_without_id_logs_the_dict(adapter: WebexAdapter) -> None:
         SchemaMappingField(name="parent", mapping="peer", reference="LocationSite")
     )
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "peer": {"name": "x"}}]}]
     )
     with capture_logs() as logs:
@@ -240,7 +236,7 @@ def test_list_rewrite_leaves_source_record_unchanged(adapter: WebexAdapter) -> N
     mapping.fields.append(SchemaMappingField(name="peers", mapping="nested.peers", reference="LocationSite"))
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
     source = {"id": "room-1", "displayName": "ROOM-1", "nested": {"peers": ["site-key", "filtered-key"]}}
-    adapter.client.pages: Any = Mock(return_value=[{"items": [source]}])
+    adapter.client.pages = Mock(return_value=[{"items": [source]}])
     adapter.model_loader("Record", RoomWithPeers)
     assert source["nested"]["peers"] == ["site-key", "filtered-key"]
     assert adapter._records["Record"][0]["nested"]["peers"] == [{"id": "location-1"}]
@@ -252,7 +248,7 @@ def test_warning_truncates_distinct_values(adapter: WebexAdapter) -> None:
         SchemaMappingField(name="parent", mapping="peer", reference="LocationSite")
     )
     adapter.client.options.resources["Record"] = WebexResource(skip_unresolved_references=True)
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[
             {"items": [{"id": f"room-{i}", "displayName": f"ROOM-{i}", "peer": f"absent-{i}"} for i in range(25)]}
         ]
@@ -300,14 +296,14 @@ def _adapter_fixture(monkeypatch: pytest.MonkeyPatch) -> WebexAdapter:
 def test_alternate_response_shapes(payload: object, key: str | None, adapter: WebexAdapter) -> None:
 
     adapter.client.options.resources["Record"] = WebexResource(response_key=key)
-    adapter.client.pages: Any = Mock(return_value=[payload])
+    adapter.client.pages = Mock(return_value=[payload])
     adapter.model_loader("Record", Record)
     assert cast("Record", adapter.get("Record", "example")).local_id == "1"
 
 
 @pytest.mark.parametrize("payload", [{"wrong": []}, {"items": ["invalid"]}, {"items": None}])
 def test_malformed_response_fails(payload: object, adapter: WebexAdapter) -> None:
-    adapter.client.pages: Any = Mock(return_value=[payload])
+    adapter.client.pages = Mock(return_value=[payload])
     with pytest.raises(ValueError, match=r"Webex.*Record"):
         adapter.model_loader("Record", Record)
 
@@ -323,7 +319,7 @@ def test_parent_endpoint_and_query_with_empty_and_404_skips(adapter: WebexAdapte
             WebexHTTPError(404, "/v1/locations/absent/example", "absent"),
         ]
     )
-    adapter.client.pages: Any = pages
+    adapter.client.pages = pages
     adapter.model_loader("Record", Record)
     assert pages.call_count == 2
     assert pages.call_args_list[0].args == ("/v1/locations/a%2Fb/example", {"location": "example code", "max": "100"})
@@ -348,9 +344,9 @@ def test_detail_merge_precedes_shared_filter_and_transform(adapter: WebexAdapter
     mapping.filters = [SchemaMappingFilter(field="description", operation="==", value="from detail")]
     mapping.transforms = [SchemaMappingTransform(field="displayName", expression="{{ displayName.lower() }}")]
     adapter.client.options.resources["Record"] = WebexResource(details="/v1/example/{id}")
-    adapter.client.pages: Any = Mock(return_value=[{"items": [{"id": "one", "displayName": "EXAMPLE"}]}])
+    adapter.client.pages = Mock(return_value=[{"items": [{"id": "one", "displayName": "EXAMPLE"}]}])
     get = Mock(return_value={"description": "from detail"})
-    adapter.client.get: Any = get
+    adapter.client.get = get
     adapter.model_loader("Record", Record)
     assert cast("Record", adapter.get("Record", "example")).description == "from detail"
     get.assert_called_once_with("/v1/example/one", params={})
@@ -380,7 +376,7 @@ def test_native_dict_reference_uses_source_local_id(adapter: WebexAdapter) -> No
     mapping = adapter.config.schema_mapping[0]
     mapping.fields.append(SchemaMappingField(name="parent", mapping="peer", reference="Peer"))
     mapping.transforms = [SchemaMappingTransform(field="peer", expression="{{ {'id': locationId} }}")]
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[{"items": [{"id": "room-1", "displayName": "example", "locationId": "location-1"}]}]
     )
     adapter.model_loader("Record", Record)
@@ -409,7 +405,7 @@ def test_destination_rejected_before_auth(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_all_1001_fixture_records_loaded(adapter: WebexAdapter) -> None:
-    adapter.client.pages: Any = Mock(
+    adapter.client.pages = Mock(
         return_value=[
             {"items": [{"id": str(i), "displayName": f"record-{i}"} for i in range(1000)]},
             {"items": [{"id": "1000", "displayName": "record-1000"}]},
@@ -422,7 +418,7 @@ def test_all_1001_fixture_records_loaded(adapter: WebexAdapter) -> None:
 def test_singleton_without_id_is_supported(adapter: WebexAdapter) -> None:
 
     adapter.client.options.resources["Record"] = WebexResource(response_key=None)
-    adapter.client.pages: Any = Mock(return_value=[{"displayName": "settings"}])
+    adapter.client.pages = Mock(return_value=[{"displayName": "settings"}])
     adapter.model_loader("Record", Record)
     assert adapter.get("Record", "settings").get_unique_id() == "settings"
 
@@ -438,7 +434,7 @@ def _http_response(payload: object, status: int = 200, **headers: str) -> reques
 @pytest.mark.parametrize("key", ["records", "nested.devices"])
 def test_missing_response_key_names_endpoint_and_key(key: str, adapter: WebexAdapter) -> None:
     adapter.client.options.resources["Record"] = WebexResource(response_key=key)
-    adapter.client.pages: Any = Mock(return_value=[{"wrong": []}])
+    adapter.client.pages = Mock(return_value=[{"wrong": []}])
     with pytest.raises(ValueError) as exc:
         adapter.model_loader("Record", Record)
     assert "Webex" in str(exc.value)

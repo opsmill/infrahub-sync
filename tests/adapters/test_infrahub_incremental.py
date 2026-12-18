@@ -54,15 +54,15 @@ def test_list_changed_since_uses_updated_at_filter() -> None:
 
     adapter = _make_adapter(["InfraDevice"])
     fake_node = MagicMock()
-    adapter.client.filters.return_value = [fake_node]  # ty: ignore[unresolved-attribute]
+    adapter.client.filters.return_value = [fake_node]  # ty: ignore[missing-attribute]
 
     # Stub infrahub_node_to_diffsync to bypass complex node→dict logic.
-    adapter.infrahub_node_to_diffsync = MagicMock(return_value={"local_id": "1", "name": "leaf1"})  # ty: ignore[invalid-assignment]
+    adapter.infrahub_node_to_diffsync = MagicMock(return_value={"local_id": "1", "name": "leaf1"})
 
     cursor = CursorState(tier=CursorTier.TIMESTAMP, value="2026-05-17T10:00:00Z")
     rows = list(adapter.list_changed_since("InfraDevice", cursor))
 
-    adapter.client.filters.assert_called_once_with(  # ty: ignore[unresolved-attribute]
+    adapter.client.filters.assert_called_once_with(  # ty: ignore[missing-attribute]
         kind="InfraDevice",
         populate_store=True,
         prefetch_relationships=True,
@@ -91,11 +91,11 @@ def test_list_existing_ids_yields_unique_ids() -> None:
     # Stub two fake nodes; the adapter calls client.all → 2 nodes.
     fake_node_a = MagicMock()
     fake_node_b = MagicMock()
-    adapter.client.all.return_value = [fake_node_a, fake_node_b]  # ty: ignore[unresolved-attribute]
+    adapter.client.all.return_value = [fake_node_a, fake_node_b]  # ty: ignore[missing-attribute]
 
     # Stub infrahub_node_to_diffsync to return predictable payloads
     payloads = [{"local_id": "1", "name": "leaf1"}, {"local_id": "2", "name": "leaf2"}]
-    adapter.infrahub_node_to_diffsync = MagicMock(side_effect=payloads)  # ty: ignore[invalid-assignment]
+    adapter.infrahub_node_to_diffsync = MagicMock(side_effect=payloads)
 
     # Stub the model class so `model_cls(**payload).get_unique_id()` returns
     # the local_id (or any predictable value tied to the payload).
@@ -108,11 +108,11 @@ def test_list_existing_ids_yields_unique_ids() -> None:
         return instance
 
     fake_model.side_effect = _make_instance
-    adapter.InfraDevice = fake_model  # ty: ignore[unresolved-attribute]
+    adapter.InfraDevice = fake_model  # ty: ignore[missing-attribute]
 
     ids = list(adapter.list_existing_ids("InfraDevice"))
 
-    adapter.client.all.assert_called_once_with(  # ty: ignore[unresolved-attribute]
+    adapter.client.all.assert_called_once_with(  # ty: ignore[missing-attribute]
         kind="InfraDevice",
         include=["name"],
         populate_store=False,

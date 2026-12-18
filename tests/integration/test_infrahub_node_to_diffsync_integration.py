@@ -226,7 +226,7 @@ def test_real_sdk_node_round_trips_into_typed_diffsync_model(
     adapter.target = "dst"
     adapter.client = _make_infrahub_client(address, token)
     adapter.schema = adapter.client.schema.all(branch="main")
-    adapter.store = type("S", (), {"get": lambda _self, **_k: None})()
+    adapter.store = type("S", (), {"get": lambda _self, **_k: None})()  # ty: ignore[invalid-assignment]
     adapter.source_node = None
     adapter.owner_node = None
 

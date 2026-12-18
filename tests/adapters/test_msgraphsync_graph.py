@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("msgraph")
 
-from azure.core.exceptions import AzureError, ServiceRequestError, ServiceResponseError  # ty: ignore[unresolved-import]
+from azure.core.exceptions import AzureError, ServiceRequestError, ServiceResponseError  # ty: ignore[import-not-found]
 
 from infrahub_sync.adapters import msgraphsync
 from infrahub_sync.adapters.msgraphsync import (

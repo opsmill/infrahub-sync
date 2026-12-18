@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import slurpit  # ty: ignore[unresolved-import]  # optional dep, see pyproject extras
+import slurpit  # ty: ignore[import-not-found]  # optional dep, see pyproject extras
 from diffsync import Adapter, DiffSyncModel
 from typing_extensions import Self
 
@@ -18,10 +18,25 @@ from infrahub_sync import (
 )
 from infrahub_sync.adapters.utils import build_mapping, get_value
 
+if TYPE_CHECKING:
+    import builtins
+
 logger = logging.getLogger(__name__)
 
 # Create a new event loop for running async functions synchronously
 loop = asyncio.new_event_loop()
+
+
+def _is_subnet_of(
+    network: ipaddress.IPv4Network | ipaddress.IPv6Network,
+    prefix: ipaddress.IPv4Network | ipaddress.IPv6Network,
+) -> bool:
+    """Return whether `network` is inside `prefix`; an IPv4 network is never inside an IPv6 prefix, and the reverse."""
+    if isinstance(network, ipaddress.IPv4Network) and isinstance(prefix, ipaddress.IPv4Network):
+        return network.subnet_of(prefix)
+    if isinstance(network, ipaddress.IPv6Network) and isinstance(prefix, ipaddress.IPv6Network):
+        return network.subnet_of(prefix)
+    return False
 
 
 class SlurpitsyncAdapter(DiffSyncMixin, Adapter):
@@ -138,7 +153,7 @@ class SlurpitsyncAdapter(DiffSyncMixin, Adapter):
                 return None
 
             for prefix in precomputed_filtered_networks:
-                if network.subnet_of(prefix["network"]):
+                if _is_subnet_of(network, prefix["network"]):
                     entry["prefix"] = str(prefix["network"])
                     entry["vrf"] = prefix["Vrf"]
                     break
@@ -164,7 +179,7 @@ class SlurpitsyncAdapter(DiffSyncMixin, Adapter):
         results = self.run_async(self.client.planning.search_plannings(search_data, limit=30000))
         return results or []
 
-    def model_loader(self, model_name: str, model: type[SlurpitsyncModel]) -> None:
+    def model_loader(self, model_name: str, model: builtins.type[SlurpitsyncModel]) -> None:
         """Fetch `model_name` from Slurpit, apply schema-mapping filters/transforms, and add each row to the store."""
         for element in self.config.schema_mapping:
             if element.name != model_name:
@@ -197,7 +212,7 @@ class SlurpitsyncAdapter(DiffSyncMixin, Adapter):
                     list_obj.append(node)
             total = len(list_obj)
 
-            if self.config.source.name.title() == self.type.title():  # ty: ignore[unresolved-attribute]
+            if self.config.source.name.title() == self.type.title():  # ty: ignore[missing-union-attribute]
                 # Filter records
                 filtered_objs = model.filter_records(records=list_obj, schema_mapping=element)
                 logger.info("%s: Loading %d/%d %s", self.type, len(filtered_objs), total, element.mapping)
@@ -219,7 +234,7 @@ class SlurpitsyncAdapter(DiffSyncMixin, Adapter):
             logger.info("%s: skipped syncing %d models", self.type, len(self.skipped))
 
     def slurpit_obj_to_diffsync(
-        self, obj: dict[str, Any], mapping: SchemaMappingModel, model: type[SlurpitsyncModel]
+        self, obj: dict[str, Any], mapping: SchemaMappingModel, model: builtins.type[SlurpitsyncModel]
     ) -> dict | None:
         """Convert a Slurpit dict to a DiffSync-ready payload, or None when a required reference is missing."""
         obj_id = obj.get("id")

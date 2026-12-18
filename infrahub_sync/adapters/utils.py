@@ -29,7 +29,7 @@ def build_mapping(adapter: DiffSyncMixin, reference: str, obj, field) -> str:
     field_dict = {field.name: field.mapping for field in schema_element.fields}
 
     # `_identifiers` is a private ClassVar on DiffSyncModel subclasses, not exposed on the base.
-    for identifier in object_class._identifiers:  # ty: ignore[unresolved-attribute]
+    for identifier in object_class._identifiers:  # ty: ignore[missing-union-attribute]
         if identifier in field_dict:
             new_identifiers.append(field_dict[identifier])
 

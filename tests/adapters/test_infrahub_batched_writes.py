@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 from diffsync import Adapter
@@ -185,9 +185,9 @@ def _adapter(server: FakeInfrahub, batch_size: int = 2, concurrency: int = 2) ->
     adapter.continue_on_error = False
     adapter.write_batch_size = batch_size
     adapter.write_concurrency = concurrency
-    adapter.InfraSite = InfraSite
-    adapter.InfraDevice = InfraDevice
-    adapter.InfraLocation = InfraLocation
+    adapter.InfraSite = InfraSite  # ty: ignore[missing-attribute]
+    adapter.InfraDevice = InfraDevice  # ty: ignore[missing-attribute]
+    adapter.InfraLocation = InfraLocation  # ty: ignore[missing-attribute]
     return adapter
 
 
@@ -383,7 +383,7 @@ class _Source(Adapter):
     """A source adapter that holds sites."""
 
     InfraSite = InfraSite
-    top_level = ("InfraSite",)
+    top_level: ClassVar[list[str]] = ["InfraSite"]
 
 
 def test_a_sync_sends_the_queued_writes_before_it_returns() -> None:
@@ -427,7 +427,7 @@ def test_a_failed_last_flush_does_not_replace_the_error_of_the_sync(
     adapter = _adapter(server, batch_size=20, concurrency=2)
     if not unreachable:
         # An error that the SDK does not raise, such as a bug, raised by the request.
-        adapter.client.execute_graphql = _raise_type_error  # ty: ignore[invalid-assignment]
+        adapter.client.execute_graphql = _raise_type_error
 
     def _fail_after_one_create(self: InfrahubAdapter, *_: Any, **__: Any) -> None:  # noqa: ANN401
         InfraSite.create(adapter=self, ids={"name": "site0"}, attrs={})

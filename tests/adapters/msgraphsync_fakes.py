@@ -17,8 +17,8 @@ from infrahub_sync import SchemaMappingModel, SyncAdapter, SyncConfig
 
 pytest.importorskip("msgraph")
 
-from azure.core.credentials import AccessToken  # ty: ignore[unresolved-import]
-from azure.core.exceptions import ClientAuthenticationError  # ty: ignore[unresolved-import]
+from azure.core.credentials import AccessToken  # ty: ignore[import-not-found]
+from azure.core.exceptions import ClientAuthenticationError  # ty: ignore[import-not-found]
 
 from infrahub_sync.adapters import msgraphsync
 from infrahub_sync.adapters.msgraphsync import MsgraphsyncAdapter, MsgraphsyncModel

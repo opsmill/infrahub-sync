@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("msgraph")
 
-from azure.identity.aio import ClientSecretCredential, DefaultAzureCredential  # ty: ignore[unresolved-import]
+from azure.identity.aio import ClientSecretCredential, DefaultAzureCredential  # ty: ignore[import-not-found]
 
 from infrahub_sync.adapters import msgraphsync
 from infrahub_sync.adapters.msgraphsync import (

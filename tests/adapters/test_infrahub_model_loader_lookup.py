@@ -97,10 +97,10 @@ def _adapter(target: str, nodes: list[FakeNode], transforms: list[SchemaMappingT
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
-    adapter.InfraSite = InfraSite
+    adapter.InfraSite = InfraSite  # ty: ignore[missing-attribute]
     Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
     # Each conversion returns a new dict, as the real conversion does.
-    adapter.infrahub_node_to_diffsync = lambda node: dict(node.payload)
+    adapter.infrahub_node_to_diffsync = lambda node: dict(node.payload)  # ty: ignore[invalid-assignment,no-matching-overload]
     return adapter
 
 

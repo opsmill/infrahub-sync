@@ -17,7 +17,7 @@ def _adapter_with_slow_load(label: str, sleep_seconds: float, *, fail: bool = Fa
     adapter = MagicMock()
     adapter.top_level = []
     adapter.label = label
-    adapter.events: list[tuple[str, float]] = []
+    adapter.events = []
 
     def fake_load() -> None:
         adapter.events.append(("start", time.monotonic()))

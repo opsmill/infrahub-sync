@@ -56,12 +56,12 @@ def test_list_changed_since_uses_last_updated_filter() -> None:
     fake_record = _FakeRecord({"id": 1, "name": "leaf1"})
     fake_endpoint = MagicMock()
     fake_endpoint.filter.return_value = [fake_record]
-    adapter.client.dcim.devices = fake_endpoint  # ty: ignore[unresolved-attribute]
+    adapter.client.dcim.devices = fake_endpoint
 
     fake_model = MagicMock()
     fake_model.filter_records.side_effect = lambda records, **_kw: records
     fake_model.transform_records.side_effect = lambda records, **_kw: records
-    adapter.InfraDevice = fake_model  # ty: ignore[unresolved-attribute]
+    adapter.InfraDevice = fake_model  # ty: ignore[missing-attribute]
 
     cursor = CursorState(tier=CursorTier.TIMESTAMP, value="2026-05-17T10:00:00Z")
     rows = list(adapter.list_changed_since("InfraDevice", cursor))
@@ -82,7 +82,7 @@ def test_list_changed_since_falls_back_when_endpoint_rejects_filter() -> None:
     """Some Nautobot endpoints (front-ports, rear-ports, ...) return 400 'Unknown filter field'
     on `last_updated__gte`. The adapter must catch that and fall back to `endpoint.all()`.
     """
-    import pynautobot  # ty: ignore[unresolved-import]  # optional dep, see pyproject extras
+    import pynautobot  # ty: ignore[import-not-found]  # optional dep, see pyproject extras
 
     adapter = _make_adapter([{"name": "InfraDevice", "mapping": "dcim.devices", "identifiers": ["name"]}])
     fake_record = _FakeRecord({"id": 7, "name": "edge1"})
@@ -98,12 +98,12 @@ def test_list_changed_since_falls_back_when_endpoint_rejects_filter() -> None:
     fake_resp.request.body = None
     fake_endpoint.filter.side_effect = pynautobot.core.query.RequestError(fake_resp)
     fake_endpoint.all.return_value = [fake_record]
-    adapter.client.dcim.devices = fake_endpoint  # ty: ignore[unresolved-attribute]
+    adapter.client.dcim.devices = fake_endpoint
 
     fake_model = MagicMock()
     fake_model.filter_records.side_effect = lambda records, **_kw: records
     fake_model.transform_records.side_effect = lambda records, **_kw: records
-    adapter.InfraDevice = fake_model  # ty: ignore[unresolved-attribute]
+    adapter.InfraDevice = fake_model  # ty: ignore[missing-attribute]
 
     cursor = CursorState(tier=CursorTier.TIMESTAMP, value="2026-05-17T10:00:00Z")
     rows = list(adapter.list_changed_since("InfraDevice", cursor))
@@ -119,7 +119,7 @@ def test_list_existing_ids_returns_unique_ids() -> None:
     rec_b = _FakeRecord({"id": 2, "name": "leaf2"})
     fake_endpoint = MagicMock()
     fake_endpoint.all.return_value = [rec_a, rec_b]
-    adapter.client.dcim.devices = fake_endpoint  # ty: ignore[unresolved-attribute]
+    adapter.client.dcim.devices = fake_endpoint
 
     fake_model = MagicMock()
     fake_model.filter_records.side_effect = lambda records, **_kw: records
@@ -131,7 +131,7 @@ def test_list_existing_ids_returns_unique_ids() -> None:
         return instance
 
     fake_model.side_effect = _make_instance
-    adapter.InfraDevice = fake_model  # ty: ignore[unresolved-attribute]
+    adapter.InfraDevice = fake_model  # ty: ignore[missing-attribute]
 
     ids = list(adapter.list_existing_ids("InfraDevice"))
     fake_endpoint.all.assert_called_once_with()

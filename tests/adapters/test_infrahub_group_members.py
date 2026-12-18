@@ -290,10 +290,10 @@ def _adapter(
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
-    adapter.InfraSite = InfraSite
-    adapter.InfraDevice = device_model
-    adapter.InfraDeviceGroup = InfraDeviceGroup
-    adapter.InfraGenericGroup = InfraGenericGroup
+    adapter.InfraSite = InfraSite  # ty: ignore[missing-attribute]
+    adapter.InfraDevice = device_model  # ty: ignore[missing-attribute]
+    adapter.InfraDeviceGroup = InfraDeviceGroup  # ty: ignore[missing-attribute]
+    adapter.InfraGenericGroup = InfraGenericGroup  # ty: ignore[missing-attribute]
 
     def _no_single_read(**kwargs: Any) -> None:  # noqa: ANN401
         msg = f"unexpected read of a single node: {kwargs}"

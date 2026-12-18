@@ -6,7 +6,7 @@ and a `List` attribute as `list[Any]`, whose order counts.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from diffsync import Adapter, DiffSyncModel
@@ -30,7 +30,7 @@ class Group(DiffSyncModelMixin, DiffSyncModel):
 
 class _Side(Adapter):
     Group = Group
-    top_level = ("Group",)
+    top_level: ClassVar[list[str]] = ["Group"]
 
 
 def _diff(source: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:

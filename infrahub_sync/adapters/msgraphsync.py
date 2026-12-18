@@ -26,11 +26,11 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 import structlog
-from azure.core.exceptions import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from azure.core.exceptions import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     AzureError,
     ClientAuthenticationError,
 )
-from azure.identity.aio import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from azure.identity.aio import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     ClientSecretCredential,
     DefaultAzureCredential,
 )
@@ -38,29 +38,29 @@ from diffsync import Adapter, DiffSyncModel
 from jinja2 import TemplateSyntaxError
 from jinja2 import meta as jinja2_meta
 from jinja2.nativetypes import NativeEnvironment
-from kiota_abstractions.api_error import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from kiota_abstractions.api_error import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     APIError,
 )
-from kiota_abstractions.base_request_configuration import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from kiota_abstractions.base_request_configuration import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     RequestConfiguration,
 )
-from kiota_authentication_azure.azure_identity_authentication_provider import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from kiota_authentication_azure.azure_identity_authentication_provider import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     AzureIdentityAuthenticationProvider,
 )
-from kiota_http.middleware.options import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from kiota_http.middleware.options import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     RetryHandlerOption,
 )
-from msgraph import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from msgraph import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     GraphRequestAdapter,
     GraphServiceClient,
 )
-from msgraph.generated.models.o_data_errors.o_data_error import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from msgraph.generated.models.o_data_errors.o_data_error import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     ODataError,
 )
-from msgraph.graph_request_adapter import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from msgraph.graph_request_adapter import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     options as sdk_default_options,
 )
-from msgraph_core import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+from msgraph_core import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     GraphClientFactory,
 )
 
@@ -68,9 +68,10 @@ from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin
 from infrahub_sync.adapters.utils import get_value
 
 if TYPE_CHECKING:
+    import builtins
     from collections.abc import Coroutine, Sequence
 
-    from kiota_abstractions.request_information import (  # ty: ignore[unresolved-import]  # pylint: disable=import-error  # optional dep, installed separately
+    from kiota_abstractions.request_information import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
         RequestInformation,
     )
     from typing_extensions import Self
@@ -1079,7 +1080,7 @@ class MsgraphsyncAdapter(DiffSyncMixin, Adapter):
             self._records_by_collection = self._run(self._read_all())
         return self._records_by_collection
 
-    def model_loader(self, model_name: str, model: type[MsgraphsyncModel]) -> None:
+    def model_loader(self, model_name: str, model: builtins.type[MsgraphsyncModel]) -> None:
         """Load the objects of one kind from the records of the collection its `schema_mapping` entry reads."""
         for entry, collection in self._entries:
             if entry.name != model_name:
@@ -1123,7 +1124,7 @@ class MsgraphsyncAdapter(DiffSyncMixin, Adapter):
         self,
         record: dict[str, Any],
         mapping: SchemaMappingModel,
-        model: type[MsgraphsyncModel],
+        model: builtins.type[MsgraphsyncModel],
         *,
         peers: Mapping[str, Mapping[str, str]],
         dropped: Counter[str],

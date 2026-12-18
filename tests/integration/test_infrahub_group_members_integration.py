@@ -141,7 +141,7 @@ def live_group() -> Iterator[tuple[InfrahubClientSync, str, list[str]]]:
         batch.add(task=node.save, node=node)
     for _ in batch.execute():
         pass
-    names = [node.name.value for node in nodes]
+    names = [node.name.value for node in nodes]  # ty: ignore[missing-union-attribute]
     group = client.create(kind="CoreStandardGroup", name=f"{prefix}-group", members=nodes[:-_REPLACED])
     group.save()
     try:
@@ -187,8 +187,8 @@ def _adapter(client: InfrahubClientSync) -> InfrahubAdapter:
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
-    adapter.TestGroupMemberProbe = TestGroupMemberProbe
-    adapter.CoreStandardGroup = CoreStandardGroup
+    adapter.TestGroupMemberProbe = TestGroupMemberProbe  # ty: ignore[missing-attribute]
+    adapter.CoreStandardGroup = CoreStandardGroup  # ty: ignore[missing-attribute]
     return adapter
 
 

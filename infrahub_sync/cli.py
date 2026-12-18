@@ -11,7 +11,8 @@ from infrahub_sdk import InfrahubClientSync
 from infrahub_sdk.exceptions import ServerNotResponsiveError
 
 from infrahub_sync.cache.locks import pipeline_lock
-from infrahub_sync.cache.sidecars import RunFile
+from infrahub_sync.cache.paths import run_dir as run_dir_for
+from infrahub_sync.cache.sidecars import RunFile, SchemaHashFile
 from infrahub_sync.utils import (
     find_missing_schema_model,
     get_all_sync,
@@ -311,6 +312,9 @@ def apply_cmd(
     verbosity_level = ctx.obj.get("verbosity", logging.INFO) if ctx.obj else logging.INFO
 
     with pipeline_lock(sync_instance.name):
+        # Read the schema sub-hash that `diff` stored with the cached plan before
+        # get_potenda_from_instance overwrites it with the hash of the live schema.
+        cached_hash_file = SchemaHashFile.load(run_dir_for(sync_instance.name, run_id) / "schema-sub-hash.txt")
         ptd = get_potenda_from_instance(
             sync_instance=sync_instance,
             branch=branch,
@@ -320,27 +324,18 @@ def apply_cmd(
         if ptd.run_dir is None:  # get_potenda_from_instance always allocates one
             msg = "get_potenda_from_instance did not allocate a run_dir"
             raise RuntimeError(msg)
+        # Refuse a cached plan that was built against a different schema than the
+        # destination has now. The check is skipped when either hash is unknown.
+        current = ptd.schema_subhash
+        if cached_hash_file.value and current and cached_hash_file.value != current:
+            cached_hash_file.save()  # keep the plan's hash so a later apply is refused too
+            print_error_and_abort(
+                f"Cached plan was built against schema-sub-hash {cached_hash_file.value!r} but "
+                f"the destination is now at {current!r}. Re-run `diff` to "
+                "rebuild the plan."
+            )
         run_file = RunFile(path=ptd.run_dir / "run.json", status="running", mode="apply")
         run_file.save()
-        # Check that the cached plan was built against the same schema we
-        # would build against now. Plan 2 will provide _resolve_infrahub_schema;
-        # until then this check is a no-op.
-        try:
-            from infrahub_sync.cache import compute_schema_subhash
-            from infrahub_sync.cache.sidecars import SchemaHashFile
-            from infrahub_sync.utils import _resolve_infrahub_schema  # ty: ignore[unresolved-import]
-
-            schema = _resolve_infrahub_schema(sync_instance, branch=branch)
-            current = compute_schema_subhash(sync_instance, schema)
-            cached = SchemaHashFile.load(ptd.run_dir / "schema-sub-hash.txt").value
-            if cached and cached != current:
-                print_error_and_abort(
-                    f"Cached plan was built against schema-sub-hash {cached!r} but "
-                    f"the destination is now at {current!r}. Re-run `diff` to "
-                    "rebuild the plan."
-                )
-        except ImportError:
-            pass  # Plan 2 resolver not available yet
         try:
             ptd.apply_plan()
             run_file.status = "applied"
