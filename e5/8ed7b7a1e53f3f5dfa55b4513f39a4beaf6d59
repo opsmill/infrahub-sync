@@ -1,0 +1,44 @@
+tests/service/test_serve_site.py
+  s_3ae4c5b0f44316::t_586a5f43173dc4 148
+  s_3ae4c5b0f44316::t_8bf5c378cb5437 93
+  s_3ae4c5b0f44316::t_82b8789b9474b4 126-147,149-150
+tests/service/test_web_site.py
+  s_3ae4c5b0f44316::t_a5dff50ed412e6 21,469-544
+dev/adr/0043-the-web-interface-is-served-at-the-root-and-the-api-under-api.md
+  s_3ae4c5b0f44316::t_2d0a681cf5d98c 8-10
+dev/specs/040-prometheus-metrics/tasks.md
+  s_3ae4c5b0f44316::t_c518d3475c48d5 37-41
+infrahub_sync/service/settings.py
+  s_3ae4c5b0f44316::t_692f81bff92d39 156-159,166,168-172,589
+infrahub_sync/service/serve.py
+  s_3ae4c5b0f44316::t_692f81bff92d39 37,59,65,83-84,363-364,372-377,383,387-394,409-410,417,429-433,435
+  s_3ae4c5b0f44316::t_d2e3b9b0c43597 434
+tests/service/test_serve_required_settings.py
+  s_3ae4c5b0f44316::t_0ad254fa2cee48 22,25,38,153-177
+dev/adr/0076-the-sync-service-serves-prometheus-metrics-at-metrics.md
+  s_3ae4c5b0f44316::t_5d01b3c80b4648 1-47,50-58
+  s_3ae4c5b0f44316::t_2d0a681cf5d98c 48-49,59-60
+infrahub_sync/service/metrics.py
+  s_3ae4c5b0f44316::t_3dab774a9d16a7 1-103
+infrahub_sync/service/web.py
+  s_3ae4c5b0f44316::t_610d474a313e99 9-11,41,45,52-53,60-61,147,154-174,181-182,269-279
+  s_3ae4c5b0f44316::t_979cc4dbf95be7 7-8
+dev/adr/README.md
+  s_3ae4c5b0f44316::t_2d0a681cf5d98c 139,276-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e58ed7b7a1e53f3f5dfa55b4513f39a4beaf6d59",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
