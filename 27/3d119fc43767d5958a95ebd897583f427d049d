@@ -1,0 +1,21 @@
+dev/specs/040-prometheus-metrics/tasks.md
+  s_3ae4c5b0f44316::t_22d6b3d3021388 130-133
+dev/specs/040-prometheus-metrics/measurements/quickstart-run.md
+  s_3ae4c5b0f44316::t_5bda333fcc2322 1-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "273d119fc43767d5958a95ebd897583f427d049d",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
