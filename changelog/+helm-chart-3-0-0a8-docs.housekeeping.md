@@ -1,0 +1,1 @@
+The Kubernetes sections of the documentation describe the Helm chart of opsmill/infrahub-helm#129, which deploys Infrahub Sync 3.0.0a8 by default: the adapter volumes, the `runtime` and `proxy` values, `settings.automaticResume`, the health settings, and how to read the health check on Kubernetes.
