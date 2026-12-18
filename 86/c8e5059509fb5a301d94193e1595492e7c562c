@@ -1,0 +1,25 @@
+docs/docs/reference/service-settings.mdx
+  s_3ae4c5b0f44316::t_ab3e8d17431fdf 141
+docs/docs/deploy/observe/metrics.mdx
+  s_3ae4c5b0f44316::t_ab3e8d17431fdf 183-184,186-187
+docker-compose.yml
+  s_3ae4c5b0f44316::t_ab3e8d17431fdf 218
+development/docker-compose.yml
+  s_3ae4c5b0f44316::t_ab3e8d17431fdf 305-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "86c8e5059509fb5a301d94193e1595492e7c562c",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
