@@ -27,6 +27,18 @@ logger = logging.getLogger(__name__)
 loop = asyncio.new_event_loop()
 
 
+def _is_subnet_of(
+    network: ipaddress.IPv4Network | ipaddress.IPv6Network,
+    prefix: ipaddress.IPv4Network | ipaddress.IPv6Network,
+) -> bool:
+    """Return whether `network` is inside `prefix`; an IPv4 network is never inside an IPv6 prefix, and the reverse."""
+    if isinstance(network, ipaddress.IPv4Network) and isinstance(prefix, ipaddress.IPv4Network):
+        return network.subnet_of(prefix)
+    if isinstance(network, ipaddress.IPv6Network) and isinstance(prefix, ipaddress.IPv6Network):
+        return network.subnet_of(prefix)
+    return False
+
+
 class SlurpitsyncAdapter(DiffSyncMixin, Adapter):
     type = "Slurpitsync"
 
@@ -141,8 +153,7 @@ class SlurpitsyncAdapter(DiffSyncMixin, Adapter):
                 return None
 
             for prefix in precomputed_filtered_networks:
-                # TODO: subnet_of raises TypeError when the address and the prefix use different IP versions.
-                if network.subnet_of(prefix["network"]):  # ty: ignore[invalid-argument-type]
+                if _is_subnet_of(network, prefix["network"]):
                     entry["prefix"] = str(prefix["network"])
                     entry["vrf"] = prefix["Vrf"]
                     break
