@@ -597,7 +597,7 @@ def resolve_peer_node(
     # Check if the node from store has incomplete attributes and needs re-fetching
     if peer_node and fallback and client and schemas is not None:
         peer_node_schema = schemas.get(peer_node.get_kind())
-        if peer_node_schema is not None and not _node_is_complete(peer_node, peer_node_schema):
+        if peer_node_schema is not None and not _node_has_complete_attributes(peer_node, peer_node_schema):
             peer_node = client.get(id=key, kind=peer_node.get_kind(), populate_store=True)
 
     if not peer_node and fallback and client is not None:
