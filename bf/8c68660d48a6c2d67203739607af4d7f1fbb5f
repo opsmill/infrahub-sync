@@ -1,0 +1,49 @@
+tests/product_store/test_run_metrics.py
+  s_3ae4c5b0f44316::t_52fb11db4f2735 480-492
+tests/product_store/test_run_metrics_postgresql.py
+  s_3ae4c5b0f44316::t_52fb11db4f2735 113-115,117-123,125-126,128-131,134-135
+  s_3ae4c5b0f44316::t_e8438902d3ffbc 11,34-35,37-46,53,55-57,116,124
+  s_3ae4c5b0f44316::t_ee8b10e3fd28d3 17,127,132-133
+infrahub_sync/service/metrics.py
+  s_3ae4c5b0f44316::t_d6bba4fc699e78 65,78-87,115-118,123,188,192,273-277,317,353-359,401-402,405-409,414-430,433-435,443,445-453,456-459,461-462,467-472,478
+  s_3ae4c5b0f44316::t_cfd603648192fe 436-438
+dev/specs/040-prometheus-metrics/research.md
+  s_3ae4c5b0f44316::t_de41e679453e03 152-170
+dev/specs/040-prometheus-metrics/spec.md
+  s_3ae4c5b0f44316::t_de41e679453e03 278-279,281-282
+infrahub_sync/service/serve.py
+  s_3ae4c5b0f44316::t_0eb07de7c4d98c 37,378,381-390,392
+infrahub_sync/product_store/store.py
+  s_3ae4c5b0f44316::t_7afa1055533d31 1490-1492,3087-3089,3098-3102,3105-3110,8723-8725,8730-8731,8733-8735
+dev/specs/040-prometheus-metrics/contracts/metrics.md
+  s_3ae4c5b0f44316::t_de41e679453e03 23,56
+  s_3ae4c5b0f44316::t_71b16432e3ab0d 26-28
+tests/service/test_metrics_runs.py
+  s_3ae4c5b0f44316::t_f2ea8097226344 59
+  s_3ae4c5b0f44316::t_914d8763608094 155-157,161-164,168-173,178-179,184,510-525,527-545,547-564,566-567,569-570,572-593,595-615,621,630,632-633,638
+  s_3ae4c5b0f44316::t_3ce218fb218109 158-160,165-167,174-177,180-183,185,526,546,565,568,571,594,616-620,622-629,631,634-637,639
+  s_3ae4c5b0f44316::t_bc9ad304c3b21a 640-641
+dev/specs/040-prometheus-metrics/data-model.md
+  s_3ae4c5b0f44316::t_de41e679453e03 83-90
+docs/docs/deploy/observe/metrics.mdx
+  s_3ae4c5b0f44316::t_71b16432e3ab0d 108,136-143,304-308,311-313
+tests/service/test_serve_site.py
+  s_3ae4c5b0f44316::t_a8f2ef2aae77d1 6,18
+  s_3ae4c5b0f44316::t_f2ea8097226344 153-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf8c68660d48a6c2d67203739607af4d7f1fbb5f",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
