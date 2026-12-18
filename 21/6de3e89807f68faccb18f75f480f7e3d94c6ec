@@ -1,0 +1,33 @@
+changelog/+apply-schema-check.fixed.md
+  s_150996603f1e2a::t_66d5c41eeebd16 1
+tests/test_cli_apply_schema_check.py
+  s_150996603f1e2a::t_09a8f1115201b1 1-69
+infrahub_sync/cli.py
+  s_3ae4c5b0f44316::t_b5d6c44fd7b9ed 14-15,315-317,327-336
+infrahub_sync/potenda/__init__.py
+  s_150996603f1e2a::t_9ecb81b672f338 169-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "216de3e89807f68faccb18f75f480f7e3d94c6ec",
+  "prompts": {},
+  "sessions": {
+    "s_150996603f1e2a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8218ec1b-1899-46f0-aa24-86ac12f82943",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
