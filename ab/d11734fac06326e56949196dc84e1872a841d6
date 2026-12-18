@@ -1,0 +1,19 @@
+infrahub_sync/testcontainers/docker-compose.yml
+  s_38972ea5dea52f::t_fe19dcdd871d72 218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "abd11734fac06326e56949196dc84e1872a841d6",
+  "prompts": {},
+  "sessions": {
+    "s_38972ea5dea52f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-afbac3ad3e2f86368",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
