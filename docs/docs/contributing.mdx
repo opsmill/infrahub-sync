@@ -64,7 +64,7 @@ Before committing any changes, run the following commands in order:
 
 ```bash
 uv run invoke format    # Format code with ruff
-uv run invoke lint      # Lint code with ruff and pylint
+uv run invoke lint      # Lint code with rumdl, ruff, yamllint, and ty
 uv run mypy infrahub_sync/ --ignore-missing-imports
 ```
 
@@ -171,7 +171,7 @@ Common tasks:
 |------|-------------|
 | `linter.format-ruff` | Format Python code with ruff |
 | `linter.lint-ruff` | Lint Python code with ruff |
-| `linter.lint-pylint` | Lint Python code with pylint |
+| `linter.lint-pylint` | Lint Python code with pylint (opt-in, not part of `lint`) |
 | `linter.lint-yaml` | Lint YAML files with yamllint |
 | `docs.generate` | Generate CLI documentation |
 | `docs.docusaurus` | Build documentation website |

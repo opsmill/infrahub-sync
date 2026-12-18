@@ -9,12 +9,11 @@ CURRENT_DIRECTORY = Path(__file__).parent.resolve()
 MAIN_DIRECTORY = "."
 
 
-@task(name="format")
+@task(name="lint")
 def lint_all(context: Context) -> None:
-    """This will run all linter."""
+    """Run the linters that CI enforces. Pylint is opt-in via `lint-pylint`."""
 
     lint_ruff(context)
-    lint_pylint(context)
     lint_yaml(context)
     lint_ty(context)
 
@@ -48,8 +47,8 @@ def lint_ruff(context: Context) -> None:
     """This will run ruff."""
 
     print(f" - [{NAMESPACE}] Check code with ruff")
-    exec_cmd = f"ruff format --check --diff {MAIN_DIRECTORY} &&"
-    exec_cmd += f"ruff check --diff {MAIN_DIRECTORY}"
+    exec_cmd = f"ruff format --check --diff {MAIN_DIRECTORY} && "
+    exec_cmd += f"ruff check {MAIN_DIRECTORY}"
     with context.cd(ESCAPED_REPO_PATH):
         context.run(exec_cmd)
 
@@ -64,7 +63,7 @@ def lint_yaml(context: Context) -> None:
     """This will run yamllint to validate formatting of all yaml files."""
 
     print(f" - [{NAMESPACE}] Format yaml with yamllint")
-    exec_cmd = f"yamllint {MAIN_DIRECTORY}"
+    exec_cmd = f"yamllint -s {MAIN_DIRECTORY}"
     context.run(exec_cmd, pty=True)
 
 

@@ -156,8 +156,10 @@ Run in order before committing; all code MUST pass these before merge:
 ```bash
 uv sync
 uv run invoke format
-uv run invoke lint   # ruff → pylint → yamllint → ty
+uv run invoke lint   # rumdl → ruff → yamllint → ty (matches CI)
 ```
+
+Pylint is not part of `invoke lint` or CI; run it on demand with `uv run invoke linter.lint-pylint`.
 
 New code is Ruff-clean and typed where touched. `ty` MUST exit clean with no overrides.
 
