@@ -1,0 +1,21 @@
+dev/specs/040-prometheus-metrics/spec.md
+  s_3ae4c5b0f44316::t_98bbe7058d6af5 1-303
+dev/specs/040-prometheus-metrics/checklists/requirements.md
+  s_3ae4c5b0f44316::t_192b219d5678c8 1-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cf6378108ebed7cddcb7ceb09fd7fc892b45609f",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4c5b0f44316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf672d5-a412-4612-84df-9b9e6a1b548c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
