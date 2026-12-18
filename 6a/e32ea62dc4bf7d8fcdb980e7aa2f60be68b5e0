@@ -1,0 +1,25 @@
+tests/adapters/test_slurpitsync_subnet.py
+  s_150996603f1e2a::t_bb31e8da14dcab 1-17,19-35,37
+  s_150996603f1e2a::t_766c7ce1ff98e4 18
+  s_150996603f1e2a::t_aef20dc35f35ce 36
+changelog/+slurpit-mixed-ip-versions.fixed.md
+  s_150996603f1e2a::t_66d5c41eeebd16 1
+infrahub_sync/adapters/slurpitsync.py
+  s_150996603f1e2a::t_45e6339a2a1cd1 30-41,156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6ae32ea62dc4bf7d8fcdb980e7aa2f60be68b5e0",
+  "prompts": {},
+  "sessions": {
+    "s_150996603f1e2a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8218ec1b-1899-46f0-aa24-86ac12f82943",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
