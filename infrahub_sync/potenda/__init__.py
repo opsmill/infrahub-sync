@@ -166,6 +166,11 @@ class Potenda:
         if self.flags == DiffSyncFlags.NONE:
             self.flags = DiffSyncFlags.SKIP_UNMATCHED_DST
 
+    @property
+    def schema_subhash(self) -> str:
+        """Return the schema sub-hash of this run, or an empty string when the schema was not available."""
+        return self._schema_subhash
+
     def _print_callback(self, stage: str, elements_processed: int, total_models: int):
         """Callback for DiffSync progress tracking."""
         if self.show_progress:
