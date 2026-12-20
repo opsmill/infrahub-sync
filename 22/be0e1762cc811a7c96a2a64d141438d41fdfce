@@ -1,0 +1,23 @@
+.claude/hooks/on-stop.sh
+  s_016da5725d3d02::t_bc6445d1cc1f64 1-26
+.claude/settings.json
+  s_016da5725d3d02::t_ed8e94d348cc1e 13-23
+scripts/check.sh
+  s_016da5725d3d02::t_cceda1da63e412 1-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "22be0e1762cc811a7c96a2a64d141438d41fdfce",
+  "prompts": {},
+  "sessions": {
+    "s_016da5725d3d02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65e1db2b-db62-4b65-9cdb-de05ca44a089",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
