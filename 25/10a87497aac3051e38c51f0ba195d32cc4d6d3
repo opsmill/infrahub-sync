@@ -1,0 +1,59 @@
+.github/workflows/trigger-pr-stable.yml
+  s_016da5725d3d02::t_8f86924ef4408c 10-12,14-26
+.github/workflows/workflow-linter.yml
+  s_016da5725d3d02::t_f16df1e8e3dcdb 121,151
+tests/adapters/test_webex_examples.py
+  s_016da5725d3d02::t_f16df1e8e3dcdb 68-69
+changelog/+lint-with-ruff-ty-rumdl.housekeeping.md
+  s_016da5725d3d02::t_18d7c32c41db32 1
+dev/constitution.md
+  s_016da5725d3d02::t_55f01fbfd89d73 159
+infrahub_sync/adapters/genericrestapi.py
+  s_016da5725d3d02::t_b9ec01b7ea01ac 224
+infrahub_sync/adapters/infrahub.py
+  s_016da5725d3d02::t_8038c941e778bd 394,513,1096,1115
+infrahub_sync/adapters/ipfabricsync.py
+  s_016da5725d3d02::t_1d640e1dfbd062 99,102
+infrahub_sync/adapters/msgraphsync.py
+  s_016da5725d3d02::t_6d8a7fa8a8b815 29,33,41,44,47,50,53,57,60,63,75
+infrahub_sync/adapters/nautobot.py
+  s_016da5725d3d02::t_a9fa6e56791ba5 231
+infrahub_sync/adapters/netbox.py
+  s_016da5725d3d02::t_5f495ee7ffaa52 189
+infrahub_sync/adapters/webex_client.py
+  s_016da5725d3d02::t_7a7ed65dcdebec 86
+tests/adapters/test_infrahub_batched_writes.py
+  s_016da5725d3d02::t_7a0f3610a90f76 161
+tests/adapters/test_infrahub_field_selection.py
+  s_016da5725d3d02::t_725ee20eb54f2d 305,637,704
+tests/adapters/test_infrahub_group_members.py
+  s_016da5725d3d02::t_0af1d5dd0803d6 275
+tests/adapters/test_infrahub_model_loader_lookup.py
+  s_016da5725d3d02::t_c7683c0d6d2aea 101
+tests/adapters/test_infrahub_parallel_peer_reads.py
+  s_016da5725d3d02::t_0b09c9280de756 178
+tests/adapters/test_infrahub_parallel_reads.py
+  s_016da5725d3d02::t_7713cda662bca2 245,297
+tests/adapters/test_infrahub_peer_identifier.py
+  s_016da5725d3d02::t_a422616ab5cb25 81
+tests/integration/test_infrahub_group_members_integration.py
+  s_016da5725d3d02::t_ca3813f2bd0622 161
+tests/integration/test_infrahub_incremental_integration.py
+  s_016da5725d3d02::t_4ff607540c847f 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2510a87497aac3051e38c51f0ba195d32cc4d6d3",
+  "prompts": {},
+  "sessions": {
+    "s_016da5725d3d02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65e1db2b-db62-4b65-9cdb-de05ca44a089",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
