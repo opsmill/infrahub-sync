@@ -1,0 +1,21 @@
+REVIEW.md
+  s_016da5725d3d02::t_36bfe2e5e04ae4 1-18
+AGENTS.md
+  s_016da5725d3d02::t_8002d8c4503d16 27,30-32,34,54-63,65-72,183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f8b516b7286edfd186f0866780a4e04cee45475d",
+  "prompts": {},
+  "sessions": {
+    "s_016da5725d3d02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65e1db2b-db62-4b65-9cdb-de05ca44a089",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
