@@ -10,8 +10,12 @@ source:
         page_size: 100
       WebexWorkspace:
         page_size: 1000
+        # Drop workspaces whose location was not loaded, instead of creating them without it.
+        skip_unresolved_references: true
       WebexDevice:
         page_size: 100
+        # Drop devices whose workspace was not loaded, including workspaces dropped above.
+        skip_unresolved_references: true
 destination:
   name: infrahub
   settings:

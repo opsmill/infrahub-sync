@@ -1,0 +1,1 @@
+The Webex inventory example now sets `skip_unresolved_references: true` on workspaces and devices, so records whose location or workspace was not loaded are dropped with a warning instead of being created without that peer.
