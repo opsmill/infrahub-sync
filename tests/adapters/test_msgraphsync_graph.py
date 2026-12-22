@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import ssl
@@ -703,3 +704,206 @@ def test_url_template_without_user_cast_stops_before_any_request(monkeypatch: py
         read_members(router, GROUP_ID)
 
     assert router.requests == []
+
+
+async def read_batch(
+    router: GraphRouter, *, max_retries: int = 2, count: int = 2
+) -> tuple[dict[str, list[str]], MsgraphClient]:
+    """Read invented groups through the actual authenticated batch transport."""
+    async with MsgraphClient(
+        make_settings(max_retries=max_retries), transport=router.transport, credential=FakeCredential()
+    ) as graph:
+        return await graph.batched_user_member_ids([graph_id(100 + index) for index in range(count)]), graph
+
+
+@pytest.mark.parametrize("status", [429, 502, 503, 504])
+async def test_batch_retries_only_failed_subresponse_with_retry_after(status: int, sleeps: SleepRecorder) -> None:
+    router = GraphRouter()
+    router.add_members(graph_id(100), [member_record(graph_id(1))])
+    router.add_members(graph_id(101), [member_record(graph_id(2))])
+    router.add_error(router.members_path(graph_id(100)), status, headers={"retry-after": "7"})
+
+    ids, graph = await read_batch(router)
+
+    assert ids == {graph_id(100): [graph_id(1)], graph_id(101): [graph_id(2)]}
+    assert sleeps.waits == [7.0]
+    assert len(router.requests_for("/$batch")) == 2
+    assert [router.relative_path(request) for request in router.subrequests].count(
+        router.members_path(graph_id(101))
+    ) == 1
+    assert graph.requests == graph.batch_calls == 2
+    assert graph.retries == 1
+    assert graph.member_requests == 3
+
+
+async def test_batch_403_preserves_permission_error_and_hidden_membership_hint() -> None:
+    router = GraphRouter()
+    router.add_error(
+        router.members_path(graph_id(100)), 403, code="Authorization_RequestDenied", message="Invented refusal"
+    )
+
+    with pytest.raises(MsgraphPermissionError) as excinfo:
+        await read_batch(router, count=1)
+
+    assert excinfo.value.status == 403
+    assert excinfo.value.code == "Authorization_RequestDenied"
+    assert "Member.Read.Hidden" in str(excinfo.value)
+    assert "GroupMember.Read.All" in str(excinfo.value)
+    assert router.members_path(graph_id(100)) in str(excinfo.value)
+
+
+async def test_batch_subresponse_exhausts_retry_budget(sleeps: SleepRecorder) -> None:
+    router = GraphRouter()
+    for _ in range(3):
+        router.add_error(router.members_path(graph_id(100)), 503)
+
+    with pytest.raises(MsgraphRequestError, match="after 2 retries"):
+        await read_batch(router, count=1)
+
+    assert sleeps.waits == [FALLBACK_RETRY_SECONDS, 2 * FALLBACK_RETRY_SECONDS]
+    assert len(router.requests) == 3
+
+
+async def test_batch_retry_after_above_limit_is_refused(sleeps: SleepRecorder) -> None:
+    router = GraphRouter()
+    router.add_error(router.members_path(graph_id(100)), 429, headers={"Retry-After": str(MAX_RETRY_WAIT_SECONDS + 1)})
+
+    with pytest.raises(MsgraphRequestError, match="more than the adapter waits"):
+        await read_batch(router, count=1)
+
+    assert sleeps.waits == []
+    assert len(router.requests) == 1
+
+
+async def test_batch_envelope_retry_counts_actual_calls(sleeps: SleepRecorder) -> None:
+    router = GraphRouter()
+    router.add_error("/$batch", 503, headers={"Retry-After": "3"})
+    router.add_members(graph_id(100), [member_record(graph_id(1))])
+
+    ids, graph = await read_batch(router, count=1)
+
+    assert ids == {graph_id(100): [graph_id(1)]}
+    assert sleeps.waits == [3.0]
+    assert graph.batch_calls == graph.requests == 2
+    assert graph.member_requests == 2
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"responses": []},
+        {"responses": [{"id": "0", "status": 200, "body": {"value": []}}] * 2},
+        {"responses": [{"id": "0", "body": {"value": []}}, {"id": "1", "status": 200, "body": {"value": []}}]},
+        {"responses": [{"id": "0", "status": 200, "body": {}}, {"id": "1", "status": 200, "body": {"value": []}}]},
+    ],
+)
+async def test_invalid_batch_response_fails_explicitly(body: dict[str, Any]) -> None:
+    router = GraphRouter()
+    router.add_body("/$batch", json.dumps(body).encode())
+
+    with pytest.raises(MsgraphRequestError, match="Microsoft Graph returned"):
+        await read_batch(router)
+
+
+async def test_batch_continuation_outside_graph_is_refused() -> None:
+    router = GraphRouter()
+    router.add_body(
+        "/$batch",
+        json.dumps(
+            {
+                "responses": [
+                    {
+                        "id": "0",
+                        "status": 200,
+                        "body": {
+                            "value": [],
+                            "@odata.nextLink": "https://example.com/members",
+                        },
+                    }
+                ]
+            }
+        ).encode(),
+    )
+
+    with pytest.raises(MsgraphRequestError, match="outside the configured Graph endpoint"):
+        await read_batch(router, count=1)
+
+    assert len(router.requests) == 1
+
+
+async def test_batch_retry_budget_resets_for_each_continuation(sleeps: SleepRecorder) -> None:
+    router = GraphRouter()
+    path = router.members_path(graph_id(100))
+    bodies = [
+        {"id": "0", "status": 429, "headers": {"Retry-After": "2"}, "body": {"error": {}}},
+        {
+            "id": "0",
+            "status": 200,
+            "body": {"value": [member_record(graph_id(1))], "@odata.nextLink": f"{router.base_url}{path}?$skiptoken=1"},
+        },
+        {"id": "0", "status": 503, "headers": {"Retry-After": "3"}, "body": {"error": {}}},
+        {"id": "0", "status": 200, "body": {"value": [member_record(graph_id(2))]}},
+    ]
+    for body in bodies:
+        router.add_body("/$batch", json.dumps({"responses": [body]}).encode())
+
+    ids, graph = await read_batch(router, count=1, max_retries=1)
+
+    assert ids == {graph_id(100): [graph_id(1), graph_id(2)]}
+    assert sleeps.waits == [2.0, 3.0]
+    assert graph.batch_calls == 4
+    assert graph.retries == 2
+
+
+async def test_batch_zero_retries_refuses_first_transient_response(sleeps: SleepRecorder) -> None:
+    router = GraphRouter()
+    router.add_error(router.members_path(graph_id(100)), 504)
+
+    with pytest.raises(MsgraphRequestError, match="after 0 retries"):
+        await read_batch(router, count=1, max_retries=0)
+
+    assert sleeps.waits == []
+    assert len(router.requests) == 1
+
+
+def queue_batch_subresponse(router: GraphRouter, response: dict[str, Any]) -> None:
+    """Queue one `$batch` answer that holds this single sub-response."""
+    router.add_body("/$batch", json.dumps({"responses": [response]}).encode())
+
+
+# `$batch` returns an error sub-response without a body, with a null body, or with a base64 string body when the
+# content is not JSON, such as a gateway error page.
+ERROR_BODY_CASES = {
+    "missing": {},
+    "null": {"body": None},
+    "base64": {"body": base64.b64encode(b"<html>Service Unavailable</html>").decode()},
+}
+
+
+@pytest.mark.parametrize("error_body", ERROR_BODY_CASES.values(), ids=ERROR_BODY_CASES.keys())
+async def test_batch_retries_503_subresponse_without_object_body(
+    error_body: dict[str, Any], sleeps: SleepRecorder
+) -> None:
+    router = GraphRouter()
+    queue_batch_subresponse(router, {"id": "0", "status": 503, "headers": {"Retry-After": "4"}, **error_body})
+    queue_batch_subresponse(router, {"id": "0", "status": 200, "body": {"value": [member_record(graph_id(1))]}})
+
+    ids, graph = await read_batch(router, count=1)
+
+    assert ids == {graph_id(100): [graph_id(1)]}
+    assert sleeps.waits == [4.0]
+    assert graph.batch_calls == 2
+    assert graph.retries == 1
+
+
+async def test_parent_group_check_reports_404_subresponse_without_body_as_not_found() -> None:
+    router = GraphRouter()
+    queue_batch_subresponse(router, {"id": "0", "status": 404, "headers": {}})
+
+    async with MsgraphClient(make_settings(), transport=router.transport, credential=FakeCredential()) as graph:
+        parents, not_found = await graph.groups_with_group_members([graph_id(100)])
+
+    assert parents == set()
+    assert not_found == {graph_id(100)}
+    assert len(router.requests_for("/$batch")) == 1

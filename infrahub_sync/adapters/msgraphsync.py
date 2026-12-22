@@ -2,7 +2,7 @@
 
 The adapter builds every request with the `msgraph-sdk` request builders and reads the raw JSON
 body, so records keep the Graph property names (`displayName`, `userPrincipalName`) that the
-`schema_mapping` entries name. It sends `GET` requests only.
+`schema_mapping` entries name. Reads use `GET`, including GET-only JSON batches.
 
 `msgraph-sdk` and `azure-identity` are optional dependencies:
 `pip install msgraph-sdk azure-identity`.
@@ -44,6 +44,12 @@ from kiota_abstractions.api_error import (  # ty: ignore[import-not-found]  # py
 from kiota_abstractions.base_request_configuration import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     RequestConfiguration,
 )
+from kiota_abstractions.method import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
+    Method,
+)
+from kiota_abstractions.request_information import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
+    RequestInformation,
+)
 from kiota_authentication_azure.azure_identity_authentication_provider import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
     AzureIdentityAuthenticationProvider,
 )
@@ -69,11 +75,8 @@ from infrahub_sync.adapters.utils import get_value
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Coroutine, Sequence
+    from collections.abc import Callable, Coroutine, Sequence
 
-    from kiota_abstractions.request_information import (  # ty: ignore[import-not-found]  # pylint: disable=import-error  # optional dep, installed separately
-        RequestInformation,
-    )
     from typing_extensions import Self
 
     from infrahub_sync import SchemaMappingModel, SyncAdapter, SyncConfig
@@ -91,6 +94,13 @@ log = structlog.wrap_logger(
 
 USERS = "users"
 GROUPS = "groups"
+EXPANDED_MEMBER_LIMIT = 20
+BATCH_SIZE = 20
+USER_ODATA_TYPE = "#microsoft.graph.user"
+GROUP_ODATA_TYPE = "#microsoft.graph.group"
+# A Microsoft 365 group has this value in `groupTypes`. It cannot contain groups, and Graph refuses the group cast on
+# its members with HTTP 400 Request_UnsupportedQuery.
+UNIFIED_GROUP_TYPE = "Unified"
 RESOURCES = (USERS, GROUPS)
 # A collection cannot use these names: they already mean an unfiltered read of the resource.
 RESERVED_COLLECTION_NAMES = frozenset(RESOURCES)
@@ -140,7 +150,7 @@ ALLOWED_SETTINGS = (
     "select",
     "collections",
 )
-COLLECTION_KEYS = ("resource", "filter", "advanced_query", "member_of")
+COLLECTION_KEYS = ("resource", "filter", "advanced_query", "member_of", "exclude_parent_groups")
 ERROR_MAPPING = {"XXX": ODataError}
 
 # Retry waits go through this module attribute so that tests can replace it.
@@ -193,6 +203,8 @@ class Collection:
     filter: str | None = None
     advanced_query: bool = False
     member_of: str | None = None
+    # Leave out the groups that have at least one group as a direct member (parent groups of nested groups).
+    exclude_parent_groups: bool = False
 
 
 @dataclass(frozen=True)
@@ -413,8 +425,20 @@ def _collection(name: Any, body: Any) -> Collection:
         if resource != USERS:
             msg = f"Setting '{where}.member_of' is allowed only with resource 'users', got {resource!r}."
             raise MsgraphConfigError(msg)
+    exclude_parent_groups = body.get("exclude_parent_groups", False)
+    if not isinstance(exclude_parent_groups, bool):
+        msg = f"Setting '{where}.exclude_parent_groups' must be true or false, got {exclude_parent_groups!r}."
+        raise MsgraphConfigError(msg)
+    if exclude_parent_groups and resource != GROUPS:
+        msg = f"Setting '{where}.exclude_parent_groups' is allowed only with resource 'groups', got {resource!r}."
+        raise MsgraphConfigError(msg)
     return Collection(
-        name=name, resource=resource, filter=query_filter or None, advanced_query=advanced_query, member_of=member_of
+        name=name,
+        resource=resource,
+        filter=query_filter or None,
+        advanced_query=advanced_query,
+        member_of=member_of,
+        exclude_parent_groups=exclude_parent_groups,
     )
 
 
@@ -433,7 +457,7 @@ class MsgraphClient:
 
     Use it as an async context manager: leaving it closes the HTTP client and the credential.
     `requests` counts every request sent (retries included), `retries` the waits after HTTP 429,
-    502, 503 or 504, and `member_requests` the requests sent to read group members.
+    502, 503 or 504, and `member_requests` the member operations attempted, including batch subrequests.
     """
 
     def __init__(
@@ -447,6 +471,7 @@ class MsgraphClient:
         self.requests = 0
         self.retries = 0
         self.member_requests = 0
+        self.batch_calls = 0
         self._transport = transport
         self._credential: Any | None = credential
         self._http: httpx.AsyncClient | None = None
@@ -492,7 +517,9 @@ class MsgraphClient:
                 if inspect.isawaitable(result):
                     await result
 
-    async def list_collection(self, collection: Collection, select: Sequence[str]) -> list[dict[str, Any]]:
+    async def list_collection(
+        self, collection: Collection, select: Sequence[str], *, expand_members: bool = False
+    ) -> list[dict[str, Any]]:
         """Return every record of a collection, following `@odata.nextLink` until the last page."""
         builder = self.sdk.users if collection.resource == USERS else self.sdk.groups
         if collection.member_of:
@@ -508,10 +535,11 @@ class MsgraphClient:
                 top=self.settings.page_size,
                 filter=collection.filter or None,
                 count=True if eventual else None,
+                expand=["members($select=id)"] if expand_members else None,
             )
         )
         if collection.member_of:
-            _qualify_user_cast(info)
+            _qualify_cast(info, "user")
         try:
             return await self._read_pages(builder, info, eventual=eventual, member=bool(collection.member_of))
         except MsgraphRequestError as exc:
@@ -533,9 +561,185 @@ class MsgraphClient:
         info = builder.to_get_request_information(
             _request_configuration(builder, select=["id"], top=self.settings.page_size, count=True)
         )
-        _qualify_user_cast(info)
+        _qualify_cast(info, "user")
         members = await self._read_pages(builder, info, eventual=True, member=True)
         return sorted({str(member["id"]) for member in members if member.get("id") is not None})
+
+    async def batched_user_member_ids(self, group_ids: Sequence[str]) -> dict[str, list[str]]:
+        """Read full direct memberships in batches of at most 20, retrying failed pages independently."""
+        ids: dict[str, set[str]] = {group_id: set() for group_id in group_ids}
+
+        def collect(group_id: str, body: dict[str, Any]) -> RequestInformation | None:
+            ids[group_id].update(str(value["id"]) for value in _member_values(body) if value.get("id") is not None)
+            next_link = body.get("@odata.nextLink")
+            if not next_link:
+                return None
+            self._batch_url(next_link)
+            builder = self._user_members(group_id, transitive=False)
+            return builder.with_url(next_link).to_get_request_information()
+
+        await self._read_batched(
+            [
+                (group_id, self._first_member_page(self._user_members(group_id, transitive=False), "user"))
+                for group_id in ids
+            ],
+            collect,
+        )
+        return {group_id: sorted(members) for group_id, members in ids.items()}
+
+    async def groups_with_group_members(self, group_ids: Sequence[str]) -> tuple[set[str], set[str]]:
+        """Return the IDs of the groups that have at least one group as a direct member, and of the groups not found.
+
+        Each group needs one request in a batch of at most 20: it asks for one member through the group cast,
+        `/members/microsoft.graph.group`. A page with a member answers; an empty page with a next link is followed,
+        because Graph may return empty pages before the last one. Graph answers HTTP 404 for a group deleted since
+        the group list was read; such a group is returned in the second set instead of stopping the read.
+        Do not pass Microsoft 365 groups: Graph refuses the group cast on their members.
+        """
+        parents: set[str] = set()
+        not_found: set[str] = set()
+
+        def check(group_id: str, body: dict[str, Any]) -> RequestInformation | None:
+            if _member_values(body):
+                parents.add(group_id)
+                return None
+            next_link = body.get("@odata.nextLink")
+            if not next_link:
+                return None
+            self._batch_url(next_link)
+            return self._group_members(group_id).with_url(next_link).to_get_request_information()
+
+        await self._read_batched(
+            [
+                (group_id, self._first_member_page(self._group_members(group_id), "group", top=1))
+                for group_id in dict.fromkeys(group_ids)
+            ],
+            check,
+            not_found=not_found,
+        )
+        return parents, not_found
+
+    def _first_member_page(self, builder: Any, cast: str, *, top: int | None = None) -> RequestInformation:
+        """The request for the first page of a member read through a type cast, selecting only `id`."""
+        info = builder.to_get_request_information(
+            _request_configuration(builder, select=["id"], top=top or self.settings.page_size, count=True)
+        )
+        info.path_parameters["baseurl"] = self.settings.graph_url
+        _qualify_cast(info, cast)
+        return info
+
+    async def _read_batched(
+        self,
+        requests: Sequence[tuple[str, RequestInformation]],
+        handle: Callable[[str, dict[str, Any]], RequestInformation | None],
+        *,
+        not_found: set[str] | None = None,
+    ) -> None:
+        """Send member reads in `$batch` requests of at most 20, retrying failed pages independently.
+
+        `handle` receives the group ID and the body of each successful page, and returns the request for the next
+        page of that group, or None when the group needs no further page. When `not_found` is given, a group whose
+        read returns HTTP 404 is added to it instead of stopping the read.
+        """
+        pending: list[tuple[str, RequestInformation, int]] = [(group_id, info, 0) for group_id, info in requests]
+        while pending:
+            batch, pending = pending[:BATCH_SIZE], pending[BATCH_SIZE:]
+            operations = [
+                {
+                    "id": str(index),
+                    "method": "GET",
+                    "url": self._batch_url(info.url),
+                    "headers": {"ConsistencyLevel": "eventual"},
+                }
+                for index, (_, info, _) in enumerate(batch)
+            ]
+            envelope = RequestInformation(Method.POST)
+            envelope.url = f"{self.settings.graph_url}/$batch"
+            envelope.set_stream_content(json.dumps({"requests": operations}).encode(), "application/json")
+            page = await self._send(envelope, batch_size=len(batch))
+            responses = self._batch_responses(page, len(batch))
+            wait = 0.0
+            for index, (group_id, info, attempt) in enumerate(batch):
+                response = responses[str(index)]
+                status = response.get("status")
+                if not isinstance(status, int):
+                    msg = "Microsoft Graph returned a batch response without an HTTP status."
+                    raise MsgraphRequestError(msg)
+                body = response.get("body")
+                if not 200 <= status < 300:
+                    # An error body can be missing, null or a base64 string (non-JSON content such as a gateway
+                    # error page): the status alone decides the retry and the 404 handling, as in `_send`.
+                    error = body.get("error", {}) if isinstance(body, dict) else {}
+                    exc = APIError(
+                        message=str(error.get("message", "")) if isinstance(error, dict) else "",
+                        response_status_code=status,
+                        response_headers=response.get("headers", {}),
+                    )
+                    path = _request_path(info)
+                    delay = self._batch_retry_wait(exc, path, attempt)
+                    if delay is not None:
+                        wait = max(wait, delay)
+                        pending.append((group_id, info, attempt + 1))
+                        continue
+                    if status == 404 and not_found is not None:
+                        not_found.add(group_id)
+                        continue
+                    raise self._api_error(exc, path, retried=attempt, member=True, graph_error=error)
+                if not isinstance(body, dict):
+                    msg = "Microsoft Graph returned a batch response without an object body."
+                    raise MsgraphRequestError(msg)
+                next_info = handle(group_id, body)
+                if next_info is not None:
+                    pending.append((group_id, next_info, 0))
+            if wait:
+                await _sleep(wait)
+
+    def _batch_retry_wait(self, exc: APIError, path: str, attempt: int) -> float | None:
+        """Record a retry for one failed batch page, or return None when its budget is exhausted."""
+        status = exc.response_status_code
+        if status not in RETRY_STATUSES or attempt >= self.settings.max_retries:
+            return None
+        retry = attempt + 1
+        delay = _retry_wait(exc.response_headers, retry)
+        if delay > MAX_RETRY_WAIT_SECONDS:
+            msg = (
+                f"Microsoft Graph returned HTTP {status} for {path} and asked to wait {delay:g} seconds "
+                f"before the next request, more than the adapter waits ({MAX_RETRY_WAIT_SECONDS:g} "
+                "seconds). Run the sync again later."
+            )
+            raise MsgraphRequestError(msg, status=status, path=path)
+        self.retries += 1
+        log.warning(
+            "graph request throttled, waiting before retry",
+            status=status,
+            path=path,
+            wait_seconds=delay,
+            retry=retry,
+            max_retries=self.settings.max_retries,
+        )
+        return delay
+
+    def _batch_url(self, url: str) -> str:
+        """Return a batch-relative URL, refusing continuations outside the configured Graph endpoint."""
+        prefix = f"{self.settings.graph_url}/"
+        if not isinstance(url, str) or not url.startswith(prefix):
+            msg = "Microsoft Graph returned a member URL outside the configured Graph endpoint."
+            raise MsgraphRequestError(msg)
+        return "/" + url[len(prefix) :]
+
+    @staticmethod
+    def _batch_responses(page: dict[str, Any], size: int) -> dict[str, dict[str, Any]]:
+        responses = page.get("responses")
+        if isinstance(responses, list) and all(isinstance(item, dict) for item in responses):
+            indexed = {item.get("id"): item for item in responses if isinstance(item.get("id"), str)}
+            if len(responses) == size and set(indexed) == {str(index) for index in range(size)}:
+                return indexed
+        msg = "Microsoft Graph returned missing, duplicate or invalid batch response IDs."
+        raise MsgraphRequestError(msg)
+
+    def _group_members(self, group_id: str) -> Any:
+        """Request builder for the direct members of a group that are groups: `/members/microsoft.graph.group`."""
+        return self.sdk.groups.by_group_id(group_id).members.graph_group
 
     def _user_members(self, group_id: str, *, transitive: bool) -> Any:
         """Request builder for the members of a group that are users: `/members/microsoft.graph.user`."""
@@ -563,8 +767,8 @@ class MsgraphClient:
                 return items
             info = builder.with_url(next_link).to_get_request_information()
 
-    async def _send(self, info: RequestInformation, *, member: bool = False) -> dict[str, Any]:
-        """Send one GET request, retrying transient HTTP and transport failures up to `max_retries` times.
+    async def _send(self, info: RequestInformation, *, member: bool = False, batch_size: int = 0) -> dict[str, Any]:
+        """Send one read request (GET or a GET-only batch), retrying transient HTTP and transport failures up to `max_retries` times.
 
         `member` marks a request that reads group members: each attempt also counts in `member_requests`. The
         counters stay exact while member reads run concurrently because all reads run on one asyncio thread and
@@ -576,7 +780,10 @@ class MsgraphClient:
         attempt = 0
         while True:
             self.requests += 1
-            if member:
+            if batch_size:
+                self.batch_calls += 1
+                self.member_requests += batch_size
+            elif member:
                 self.member_requests += 1
             try:
                 body = await self._adapter.send_primitive_async(info, "bytes", ERROR_MAPPING)
@@ -634,11 +841,15 @@ class MsgraphClient:
                 raise self._authentication_error(exc, _request_path(info)) from exc
             return _parse_body(body, _request_path(info))
 
-    def _api_error(self, exc: APIError, path: str, *, retried: int, member: bool = False) -> MsgraphRequestError:
+    def _api_error(
+        self, exc: APIError, path: str, *, retried: int, member: bool = False, graph_error: Any = None
+    ) -> MsgraphRequestError:
         status = exc.response_status_code
         error = exc.error if isinstance(exc, ODataError) else None
-        code = getattr(error, "code", None)
-        detail = getattr(error, "message", None) or exc.message
+        code = graph_error.get("code") if isinstance(graph_error, dict) else getattr(error, "code", None)
+        detail = (
+            graph_error.get("message") if isinstance(graph_error, dict) else getattr(error, "message", None)
+        ) or exc.message
         graph_says = f" ({code}: {detail})" if code or detail else ""
         if status in PERMISSION_STATUSES:
             msg = f"Microsoft Graph refused {path} with HTTP {status}{graph_says}. {self._permission_guidance()}"
@@ -714,22 +925,31 @@ def _request_path(info: RequestInformation) -> str:
     return f"{path}?{unquote(parts.query)}" if parts.query else path
 
 
-def _qualify_user_cast(info: RequestInformation) -> None:
-    """Use Graph's fully qualified type name in the user cast of a member read.
+def _qualify_cast(info: RequestInformation, cast: str) -> None:
+    """Use Graph's fully qualified type name in the type cast of a member read, for example `microsoft.graph.user`.
 
     Some SDK versions shorten the cast to `graph.user`, which Graph refuses. If the URL template of an SDK version
     has neither form, the request would fail with a misleading error, so the adapter stops before sending it.
     """
     template = info.url_template or ""
-    if "/microsoft.graph.user" not in template:
-        template = template.replace("/graph.user", "/microsoft.graph.user")
-    if "/microsoft.graph.user" not in template:
+    if f"/microsoft.graph.{cast}" not in template:
+        template = template.replace(f"/graph.{cast}", f"/microsoft.graph.{cast}")
+    if f"/microsoft.graph.{cast}" not in template:
         msg = (
-            f"The msgraph-sdk URL template {info.url_template!r} has no user cast; the msgraph-sdk version is not "
+            f"The msgraph-sdk URL template {info.url_template!r} has no {cast} cast; the msgraph-sdk version is not "
             "supported."
         )
         raise TypeError(msg)
     info.url_template = template
+
+
+def _member_values(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """The `value` list of a member page, refusing a page that has none, so that no member is silently lost."""
+    values = body.get("value")
+    if not isinstance(values, list) or any(not isinstance(value, dict) for value in values):
+        msg = "Microsoft Graph returned a member page without a valid 'value' list."
+        raise MsgraphRequestError(msg)
+    return values
 
 
 def _retryable_transport_error(exc: Exception) -> bool:
@@ -833,6 +1053,9 @@ def build_request_plan(
     plan: dict[str, CollectionPlan] = {}
     for name, collection in collections.items():
         _append_new(selects[name], settings.select.get(collection.resource, ()))
+        if collection.exclude_parent_groups:
+            # Microsoft 365 groups cannot contain groups and refuse the group cast, so the check skips them.
+            _append_new(selects[name], ["groupTypes"])
         path = f"/{collection.resource}"
         if collection.member_of:
             relationship = "transitiveMembers" if settings.membership == MEMBERSHIP_TRANSITIVE else "members"
@@ -913,6 +1136,19 @@ def _check_members_reference(entry: SchemaMappingModel, collection: Collection) 
             raise MsgraphConfigError(msg)
 
 
+def _passing_any_entry(entries: Sequence[SchemaMappingModel], groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The groups that pass the filters of at least one of these entries.
+
+    Filters run before the members are known, so a filter on `members` would see none: if an entry filters on
+    `members`, or has no filters, every group passes.
+    """
+    filter_sets = [entry.filters or [] for entry in entries]
+    for filters in filter_sets:
+        if not filters or any(_top(filter_map.field) == MEMBERS_KEY for filter_map in filters):
+            return groups
+    return [group for group in groups if any(MsgraphsyncModel.apply_filters(group, filters) for filters in filter_sets)]
+
+
 def _peer_ids(value: Any, index: Mapping[str, str]) -> tuple[list[str], int]:
     """Resolve Graph IDs to the unique IDs of loaded objects: sorted unique IDs found, and the count not found."""
     if value is None:
@@ -933,7 +1169,7 @@ def _peer_ids(value: Any, index: Mapping[str, str]) -> tuple[list[str], int]:
 
 
 class MsgraphsyncAdapter(DiffSyncMixin, Adapter):
-    """Load users and groups from Microsoft Entra ID. Source only: it sends GET requests to Graph and never writes.
+    """Load users and groups from Microsoft Entra ID. Source only: it reads Graph through GET requests and GET-only batches.
 
     Each `schema_mapping` entry names a collection in `mapping` (`users`, `groups` or a name defined in
     `settings.collections`). On the first `model_loader` call, the adapter reads every planned collection once and
@@ -1006,17 +1242,33 @@ class MsgraphsyncAdapter(DiffSyncMixin, Adapter):
             for name, plan in self.request_plan.items():
                 requests_before, retries_before = graph.requests, graph.retries
                 member_requests_before = graph.member_requests
-                records[name] = await graph.list_collection(plan.collection, plan.select)
+                batches_before = graph.batch_calls
+                expand = (
+                    plan.needs_members
+                    and self.settings.membership == MEMBERSHIP_DIRECT
+                    and not plan.collection.advanced_query
+                )
+                records[name] = await graph.list_collection(plan.collection, plan.select, expand_members=expand)
+                parent_groups = 0
+                if plan.collection.exclude_parent_groups:
+                    records[name], parent_groups = await self._exclude_parent_groups(
+                        graph, name, records[name], expanded=expand
+                    )
+                full_groups = 0
                 if plan.needs_members:
-                    await self._add_members(graph, self._groups_needing_members(name, records[name]))
+                    groups = self._groups_needing_members(name, records[name])
+                    full_groups = await self._add_members(graph, groups, expanded=expand)
                 log.info(
                     "collection read",
                     collection=name,
                     resource=plan.collection.resource,
                     path=plan.path,
                     records=len(records[name]),
+                    parent_groups_excluded=parent_groups,
                     requests=graph.requests - requests_before,
                     member_requests=graph.member_requests - member_requests_before,
+                    groups_read_in_full=full_groups,
+                    batch_calls=graph.batch_calls - batches_before,
                     retries=graph.retries - retries_before,
                 )
             log.info(
@@ -1039,25 +1291,84 @@ class MsgraphsyncAdapter(DiffSyncMixin, Adapter):
             for entry, collection in self._entries
             if collection.name == collection_name and _maps_members(entry, collection)
         ]
-        filter_sets = [entry.filters or [] for entry in entries]
-        for filters in filter_sets:
-            if not filters or any(_top(filter_map.field) == MEMBERS_KEY for filter_map in filters):
-                return groups
-        return [
-            group for group in groups if any(MsgraphsyncModel.apply_filters(group, filters) for filters in filter_sets)
-        ]
+        return _passing_any_entry(entries, groups)
 
-    async def _add_members(self, graph: MsgraphClient, groups: list[dict[str, Any]]) -> None:
+    async def _exclude_parent_groups(
+        self, graph: MsgraphClient, collection_name: str, groups: list[dict[str, Any]], *, expanded: bool
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Remove the groups that have at least one group as a direct member; return the rest and the count removed.
+
+        A complete expansion (fewer than `EXPANDED_MEMBER_LIMIT` items) shows the member types, so it needs no
+        request; so does an expansion that already lists a group. Microsoft 365 groups cannot contain groups, so
+        they need no request either. Every other group that passes the filters of an entry naming this collection
+        gets one batched check. Groups that no entry keeps are not checked: no entry syncs them. A group that Graph
+        no longer finds is also removed, with a warning. Groups without an `id` stay; the conversion to a model
+        refuses them later.
+        """
+        entries = [entry for entry, collection in self._entries if collection.name == collection_name]
+        parents: set[str] = set()
+        to_check: list[str] = []
+        for group in _passing_any_entry(entries, groups):
+            group_id = group.get("id")
+            group_types = group.get("groupTypes")
+            if not group_id or (isinstance(group_types, list) and UNIFIED_GROUP_TYPE in group_types):
+                continue
+            members = group.get(MEMBERS_KEY) if expanded else None
+            if isinstance(members, list) and all(isinstance(member, dict) for member in members):
+                if any(member.get("@odata.type") == GROUP_ODATA_TYPE for member in members):
+                    parents.add(str(group_id))
+                    continue
+                if len(members) < EXPANDED_MEMBER_LIMIT:
+                    continue
+            to_check.append(str(group_id))
+        checked_parents, not_found = await graph.groups_with_group_members(to_check)
+        parents |= checked_parents
+        if not_found:
+            log.warning(
+                "groups not found during the parent group check were left out",
+                collection=collection_name,
+                groups=len(not_found),
+            )
+        removed = parents | not_found
+        kept = [group for group in groups if not group.get("id") or str(group["id"]) not in removed]
+        return kept, len([group for group in groups if group.get("id") and str(group["id"]) in parents])
+
+    async def _add_members(self, graph: MsgraphClient, groups: list[dict[str, Any]], *, expanded: bool = False) -> int:
         """Store the sorted user member IDs of every group under `members`.
 
-        At most `MEMBER_CONCURRENCY` groups are read at once. `membership: transitive` reads the members of nested
-        groups too. Groups without an `id` are left alone; the conversion to a model refuses them later with an
+        Direct reads use expansion unless it may be truncated, then batched full reads. Transitive reads include
+        nested groups, reading at most `MEMBER_CONCURRENCY` groups at once. Return the number of groups read in full.
+        Groups without an `id` are left alone; the conversion to a model refuses them later with an
         `MsgraphConfigError` that names the entry. When one read fails, the other reads are cancelled and awaited
         before the error propagates, so none of them still uses the Graph client after it closes.
         """
         transitive = self.settings.membership == MEMBERSHIP_TRANSITIVE
-        semaphore = asyncio.Semaphore(MEMBER_CONCURRENCY)
         with_id = [group for group in groups if group.get("id")]
+        if not transitive:
+            full = []
+            for group in with_id:
+                if not expanded:
+                    full.append(group)
+                    continue
+                members = group.get(MEMBERS_KEY)
+                if not isinstance(members, list) or any(not isinstance(member, dict) for member in members):
+                    msg = "Microsoft Graph returned a group without a valid expanded 'members' list."
+                    raise MsgraphRequestError(msg)
+                if len(members) >= EXPANDED_MEMBER_LIMIT:
+                    full.append(group)
+                else:
+                    group[MEMBERS_KEY] = sorted(
+                        {
+                            str(member["id"])
+                            for member in members
+                            if member.get("@odata.type") == USER_ODATA_TYPE and member.get("id") is not None
+                        }
+                    )
+            ids = await graph.batched_user_member_ids([str(group["id"]) for group in full])
+            for group in full:
+                group[MEMBERS_KEY] = ids[str(group["id"])]
+            return len(full)
+        semaphore = asyncio.Semaphore(MEMBER_CONCURRENCY)
 
         async def read(group: dict[str, Any]) -> list[str]:
             async with semaphore:
@@ -1073,6 +1384,7 @@ class MsgraphsyncAdapter(DiffSyncMixin, Adapter):
             raise
         for group, ids in zip(with_id, member_ids, strict=True):
             group[MEMBERS_KEY] = ids
+        return len(with_id)
 
     def _records(self) -> dict[str, list[dict[str, Any]]]:
         """The records of every planned collection, read from Graph on the first call of the run."""
