@@ -40,6 +40,22 @@ The [inventory example](https://github.com/opsmill/infrahub-sync/blob/main/examp
 
 Each kind maps its display name. Devices also map serial number, product model, software, IP address and connection status. Webex IDs identify records, so changing a display name updates the existing destination node. The explicit order loads locations before workspaces and workspaces before devices, so their peers exist when devices are created. Keep the complete location and workspace mappings when importing devices that reference them.
 
+The example sets `skip_unresolved_references: true` on `WebexWorkspace` and `WebexDevice`:
+
+```yaml
+resources:
+  WebexLocation:
+    page_size: 100
+  WebexWorkspace:
+    page_size: 1000
+    skip_unresolved_references: true
+  WebexDevice:
+    page_size: 100
+    skip_unresolved_references: true
+```
+
+With this option, a workspace whose location was not loaded is dropped, and so is a device whose workspace was not loaded. Set it on both resources: when a workspace is dropped, the devices in it no longer have a peer to reference. Workspaces without a location and devices without a workspace are kept. If a dropped record already exists in Infrahub, the diff marks it for deletion, so check the warning log for dropped records before approving a sync. Without the option, the sync creates these workspaces and devices in Infrahub without their location or workspace, because both relationships are optional in the example schema. See [Skip rooms in filtered-out locations](#skip-rooms-in-filtered-out-locations) for the full behavior.
+
 ```bash
 infrahub-sync list --directory examples/
 infrahub-sync generate --config-file examples/webex_workspaces_to_infrahub/config.yml
