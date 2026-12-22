@@ -264,7 +264,7 @@ A group that Graph no longer finds during this check (HTTP 404), for example a g
 
 The setting also works with `membership: transitive`. It still leaves out the parent groups, although in that mode their member lists already include the users of the groups they contain.
 
-The collection log reports the number of groups left out as `parent_groups_excluded`.
+The collection log reports the number of parent groups found and left out as `parent_groups_excluded`. This count does not include the groups that Graph no longer finds; the separate warning reports their count.
 
 ### Members that are not loaded
 
@@ -406,7 +406,7 @@ schema_mapping:
     infrahub-sync sync --name from-msgraphsync --directory examples/
     ```
 
-At the default log level, the adapter logs one line per collection read (records, `parent_groups_excluded`, requests, member requests, retries, `groups_read_in_full` and `batch_calls`), one summary line after all reads, and one line per kind loaded (records loaded and records read). `parent_groups_excluded` counts the groups that `exclude_parent_groups` left out; `groups_read_in_full` counts eligible groups whose membership needed a complete read; `batch_calls` counts batch HTTP attempts, including retries. `requests` counts HTTP attempts, while `member_requests` includes individual member operations inside batches. Compare these counts with the group count to see the request savings.
+At the default log level, the adapter logs one line per collection read (records, `parent_groups_excluded`, requests, member requests, retries, `groups_read_in_full` and `batch_calls`), one summary line after all reads, and one line per kind loaded (records loaded and records read). `parent_groups_excluded` counts the parent groups that `exclude_parent_groups` found and left out. Groups that Graph no longer finds (HTTP 404) are left out too, and a separate warning reports their count. `groups_read_in_full` counts eligible groups whose membership needed a complete read; `batch_calls` counts batch HTTP attempts, including retries. `requests` counts HTTP attempts, while `member_requests` includes individual member operations inside batches. Compare these counts with the group count to see the request savings.
 
 ## Common issues and troubleshooting
 

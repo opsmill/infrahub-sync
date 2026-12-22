@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import ssl
@@ -864,3 +865,45 @@ async def test_batch_zero_retries_refuses_first_transient_response(sleeps: Sleep
 
     assert sleeps.waits == []
     assert len(router.requests) == 1
+
+
+def queue_batch_subresponse(router: GraphRouter, response: dict[str, Any]) -> None:
+    """Queue one `$batch` answer that holds this single sub-response."""
+    router.add_body("/$batch", json.dumps({"responses": [response]}).encode())
+
+
+# `$batch` returns an error sub-response without a body, with a null body, or with a base64 string body when the
+# content is not JSON, such as a gateway error page.
+ERROR_BODY_CASES = {
+    "missing": {},
+    "null": {"body": None},
+    "base64": {"body": base64.b64encode(b"<html>Service Unavailable</html>").decode()},
+}
+
+
+@pytest.mark.parametrize("error_body", ERROR_BODY_CASES.values(), ids=ERROR_BODY_CASES.keys())
+async def test_batch_retries_503_subresponse_without_object_body(
+    error_body: dict[str, Any], sleeps: SleepRecorder
+) -> None:
+    router = GraphRouter()
+    queue_batch_subresponse(router, {"id": "0", "status": 503, "headers": {"Retry-After": "4"}, **error_body})
+    queue_batch_subresponse(router, {"id": "0", "status": 200, "body": {"value": [member_record(graph_id(1))]}})
+
+    ids, graph = await read_batch(router, count=1)
+
+    assert ids == {graph_id(100): [graph_id(1)]}
+    assert sleeps.waits == [4.0]
+    assert graph.batch_calls == 2
+    assert graph.retries == 1
+
+
+async def test_parent_group_check_reports_404_subresponse_without_body_as_not_found() -> None:
+    router = GraphRouter()
+    queue_batch_subresponse(router, {"id": "0", "status": 404, "headers": {}})
+
+    async with MsgraphClient(make_settings(), transport=router.transport, credential=FakeCredential()) as graph:
+        parents, not_found = await graph.groups_with_group_members([graph_id(100)])
+
+    assert parents == set()
+    assert not_found == {graph_id(100)}
+    assert len(router.requests_for("/$batch")) == 1

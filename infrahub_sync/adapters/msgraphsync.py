@@ -666,11 +666,10 @@ class MsgraphClient:
                     msg = "Microsoft Graph returned a batch response without an HTTP status."
                     raise MsgraphRequestError(msg)
                 body = response.get("body")
-                if not isinstance(body, dict):
-                    msg = "Microsoft Graph returned a batch response without an object body."
-                    raise MsgraphRequestError(msg)
                 if not 200 <= status < 300:
-                    error = body.get("error", {})
+                    # An error body can be missing, null or a base64 string (non-JSON content such as a gateway
+                    # error page): the status alone decides the retry and the 404 handling, as in `_send`.
+                    error = body.get("error", {}) if isinstance(body, dict) else {}
                     exc = APIError(
                         message=str(error.get("message", "")) if isinstance(error, dict) else "",
                         response_status_code=status,
@@ -686,6 +685,9 @@ class MsgraphClient:
                         not_found.add(group_id)
                         continue
                     raise self._api_error(exc, path, retried=attempt, member=True, graph_error=error)
+                if not isinstance(body, dict):
+                    msg = "Microsoft Graph returned a batch response without an object body."
+                    raise MsgraphRequestError(msg)
                 next_info = handle(group_id, body)
                 if next_info is not None:
                     pending.append((group_id, next_info, 0))
