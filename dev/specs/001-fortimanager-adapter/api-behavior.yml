@@ -5,6 +5,12 @@
 # the end returns data: [] with status code 0. No Link, rate-limit or Retry-After headers on any answer.
 # Errors come back as HTTP 200 with result[0].status.code != 0. An unknown URL returns -11
 # "No permission for the resource", the same code as a real permission error.
+# A session works only on the network path it logged in on. From a client with several network paths, where each
+# new TCP connection can take another path, a read with the session on another path also returns -11; a new login
+# on that connection returns code 0 and the reads after it return code 0 (read-only test script, 2026-12). The
+# adapter then logs in again once and repeats the read, at most `max_relogins` times per client; a logout of the
+# refused session fails with -11 too, so the adapter does not send one. From a client with one path this never
+# happens.
 # The device record carries its VDOMs inline (`vdom` list), also when `fields` selects other fields.
 # Raw captures stay outside the repository; redacted copies go to tests/fixtures/fortimanagersync/.
 endpoints:

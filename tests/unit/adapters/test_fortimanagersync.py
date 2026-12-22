@@ -230,7 +230,8 @@ def test_client_refuses_write_methods(monkeypatch: pytest.MonkeyPatch, method: s
 def test_logout_after_failure(monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
     instance, fake = adapter(monkeypatch, token=None, username="reader", password="test-password")
     if fails:
-        fake.queued = [capture("login_ip.json"), capture("sys_status__unknown_url.json")]
+        refused = capture("sys_status__unknown_url.json")
+        fake.queued = [capture("login_ip.json"), refused, capture("login_ip.json"), refused]
 
     def load(_self: Any) -> None:
         instance.client.rows("sys/status")
@@ -702,7 +703,8 @@ def test_standalone_model_loader_authentication(monkeypatch: pytest.MonkeyPatch,
         adoms=["adom-b"],
     )
     if fails:
-        fake.queued = [capture("login_ip.json"), capture("sys_status__unknown_url.json")]
+        refused = capture("sys_status__unknown_url.json")
+        fake.queued = [capture("login_ip.json"), refused, capture("login_ip.json"), refused]
         with pytest.raises(fmg.FortimanagerError):
             instance.model_loader("inventory", InventoryModel)
     else:
@@ -1225,6 +1227,8 @@ def test_failed_logout_keeps_read_error(monkeypatch: pytest.MonkeyPatch) -> None
     fake.queued = [
         capture("login_ip.json"),
         capture("sys_status__unknown_url.json"),
+        capture("login_ip.json"),
+        capture("sys_status__unknown_url.json"),
         capture("sys_status__unknown_url.json"),
     ]
 
@@ -1387,3 +1391,138 @@ def test_example_zone_members_are_sorted() -> None:
     record = {"name": "z", "device": "fw", "vdom": "root", "interface": ["port3", "port1", "port2"]}
     result = fmg.FortimanagersyncModel.transform_records([record], mapping)
     assert result[0]["member_keys"] == ["fw__root__port1", "fw__root__port2", "fw__root__port3"]
+
+
+def login_answer(session: str) -> dict[str, Any]:
+    answer = capture("login_ip.json")
+    answer["body"]["session"] = session
+    return answer
+
+
+def session_client(
+    monkeypatch: pytest.MonkeyPatch, **settings: Any
+) -> tuple[fmg.FortimanagerClient, CaptureSession, list[dict[str, Any]]]:
+    instance, fake = client(monkeypatch, token=None, username="reader", password="test-password", **settings)
+    warnings: list[dict[str, Any]] = []
+    monkeypatch.setattr(fmg.log, "warning", lambda message, **kwargs: warnings.append({"message": message, **kwargs}))
+    fake.queued = [login_answer("first-session")]
+    instance.login()
+    return instance, fake, warnings
+
+
+def urls(fake: CaptureSession) -> list[str]:
+    return [item["json"]["params"][0]["url"] for item in fake.requests]
+
+
+def test_relogin_after_refused_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(
+        monkeypatch,
+        mappings=[{"name": "inventory", "mapping": "device", "fields": [{"name": "name", "mapping": "name"}]}],
+        token=None,
+        username="reader",
+        password="test-password",
+        adoms=["adom-b"],
+    )
+    warnings: list[dict[str, Any]] = []
+    monkeypatch.setattr(fmg.log, "warning", lambda message, **kwargs: warnings.append({"message": message, **kwargs}))
+    monkeypatch.setattr(type(instance), "top_level", ["inventory"])
+    monkeypatch.setattr(instance, "inventory", InventoryModel, raising=False)
+    fake.queued = [
+        login_answer("first-session"),
+        capture("sys_status__unknown_url.json"),
+        login_answer("second-session"),
+    ]
+    instance.load()
+    assert len(instance.get_all("inventory")) == 6
+    assert urls(fake)[:4] == ["sys/login/user", "dvmdb/adom", "sys/login/user", "dvmdb/adom"]
+    assert fake.requests[3]["json"]["params"] == fake.requests[1]["json"]["params"]
+    assert "session" not in fake.requests[2]["json"]
+    assert all(item["json"]["session"] == "second-session" for item in fake.requests[3:])
+    # The refused session is dropped without a logout; the final logout closes the new session.
+    assert urls(fake).count("sys/logout") == 1
+    assert urls(fake)[-1] == "sys/logout"
+    assert warnings == [
+        {
+            "message": "FortiManager session refused; logging in again",
+            "endpoint": "dvmdb/adom",
+            "relogin": 1,
+            "max_relogins": 5,
+        }
+    ]
+    assert instance.client.session is None
+
+
+def test_relogin_repeat_refused_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake, warnings = session_client(monkeypatch)
+    refused = capture("sys_status__unknown_url.json")
+    fake.queued = [refused, login_answer("second-session"), refused]
+    with pytest.raises(fmg.FortimanagerError, match=r"sys/status: code -11"):
+        instance.rows("sys/status")
+    assert urls(fake) == ["sys/login/user", "sys/status", "sys/login/user", "sys/status"]
+    assert len(warnings) == 1
+    assert instance.session == "second-session"
+
+
+@pytest.mark.parametrize("cap", [0, 1, 3])
+def test_relogin_cap(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
+    instance, fake, warnings = session_client(monkeypatch, max_relogins=cap)
+    for _ in range(cap):
+        fake.queued = [capture("sys_status__unknown_url.json")]
+        assert instance.rows("sys/status")
+    fake.queued = [capture("sys_status__unknown_url.json")]
+    with pytest.raises(fmg.FortimanagerError, match=r"sys/status: code -11"):
+        instance.rows("sys/status")
+    assert urls(fake).count("sys/login/user") == cap + 1
+    assert urls(fake)[-1] == "sys/status"
+    assert [item["relogin"] for item in warnings] == list(range(1, cap + 1))
+    assert all(item["max_relogins"] == cap for item in warnings)
+
+
+def test_token_auth_never_relogins(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch, username="reader", password="test-password")
+    fake.queued = [capture("sys_status__unknown_url.json")]
+    with pytest.raises(fmg.FortimanagerError, match=r"sys/status: code -11"):
+        instance.rows("sys/status")
+    assert urls(fake) == ["sys/status"]
+    assert instance.relogins == 0
+
+
+@pytest.mark.parametrize(
+    ("failed_login", "error"),
+    [("sys_status__unknown_url.json", r"sys/login/user: code -11"), ("login.json", r"HTTP 503")],
+)
+def test_failed_relogin_raises_at_once(monkeypatch: pytest.MonkeyPatch, failed_login: str, error: str) -> None:
+    instance, fake, warnings = session_client(monkeypatch)
+    fake.queued = [capture("sys_status__unknown_url.json"), capture(failed_login)]
+    with pytest.raises(fmg.FortimanagerError, match=error):
+        instance.rows("sys/status")
+    assert urls(fake) == ["sys/login/user", "sys/status", "sys/login/user"]
+    assert len(warnings) == 1
+    assert instance.session is None
+    instance.logout()  # Neither the refused session nor a failed login is logged out.
+    assert len(fake.requests) == 3
+
+
+def test_relogin_sessions_redacted(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    instance, fake, warnings = session_client(monkeypatch)
+    refused = capture("sys_status__unknown_url.json")
+    leaked = deepcopy(refused)
+    leaked["body"]["result"][0]["status"]["message"] = "first-session second-session test-password"
+    fake.queued = [refused, login_answer("second-session"), leaked]
+    with pytest.raises(fmg.FortimanagerError) as error:
+        instance.rows("sys/status")
+    text = str(error.value) + caplog.text + repr(warnings)
+    assert "<redacted> <redacted> <redacted>" in str(error.value)
+    assert all(secret not in text for secret in ("first-session", "second-session", "test-password", "reader"))
+
+
+@pytest.mark.parametrize("value", [-1, 1.5, "5", True, None])
+def test_max_relogins_validated(value: Any) -> None:
+    with pytest.raises(ValueError, match=r"max_relogins must be a non-negative integer"):
+        fmg.FortimanagerClient({"url": "https://192.0.2.10", "token": "test-api-key", "max_relogins": value})
+
+
+@pytest.mark.parametrize(("settings", "expected"), [({}, 5), ({"max_relogins": 0}, 0), ({"max_relogins": 12}, 12)])
+def test_max_relogins_setting(settings: dict[str, Any], expected: int) -> None:
+    instance = fmg.FortimanagerClient({"url": "https://192.0.2.10", "token": "test-api-key", **settings})
+    assert instance.max_relogins == expected

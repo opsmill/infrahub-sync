@@ -41,6 +41,7 @@ source:
     verify_ssl: true
     page_size: 50
     timeout: 120
+    max_relogins: 5
 ```
 
 Supply credentials through `FORTIMANAGER_USERNAME` and `FORTIMANAGER_PASSWORD`,
@@ -57,6 +58,7 @@ username/password and is sent as `Authorization: Bearer <token>`.
 | `adoms` | All ADOMs | Names of the ADOMs to read. An empty list is rejected. A missing ADOM stops the run. Set it when FortiManager has ADOMs for other products: the adapter does not filter ADOMs by product. |
 | `page_size` | `50` | Positive integer count for offset pagination. |
 | `timeout` | `120` | Positive seconds per HTTP request. |
+| `max_relogins` | `5` | Non-negative integer: the most new logins per run after FortiManager refuses the session. `0` turns them off. |
 
 ## Schema mapping
 
@@ -202,6 +204,20 @@ Empty device, zone, normalized interface, package tree and package status lists 
 names the device. Empty status or ADOM results, missing data and
 nonzero JSON-RPC status codes stop the run. Code `-11` can mean either an unknown
 URL or a missing permission; the error identifies the requested URL.
+
+A FortiManager session works only on the network path it logged in on. When the
+machine that runs the sync has several network paths to FortiManager, for example
+several source addresses or a load balancer in front of FortiManager, a new HTTP
+connection can take another path, and FortiManager answers code `-11` to a read
+that used the session. With username and password authentication, the adapter
+then logs in again and sends the read once more. It does not log out of the
+refused session, because that logout fails on the new path too. A second `-11`
+on the same read stops the run: the cause is then a missing permission or an
+unknown URL. Each new login logs a warning with its number and the limit
+`max_relogins`. The limit exists because each refused session stays open on
+FortiManager until its idle timeout and can count toward a login limit. When the
+limit is reached, the next `-11` stops the run. A failed new login stops the run
+at once. API key authentication never logs in again.
 
 The client retries inventory reads on HTTP 429, 502, 503 and 504, timeouts and
 dropped connections, with five retries shared across these failures. It uses

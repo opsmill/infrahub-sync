@@ -51,6 +51,10 @@ class FortimanagerError(RuntimeError):
     """A sanitized FortiManager protocol or transport failure."""
 
 
+class _NoPermissionError(FortimanagerError):
+    """JSON-RPC code -11: a missing permission, an unknown URL, or a session sent on another network path."""
+
+
 class _ExplicitAuth(AuthBase):
     """Set the API key header, and stop Requests from adding Basic credentials from .netrc."""
 
@@ -113,6 +117,7 @@ class FortimanagerClient:
         self.timeout = float(settings.get("timeout", 120))
         self.page_size = settings.get("page_size", 50)
         self.verify_ssl = settings.get("verify_ssl", True)
+        self.max_relogins = settings.get("max_relogins", 5)
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             msg = "FortiManager: timeout must be a positive finite number"
             raise ValueError(msg)
@@ -122,13 +127,21 @@ class FortimanagerClient:
         if not isinstance(self.verify_ssl, bool):
             msg = "FortiManager: verify_ssl must be a boolean"
             raise TypeError(msg)
+        if isinstance(self.max_relogins, bool) or not isinstance(self.max_relogins, int) or self.max_relogins < 0:
+            msg = "FortiManager: max_relogins must be a non-negative integer"
+            raise ValueError(msg)
         self.session: str | None = None
+        # Sessions replaced by a new login stay open on FortiManager until their idle timeout.
+        self.dropped_sessions: set[str] = set()
+        self.relogins = 0
         self.http = requests.Session()
         self.auth = _ExplicitAuth(self.token)
         self._request_id = 0
 
     def _redact(self, value: str) -> str:
-        secrets: set[str] = {str(item) for item in (self.token, self.password, self.session) if item}
+        secrets: set[str] = {
+            str(item) for item in (self.token, self.password, self.session, *self.dropped_sessions) if item
+        }
         ordered = list(secrets)
         ordered.sort(key=len, reverse=True)
         for secret in ordered:
@@ -193,10 +206,36 @@ class FortimanagerClient:
         raise FortimanagerError(msg)
 
     def request(self, method: str, endpoint: str, **params: Any) -> dict[str, Any]:
-        """Send one allowlisted operation and validate the JSON-RPC result."""
+        """Send one allowlisted operation; repeat a read once after a new login when its session is refused."""
         if not self._allowed(method, endpoint) or {"url", "session"} & params.keys():
             msg = "FortiManager: only inventory get, login and logout operations are allowed"
             raise ValueError(msg)
+        try:
+            return self._call(method, endpoint, params)
+        except _NoPermissionError:
+            # A session works only on the network path it logged in on; a client with several paths
+            # gets -11 once a new connection takes another path. Login and logout are never repeated.
+            if method != "get" or self.token or not self.session or self.relogins >= self.max_relogins:
+                raise
+        self._relogin(endpoint)
+        return self._call(method, endpoint, params)
+
+    def _relogin(self, endpoint: str) -> None:
+        """Drop the refused session without a logout, which fails on another path too, and log in again."""
+        self.relogins += 1
+        log.warning(
+            "FortiManager session refused; logging in again",
+            endpoint=endpoint,
+            relogin=self.relogins,
+            max_relogins=self.max_relogins,
+        )
+        if self.session:
+            self.dropped_sessions.add(self.session)
+        self.session = None
+        self.login()
+
+    def _call(self, method: str, endpoint: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Send one JSON-RPC request with the current session and validate its result."""
         self._request_id += 1
         payload: dict[str, Any] = {
             "id": self._request_id,
@@ -228,7 +267,7 @@ class FortimanagerClient:
         if code != 0:
             note = "; -11 can mean an unknown URL or a missing permission" if code == -11 else ""
             msg = f"FortiManager: {endpoint}: code {code}: {self._redact(str(message))}{note}"
-            raise FortimanagerError(msg)
+            raise (_NoPermissionError if code == -11 else FortimanagerError)(msg)
         if endpoint == "sys/login/user":
             session = body.get("session")
             if not isinstance(session, str) or not session:
