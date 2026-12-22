@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import socket
+import warnings
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -19,6 +20,7 @@ import requests
 import yaml
 from pydantic import Field
 from requests.structures import CaseInsensitiveDict
+from urllib3.exceptions import InsecureRequestWarning
 
 from infrahub_sync import SchemaMappingModel, SyncAdapter, SyncConfig
 from infrahub_sync.adapters import fortimanagersync as fmg
@@ -77,6 +79,9 @@ class CaptureSession:
         assert isinstance(kwargs["auth"], fmg._ExplicitAuth)  # Blocks .netrc credentials on every request.
         payload = kwargs["json"]
         self.requests.append(deepcopy(kwargs))
+        if kwargs.get("verify") is False:
+            # urllib3 warns on every request sent without certificate verification.
+            warnings.warn("Unverified HTTPS request", InsecureRequestWarning, stacklevel=2)
         endpoint = payload["params"][0]["url"]
         if self.queued:
             answer = self.queued.pop(0)
@@ -140,7 +145,13 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(requests.Session, "post", refuse)
-    for key in ("FORTIMANAGER_URL", "FORTIMANAGER_TOKEN", "FORTIMANAGER_USERNAME", "FORTIMANAGER_PASSWORD"):
+    for key in (
+        "FORTIMANAGER_URL",
+        "FORTIMANAGER_TOKEN",
+        "FORTIMANAGER_USERNAME",
+        "FORTIMANAGER_PASSWORD",
+        "FORTIMANAGER_CA_BUNDLE",
+    ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(fmg.time, "sleep", lambda _: None)
 
@@ -1526,3 +1537,73 @@ def test_max_relogins_validated(value: Any) -> None:
 def test_max_relogins_setting(settings: dict[str, Any], expected: int) -> None:
     instance = fmg.FortimanagerClient({"url": "https://192.0.2.10", "token": "test-api-key", **settings})
     assert instance.max_relogins == expected
+
+
+@pytest.fixture
+def ca_bundle(tmp_path: Path) -> str:
+    path = tmp_path / "ca.pem"
+    path.write_text("-----BEGIN CERTIFICATE-----\ninvented\n-----END CERTIFICATE-----\n")
+    return str(path)
+
+
+@pytest.mark.parametrize("value", [True, False, "bundle"])
+def test_verify_ssl_reaches_requests(monkeypatch: pytest.MonkeyPatch, ca_bundle: str, value: bool | str) -> None:
+    expected = ca_bundle if value == "bundle" else value
+    instance, fake = client(monkeypatch, verify_ssl=expected)
+    instance.rows("sys/status")
+    assert [item["verify"] for item in fake.requests] == [expected]
+
+
+def test_ca_bundle_environment_overrides_setting(monkeypatch: pytest.MonkeyPatch, ca_bundle: str) -> None:
+    monkeypatch.setenv("FORTIMANAGER_CA_BUNDLE", ca_bundle)
+    instance, fake = client(monkeypatch, verify_ssl=False)
+    instance.rows("sys/status")
+    assert instance.verify_ssl == ca_bundle
+    assert fake.requests[0]["verify"] == ca_bundle
+
+
+@pytest.mark.parametrize("value", ["", "missing.pem", "directory", "true", 1, None, ["ca.pem"]])
+def test_verify_ssl_validated(tmp_path: Path, value: Any) -> None:
+    if value == "missing.pem":
+        value = str(tmp_path / value)
+    elif value == "directory":
+        value = str(tmp_path)
+    with pytest.raises(ValueError, match=r"verify_ssl must be true, false or the path of an existing CA bundle file"):
+        fmg.FortimanagerClient({"url": "https://192.0.2.10", "token": "test-api-key", "verify_ssl": value})
+
+
+def test_ca_bundle_environment_validated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("FORTIMANAGER_CA_BUNDLE", str(tmp_path / "missing.pem"))
+    with pytest.raises(ValueError, match=r"existing CA bundle file"):
+        fmg.FortimanagerClient({"url": "https://192.0.2.10", "token": "test-api-key", "verify_ssl": True})
+
+
+def test_verification_off_warns_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake, logged = session_client(monkeypatch, verify_ssl=False)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for _ in range(3):
+            instance.rows("sys/status")
+        instance.logout()
+        # The suppression covers this client's requests only.
+        warnings.warn("Unverified HTTPS request", InsecureRequestWarning, stacklevel=1)
+    assert len(fake.requests) == 5
+    assert [item.category for item in caught] == [InsecureRequestWarning]
+    assert logged == [
+        {
+            "message": "FortiManager certificate verification is off",
+            "hint": "set verify_ssl or FORTIMANAGER_CA_BUNDLE to the path of a CA bundle file to turn it on",
+        }
+    ]
+
+
+@pytest.mark.parametrize("value", [True, "bundle"])
+def test_verification_on_does_not_warn(monkeypatch: pytest.MonkeyPatch, ca_bundle: str, value: bool | str) -> None:
+    instance, fake, logged = session_client(monkeypatch, verify_ssl=ca_bundle if value == "bundle" else value)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        instance.rows("sys/status")
+        instance.logout()
+    assert len(fake.requests) == 3
+    assert caught == []
+    assert logged == []

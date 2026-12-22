@@ -8,10 +8,12 @@ import os
 import random
 import re
 import time
+import warnings
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlsplit
 
@@ -21,6 +23,7 @@ from diffsync import Adapter, DiffSyncModel
 from jinja2 import Environment
 from jinja2.meta import find_undeclared_variables
 from requests.auth import AuthBase
+from urllib3.exceptions import InsecureRequestWarning
 
 from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin
 from infrahub_sync.adapters.utils import get_value
@@ -116,7 +119,7 @@ class FortimanagerClient:
             raise ValueError(msg)
         self.timeout = float(settings.get("timeout", 120))
         self.page_size = settings.get("page_size", 50)
-        self.verify_ssl = settings.get("verify_ssl", True)
+        self.verify_ssl = os.environ.get("FORTIMANAGER_CA_BUNDLE") or settings.get("verify_ssl", True)
         self.max_relogins = settings.get("max_relogins", 5)
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             msg = "FortiManager: timeout must be a positive finite number"
@@ -124,9 +127,11 @@ class FortimanagerClient:
         if isinstance(self.page_size, bool) or not isinstance(self.page_size, int) or self.page_size <= 0:
             msg = "FortiManager: page_size must be a positive integer"
             raise ValueError(msg)
-        if not isinstance(self.verify_ssl, bool):
-            msg = "FortiManager: verify_ssl must be a boolean"
-            raise TypeError(msg)
+        if not isinstance(self.verify_ssl, bool) and not (
+            isinstance(self.verify_ssl, str) and self.verify_ssl and Path(self.verify_ssl).is_file()
+        ):
+            msg = "FortiManager: verify_ssl must be true, false or the path of an existing CA bundle file"
+            raise ValueError(msg)
         if isinstance(self.max_relogins, bool) or not isinstance(self.max_relogins, int) or self.max_relogins < 0:
             msg = "FortiManager: max_relogins must be a non-negative integer"
             raise ValueError(msg)
@@ -134,6 +139,7 @@ class FortimanagerClient:
         # Sessions replaced by a new login stay open on FortiManager until their idle timeout.
         self.dropped_sessions: set[str] = set()
         self.relogins = 0
+        self._insecure_warned = False
         self.http = requests.Session()
         self.auth = _ExplicitAuth(self.token)
         self._request_id = 0
@@ -168,18 +174,29 @@ class FortimanagerClient:
             headers["Authorization"] = f"Bearer {self.token}"
         # Authentication exec calls are sent once; only inventory reads are retried.
         budget = MAX_RETRIES if payload["method"] == "get" else 0
+        if self.verify_ssl is False and not self._insecure_warned:
+            self._insecure_warned = True
+            log.warning(
+                "FortiManager certificate verification is off",
+                hint="set verify_ssl or FORTIMANAGER_CA_BUNDLE to the path of a CA bundle file to turn it on",
+            )
         for attempt in range(budget + 1):
             response = None
             try:
-                response = self.http.post(
-                    self.url,
-                    json=payload,
-                    headers=headers,
-                    auth=self.auth,
-                    timeout=self.timeout,
-                    verify=self.verify_ssl,
-                    allow_redirects=False,
-                )
+                with warnings.catch_warnings():
+                    # urllib3 warns on every unverified request; the single warning above replaces it,
+                    # for this client's requests only.
+                    if self.verify_ssl is False:
+                        warnings.simplefilter("ignore", InsecureRequestWarning)
+                    response = self.http.post(
+                        self.url,
+                        json=payload,
+                        headers=headers,
+                        auth=self.auth,
+                        timeout=self.timeout,
+                        verify=self.verify_ssl,
+                        allow_redirects=False,
+                    )
             except requests.exceptions.SSLError:
                 msg = f"FortiManager: {endpoint}: TLS verification or protocol failure"
                 raise FortimanagerError(msg) from None

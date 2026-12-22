@@ -9,6 +9,7 @@ source:
     page_size: 50
     timeout: 120
 # Set FORTIMANAGER_USERNAME and FORTIMANAGER_PASSWORD, or FORTIMANAGER_TOKEN.
+# For a certificate from your own CA, set verify_ssl or FORTIMANAGER_CA_BUNDLE to a CA bundle file.
 # Set INFRAHUB_API_TOKEN for the destination.
 destination:
   name: infrahub

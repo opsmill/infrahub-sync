@@ -54,7 +54,7 @@ username/password and is sent as `Authorization: Bearer <token>`.
 | `url` | Required | HTTP(S) origin; requests go to `/jsonrpc`. The environment variable `FORTIMANAGER_URL` takes precedence. |
 | `username`, `password` | Required without token | Session credentials. |
 | `token` | Required without session credentials | API key. |
-| `verify_ssl` | `true` | Verify the TLS certificate. |
+| `verify_ssl` | `true` | `true` verifies the TLS certificate against the certificate authorities that Python Requests trusts by default. A path to a CA bundle file (PEM, one or more certificates) verifies it against that file. `false` turns verification off. The environment variable `FORTIMANAGER_CA_BUNDLE` takes precedence and holds a path. |
 | `adoms` | All ADOMs | Names of the ADOMs to read. An empty list is rejected. A missing ADOM stops the run. Set it when FortiManager has ADOMs for other products: the adapter does not filter ADOMs by product. |
 | `page_size` | `50` | Positive integer count for offset pagination. |
 | `timeout` | `120` | Positive seconds per HTTP request. |
@@ -229,6 +229,15 @@ If the hostname returns HTTP 503 with an Apache HTML page, try the appliance's I
 address in `url`. The error includes the HTTP status and up to 200 characters of
 the response. An IP address may not match the certificate; use a matching
 certificate where possible, or set `verify_ssl: false` to disable verification.
+
+When the FortiManager certificate is issued by your own certificate authority,
+set `verify_ssl`, or `FORTIMANAGER_CA_BUNDLE` in the pipeline, to the path of a
+PEM file that holds that authority's certificate. Python Requests does not use
+the operating system's certificate store by default.
+
+With `verify_ssl: false`, the adapter logs one warning per run that certificate
+verification is off. It hides the warning that urllib3 prints for each request,
+for the adapter's own requests only.
 
 ## Related guides
 

@@ -122,6 +122,10 @@ Infrahub knows which package enforces the traffic of each VDOM.
   answers normally (captures `login.json`, `login_retry.json`, `login_ip.json`). The adapter reports the HTTP
   status and says that the JSON-RPC answer was not JSON; the docs page tells the operator to try the IP address.
 - The certificate does not match the IP address, so the operator may need to turn TLS verification off.
+- The certificate is issued by the customer's own certificate authority, which Python Requests does not trust by
+  default. The operator sets `verify_ssl` or `FORTIMANAGER_CA_BUNDLE` to a CA bundle file (FR-039).
+- With verification off, urllib3 warns on every request (two log lines each), hundreds of warnings in one run. The
+  adapter logs one warning instead (FR-040).
 - An unknown URL and a forbidden URL both return status code -11. The error message names the URL and says that
   -11 can mean either.
 - A session works only on the network path it logged in on. A client with several network paths, where each new
@@ -200,7 +204,7 @@ stays in all of them and the conflict is not counted as resolved.
 | `url` | yes | | Base URL, for example `https://192.0.2.10`. The adapter posts to `<url>/jsonrpc`. Environment variable `FORTIMANAGER_URL`, which takes precedence. |
 | `username`, `password` | yes, unless `token` | | Session login. Read from settings or the environment variables `FORTIMANAGER_USERNAME` and `FORTIMANAGER_PASSWORD`. |
 | `token` | yes, unless `username` and `password` | | API key sent as `Authorization: Bearer <token>`; no login or logout. Environment variable `FORTIMANAGER_TOKEN`. When both are set, `token` wins. |
-| `verify_ssl` | no | `true` | TLS certificate verification. |
+| `verify_ssl` | no | `true` | TLS certificate verification: `true`, `false`, or the path of a CA bundle file. Environment variable `FORTIMANAGER_CA_BUNDLE`, which takes precedence. |
 | `adoms` | no | all ADOMs | ADOM names to read. Set in the `settings` of the source in the sync project's `config.yml`. |
 | `page_size` | no | `50` | The `count` of `range`. 50 is the page size the captures used. |
 | `timeout` | no | `120` | Seconds per request. |
@@ -248,6 +252,8 @@ stays in all of them and the conflict is not counted as resolved.
 | FR-036 | One warning per run reports: the number of (device, VDOM) pairs that are install targets of two or more packages, of which the number resolved by the package status, with up to 5 `adom/device/vdom` examples naming the kept and dropped packages; and the number of device group entries left out | Edge cases | `test_package_warning` |
 | FR-037 | The package tree and the package status accept `data: []` | `empty_result_is_valid` | `test_empty_results` |
 | FR-038 | With session authentication, a `get` that answers -11 drops the session without a logout, logs in again and sends the same request once more; a second -11 raises as in FR-004. At most `max_relogins` new logins per client; then -11 raises. Never for `sys/login/user`, `sys/logout` or `token` authentication. A failed new login raises at once. One warning per new login gives the endpoint, the count and the cap; FR-016 also covers the new session token | Edge cases; `api-behavior.yml` header | `test_relogin_after_refused_session`, `test_relogin_repeat_refused_raises`, `test_relogin_cap`, `test_token_auth_never_relogins`, `test_failed_relogin_raises_at_once`, `test_relogin_sessions_redacted`, `test_max_relogins_validated` |
+| FR-039 | `verify_ssl` is `true`, `false` or the path of an existing file, passed to Requests as `verify`; `FORTIMANAGER_CA_BUNDLE` takes precedence over the setting. Any other value, an empty string or a path that is not a file raises `ValueError` | Edge cases | `test_verify_ssl_reaches_requests`, `test_ca_bundle_environment_overrides_setting`, `test_verify_ssl_validated`, `test_ca_bundle_environment_validated` |
+| FR-040 | With `verify_ssl: false`, the client ignores urllib3's `InsecureRequestWarning` around its own requests only, and logs one warning per client, before its first request, that names `verify_ssl` and `FORTIMANAGER_CA_BUNDLE` | Edge cases | `test_verification_off_warns_once`, `test_verification_on_does_not_warn` |
 
 ### Key Entities
 
