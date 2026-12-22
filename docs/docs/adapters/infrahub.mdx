@@ -139,6 +139,8 @@ The adapter reads all the nodes of a kind in pages of `pagination_size` nodes an
 
 A larger page size needs fewer requests but makes each response larger. More concurrent requests add load on the Infrahub server. To read the pages one after another, set `max_concurrent_execution: 1`.
 
+A relationship to many peers makes each node, and so each page, larger. In one test, a sync read about 11,000 groups with up to 26,000 members each from an Infrahub server limited to 8 GB of memory. With pages of 500 nodes and 5 pages at a time, the server used all its memory and the read failed. With pages of 50 nodes read one after another, the server used 4.5 GB and the read finished. For kinds like these, lower `pagination_size` and set `max_concurrent_execution: 1`.
+
 The page size also applies to the other reads that the adapter sends in pages, such as the read of the nodes changed since the last run, which reads its pages one after another.
 
 When the nodes of a kind refer to peers that the adapter has not read yet, such as the members of a group, the adapter reads the identifiers of those peers by their ids, in pages of `pagination_size` ids. It requests up to `max_concurrent_execution` of these pages at the same time, for all the peer kinds together. With `max_concurrent_execution: 1`, it reads them one after another.
