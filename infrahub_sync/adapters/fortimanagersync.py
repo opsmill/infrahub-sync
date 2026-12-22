@@ -7,6 +7,7 @@ import math
 import os
 import random
 import re
+import ssl
 import time
 import warnings
 from contextlib import contextmanager
@@ -44,6 +45,8 @@ CREDENTIAL_FIELDS = frozenset(
     {"adm_pass", "adm_usr", "psk", "private_key", "password", "eap-password", "pptp-password"}
 )
 NAME_SEGMENT = r"(?:[A-Za-z0-9_.~-]|%[0-9A-Fa-f]{2})+"
+MAX_TLS_REASON = 200
+CA_BUNDLE_HINT = "; set verify_ssl or FORTIMANAGER_CA_BUNDLE to a CA bundle that holds the CA that issued the FortiManager certificate"
 
 
 def _fmg_keys(names: list[str] | None, *parts: str) -> list[str]:
@@ -92,6 +95,27 @@ def _retry_after(value: str | None) -> float | None:
         except (TypeError, ValueError, OverflowError):
             return None
     return max(0.0, seconds) if math.isfinite(seconds) else None
+
+
+def _tls_reason(error: BaseException) -> tuple[str, bool]:
+    """Find the OpenSSL reason in a Requests TLS error chain, and whether certificate verification failed."""
+    # Requests wraps urllib3's MaxRetryError, which wraps urllib3's SSLError, which wraps the ssl module's error.
+    pending: list[BaseException] = [error]
+    seen: set[int] = set()
+    reason = str(error)
+    while pending:
+        current = pending.pop(0)
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return f"certificate verify failed: {current.verify_message or current.reason or current}", True
+        if isinstance(current, ssl.SSLError):
+            return re.sub(r"\s*\(_ssl\.c:\d+\)$", "", str(current)), False
+        reason = str(current) or reason
+        linked = (current.__cause__, current.__context__, getattr(current, "reason", None), *current.args)
+        pending.extend(item for item in linked if isinstance(item, BaseException))
+    return reason, False
 
 
 class FortimanagerClient:
@@ -197,9 +221,8 @@ class FortimanagerClient:
                         verify=self.verify_ssl,
                         allow_redirects=False,
                     )
-            except requests.exceptions.SSLError:
-                msg = f"FortiManager: {endpoint}: TLS verification or protocol failure"
-                raise FortimanagerError(msg) from None
+            except requests.exceptions.SSLError as error:
+                raise self._tls_error(endpoint, error) from None
             except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
                 if attempt == budget:
                     msg = f"FortiManager: {endpoint}: connection or timeout retries exhausted"
@@ -221,6 +244,17 @@ class FortimanagerClient:
             time.sleep(wait)
         msg = "FortiManager: retries exhausted"
         raise FortimanagerError(msg)
+
+    def _tls_error(self, endpoint: str, error: requests.exceptions.SSLError) -> FortimanagerError:
+        """Name the OpenSSL reason on one redacted, bounded line, with a CA bundle hint when verification fails."""
+        reason, verification = _tls_reason(error)
+        reason = " ".join(self._redact(reason).split())
+        if len(reason) > MAX_TLS_REASON:
+            reason = reason[: MAX_TLS_REASON - 3] + "..."
+        if verification:
+            hint = CA_BUNDLE_HINT if self.verify_ssl is not False else ""
+            return FortimanagerError(f"FortiManager: {endpoint}: TLS verification failed: {reason}{hint}")
+        return FortimanagerError(f"FortiManager: {endpoint}: TLS or protocol failure: {reason}")
 
     def request(self, method: str, endpoint: str, **params: Any) -> dict[str, Any]:
         """Send one allowlisted operation; repeat a read once after a new login when its session is refused."""

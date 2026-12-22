@@ -2,4 +2,4 @@ Add the `fortimanagersync` source adapter for FortiManager status, ADOMs, FortiG
 Read normalized interfaces and resolve their per-device mappings to interfaces and zones, with a warning for unresolved local names. Expose the current row as `record` in source transforms.
 Read policy packages through nested folders and link them to their target VDOMs, using package status to resolve shared targets within each ADOM.
 With username and password authentication, log in again and repeat a read once when FortiManager refuses the session on a new connection, which happens on a client with several network paths, up to `max_relogins` times per run.
-Accept the path of a CA bundle file in `verify_ssl` or `FORTIMANAGER_CA_BUNDLE`, and log one warning per run instead of one per request when certificate verification is off.
+Accept the path of a CA bundle file in `verify_ssl` or `FORTIMANAGER_CA_BUNDLE`, and log one warning per run instead of one per request when certificate verification is off. Name the OpenSSL reason in TLS errors.

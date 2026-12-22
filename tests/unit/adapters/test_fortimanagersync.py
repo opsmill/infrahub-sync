@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import socket
+import ssl
 import warnings
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -20,7 +21,9 @@ import requests
 import yaml
 from pydantic import Field
 from requests.structures import CaseInsensitiveDict
-from urllib3.exceptions import InsecureRequestWarning
+from urllib3 import HTTPSConnectionPool
+from urllib3.exceptions import InsecureRequestWarning, MaxRetryError
+from urllib3.exceptions import SSLError as Urllib3SSLError
 
 from infrahub_sync import SchemaMappingModel, SyncAdapter, SyncConfig
 from infrahub_sync.adapters import fortimanagersync as fmg
@@ -1607,3 +1610,79 @@ def test_verification_on_does_not_warn(monkeypatch: pytest.MonkeyPatch, ca_bundl
     assert len(fake.requests) == 3
     assert caught == []
     assert logged == []
+
+
+def tls_error(inner: BaseException) -> requests.exceptions.SSLError:
+    """Chain the errors as Requests and urllib3 raise them for a failed TLS handshake."""
+    wrapped = Urllib3SSLError(inner)
+    wrapped.__context__ = inner
+    retry = MaxRetryError(HTTPSConnectionPool("192.0.2.10", 443), "/jsonrpc", wrapped)
+    retry.__cause__ = wrapped
+    error = requests.exceptions.SSLError(retry)
+    error.__context__ = retry
+    return error
+
+
+def verify_error(message: str) -> ssl.SSLCertVerificationError:
+    error = ssl.SSLCertVerificationError(
+        1, f"[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: {message} (_ssl.c:1035)"
+    )
+    error.verify_message = message
+    error.verify_code = 20
+    error.reason = "CERTIFICATE_VERIFY_FAILED"
+    return error
+
+
+@pytest.mark.parametrize("verify", [True, "bundle"])
+def test_tls_verification_failure_reason(monkeypatch: pytest.MonkeyPatch, ca_bundle: str, verify: bool | str) -> None:
+    instance, fake = client(monkeypatch, verify_ssl=ca_bundle if verify == "bundle" else verify)
+    fake.queued.append(tls_error(verify_error("unable to get local issuer certificate")))
+    with pytest.raises(fmg.FortimanagerError) as error:
+        instance.rows("sys/status")
+    assert str(error.value) == (
+        "FortiManager: sys/status: TLS verification failed: certificate verify failed: "
+        "unable to get local issuer certificate; set verify_ssl or FORTIMANAGER_CA_BUNDLE to a CA bundle "
+        "that holds the CA that issued the FortiManager certificate"
+    )
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+    assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (
+            tls_error(ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1006)")),
+            "[SSL: WRONG_VERSION_NUMBER] wrong version number",
+        ),
+        (requests.exceptions.SSLError("handshake interrupted"), "handshake interrupted"),
+    ],
+)
+def test_tls_protocol_failure_reason(
+    monkeypatch: pytest.MonkeyPatch, failure: requests.exceptions.SSLError, reason: str
+) -> None:
+    instance, fake = client(monkeypatch)
+    fake.queued.append(failure)
+    with pytest.raises(fmg.FortimanagerError) as error:
+        instance.rows("sys/status")
+    assert str(error.value) == f"FortiManager: sys/status: TLS or protocol failure: {reason}"
+    assert "FORTIMANAGER_CA_BUNDLE" not in str(error.value)
+
+
+def test_tls_reason_redacted_and_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = client(monkeypatch, password="secret-password")
+    instance.session = "secret-session"
+    message = "test-api-key\nsecret-password\tsecret-session " + "x" * 500
+    fake.queued.append(tls_error(verify_error(message)))
+    with pytest.raises(fmg.FortimanagerError) as error:
+        instance.rows("sys/status")
+    text = str(error.value)
+    assert all(secret not in text for secret in ("test-api-key", "secret-password", "secret-session"))
+    assert "certificate verify failed: <redacted> <redacted> <redacted> xxx" in text
+    assert "\n" not in text
+    assert "\t" not in text
+    prefix = "FortiManager: sys/status: TLS verification failed: "
+    reason = text.removeprefix(prefix).removesuffix(fmg.CA_BUNDLE_HINT)
+    assert len(reason) == fmg.MAX_TLS_REASON
+    assert reason.endswith("...")

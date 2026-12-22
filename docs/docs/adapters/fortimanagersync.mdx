@@ -235,6 +235,19 @@ set `verify_ssl`, or `FORTIMANAGER_CA_BUNDLE` in the pipeline, to the path of a
 PEM file that holds that authority's certificate. Python Requests does not use
 the operating system's certificate store by default.
 
+A TLS error stops the run and gives the OpenSSL reason, for example:
+
+```text
+FortiManager: sys/login/user: TLS verification failed: certificate verify failed: unable to get local issuer certificate
+```
+
+The reason says whether the certificate authority is unknown, the host name or
+IP address does not match the certificate, or the certificate has expired. When
+certificate verification fails, the error also says to set `verify_ssl` or
+`FORTIMANAGER_CA_BUNDLE` to a CA bundle that holds the certificate authority
+that issued the FortiManager certificate. Other TLS or protocol failures give
+their own reason.
+
 With `verify_ssl: false`, the adapter logs one warning per run that certificate
 verification is off. It hides the warning that urllib3 prints for each request,
 for the adapter's own requests only.
