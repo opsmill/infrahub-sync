@@ -43,18 +43,21 @@ Each kind maps its display name. Devices also map serial number, product model, 
 The example sets `skip_unresolved_references: true` on `WebexWorkspace` and `WebexDevice`:
 
 ```yaml
-resources:
-  WebexLocation:
-    page_size: 100
-  WebexWorkspace:
-    page_size: 1000
-    skip_unresolved_references: true
-  WebexDevice:
-    page_size: 100
-    skip_unresolved_references: true
+source:
+  name: webex
+  settings:
+    resources:
+      WebexLocation:
+        page_size: 100
+      WebexWorkspace:
+        page_size: 1000
+        skip_unresolved_references: true
+      WebexDevice:
+        page_size: 100
+        skip_unresolved_references: true
 ```
 
-With this option, a workspace whose location was not loaded is dropped, and so is a device whose workspace was not loaded. Set it on both resources: when a workspace is dropped, the devices in it no longer have a peer to reference. Workspaces without a location and devices without a workspace are kept. If a dropped record already exists in Infrahub, the diff marks it for deletion, so check the warning log for dropped records before approving a sync. Without the option, the sync creates these workspaces and devices in Infrahub without their location or workspace, because both relationships are optional in the example schema. See [Skip rooms in filtered-out locations](#skip-rooms-in-filtered-out-locations) for the full behavior.
+With this option, a workspace whose location was not loaded is dropped, and so is a device whose workspace was not loaded. Set it on both resources: when a workspace is dropped, the devices in it no longer have a peer to reference. Workspaces without a location and devices without a workspace are kept. If a dropped record already exists in Infrahub, the default `SKIP_UNMATCHED_DST` flag leaves its node unchanged: the diff does not list it, and the sync no longer updates it. Check the warning log for dropped records before approving a sync. Without the option, the sync creates these workspaces and devices in Infrahub without their location or workspace, because both relationships are optional in the example schema. See [Skip rooms in filtered-out locations](#skip-rooms-in-filtered-out-locations) for the full behavior.
 
 ```bash
 infrahub-sync list --directory examples/
@@ -62,7 +65,7 @@ infrahub-sync generate --config-file examples/webex_workspaces_to_infrahub/confi
 infrahub-sync diff --config-file examples/webex_workspaces_to_infrahub/config.yml
 ```
 
-Set `WEBEX_TOKEN` and the destination's `INFRAHUB_API_TOKEN` through your secret manager or shell, and configure the destination address for your environment. Review the diff before approving `sync` with the same configuration. The example has no destination-retention flag: when a device disappears from Webex, the diff marks that device for deletion and leaves the other inventory nodes unchanged.
+Set `WEBEX_TOKEN` and the destination's `INFRAHUB_API_TOKEN` through your secret manager or shell, and configure the destination address for your environment. Review the diff before approving `sync` with the same configuration. The example does not set `diffsync_flags`, so the default `SKIP_UNMATCHED_DST` applies: when a device disappears from Webex, its node stays in Infrahub and the diff does not list it. If you set `diffsync_flags` without `SKIP_UNMATCHED_DST`, the diff marks that device for deletion. See [sync flags](../creating-a-sync-project.mdx#tune-sync-behavior) for the available values.
 
 ### Known Infrahub deletion limitation
 
