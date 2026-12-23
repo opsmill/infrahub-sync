@@ -282,3 +282,94 @@ endpoints:
         stype: int
         type: int
     subclass_rows: none
+  # Firewall tables (added 2026-12-23). Shapes from anonymized captures of one FortiManager 7.4, kept outside the
+  # repository; tests/fixtures/fortimanagersync/fw_*.json are synthetic copies of those shapes. Not captured: the
+  # answer with verbose 1, policy blocks, an ordinary policy row and _scope.
+  - path: pm/config/adom/{adom}/obj/firewall/{address,addrgrp,address6,addrgrp6,vip,vipgrp,service/custom,service/group}
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: not_used          # the adapter reads whole rows
+    filters_supported: []              # not tried
+    request_options:
+      verbose: 1                       # Fortinet documentation: enum names instead of integers; not captured
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed; not captured
+    captures: []
+    field_quirks:
+      reference_set: id                # member, extip, mappedip, *-portrange are lists of text
+      reference_empty: absent          # a field that is not set is absent; services list them in "unset attrs"
+      unknown_selected_field: not_tested
+      value_types:
+        type: "int without verbose (address: 0, 1, 2, 15, 20 seen; vip: 0)"
+        protocol: "int without verbose (service: 1, 2, 5, 6 seen)"
+        subnet: list of two strings (address, netmask)
+        extip: list of strings, each an address or a range
+        mappedip: list of strings, each an address or a range
+        exclude: int (addrgrp)
+        portforward: int (vip)
+        dynamic_mapping: "list of per-device values, or null"
+    subclass_rows: none
+  - path: pm/config/adom/{adom}/pkg/{package path}/firewall/policy
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: not_used
+    filters_supported: []
+    request_options:
+      verbose: 1
+      option: [scope member]           # without it, no _scope (Install On); captures were taken without it
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed; not captured
+    captures: []
+    field_quirks:
+      reference_set: id                # srcintf, dstintf, srcaddr, dstaddr, service: lists of names
+      reference_empty: absent          # a policy without a name has no name key
+      unknown_selected_field: not_tested
+      value_types:
+        action: int without verbose
+        status: int without verbose
+        logtraffic: int without verbose
+        ip-version-type: "str: ipv4"
+        policy-behaviour-type: "str: standard"
+        _policy_block: "str: block name on a placement row, whose match lists are empty"
+    subclass_rows:
+      discriminator: _policy_block
+  - path: pm/config/adom/{adom}/pblock/{block}/firewall/policy
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: not_used
+    filters_supported: []
+    request_options:
+      verbose: 1
+      option: [scope member]
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed
+    captures: []                       # not captured; assumed to hold package policy rows
+    field_quirks:
+      reference_set: id
+      reference_empty: absent
+      unknown_selected_field: not_tested
+    subclass_rows: none

@@ -24,12 +24,18 @@ In scope for this version:
   (added 2026-12-09, User Story 4).
 - Read each ADOM's policy packages and their install targets, and choose with FortiManager's package status the one
   package each VDOM runs (added 2026-12-14, User Story 5).
+- Read each package's policies, the policy blocks they place, and the ADOM firewall objects those policies name
+  (addresses, address groups, VIPs, services, service groups, internet service names), and keep the ones the
+  destination schema can hold (added 2026-12-23, User Story 6).
 - Return FortiManager's field values as the API sends them. Value conversions (for example `ha_mode` 0 or 1 to a
   destination dropdown) belong in the sync configuration's `transforms`, not in the adapter.
 
 Out of scope for this version:
 
-- Firewall policies, policy blocks, address, service and VIP objects.
+- IPv6 objects and policies, VIP groups, internet service groups and custom internet services, users and user
+  groups, schedules and security profiles as objects (a policy keeps the profile names as text).
+- The FortiGuard internet service database: an internet service is created from the name a policy uses, without
+  its Fortinet ID.
 - The package status as data: it is read only to choose `protected_vdoms` and is not returned.
 - The model (platform) mappings of normalized interfaces: they name FortiGate models, and device types are not read.
 - Device types, serial numbers and firmware versions.
@@ -116,6 +122,23 @@ Infrahub knows which package enforces the traffic of each VDOM.
 3. **Given** a package inside folders, **Then** its row has `path` `<folder>/<subfolder>/<name>` and `folder_path`
    `<folder>/<subfolder>`.
 
+### User Story 6 - Load each package's policies and the firewall objects they use (Priority: P1)
+
+A network security engineer adds the policies of each policy package to the sync, with the addresses, address groups,
+VIPs, services, service groups and internet services they name, so that Infrahub holds the rules each package
+enforces, in FortiManager's order.
+
+**Acceptance Scenarios**:
+
+1. **Given** a sync configuration that maps the `policy` resource, **When** the engineer runs `diff`, **Then** the
+   diff lists every policy of every package that the destination schema can hold, policy block policies included at
+   the block's position, with `order` 10, 20, 30 and so on.
+2. **Given** a policy that names an object the destination cannot hold (an IPv6 address, a geography address, a VIP
+   with port forwarding), **Then** the policy is not kept, and the run logs, for the ADOM, one warning with the
+   number of objects and policies not kept per reason.
+3. **Given** a policy whose interface name is a FortiGate interface or zone, **Then** the rule points at the one
+   normalized interface that maps it on every VDOM the policy applies to, or the policy is not kept.
+
 ### Edge Cases
 
 - The FortiManager hostname answers `/jsonrpc` with HTTP 503 and an Apache HTML page, while the IP address
@@ -152,6 +175,18 @@ Infrahub knows which package enforces the traffic of each VDOM.
   The adapter returns the name unchanged; the destination name is built in the sync configuration.
 - Package status values seen on the live system: `installed`, `modified`, `conflict`, `out of sync`, `unknown`. The
   adapter uses only `dev`, `vdom` and `pkg`, whatever the status value.
+- FortiManager returns enum values of the firewall tables as integers (address `type` 0, 1, 2, 15, 20; service
+  `protocol` 1, 2, 5, 6; policy `action`, `status`, `logtraffic`, the `*-negate` flags; anonymized captures of
+  2026-12-23). `ip-version-type` (`ipv4`) and `policy-behaviour-type` (`standard`) arrive as text. The adapter
+  requests these tables with `verbose: 1`, which the Fortinet documentation describes as returning enum names; this
+  is not captured yet. An integer that still arrives is not tied to a name.
+- Fields that are not set are absent from the row (a policy without a name has no `name` key); a service lists
+  them in `unset attrs` (for example `icmptype`).
+- `extip` and `mappedip` of a VIP are lists of text, each an address or a range (`a-b`).
+- Package policy lists hold block placements: rows with `_policy_block` set to the block name and every match list
+  empty. No block content was captured; the block's policies are assumed to have the shape of package policies.
+- Policies read without `option: ["scope member"]` have no `_scope`.
+- Objects can carry per-device values in `dynamic_mapping`.
 - No package on the live system is inside a folder. The folder shape (`type` `folder`, children in `subobj`) comes
   from the Fortinet documentation and the customer repository's reader, not from a capture.
 
@@ -169,6 +204,13 @@ Infrahub knows which package enforces the traffic of each VDOM.
 | `zone` | `pm/config/device/{device}/vdom/{vdom}/system/zone`, for each `vdom` row | security zone | `<device oid>/<vdom name>/<zone name>` | `device`: the device `name`; `vdom`: the VDOM `name`; `adom`: the ADOM name |
 | `normalized_interface` | `pm/config/adom/{adom}/obj/dynamic/interface`, for each `adom` row | normalized interface | `<adom oid>/<name>` | `adom`: the ADOM name; `mapped_interfaces`, `mapped_zones` (see below) |
 | `package` | `pm/pkg/adom/{adom}` and `pm/config/adom/{adom}/_package/status`, for each `adom` row | policy package | `<adom oid>/<package oid>` | `adom`: the ADOM name; `path`, `folder_path`, `install_targets`, `protected_vdoms` (see below) |
+| `address` | `pm/config/adom/{adom}/obj/firewall/address` | IPv4 address kept | `<adom oid>/<name>` | `adom`, `address_type`, `prefix`, `address`, `start_address`, `end_address`; `fqdn` in lower case |
+| `vip` | `.../obj/firewall/vip` | VIP kept | `<adom oid>/<name>` | `adom`, `external_ip`, `mapped_ip` |
+| `address_group` | `.../obj/firewall/addrgrp`; `address6`, `addrgrp6`, `vipgrp` only for their names | address group kept | `<adom oid>/<name>` | `adom`, `members` (sorted names) |
+| `service` | `.../obj/firewall/service/custom` | custom service kept | `<adom oid>/<name>` | `adom`, `service_protocol`, `tcp_ports`, `udp_ports`, `icmp_type`, `predefined` |
+| `service_group` | `.../obj/firewall/service/group` | service group kept | `<adom oid>/<name>` | `adom`, `members` (sorted names) |
+| `policy` | `pm/config/adom/{adom}/pkg/{package path}/firewall/policy` for each `package` row, and `pm/config/adom/{adom}/pblock/{block}/firewall/policy` once per placed block | policy kept | `<package local_id>/[<block>/]<policyid>` | see below |
+| `internet_service` | none: from the kept policies | distinct internet service name per ADOM | `<adom oid>/<name>` | `adom`, `name`, `fortinet_id` (null) |
 
 The interface row keeps its own `vdom` field as FortiManager sends it (a list holding one VDOM name). The zone row
 has no VDOM field of its own; the adapter adds `vdom`. A zone's `interface` field is the list of its member
@@ -197,6 +239,15 @@ install target of two or more packages of the ADOM, it stays only in the package
 than one (the status holds no folder, so two packages with the same name in different folders both match), the pair
 stays in all of them and the conflict is not counted as resolved.
 
+A `policy` row is a package policy, or a policy of a block that the package places: a row with `_policy_block` is
+replaced by the block's policies, at its position. The adapter adds `order` (position × 10 from 10, every policy
+counted), `rule_name` (the name, or the `policyid` as text; a repeated name gets the `policyid` in parentheses appended), `rule_action`
+(`allow`, `deny`), `enabled`, `nat_enabled`, `log_traffic`, `section` (`global-label`), `schedule_name`, the six
+profile names, `install_on` (`[device, vdom]` pairs from `_scope`), `source_interfaces` and
+`destination_interfaces` (normalized interface names), `sources`, `destinations` and `services` (names, internet
+service names included), `internet_services`, `adom`, `package`, `package_path` and `block`. Every list is sorted.
+The keep rules and the interface resolution are those of the docs page, section "Firewall objects and policies".
+
 ### Adapter settings
 
 | Setting | Required | Default | Meaning |
@@ -209,6 +260,7 @@ stays in all of them and the conflict is not counted as resolved.
 | `page_size` | no | `50` | The `count` of `range`. 50 is the page size the captures used. |
 | `timeout` | no | `120` | Seconds per request. |
 | `max_relogins` | no | `5` | Non-negative integer: the most new logins per client after a read answers -11 (FR-038). `0` turns them off. |
+| `resources` | no | none | Per-resource `filters`, applied before any other resource reads the records (firewall resources included). |
 
 ### Functional Requirements
 
@@ -254,6 +306,14 @@ stays in all of them and the conflict is not counted as resolved.
 | FR-038 | With session authentication, a `get` that answers -11 drops the session without a logout, logs in again and sends the same request once more; a second -11 raises as in FR-004. At most `max_relogins` new logins per client; then -11 raises. Never for `sys/login/user`, `sys/logout` or `token` authentication. A failed new login raises at once. One warning per new login gives the endpoint, the count and the cap; FR-016 also covers the new session token | Edge cases; `api-behavior.yml` header | `test_relogin_after_refused_session`, `test_relogin_repeat_refused_raises`, `test_relogin_cap`, `test_token_auth_never_relogins`, `test_failed_relogin_raises_at_once`, `test_relogin_sessions_redacted`, `test_max_relogins_validated` |
 | FR-039 | `verify_ssl` is `true`, `false` or the path of an existing file, passed to Requests as `verify`; `FORTIMANAGER_CA_BUNDLE` takes precedence over the setting. Any other value, an empty string or a path that is not a file raises `ValueError` | Edge cases | `test_verify_ssl_reaches_requests`, `test_ca_bundle_environment_overrides_setting`, `test_verify_ssl_validated`, `test_ca_bundle_environment_validated` |
 | FR-040 | With `verify_ssl: false`, the client ignores urllib3's `InsecureRequestWarning` around its own requests only, and logs one warning per client, before its first request, that names `verify_ssl` and `FORTIMANAGER_CA_BUNDLE` | Edge cases | `test_verification_off_warns_once`, `test_verification_on_does_not_warn` |
+| FR-042 | FR-002 also allows `get` on `pm/config/adom/{adom}/obj/firewall/{address,addrgrp,address6,addrgrp6,vip,vipgrp,service/custom,service/group}`, `pm/config/adom/{adom}/pkg/{folder or package}/.../firewall/policy` and `pm/config/adom/{adom}/pblock/{block}/firewall/policy`, each segment one percent-encoded name | User Story 6 | `test_client_refuses_write_methods`, `test_firewall_urls_allowed` |
+| FR-043 | Each table is read once per ADOM, paged, without `fields`, with `verbose: 1`; policy and block reads also send `option: ["scope member"]`; a block placed in several packages is read once; a table is read only when a mapped resource needs it | User Story 6; anonymized captures of 2026-12-23 | `test_firewall_tables_read_once_per_adom`, `test_firewall_reads_only_needed_tables`, `test_firewall_not_read_when_unmapped`, `test_firewall_large_table_paging_and_short_logs` |
+| FR-044 | Address, group, service, VIP mappings and their not-kept reasons as in the docs page | User Story 6 | `test_address_mapping`, `test_address_subnet_forms`, `test_address_not_kept_reasons`, `test_address_group_mapping`, `test_group_verdicts_cycles_and_depth`, `test_service_mapping`, `test_service_and_group_not_kept`, `test_vip_mapping` |
+| FR-045 | Block placements, `order`, `rule_name` and the policy fields as described under Resources | User Story 6, scenario 1 | `test_policy_order_and_blocks`, `test_policy_names_and_duplicates`, `test_policy_fields`, `test_policy_install_on` |
+| FR-046 | Interface resolution: `any`, a normalized interface name, the per-device mapping, then the default mapping, on every VDOM of `install_on` or the package's install targets; none or several is not kept | User Story 6, scenario 3 | `test_policy_interface_resolution`, `test_policy_interface_conflicts`, `test_policy_interface_differs_per_vdom`, `test_default_mapping_skipped_on_vdom_with_own_mapping` |
+| FR-047 | Policy not-kept reasons as in the docs page; internet services from the kept policies only | User Story 6, scenario 2 | `test_policy_not_kept_warning`, `test_policy_reason_per_field`, `test_internet_services` |
+| FR-048 | Per ADOM, one info line with the counts kept and of objects with per-device values, and one warning with the counts not kept per resource and reason; per-record reasons at debug level only | User Story 6, scenario 2 | `test_policy_not_kept_warning`, `test_firewall_logs_per_adom`, `test_firewall_large_table_paging_and_short_logs` |
+| FR-049 | Empty firewall tables are valid; a block placement without a block name raises, naming the package URL | `empty_result_is_valid` | `test_firewall_empty_tables`, `test_policy_block_placement_without_name` |
 | FR-041 | A TLS failure raises an error with the OpenSSL reason from the exception chain: the `verify_message` of `ssl.SSLCertVerificationError`, else the `ssl.SSLError` message. The reason is redacted, on one line and at most 200 characters. A certificate verification failure with verification on also names `verify_ssl` and `FORTIMANAGER_CA_BUNDLE` | Edge cases | `test_tls_verification_failure_reason`, `test_tls_protocol_failure_reason`, `test_tls_reason_redacted_and_bounded` |
 
 ### Key Entities
@@ -283,6 +343,9 @@ stays in all of them and the conflict is not counted as resolved.
 - **Package status**: one row per (device, VDOM) with an installed or assigned package: `dev`, `vdom`, `pkg` (the
   package name, no folder seen), `status` (string), `flags`, `stype` and `type` (integers). Not returned as a
   resource.
+- **Firewall objects and policies**: see the Resources table. The test fixtures `fw_*.json` are synthetic: built
+  in the shape of the anonymized captures of 2026-12-23, with enum names as `verbose: 1` is documented to return
+  them, generic names and documentation addresses.
 
 ## Implementation constraints
 
@@ -316,6 +379,9 @@ stays in all of them and the conflict is not counted as resolved.
 - **SC-006**: against the live FortiManager, `diff` with `package` mapped lists every policy package of the three
   ADOMs, each VDOM is in the `protected_vdoms` of at most one package, and a second `diff` after `sync` shows no
   change.
+- **SC-007**: against the live FortiManager, `diff` with the firewall resources mapped lists the kept objects and
+  policies of the three ADOMs, the warning counts match the objects and policies left out, and a second `diff`
+  after `sync` shows no change. This also checks that `verbose: 1` returns enum names on these tables.
 
 ## Assumptions
 

@@ -1,0 +1,100 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/pkg/shared%2Ftwo/firewall/policy",
+     "verbose": 1,
+     "option": [
+      "scope member"
+     ],
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/pkg/shared%2Ftwo/firewall/policy",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "policyid": 1000,
+      "uuid": "00000000-0000-4000-8000-000000000067",
+      "_policy_block": "blk-common",
+      "action": "deny",
+      "status": "enable",
+      "srcintf": [],
+      "dstintf": [],
+      "srcaddr": [],
+      "dstaddr": [],
+      "service": [],
+      "schedule": [],
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "oid": 1
+     },
+     {
+      "policyid": 1,
+      "uuid": "00000000-0000-4000-8000-000000000068",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "local",
+      "oid": 2
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

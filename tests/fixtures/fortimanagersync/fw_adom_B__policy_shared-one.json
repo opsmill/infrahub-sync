@@ -1,0 +1,873 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/pkg/shared-one/firewall/policy",
+     "verbose": 1,
+     "option": [
+      "scope member"
+     ],
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/pkg/shared-one/firewall/policy",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "policyid": 1,
+      "uuid": "00000000-0000-4000-8000-000000000048",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "any"
+      ],
+      "srcaddr": [
+       "grp-web"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "grp-svc-web"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "all",
+      "nat": "enable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "comments": "Web access",
+      "global-label": "Section A",
+      "av-profile": [
+       "default"
+      ],
+      "ips-sensor": [
+       "default"
+      ],
+      "webfilter-profile": [
+       "default"
+      ],
+      "application-list": [
+       "default"
+      ],
+      "ssl-ssh-profile": [
+       "certificate-inspection"
+      ],
+      "profile-group": [],
+      "name": "allow-web",
+      "oid": 1
+     },
+     {
+      "policyid": 1000,
+      "uuid": "00000000-0000-4000-8000-000000000049",
+      "_policy_block": "blk-common",
+      "action": "deny",
+      "status": "enable",
+      "srcintf": [],
+      "dstintf": [],
+      "srcaddr": [],
+      "dstaddr": [],
+      "service": [],
+      "schedule": [],
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "oid": 2
+     },
+     {
+      "policyid": 2,
+      "uuid": "00000000-0000-4000-8000-000000000050",
+      "action": "deny",
+      "status": "enable",
+      "srcintf": [
+       "port1"
+      ],
+      "dstintf": [
+       "zone-050"
+      ],
+      "srcaddr": [
+       "host-a"
+      ],
+      "dstaddr": [
+       "range-a"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "ESP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "disable",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "_scope": [
+       {
+        "name": "value-0803",
+        "vdom": "name-0007"
+       }
+      ],
+      "name": "",
+      "oid": 3
+     },
+     {
+      "policyid": 3,
+      "uuid": "00000000-0000-4000-8000-000000000051",
+      "action": "accept",
+      "status": "disable",
+      "srcintf": [
+       "wan1"
+      ],
+      "dstintf": [
+       "any"
+      ],
+      "srcaddr": [
+       "fqdn-a"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "grp-svc-nested"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "_scope": [
+       {
+        "name": "value-0817",
+        "vdom": "name-0007"
+       }
+      ],
+      "name": "allow-web",
+      "oid": 4
+     },
+     {
+      "policyid": 4,
+      "uuid": "00000000-0000-4000-8000-000000000052",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [],
+      "dstaddr": [],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "enable",
+      "internet-service-src": "enable",
+      "internet-service-src-name": [
+       "Example-Src"
+      ],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "internet-service-name": [
+       "Example-Web",
+       "Example-Mail"
+      ],
+      "name": "internet",
+      "oid": 5
+     },
+     {
+      "policyid": 5,
+      "uuid": "00000000-0000-4000-8000-000000000053",
+      "action": "ipsec",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "vpn",
+      "oid": 6
+     },
+     {
+      "policyid": 6,
+      "uuid": "00000000-0000-4000-8000-000000000054",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [
+       "addr6-a"
+      ],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "v6",
+      "oid": 7
+     },
+     {
+      "policyid": 7,
+      "uuid": "00000000-0000-4000-8000-000000000055",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [
+       "grp-users"
+      ],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "users",
+      "oid": 8
+     },
+     {
+      "policyid": 8,
+      "uuid": "00000000-0000-4000-8000-000000000056",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "geo-a"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "geo",
+      "oid": 9
+     },
+     {
+      "policyid": 9,
+      "uuid": "00000000-0000-4000-8000-000000000057",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "no-such-address"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "missing",
+      "oid": 10
+     },
+     {
+      "policyid": 10,
+      "uuid": "00000000-0000-4000-8000-000000000058",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "port1"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "no-intf",
+      "oid": 11
+     },
+     {
+      "policyid": 11,
+      "uuid": "00000000-0000-4000-8000-000000000059",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "enable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "negate",
+      "oid": 12
+     },
+     {
+      "policyid": 12,
+      "uuid": "00000000-0000-4000-8000-000000000060",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv6",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "ipv6-only",
+      "oid": 13
+     },
+     {
+      "policyid": 13,
+      "uuid": "00000000-0000-4000-8000-000000000061",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "interface-policy",
+      "_policy_block": null,
+      "name": "intf-policy",
+      "oid": 14
+     },
+     {
+      "policyid": 14,
+      "uuid": "00000000-0000-4000-8000-000000000062",
+      "action": 1,
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "int-action",
+      "oid": 15
+     },
+     {
+      "policyid": 15,
+      "uuid": "00000000-0000-4000-8000-000000000063",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "vipgrp-a"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "vip-group",
+      "oid": 16
+     },
+     {
+      "policyid": 16,
+      "uuid": "00000000-0000-4000-8000-000000000064",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "NO-SUCH-SERVICE"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "svc-missing",
+      "oid": 17
+     },
+     {
+      "policyid": 17,
+      "uuid": "00000000-0000-4000-8000-000000000065",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "_scope": [
+       {
+        "name": "device-group-a"
+       }
+      ],
+      "name": "devgroup",
+      "oid": 18
+     },
+     {
+      "policyid": 18,
+      "uuid": "00000000-0000-4000-8000-000000000066",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "enable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "internet-service-group": [
+       "grp-isvc"
+      ],
+      "name": "isvc-group",
+      "oid": 19
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

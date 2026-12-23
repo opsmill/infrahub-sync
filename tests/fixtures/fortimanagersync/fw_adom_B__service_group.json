@@ -1,0 +1,82 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/obj/firewall/service/group",
+     "verbose": 1,
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/obj/firewall/service/group",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "name": "grp-svc-web",
+      "member": [
+       "HTTP",
+       "DNS"
+      ],
+      "color": 0,
+      "proxy": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000044",
+      "oid": 1
+     },
+     {
+      "name": "grp-svc-nested",
+      "member": [
+       "grp-svc-web",
+       "PING"
+      ],
+      "color": 0,
+      "proxy": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000045",
+      "oid": 2
+     },
+     {
+      "name": "grp-svc-bad",
+      "member": [
+       "HTTP",
+       "SCTP-A"
+      ],
+      "color": 0,
+      "proxy": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000046",
+      "oid": 3
+     },
+     {
+      "name": "grp-svc-missing",
+      "member": [
+       "HTTP",
+       "NO-SUCH-SERVICE"
+      ],
+      "color": 0,
+      "proxy": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000047",
+      "oid": 4
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

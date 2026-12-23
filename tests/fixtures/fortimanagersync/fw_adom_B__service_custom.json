@@ -1,0 +1,207 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/obj/firewall/service/custom",
+     "verbose": 1,
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/obj/firewall/service/custom",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "name": "HTTP",
+      "protocol": "TCP/UDP/SCTP",
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000035",
+      "tcp-portrange": [
+       "80"
+      ],
+      "sctp-portrange": [],
+      "oid": 1
+     },
+     {
+      "name": "DNS",
+      "protocol": "TCP/UDP/SCTP",
+      "udp-portrange": [
+       "53"
+      ],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000036",
+      "tcp-portrange": [
+       "53"
+      ],
+      "sctp-portrange": [],
+      "oid": 2
+     },
+     {
+      "name": "RANGE",
+      "protocol": "TCP/UDP/SCTP",
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000037",
+      "tcp-portrange": [
+       "1000-2000:1024-65535",
+       "3000"
+      ],
+      "sctp-portrange": [],
+      "oid": 3
+     },
+     {
+      "name": "PING",
+      "protocol": "ICMP",
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000038",
+      "icmptype": 8,
+      "unset attrs": [
+       "icmpcode"
+      ],
+      "oid": 4
+     },
+     {
+      "name": "ICMP-ANY",
+      "protocol": "ICMP",
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000039",
+      "unset attrs": [
+       "icmptype"
+      ],
+      "oid": 5
+     },
+     {
+      "name": "ESP",
+      "protocol": "IP",
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000040",
+      "protocol-number": 50,
+      "oid": 6
+     },
+     {
+      "name": "SCTP-A",
+      "protocol": "TCP/UDP/SCTP",
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000041",
+      "tcp-portrange": [],
+      "sctp-portrange": [
+       "2905"
+      ],
+      "oid": 7
+     },
+     {
+      "name": "PING6",
+      "protocol": "ICMP6",
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000042",
+      "unset attrs": [
+       "icmptype"
+      ],
+      "oid": 8
+     },
+     {
+      "name": "INT-P",
+      "protocol": 5,
+      "udp-portrange": [],
+      "color": 0,
+      "iprange": "0.0.0.0",
+      "category": [
+       "General"
+      ],
+      "helper": "auto",
+      "proxy": "disable",
+      "fabric-object": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000043",
+      "tcp-portrange": [
+       "8080"
+      ],
+      "sctp-portrange": [],
+      "oid": 9
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

@@ -10,6 +10,7 @@ The `fortimanagersync` adapter reads its inventory into Infrahub through JSON-RP
 ## Requirements
 
 Use an account with permission to read system status, ADOMs, device inventory, FortiGate interfaces, VDOM security zones, normalized interfaces, policy packages and package status,
+and, for the firewall resources, the ADOM firewall objects, the policies of each package and the policy blocks,
 or an API key with those permissions. No additional Python dependencies are required.
 The response behavior was captured on FortiManager 7.4; API key authentication
 is covered by offline tests and still needs validation against your system.
@@ -59,7 +60,7 @@ username/password and is sent as `Authorization: Bearer <token>`.
 | `page_size` | `50` | Positive integer count for offset pagination. |
 | `timeout` | `120` | Positive seconds per HTTP request. |
 | `max_relogins` | `5` | Non-negative integer: the most new logins per run after FortiManager refuses the session. `0` turns them off. |
-| `resources` | None | Options per resource, keyed by resource name (`device`, `interface` and the others below). The only option is `filters`, a list in the schema mapping filter syntax. The adapter keeps only the records that pass, before anything else reads them. A `device` filter therefore also leaves out the VDOMs, interfaces, zones and package targets of the devices it removes. |
+| `resources` | None | Options per resource, keyed by resource name (`device`, `interface`, `address`, `policy` and the others below). The only option is `filters`, a list in the schema mapping filter syntax. The adapter keeps only the records that pass, before anything else reads them. A `device` filter therefore also leaves out the VDOMs, interfaces, zones and package targets of the devices it removes. |
 
 For example, to read FortiGates only, and not a FortiAnalyzer (`os_type` 4) that is in the same ADOM:
 
@@ -89,6 +90,13 @@ A schema mapping filter is not enough for this: it applies after the adapter has
 | `zone` | Security zones of those VDOMs | Device `oid` / VDOM `name` / zone `name` | `device`, `vdom`, `adom` |
 | `normalized_interface` | Normalized interfaces of selected ADOMs | ADOM `oid` / normalized interface `name` | `adom`, `mapped_interfaces`, `mapped_zones` |
 | `package` | Policy packages of selected ADOMs | ADOM `oid` / package `oid` | `adom`, `path`, `folder_path`, `install_targets`, `protected_vdoms` |
+| `address` | IPv4 firewall addresses kept, per ADOM | ADOM `oid` / `name` | `adom`, `address_type`, `prefix`, `address`, `start_address`, `end_address`; `fqdn` in lower case |
+| `vip` | Virtual IP objects kept, per ADOM | ADOM `oid` / `name` | `adom`, `external_ip`, `mapped_ip` |
+| `address_group` | Address groups kept, per ADOM | ADOM `oid` / `name` | `adom`, `members` |
+| `service` | Custom services kept, per ADOM | ADOM `oid` / `name` | `adom`, `service_protocol`, `tcp_ports`, `udp_ports`, `icmp_type`, `predefined` |
+| `service_group` | Service groups kept, per ADOM | ADOM `oid` / `name` | `adom`, `members` |
+| `policy` | Policies kept, per package, block policies included | Package `local_id` / [block name /] `policyid` | See [Firewall policies](#firewall-policies) |
+| `internet_service` | One per internet service name that a kept policy names, per ADOM | ADOM `oid` / `name` | `adom`, `name`, `fortinet_id` (always null) |
 
 Identities become string `local_id` values. Field names and value types remain as
 returned by the API, including status keys with spaces and integer `ha_mode`.
@@ -215,9 +223,136 @@ The filter constructs reference keys without changing the original API fields.
 Use the same identifier order in your mappings and load VDOMs before interfaces,
 then zones after interfaces, as the example's `order` does.
 
+### Firewall objects and policies
+
+The firewall resources read these tables once per selected ADOM, paged, without `fields`:
+
+| Table | Read for |
+| --- | --- |
+| `pm/config/adom/{adom}/obj/firewall/address` | `address` |
+| `pm/config/adom/{adom}/obj/firewall/vip` | `vip` |
+| `pm/config/adom/{adom}/obj/firewall/addrgrp`, `.../address6`, `.../addrgrp6`, `.../vipgrp` | `address_group`; the last three only to recognize names that are not kept |
+| `pm/config/adom/{adom}/obj/firewall/service/custom` | `service` |
+| `pm/config/adom/{adom}/obj/firewall/service/group` | `service_group` |
+| `pm/config/adom/{adom}/pkg/{folders}/{package}/firewall/policy`, for each package of the `package` resource | `policy` |
+| `pm/config/adom/{adom}/pblock/{block}/firewall/policy`, once for each block that a package places | `policy` |
+
+A table is read only when a mapped resource needs it: a policy needs every object table, and a group needs the tables
+its members can come from. Reading `policy` also reads `package`, `device`, `normalized_interface`, and through it
+`interface` and `zone`. Every name in a URL is percent-encoded, a `/` in a package name included.
+
+Without options, FortiManager returns enum values such as an address `type`, a service `protocol` or a policy
+`action` as integers. The adapter sends `verbose: 1` on these reads, so FortiManager returns their names, and maps
+the names. An enum value that still arrives as an integer is not tied to a name: the object or policy is not kept,
+with the reason `unrecognized_value`. Enable and disable values are read as names or as `1` and `0`. Policy reads
+also send `option: ["scope member"]`; without it, policies have no `_scope` (Install On).
+
+A table with tens of thousands of objects takes one request per `page_size` objects. A larger `page_size` sends
+fewer requests.
+
+#### Firewall objects
+
+Each resource returns the kept objects only, with FortiManager's fields and the fields below.
+
+- `address`: `type` `ipmask` gives `address_type` `subnet` and `prefix` (for example `192.0.2.0/24`), or `host`
+  and `address` (`192.0.2.10/32`) for a /32 mask. `iprange` gives `range`, with `start_address` and
+  `end_address`. `fqdn` gives `fqdn`, with `fqdn` in lower case. Host addresses have the `/32` form that Infrahub
+  returns for an IP host attribute, so a second run shows no change. Every other type (geography, wildcard,
+  dynamic, interface-subnet, mac, wildcard-fqdn, route-tag and others) is not kept.
+- `address_group`: kept only when every member is kept: an address, a VIP or another kept group. A group on a
+  cycle of groups, and a group with `exclude` on, are not kept. `members` lists the member names, sorted.
+- `service`: protocol `TCP/UDP/SCTP` gives `service_protocol` `tcp_udp_sctp`, with the TCP and UDP port ranges in
+  `tcp_ports` and `udp_ports` as text separated by spaces (`1000-2000:1024-65535 3000`). A service that sets SCTP
+  ports is not kept. `ICMP` gives `icmp`, with `icmp_type` when it is set; `IP` gives `ip`. Every other protocol
+  is not kept. `predefined` is always `false`: FortiManager returns no field that marks a predefined service.
+- `service_group`: kept only when every member is a kept service or service group. `members` lists the member
+  names, sorted.
+- `vip`: kept when it has an external IP and a mapped IP and `portforward` is off. `external_ip` is the first
+  `extip` value and `mapped_ip` the first `mappedip` value, as text (a range stays `198.51.100.1-198.51.100.5`).
+  VIP groups are never kept.
+
+An object with per-device values (`dynamic_mapping`) keeps its ADOM-level values. The info line of the ADOM counts
+these objects.
+
+#### Firewall policies
+
+The adapter reads each package's policy list. A row with `_policy_block` set is the placement of a policy block,
+not a policy: the block's policies take its position. A block placed in several packages is read once. After the
+blocks are copied in, each policy gets:
+
+- `order`: its position in the package × 10, starting at 10. Positions count every policy, kept or not, so a
+  policy that is not kept does not change the `order` of the policies after it.
+- `rule_name`: the policy `name`, or the `policyid` as text when the name is empty. When a name repeats within a
+  package, the later policies get a space and the `policyid` in parentheses appended, as in `web (12)`. A policy whose name still repeats after that is not
+  kept.
+- `rule_action`: `allow` for `accept`, `deny` for `deny`. `enabled` from `status`, `nat_enabled` from `nat`,
+  `log_traffic` (`all`, `utm`, `disable`, or null), `section` from `global-label`, `schedule_name` from `schedule`.
+- `av_profile`, `ips_sensor`, `webfilter_profile`, `application_list`, `ssl_ssh_profile`, `profile_group`: the
+  first name of each profile field, or null.
+- `install_on`: `[device, vdom]` pairs from `_scope`. A device without a VDOM means its `root` VDOM. A missing
+  `_scope` means no Install On, and gives `[]`.
+- `source_interfaces`, `destination_interfaces`: normalized interface names, sorted, from `srcintf` and `dstintf`.
+- `sources`, `destinations`: the names in `srcaddr` and `dstaddr`, plus the internet service names in
+  `internet-service-src-name` and `internet-service-name` when `internet-service-src` and `internet-service` are
+  on, sorted. `services`: the names in `service`, sorted. `internet_services`: the internet service names of both
+  sides.
+- `adom`, `package` (the package name), `package_path` and `block` (the block name, or null).
+
+The policy also keeps FortiManager's fields, such as `policyid`, `uuid` and `comments`.
+
+An interface name resolves as follows. `any` gives an empty list. A name that is a normalized interface of the
+ADOM gives that normalized interface. Any other name is resolved on each VDOM the policy applies to: its
+`install_on`, or the package's `install_targets` when `install_on` is empty. On each VDOM, the adapter looks for the
+normalized interface whose per-device mapping maps an interface or zone of that name on that VDOM. When there is
+none and the VDOM has an interface or zone of that name, it uses the normalized interface whose default mapping
+(`default-mapping` on, `defmap-intf`) names it and that has no per-device mapping of its own on that VDOM. When
+every VDOM gives the same normalized interface, the policy uses it. When a VDOM gives none, or the VDOMs give
+several, the policy is not kept.
+
+#### Records not kept
+
+| Resource | Reason | Meaning |
+| --- | --- | --- |
+| `address` | `unsupported_type` | A type other than `ipmask`, `iprange` and `fqdn` |
+| `address` | `invalid_value` | A subnet, range or FQDN that cannot be read |
+| `address_group`, `service_group` | `member_not_kept` | A member exists but is not kept, for example an IPv6 address or a VIP group |
+| `address_group`, `service_group` | `member_not_found` | A member is in no table that was read |
+| `address_group` | `cycle` | The group contains itself through other groups |
+| `address_group` | `exclude_members` | `exclude` is on |
+| `service` | `sctp_ports` | The service sets SCTP ports |
+| `service` | `unsupported_protocol` | A protocol other than `TCP/UDP/SCTP`, `ICMP` and `IP` |
+| `vip` | `port_forwarding` | `portforward` is on: the destination holds no ports |
+| `vip` | `missing_ip` | No external IP or no mapped IP |
+| `policy` | `unsupported_action` | An action other than `accept` and `deny`, for example `ipsec` |
+| `policy` | `not_ipv4` | `ip-version-type` is not `ipv4` |
+| `policy` | `not_standard` | `policy-behaviour-type` is not `standard` |
+| `policy` | `ipv6_addresses` | `srcaddr6`, `dstaddr6`, or an IPv6 internet service is set |
+| `policy` | `users_or_groups` | `groups`, `users` or `fsso-groups` is set |
+| `policy` | `negated_match` | `srcaddr-negate`, `dstaddr-negate` or `service-negate` is on: the destination cannot hold a negation |
+| `policy` | `unsupported_internet_service` | An internet service side is on without names, or names internet service groups or custom internet services |
+| `policy` | `install_on_device_group` | `_scope` names a device group |
+| `policy` | `object_not_kept` | An address or service exists but is not kept |
+| `policy` | `object_not_found` | An address or service is in no table that was read |
+| `policy` | `interface_not_found`, `interface_ambiguous` | An interface resolves to no normalized interface, or to several |
+| `policy` | `duplicate_name` | The name repeats in the package after the policy ID is appended |
+| any | `unrecognized_value` | An enum value is an integer, or a value the adapter does not recognize |
+| any | `resource_filter` | A `resources` filter left the record out |
+
+For each ADOM, the adapter logs one info line with the number of records kept per resource and the number of
+objects with per-device values, and one warning with the number of records not kept per resource and reason. The
+reason of each record not kept is logged at debug level only, so a run with thousands of objects adds two lines
+per ADOM.
+
+Map relationships to the keys that the Infrahub side computes. With the example's identifiers, the key of an object
+is `<ADOM name>__<object name>`, and `{{ members | fmg_keys(adom) | sort(case_sensitive=True) }}` builds the member
+keys of a group. A relationship whose peers have several kinds, such as group members (addresses, address groups and
+VIPs) or policy sources, gets one key per peer in the same list. Load every peer kind before the kinds that name
+them, as the example's `order` does.
+
 ## Errors and retries
 
-Empty device, zone, normalized interface, package tree and package status lists are valid. An empty interface list stops the run and
+Empty device, zone, normalized interface, package tree, package status, firewall object, policy and policy block lists are valid.
+A policy block placement without a block name stops the run and names the package URL. An empty interface list stops the run and
 names the device. Empty status or ADOM results, missing data and
 nonzero JSON-RPC status codes stop the run. Code `-11` can mean either an unknown
 URL or a missing permission; the error identifies the requested URL.

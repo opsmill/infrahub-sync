@@ -1,0 +1,286 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/obj/firewall/address",
+     "verbose": 1,
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/obj/firewall/address",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "dynamic_mapping": null,
+      "name": "all",
+      "type": "ipmask",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "subnet": [
+       "0.0.0.0",
+       "0.0.0.0"
+      ],
+      "oid": 1
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "net-a",
+      "type": "ipmask",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000002",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "subnet": [
+       "192.0.2.0",
+       "255.255.255.0"
+      ],
+      "comment": "Example network",
+      "oid": 2
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "host-a",
+      "type": "ipmask",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000003",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "subnet": [
+       "192.0.2.10",
+       "255.255.255.255"
+      ],
+      "oid": 3
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "range-a",
+      "type": "iprange",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000004",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "start-ip": "198.51.100.10",
+      "end-ip": "198.51.100.20",
+      "oid": 4
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "fqdn-a",
+      "type": "fqdn",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000005",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "fqdn": "WWW.Example.COM",
+      "cache-ttl": 0,
+      "oid": 5
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "geo-a",
+      "type": "geography",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000006",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "country": "ZZ",
+      "oid": 6
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "wild-a",
+      "type": "wildcard",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000007",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "wildcard": [
+       "192.0.2.0",
+       "255.255.0.255"
+      ],
+      "oid": 7
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "dyn-a",
+      "type": "dynamic",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000008",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "sub-type": "sdn",
+      "oid": 8
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "isub-a",
+      "type": "interface-subnet",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000009",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "interface": [
+       "port1"
+      ],
+      "oid": 9
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "mac-a",
+      "type": "mac",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000010",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "macaddr": [
+       "00:00:5e:00:53:01"
+      ],
+      "oid": 10
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "wfqdn-a",
+      "type": "wildcard-fqdn",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000011",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "wildcard-fqdn": "*.example.com",
+      "oid": 11
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "rtag-a",
+      "type": "route-tag",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000012",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "route-tag": 25,
+      "oid": 12
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "int-a",
+      "type": 15,
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000013",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "sub-type": 3,
+      "oid": 13
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "bad-a",
+      "type": "ipmask",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000014",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "subnet": [
+       "192.0.2.0",
+       "255.0.255.0"
+      ],
+      "oid": 14
+     },
+     {
+      "dynamic_mapping": [
+       {
+        "_scope": [
+         {
+          "name": "value-0803",
+          "vdom": "name-0007"
+         }
+        ],
+        "subnet": [
+         "203.0.113.128",
+         "255.255.255.128"
+        ]
+       }
+      ],
+      "name": "dm-a",
+      "type": "ipmask",
+      "associated-interface": [
+       "any"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000015",
+      "allow-routing": "disable",
+      "fabric-object": "disable",
+      "subnet": [
+       "203.0.113.0",
+       "255.255.255.128"
+      ],
+      "oid": 15
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

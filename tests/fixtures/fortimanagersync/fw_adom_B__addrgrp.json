@@ -1,0 +1,239 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/obj/firewall/addrgrp",
+     "verbose": 1,
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/obj/firewall/addrgrp",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "dynamic_mapping": null,
+      "name": "grp-web",
+      "member": [
+       "net-a",
+       "host-a"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000016",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "comment": "Web servers",
+      "oid": 1
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-nested",
+      "member": [
+       "range-a",
+       "grp-web",
+       "vip-a"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000017",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 2
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-bad",
+      "member": [
+       "net-a",
+       "geo-a"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000018",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 3
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-missing",
+      "member": [
+       "net-a",
+       "no-such-member"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000019",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 4
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-cycle-1",
+      "member": [
+       "grp-cycle-2"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000020",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 5
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-cycle-2",
+      "member": [
+       "grp-cycle-1",
+       "net-a"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000021",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 6
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-self",
+      "member": [
+       "grp-self"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000022",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 7
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-above-cycle",
+      "member": [
+       "grp-cycle-1"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000023",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 8
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-excl",
+      "member": [
+       "net-a"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000024",
+      "allow-routing": "disable",
+      "exclude": "enable",
+      "exclude-member": [
+       "host-a"
+      ],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 9
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-v6",
+      "member": [
+       "addr6-a"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000025",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 10
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-vipgrp",
+      "member": [
+       "vipgrp-a"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000026",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 11
+     },
+     {
+      "dynamic_mapping": null,
+      "name": "grp-above-bad",
+      "member": [
+       "grp-bad"
+      ],
+      "color": 0,
+      "uuid": "00000000-0000-4000-8000-000000000027",
+      "allow-routing": "disable",
+      "exclude": "disable",
+      "exclude-member": [],
+      "type": "default",
+      "category": "default",
+      "fabric-object": "disable",
+      "oid": 12
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

@@ -1,7 +1,11 @@
-"""Read FortiManager inventory through its JSON-RPC API."""
+"""Read FortiManager inventory, firewall objects and policies through its JSON-RPC API."""
+
+# One module holds the client, the adapter and the model, as for the other adapters.
+# pylint: disable=too-many-lines
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import os
@@ -31,9 +35,13 @@ from infrahub_sync.adapters.utils import get_value
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
+    from typing import TypeAlias
 
     from typing_extensions import Self
+
+    # Resolve a policy interface name on (device, VDOM) pairs: the normalized interface, or None and the reason.
+    _Resolver: TypeAlias = Callable[[str, list[list[str]]], tuple[str | None, str | None]]
 
     from infrahub_sync import SchemaMappingModel, SyncAdapter, SyncConfig
 
@@ -44,14 +52,153 @@ MAX_RETRY_AFTER = 300
 CREDENTIAL_FIELDS = frozenset(
     {"adm_pass", "adm_usr", "psk", "private_key", "password", "eap-password", "pptp-password"}
 )
-RESOURCES = frozenset({"status", "adom", "device", "vdom", "interface", "zone", "normalized_interface", "package"})
+# In dependency order: each resource comes after those it needs.
+FIREWALL_RESOURCES = ("address", "vip", "address_group", "service", "service_group", "policy", "internet_service")
+RESOURCES = frozenset(
+    {"status", "adom", "device", "vdom", "interface", "zone", "normalized_interface", "package", *FIREWALL_RESOURCES}
+)
+# Resources each firewall resource needs first; a policy names objects of every kind.
+FIREWALL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
+    "address": (),
+    "vip": (),
+    "service": (),
+    "address_group": ("address", "vip"),
+    "service_group": ("service",),
+    "policy": ("address", "address_group", "vip", "service", "service_group"),
+    "internet_service": ("policy",),
+}
+# ADOM object tables, by the short name the adapter uses for each.
+OBJECT_TABLES = {
+    "address": "obj/firewall/address",
+    "addrgrp": "obj/firewall/addrgrp",
+    "address6": "obj/firewall/address6",
+    "addrgrp6": "obj/firewall/addrgrp6",
+    "vip": "obj/firewall/vip",
+    "vipgrp": "obj/firewall/vipgrp",
+    "service": "obj/firewall/service/custom",
+    "servicegrp": "obj/firewall/service/group",
+}
+# Tables whose names a policy or a group can name: one namespace for addresses, one for services.
+ADDRESS_TABLES = ("address", "addrgrp", "vip", "vipgrp", "address6", "addrgrp6")
+SERVICE_TABLES = ("service", "servicegrp")
+# FortiManager returns enum values as integers unless the request sets verbose; with it, it returns their names.
+OBJECT_PARAMS: dict[str, Any] = {"verbose": 1}
+# Without the option "scope member", a policy row has no `_scope` (Install On).
+POLICY_PARAMS: dict[str, Any] = {"verbose": 1, "option": ["scope member"]}
+LOG_TRAFFIC = frozenset({"all", "utm", "disable"})
+PROFILE_FIELDS = {
+    "av_profile": "av-profile",
+    "ips_sensor": "ips-sensor",
+    "webfilter_profile": "webfilter-profile",
+    "application_list": "application-list",
+    "ssl_ssh_profile": "ssl-ssh-profile",
+    "profile_group": "profile-group",
+}
 NAME_SEGMENT = r"(?:[A-Za-z0-9_.~-]|%[0-9A-Fa-f]{2})+"
+OBJECT_PATH = r"obj/firewall/(?:address|addrgrp|address6|addrgrp6|vip|vipgrp|service/custom|service/group)"
 MAX_TLS_REASON = 200
 CA_BUNDLE_HINT = "; set verify_ssl or FORTIMANAGER_CA_BUNDLE to a CA bundle that holds the CA that issued the FortiManager certificate"
 
 
 def _fmg_keys(names: list[str] | None, *parts: str) -> list[str]:
     return ["__".join((*parts, name)) for name in names or []]
+
+
+def _names(value: Any) -> list[str]:
+    """Read a FortiManager reference list (a name, a list of names or of `{name: ...}`) as names."""
+    if value is None or (isinstance(value, str) and not value):
+        return []
+    items = value if isinstance(value, list) else [value]
+    names = []
+    for item in items:
+        name = item.get("name") if isinstance(item, dict) else item
+        if not isinstance(name, (str, int)) or isinstance(name, bool):
+            msg = "FortiManager: malformed name list in a firewall object or policy"
+            raise FortimanagerError(msg)
+        if str(name):
+            names.append(str(name))
+    return names
+
+
+def _first(value: Any) -> str | None:
+    names = _names(value)
+    return names[0] if names else None
+
+
+def _flag(value: Any, *, default: bool) -> bool | None:
+    """Read an enable/disable value: its name, or 0 and 1; None for any other value."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return {"enable": True, "disable": False}.get(value.lower())
+    if isinstance(value, int) and value in {0, 1}:
+        return bool(value)
+    return None
+
+
+def _enum(value: Any) -> str | None:
+    """Return an enum name in lower case; an integer is not tied to a name and gives None."""
+    return value.lower() if isinstance(value, str) and value else None
+
+
+def _ipv4_network(value: Any) -> ipaddress.IPv4Network | None:
+    """Read an address `subnet`: `[address, mask]`, `"address mask"` or `"address/length"`."""
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(item, str) for item in value):
+        text = "/".join(value)
+    elif isinstance(value, str):
+        text = "/".join(value.split())
+    else:
+        return None
+    try:
+        return ipaddress.IPv4Network(text, strict=False)
+    except ValueError:
+        return None
+
+
+def _ipv4_host(value: Any) -> str | None:
+    """Give an IPv4 address in the form Infrahub returns for an IP host: `<address>/32`."""
+    try:
+        return f"{ipaddress.IPv4Address(value)}/32" if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _ports(value: Any) -> str | None:
+    """Join a port range list (`["80", "1000-2000:1024-65535"]`) with spaces."""
+    text = " ".join(_names(value))
+    return text or None
+
+
+class _Tally:
+    """Counts of kept and not kept firewall items of one ADOM, for its two log lines."""
+
+    def __init__(self, adom: str) -> None:
+        self.adom = adom
+        self.kept: dict[str, int] = {}
+        self.skipped: dict[str, dict[str, int]] = {}
+        self.per_device = 0
+
+    def keep(self, resource: str, count: int) -> None:
+        self.kept[resource] = self.kept.get(resource, 0) + count
+
+    def skip(self, resource: str, name: str, reason: str) -> None:
+        reasons = self.skipped.setdefault(resource, {})
+        reasons[reason] = reasons.get(reason, 0) + 1
+        log.debug("FortiManager firewall item not kept", adom=self.adom, resource=resource, name=name, reason=reason)
+
+    def report(self) -> None:
+        log.info(
+            "FortiManager firewall objects and policies kept",
+            adom=self.adom,
+            objects_with_per_device_values=self.per_device,
+            **self.kept,
+        )
+        if self.skipped:
+            log.warning(
+                "FortiManager firewall objects and policies not kept",
+                adom=self.adom,
+                **{resource: dict(sorted(reasons.items())) for resource, reasons in self.skipped.items()},
+            )
 
 
 class FortimanagerError(RuntimeError):
@@ -191,6 +338,13 @@ class FortimanagerClient:
             or re.fullmatch(rf"pm/config/adom/{NAME_SEGMENT}/obj/dynamic/interface", endpoint) is not None
             or re.fullmatch(rf"pm/pkg/adom/{NAME_SEGMENT}", endpoint) is not None
             or re.fullmatch(rf"pm/config/adom/{NAME_SEGMENT}/_package/status", endpoint) is not None
+            or re.fullmatch(rf"pm/config/adom/{NAME_SEGMENT}/{OBJECT_PATH}", endpoint) is not None
+            or re.fullmatch(
+                rf"pm/config/adom/{NAME_SEGMENT}/pkg/{NAME_SEGMENT}(?:/{NAME_SEGMENT})*/firewall/policy", endpoint
+            )
+            is not None
+            or re.fullmatch(rf"pm/config/adom/{NAME_SEGMENT}/pblock/{NAME_SEGMENT}/firewall/policy", endpoint)
+            is not None
         )
 
     def _send(self, payload: dict[str, Any], endpoint: str) -> requests.Response:
@@ -357,14 +511,18 @@ class FortimanagerClient:
                 except FortimanagerError as error:
                     log.warning("FortiManager logout failed", error=str(error))
 
-    def rows(self, endpoint: str, *, fields: list[str] | None = None) -> list[dict[str, Any]]:
-        """Read status or all offset pages, rejecting missing or malformed data."""
+    def rows(
+        self, endpoint: str, *, fields: list[str] | None = None, options: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        """Read status or all offset pages, rejecting missing or malformed data; `options` go in every request."""
         records: list[dict[str, Any]] = []
         offset = 0
         single = endpoint == "sys/status" or endpoint.endswith("/_package/status")
         seen: set[str] = set()
         while True:
-            params: dict[str, Any] = {} if single else {"range": [offset, self.page_size]}
+            params: dict[str, Any] = dict(options or {})
+            if not single:
+                params["range"] = [offset, self.page_size]
             if fields is not None:
                 params["fields"] = fields
             result = self.request("get", endpoint, **params)
@@ -411,6 +569,13 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
             raise ValueError(msg)
         self.resource_filters = self._parse_resources(settings.get("resources"))
         self._records: dict[str, list[dict[str, Any]]] = {}
+        # Raw ADOM object tables and policy blocks, read once per run: (ADOM name, table or block) to rows.
+        self._tables: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._blocks: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._policy_lists: dict[str, list[dict[str, Any]]] = {}
+        self._firewall: dict[str, list[dict[str, Any]]] = {}
+        # Folder and package names of each package, by package local_id, for the policy URL.
+        self._package_parts: dict[str, tuple[str, ...]] = {}
 
     @staticmethod
     def _parse_resources(value: Any) -> dict[str, list[SchemaMappingFilter]]:
@@ -441,6 +606,10 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
     def load(self) -> None:
         """Load configured models and always log out after session authentication."""
         self._records.clear()
+        self._tables.clear()
+        self._blocks.clear()
+        self._policy_lists.clear()
+        self._firewall.clear()
         with self.client.authenticated():
             super().load()
 
@@ -502,9 +671,10 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
             "zone": self._zone_rows,
             "normalized_interface": self._normalized_interface_rows,
             "package": self._package_rows,
+            **{name: (lambda name=name: self._firewall_rows(name)) for name in FIREWALL_RESOURCES},
         }
         if resource not in readers:
-            msg = "FortiManager: mapping must be status, adom, device, vdom, interface, zone, normalized_interface or package"
+            msg = f"FortiManager: mapping must be one of {', '.join(sorted(RESOURCES))}"
             raise ValueError(msg)
         rows = readers[resource]()
         filters = self.resource_filters.get(resource)
@@ -597,6 +767,7 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
                 rows.extend(self._package_nodes(node.get("subobj") or [], adom, parts))
                 continue
             path = "/".join(parts)
+            self._package_parts[f"{adom['oid']}/{node['oid']}"] = parts
             rows.append(
                 {
                     **node,
@@ -712,6 +883,482 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
                 for name in mapping.get("local-intf") or []:
                     keys.setdefault((scope["name"], scope.get("vdom") or "root", name), None)
         return list(keys)
+
+    def _firewall_rows(self, resource: str) -> list[dict[str, Any]]:
+        """Build the firewall resources this run maps, the one asked for included, and return one of them."""
+        if resource not in self._firewall:
+            wanted = {resource} | {element.mapping for element in self.config.schema_mapping} | set(self._firewall)
+            needed: set[str] = set()
+            pending = [name for name in wanted if name in FIREWALL_DEPENDENCIES]
+            while pending:
+                name = pending.pop()
+                if name not in needed:
+                    needed.add(name)
+                    pending.extend(FIREWALL_DEPENDENCIES[name])
+            self._build_firewall(needed)
+        return deepcopy(self._firewall[resource])
+
+    def _build_firewall(self, resources: set[str]) -> None:
+        """Read the object tables and policies of each ADOM once and log one kept and one not-kept line per ADOM."""
+        built: dict[str, list[dict[str, Any]]] = {name: [] for name in resources}
+        packages = self._fetch("package") if "policy" in resources else []
+        for adom in self._fetch("adom"):
+            tally = _Tally(adom["name"])
+            kept: dict[str, list[dict[str, Any]]] = {}
+            for resource in FIREWALL_RESOURCES:
+                if resource not in resources:
+                    continue
+                if resource == "policy":
+                    rows = self._adom_policies(adom, [p for p in packages if p["adom"] == adom["name"]], kept, tally)
+                elif resource == "internet_service":
+                    rows = self._adom_internet_services(adom, kept["policy"])
+                else:
+                    rows = self._adom_objects(resource, adom, kept, tally)
+                filters = self.resource_filters.get(resource)
+                if filters:
+                    passed = []
+                    for row in rows:
+                        if DiffSyncModelMixin.apply_filters(row, filters):
+                            passed.append(row)
+                        else:
+                            tally.skip(resource, row["name"], "resource_filter")
+                    rows = passed
+                kept[resource] = rows
+                tally.keep(resource, len(rows))
+                built[resource].extend(rows)
+            tally.report()
+        self._firewall = built
+
+    def _table(self, adom: dict[str, Any], table: str) -> list[dict[str, Any]]:
+        """Read one object table of an ADOM, once per run, with enum values as names."""
+        key = (adom["name"], table)
+        if key not in self._tables:
+            endpoint = f"pm/config/adom/{quote(adom['name'], safe='')}/{OBJECT_TABLES[table]}"
+            self._tables[key] = self.client.rows(endpoint, options=OBJECT_PARAMS)
+        return self._tables[key]
+
+    def _known(self, adom: dict[str, Any], tables: tuple[str, ...]) -> set[str]:
+        return {row["name"] for table in tables for row in self._table(adom, table)}
+
+    def _adom_objects(
+        self, resource: str, adom: dict[str, Any], kept: dict[str, list[dict[str, Any]]], tally: _Tally
+    ) -> list[dict[str, Any]]:
+        """Map one object table of an ADOM to the rows kept, counting the others with their reason."""
+        table = {
+            "address": "address",
+            "address_group": "addrgrp",
+            "vip": "vip",
+            "service": "service",
+            "service_group": "servicegrp",
+        }[resource]
+        source = self._table(adom, table)
+        verdicts: dict[str, str | None] = {}
+        if resource == "address_group":
+            members = {row["name"] for name in ("address", "vip") for row in kept[name]}
+            verdicts = self._group_verdicts(source, members, self._known(adom, ADDRESS_TABLES))
+        elif resource == "service_group":
+            members = {row["name"] for row in kept["service"]}
+            verdicts = self._group_verdicts(source, members, self._known(adom, SERVICE_TABLES))
+        rows = []
+        for raw in source:
+            row = {**raw, "adom": adom["name"], "local_id": f"{adom['oid']}/{raw['name']}"}
+            if resource == "address":
+                reason = self._map_address(row)
+            elif resource == "vip":
+                reason = self._map_vip(row)
+            elif resource == "service":
+                reason = self._map_service(row)
+            else:
+                reason = verdicts[raw["name"]]
+                row["members"] = sorted(set(_names(raw.get("member"))))
+            if reason:
+                tally.skip(resource, raw["name"], reason)
+                continue
+            if raw.get("dynamic_mapping"):
+                # Per-device values exist; the row keeps the ADOM-level values.
+                tally.per_device += 1
+            rows.append(row)
+        return rows
+
+    @staticmethod
+    def _map_address(row: dict[str, Any]) -> str | None:
+        """Add the address fields; return why the address is not kept, or None."""
+        kind = _enum(row.get("type", "ipmask"))
+        row.update(address_type=None, prefix=None, address=None, start_address=None, end_address=None)
+        if kind is None:
+            return "unrecognized_value"
+        if kind == "ipmask":
+            network = _ipv4_network(row.get("subnet"))
+            if network is None:
+                return "invalid_value"
+            if network.prefixlen == 32:
+                row.update(address_type="host", address=f"{network.network_address}/32")
+            else:
+                row.update(address_type="subnet", prefix=str(network))
+        elif kind == "iprange":
+            start, end = _ipv4_host(row.get("start-ip")), _ipv4_host(row.get("end-ip"))
+            if start is None or end is None:
+                return "invalid_value"
+            row.update(address_type="range", start_address=start, end_address=end)
+        elif kind == "fqdn":
+            fqdn = row.get("fqdn")
+            if not isinstance(fqdn, str) or not fqdn:
+                return "invalid_value"
+            row.update(address_type="fqdn", fqdn=fqdn.lower())
+        else:
+            return "unsupported_type"
+        return None
+
+    @staticmethod
+    def _map_service(row: dict[str, Any]) -> str | None:
+        """Add the service fields; return why the service is not kept, or None."""
+        protocol = _enum(row.get("protocol"))
+        unset = set(_names(row.get("unset attrs")))
+        icmp_type = row.get("icmptype")
+        if isinstance(icmp_type, list):
+            icmp_type = icmp_type[0] if icmp_type else None
+        row.update(service_protocol=None, tcp_ports=None, udp_ports=None, icmp_type=None, predefined=False)
+        if protocol is None:
+            return "unrecognized_value"
+        if protocol == "tcp/udp/sctp":
+            if _names(row.get("sctp-portrange")):
+                return "sctp_ports"
+            row.update(
+                service_protocol="tcp_udp_sctp",
+                tcp_ports=_ports(row.get("tcp-portrange")),
+                udp_ports=_ports(row.get("udp-portrange")),
+            )
+        elif protocol == "icmp":
+            valid = isinstance(icmp_type, int) and not isinstance(icmp_type, bool) and "icmptype" not in unset
+            row.update(service_protocol="icmp", icmp_type=icmp_type if valid else None)
+        elif protocol == "ip":
+            row["service_protocol"] = "ip"
+        else:
+            return "unsupported_protocol"
+        return None
+
+    @staticmethod
+    def _map_vip(row: dict[str, Any]) -> str | None:
+        """Add the VIP fields; return why the VIP is not kept, or None."""
+        mapped = row.get("mappedip")
+        first = mapped[0] if isinstance(mapped, list) and mapped else mapped
+        if isinstance(first, dict):
+            first = first.get("range")
+        row["external_ip"] = _first(row.get("extip"))
+        row["mapped_ip"] = first if isinstance(first, str) and first else None
+        forward = _flag(row.get("portforward"), default=False)
+        if forward is None:
+            return "unrecognized_value"
+        if forward:
+            return "port_forwarding"
+        if not row["external_ip"] or not row["mapped_ip"]:
+            return "missing_ip"
+        return None
+
+    @staticmethod
+    def _group_verdicts(groups: list[dict[str, Any]], kept: set[str], known: set[str]) -> dict[str, str | None]:
+        """Decide each group: kept (None) only when every member is kept, groups in groups resolved, cycles not kept."""
+        by_name = {row["name"]: row for row in groups}
+        verdicts: dict[str, str | None] = {}
+        # Groups on a cycle: a group that can reach itself through its member groups.
+        for start in by_name:
+            stack, seen = [start], set()
+            while stack:
+                current = stack.pop()
+                for member in _names(by_name[current].get("member")):
+                    if member == start:
+                        verdicts[start] = "cycle"
+                        stack.clear()
+                        break
+                    if member in by_name and member not in seen:
+                        seen.add(member)
+                        stack.append(member)
+
+        def verdict(name: str) -> str | None:
+            if name not in verdicts:
+                row = by_name[name]
+                exclude = _flag(row.get("exclude"), default=False)
+                if exclude is None:
+                    verdicts[name] = "unrecognized_value"
+                elif exclude:
+                    verdicts[name] = "exclude_members"
+                else:
+                    reason = None
+                    for member in _names(row.get("member")):
+                        if member in by_name:
+                            if verdict(member) is not None:
+                                reason = reason or "member_not_kept"
+                        elif member not in kept:
+                            reason = reason or ("member_not_kept" if member in known else "member_not_found")
+                    verdicts[name] = reason
+            return verdicts[name]
+
+        for name in by_name:
+            verdict(name)
+        return verdicts
+
+    def _block_policies(self, adom: dict[str, Any], block: str) -> list[dict[str, Any]]:
+        """Read the policies of one policy block, once per run."""
+        key = (adom["name"], block)
+        if key not in self._blocks:
+            endpoint = f"pm/config/adom/{quote(adom['name'], safe='')}/pblock/{quote(block, safe='')}/firewall/policy"
+            self._blocks[key] = self.client.rows(endpoint, options=POLICY_PARAMS)
+        return self._blocks[key]
+
+    def _package_policies(
+        self, adom: dict[str, Any], package: dict[str, Any]
+    ) -> list[tuple[str | None, dict[str, Any]]]:
+        """List a package's policies in order, each block placement replaced by the block's policies."""
+        parts = self._package_parts[package["local_id"]]
+        path = "/".join(quote(part, safe="") for part in parts)
+        endpoint = f"pm/config/adom/{quote(adom['name'], safe='')}/pkg/{path}/firewall/policy"
+        if endpoint not in self._policy_lists:
+            self._policy_lists[endpoint] = self.client.rows(endpoint, options=POLICY_PARAMS)
+        policies: list[tuple[str | None, dict[str, Any]]] = []
+        for row in deepcopy(self._policy_lists[endpoint]):
+            placement = row.get("_policy_block")
+            if not placement:
+                policies.append((None, row))
+                continue
+            block = _first(placement)
+            if block is None:
+                msg = f"FortiManager: {endpoint}: policy block placement without a block name"
+                raise FortimanagerError(msg)
+            policies.extend((block, policy) for policy in deepcopy(self._block_policies(adom, block)))
+        return policies
+
+    def _interface_resolver(self, adom: dict[str, Any]) -> _Resolver:
+        """Resolve a policy interface name to one normalized interface of the ADOM, or give the reason it fails."""
+        normalized = [row for row in self._fetch("normalized_interface") if row["adom"] == adom["name"]]
+        names = {row["name"] for row in normalized}
+        mapped: dict[tuple[str, str, str], set[str]] = {}
+        covered: dict[tuple[str, str], set[str]] = {}
+        defaults: dict[str, set[str]] = {}
+        for row in normalized:
+            for key in row["mapped_interfaces"] + row["mapped_zones"]:
+                mapped.setdefault(tuple(key), set()).add(row["name"])
+            for device, vdom, _local in self._mapping_keys(row):
+                covered.setdefault((device, vdom), set()).add(row["name"])
+            if _flag(row.get("default-mapping"), default=False):
+                for local in _names(row.get("defmap-intf")):
+                    defaults.setdefault(local, set()).add(row["name"])
+        local = {
+            (row["device"], vdom, row["name"])
+            for row in self._fetch("interface")
+            if row["adom"] == adom["name"]
+            for vdom in row.get("vdom") or []
+        } | {(row["device"], row["vdom"], row["name"]) for row in self._fetch("zone") if row["adom"] == adom["name"]}
+
+        def resolve(name: str, vdoms: list[list[str]]) -> tuple[str | None, str | None]:
+            if name in names:
+                return name, None
+            found: set[str] = set()
+            for device, vdom in vdoms:
+                candidates = mapped.get((device, vdom, name), set())
+                if not candidates and (device, vdom, name) in local:
+                    # The default mapping applies on a FortiGate VDOM that has no per-device mapping of its own.
+                    candidates = defaults.get(name, set()) - covered.get((device, vdom), set())
+                if not candidates:
+                    return None, "interface_not_found"
+                found |= candidates
+            if len(found) != 1:
+                return None, "interface_ambiguous" if found else "interface_not_found"
+            return found.pop(), None
+
+        return resolve
+
+    def _install_on(self, adom: dict[str, Any], policy: dict[str, Any]) -> list[list[str]] | None:
+        """Read `_scope` as `[device, vdom]` pairs; None when it names a device group."""
+        pairs: list[list[str]] = []
+        devices = None
+        for member in policy.get("_scope") or []:
+            device, vdom = member["name"], member.get("vdom")
+            if not vdom:
+                if devices is None:
+                    devices = {row["name"] for row in self._fetch("device") if row["adom"] == adom["name"]}
+                if device not in devices:
+                    return None
+                vdom = "root"
+            if [device, vdom] not in pairs:
+                pairs.append([device, vdom])
+        return pairs
+
+    def _adom_policies(
+        self,
+        adom: dict[str, Any],
+        packages: list[dict[str, Any]],
+        kept: dict[str, list[dict[str, Any]]],
+        tally: _Tally,
+    ) -> list[dict[str, Any]]:
+        """Map the policies of each package of an ADOM, block policies included, in package order."""
+        addresses = {row["name"] for name in ("address", "address_group", "vip") for row in kept[name]}
+        services = {row["name"] for name in ("service", "service_group") for row in kept[name]}
+        known_addresses = self._known(adom, ADDRESS_TABLES)
+        known_services = self._known(adom, SERVICE_TABLES)
+        resolve: _Resolver | None = None
+        rows = []
+        for package in packages:
+            if resolve is None:
+                resolve = self._interface_resolver(adom)
+            used: set[str] = set()
+            for position, (block, raw) in enumerate(self._package_policies(adom, package), start=1):
+                policy_id = raw.get("policyid")
+                name = str(raw.get("name") or policy_id)
+                if name in used:
+                    name = f"{name} ({policy_id})"
+                duplicate = name in used
+                used.add(name)
+                identity = f"{block}/{policy_id}" if block else str(policy_id)
+                row = {
+                    **raw,
+                    "adom": adom["name"],
+                    "package": package["name"],
+                    "package_path": package["path"],
+                    "block": block,
+                    "order": position * 10,
+                    "rule_name": name,
+                    "local_id": f"{package['local_id']}/{identity}",
+                }
+                reason = "duplicate_name" if duplicate else None
+                reason = reason or self._map_policy(row, adom, package, resolve)
+                reason = reason or self._policy_objects(row, addresses, known_addresses, services, known_services)
+                if reason:
+                    tally.skip("policy", f"{package['path']}/{name}", reason)
+                    continue
+                rows.append(row)
+        return rows
+
+    POLICY_FLAGS = (
+        ("status", True),
+        ("nat", False),
+        ("srcaddr-negate", False),
+        ("dstaddr-negate", False),
+        ("service-negate", False),
+        ("internet-service", False),
+        ("internet-service-src", False),
+        ("internet-service6", False),
+        ("internet-service6-src", False),
+    )
+
+    @staticmethod
+    def _policy_match_reason(row: dict[str, Any], action: str | None, flags: dict[str, bool | None]) -> str | None:
+        """Return the first reason, in this order, that the policy's action or match fields prevent keeping it."""
+        checks = (
+            (lambda: action is None, "unrecognized_value"),
+            (lambda: action not in {"accept", "deny"}, "unsupported_action"),
+            (lambda: str(row.get("ip-version-type") or "ipv4").lower() != "ipv4", "not_ipv4"),
+            (lambda: str(row.get("policy-behaviour-type") or "standard").lower() != "standard", "not_standard"),
+            (lambda: None in flags.values(), "unrecognized_value"),
+            (
+                lambda: (
+                    bool(_names(row.get("srcaddr6")) or _names(row.get("dstaddr6")))
+                    or bool(flags["internet-service6"] or flags["internet-service6-src"])
+                ),
+                "ipv6_addresses",
+            ),
+            (lambda: any(_names(row.get(field)) for field in ("groups", "users", "fsso-groups")), "users_or_groups"),
+            (
+                lambda: bool(flags["srcaddr-negate"] or flags["dstaddr-negate"] or flags["service-negate"]),
+                "negated_match",
+            ),
+        )
+        return next((reason for failed, reason in checks if failed()), None)
+
+    @staticmethod
+    def _policy_internet_services(row: dict[str, Any], flags: dict[str, bool | None]) -> dict[str, list[str]] | None:
+        """Read the internet service names of each side; None when a side uses what the adapter does not load."""
+        internet: dict[str, list[str]] = {"dst": [], "src": []}
+        for side, flag in (("dst", "internet-service"), ("src", "internet-service-src")):
+            if not flags[flag]:
+                continue
+            others = ("group", "custom", "custom-group")
+            internet[side] = _names(row.get(f"{flag}-name"))
+            if not internet[side] or any(_names(row.get(f"{flag}-{other}")) for other in others):
+                return None
+        return internet
+
+    @staticmethod
+    def _policy_interfaces(
+        row: dict[str, Any], vdoms: list[list[str]], resolve: _Resolver
+    ) -> tuple[dict[str, list[str]], str | None]:
+        """Resolve `srcintf` and `dstintf` to sorted normalized interface names; `any` gives an empty list."""
+        interfaces: dict[str, list[str]] = {}
+        for field, target in (("srcintf", "source_interfaces"), ("dstintf", "destination_interfaces")):
+            names = _names(row.get(field))
+            resolved: set[str] = set()
+            for name in [] if "any" in names else names:
+                normalized, reason = resolve(name, vdoms)
+                if normalized is None:
+                    return interfaces, reason
+                resolved.add(normalized)
+            interfaces[target] = sorted(resolved)
+        return interfaces, None
+
+    def _map_policy(
+        self, row: dict[str, Any], adom: dict[str, Any], package: dict[str, Any], resolve: _Resolver
+    ) -> str | None:
+        """Add the policy fields; return why the policy is not kept, or None."""
+        action = _enum(row.get("action"))
+        flags = {field: _flag(row.get(field), default=default) for field, default in self.POLICY_FLAGS}
+        reason = self._policy_match_reason(row, action, flags)
+        if reason:
+            return reason
+        internet = self._policy_internet_services(row, flags)
+        if internet is None:
+            return "unsupported_internet_service"
+        install_on = self._install_on(adom, row)
+        if install_on is None:
+            return "install_on_device_group"
+        interfaces, reason = self._policy_interfaces(row, install_on or package["install_targets"], resolve)
+        if reason:
+            return reason
+        log_traffic = _enum(row.get("logtraffic"))
+        row.update(
+            rule_action="allow" if action == "accept" else "deny",
+            enabled=flags["status"],
+            nat_enabled=flags["nat"],
+            log_traffic=log_traffic if log_traffic in LOG_TRAFFIC else None,
+            section=row.get("global-label") or None,
+            schedule_name=_first(row.get("schedule")),
+            install_on=install_on,
+            internet_services=sorted(set(internet["src"] + internet["dst"])),
+            sources=sorted(set(_names(row.get("srcaddr")) + internet["src"])),
+            destinations=sorted(set(_names(row.get("dstaddr")) + internet["dst"])),
+            services=sorted(set(_names(row.get("service")))),
+            **interfaces,
+            **{name: _first(row.get(field)) for name, field in PROFILE_FIELDS.items()},
+        )
+        return None
+
+    @staticmethod
+    def _policy_objects(
+        row: dict[str, Any],
+        addresses: set[str],
+        known_addresses: set[str],
+        services: set[str],
+        known_services: set[str],
+    ) -> str | None:
+        """Return why a policy's addresses or services prevent keeping it, or None."""
+        named = [
+            (name, addresses, known_addresses) for field in ("srcaddr", "dstaddr") for name in _names(row.get(field))
+        ]
+        named += [(name, services, known_services) for name in _names(row.get("service"))]
+        reason = None
+        for name, kept, known in named:
+            if name not in kept:
+                if name not in known:
+                    return "object_not_found"
+                reason = "object_not_kept"
+        return reason
+
+    @staticmethod
+    def _adom_internet_services(adom: dict[str, Any], policies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Give one internet service per distinct name the kept policies of the ADOM use."""
+        names = sorted({name for row in policies for name in row["internet_services"]})
+        return [
+            {"name": name, "adom": adom["name"], "fortinet_id": None, "local_id": f"{adom['oid']}/{name}"}
+            for name in names
+        ]
 
     def _adom_rows(self) -> list[dict[str, Any]]:
         rows = self.client.rows("dvmdb/adom")

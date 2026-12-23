@@ -64,6 +64,11 @@ class CaptureSession:
             "dvmdb/adom/adom-b/device": rows("adom_B__device__page1_nofields.json"),
             "dvmdb/adom/adom-c/device": rows("adom_C__device__page1_nofields.json"),
         }
+        # Synthetic firewall tables of adom-b, built in the shape of FortiManager 7.4 answers.
+        for path in sorted(FIXTURES.glob("fw_*.json")):
+            self.pages[capture(path.name)["request"]["body"]["params"][0]["url"]] = rows(path.name)
+        for package in ("baseline", "device-target"):
+            self.pages[f"pm/config/adom/adom-b/pkg/{package}/firewall/policy"] = []
         devices = [row for endpoint, data in self.pages.items() if endpoint.endswith("/device") for row in data]
         for index, device in enumerate(devices):
             number = index % 3 + 1
@@ -108,6 +113,15 @@ class CaptureSession:
 
     def _inventory_answer(self, params: dict[str, Any]) -> dict[str, Any]:
         endpoint = params["url"]
+        if "/obj/firewall/" in endpoint or endpoint.endswith("/firewall/policy"):
+            offset, count = params["range"]
+            data = deepcopy(self.pages[endpoint][offset : offset + count])
+            result = {"url": endpoint, "status": {"code": 0, "message": "OK"}, "data": data}
+            return {
+                "status": 200,
+                "headers": {"Content-Type": "application/json"},
+                "body": {"result": [result], "id": 1},
+            }
         if endpoint.startswith("pm/pkg/adom/") or endpoint.endswith("/_package/status"):
             prefix = "pkg_status" if endpoint.endswith("/_package/status") else "pkg_tree"
             answer = capture(f"{prefix}_B.json")
@@ -133,7 +147,8 @@ class CaptureSession:
             data = [{key: value for key, value in row.items() if key in selected} for row in data]
         answer["body"]["result"][0]["data"] = data
         # Exact captured queries return that snapshot, including nested state and ordering.
-        for path in [] if prefix.startswith("pkg_") else sorted(FIXTURES.glob("*.json")):
+        # The firewall fixtures (fw_*) are answered above and never match an inventory query.
+        for path in [] if prefix.startswith("pkg_") else sorted(FIXTURES.glob("[!f]*.json")):
             candidate = capture(path.name)
             if candidate["request"]["body"]["params"] == [params]:
                 answer = candidate
@@ -231,6 +246,23 @@ def test_request_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         ("get", "pm/pkg/adom/adom-a/other"),
         ("get", "pm/pkg/adom/adom a"),
         ("get", "pm/config/adom/adom-a/_package/status/other"),
+        *[
+            (method, endpoint)
+            for method in ("set", "add", "update", "delete", "exec", "move", "clone")
+            for endpoint in (
+                "pm/config/adom/adom-a/obj/firewall/address",
+                "pm/config/adom/adom-a/obj/firewall/service/custom",
+                "pm/config/adom/adom-a/pkg/pkg-a/firewall/policy",
+                "pm/config/adom/adom-a/pblock/blk-a/firewall/policy",
+            )
+        ],
+        ("get", "pm/config/adom/adom-a/obj/firewall/address/net-a"),
+        ("get", "pm/config/adom/adom-a/obj/firewall/schedule/recurring"),
+        ("get", "pm/config/adom/adom-a/obj/firewall/service/other"),
+        ("get", "pm/config/adom/adom-a/pkg/firewall/policy"),
+        ("get", "pm/config/adom/adom-a/pkg/pkg a/firewall/policy"),
+        ("get", "pm/config/adom/adom-a/pkg/pkg-a/firewall/policy/1"),
+        ("get", "pm/config/adom/adom-a/pblock/a/b/firewall/policy"),
     ],
 )
 def test_client_refuses_write_methods(monkeypatch: pytest.MonkeyPatch, method: str, endpoint: str) -> None:
@@ -1735,3 +1767,716 @@ def test_tls_reason_redacted_and_bounded(monkeypatch: pytest.MonkeyPatch) -> Non
     reason = text.removeprefix(prefix).removesuffix(fmg.CA_BUNDLE_HINT)
     assert len(reason) == fmg.MAX_TLS_REASON
     assert reason.endswith("...")
+
+
+# Firewall objects and policies: synthetic adom-b tables (fw_*.json) in the shape of FortiManager 7.4 answers.
+FIREWALL_ADOM = "pm/config/adom/adom-b"
+SHARED_ONE = f"{FIREWALL_ADOM}/pkg/shared-one/firewall/policy"
+SHARED_TWO = f"{FIREWALL_ADOM}/pkg/shared%2Ftwo/firewall/policy"
+BLOCK = f"{FIREWALL_ADOM}/pblock/blk-common/firewall/policy"
+
+
+def logs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, dict[str, Any]]]:
+    lines: list[tuple[str, str, dict[str, Any]]] = []
+    for level in ("debug", "info", "warning"):
+        monkeypatch.setattr(
+            fmg.log, level, lambda message, _level=level, **kwargs: lines.append((_level, message, kwargs))
+        )
+    return lines
+
+
+def firewall_lines(lines: list[tuple[str, str, dict[str, Any]]], level: str) -> list[dict[str, Any]]:
+    return [kwargs for line_level, message, kwargs in lines if line_level == level and "firewall" in message]
+
+
+def reasons(lines: list[tuple[str, str, dict[str, Any]]], prefix: str = "shared/two/") -> list[str]:
+    """The reasons of the policies not kept in one package, which the tests change."""
+    debug = firewall_lines(lines, "debug")
+    return [line["reason"] for line in debug if line["resource"] == "policy" and line["name"].startswith(prefix)]
+
+
+def mapped(*resources: str) -> list[dict[str, Any]]:
+    """Map resources, so that one build reads them all, as a sync run does."""
+    return [{"name": f"model-{resource}", "mapping": resource, "fields": []} for resource in resources]
+
+
+def by_name(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {row["name"]: row for row in records}
+
+
+def policies(instance: fmg.FortimanagersyncAdapter) -> dict[tuple[str, str], dict[str, Any]]:
+    return {(row["package_path"], row["rule_name"]): row for row in instance._fetch("policy")}
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        *[f"{FIREWALL_ADOM}/{table}" for table in fmg.OBJECT_TABLES.values()],
+        SHARED_ONE,
+        SHARED_TWO,
+        f"{FIREWALL_ADOM}/pkg/folder-a/folder-b/nested%2Fpackage/firewall/policy",
+        BLOCK,
+    ],
+)
+def test_firewall_urls_allowed(endpoint: str) -> None:
+    assert fmg.FortimanagerClient._allowed("get", endpoint)
+
+
+def test_firewall_tables_read_once_per_adom(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    for resource in fmg.FIREWALL_RESOURCES:
+        instance._fetch(resource)
+    instance._fetch("internet_service")
+    params = [r["json"]["params"][0] for r in fake.requests]
+    firewall = [p for p in params if "/firewall/" in p["url"]]
+    urls = [p["url"] for p in firewall]
+    assert len(urls) == len(set(urls)) == 13
+    # The block is placed in two packages and read once.
+    assert urls.count(BLOCK) == 1
+    assert all(p["verbose"] == 1 for p in firewall)
+    assert all(p["option"] == ["scope member"] for p in firewall if p["url"].endswith("/firewall/policy"))
+    assert all("option" not in p for p in firewall if "/obj/" in p["url"])
+    assert all("fields" not in p for p in firewall)
+
+
+@pytest.mark.parametrize(
+    ("resource", "tables"),
+    [
+        ("address", ["address"]),
+        ("vip", ["vip"]),
+        ("service", ["service/custom"]),
+        ("address_group", ["address", "vip", "addrgrp", "vipgrp", "address6", "addrgrp6"]),
+        ("service_group", ["service/custom", "service/group"]),
+    ],
+)
+def test_firewall_reads_only_needed_tables(monkeypatch: pytest.MonkeyPatch, resource: str, tables: list[str]) -> None:
+    instance, fake = adapter(
+        monkeypatch, adoms=["adom-b"], mappings=[{"name": "inventory", "mapping": resource, "fields": []}]
+    )
+    instance._fetch(resource)
+    urls = {r["json"]["params"][0]["url"] for r in fake.requests}
+    assert {url for url in urls if "/firewall/" in url} == {f"{FIREWALL_ADOM}/obj/firewall/{t}" for t in tables}
+    assert not any("/pkg" in url or "/device" in url for url in urls)
+
+
+def test_firewall_not_read_when_unmapped(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(
+        monkeypatch, adoms=["adom-b"], mappings=[{"name": "inventory", "mapping": "device", "fields": []}]
+    )
+    instance._fetch("device")
+    instance._fetch("package")
+    assert not any("/firewall/" in r["json"]["params"][0]["url"] for r in fake.requests)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("all", {"address_type": "subnet", "prefix": "0.0.0.0/0", "address": None}),
+        ("net-a", {"address_type": "subnet", "prefix": "192.0.2.0/24", "address": None}),
+        ("host-a", {"address_type": "host", "prefix": None, "address": "192.0.2.10/32"}),
+        (
+            "range-a",
+            {"address_type": "range", "start_address": "198.51.100.10/32", "end_address": "198.51.100.20/32"},
+        ),
+        ("fqdn-a", {"address_type": "fqdn", "fqdn": "www.example.com", "prefix": None}),
+        # Per-device values exist; the ADOM-level subnet is kept.
+        ("dm-a", {"address_type": "subnet", "prefix": "203.0.113.0/25"}),
+    ],
+)
+def test_address_mapping(monkeypatch: pytest.MonkeyPatch, name: str, expected: dict[str, Any]) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    row = by_name(instance._fetch("address"))[name]
+    assert {key: row[key] for key in expected} == expected
+    assert row["local_id"] == f"10195/{name}"
+    assert row["adom"] == "adom-b"
+
+
+@pytest.mark.parametrize(
+    ("subnet", "expected"),
+    [
+        ("192.0.2.0 255.255.255.0", "192.0.2.0/24"),
+        ("192.0.2.0/24", "192.0.2.0/24"),
+        (["192.0.2.7", "255.255.255.0"], "192.0.2.0/24"),
+        (["192.0.2.0"], None),
+        ("not-an-address", None),
+        (None, None),
+    ],
+)
+def test_address_subnet_forms(subnet: Any, expected: str | None) -> None:
+    row = {"name": "a", "type": "ipmask", "subnet": subnet}
+    reason = fmg.FortimanagersyncAdapter._map_address(row)
+    assert (row["prefix"], reason) == (expected, None if expected else "invalid_value")
+
+
+def test_address_not_kept_reasons(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    lines = logs(monkeypatch)
+    assert set(by_name(instance._fetch("address"))) == {"all", "net-a", "host-a", "range-a", "fqdn-a", "dm-a"}
+    reasons = {line["name"]: line["reason"] for line in firewall_lines(lines, "debug")}
+    assert reasons == {
+        **dict.fromkeys(("geo-a", "wild-a", "dyn-a", "isub-a", "mac-a", "wfqdn-a", "rtag-a"), "unsupported_type"),
+        # An enum integer is not tied to a name without verbose.
+        "int-a": "unrecognized_value",
+        "bad-a": "invalid_value",
+    }
+    (info,) = firewall_lines(lines, "info")
+    assert info["objects_with_per_device_values"] == 1
+
+
+def test_address_group_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    lines = logs(monkeypatch)
+    groups = by_name(instance._fetch("address_group"))
+    assert {name: row["members"] for name, row in groups.items()} == {
+        "grp-web": ["host-a", "net-a"],
+        # Groups in groups and VIPs are members; the list is sorted.
+        "grp-nested": ["grp-web", "range-a", "vip-a"],
+    }
+    debug = firewall_lines(lines, "debug")
+    assert {line["name"]: line["reason"] for line in debug if line["resource"] == "address_group"} == {
+        "grp-bad": "member_not_kept",
+        "grp-missing": "member_not_found",
+        "grp-cycle-1": "cycle",
+        "grp-cycle-2": "cycle",
+        "grp-self": "cycle",
+        "grp-above-cycle": "member_not_kept",
+        "grp-excl": "exclude_members",
+        "grp-v6": "member_not_kept",
+        "grp-vipgrp": "member_not_kept",
+        "grp-above-bad": "member_not_kept",
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("HTTP", ("tcp_udp_sctp", "80", None, None)),
+        ("DNS", ("tcp_udp_sctp", "53", "53", None)),
+        ("RANGE", ("tcp_udp_sctp", "1000-2000:1024-65535 3000", None, None)),
+        ("PING", ("icmp", None, None, 8)),
+        ("ICMP-ANY", ("icmp", None, None, None)),
+        ("ESP", ("ip", None, None, None)),
+    ],
+)
+def test_service_mapping(monkeypatch: pytest.MonkeyPatch, name: str, expected: tuple[Any, ...]) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    row = by_name(instance._fetch("service"))[name]
+    assert (row["service_protocol"], row["tcp_ports"], row["udp_ports"], row["icmp_type"]) == expected
+    # FortiManager has no field that marks a service as predefined.
+    assert row["predefined"] is False
+
+
+def test_service_and_group_not_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    lines = logs(monkeypatch)
+    groups = by_name(instance._fetch("service_group"))
+    assert {name: row["members"] for name, row in groups.items()} == {
+        "grp-svc-web": ["DNS", "HTTP"],
+        "grp-svc-nested": ["PING", "grp-svc-web"],
+    }
+    assert {(line["resource"], line["name"]): line["reason"] for line in firewall_lines(lines, "debug")} == {
+        ("service", "SCTP-A"): "sctp_ports",
+        ("service", "PING6"): "unsupported_protocol",
+        ("service", "INT-P"): "unrecognized_value",
+        ("service_group", "grp-svc-bad"): "member_not_kept",
+        ("service_group", "grp-svc-missing"): "member_not_found",
+    }
+
+
+def test_vip_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    lines = logs(monkeypatch)
+    vips = by_name(instance._fetch("vip"))
+    assert {name: (row["external_ip"], row["mapped_ip"]) for name, row in vips.items()} == {
+        "vip-a": ("203.0.113.10", "192.0.2.50"),
+        # The first mapped range.
+        "vip-range": ("203.0.113.20-203.0.113.21", "192.0.2.60-192.0.2.61"),
+    }
+    assert {line["name"]: line["reason"] for line in firewall_lines(lines, "debug")} == {
+        "vip-pf": "port_forwarding",
+        "vip-lb": "missing_ip",
+    }
+
+
+def test_group_verdicts_cycles_and_depth() -> None:
+    chain = [{"name": f"g{i}", "member": [f"g{i + 1}"]} for i in range(200)] + [{"name": "g200", "member": ["a"]}]
+    verdicts = fmg.FortimanagersyncAdapter._group_verdicts(chain, {"a"}, {"a"})
+    assert set(verdicts.values()) == {None}
+    loop = [{"name": "x", "member": ["y"]}, {"name": "y", "member": ["z"]}, {"name": "z", "member": ["x", "a"]}]
+    loop.append({"name": "outer", "member": ["a", "x"]})
+    verdicts = fmg.FortimanagersyncAdapter._group_verdicts(loop, {"a"}, {"a"})
+    assert verdicts == {"x": "cycle", "y": "cycle", "z": "cycle", "outer": "member_not_kept"}
+
+
+def test_policy_order_and_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    rows = instance._fetch("policy")
+    actual = [(row["package_path"], row["order"], row["rule_name"], row["block"]) for row in rows]
+    assert actual == [
+        ("shared-one", 10, "allow-web", None),
+        # The placement row is not a policy: the block's policies take its position.
+        ("shared-one", 20, "blk-allow", "blk-common"),
+        ("shared-one", 30, "blk-deny", "blk-common"),
+        # The name falls back to the policy ID; a repeated name gets the policy ID appended.
+        ("shared-one", 40, "2", None),
+        ("shared-one", 50, "allow-web (3)", None),
+        ("shared-one", 60, "internet", None),
+        ("shared/two", 10, "blk-allow", "blk-common"),
+        ("shared/two", 20, "blk-deny", "blk-common"),
+        ("shared/two", 30, "local", None),
+    ]
+    # Positions count every policy, kept or not, so a policy left out does not move the ones after it.
+    assert len(rows) == 9
+    assert {row["local_id"] for row in rows} >= {"10195/2/blk-common/100", "10195/3/blk-common/100", "10195/2/2"}
+    assert len({row["local_id"] for row in rows}) == len(rows)
+
+
+def test_policy_names_and_duplicates(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    template = fake.pages[SHARED_TWO][1]
+    fake.pages[SHARED_TWO] = [
+        {**template, "policyid": 7, "name": "web"},
+        {**template, "policyid": 8, "name": "web (9)"},
+        {**template, "policyid": 9, "name": "web"},
+        {key: value for key, value in template.items() if key != "name"} | {"policyid": 10},
+        {**template, "policyid": 11, "name": "web"},
+    ]
+    lines = logs(monkeypatch)
+    names = [row["rule_name"] for row in instance._fetch("policy") if row["package_path"] == "shared/two"]
+    assert names == ["web", "web (9)", "10", "web (11)"]
+    assert reasons(lines) == ["duplicate_name"]
+
+
+def test_policy_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    row = policies(instance)["shared-one", "allow-web"]
+    raw = fake.pages[SHARED_ONE][0]
+    assert {
+        key: row[key]
+        for key in (
+            "rule_action",
+            "enabled",
+            "nat_enabled",
+            "log_traffic",
+            "section",
+            "schedule_name",
+            "comments",
+            "policyid",
+            "uuid",
+            "av_profile",
+            "ips_sensor",
+            "webfilter_profile",
+            "application_list",
+            "ssl_ssh_profile",
+            "profile_group",
+            "install_on",
+            "sources",
+            "destinations",
+            "services",
+            "source_interfaces",
+            "destination_interfaces",
+            "package",
+            "adom",
+        )
+    } == {
+        "rule_action": "allow",
+        "enabled": True,
+        "nat_enabled": True,
+        "log_traffic": "all",
+        "section": "Section A",
+        "schedule_name": "always",
+        "comments": "Web access",
+        "policyid": 1,
+        "uuid": raw["uuid"],
+        "av_profile": "default",
+        "ips_sensor": "default",
+        "webfilter_profile": "default",
+        "application_list": "default",
+        "ssl_ssh_profile": "certificate-inspection",
+        "profile_group": None,
+        "install_on": [],
+        "sources": ["grp-web"],
+        "destinations": ["all"],
+        "services": ["grp-svc-web"],
+        "source_interfaces": ["normalized-2"],
+        # `any` gives an empty list.
+        "destination_interfaces": [],
+        "package": "shared-one",
+        "adom": "adom-b",
+    }
+    disabled = policies(instance)["shared-one", "allow-web (3)"]
+    assert (disabled["enabled"], disabled["log_traffic"], disabled["rule_action"]) == (False, "utm", "allow")
+    deny = policies(instance)["shared-one", "2"]
+    assert (deny["rule_action"], deny["log_traffic"], deny["install_on"]) == (
+        "deny",
+        "disable",
+        [["value-0803", "name-0007"]],
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("enable", True),
+        ("disable", False),
+        ("Enable", True),
+        (1, True),
+        (0, False),
+        (None, False),
+        (2, None),
+        ("x", None),
+    ],
+)
+def test_flag_values(value: Any, expected: bool | None) -> None:
+    assert fmg._flag(value, default=False) is expected
+
+
+@pytest.mark.parametrize(
+    ("srcintf", "scope", "expected"),
+    [
+        # A normalized interface of the ADOM.
+        (["normalized-2"], [], ["normalized-2"]),
+        (["any"], [], []),
+        # A FortiGate interface and a zone, through the per-device mapping of the VDOM in Install On.
+        (["port1"], [{"name": "value-0803", "vdom": "name-0007"}], ["normalized-2"]),
+        (["zone-050"], [{"name": "value-0803", "vdom": "name-0007"}], ["normalized-2"]),
+        # The default mapping on a VDOM without a per-device mapping.
+        (["wan1"], [{"name": "value-0817", "vdom": "name-0007"}], ["normalized-3"]),
+        # Without Install On, every install target of the package must resolve: value-0817 has no port1.
+        (["port1"], [], "interface_not_found"),
+        # value-0803 has no wan1.
+        (["wan1"], [{"name": "value-0803", "vdom": "name-0007"}], "interface_not_found"),
+        (["no-such-interface"], [], "interface_not_found"),
+    ],
+)
+def test_policy_interface_resolution(
+    monkeypatch: pytest.MonkeyPatch, srcintf: list[str], scope: list[dict[str, str]], expected: list[str] | str
+) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    fake.pages[SHARED_TWO] = [{**fake.pages[SHARED_TWO][1], "srcintf": srcintf, "_scope": scope}]
+    lines = logs(monkeypatch)
+    rows = [row for row in instance._fetch("policy") if row["package_path"] == "shared/two"]
+    if isinstance(expected, str):
+        assert rows == []
+        assert reasons(lines) == [expected]
+    else:
+        assert rows[0]["source_interfaces"] == expected
+
+
+def normalized_records(instance: fmg.FortimanagersyncAdapter) -> dict[str, dict[str, Any]]:
+    """Read the normalized interfaces once and return the cached rows by name, to change them in place."""
+    instance._fetch("normalized_interface")
+    return by_name(instance._records["normalized_interface"])
+
+
+def test_policy_interface_conflicts(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    normalized = normalized_records(instance)
+    # Two normalized interfaces map port1 of the same VDOM.
+    extra = {**deepcopy(normalized["normalized-2"]), "name": "normalized-5", "local_id": "10195/normalized-5"}
+    instance._records["normalized_interface"].append(extra)
+    template = fake.pages[SHARED_TWO][1]
+    fake.pages[SHARED_TWO] = [
+        {**template, "srcintf": ["port1"], "_scope": [{"name": "value-0803", "vdom": "name-0007"}]}
+    ]
+    lines = logs(monkeypatch)
+    assert [row for row in instance._fetch("policy") if row["package_path"] == "shared/two"] == []
+    assert reasons(lines) == ["interface_ambiguous"]
+
+
+def test_policy_interface_differs_per_vdom(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    normalized = normalized_records(instance)
+    # port1 is normalized-2 on value-0803 and normalized-4 on value-0817: the package's two VDOMs disagree.
+    normalized["normalized-4"]["dynamic_mapping"] = [
+        {"_scope": [{"name": "value-0817", "vdom": "name-0007"}], "local-intf": ["port1"]}
+    ]
+    normalized["normalized-4"]["mapped_interfaces"] = [["value-0817", "name-0007", "port1"]]
+    template = fake.pages[SHARED_TWO][1]
+    fake.pages[SHARED_TWO] = [{**template, "srcintf": ["port1"], "_scope": []}]
+    lines = logs(monkeypatch)
+    assert [row for row in instance._fetch("policy") if row["package_path"] == "shared/two"] == []
+    assert reasons(lines) == ["interface_ambiguous"]
+
+
+def test_default_mapping_skipped_on_vdom_with_own_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    normalized = normalized_records(instance)
+    # normalized-3 maps wan1 by default and has a per-device mapping of its own on value-0817.
+    normalized["normalized-3"]["dynamic_mapping"] = [
+        {"_scope": [{"name": "value-0817", "vdom": "name-0007"}], "local-intf": ["interface-002"]}
+    ]
+    normalized["normalized-3"]["mapped_interfaces"] = [["value-0817", "name-0007", "interface-002"]]
+    template = fake.pages[SHARED_TWO][1]
+    scope = [{"name": "value-0817", "vdom": "name-0007"}]
+    fake.pages[SHARED_TWO] = [
+        {**template, "srcintf": ["wan1"], "_scope": scope},
+        {**template, "policyid": 2, "name": "other", "srcintf": ["interface-002"], "_scope": scope},
+    ]
+    lines = logs(monkeypatch)
+    rows = [row for row in instance._fetch("policy") if row["package_path"] == "shared/two"]
+    assert [row["source_interfaces"] for row in rows] == [["normalized-3"]]
+    assert reasons(lines) == ["interface_not_found"]
+
+
+def test_policy_install_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    template = fake.pages[SHARED_TWO][1]
+    # A device without a VDOM means its root VDOM; a missing `_scope` means no Install On.
+    fake.pages[SHARED_TWO] = [
+        {**template, "policyid": 1, "_scope": [{"name": "value-0803"}, {"name": "value-0803", "vdom": "root"}]},
+        {key: value for key, value in template.items() if key != "_scope"} | {"policyid": 2, "name": "other"},
+    ]
+    rows = [row for row in instance._fetch("policy") if row["package_path"] == "shared/two"]
+    assert [row["install_on"] for row in rows] == [[["value-0803", "root"]], []]
+
+
+def test_policy_not_kept_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(monkeypatch, adoms=["adom-b"])
+    lines = logs(monkeypatch)
+    instance._fetch("internet_service")
+    instance._fetch("policy")
+    (info,) = firewall_lines(lines, "info")
+    (warning,) = firewall_lines(lines, "warning")
+    assert info == {
+        "adom": "adom-b",
+        "objects_with_per_device_values": 1,
+        "address": 6,
+        "vip": 2,
+        "address_group": 2,
+        "service": 6,
+        "service_group": 2,
+        "policy": 9,
+        "internet_service": 3,
+    }
+    assert warning["policy"] == {
+        "install_on_device_group": 1,
+        "interface_not_found": 1,
+        "ipv6_addresses": 1,
+        "negated_match": 1,
+        "not_ipv4": 1,
+        "not_standard": 1,
+        "object_not_found": 2,
+        "object_not_kept": 2,
+        "unrecognized_value": 1,
+        "unsupported_action": 1,
+        "unsupported_internet_service": 1,
+        "users_or_groups": 1,
+    }
+    assert warning["address"] == {"invalid_value": 1, "unrecognized_value": 1, "unsupported_type": 7}
+    assert warning["address_group"] == {"cycle": 3, "exclude_members": 1, "member_not_found": 1, "member_not_kept": 5}
+    assert warning["service"] == {"sctp_ports": 1, "unrecognized_value": 1, "unsupported_protocol": 1}
+    assert warning["service_group"] == {"member_not_found": 1, "member_not_kept": 1}
+    assert warning["vip"] == {"missing_ip": 1, "port_forwarding": 1}
+    debug = {line["name"]: line["reason"] for line in firewall_lines(lines, "debug") if line["resource"] == "policy"}
+    assert debug == {
+        "shared-one/vpn": "unsupported_action",
+        "shared-one/v6": "ipv6_addresses",
+        "shared-one/users": "users_or_groups",
+        "shared-one/geo": "object_not_kept",
+        "shared-one/missing": "object_not_found",
+        "shared-one/no-intf": "interface_not_found",
+        "shared-one/negate": "negated_match",
+        "shared-one/ipv6-only": "not_ipv4",
+        "shared-one/intf-policy": "not_standard",
+        "shared-one/int-action": "unrecognized_value",
+        "shared-one/vip-group": "object_not_kept",
+        "shared-one/svc-missing": "object_not_found",
+        "shared-one/devgroup": "install_on_device_group",
+        "shared-one/isvc-group": "unsupported_internet_service",
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"dstaddr-negate": "enable"}, "negated_match"),
+        ({"service-negate": "enable"}, "negated_match"),
+        ({"dstaddr6": ["addr6-a"]}, "ipv6_addresses"),
+        ({"internet-service6": "enable"}, "ipv6_addresses"),
+        ({"users": ["user-a"]}, "users_or_groups"),
+        ({"fsso-groups": ["group-a"]}, "users_or_groups"),
+        ({"status": 3}, "unrecognized_value"),
+        ({"internet-service": "enable", "internet-service-name": []}, "unsupported_internet_service"),
+        (
+            {
+                "internet-service-src": "enable",
+                "internet-service-src-name": ["a"],
+                "internet-service-src-custom": ["c"],
+            },
+            "unsupported_internet_service",
+        ),
+        ({"action": "deny", "service": ["grp-svc-bad"]}, "object_not_kept"),
+        ({"srcaddr": ["grp6-a"]}, "object_not_kept"),
+    ],
+)
+def test_policy_reason_per_field(monkeypatch: pytest.MonkeyPatch, change: dict[str, Any], reason: str) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    fake.pages[SHARED_TWO] = [{**fake.pages[SHARED_TWO][1], **change}]
+    lines = logs(monkeypatch)
+    assert [row for row in instance._fetch("policy") if row["package_path"] == "shared/two"] == []
+    assert reasons(lines) == [reason]
+
+
+def test_internet_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    template = fake.pages[SHARED_TWO][1]
+    # A policy that is not kept creates no internet service.
+    fake.pages[SHARED_TWO].append(
+        {
+            **template,
+            "policyid": 2,
+            "name": "dropped",
+            "srcaddr": ["geo-a"],
+            "internet-service": "enable",
+            "internet-service-name": ["Example-Dropped", "Example-Web"],
+        }
+    )
+    assert instance._fetch("internet_service") == [
+        {"name": name, "adom": "adom-b", "fortinet_id": None, "local_id": f"10195/{name}"}
+        for name in ("Example-Mail", "Example-Src", "Example-Web")
+    ]
+    internet = policies(instance)["shared-one", "internet"]
+    assert internet["sources"] == ["Example-Src"]
+    assert internet["destinations"] == ["Example-Mail", "Example-Web"]
+
+
+def test_policy_block_placement_without_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    fake.pages[SHARED_TWO][0]["_policy_block"] = [""]
+    with pytest.raises(fmg.FortimanagerError, match=r"shared%2Ftwo/firewall/policy: policy block placement"):
+        instance._fetch("policy")
+
+
+def test_firewall_resource_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    resources = {
+        "address": {"filters": [{"field": "name", "operation": "!=", "value": "host-a"}]},
+        "package": {"filters": [{"field": "name", "operation": "!=", "value": "shared/two"}]},
+    }
+    instance, fake = adapter(
+        monkeypatch, adoms=["adom-b"], resources=resources, mappings=mapped("address", "address_group", "policy")
+    )
+    lines = logs(monkeypatch)
+    assert "host-a" not in by_name(instance._fetch("address"))
+    # Records left out by a filter are left out for the resources that name them.
+    assert "grp-web" not in by_name(instance._fetch("address_group"))
+    assert {row["package_path"] for row in instance._fetch("policy")} == {"shared-one"}
+    assert not any(r["json"]["params"][0]["url"] == SHARED_TWO for r in fake.requests)
+    (warning,) = firewall_lines(lines, "warning")
+    assert warning["address"]["resource_filter"] == 1
+
+
+def test_firewall_large_table_paging_and_short_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    endpoint = f"{FIREWALL_ADOM}/obj/firewall/address"
+    template = fake.pages[endpoint][1]
+    fake.pages[endpoint] = [
+        {**template, "name": f"net-{index}", "subnet": [f"198.51.100.{index % 256}", "255.255.255.255"]}
+        for index in range(2000)
+    ] + [{**template, "name": f"geo-{index}", "type": "geography"} for index in range(3000)]
+    lines = logs(monkeypatch)
+    assert len(instance._fetch("address")) == 2000
+    ranges = [r["json"]["params"][0]["range"] for r in fake.requests if r["json"]["params"][0]["url"] == endpoint]
+    assert ranges == [[offset, 50] for offset in range(0, 5001, 50)]
+    assert len(firewall_lines(lines, "info")) == len(firewall_lines(lines, "warning")) == 1
+    assert firewall_lines(lines, "warning")[0]["address"] == {"unsupported_type": 3000}
+    assert len([line for line in lines if line[0] == "warning"]) == 1
+
+
+def test_firewall_empty_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], mappings=mapped(*fmg.FIREWALL_RESOURCES))
+    for endpoint in list(fake.pages):
+        if "/firewall/" in endpoint:
+            fake.pages[endpoint] = []
+    lines = logs(monkeypatch)
+    for resource in fmg.FIREWALL_RESOURCES:
+        assert instance._fetch(resource) == []
+    assert firewall_lines(lines, "warning") == []
+    (info,) = firewall_lines(lines, "info")
+    assert info == {"adom": "adom-b", "objects_with_per_device_values": 0, **dict.fromkeys(fmg.FIREWALL_RESOURCES, 0)}
+
+
+def test_firewall_logs_per_adom(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b", "adom-c"])
+    for endpoint in list(fake.pages):
+        if endpoint.startswith(FIREWALL_ADOM) and "/obj/firewall/" in endpoint:
+            fake.pages[endpoint.replace("adom-b", "adom-c")] = deepcopy(fake.pages[endpoint])
+    lines = logs(monkeypatch)
+    assert {row["adom"] for row in instance._fetch("address_group")} == {"adom-b", "adom-c"}
+    # One info and one warning line per ADOM, in FortiManager's ADOM order.
+    assert [line["adom"] for line in firewall_lines(lines, "info")] == ["adom-c", "adom-b"]
+    assert [line["adom"] for line in firewall_lines(lines, "warning")] == ["adom-c", "adom-b"]
+
+
+class RuleModel(fmg.FortimanagersyncModel):
+    _modelname = "rule"
+    _identifiers = ("enforcement_point", "name")
+    _attributes = (
+        "order",
+        "action",
+        "enabled",
+        "status",
+        "nat",
+        "install_on",
+        "source_interfaces",
+        "destination_interfaces",
+        "services",
+        "sources",
+        "destinations",
+    )
+    enforcement_point: str
+    name: str
+    order: int
+    action: str
+    enabled: bool
+    status: str
+    nat: bool
+    install_on: list[str] = Field(default_factory=list)
+    source_interfaces: list[str] = Field(default_factory=list)
+    destination_interfaces: list[str] = Field(default_factory=list)
+    services: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    destinations: list[str] = Field(default_factory=list)
+
+
+class GroupModel(fmg.FortimanagersyncModel):
+    _modelname = "group"
+    _identifiers = ("adom", "name")
+    _attributes = ("members",)
+    adom: str
+    name: str
+    members: list[str] = Field(default_factory=list)
+
+
+def example_mapping(resource: str) -> dict[str, Any]:
+    example = Path(__file__).resolve().parents[3] / "examples" / "fortimanager_to_infrahub" / "config.yml"
+    mapping = next(
+        item for item in yaml.safe_load(example.read_text())["schema_mapping"] if item["mapping"] == resource
+    )
+    # Keep the fields the test models hold.
+    model = RuleModel if resource == "policy" else GroupModel
+    mapping["fields"] = [
+        field for field in mapping["fields"] if field["name"] in {*model._identifiers, *model._attributes}
+    ]
+    return mapping
+
+
+def test_firewall_example_transforms(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, _ = adapter(
+        monkeypatch, mappings=[example_mapping("policy"), example_mapping("address_group")], adoms=["adom-b"]
+    )
+    instance.model_loader("SecurityFortigateRule", RuleModel)
+    instance.model_loader("SecurityFirewallAddressGroup", GroupModel)
+    rules = {(rule.enforcement_point, rule.name): rule for rule in cast("list[RuleModel]", instance.get_all("rule"))}
+    first = rules["shared-one (adom-b)", "allow-web"]
+    assert (first.order, first.action, first.enabled, first.status, first.nat) == (10, "allow", True, "active", True)
+    assert first.sources == ["adom-b__grp-web"]
+    assert first.services == ["adom-b__grp-svc-web"]
+    assert first.source_interfaces == ["adom-b__normalized-2"]
+    assert first.destination_interfaces == []
+    deny = rules["shared-one (adom-b)", "2"]
+    assert deny.install_on == ["value-0803__name-0007"]
+    assert rules["shared/two (adom-b)", "blk-allow"].order == 10
+    assert rules["shared-one (adom-b)", "internet"].destinations == ["adom-b__Example-Mail", "adom-b__Example-Web"]
+    groups = {group.name: group for group in cast("list[GroupModel]", instance.get_all("group"))}
+    assert groups["grp-nested"].members == ["adom-b__grp-web", "adom-b__range-a", "adom-b__vip-a"]
