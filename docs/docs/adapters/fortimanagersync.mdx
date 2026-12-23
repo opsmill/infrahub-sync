@@ -59,6 +59,23 @@ username/password and is sent as `Authorization: Bearer <token>`.
 | `page_size` | `50` | Positive integer count for offset pagination. |
 | `timeout` | `120` | Positive seconds per HTTP request. |
 | `max_relogins` | `5` | Non-negative integer: the most new logins per run after FortiManager refuses the session. `0` turns them off. |
+| `resources` | None | Options per resource, keyed by resource name (`device`, `interface` and the others below). The only option is `filters`, a list in the schema mapping filter syntax. The adapter keeps only the records that pass, before anything else reads them. A `device` filter therefore also leaves out the VDOMs, interfaces, zones and package targets of the devices it removes. |
+
+For example, to read FortiGates only, and not a FortiAnalyzer (`os_type` 4) that is in the same ADOM:
+
+```yaml
+source:
+  name: fortimanagersync
+  settings:
+    resources:
+      device:
+        filters:
+          - field: os_type
+            operation: "=="
+            value: 0
+```
+
+A schema mapping filter is not enough for this: it applies after the adapter has read the interfaces of every device, and FortiManager answers the interface read of a FortiAnalyzer without a status, which stops the run.
 
 ## Schema mapping
 
@@ -89,7 +106,7 @@ of names. Integer interface `type` and zone `intrazone` values stay unchanged,
 including `intrazone: 0` (allow).
 
 Device, interface and zone requests select the mapped top-level fields, filter
-fields and variables read by transform expressions. Their required fields are
+fields (of the schema mapping and of `resources`) and variables read by transform expressions. Their required fields are
 `name`, `oid`, `vdom` for devices; `name`, `vdom` for interfaces; and `name` for
 zones. Mapped fields that a transform writes are requested too, so a transform
 that returns `None` keeps the FortiManager value. Synthetic fields are not requested.

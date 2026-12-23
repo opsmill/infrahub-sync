@@ -408,6 +408,55 @@ def test_device_fields_include_transform_and_filter_inputs(monkeypatch: pytest.M
     assert set(sent) == {"conn_status", "form", "ha_mode", "label", "name", "oid", "vdom"}
 
 
+OS_TYPE_FILTER = {"device": {"filters": [{"field": "os_type", "operation": "==", "value": 0}]}}
+
+
+def _with_analyzer(fake: CaptureSession) -> list[dict[str, Any]]:
+    fortigates = rows("adom_B__device__page1_nofields.json")
+    analyzer = {**fortigates[0], "name": "log-collector", "oid": 999, "os_type": 4, "vdom": []}
+    fake.pages["dvmdb/adom/adom-b/device"] = [analyzer, *fortigates]
+    return fortigates
+
+
+def test_device_resource_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"], resources=OS_TYPE_FILTER)
+    messages: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(fmg.log, "info", lambda message, **kwargs: messages.append((message, kwargs)))
+    fortigates = _with_analyzer(fake)
+    devices = instance._fetch("device")
+    instance._fetch("interface")
+    instance._fetch("zone")
+    assert [row["name"] for row in devices] == [row["name"] for row in fortigates]
+    device_request = next(
+        item for item in fake.requests if item["json"]["params"][0]["url"] == "dvmdb/adom/adom-b/device"
+    )
+    assert "os_type" in device_request["json"]["params"][0]["fields"]
+    assert not any("log-collector" in item["json"]["params"][0]["url"] for item in fake.requests)
+    assert messages == [("FortiManager records left out by resource filters", {"resource": "device", "count": 1})]
+
+
+def test_no_resource_filters_reads_every_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, fake = adapter(monkeypatch, adoms=["adom-b"])
+    fortigates = _with_analyzer(fake)
+    assert len(instance._fetch("device")) == len(fortigates) + 1
+
+
+@pytest.mark.parametrize(
+    "resources",
+    [
+        ["device"],
+        {},
+        {"devices": {"filters": []}},
+        {"device": {"filters": [], "params": {}}},
+        {"device": {"filters": {"field": "os_type"}}},
+        {"device": {"filters": [{"field": "os_type", "operation": "~", "value": 0}]}},
+    ],
+)
+def test_resource_settings_validated(monkeypatch: pytest.MonkeyPatch, resources: Any) -> None:
+    with pytest.raises(ValueError, match=r"FortiManager: resources"):
+        adapter(monkeypatch, resources=resources)
+
+
 def test_vdom_rows_from_device(monkeypatch: pytest.MonkeyPatch) -> None:
     instance, fake = adapter(monkeypatch, adoms=["adom-b"])
     devices = instance._fetch("device")

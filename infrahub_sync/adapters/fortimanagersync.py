@@ -26,7 +26,7 @@ from jinja2.meta import find_undeclared_variables
 from requests.auth import AuthBase
 from urllib3.exceptions import InsecureRequestWarning
 
-from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin
+from infrahub_sync import FILTERS_OPERATIONS, DiffSyncMixin, DiffSyncModelMixin, SchemaMappingFilter
 from infrahub_sync.adapters.utils import get_value
 
 if TYPE_CHECKING:
@@ -44,6 +44,7 @@ MAX_RETRY_AFTER = 300
 CREDENTIAL_FIELDS = frozenset(
     {"adm_pass", "adm_usr", "psk", "private_key", "password", "eap-password", "pptp-password"}
 )
+RESOURCES = frozenset({"status", "adom", "device", "vdom", "interface", "zone", "normalized_interface", "package"})
 NAME_SEGMENT = r"(?:[A-Za-z0-9_.~-]|%[0-9A-Fa-f]{2})+"
 MAX_TLS_REASON = 200
 CA_BUNDLE_HINT = "; set verify_ssl or FORTIMANAGER_CA_BUNDLE to a CA bundle that holds the CA that issued the FortiManager certificate"
@@ -408,7 +409,34 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
         ):
             msg = "FortiManager: adoms must be a nonempty list of nonempty names"
             raise ValueError(msg)
+        self.resource_filters = self._parse_resources(settings.get("resources"))
         self._records: dict[str, list[dict[str, Any]]] = {}
+
+    @staticmethod
+    def _parse_resources(value: Any) -> dict[str, list[SchemaMappingFilter]]:
+        """Validate the per-resource options; `filters` is the only option."""
+        if value is None:
+            return {}
+        msg = (
+            "FortiManager: resources must map a resource name "
+            f"({', '.join(sorted(RESOURCES))}) to options with a list of filters"
+        )
+        if not isinstance(value, dict) or not value:
+            raise ValueError(msg)
+        filters: dict[str, list[SchemaMappingFilter]] = {}
+        for resource, options in value.items():
+            if resource not in RESOURCES or not isinstance(options, dict) or set(options) - {"filters"}:
+                raise ValueError(msg)
+            items = options.get("filters") or []
+            if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                raise ValueError(msg)
+            parsed = [SchemaMappingFilter(**item) for item in items]
+            for item in parsed:
+                if item.operation not in FILTERS_OPERATIONS:
+                    unsupported = f"FortiManager: resources.{resource}: unsupported filter operation {item.operation}"
+                    raise ValueError(unsupported)
+            filters[resource] = parsed
+        return filters
 
     def load(self) -> None:
         """Load configured models and always log out after session authentication."""
@@ -444,6 +472,7 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
             # FortiManager ignores requested fields that do not exist.
             mapped = {field.mapping.split(".")[0] for field in element.fields if field.mapping}
             fields |= inputs | mapped
+        fields |= {item.field.split(".")[0] for item in self.resource_filters.get(resource, [])}
         synthetic = {
             "adom",
             "local_id",
@@ -478,6 +507,14 @@ class FortimanagersyncAdapter(DiffSyncMixin, Adapter):
             msg = "FortiManager: mapping must be status, adom, device, vdom, interface, zone, normalized_interface or package"
             raise ValueError(msg)
         rows = readers[resource]()
+        filters = self.resource_filters.get(resource)
+        if filters:
+            kept = [row for row in rows if DiffSyncModelMixin.apply_filters(row, filters)]
+            if len(kept) < len(rows):
+                log.info(
+                    "FortiManager records left out by resource filters", resource=resource, count=len(rows) - len(kept)
+                )
+            rows = kept
         self._records[resource] = deepcopy(rows)
         return rows
 
