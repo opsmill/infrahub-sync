@@ -153,3 +153,21 @@ refused alias of 20 would leave 19 written operations unconfirmed and send them 
   check and its lineage check, not on the upsert.
 - [ADR 0074](0074-a-large-relationship-update-is-written-as-a-delta.md): the delta follows an `Update`, not an
   upsert.
+
+## Amendment, 2026-12-23: a small tier is shared between the requests
+
+With few changes, most tiers hold fewer operations than one full group. A tier of 25 updates was sent as a group
+of 20 and a group of 5, so three of the five requests were not used while the apply waited for the group of 20.
+
+- A tier with fewer than `write_batch_size × write_concurrency` creates and updates now shares them equally
+  between `write_concurrency` groups. The group size is the number of creates and updates of the tier divided
+  by `write_concurrency`, rounded up, and at most `write_batch_size`. A larger tier keeps full groups.
+- The stored order, the wait at a change of tier, the distance limit and the saved position do not change.
+- A resume keeps groups of `write_batch_size` in every tier. Its check refuses a create before the group that
+  holds it is sent, so smaller groups would let more writes go out before that refusal.
+- A first apply can refuse an operation while it prepares it, for example when a peer is not found. In a small
+  tier, the groups before that operation are now sent; before, the operation could be in the only group of the
+  tier, which was not sent. The record names what was applied, as it does for a larger tier.
+
+A simulation that runs the grouped apply against a modelled Infrahub gives 6.4 s instead of 10.0 s for the
+92 changes of tier M, and no difference for its first sync (120.5 s and 120.6 s).

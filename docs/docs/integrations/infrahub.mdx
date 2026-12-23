@@ -100,7 +100,7 @@ The worker connects to the `url` written in the registered sync configuration. T
 | `pagination_size` | integer, at least 1 | 500 | The number of nodes in each page of a read |
 | `max_concurrent_execution` | integer, at least 1 | 5 | The number of pages read at the same time |
 | `parallel_read_kinds` | list of kinds | None | Deprecated, has no effect |
-| `write_batch_size` | integer, at least 1 | 20 | The number of creates and updates sent in one request of an apply. See [Writes in groups](#writes-in-groups) |
+| `write_batch_size` | integer, at least 1 | 20 | The most creates and updates sent in one request of an apply. See [Writes in groups](#writes-in-groups) |
 | `write_concurrency` | integer, at least 1 | 5 | The number of write requests in flight at the same time during an apply |
 | `rate_limit_retry_enabled` | boolean | `true` | Whether a request is sent again after Infrahub answers HTTP 429. See [HTTP 429 answers](#http-429-answers) |
 | `rate_limit_max_retries` | integer, at least 0 | 30 | The maximum number of times one request is sent again after HTTP 429 |
@@ -125,7 +125,7 @@ Each setting takes precedence over the worker's `INFRAHUB_PAGINATION_SIZE` or `I
 
 ### Writes in groups
 
-An apply writes each planned create as a `<Kind>Create` mutation and each planned update as a `<Kind>Update` mutation with the node's recorded id. It sends `write_batch_size` of them in one request, and keeps up to `write_concurrency` requests in flight at the same time. A request holds operations of one write tier, in the order of the plan, and the apply waits for the requests in flight before it writes an operation whose peer one of them writes. An operation with a relationship of 10 or more peers is sent in a request of its own.
+An apply writes each planned create as a `<Kind>Create` mutation and each planned update as a `<Kind>Update` mutation with the node's recorded id. It sends up to `write_batch_size` of them in one request, and keeps up to `write_concurrency` requests in flight at the same time. When a write tier has too few operations to fill that many requests, the apply shares them equally between the requests: with the defaults, 25 updates are sent as 5 requests of 5. A resumed apply sends full requests. A request holds operations of one write tier, in the order of the plan, and the apply waits for the requests in flight before it writes an operation whose peer one of them writes. An operation with a relationship of 10 or more peers is sent in a request of its own.
 
 ```yaml
 destination:
