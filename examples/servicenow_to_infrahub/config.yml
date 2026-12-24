@@ -1,0 +1,219 @@
+---
+name: from-servicenow
+source:
+  name: servicenow
+  # The credentials come from SERVICENOW_USERNAME and SERVICENOW_PASSWORD.
+  settings:
+    url: https://example.service-now.com
+    # ServiceNow keeps references to deleted records. Load the record without such a reference.
+    unresolved_references: drop
+    resources:
+      ServicenowGroup:
+        links:
+          members: {table: sys_user_grmember, match: group, value: user}
+      ServicenowInterface:
+        # The device of an interface can be of a table that this example does not read, such as a computer.
+        unresolved_references: skip
+      ServicenowIpNetwork:
+        query: subnetISNOTEMPTY
+      ServicenowIpAddress:
+        query: ip_addressISNOTEMPTY
+      ServicenowApplicationService:
+        links:
+          configuration_items: {table: svc_ci_assoc, match: service_id, value: ci_id}
+      ServicenowRelationship:
+        unresolved_references: skip
+destination:
+  name: infrahub
+  settings:
+    url: http://localhost:8000
+# The order is set because ServicenowConfigurationItem is a generic: the kinds that implement it come
+# before the kinds that refer to it.
+order:
+  - ServicenowCompany
+  - ServicenowUser
+  - ServicenowGroup
+  - ServicenowLocation
+  - ServicenowProductModel
+  - ServicenowNetworkDevice
+  - ServicenowServer
+  - ServicenowInterface
+  - ServicenowIpNetwork
+  - ServicenowIpAddress
+  - ServicenowBusinessService
+  - ServicenowApplicationService
+  - ServicenowServiceOffering
+  - ServicenowBusinessApplication
+  - ServicenowRelationship
+schema_mapping:
+  - name: ServicenowCompany
+    mapping: core_company
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: is_manufacturer, mapping: manufacturer}
+      - {name: is_customer, mapping: customer}
+  - name: ServicenowUser
+    mapping: sys_user
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: user_name, mapping: user_name}
+      - {name: email, mapping: email}
+      - {name: active, mapping: active}
+  - name: ServicenowGroup
+    mapping: sys_user_group
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: description, mapping: description}
+      - {name: manager, mapping: manager, reference: ServicenowUser}
+      - {name: members, mapping: members, reference: ServicenowUser}
+  - name: ServicenowLocation
+    mapping: cmn_location
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: location_type, mapping: cmn_location_type}
+      - {name: street, mapping: street}
+      - {name: city, mapping: city}
+      - {name: zip, mapping: zip}
+      - {name: country, mapping: country}
+      - {name: latitude, mapping: latitude}
+      - {name: longitude, mapping: longitude}
+      - {name: contact_name, mapping: contact.name}
+      - {name: contact_email, mapping: contact.email}
+      - {name: parent, mapping: parent, reference: ServicenowLocation}
+      - {name: contact, mapping: contact, reference: ServicenowUser}
+      - {name: company, mapping: company, reference: ServicenowCompany}
+  - name: ServicenowProductModel
+    mapping: cmdb_model
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: display_name}
+      - {name: model_number, mapping: model_number}
+      - {name: manufacturer, mapping: manufacturer, reference: ServicenowCompany}
+  - name: ServicenowNetworkDevice
+    mapping: cmdb_ci_netgear
+    identifiers: [sys_id]
+    transforms:
+      - {field: ip_address, expression: "{{ ip_address | ip_interface }}"}
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: status, mapping: install_status.display_value}
+      - {name: device_class, mapping: sys_class_name.display_value}
+      - {name: serial_number, mapping: serial_number}
+      - {name: asset_tag, mapping: asset_tag}
+      - {name: firmware_version, mapping: firmware_version}
+      - {name: management_ip, mapping: ip_address}
+      - {name: environment, mapping: environment}
+      - {name: description, mapping: short_description}
+      - {name: location, mapping: location, reference: ServicenowLocation}
+      - {name: model, mapping: model_id, reference: ServicenowProductModel}
+      - {name: manufacturer, mapping: manufacturer, reference: ServicenowCompany}
+      - {name: company, mapping: company, reference: ServicenowCompany}
+      - {name: support_group, mapping: support_group, reference: ServicenowGroup}
+  - name: ServicenowServer
+    mapping: cmdb_ci_server
+    identifiers: [sys_id]
+    transforms:
+      - {field: ip_address, expression: "{{ ip_address | ip_interface }}"}
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: status, mapping: install_status.display_value}
+      - {name: server_class, mapping: sys_class_name.display_value}
+      - {name: serial_number, mapping: serial_number}
+      - {name: operating_system, mapping: os}
+      - {name: operating_system_version, mapping: os_version}
+      - {name: cpu_count, mapping: cpu_count}
+      - {name: ram_mb, mapping: ram}
+      - {name: is_virtual, mapping: virtual}
+      - {name: management_ip, mapping: ip_address}
+      - {name: location, mapping: location, reference: ServicenowLocation}
+      - {name: model, mapping: model_id, reference: ServicenowProductModel}
+      - {name: manufacturer, mapping: manufacturer, reference: ServicenowCompany}
+      - {name: support_group, mapping: support_group, reference: ServicenowGroup}
+  - name: ServicenowInterface
+    mapping: cmdb_ci_network_adapter
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: status, mapping: install_status.display_value}
+      - {name: mac_address, mapping: mac_address}
+      - {name: device, mapping: cmdb_ci, reference: ServicenowConfigurationItem}
+  - name: ServicenowIpNetwork
+    mapping: cmdb_ci_ip_network
+    identifiers: [sys_id]
+    transforms:
+      - {field: subnet, expression: "{{ subnet | ip_network }}"}
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: prefix, mapping: subnet}
+      - {name: location, mapping: location, reference: ServicenowLocation}
+  - name: ServicenowIpAddress
+    mapping: cmdb_ci_ip_address
+    identifiers: [sys_id]
+    transforms:
+      - {field: ip_address, expression: "{{ ip_address | ip_interface(netmask) }}"}
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: address, mapping: ip_address}
+      - {name: interface, mapping: nic, reference: ServicenowInterface}
+  - name: ServicenowBusinessService
+    mapping: cmdb_ci_service_business
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: status, mapping: operational_status.display_value}
+      - {name: criticality, mapping: busines_criticality.display_value}  # the ServiceNow field has this spelling
+      - {name: owner, mapping: owned_by, reference: ServicenowUser}
+      - {name: support_group, mapping: support_group, reference: ServicenowGroup}
+  - name: ServicenowApplicationService
+    mapping: cmdb_ci_service_auto
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: status, mapping: operational_status.display_value}
+      - {name: criticality, mapping: busines_criticality.display_value}
+      - {name: environment, mapping: environment}
+      - {name: owner, mapping: owned_by, reference: ServicenowUser}
+      - {name: support_group, mapping: support_group, reference: ServicenowGroup}
+      - {name: configuration_items, mapping: configuration_items, reference: ServicenowConfigurationItem}
+  - name: ServicenowServiceOffering
+    mapping: service_offering
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: status, mapping: operational_status.display_value}
+      - {name: service, mapping: parent, reference: ServicenowConfigurationItem}
+      - {name: support_group, mapping: support_group, reference: ServicenowGroup}
+  - name: ServicenowBusinessApplication
+    mapping: cmdb_ci_business_app
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: status, mapping: operational_status.display_value}
+      - {name: criticality, mapping: business_criticality.display_value}
+      - {name: version, mapping: version}
+      - {name: owner, mapping: it_application_owner, reference: ServicenowUser}
+  - name: ServicenowRelationship
+    mapping: cmdb_rel_ci
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: type, mapping: type.name}
+      - {name: parent_item, mapping: parent, reference: ServicenowConfigurationItem}
+      - {name: child_item, mapping: child, reference: ServicenowConfigurationItem}
