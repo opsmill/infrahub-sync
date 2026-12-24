@@ -111,9 +111,9 @@ for each table of the example, and names the captures that show the behavior.
 
 Measured on 2026-12-24 with the test instance and Infrahub 1.12.5:
 
-- The first `sync` wrote 58,373 nodes in 9 min 14 s, with 1.1 GB of memory. Among them are 8,009 network devices, 2,040 servers,
+- The first `sync` wrote 58,374 nodes in 10 min 57 s, with 1.2 GB of memory. Among them are 8,010 network devices, 2,040 servers,
   30,000 interfaces and 10,100 IP addresses.
-- The `diff` that followed was empty and took 78 s.
+- The `diff` that followed was empty and took 2 min 13 s.
 - Nine changes in ServiceNow gave nine changes in the `diff`: a new name, a cleared attribute, a moved device, a cleared location,
   a new status, a service that lost its configuration items, a service that got one, and two new devices. `sync` wrote all of them
   except the cleared location, see below.
