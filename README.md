@@ -98,7 +98,7 @@ After the sync completes, every NetBox device, interface, VLAN, prefix, and rela
 ### Choosing your adapter
 
 - If your source is in the table above, use that adapter directly.
-- If your source has a REST API but no dedicated adapter (ServiceNow, Infoblox, internal IPAM, etc.), start with the Generic REST API adapter — most teams do not need anything more.
+- If your source has a REST API but no dedicated adapter (Infoblox, internal IPAM, etc.), start with the Generic REST API adapter — most teams do not need anything more.
 - If your source has a non-standard API or you need custom logic, write a local custom adapter using the template at `examples/custom_adapter/`.
 
 ### Under the hood

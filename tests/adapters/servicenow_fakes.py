@@ -21,6 +21,7 @@ URL = "https://example.service-now.com"
 PAGE_SIZE = 10
 SELECT_PARAM = "sysparm_fields"
 CREDENTIALS = {"SERVICENOW_USERNAME": "example.reader", "SERVICENOW_PASSWORD": "example-password"}
+OAUTH_CLIENT = {"SERVICENOW_CLIENT_ID": "example-client", "SERVICENOW_CLIENT_SECRET": "example-client-secret"}
 
 
 def load_capture(name: str) -> dict[str, Any]:

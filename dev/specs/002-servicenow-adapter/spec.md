@@ -44,7 +44,7 @@ The team names the ServiceNow tables to read in a sync project, runs `diff` to v
 
 ## Endpoints
 
-The adapter reads one endpoint per table, `GET /api/now/table/<table>`. [`api-behavior.yml`](api-behavior.yml) holds one entry
+The adapter reads one endpoint per table, `GET /api/now/table/<table>`. With OAuth it also sends `POST /oauth_token.do`. [`api-behavior.yml`](api-behavior.yml) holds one entry
 for each table of the example, and names the captures that show the behavior.
 
 | Data | Table |
@@ -63,8 +63,8 @@ for each table of the example, and names the captures that show the behavior.
 
 ## Requirements
 
-"Behavior file" is [`api-behavior.yml`](api-behavior.yml). The tests are in `tests/adapters/test_servicenow.py` (A) and
-`tests/adapters/test_servicenow_client.py` (C).
+"Behavior file" is [`api-behavior.yml`](api-behavior.yml). The tests are in `tests/adapters/test_servicenow.py` (A),
+`tests/adapters/test_servicenow_client.py` (C) and `tests/adapters/test_servicenow_oauth.py` (O).
 
 | ID | Requirement | Source | Test |
 | --- | --- | --- | --- |
@@ -92,6 +92,7 @@ for each table of the example, and names the captures that show the behavior.
 | FR-022 | Refuse to be a destination, and refuse writes | Request: source only | A `test_the_adapter_is_a_source_only` |
 | FR-023 | The shipped example and its generated models give an empty second diff | Skill rule on the shipped config | A `test_second_diff_of_the_shipped_example_is_empty` |
 | FR-024 | Stop when the account cannot read a field of a record, instead of loading an empty value | Independent review of the adapter | A `test_a_field_that_the_account_cannot_read_does_not_become_empty` |
+| FR-025 | Sign in with OAuth, by client credentials or by user name and password, and replace a token that ServiceNow no longer accepts during the run | Request: "build oauth as well"; `oauth_token_401.json`, `table_401_bearer.json` | O `test_one_token_serves_all_reads`, `test_an_expired_token_is_replaced_during_the_run`, `test_a_token_that_expires_while_the_first_read_waits_is_replaced`, `test_a_client_recovers_after_a_renewal_that_failed`, `test_a_new_token_that_is_refused_stops_the_run`, `test_a_refused_client_stops_the_run`, `test_errors_do_not_show_the_client_secret_or_the_token` |
 
 ## Decisions
 
@@ -117,6 +118,8 @@ Measured on 2026-12-24 with the test instance and Infrahub 1.12.5:
 - Nine changes in ServiceNow gave nine changes in the `diff`: a new name, a cleared attribute, a moved device, a cleared location,
   a new status, a service that lost its configuration items, a service that got one, and two new devices. `sync` wrote all of them
   except the cleared location, see below.
+- A `diff` with OAuth was empty too, and took 2 min 3 s. A local proxy gave tokens that expired after 20 s, and forwarded the
+  reads to the test instance. The adapter replaced two expired tokens during the run.
 
 ## Not covered
 
@@ -125,5 +128,7 @@ Measured on 2026-12-24 with the test instance and Infrahub 1.12.5:
 - Writing to ServiceNow.
 - Reading only the records changed since the last run: every run reads the tables in full.
 - Deleting a node when its record was deleted in ServiceNow, because the Infrahub destination of infrahub-sync does not delete.
-- Authentication other than a user name and a password.
+- OAuth with a certificate or a signed token (JWT), which needs another Python package.
+- A live test of OAuth. No OAuth client was available on the test instance, so the tests use a local server. Its refusals are
+  captures of the instance, and its answer with a token follows RFC 6749.
 - `cmdb_ci_vlan` does not exist on the test instance (`table_400_invalid.json`), so no VLAN table is in the example.

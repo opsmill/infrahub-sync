@@ -16,14 +16,16 @@ from urllib.parse import SplitResult, quote, quote_plus, urlsplit
 import requests
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from requests.auth import HTTPBasicAuth
+from requests.auth import AuthBase, HTTPBasicAuth
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
 logger = structlog.get_logger(__name__)
 
 TABLE_API = "/api/now/table/"
+TOKEN_PATH = "/oauth_token.do"
+TOKEN_REQUEST = "OAuth token"  # names the request in errors and logs, as a table does for a read
 HEADERS = {"Accept": "application/json"}
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
 MAX_RETRIES = 5  # one budget for status and connection retries
@@ -45,6 +47,7 @@ _CONDITION = re.compile(rf"(?:OR|GOTO)?({_FIELD_PATH})(?![a-z0-9_.]).")
 # Conditions that name no field of the table, so the adapter cannot check them.
 _UNCHECKED_CONDITIONS = ("123TEXTQUERY321", "TEXTQUERY", "JOIN", "SUBQUERY", "ENDSUBQUERY")
 _SORT_CONDITIONS = ("ORDERBY", "GROUPBY")
+_ACCESS_TOKEN = re.compile(r"[!-~]+")  # visible ASCII, so a token cannot break the header
 # "^" separates the conditions; "^^" is a "^" in a value.
 _SEPARATOR = re.compile(r"(?<!\^)\^(?!\^)")
 
@@ -160,8 +163,11 @@ class ServicenowSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     url: str | None = None
     url_env: str = "SERVICENOW_URL"
+    auth_method: Literal["basic", "oauth_client_credentials", "oauth_password"] = "basic"
     username_env: str = "SERVICENOW_USERNAME"
     password_env: str = "SERVICENOW_PASSWORD"
+    client_id_env: str = "SERVICENOW_CLIENT_ID"
+    client_secret_env: str = "SERVICENOW_CLIENT_SECRET"
     page_size: int = Field(default=1000, gt=0, le=10000)
     timeout: float = Field(default=60, gt=0, allow_inf_nan=False)
     max_retry_after: float = Field(default=300, gt=0, allow_inf_nan=False)
@@ -237,8 +243,28 @@ def _backoff(attempt: int) -> float:
     return random.uniform(1.0, max(1.0, min(BACKOFF_CAP, BACKOFF_BASE * 2**attempt)))
 
 
+class BearerAuth(AuthBase):
+    """Send an OAuth access token. As the `auth` of a session, it also keeps requests from reading .netrc."""
+
+    def __init__(self, token: str) -> None:
+        self.token = token
+
+    def __call__(self, r: requests.PreparedRequest) -> requests.PreparedRequest:
+        """Add the token to a request."""
+        r.headers["Authorization"] = f"Bearer {self.token}"  # ty: ignore[invalid-assignment]
+        return r
+
+
+def _no_auth(request: requests.PreparedRequest) -> requests.PreparedRequest:
+    """Send a token request without an Authorization header, because its form holds the credentials."""
+    return request
+
+
 class ServicenowClient:
-    """GET-only client for the Table API: follows the next links and retries temporary failures."""
+    """Read-only client for the Table API: follows the next links and retries temporary failures.
+
+    With OAuth it also sends POST requests, to the token endpoint only.
+    """
 
     def __init__(self, settings: dict[str, Any]) -> None:
         try:
@@ -251,13 +277,29 @@ class ServicenowClient:
             msg = f"ServiceNow: invalid source settings: {problems}"
             raise ValueError(msg) from None
         self.base_url = self._origin(self.options.url or self._environment(self.options.url_env))
-        username = self._environment(self.options.username_env)
-        password = self._environment(self.options.password_env)
-        self._secrets = [password, username]
         self.session = requests.Session()
-        # The bytes keep a password with characters outside Latin-1, which requests cannot encode.
-        self.session.auth = HTTPBasicAuth(username.encode(), password.encode())
         self.request_count = 0
+        self._token_form: dict[str, str] = {}  # empty: Basic authentication
+        self._has_token = False
+        self._token_accepted = False  # whether ServiceNow accepted the current token at least once
+        self._token_expires = math.inf  # on the monotonic clock
+        user: dict[str, str] = {}
+        if self.options.auth_method != "oauth_client_credentials":
+            user = {
+                "username": self._environment(self.options.username_env),
+                "password": self._environment(self.options.password_env),
+            }
+        if self.options.auth_method == "basic":
+            # The bytes keep a password with characters outside Latin-1, which requests cannot encode.
+            self.session.auth = HTTPBasicAuth(user["username"].encode(), user["password"].encode())
+            self._secrets = [user["password"], user["username"]]
+            return
+        client = {
+            "client_id": self._environment(self.options.client_id_env),
+            "client_secret": self._environment(self.options.client_secret_env),
+        }
+        self._token_form = {"grant_type": self.options.auth_method.removeprefix("oauth_"), **client, **user}
+        self._secrets = [*client.values(), *user.values()]
 
     @staticmethod
     def _environment(name: str) -> str:
@@ -274,13 +316,14 @@ class ServicenowClient:
             msg = "ServiceNow: url must be the address of the instance only, such as https://example.service-now.com"
             raise ValueError(msg)
         if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS):
-            msg = "ServiceNow: url must use https, because each request carries the password"
+            msg = "ServiceNow: url must use https, because the requests carry credentials"
             raise ValueError(msg)
         return _address(parts)
 
     def _redact(self, text: str) -> str:
         """Replace the credentials in the whole text, before anything shortens it."""
-        for secret in self._secrets:
+        # The longest first: a client ID can be the start of the client secret.
+        for secret in sorted(self._secrets, key=len, reverse=True):
             for encoded in (secret, quote(secret, safe=""), quote_plus(secret)):
                 text = text.replace(encoded, "[redacted]")
         return re.sub(r"\b(Basic|Bearer)\s+[^\s\"',]+", r"\1 [redacted]", text, flags=re.IGNORECASE)
@@ -288,22 +331,83 @@ class ServicenowClient:
     def _error_text(self, response: requests.Response) -> str:
         """Return what ServiceNow says about a failed request, without credentials and shortened."""
         try:
-            error = response.json().get("error")
-            parts = [error.get("message"), error.get("detail")] if isinstance(error, dict) else [error]
+            body = response.json()
+            error = body.get("error")
+            # The Table API sends an object, the token endpoint a text and its description.
+            values = (error, "message", "detail") if isinstance(error, dict) else (body, "error", "error_description")
+            parts = [values[0].get(name) for name in values[1:]]
         except (ValueError, AttributeError):
             return ""
         text = " ".join(self._redact(": ".join(str(part) for part in parts if part)).split())
         return f": {text[:MAX_ERROR_LENGTH]}" if text else ""
 
     def _get(self, url: str, params: dict[str, str] | None, table: str) -> requests.Response:
-        """Send one GET request, and retry a temporary failure."""
+        """Send one GET request, with a new token when ServiceNow no longer accepts the current one."""
+
+        def send() -> requests.Response:
+            return self.session.get(
+                url, params=params, headers=HEADERS, timeout=self.options.timeout, allow_redirects=False
+            )
+
+        if not self._token_form:
+            return self._send(send, table)
+        if not self._has_token:
+            self._renew_token()
+        response = self._send(send, table)
+        # A token can also expire before its first use, while a retry waits.
+        if response.status_code == 401 and (self._token_accepted or time.monotonic() >= self._token_expires):
+            logger.info("ServiceNow no longer accepts the OAuth token, asking for a new one", table=table)
+            self._renew_token()
+            response = self._send(send, table)
+        if response.status_code != 401:
+            self._token_accepted = True
+        return response
+
+    def _renew_token(self) -> None:
+        """Ask ServiceNow for an access token, and use it for the next requests."""
+        self._has_token = self._token_accepted = False
+        self.session.auth = None
+        self.session.cookies.clear()  # they belong to the session of the token before
+
+        def send() -> requests.Response:
+            return self.session.post(
+                f"{self.base_url}{TOKEN_PATH}",
+                data=self._token_form,
+                headers=HEADERS,
+                auth=_no_auth,
+                timeout=self.options.timeout,
+                allow_redirects=False,
+            )
+
+        response = self._send(send, TOKEN_REQUEST)
+        if response.status_code != 200:
+            hint = ""
+            if response.status_code in {400, 401}:
+                hint = " (check the client ID and the client secret, and whether the instance allows this grant type"
+                hint += ", and the user name and the password)" if "username" in self._token_form else ")"
+            msg = f"ServiceNow: {TOKEN_REQUEST}: HTTP {response.status_code}{self._error_text(response)}{hint}"
+            raise ServicenowError(msg)
+        try:
+            body = response.json()
+            token, lifetime = body.get("access_token"), body.get("expires_in")
+        except (ValueError, AttributeError):
+            token = lifetime = None
+        if not isinstance(token, str) or not _ACCESS_TOKEN.fullmatch(token):
+            # Without the text of the response, because it can hold a token that is not redacted yet.
+            msg = f"ServiceNow: {TOKEN_REQUEST}: the response holds no valid access token; the instance can be hibernating"
+            raise ServicenowError(msg)
+        self._token_expires = time.monotonic() + lifetime if isinstance(lifetime, (int, float)) else math.inf
+        self._secrets.append(token)
+        self.session.auth = BearerAuth(token)
+        self._has_token = True
+
+    def _send(self, send: Callable[[], requests.Response], table: str) -> requests.Response:
+        """Send one request, and retry a temporary failure."""
         attempt = 0
         while True:
             self.request_count += 1
             try:
-                response = self.session.get(
-                    url, params=params, headers=HEADERS, timeout=self.options.timeout, allow_redirects=False
-                )
+                response = send()
             except requests.exceptions.SSLError as exc:
                 msg = f"ServiceNow: {table}: the TLS connection failed: {self._redact(str(exc))[:MAX_ERROR_LENGTH]}"
                 raise ServicenowError(msg) from None
@@ -362,7 +466,9 @@ class ServicenowClient:
         status = response.status_code
         if status != 200:
             hints = {
-                401: "check the user name and the password; ServiceNow can also refuse Basic authentication for an"
+                401: "ServiceNow refused a new OAuth token; check the user of the OAuth client"
+                if self._token_form
+                else "check the user name and the password; ServiceNow can also refuse Basic authentication for an"
                 " account that is not a service account",
                 403: "the account has no role that can read this table, or a field of the query",
             }

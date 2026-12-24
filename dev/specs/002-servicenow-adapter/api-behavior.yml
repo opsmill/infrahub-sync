@@ -13,6 +13,8 @@
 #   them (cmdb_model_hidden_rows.json, sys_dictionary_no_readable_rows.json).
 # - The 429 was captured on an earlier instance. Its message says that the limit covers the whole Table API
 #   (cmdb_ci_netgear_429.json).
+# - The token endpoint, POST /oauth_token.do, refuses an unknown client with HTTP 401 (oauth_token_401.json), and the
+#   Table API refuses an invalid token with HTTP 401 (table_401_bearer.json). No accepted token was captured.
 # - Refused requests: table_401.json, cmdb_rel_person_403.json, table_400_invalid.json.
 endpoints:
   - path: /api/now/table/cmdb_ci_business_app

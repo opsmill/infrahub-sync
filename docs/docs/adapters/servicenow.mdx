@@ -4,18 +4,53 @@ title: ServiceNow adapter
 
 Use the ServiceNow adapter to bring the records of your ServiceNow CMDB into Infrahub: locations, companies, users, network devices, servers, interfaces, IP addresses, services, and the relationships between them. You name the tables in the sync project, so you can also read tables that the example does not use, including your own.
 
-ServiceNow is supported as a **source only**. The adapter sends GET requests to the [Table API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_TableAPI.html) and never changes data in ServiceNow.
+ServiceNow is supported as a **source only**. The adapter sends GET requests to the [Table API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_TableAPI.html) and never changes the records in ServiceNow. With OAuth, it also asks ServiceNow for an access token.
 
 ## Authentication and permissions
 
-Create a user in ServiceNow for the sync, and give it roles that can read the tables you map. The adapter signs in with the name and password of this user (Basic authentication). It reads them from environment variables; do not put them in the YAML file.
+Create a user in ServiceNow for the sync, and give it roles that can read the tables you map. Then choose how the adapter signs in, with `auth_method`:
+
+| `auth_method` | Environment variables | Use it when |
+| --- | --- | --- |
+| `basic` (default) | `SERVICENOW_USERNAME`, `SERVICENOW_PASSWORD` | The instance accepts a user name and a password for the API. |
+| `oauth_client_credentials` | `SERVICENOW_CLIENT_ID`, `SERVICENOW_CLIENT_SECRET` | You want no password of a user in the sync. |
+| `oauth_password` | All four | The instance requires OAuth, but does not allow the client credentials grant. |
+
+The adapter reads the credentials from environment variables; do not put them in the YAML file.
+
+### Sign in with a user name and a password
 
 ```bash
 export SERVICENOW_USERNAME="sync.user"
 export SERVICENOW_PASSWORD="..."
 ```
 
-An instance can refuse Basic authentication for people and accept it only for service accounts. The API then answers HTTP 401, although the same user can sign in to the web interface. In that case, use a service account.
+An instance can refuse Basic authentication for people and accept it only for service accounts. The API then answers HTTP 401, although the same user can sign in to the web interface. In that case, use a service account or OAuth.
+
+### Sign in with OAuth
+
+1. In ServiceNow, create an OAuth client for external applications. For `oauth_client_credentials`, set the user of the sync as its OAuth application user, because the adapter reads with the roles of this user.
+2. For `oauth_client_credentials`, check that the instance allows the [client credentials grant](https://www.servicenow.com/docs/r/zurich/platform-security/authentication/client-credential-grant.html). It is off until an administrator sets the system property `glide.oauth.inbound.client.credential.grant_type.enabled` to `true`.
+3. Set the method in the sync project, and the credentials in the environment:
+
+```yaml
+source:
+  name: servicenow
+  settings:
+    url: https://example.service-now.com
+    auth_method: oauth_client_credentials
+```
+
+```bash
+export SERVICENOW_CLIENT_ID="..."
+export SERVICENOW_CLIENT_SECRET="..."
+```
+
+The adapter asks for a token before the first read. When ServiceNow no longer accepts the token, the adapter asks for a new one and continues, so a sync can run longer than the lifetime of a token.
+
+OAuth was tested with a local server, not yet with an OAuth client on a ServiceNow instance. Certificates and signed tokens (JWT) are not supported.
+
+### Give the user roles
 
 The user needs a role for each table. On the instance the adapter was tested with, these roles read every table of the example and could not write to the CMDB: `snc_read_only`, `cmdb_read`, `sn_cmdb_user`, `service_viewer` and `app_service_user`. The last one opens `svc_ci_assoc`, which links application services to their configuration items. Your instance can have other access rules.
 
@@ -66,6 +101,23 @@ A record that is deleted in ServiceNow stays in Infrahub, because the Infrahub d
 ### References cleared in ServiceNow
 
 When a record loses the only peer of a relationship, such as a device whose location is cleared, the node keeps its old peer in Infrahub. The Infrahub destination does not remove it, and each `diff` shows the change again. Remove the peer in Infrahub yourself. A relationship that holds several peers, such as the members of a group, is updated correctly, also when it becomes empty. So are attributes.
+
+### Add other CMDB tables
+
+You do not need another adapter for other parts of the CMDB, such as racks or databases. Add a kind to your schema, and a schema mapping with the name of the table:
+
+```yaml
+schema_mapping:
+  - name: ServicenowRack
+    mapping: cmdb_ci_rack
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: name, mapping: name}
+      - {name: location, mapping: location, reference: ServicenowLocation}
+```
+
+If the configuration has an `order`, add the kind to it. Map the table that has the fields you need: the rows of `cmdb_ci_netgear` do not have the fields that only `cmdb_ci_ip_switch` defines. Some tables exist only when a ServiceNow plugin is active. The run stops with `Invalid table` when a table does not exist.
 
 ## Map tables and fields
 
@@ -137,8 +189,11 @@ Set `source.name: servicenow` and configure the connection under `source.setting
 | --- | --- | --- |
 | `url` | Unset | Address of the instance, such as `https://example.service-now.com`. |
 | `url_env` | `SERVICENOW_URL` | Environment variable that holds the address when `url` is not set. |
+| `auth_method` | `basic` | `basic`, `oauth_client_credentials` or `oauth_password`, see [Authentication and permissions](#authentication-and-permissions). |
 | `username_env` | `SERVICENOW_USERNAME` | Environment variable that holds the user name. |
 | `password_env` | `SERVICENOW_PASSWORD` | Environment variable that holds the password. |
+| `client_id_env` | `SERVICENOW_CLIENT_ID` | Environment variable that holds the ID of the OAuth client. |
+| `client_secret_env` | `SERVICENOW_CLIENT_SECRET` | Environment variable that holds the secret of the OAuth client. |
 | `page_size` | `1000` | Rows per request, at most 10000. Set a smaller value when ServiceNow cancels requests that run too long. |
 | `timeout` | `60` | Seconds to wait for an answer. |
 | `max_retry_after` | `300` | Longest time in seconds that the run waits when ServiceNow asks it to. |
@@ -175,7 +230,9 @@ source:
 
 | Failure | Result and action |
 | --- | --- |
-| HTTP 401 | The run stops. Check the user name and the password, and whether the instance accepts Basic authentication for this user. |
+| HTTP 401 with `basic` | The run stops. Check the user name and the password, and whether the instance accepts Basic authentication for this user. |
+| HTTP 401 with OAuth | When the token expired, the adapter asks for a new one and continues. When ServiceNow refuses a new token, the run stops. Check the OAuth application user of the client, or the user of `oauth_password`. |
+| `OAuth token: HTTP 401` | The run stops. ServiceNow gives the same answer for a wrong client and for a request without a grant type. Check the client ID, the client secret, and whether the instance allows the grant type. |
 | HTTP 403 | The run stops. Give the user a role that can read the table and the fields of the query. |
 | The table has rows, but the user can read none of them | The run stops. ServiceNow answers this case with HTTP 200 and an empty list. |
 | The user can read only some rows | The run continues, and a warning gives the number of hidden rows. |
