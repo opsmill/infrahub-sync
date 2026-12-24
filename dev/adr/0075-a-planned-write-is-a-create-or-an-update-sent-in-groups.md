@@ -1,7 +1,7 @@
 # 75. A planned write is a Create or an Update, sent in groups
 
 **Status**: Accepted
-**Date**: 2026-12-15
+**Date**: 2026-12-15, amended 2026-12-23 (see [Amendment, 2026-12-23](#amendment-2026-12-23-a-small-tier-is-shared-between-the-requests))
 **Source**: `dev/specs/039-v3-grouped-writes/` (spec D2, D5, D6, D9, D13, D14, D15, D16; research R1, R4, R8, R10, R11).
 Supersedes [ADR 0012](0012-the-convergent-upsert-is-the-replace-set-write.md); amends
 [ADR 0027](0027-an-interrupted-apply-resumes-from-its-saved-position.md) and
@@ -159,8 +159,8 @@ refused alias of 20 would leave 19 written operations unconfirmed and send them 
 With few changes, most tiers hold fewer operations than one full group. A tier of 25 updates was sent as a group
 of 20 and a group of 5, so three of the five requests were not used while the apply waited for the group of 20.
 
-- A tier with fewer than `write_batch_size × write_concurrency` creates and updates now shares them equally
-  between `write_concurrency` groups. The group size is the number of creates and updates of the tier divided
+- A tier with fewer than `write_batch_size × write_concurrency` creates and updates now divides them between
+  at most `write_concurrency` groups. The group size is the number of creates and updates of the tier divided
   by `write_concurrency`, rounded up, and at most `write_batch_size`. A larger tier keeps full groups.
 - The stored order, the wait at a change of tier, the distance limit and the saved position do not change.
 - A resume keeps groups of `write_batch_size` in every tier. Its check refuses a create before the group that
@@ -170,4 +170,5 @@ of 20 and a group of 5, so three of the five requests were not used while the ap
   tier, which was not sent. The record names what was applied, as it does for a larger tier.
 
 A simulation that runs the grouped apply against a modelled Infrahub gives 6.4 s instead of 10.0 s for the
-92 changes of tier M, and no difference for its first sync (120.5 s and 120.6 s).
+92 changes of tier M, and no difference for its first sync (120.5 s and 120.6 s). The simulation is
+not in the repository.

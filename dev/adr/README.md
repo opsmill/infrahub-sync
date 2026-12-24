@@ -273,7 +273,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why a planned create is sent as `<Kind>Create` and an update as `<Kind>Update`, in groups of aliased
   mutations; how a resume checks each create and the source of a node it finds; which HTTP 429 answers are
   sent again and how long a group can wait; the private SDK calls; and the reading of constitution principle I
-  that waits for the product owner's confirmation. Supersedes 0012; amends 0027 and 0074.
+  that the product owner confirmed. Its amendment of 2026-12-23 divides a small write tier between the parallel
+  requests. Supersedes 0012; amends 0027 and 0074.
 
 ## Related
 

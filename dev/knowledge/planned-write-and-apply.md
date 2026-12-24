@@ -512,10 +512,11 @@ At 1 and 1 each group holds one operation and the next request is sent after the
 - a recorded delete is recorded as skipped and does not close a group;
 - a group closes at the group size of its tier, at a change of tier, before an operation sent alone,
   and before an operation that refers to a peer that the open group or a group in flight writes;
-- the group size is `write_batch_size`. A tier with fewer than `write_batch_size × write_concurrency` creates
-  and updates shares them equally between `write_concurrency` groups instead, so that every request place is
-  used: 25 updates are sent as 5 requests of 5, not as one of 20 and one of 5. A resume keeps
-  `write_batch_size` in every tier, so its check of the creates covers as many of them before a write;
+- the group size is `write_batch_size`. In a tier with fewer than `write_batch_size × write_concurrency`
+  creates and updates, it is their number divided by `write_concurrency`, rounded up, so that the tier uses
+  more of the request places: 25 updates are sent as 5 requests of 5, not as one of 20 and one of 5, and
+  6 updates as 3 requests of 2. A resume keeps `write_batch_size` in every tier: its check refuses a create
+  before the group that holds it is sent, so smaller groups would let more writes go out before that refusal;
 - at a change of tier, and before an operation whose peer a group in flight writes, the engine waits until
   every group in flight is answered, because an operation's peers are resolved when it joins a group;
 - an operation with a relationship of 10 or more peers to resolve is sent alone;

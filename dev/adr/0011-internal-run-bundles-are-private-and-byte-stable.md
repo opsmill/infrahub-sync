@@ -118,7 +118,8 @@ The Python client reads the answer of `GET /runs/{run_id}/plan` up to the same s
 the limit of 16 MiB.
 
 A higher limit costs memory, because the worker, the Sync API, the client and the web interface each hold
-the whole plan. Measured on 2026-12-24 with generated data, for one process:
+the whole plan. Measured on 2026-12-24 with generated data, for one process (the measurement scripts
+are not in the repository):
 
 - Writing a bundle of 128 MiB added 128 MiB to the memory of the process, and writing and reading it added
   256 MiB.
