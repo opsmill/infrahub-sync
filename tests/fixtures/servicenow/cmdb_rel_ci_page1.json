@@ -1,0 +1,87 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_rel_ci?sysparm_query=ORDERBYsys_id&sysparm_fields=child%2Cparent%2Csys_id%2Ctype%2Ctype.name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "Link": "<https://example.service-now.com/api/now/table/cmdb_rel_ci?sysparm_query=ORDERBYsys_id&sysparm_fields=child%2Cparent%2Csys_id%2Ctype%2Ctype.name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/cmdb_rel_ci?sysparm_query=ORDERBYsys_id&sysparm_fields=child%2Cparent%2Csys_id%2Ctype%2Ctype.name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"next\",<https://example.service-now.com/api/now/table/cmdb_rel_ci?sysparm_query=ORDERBYsys_id&sysparm_fields=child%2Cparent%2Csys_id%2Ctype%2Ctype.name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"last\"",
+  "X-Total-Count": "13"
+ },
+ "body": {
+  "result": [
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "002a0126e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "002100e7e5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "00e6064ae5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Runs on::Runs",
+    "parent": "005d028be5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00250103e5a1c0dee5a1c0dee5a1c0de",
+    "type": "0079034fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "002a0126e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "00300150e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "004b020de5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "002b012de5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "004901ffe5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "006702d1e5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "00750333e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "00df0619e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "006802d8e5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "00300150e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "008503a3e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "006e0302e5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "006c02f4e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "0054024ce5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "006f0309e5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "00a00460e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "00530245e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "0072031ee5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "002a0126e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "00750333e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "008903bfe5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "00710317e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "type.name": "Depends on::Used by",
+    "parent": "002a0126e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00b304e5e5a1c0dee5a1c0dee5a1c0de",
+    "type": "0029011fe5a1c0dee5a1c0dee5a1c0de",
+    "child": "006d02fbe5a1c0dee5a1c0dee5a1c0de"
+   }
+  ]
+ }
+}

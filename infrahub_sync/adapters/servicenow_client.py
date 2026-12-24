@@ -313,7 +313,7 @@ class ServicenowClient:
             hints = {
                 401: "check the user name and the password; ServiceNow can also refuse Basic authentication for an"
                 " account that is not a service account",
-                403: "the account has no role that can read this table",
+                403: "the account has no role that can read this table, or a field of the query",
             }
             hint = f" ({hints[status]})" if status in hints else ""
             msg = f"ServiceNow: {table}: HTTP {status}{self._error_text(response)}{hint}"

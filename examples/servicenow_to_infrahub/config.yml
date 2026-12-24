@@ -207,7 +207,7 @@ schema_mapping:
       - {name: name, mapping: name}
       - {name: status, mapping: operational_status.display_value}
       - {name: criticality, mapping: business_criticality.display_value}
-      - {name: version, mapping: version}
+      - {name: number, mapping: number}
       - {name: owner, mapping: it_application_owner, reference: ServicenowUser}
   - name: ServicenowRelationship
     mapping: cmdb_rel_ci

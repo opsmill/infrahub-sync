@@ -1,0 +1,68 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_business_app?sysparm_query=ORDERBYsys_id&sysparm_fields=business_criticality%2Cit_application_owner%2Cname%2Cnumber%2Coperational_status%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "2"
+ },
+ "body": {
+  "result": [
+   {
+    "number": {
+     "display_value": "APM0001010",
+     "value": "APM0001010"
+    },
+    "sys_id": {
+     "display_value": "005d028be5a1c0dee5a1c0dee5a1c0de",
+     "value": "005d028be5a1c0dee5a1c0dee5a1c0de"
+    },
+    "operational_status": {
+     "display_value": "Operational",
+     "value": "1"
+    },
+    "business_criticality": {
+     "display_value": null,
+     "value": ""
+    },
+    "it_application_owner": {
+     "display_value": "Ihs User000",
+     "value": "00b9050fe5a1c0dee5a1c0dee5a1c0de"
+    },
+    "name": {
+     "display_value": "ihs Business App 000",
+     "value": "ihs Business App 000"
+    }
+   },
+   {
+    "number": {
+     "display_value": "APM0001012",
+     "value": "APM0001012"
+    },
+    "sys_id": {
+     "display_value": "00bb051de5a1c0dee5a1c0dee5a1c0de",
+     "value": "00bb051de5a1c0dee5a1c0dee5a1c0de"
+    },
+    "operational_status": {
+     "display_value": "Operational",
+     "value": "1"
+    },
+    "business_criticality": {
+     "display_value": null,
+     "value": ""
+    },
+    "it_application_owner": {
+     "display_value": "Ihs User001",
+     "value": "005a0276e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "name": {
+     "display_value": "ihs Business App 001",
+     "value": "ihs Business App 001"
+    }
+   }
+  ]
+ }
+}

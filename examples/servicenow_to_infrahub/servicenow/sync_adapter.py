@@ -31,18 +31,18 @@ _AdapterBaseClass = PluginLoader().resolve("servicenow")
 #  All modifications will be lost the next time you reexecute this command
 # -------------------------------------------------------
 class ServicenowSync(_AdapterBaseClass):
-    ServicenowApplicationService = ServicenowApplicationService
-    ServicenowBusinessApplication = ServicenowBusinessApplication
-    ServicenowBusinessService = ServicenowBusinessService
     ServicenowCompany = ServicenowCompany
-    ServicenowGroup = ServicenowGroup
-    ServicenowInterface = ServicenowInterface
-    ServicenowIpAddress = ServicenowIpAddress
-    ServicenowIpNetwork = ServicenowIpNetwork
-    ServicenowLocation = ServicenowLocation
-    ServicenowNetworkDevice = ServicenowNetworkDevice
-    ServicenowProductModel = ServicenowProductModel
-    ServicenowRelationship = ServicenowRelationship
-    ServicenowServer = ServicenowServer
-    ServicenowServiceOffering = ServicenowServiceOffering
     ServicenowUser = ServicenowUser
+    ServicenowGroup = ServicenowGroup
+    ServicenowLocation = ServicenowLocation
+    ServicenowProductModel = ServicenowProductModel
+    ServicenowNetworkDevice = ServicenowNetworkDevice
+    ServicenowServer = ServicenowServer
+    ServicenowInterface = ServicenowInterface
+    ServicenowIpNetwork = ServicenowIpNetwork
+    ServicenowIpAddress = ServicenowIpAddress
+    ServicenowBusinessService = ServicenowBusinessService
+    ServicenowApplicationService = ServicenowApplicationService
+    ServicenowServiceOffering = ServicenowServiceOffering
+    ServicenowBusinessApplication = ServicenowBusinessApplication
+    ServicenowRelationship = ServicenowRelationship

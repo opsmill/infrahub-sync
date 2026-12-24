@@ -1,0 +1,18 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_rel_person?sysparm_limit=1"
+ },
+ "status": 403,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true"
+ },
+ "body": {
+  "error": {
+   "message": "User Not Authorized",
+   "detail": "User is unauthorized to access table: cmdb_rel_person"
+  },
+  "status": "failure"
+ }
+}

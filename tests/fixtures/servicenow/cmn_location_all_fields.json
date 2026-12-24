@@ -1,0 +1,61 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmn_location?sysparm_query=&sysparm_limit=1"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "1"
+ },
+ "body": {
+  "result": [
+   {
+    "country": "NL",
+    "parent": {
+     "link": "https://example.service-now.com/api/now/table/cmn_location/005c0284e5a1c0dee5a1c0dee5a1c0de",
+     "value": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "cmn_location_type": "site",
+    "city": "Amsterdam",
+    "latitude": "50.02",
+    "primary_location": "",
+    "managed_by_group": "",
+    "sys_updated_on": "2026-12-24 17:07:46",
+    "sys_id": "006a02e6e5a1c0dee5a1c0dee5a1c0de",
+    "sys_updated_by": "example.admin",
+    "life_cycle_stage_status": "",
+    "stock_room": "false",
+    "street": "2 Example Street\nBuilding A",
+    "sys_created_on": "2026-12-24 17:07:46",
+    "contact": {
+     "link": "https://example.service-now.com/api/now/table/sys_user/005a0276e5a1c0dee5a1c0dee5a1c0de",
+     "value": "005a0276e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "phone_territory": "",
+    "company": {
+     "link": "https://example.service-now.com/api/now/table/core_company/004a0206e5a1c0dee5a1c0dee5a1c0de",
+     "value": "004a0206e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "lat_long_error": "",
+    "state": "",
+    "sys_created_by": "example.admin",
+    "longitude": "5.02",
+    "zip": "10002",
+    "sys_mod_count": "0",
+    "duplicate": "false",
+    "sys_tags": "",
+    "time_zone": "",
+    "cmn_location_source": "",
+    "full_name": "ihs EMEA/ihs Amsterdam/ihs Amsterdam Site 02",
+    "fax_phone": "",
+    "phone": "+49 30 555000",
+    "name": "ihs Amsterdam Site 02",
+    "parent_hp1": "/Q!.OV/`;LT?/WLZO+",
+    "life_cycle_stage": "",
+    "coordinates_retrieved_on": ""
+   }
+  ]
+ }
+}

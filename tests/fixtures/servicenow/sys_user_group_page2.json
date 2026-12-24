@@ -1,0 +1,77 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/sys_user_group?sysparm_query=ORDERBYsys_id&sysparm_fields=description%2Cmanager%2Cname%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "Link": "<https://example.service-now.com/api/now/table/sys_user_group?sysparm_query=ORDERBYsys_id&sysparm_fields=description%2Cmanager%2Cname%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/sys_user_group?sysparm_query=ORDERBYsys_id&sysparm_fields=description%2Cmanager%2Cname%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"prev\",<https://example.service-now.com/api/now/table/sys_user_group?sysparm_query=ORDERBYsys_id&sysparm_fields=description%2Cmanager%2Cname%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"last\"",
+  "X-Total-Count": "20"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "00aa04a6e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00010007e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 07",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00ad04bbe5a1c0dee5a1c0dee5a1c0de",
+    "manager": "002d013be5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 10",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00ae04c2e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00730325e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 11",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00b604fae5a1c0dee5a1c0dee5a1c0de",
+    "manager": "009003f0e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 03",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00cf05a9e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "005b027de5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 02",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00d005b0e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "009203fee5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 06",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00da05f6e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "008c03d4e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 04",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00dd060be5a1c0dee5a1c0dee5a1c0de",
+    "manager": "009e0452e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 19",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00de0612e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00c30555e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 13",
+    "description": "infrahub-sync test"
+   },
+   {
+    "sys_id": "00e4063ce5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00980428e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Network Team 16",
+    "description": "infrahub-sync test"
+   }
+  ]
+ }
+}

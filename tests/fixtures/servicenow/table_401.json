@@ -1,0 +1,18 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmn_location?sysparm_limit=1"
+ },
+ "status": 401,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "WWW-Authenticate": "Basic realm=\"Service-now\""
+ },
+ "body": {
+  "error": {
+   "message": "User is not authenticated",
+   "detail": "Required to provide Auth information"
+  },
+  "status": "failure"
+ }
+}

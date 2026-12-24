@@ -1,0 +1,18 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/sys_dictionary?sysparm_query=name%3Dcmdb_ci%5EelementISNOTEMPTY%5EORDERBYsys_id&sysparm_fields=sys_id%2Celement&sysparm_limit=1000"
+ },
+ "status": 403,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true"
+ },
+ "body": {
+  "error": {
+   "message": "Insufficient rights to query records",
+   "detail": "Field(s) present in the query do not have permission to be read"
+  },
+  "status": "failure"
+ }
+}

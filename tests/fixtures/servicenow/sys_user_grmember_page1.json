@@ -1,0 +1,67 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/sys_user_grmember?sysparm_query=ORDERBYsys_id&sysparm_fields=group%2Csys_id%2Cuser&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "Link": "<https://example.service-now.com/api/now/table/sys_user_grmember?sysparm_query=ORDERBYsys_id&sysparm_fields=group%2Csys_id%2Cuser&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/sys_user_grmember?sysparm_query=ORDERBYsys_id&sysparm_fields=group%2Csys_id%2Cuser&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"next\",<https://example.service-now.com/api/now/table/sys_user_grmember?sysparm_query=ORDERBYsys_id&sysparm_fields=group%2Csys_id%2Cuser&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"last\"",
+  "X-Total-Count": "20"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "00030015e5a1c0dee5a1c0dee5a1c0de",
+    "user": "002d013be5a1c0dee5a1c0dee5a1c0de",
+    "group": "00ad04bbe5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "001d00cbe5a1c0dee5a1c0dee5a1c0de",
+    "user": "005b027de5a1c0dee5a1c0dee5a1c0de",
+    "group": "00cf05a9e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "001e00d2e5a1c0dee5a1c0dee5a1c0de",
+    "user": "009e0452e5a1c0dee5a1c0dee5a1c0de",
+    "group": "00dd060be5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "0056025ae5a1c0dee5a1c0dee5a1c0de",
+    "user": "00b9050fe5a1c0dee5a1c0dee5a1c0de",
+    "group": "00a80498e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00570261e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00980428e5a1c0dee5a1c0dee5a1c0de",
+    "group": "00e4063ce5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00580268e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00c9057fe5a1c0dee5a1c0dee5a1c0de",
+    "group": "004c0214e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "005e0292e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00c2054ee5a1c0dee5a1c0dee5a1c0de",
+    "group": "0084039ce5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "005f0299e5a1c0dee5a1c0dee5a1c0de",
+    "user": "009203fee5a1c0dee5a1c0dee5a1c0de",
+    "group": "00d005b0e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "006002a0e5a1c0dee5a1c0dee5a1c0de",
+    "user": "009103f7e5a1c0dee5a1c0dee5a1c0de",
+    "group": "007c0364e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "006102a7e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00c30555e5a1c0dee5a1c0dee5a1c0de",
+    "group": "00de0612e5a1c0dee5a1c0dee5a1c0de"
+   }
+  ]
+ }
+}

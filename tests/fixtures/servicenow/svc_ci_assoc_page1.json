@@ -1,0 +1,46 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/svc_ci_assoc?sysparm_query=ORDERBYsys_id&sysparm_fields=ci_id%2Cservice_id%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "6"
+ },
+ "body": {
+  "result": [
+   {
+    "ci_id": "00e6064ae5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "006202aee5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "002a0126e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "ci_id": "006d02fbe5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00800380e5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "002a0126e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "ci_id": "009a0436e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00a9049fe5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "00a00460e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "ci_id": "00710317e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00ab04ade5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "00750333e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "ci_id": "009b043de5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00d505d3e5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "006c02f4e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "ci_id": "002b012de5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00d605dae5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "00300150e5a1c0dee5a1c0dee5a1c0de"
+   }
+  ]
+ }
+}

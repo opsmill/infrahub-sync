@@ -1,0 +1,77 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_ip_address?sysparm_query=ip_addressISNOTEMPTY%5EORDERBYsys_id&sysparm_fields=ip_address%2Cnetmask%2Cnic%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "Link": "<https://example.service-now.com/api/now/table/cmdb_ci_ip_address?sysparm_query=ip_addressISNOTEMPTY%5EORDERBYsys_id&sysparm_fields=ip_address%2Cnetmask%2Cnic%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/cmdb_ci_ip_address?sysparm_query=ip_addressISNOTEMPTY%5EORDERBYsys_id&sysparm_fields=ip_address%2Cnetmask%2Cnic%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"next\",<https://example.service-now.com/api/now/table/cmdb_ci_ip_address?sysparm_query=ip_addressISNOTEMPTY%5EORDERBYsys_id&sysparm_fields=ip_address%2Cnetmask%2Cnic%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"last\"",
+  "X-Total-Count": "15"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "00280118e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "00b004d0e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.14"
+   },
+   {
+    "sys_id": "002f0149e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "00080038e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.19"
+   },
+   {
+    "sys_id": "0034016ce5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "64",
+    "nic": "004e0222e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "2001:db8::2"
+   },
+   {
+    "sys_id": "00350173e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "64",
+    "nic": "00dc0604e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "2001:db8::4"
+   },
+   {
+    "sys_id": "004001c0e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "64",
+    "nic": "00e10627e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "2001:db8::3"
+   },
+   {
+    "sys_id": "006502c3e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "008d03dbe5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.18"
+   },
+   {
+    "sys_id": "006602cae5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "00dc0604e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.13"
+   },
+   {
+    "sys_id": "0074032ce5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "00be0532e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.17"
+   },
+   {
+    "sys_id": "007a0356e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "64",
+    "nic": "004f0229e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "2001:db8::1"
+   },
+   {
+    "sys_id": "009f0459e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "004f0229e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.10"
+   }
+  ]
+ }
+}

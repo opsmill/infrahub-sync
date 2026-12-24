@@ -231,7 +231,7 @@ nodes:
     display_label: name__value
     attributes:
       - {name: criticality, kind: Text, optional: true}
-      - {name: version, kind: Text, optional: true}
+      - {name: number, kind: Text, optional: true}
     relationships:
       - {name: owner, peer: ServicenowUser, cardinality: one, optional: true, kind: Attribute}
   - name: Relationship

@@ -1,0 +1,28 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmn_location?sysparm_query=&sysparm_fields=sys_id%2Cname%2Cparent%2Ccontact&sysparm_limit=1"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "1"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "006a02e6e5a1c0dee5a1c0dee5a1c0de",
+    "parent": {
+     "link": "https://example.service-now.com/api/now/table/cmn_location/005c0284e5a1c0dee5a1c0dee5a1c0de",
+     "value": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "contact": {
+     "link": "https://example.service-now.com/api/now/table/sys_user/005a0276e5a1c0dee5a1c0dee5a1c0de",
+     "value": "005a0276e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "name": "ihs Amsterdam Site 02"
+   }
+  ]
+ }
+}
