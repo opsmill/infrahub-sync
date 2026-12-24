@@ -335,8 +335,8 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
     def _group_size(self, tier: int) -> int:
         """The number of writes at which a group of `tier` closes.
 
-        A tier too small to fill `concurrency` groups is shared equally between them. A resume keeps
-        `batch_size`: the check of a create refuses the whole open group unsent.
+        A tier too small to fill `concurrency` groups is divided between at most that many. A resume
+        keeps `batch_size`: the check of a create refuses the whole open group unsent.
         """
         if self.resume:
             return self.limits.batch_size

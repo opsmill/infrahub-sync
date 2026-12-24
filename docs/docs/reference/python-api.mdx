@@ -203,7 +203,7 @@ Catch `SyncClientError` for every failure that the client raises.
 | `ClientInputError` | An argument is not valid. Its `argument` attribute names it. Raised before any request. |
 | `CompatibilityError` | The service does not declare `v3-unstable`. It has `server_version` and `api_versions`. |
 | `TransportError`, `ClientTimeoutError` | The HTTP transport failed, or a request timed out. `ClientTimeoutError` is a `TransportError`. |
-| `ProtocolError` | A response breaks the contract of the API: it is larger than 16 MiB (128 MiB for `get_plan`), it does not match the model of the route, or its status is not one that the route declares. |
+| `ProtocolError` | A response breaks the contract of the API: it is larger than 16 MiB (256 MiB for `get_plan`), it does not match the model of the route, or its status is not one that the route declares. |
 | `NotSyncAPIError` | The address answers as something other than a Sync API, such as a web page or a proxy page. Its `operation`, `url` without query string, and `status` name the request. |
 | `APIError` | The API refused the request. It has `status`, `code` and `operation`, and, where they apply, `run_id`, `mutation_id`, `left_out`, `configurations`, `schedules`, `details` and `required_permissions` (the permissions that a `403 forbidden` names). |
 | `ConfigsAPIError` | The API refused a request about a sync configuration. It is an `APIError` with the fields `family`, `reason`, `credentials` (the stored credentials that a refused registration names) and `findings` (the validation findings that refused the sync configuration). |

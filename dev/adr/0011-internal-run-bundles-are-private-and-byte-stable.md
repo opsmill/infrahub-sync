@@ -113,9 +113,11 @@ The plan of a first sync of about 88,000 records is 66.5 MiB
 ([INFP-776](https://opsmill.atlassian.net/browse/INFP-776)), so a team could not run that sync with the
 limit of 64 MiB. No record states why the limit was 64 MiB.
 
-The Python client reads the answer of `GET /runs/{run_id}/plan` up to the same size
-(`_MAX_PLAN_JSON_BYTES`), because this answer holds every operation of the plan. Every other answer keeps
-the limit of 16 MiB.
+The Python client reads the answer of `GET /runs/{run_id}/plan` up to 256 MiB (`_MAX_PLAN_JSON_BYTES`),
+twice the limit of a bundle. This answer holds every operation of the plan and also writes the empty fields
+that the saved plan omits: 500,000 small creates in a bundle of 124.8 MiB gave an answer of 138.4 MiB. The
+smaller the operations, the larger the difference; for the smallest delete the answer is 1.6 times the size of
+the saved line. Every other answer keeps the limit of 16 MiB.
 
 A higher limit costs memory, because the worker, the Sync API, the client and the web interface each hold
 the whole plan. Measured on 2026-12-24 with generated data, for one process (the measurement scripts
