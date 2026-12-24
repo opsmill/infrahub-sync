@@ -41,9 +41,9 @@ order:
   - ServicenowIpNetwork
   - ServicenowIpAddress
   - ServicenowBusinessService
+  - ServicenowBusinessApplication
   - ServicenowApplicationService
   - ServicenowServiceOffering
-  - ServicenowBusinessApplication
   - ServicenowRelationship
 schema_mapping:
   - name: ServicenowCompany

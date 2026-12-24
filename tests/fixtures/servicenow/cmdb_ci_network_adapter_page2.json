@@ -1,14 +1,13 @@
 {
  "request": {
   "method": "GET",
-  "path": "/api/now/table/cmdb_ci_network_adapter?sysparm_query=ORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cmac_address%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10"
+  "path": "/api/now/table/cmdb_ci_network_adapter?sysparm_query=sys_id%3E008a03c6e5a1c0dee5a1c0dee5a1c0de%5EORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cmac_address%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
  },
  "status": 200,
  "headers": {
   "Content-Type": "application/json;charset=UTF-8",
   "X-Is-Logged-In": "true",
-  "Link": "<https://example.service-now.com/api/now/table/cmdb_ci_network_adapter?sysparm_query=ORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cmac_address%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/cmdb_ci_network_adapter?sysparm_query=ORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cmac_address%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"prev\",<https://example.service-now.com/api/now/table/cmdb_ci_network_adapter?sysparm_query=ORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cmac_address%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"last\"",
-  "X-Total-Count": "20"
+  "X-Total-Count": "10"
  },
  "body": {
   "result": [

@@ -275,10 +275,16 @@ def _set_option(kind: str, key: str, value: object) -> Callable[[dict[str, Any]]
     [
         (_set_option("Servicenowlocation", "query", "a=b"), "names no schema mapping: Servicenowlocation"),
         (lambda config: config.pop("order"), "which no schema mapping loads. When it is a generic, set `order`"),
-        (lambda config: config["order"].reverse(), "which `order` loads later. Move"),
+        (lambda config: config["order"].reverse(), "which loads later. Move"),
         (_set(LOCATION, "mapping", None), "`mapping` must name a table"),
         (_set(LOCATION, "mapping", "sys_user?x=1"), "not a ServiceNow table name"),
         (_set(LOCATION, "mapping", "../../v2/table/sys_user"), "not a ServiceNow table name"),
+        (_set(LOCATION, "transforms", [{"field": "sys_id", "expression": "{{ name }}"}]), "cannot set 'sys_id'"),
+        (_set(LOCATION, "transforms", [{"field": "contact.email", "expression": "x"}]), "cannot set 'contact.email'"),
+        (_set(LOCATION, "filters", [{"field": "name", "operation": "=", "value": "x"}]), "'=' is not a filter"),
+        (lambda config: config["order"].remove("ServicenowUser"), "`order` does not name ServicenowUser"),
+        (lambda config: config["order"].append("ServicenowUsr"), "no schema mapping loads: ServicenowUsr"),
+        (lambda config: config["order"].append("ServicenowUser"), "names more than once ServicenowUser"),
         (_set(LOCATION, "transforms", [{"field": "name", "expression": "{{ name | }}"}]), "transform of 'name'"),
         (_set(LOCATION, "filters", [{"field": "Name", "operation": "is_empty"}]), "'Name' is not a ServiceNow field"),
     ],
@@ -374,6 +380,10 @@ def load_pages(source: ServicenowAdapter, table: str, add: dict[str, str]) -> No
         (ip_network, ("",), ""),
         (utc_datetime, ("2026-12-24 18:07:46",), "2026-12-24T18:07:46Z"),
         (utc_datetime, ("",), ""),
+        (utc_datetime, ("2026-12-24",), "2026-12-24T00:00:00Z"),
+        (utc_datetime, ("2026-12-24T18:07:46Z",), "2026-12-24T18:07:46Z"),
+        (utc_datetime, ("2026-12-24T18:07:46+01:00",), "2026-12-24T17:07:46Z"),
+        (ip_interface, ("2001:db8::1", "ffff:ffff:ffff:ffff::"), "2001:db8::1/64"),
     ],
 )
 def test_transform_filters(function: Callable[..., str], arguments: tuple[Any, ...], expected: str) -> None:
@@ -493,3 +503,125 @@ def test_static_values_that_are_false_or_zero_are_kept(models: ModuleType) -> No
     source = make_source(models, config)
     load(source, "ServicenowCompany")
     assert {item.is_customer for item in records(source, "ServicenowCompany")} == {False}
+
+
+# --- references between records of one kind, and to records that load later
+
+
+def _location_pages(models: ModuleType, parents: dict[str, str]) -> tuple[ServicenowAdapter, dict[str, str]]:
+    """Return a source whose locations have other parents: a name for each name, or "" for none."""
+    source = make_source(models)
+    load(source, "ServicenowCompany", "ServicenowUser")
+    page = changed("cmn_location_page1")
+    ids = {row["name"]: row["sys_id"] for row in page["body"]["result"]}
+    for row in page["body"]["result"]:
+        if row["name"] in parents:
+            row["parent"] = ids.get(parents[row["name"]], "")
+    session(source).queued = [page]
+    return source, ids
+
+
+def test_a_location_that_is_its_own_parent_does_not_change_the_others(models: ModuleType) -> None:
+    source, ids = _location_pages(models, {"ihs EMEA": "ihs EMEA"})
+    load(source, LOCATION)
+    locations = by_name(source, LOCATION)
+    assert locations["ihs EMEA"].parent is None
+    assert locations["ihs Amsterdam"].parent == ids["ihs EMEA"]
+    assert locations["ihs Amsterdam Site 02"].parent == ids["ihs Amsterdam"]
+
+
+def test_a_loop_loses_one_reference_and_is_reported(models: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+    source, _ = _location_pages(models, {"ihs EMEA": "ihs Amsterdam"})
+    load(source, LOCATION)
+    assert len([item for item in records(source, LOCATION) if item.parent is None]) == 1
+    assert "references are lost" in capsys.readouterr().out
+
+
+def _service_links(source: ServicenowAdapter, links: list[tuple[str, str]]) -> None:
+    """Serve these links from `svc_ci_assoc` in place of the captured ones."""
+    fake = session(source)
+    original = fake._page
+    rows = [
+        {"sys_id": f"{number:032x}", "service_id": service, "ci_id": item}
+        for number, (service, item) in enumerate(links)
+    ]
+    fake._page = lambda path, params: (
+        changed("svc_ci_assoc_page1", body={"result": rows}, headers={"X-Total-Count": str(len(rows))})
+        if path.endswith("/svc_ci_assoc")
+        else original(path, params)
+    )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_service_refers_to_another_service_in_any_order(models: ModuleType, reverse: bool) -> None:  # noqa: FBT001
+    kind = "ServicenowApplicationService"
+    first = make_source(models)
+    first.load()
+    one, two = sorted((item.sys_id for item in records(first, kind)), reverse=reverse)[:2]
+    source = make_source(models)
+    _service_links(source, [(one, two)])
+    source.load()
+    assert peer(source, kind, one).configuration_items == [two]
+
+
+def test_a_reference_to_a_record_that_loads_later_is_reported(
+    models: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = make_source(models)
+    first.load()
+    service = records(first, "ServicenowApplicationService")[0].sys_id
+    offering = records(first, "ServicenowServiceOffering")[0].sys_id
+    source = make_source(models)
+    _service_links(source, [(service, offering)])
+    capsys.readouterr()
+    source.load()
+    output = capsys.readouterr().out
+    assert "references are lost" in output
+    assert "put ServicenowServiceOffering before ServicenowApplicationService in `order`" in output
+
+
+def test_two_kinds_that_refer_to_each_other_are_refused(models: ModuleType) -> None:
+    config = example()
+    del config["order"]
+    config["schema_mapping"] = [mapping(config, "ServicenowUser"), mapping(config, "ServicenowGroup")]
+    config["source"]["settings"]["resources"] = {}
+    fields = mapping(config, "ServicenowGroup")["fields"]
+    fields[:] = [item for item in fields if item["name"] != "members"]
+    mapping(config, "ServicenowUser")["fields"].append(
+        {"name": "group", "mapping": "default_group", "reference": "ServicenowGroup"}
+    )
+    with pytest.raises(ValueError, match="When the two kinds refer to each other"):
+        make_source(models, config)
+
+
+# --- values that cannot be read
+
+
+def test_a_field_that_the_account_cannot_read_does_not_become_empty(models: ModuleType) -> None:
+    """An empty value would clear the value in Infrahub."""
+    page = changed("core_company_page1")
+    del page["body"]["result"][2]["customer"]
+    source = make_source(models)
+    session(source).queued = [page]
+    with pytest.raises(ServicenowError, match="1 records of core_company") as error:
+        load(source, "ServicenowCompany")
+    assert "the account cannot read customer of this record" in str(error.value)
+
+
+def test_a_filter_that_fails_names_the_record(models: ModuleType) -> None:
+    config = example()
+    mapping(config, LOCATION)["filters"] = [{"field": "name", "operation": ">", "value": 5}]
+    source = make_source(models, config)
+    load(source, "ServicenowCompany", "ServicenowUser")
+    with pytest.raises(ServicenowError, match="8 records of cmn_location cannot be loaded") as error:
+        load(source, LOCATION)
+    assert "Cannot convert 'ihs" in str(error.value)
+
+
+def test_a_transform_can_read_a_reference_with_brackets(models: ModuleType) -> None:
+    config = example()
+    mapping(config, LOCATION)["transforms"] = [
+        {"field": "zip", "expression": "{{ contact['email'] | lower }}{{ name.split(' ')[0] }}"}
+    ]
+    source = make_source(models, config)
+    assert {"contact.email", "name"} <= source._reads["cmn_location", ""].required

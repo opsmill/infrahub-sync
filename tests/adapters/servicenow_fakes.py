@@ -20,7 +20,6 @@ FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "servicenow"
 URL = "https://example.service-now.com"
 PAGE_SIZE = 10
 SELECT_PARAM = "sysparm_fields"
-IGNORED = {SELECT_PARAM, "sysparm_offset"}
 CREDENTIALS = {"SERVICENOW_USERNAME": "example.reader", "SERVICENOW_PASSWORD": "example-password"}
 
 
@@ -55,9 +54,8 @@ def _request(url: str, params: dict[str, str] | None) -> tuple[str, dict[str, st
 
 
 def _page_key(path: str, params: dict[str, str]) -> tuple[Any, ...]:
-    """Return what tells pages apart: everything but the selected fields. The first page has offset 0."""
-    fixed = tuple(sorted((key, value) for key, value in params.items() if key not in IGNORED))
-    return path, params.get("sysparm_offset", "0"), fixed
+    """Return what tells pages apart: everything but the selected fields."""
+    return path, tuple(sorted((key, value) for key, value in params.items() if key != SELECT_PARAM))
 
 
 def _selection(params: dict[str, str]) -> set[str]:

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import quote, quote_plus, urlsplit
+from urllib.parse import SplitResult, quote, quote_plus, urlsplit
 
 import requests
 import structlog
@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from requests.auth import HTTPBasicAuth
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
 logger = structlog.get_logger(__name__)
 
@@ -33,20 +33,76 @@ RESET_HEADER = "X-RateLimit-Reset"
 TOTAL_HEADER = "X-Total-Count"
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MAX_ERROR_LENGTH = 300
-MAX_READS = 3  # of a table whose rows are deleted during the read
+PROBE_ROWS = 100  # to check the names of the fields when a query matched no row
+DEFAULT_PORTS = {"https": 443, "http": 80}
 
 _TABLE_NAME = re.compile(r"[a-z][a-z0-9_]*")
 _FIELD_PATH = r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*"
 _FIELD_NAME = re.compile(_FIELD_PATH)
-# One condition of an encoded query: its optional prefix, then the field, then an operator, which
-# never starts with a character of a field name.
-_CONDITION = re.compile(rf"(?:ORDERBYDESC|ORDERBY|GROUPBY|OR|NQ)?({_FIELD_PATH})")
+# One condition of an encoded query: its optional prefix, the field, then an operator, which never
+# starts with a character of a field name.
+_CONDITION = re.compile(rf"(?:OR|GOTO)?({_FIELD_PATH})(?![a-z0-9_.]).")
+# Conditions that name no field of the table, so the adapter cannot check them.
+_UNCHECKED_CONDITIONS = ("123TEXTQUERY321", "TEXTQUERY", "JOIN", "SUBQUERY", "ENDSUBQUERY")
+_SORT_CONDITIONS = ("ORDERBY", "GROUPBY")
 # "^" separates the conditions; "^^" is a "^" in a value.
 _SEPARATOR = re.compile(r"(?<!\^)\^(?!\^)")
 
 
 class ServicenowError(ValueError):
     """A ServiceNow read that failed, with a message that holds no credentials."""
+
+
+def query_alternatives(query: str) -> list[list[str]]:
+    """Split an encoded query into its conditions, one list for each part that `^NQ` starts.
+
+    The end marker and the sort order are left out, because the adapter adds conditions of its own.
+    The conditions between RLQUERY and ENDRLQUERY apply to another table and stay one condition.
+    """
+    alternatives: list[list[str]] = [[]]
+    related: list[str] | None = None
+    for part in _SEPARATOR.split(query):
+        if related is not None:
+            related.append(part)
+            if part.startswith("ENDRLQUERY"):
+                alternatives[-1].append("^".join(related))
+                related = None
+            continue
+        condition = part
+        if condition.startswith("NQ"):
+            alternatives.append([])
+            condition = condition[2:]
+        if condition.startswith("RLQUERY"):
+            related = [condition]
+        elif condition not in {"", "EQ"} and not condition.startswith(_SORT_CONDITIONS):
+            alternatives[-1].append(condition)
+    if related is not None:
+        msg = "the query has RLQUERY without ENDRLQUERY"
+        raise ValueError(msg)
+    return [conditions for conditions in alternatives if conditions] or [[]]
+
+
+def query_fields(query: str) -> set[str]:
+    """Return the fields that an encoded query reads, or raise when a condition cannot be understood.
+
+    ServiceNow ignores a condition on a field that does not exist and returns every row, so the
+    adapter selects these fields and checks that ServiceNow returns them.
+    """
+    fields: set[str] = set()
+    for condition in (item for conditions in query_alternatives(query) for item in conditions):
+        if condition.startswith(("RLQUERY", *_UNCHECKED_CONDITIONS)):
+            continue
+        match = _CONDITION.match(condition)
+        if not match:
+            msg = f"'{condition}' is not a condition of an encoded query, such as active=true"
+            raise ValueError(msg)
+        fields.add(match[1])
+    return fields
+
+
+def _checked_query(value: str) -> str:
+    query_fields(value)
+    return value
 
 
 class ServicenowLink(BaseModel):
@@ -57,6 +113,8 @@ class ServicenowLink(BaseModel):
     match: str
     value: str
     query: str = ""
+
+    _query = field_validator("query")(_checked_query)
 
     @field_validator("table")
     @classmethod
@@ -81,12 +139,17 @@ class ServicenowResource(BaseModel):
     unresolved_references: Literal["fail", "drop", "skip"] | None = None  # None: the source setting
     skip_invalid_records: bool = False
 
+    _query = field_validator("query")(_checked_query)
+
     @field_validator("links")
     @classmethod
     def _link_names(cls, value: dict[str, ServicenowLink]) -> dict[str, ServicenowLink]:
         for name in value:
             if not re.fullmatch(r"[a-z_][a-z0-9_]*", name):
                 msg = f"the link name '{name}' must hold only lowercase letters, digits and underscores"
+                raise ValueError(msg)
+            if name == "sys_id":
+                msg = "a link cannot be named sys_id, which is the identity of each record"
                 raise ValueError(msg)
         return value
 
@@ -119,25 +182,6 @@ def table_name(value: str) -> str:
     return value
 
 
-def query_fields(query: str) -> set[str]:
-    """Return the fields that an encoded query reads.
-
-    ServiceNow ignores a condition on a field that does not exist and returns every row, so the
-    adapter selects these fields and checks that ServiceNow returns them.
-    """
-    fields: set[str] = set()
-    related_list = False
-    for condition in _SEPARATOR.split(query):
-        # The conditions between RLQUERY and ENDRLQUERY apply to another table.
-        if condition.startswith("RLQUERY"):
-            related_list = True
-        elif condition.startswith("ENDRLQUERY"):
-            related_list = False
-        elif not related_list and (match := _CONDITION.match(condition)):
-            fields.add(match[1])
-    return fields
-
-
 @dataclass
 class TableRead:
     """One read of a table: the rows a query selects, with every field that the mappings use."""
@@ -160,6 +204,13 @@ class TableRead:
     def checked(self) -> set[str]:
         """Return the fields that must exist in the table."""
         return {*self.required, *query_fields(self.query)}
+
+
+def _address(parts: SplitResult) -> str:
+    """Return the scheme, host and port of a URL in one form: lowercase, without a default port."""
+    host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
+    port = "" if parts.port in {None, DEFAULT_PORTS.get(parts.scheme)} else f":{parts.port}"
+    return f"{parts.scheme}://{host}{port}"
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -225,12 +276,12 @@ class ServicenowClient:
         if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS):
             msg = "ServiceNow: url must use https, because each request carries the password"
             raise ValueError(msg)
-        return f"{parts.scheme}://{parts.netloc}"
+        return _address(parts)
 
     def _redact(self, text: str) -> str:
         """Replace the credentials in the whole text, before anything shortens it."""
         for secret in self._secrets:
-            for encoded in {secret, quote(secret, safe=""), quote_plus(secret)}:
+            for encoded in (secret, quote(secret, safe=""), quote_plus(secret)):
                 text = text.replace(encoded, "[redacted]")
         return re.sub(r"\b(Basic|Bearer)\s+[^\s\"',]+", r"\1 [redacted]", text, flags=re.IGNORECASE)
 
@@ -295,7 +346,7 @@ class ServicenowClient:
             try:
                 resets_at = datetime.fromtimestamp(int(reset), tz=timezone.utc).isoformat() if reset else None
             except (ValueError, OverflowError, OSError):
-                resets_at = reset
+                resets_at = None  # not a time, and the text of a header can hold anything
             msg = (
                 f"{failure}. ServiceNow asks to wait {retry_after:.0f} s, more than the max_retry_after setting"
                 f" of {limit:.0f} s" + (f"; the rate limit resets at {resets_at}" if resets_at else "")
@@ -341,7 +392,7 @@ class ServicenowClient:
         if url is None:
             return None
         parts = urlsplit(url)
-        if f"{parts.scheme}://{parts.netloc}" != self.base_url:
+        if _address(parts) != self.base_url:
             msg = f"ServiceNow: {table}: refused a next link to another host, {parts.hostname}"
             raise ServicenowError(msg)
         return url
@@ -349,61 +400,67 @@ class ServicenowClient:
     def read(self, request: TableRead) -> list[dict[str, Any]]:
         """Return every row that the account can read, each once."""
         params = {
-            # Without a fixed order, a row can move to another page between two requests.
-            "sysparm_query": "^".join(part for part in (request.query, "ORDERBYsys_id") if part),
             "sysparm_fields": ",".join(request.selected()),
             "sysparm_display_value": "all" if request.display_values else "false",
             "sysparm_exclude_reference_link": "true",
             "sysparm_limit": str(self.options.page_size),
         }
         rows: dict[str, dict[str, Any]] = {}
-        for attempt in range(1, MAX_READS + 1):
-            shrank = self._read_pages(request.table, params, rows)
-            if not shrank:
-                break
-            # The next link counts rows from the start of the table. A row deleted from a page that
-            # was read moves each later row forward, so the next page starts one row too late.
-            logger.warning(
-                "ServiceNow deleted rows of the table during the read, so the read can miss rows",
-                table=request.table,
-                read=attempt,
-                reads=MAX_READS,
-            )
+        total: int | None = None
+        for page, page_total in self._pages(request.table, params, query_alternatives(request.query)):
+            total = page_total if total is None else total
+            rows.update(page)
+        self._check_count(request.table, len(rows), total)
         self._check_fields(request, rows.values(), params)
         return list(rows.values())
 
-    def _read_pages(self, table: str, params: dict[str, str], rows: dict[str, dict[str, Any]]) -> bool:
-        """Add every page of a table to `rows`, and return whether the table lost rows meanwhile."""
-        url: str | None = f"{self.base_url}{TABLE_API}{table_name(table)}"
-        query: dict[str, str] | None = params
-        visited: set[str] = set()
-        received = 0
-        total: int | None = None
-        shrank = False
-        while url:
-            if url in visited:
-                msg = f"ServiceNow: {table}: the next link points at a page that was already read"
+    def _pages(
+        self, table: str, params: dict[str, str], alternatives: list[list[str]]
+    ) -> Iterator[tuple[dict[str, dict[str, Any]], int | None]]:
+        """Yield the rows of each page by sys_id, with the number of rows that match from there on.
+
+        The next link of ServiceNow says whether more rows follow, but it counts rows from the start
+        of the table: a row deleted meanwhile moves the later rows forward, and the next page misses
+        one. So each page asks for the rows after the last sys_id instead. The link is followed only
+        after a page without a readable row, which gives no sys_id to continue from.
+        """
+        start = f"{self.base_url}{TABLE_API}{table_name(table)}"
+        seen: set[str] = set()
+        last = ""
+        link: str | None = None
+        while True:
+            if link is None:
+                after = [f"sys_id>{last}"] if last else []
+                query = "^NQ".join("^".join([*conditions, *after]) for conditions in alternatives)
+                order = "^".join(part for part in (query, "ORDERBYsys_id") if part)
+                response = self._get(start, {"sysparm_query": order, **params}, table)
+            else:
+                response = self._get(link, None, table)
+            page = {self._sys_id(row, table): row for row in self._rows(response, table)}
+            following = self._next_url(response, table)
+            if page.keys() & seen or (following and following in seen):
+                msg = f"ServiceNow: {table}: ServiceNow returned a page that was already read"
                 raise ServicenowError(msg)
-            visited.add(url)
-            response = self._get(url, query, table)
-            page = self._rows(response, table)
-            received += len(page)
-            for row in page:
-                sys_id = row.get("sys_id")
-                sys_id = sys_id.get("value") if isinstance(sys_id, dict) else sys_id
-                if not sys_id:
-                    msg = f"ServiceNow: {table}: a row has no sys_id; the account may not read that field"
-                    raise ServicenowError(msg)
-                rows[str(sys_id)] = row
             header = response.headers.get(TOTAL_HEADER, "")
-            if header.isdigit():
-                shrank |= total is not None and int(header) < total
-                total = int(header)
-            # A page can hold fewer rows than the limit, or none, because ServiceNow removes the
-            # rows that the account cannot read after it selected the page. Only the link ends the read.
-            url, query = self._next_url(response, table), None
-        self._check_count(table, received, total)
-        return shrank
+            yield page, int(header) if header.isdigit() else None
+            if following is None:
+                return
+            if page:
+                seen.update(page)
+                last = list(page)[-1]
+                link = None
+            else:
+                seen.add(following)
+                link = following
+
+    @staticmethod
+    def _sys_id(row: dict[str, Any], table: str) -> str:
+        sys_id = row.get("sys_id")
+        sys_id = sys_id.get("value") if isinstance(sys_id, dict) else sys_id
+        if not sys_id:
+            msg = f"ServiceNow: {table}: a row has no sys_id; the account may not read that field"
+            raise ServicenowError(msg)
+        return str(sys_id)
 
     @staticmethod
     def _check_count(table: str, received: int, total: int | None) -> None:
@@ -417,7 +474,10 @@ class ServicenowClient:
             )
             raise ServicenowError(msg)
         logger.warning(
-            "ServiceNow holds rows that the account cannot read", table=table, rows=received, hidden=total - received
+            "ServiceNow holds rows that the account cannot read, or deleted rows during the read",
+            table=table,
+            rows=received,
+            missing=total - received,
         )
 
     def _check_fields(self, request: TableRead, rows: Iterable[dict[str, Any]], params: dict[str, str]) -> None:
@@ -427,14 +487,16 @@ class ServicenowClient:
             if not request.query:
                 return
             # No row matched. An instance can be set to return no row for a query on an unknown
-            # field, so read one row without the query to check the names.
-            response = self._get(
-                f"{self.base_url}{TABLE_API}{request.table}",
-                {**params, "sysparm_query": "ORDERBYsys_id", "sysparm_limit": "1"},
-                request.table,
-            )
-            returned = {name for row in self._rows(response, request.table) for name in row}
-            if not returned:
+            # field, so read rows without the query to check the names.
+            probe = {**params, "sysparm_limit": str(min(PROBE_ROWS, self.options.page_size))}
+            total: int | None = None
+            for page, page_total in self._pages(request.table, probe, [[]]):
+                total = page_total if total is None else total
+                returned = {name for row in page.values() for name in row}
+                if returned:
+                    break
+            else:
+                self._check_count(request.table, 0, total)
                 return
         missing = sorted(request.checked() - returned)
         if missing:

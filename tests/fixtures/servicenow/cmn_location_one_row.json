@@ -1,7 +1,7 @@
 {
  "request": {
   "method": "GET",
-  "path": "/api/now/table/cmn_location?sysparm_query=ORDERBYsys_id&sysparm_fields=name%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=1"
+  "path": "/api/now/table/cmn_location?sysparm_query=ORDERBYsys_id&sysparm_fields=name%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
  },
  "status": 200,
  "headers": {

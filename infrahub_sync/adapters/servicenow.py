@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import structlog
@@ -12,7 +14,7 @@ from jinja2 import TemplateSyntaxError, meta, nodes
 from jinja2.nativetypes import NativeEnvironment
 from pydantic import ValidationError
 
-from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin
+from infrahub_sync import FILTERS_OPERATIONS, DiffSyncMixin, DiffSyncModelMixin
 from infrahub_sync.adapters.servicenow_client import (
     ServicenowClient,
     ServicenowError,
@@ -34,6 +36,8 @@ logger = structlog.get_logger(__name__)
 
 DISPLAY_SUFFIX = ".display_value"
 SHOWN_PROBLEMS = 20
+# Key of a record that holds the fields ServiceNow left out, because the account cannot read them.
+UNREADABLE = "__unreadable"
 
 
 class FieldValue(str):  # noqa: FURB189, SLOT000  # filters and Jinja need a real string that carries attributes
@@ -51,6 +55,10 @@ class _RecordProblemError(ValueError):
 class _UnresolvedReferenceError(_RecordProblemError):
     """A record that refers to a record the sync did not load."""
 
+    def __init__(self, message: str, values: list[str]) -> None:
+        super().__init__(message)
+        self.values = values
+
 
 def ip_interface(value: Any, netmask: Any = None) -> str:
     """Return an IP address with its prefix length: `{{ ip_address | ip_interface(netmask) }}`."""
@@ -67,6 +75,12 @@ def _with_prefix(value: Any, netmask: Any, *, network: bool) -> str:
     if not text:
         return ""
     mask = str(netmask or "").strip().lstrip("/")
+    if ":" in mask:
+        bits = f"{int(ipaddress.IPv6Address(mask)):0128b}"
+        if "01" in bits:
+            msg = f"'{mask}' is not a netmask"
+            raise ValueError(msg)
+        mask = str(bits.count("1"))
     if mask and "/" not in text:
         text = f"{text}/{mask}"
     return str(ipaddress.ip_network(text, strict=False) if network else ipaddress.ip_interface(text))
@@ -75,7 +89,11 @@ def _with_prefix(value: Any, netmask: Any, *, network: bool) -> str:
 def utc_datetime(value: Any) -> str:
     """Return a ServiceNow date and time, which is in UTC, in the form that Infrahub stores."""
     text = str(value or "").strip()
-    return f"{text.replace(' ', 'T')}Z" if text else ""
+    if not text:
+        return ""
+    when = datetime.fromisoformat(re.sub(r"Z$", "+00:00", text))
+    when = when.astimezone(timezone.utc) if when.tzinfo else when
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _split_display(path: str) -> tuple[str, bool]:
@@ -83,6 +101,11 @@ def _split_display(path: str) -> tuple[str, bool]:
     if path.endswith(DISPLAY_SUFFIX):
         return path[: -len(DISPLAY_SUFFIX)], True
     return path, False
+
+
+def _constant_key(node: nodes.Getitem) -> str | None:
+    """Return the name in `contact["email"]`, which Jinja reads like `contact.email`."""
+    return node.arg.value if isinstance(node.arg, nodes.Const) and isinstance(node.arg.value, str) else None
 
 
 def _template_paths(expression: str, environment: NativeEnvironment) -> set[str]:
@@ -93,14 +116,17 @@ def _template_paths(expression: str, environment: NativeEnvironment) -> set[str]
     inner: set[int] = set()
     paths: set[str] = set()
     # `find_all` returns a node before the nodes inside it, so the longest path comes first.
-    for node in tree.find_all((nodes.Getattr, nodes.Name)):
+    for node in tree.find_all((nodes.Getattr, nodes.Getitem, nodes.Name)):
         if id(node) in inner:
             continue
         parts: list[str] = []
         current: nodes.Node = node
-        while isinstance(current, nodes.Getattr):
+        while isinstance(current, (nodes.Getattr, nodes.Getitem)):
+            attribute = current.attr if isinstance(current, nodes.Getattr) else _constant_key(current)
+            if attribute is None:  # `name[0]` reads a part of the value, not a field
+                break
             if id(current) not in called:  # `name.split(".")` calls a method of the field `name`
-                parts.append(current.attr)
+                parts.append(attribute)
             inner.add(id(current.node))
             current = current.node
         if isinstance(current, nodes.Name) and current.name in names:
@@ -112,7 +138,7 @@ class ServicenowModel(DiffSyncModelMixin, DiffSyncModel):
     """A record read from ServiceNow. The adapter is a source only, so every write is refused."""
 
     @classmethod
-    def _add_custom_filters(cls, native_env: Any, item: dict[str, Any]) -> None:  # noqa: ARG003
+    def _add_custom_filters(cls, native_env: Any, item: dict[str, Any]) -> None:  # noqa: ARG003  # pylint: disable=unused-argument
         native_env.filters["ip_interface"] = ip_interface
         native_env.filters["ip_network"] = ip_network
         native_env.filters["utc_datetime"] = utc_datetime
@@ -159,11 +185,16 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         self._link_values: dict[tuple[str, str, str, str], dict[str, list[str]]] = {}
         # For each loaded kind, the DiffSync unique id of each record by its sys_id.
         self._loaded: dict[str, dict[str, str]] = {}
+        # For each schema mapping, the fields that it cannot do without.
+        self._needed: dict[int, set[str]] = {}
+        # The kinds that dropped a reference to a sys_id, to tell when the record is loaded later.
+        self._dropped: dict[str, list[str]] = defaultdict(list)
+        self._check_order()
         environment = NativeEnvironment()
         ServicenowModel._add_custom_filters(environment, {})
         for element in config.schema_mapping:
-            self._check_references(element)
             self._plan_reads(element, environment)
+        self._check_references()
 
     def _options(self, name: str) -> ServicenowResource:
         options = self.client.options.resources.get(name) or ServicenowResource()
@@ -171,23 +202,43 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             options = options.model_copy(update={"unresolved_references": self.client.options.unresolved_references})
         return options
 
-    def _check_references(self, element: SchemaMappingModel) -> None:
-        """Raise when the peers of a reference cannot be loaded before the records that use them."""
+    def _check_order(self) -> None:
+        """Raise when `order` leaves a mapped kind out, because the run would not load it."""
         order = self.config.order
-        for field in element.fields:
-            if not field.reference or field.reference == element.name:
-                continue
-            where = f"ServiceNow: {element.name}.{field.name} refers to {field.reference}"
-            if field.reference not in self.kinds and not order:
+        if not order:
+            return
+        problems = {
+            "does not name": sorted(self.kinds - set(order)),
+            "names a kind that no schema mapping loads:": sorted(set(order) - self.kinds),
+            "names more than once": sorted({kind for kind in order if order.count(kind) > 1}),
+        }
+        for problem, kinds in problems.items():
+            if kinds:
+                msg = f"ServiceNow: `order` {problem} {', '.join(kinds)}"
+                raise ValueError(msg)
+
+    def _check_references(self) -> None:
+        """Raise when the peers of a reference cannot be loaded before the records that use them."""
+        references = [
+            (element.name, field.name, field.reference)
+            for element in self.config.schema_mapping
+            for field in element.fields
+            if field.reference and field.reference != element.name
+        ]
+        for kind, name, reference in references:
+            if reference not in self.kinds and not self.config.order:
                 msg = (
-                    f"{where}, which no schema mapping loads. When it is a generic, set `order` in the config,"
-                    " with the kinds that implement the generic first"
+                    f"ServiceNow: {kind}.{name} refers to {reference}, which no schema mapping loads. When it is a"
+                    " generic, set `order` in the config, with the kinds that implement the generic first"
                 )
                 raise ValueError(msg)
-            if {element.name, field.reference} <= set(order) and order.index(field.reference) > order.index(
-                element.name
-            ):
-                msg = f"{where}, which `order` loads later. Move {field.reference} before {element.name}"
+        order = self.config.compute_order()
+        for kind, name, reference in references:
+            if reference in self.kinds and order.index(reference) > order.index(kind):
+                msg = (
+                    f"ServiceNow: {kind}.{name} refers to {reference}, which loads later. Move {reference} before"
+                    f" {kind} in `order`. When the two kinds refer to each other, leave one of the references out"
+                )
                 raise ValueError(msg)
 
     def _plan_reads(self, element: SchemaMappingModel, environment: NativeEnvironment) -> None:
@@ -200,9 +251,20 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         for link in options.links.values():
             self._read_for(link.table, link.query).required.update((link.match, link.value))
 
-        required = [item.field for item in element.filters or []]
+        required: list[str] = []
+        for item in element.filters or []:
+            if item.operation not in FILTERS_OPERATIONS:
+                msg = f"ServiceNow: {element.name}: '{item.operation}' is not a filter operation"
+                raise ValueError(msg)
+            required.append(item.field)
         produced: set[str] = set()
         for transform in element.transforms or []:
+            if transform.field == "sys_id" or "." in transform.field:
+                msg = (
+                    f"ServiceNow: {element.name}: a transform cannot set '{transform.field}'. Set a new name, and use"
+                    " it as the `mapping` of the field"
+                )
+                raise ValueError(msg)
             try:
                 paths = _template_paths(transform.expression, environment)
             except TemplateSyntaxError as exc:
@@ -216,6 +278,7 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             if field.static is None and field.mapping and field.mapping.split(".")[0] not in produced
         )
         read.optional.update(name for name in produced - options.links.keys() if is_field_name(name))
+        needed = self._needed[id(element)] = set()
         for path in required:
             name, display = _split_display(path)
             if name in options.links:
@@ -223,6 +286,7 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             if not is_field_name(name):
                 msg = f"ServiceNow: {element.name}: '{path}' is not a ServiceNow field name"
                 raise ValueError(msg)
+            needed.add(name)
             read.required.add(name)
             read.display_values |= display
 
@@ -234,22 +298,23 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         key = (table, query)
         if key not in self._rows:
             request = self._reads[key]
-            self._rows[key] = [self._record(row, request) for row in self.client.read(request)]
+            selected = request.selected()
+            self._rows[key] = [self._record(row, request, selected) for row in self.client.read(request)]
         return self._rows[key]
 
     @staticmethod
-    def _record(row: dict[str, Any], request: TableRead) -> dict[str, Any]:
+    def _record(row: dict[str, Any], request: TableRead, selected: list[str]) -> dict[str, Any]:
         """Turn a row into a record whose dotted fields are attributes of the reference they start from."""
         values: dict[str, str] = {}
         labels: dict[str, str] = {}
-        selected = request.selected()
+        unreadable: set[str] = set()
         parents = {name.rsplit(".", 1)[0] for name in selected if "." in name}
         for name in selected:
             if name not in row:
                 if name in request.optional and name not in request.required | parents:
                     continue  # the target of a transform, which is not a field of the table
-                row[name] = ""  # the account cannot read this field of this row
-            raw = row[name]
+                unreadable.add(name)
+            raw = row.get(name)
             if isinstance(raw, dict):
                 values[name] = str(raw.get("value") or "")
                 labels[name] = str(raw.get("display_value") or "")
@@ -269,6 +334,8 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
                 vars(built[parent])[attribute] = value
             else:
                 record[name] = value
+        if unreadable:
+            record[UNREADABLE] = unreadable
         return record
 
     def _linked(self, link: ServicenowLink) -> dict[str, list[str]]:
@@ -277,6 +344,9 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         if key not in self._link_values:
             groups: dict[str, dict[str, None]] = defaultdict(dict)
             for row in self._records(link.table, link.query):
+                if hidden := row.get(UNREADABLE, set()) & {link.match, link.value}:
+                    msg = f"ServiceNow: {link.table}: the account cannot read {', '.join(sorted(hidden))} of a row"
+                    raise ServicenowError(msg)
                 match, value = get_value(row, link.match), get_value(row, link.value)
                 if match and value:
                     groups[match][value] = None
@@ -302,7 +372,6 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             linked = self._linked(link)
             for record in records:
                 record[name] = list(linked.get(record["sys_id"], ()))
-        records = model.filter_records(records=records, schema_mapping=element)
 
         problems: list[str] = []
         unresolved = 0
@@ -320,6 +389,7 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             except _UnresolvedReferenceError as exc:
                 if options.unresolved_references == "skip":
                     unresolved += 1
+                    self._remember_dropped(element.name, exc.values)
                     logger.debug("ServiceNow record skipped", model=element.name, sys_id=sys_id, reason=str(exc))
                 else:
                     problems.append(f"{sys_id}: {exc}")
@@ -337,8 +407,29 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
                 references=unresolved,
                 action=options.unresolved_references,
             )
+        self._report_loaded_later(element.name)
         self._report(element, options, problems)
         logger.info("ServiceNow records loaded", model=element.name, table=element.mapping, read=len(rows))
+
+    def _remember_dropped(self, kind: str, values: Iterable[str]) -> None:
+        for value in values:
+            self._dropped[value].append(kind)
+
+    def _report_loaded_later(self, kind: str) -> None:
+        """Warn when a record that a reference needed is loaded after the record that refers to it."""
+        counts: dict[str, int] = defaultdict(int)
+        for sys_id in self._loaded[kind].keys() & self._dropped.keys():
+            for referrer in self._dropped.pop(sys_id):
+                counts[referrer] += 1
+        for referrer, count in counts.items():
+            logger.warning(
+                "ServiceNow references are lost, because the record they refer to is loaded later."
+                " Records of one kind that refer to each other in a loop cannot all be linked",
+                model=referrer,
+                refers_to=kind,
+                references=count,
+                solution=f"put {kind} before {referrer} in `order`" if kind != referrer else "break the loop",
+            )
 
     @staticmethod
     def _check_unique(sys_id: str, unique_id: str, loaded: dict[str, str], unique_ids: dict[str, str]) -> None:
@@ -349,17 +440,22 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             msg = f"the identifiers '{unique_id}' are also those of the record {unique_ids[unique_id]}"
             raise _RecordProblemError(msg)
 
-    @staticmethod
     def _transformed(
+        self,
         records: list[dict[str, Any]],
         element: SchemaMappingModel,
         model: builtins.type[ServicenowModel],
         problems: list[str],
     ) -> Iterator[dict[str, Any]]:
-        """Apply the transforms to each record on its own, so one bad value does not hide the others."""
+        """Filter and transform each record on its own, so one bad value does not hide the others."""
         for record in records:
             sys_id = record["sys_id"]
+            if hidden := record.pop(UNREADABLE, set()) & self._needed[id(element)]:
+                problems.append(f"{sys_id}: the account cannot read {', '.join(sorted(hidden))} of this record")
+                continue
             try:
+                if not model.filter_records(records=[record], schema_mapping=element):
+                    continue
                 model.transform_records(records=[record], schema_mapping=element)
             except ValueError as exc:
                 problems.append(f"{sys_id}: {exc}")
@@ -367,36 +463,50 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             record["sys_id"] = sys_id
             yield record
 
-    @staticmethod
-    def _parents_first(records: list[dict[str, Any]], element: SchemaMappingModel) -> list[dict[str, Any]]:
+    def _parents_first(self, records: list[dict[str, Any]], element: SchemaMappingModel) -> list[dict[str, Any]]:
         """Order the records of a kind that refers to itself, such as a location and its parent.
 
         Infrahub creates the nodes in the order in which the adapter loads them, and a node can only
-        refer to a node that exists. Records in a loop come last, and their references are unresolved.
+        refer to a node that exists. A generic can stand for the kind itself, so its references
+        count too. In a loop, one record comes before a record that it refers to.
         """
-        paths = [field.mapping for field in element.fields if field.reference == element.name and field.mapping]
+        paths = [
+            field.mapping
+            for field in element.fields
+            if field.mapping
+            and field.reference
+            and (field.reference == element.name or field.reference not in self.kinds)
+        ]
         if not paths:
             return records
         by_id = {record["sys_id"]: record for record in records}
         children: dict[str, list[str]] = defaultdict(list)
-        waiting: dict[str, int] = {}
+        waiting: dict[str, set[str]] = {}
         for sys_id, record in by_id.items():
             parents = {value for path in paths for value in _reference_values(get_value(record, path))}
-            parents &= by_id.keys()
-            waiting[sys_id] = len(parents)
-            for parent in parents:
+            waiting[sys_id] = (parents & by_id.keys()) - {sys_id}
+            for parent in waiting[sys_id]:
                 children[parent].append(sys_id)
-        queue = deque(sys_id for sys_id, count in waiting.items() if not count)
-        ordered: list[str] = []
-        while queue:
+        queue = deque(sys_id for sys_id, parents in waiting.items() if not parents)
+        ordered: list[dict[str, Any]] = []
+        while waiting:
+            if not queue:
+                # Every record left waits for another one: walk up to a record of the loop.
+                current = next(iter(waiting))
+                walked: set[str] = set()
+                while current not in walked:
+                    walked.add(current)
+                    current = min(waiting[current])
+                queue.append(current)
             sys_id = queue.popleft()
-            ordered.append(sys_id)
+            del waiting[sys_id]
+            ordered.append(by_id[sys_id])
             for child in children[sys_id]:
-                waiting[child] -= 1
-                if not waiting[child]:
-                    queue.append(child)
-        done = set(ordered)
-        return [by_id[sys_id] for sys_id in [*ordered, *(sys_id for sys_id in by_id if sys_id not in done)]]
+                if child in waiting:
+                    waiting[child].discard(sys_id)
+                    if not waiting[child]:
+                        queue.append(child)
+        return ordered
 
     def _model_data(
         self,
@@ -420,7 +530,8 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
                 peers, missing = self._peers(_reference_values(value), field.reference)
                 if missing and options.unresolved_references != "drop":
                     msg = f"{field.name}: {field.reference} {', '.join(missing[:3])} is not loaded"
-                    raise _UnresolvedReferenceError(msg)
+                    raise _UnresolvedReferenceError(msg, missing)
+                self._remember_dropped(element.name, missing)
                 dropped += len(missing)
                 if many:
                     data[field.name] = sorted(set(peers))
@@ -478,6 +589,8 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         more = f"\n  and {len(problems) - SHOWN_PROBLEMS} more" if len(problems) > SHOWN_PROBLEMS else ""
         summary = f"ServiceNow: {element.name}: {len(problems)} records of {element.mapping} cannot be loaded"
         if options.skip_invalid_records:
+            for problem in problems:
+                logger.debug("ServiceNow record skipped", model=element.name, reason=problem)
             logger.warning(
                 "ServiceNow records cannot be loaded and are skipped",
                 model=element.name,
