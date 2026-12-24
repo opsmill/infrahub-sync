@@ -68,29 +68,30 @@ for each table of the example, and names the captures that show the behavior.
 
 | ID | Requirement | Source | Test |
 | --- | --- | --- | --- |
-| FR-001 | Read every page by following the `rel="next"` link as captured | Behavior file, `pagination` | C `test_page_two_of_a_filtered_read_keeps_the_filter` |
+| FR-001 | Read a next page while ServiceNow sends a `rel="next"` link, and keep the filter | Behavior file, `pagination` | C `test_page_two_of_a_filtered_read_keeps_the_filter` |
 | FR-002 | Refuse a next link to another host, and a next link that repeats | `pagination` | C `test_a_next_link_to_another_host_is_refused`, `test_a_next_link_that_repeats_stops_the_run` |
 | FR-003 | Continue after a page with fewer rows than the limit, or none | `cmdb_model_hidden_rows.json` | C `test_a_short_page_does_not_end_the_read` |
-| FR-004 | Order each read by `sys_id`, and read a table again when rows were deleted during the read | Live run: rows moved between pages while the table changed | C `test_a_table_that_loses_rows_during_the_read_is_read_again` |
+| FR-004 | Start each page after the last `sys_id` of the page before it, so a row created or deleted during the read moves no other row out of the read | Live run: rows moved between pages while the table changed | C `test_rows_deleted_and_created_during_the_read_move_no_other_row`, `test_each_part_of_a_query_continues_after_the_last_row` |
 | FR-005 | Warn when the account cannot read some rows, and stop when it can read none | `sys_dictionary_no_readable_rows.json` | C `test_rows_that_the_account_cannot_read_are_reported`, `test_a_table_with_no_readable_row_stops_the_run` |
-| FR-006 | Stop when a field of the config, including a field of a query, is in no row | `cmn_location_unknown_field.json`, `cmn_location_unknown_query_field.json` | C `test_an_unknown_selected_field_stops_the_run`, `test_an_unknown_field_in_a_query_stops_the_run`, `test_a_query_with_no_result_is_checked_on_one_row` |
+| FR-006 | Stop when a field of the config, including a field of a query, is in no row | `cmn_location_unknown_field.json`, `cmn_location_unknown_query_field.json` | C `test_an_unknown_selected_field_stops_the_run`, `test_an_unknown_field_in_a_query_stops_the_run`, `test_a_query_with_no_result_is_checked_on_other_rows`, `test_the_check_of_the_names_continues_until_a_readable_row` |
 | FR-007 | Accept an empty table | Behavior file, `empty_result_is_valid` | C `test_an_empty_table_is_valid` |
 | FR-008 | Stop when an answer is not a complete list of rows | Documentation; not captured | C `test_an_incomplete_answer_is_not_an_empty_table` |
 | FR-009 | Retry 429, 502, 503, 504 and dropped or timed-out connections, five times in total, after `Retry-After` or a delay of at most 60 s | Default retry policy, `rate_limit` | C `test_statuses_and_connection_failures_share_one_retry_budget`, `test_without_a_usable_retry_after_the_delay_is_capped` |
 | FR-010 | Stop with the reset time when `Retry-After` is above `max_retry_after`, 300 s by default | `cmdb_ci_netgear_429.json` | C `test_a_long_retry_after_stops_the_run_with_the_reset_time`, `test_the_retry_after_limit_is_a_setting` |
 | FR-011 | Do not retry a TLS error or a refused request | Default retry policy | C `test_a_tls_error_is_not_retried`, `test_a_refused_request_is_not_retried` |
-| FR-012 | Read the credentials from the environment, send them over HTTPS only, and keep them out of errors and logs | Repository rules | C `test_missing_credentials_name_the_variable`, `test_invalid_settings_are_refused`, `test_an_error_does_not_show_the_credentials`, `test_logs_hold_no_credentials` |
-| FR-013 | Refuse an unknown setting, an option for no schema mapping and a wrong `order` before the first request | Skill rule on settings | A `test_a_wrong_config_is_refused_before_the_first_request`, `test_building_the_adapter_sends_no_request` |
+| FR-012 | Read the credentials from the environment, send them over HTTPS only, except to a local address, and keep them out of errors and logs | Repository rules | C `test_missing_credentials_name_the_variable`, `test_invalid_settings_are_refused`, `test_an_error_does_not_show_the_credentials`, `test_logs_hold_no_credentials` |
+| FR-013 | Refuse an unknown setting, an option for no schema mapping, a query condition that cannot be understood, and an `order` that is wrong or incomplete before the first request | Skill rule on settings | C `test_invalid_settings_are_refused`, A `test_a_wrong_config_is_refused_before_the_first_request`, `test_building_the_adapter_sends_no_request` |
 | FR-014 | Select only the fields that the mapping, its filters and its transforms read | `field_selection` | A `test_only_the_mapped_fields_are_selected`, `test_filters_and_transforms_select_the_fields_that_they_read` |
 | FR-015 | Read a table and query that several mappings use once | Skill rule on settings | A `test_a_table_that_two_mappings_use_is_read_once` |
 | FR-016 | Map a field of a referenced record with a dotted name, and the label of a value with `.display_value` | Request: the contact of a location | A `test_a_location_holds_the_name_and_email_of_its_contact`, `test_a_device_holds_labels_peers_and_its_address` |
 | FR-017 | Load a relationship from a link table | `svc_ci_assoc`, `sys_user_grmember` | A `test_group_members_come_from_the_link_table`, `test_an_application_service_refers_to_configuration_items_of_several_kinds` |
 | FR-018 | Resolve a reference to a generic among all loaded kinds | `cmdb_rel_ci` | A `test_relationships_link_two_loaded_items` |
-| FR-019 | Load a parent before its children in a kind that refers to itself | Infrahub writes in load order | A `test_locations_load_after_their_parent`, `test_locations_that_are_their_own_ancestors_are_reported` |
-| FR-020 | List all records of a mapping that cannot be loaded in one error, or skip them when the config says so | User story 4 | A `test_records_with_the_same_identifiers_are_all_reported`, `test_invalid_records_can_be_skipped` |
+| FR-019 | Load a record before the records of its kind that refer to it, directly or through a generic, and report the references that a loop or the `order` makes impossible | Infrahub writes in load order | A `test_locations_load_after_their_parent`, `test_a_service_refers_to_another_service_in_any_order`, `test_a_loop_loses_one_reference_and_is_reported`, `test_a_reference_to_a_record_that_loads_later_is_reported` |
+| FR-020 | Count the records of a mapping that cannot be loaded in one error and name the first 20, or skip them when the config says so and log each at debug level | User story 4 | A `test_records_with_the_same_identifiers_are_all_reported`, `test_invalid_records_can_be_skipped`, `test_a_filter_that_fails_names_the_record` |
 | FR-021 | Let the config choose what a reference to a record that is not loaded does: `fail`, `drop` or `skip` | Live run: demo records refer to deleted companies | A `test_the_policy_for_unresolved_references` |
 | FR-022 | Refuse to be a destination, and refuse writes | Request: source only | A `test_the_adapter_is_a_source_only` |
 | FR-023 | The shipped example and its generated models give an empty second diff | Skill rule on the shipped config | A `test_second_diff_of_the_shipped_example_is_empty` |
+| FR-024 | Stop when the account cannot read a field of a record, instead of loading an empty value | Independent review of the adapter | A `test_a_field_that_the_account_cannot_read_does_not_become_empty` |
 
 ## Decisions
 
@@ -101,9 +102,26 @@ for each table of the example, and names the captures that show the behavior.
   rows with the fields it asked for.
 - **A page size of 1000.** On the test instance, 1000 rows of `cmdb_ci_netgear` took about 1 s, and 2000 rows took the same time.
 - **Retry limit.** `max_retry_after` keeps the default of 300 s. A team with an hourly limit can raise it in the config.
+- **Paging by `sys_id`.** The next link counts rows from the start of the table. When one row is deleted and another is created
+  between two pages, that count stays the same and a row is missed without a sign. Asking for the rows after the last `sys_id`
+  returned the same rows as one large read for six queries on the test instance, including `^NQ`, `^OR`, related-list queries and
+  a table with hidden rows.
+
+## Live results
+
+Measured on 2026-12-24 with the test instance and Infrahub 1.12.5:
+
+- The first `sync` wrote 58,373 nodes in 9 min 14 s, with 1.1 GB of memory. Among them are 8,009 network devices, 2,040 servers,
+  30,000 interfaces and 10,100 IP addresses.
+- The `diff` that followed was empty and took 78 s.
+- Nine changes in ServiceNow gave nine changes in the `diff`: a new name, a cleared attribute, a moved device, a cleared location,
+  a new status, a service that lost its configuration items, a service that got one, and two new devices. `sync` wrote all of them
+  except the cleared location, see below.
 
 ## Not covered
 
+- Clearing a relationship that holds one peer. The Infrahub destination does not remove the peer, so user story 1.2 is not met
+  for such a record: each `diff` shows it again.
 - Writing to ServiceNow.
 - Reading only the records changed since the last run: every run reads the tables in full.
 - Deleting a node when its record was deleted in ServiceNow, because the Infrahub destination of infrahub-sync does not delete.

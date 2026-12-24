@@ -63,6 +63,10 @@ To identify nodes by another value, such as a site code, change the `human_frien
 
 A record that is deleted in ServiceNow stays in Infrahub, because the Infrahub destination creates and updates nodes but does not delete them. Remove such a node in Infrahub yourself.
 
+### References cleared in ServiceNow
+
+When a record loses the only peer of a relationship, such as a device whose location is cleared, the node keeps its old peer in Infrahub. The Infrahub destination does not remove it, and each `diff` shows the change again. Remove the peer in Infrahub yourself. A relationship that holds several peers, such as the members of a group, is updated correctly, also when it becomes empty. So are attributes.
+
 ## Map tables and fields
 
 `mapping` of a schema mapping is the name of a table. `mapping` of a field is one of:
@@ -94,11 +98,13 @@ transforms:
     expression: "{{ ip_address | ip_interface(netmask) }}"
 ```
 
-A transform turns text that looks like a number into a number. Add `| tojson` when the result must stay text.
+A transform turns text that looks like a number into a number. Add `| tojson` when the result must stay text. A transform cannot set `sys_id`.
 
 ### Refer to records of several kinds
 
-A service can depend on a device, a server or another service. In the example schema, these kinds implement the generic `ServicenowConfigurationItem`, and `reference: ServicenowConfigurationItem` accepts a record of any of them. No schema mapping loads a generic, so set `order` in the configuration, with the kinds that implement the generic before the kinds that refer to it.
+A service can depend on a device, a server or another service. In the example schema, these kinds implement the generic `ServicenowConfigurationItem`, and `reference: ServicenowConfigurationItem` accepts a record of any of them. No schema mapping loads a generic, so set `order` in the configuration, with the kinds that implement the generic before the kinds that refer to it. `order` must name every mapped kind once.
+
+Records of one kind can refer to each other, such as two application services: the adapter loads the record that is referred to first. When records refer to each other in a loop, one of the references cannot be loaded, and a warning reports it. The adapter also warns when a record is loaded after the record that refers to it, so you can change `order`.
 
 ### Load relationships from a link table
 
@@ -145,10 +151,10 @@ Set these under `settings.resources.<schema mapping name>`:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `query` | Unset | An [encoded query](https://www.servicenow.com/docs/r/zurich/platform-user-interface/c_EncodedQueryStrings.html), so ServiceNow returns only some records. You can copy one from the filter of a list in ServiceNow. |
+| `query` | Unset | An [encoded query](https://www.servicenow.com/docs/r/zurich/platform-user-interface/c_EncodedQueryStrings.html), so ServiceNow returns only some records. You can copy one from the filter of a list in ServiceNow. The adapter leaves out its sort order. |
 | `links` | `{}` | Link tables, see [Load relationships from a link table](#load-relationships-from-a-link-table). |
 | `unresolved_references` | The source setting | `fail` stops the run. `drop` loads the record without that peer. `skip` leaves the record out. |
-| `skip_invalid_records` | `false` | Leaves out the records that cannot be loaded, and logs them, instead of stopping the run. |
+| `skip_invalid_records` | `false` | Leaves out the records that cannot be loaded, and logs them, instead of stopping the run. When two records have the same identifiers, the one with the lower `sys_id` is loaded. |
 
 ServiceNow can hold references to records that were deleted, and references to tables that you do not map. The example sets `drop` for all mappings, and `skip` where a node makes no sense without its peer, such as a CI relationship.
 
@@ -173,10 +179,11 @@ source:
 | HTTP 403 | The run stops. Give the user a role that can read the table and the fields of the query. |
 | The table has rows, but the user can read none of them | The run stops. ServiceNow answers this case with HTTP 200 and an empty list. |
 | The user can read only some rows | The run continues, and a warning gives the number of hidden rows. |
-| A field of the configuration is in no row | The run stops and names the field. ServiceNow reports no error for a misspelled field, and ignores a condition on it in a query. |
+| A field of the configuration is in no row | The run stops and names the field. ServiceNow reports no error for a misspelled field, and ignores a condition on it in a query. The adapter cannot check the conditions on a related table, between `RLQUERY` and `ENDRLQUERY`. |
+| The user cannot read a field of some records | The run stops and names the records, because an empty value would clear the value in Infrahub. |
 | HTTP 429, 502, 503 or 504, timeout, dropped connection | The adapter tries again up to five times. It waits as long as `Retry-After` asks, or up to 60 s when the answer has none. |
 | `Retry-After` is above `max_retry_after` | The run stops, and the error gives the time at which the rate limit resets. |
 | Redirect, HTML page or incomplete answer | The run stops. An instance that hibernates answers with an HTML page. |
 | Records that cannot be loaded | The run stops with one error for the mapping. It gives the number of records, and the `sys_id` and the reason for the first 20. |
 
-When rows are deleted while the adapter reads a table, a page can miss rows. The adapter reads the table again, up to three times in total. Every run reads the mapped tables in full; the adapter does not read only the changes since the last run.
+Records can be created and deleted in ServiceNow while the adapter reads a table. Each page starts after the last `sys_id` of the page before it, so this does not make the adapter miss or repeat another record. Every run reads the mapped tables in full; the adapter does not read only the changes since the last run.
