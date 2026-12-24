@@ -1,0 +1,182 @@
+---
+title: ServiceNow adapter
+---
+
+Use the ServiceNow adapter to bring the records of your ServiceNow CMDB into Infrahub: locations, companies, users, network devices, servers, interfaces, IP addresses, services, and the relationships between them. You name the tables in the sync project, so you can also read tables that the example does not use, including your own.
+
+ServiceNow is supported as a **source only**. The adapter sends GET requests to the [Table API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_TableAPI.html) and never changes data in ServiceNow.
+
+## Authentication and permissions
+
+Create a user in ServiceNow for the sync, and give it roles that can read the tables you map. The adapter signs in with the name and password of this user (Basic authentication). It reads them from environment variables; do not put them in the YAML file.
+
+```bash
+export SERVICENOW_USERNAME="sync.user"
+export SERVICENOW_PASSWORD="..."
+```
+
+An instance can refuse Basic authentication for people and accept it only for service accounts. The API then answers HTTP 401, although the same user can sign in to the web interface. In that case, use a service account.
+
+The user needs a role for each table. On the instance the adapter was tested with, these roles read every table of the example and could not write to the CMDB: `snc_read_only`, `cmdb_read`, `sn_cmdb_user`, `service_viewer` and `app_service_user`. The last one opens `svc_ci_assoc`, which links application services to their configuration items. Your instance can have other access rules.
+
+## Sync a CMDB
+
+The [example](https://github.com/opsmill/infrahub-sync/blob/main/examples/servicenow_to_infrahub/config.yml) maps 17 ServiceNow tables to 15 kinds. Load its [schema](https://github.com/opsmill/infrahub-sync/blob/main/examples/servicenow_to_infrahub/schema.yml) in Infrahub first, or change the mapping to the kinds of your own schema.
+
+| Infrahub kind | ServiceNow table | Main peers |
+| --- | --- | --- |
+| `ServicenowCompany` | `core_company` | None |
+| `ServicenowUser` | `sys_user` | None |
+| `ServicenowGroup` | `sys_user_group` | Manager, and members from `sys_user_grmember` |
+| `ServicenowLocation` | `cmn_location` | Parent location, contact, company |
+| `ServicenowProductModel` | `cmdb_model` | Manufacturer |
+| `ServicenowNetworkDevice` | `cmdb_ci_netgear` | Location, model, manufacturer, company, support group |
+| `ServicenowServer` | `cmdb_ci_server` | Location, model, manufacturer, support group |
+| `ServicenowInterface` | `cmdb_ci_network_adapter` | Device or server |
+| `ServicenowIpNetwork` | `cmdb_ci_ip_network` | Location |
+| `ServicenowIpAddress` | `cmdb_ci_ip_address` | Interface |
+| `ServicenowBusinessService` | `cmdb_ci_service_business` | Owner, support group |
+| `ServicenowApplicationService` | `cmdb_ci_service_auto` | Owner, support group, and configuration items from `svc_ci_assoc` |
+| `ServicenowServiceOffering` | `service_offering` | Service, support group |
+| `ServicenowBusinessApplication` | `cmdb_ci_business_app` | Owner |
+| `ServicenowRelationship` | `cmdb_rel_ci` | Parent and child configuration item |
+
+A table also returns the records of the tables that extend it: `cmdb_ci_netgear` returns switches, routers and firewalls. `sys_class_name` tells them apart.
+
+Set the address of your instance in `source.settings.url`, or remove `url` and set `SERVICENOW_URL`. Then generate the project and view the changes:
+
+```bash
+infrahubctl schema load examples/servicenow_to_infrahub/schema.yml
+infrahub-sync generate --config-file examples/servicenow_to_infrahub/config.yml
+infrahub-sync diff --config-file examples/servicenow_to_infrahub/config.yml
+```
+
+Review the diff before you run `infrahub-sync sync` with the same file.
+
+### Choose the identifiers
+
+The example identifies each record by its `sys_id`, because names are not unique in most CMDBs: each site can have a location called "Server Room". When a record gets another name in ServiceNow, the sync updates its node.
+
+To identify nodes by another value, such as a site code, change the `human_friendly_id` in the schema and the `identifiers` in the mapping to the same fields. When they differ, Infrahub merges two records with the same human-friendly ID into one node.
+
+### Records deleted in ServiceNow
+
+A record that is deleted in ServiceNow stays in Infrahub, because the Infrahub destination creates and updates nodes but does not delete them. Remove such a node in Infrahub yourself.
+
+## Map tables and fields
+
+`mapping` of a schema mapping is the name of a table. `mapping` of a field is one of:
+
+| Mapping | Value |
+| --- | --- |
+| `serial_number` | The value of a field. For a reference, the `sys_id` of the record it refers to. |
+| `contact.email` | A field of the record that a reference refers to. You can go through several references: `location.parent.name`. |
+| `install_status.display_value` | The label of a value, such as `Installed` for `1`. |
+| The name of a link | The records that a link table gives, see [Load relationships from a link table](#load-relationships-from-a-link-table). |
+
+An empty field in ServiceNow gives no value in Infrahub. Filters, transforms and references work as described in the [configuration reference](../reference/config.mdx). In a filter, a reference compares as its `sys_id`.
+
+When a field is a `reference`, the adapter searches the `sys_id` among the records it loaded for that kind, so the kind needs its own schema mapping. A list field, such as `cmdb_model_category`, gives several peers.
+
+### Convert addresses and dates
+
+Infrahub stores an address with its prefix length, and a date and time in ISO format. Convert them in a transform, otherwise each `diff` shows the same change again:
+
+| Filter | Example | Result |
+| --- | --- | --- |
+| `ip_interface` | `{{ ip_address \| ip_interface(netmask) }}` | `10.0.0.1/24`. Without a mask, `10.0.0.1/32`. |
+| `ip_network` | `{{ subnet \| ip_network(netmask) }}` | `10.0.0.0/24` |
+| `utc_datetime` | `{{ last_discovered \| utc_datetime }}` | `2026-12-24T18:07:46Z` |
+
+```yaml
+transforms:
+  - field: ip_address
+    expression: "{{ ip_address | ip_interface(netmask) }}"
+```
+
+A transform turns text that looks like a number into a number. Add `| tojson` when the result must stay text.
+
+### Refer to records of several kinds
+
+A service can depend on a device, a server or another service. In the example schema, these kinds implement the generic `ServicenowConfigurationItem`, and `reference: ServicenowConfigurationItem` accepts a record of any of them. No schema mapping loads a generic, so set `order` in the configuration, with the kinds that implement the generic before the kinds that refer to it.
+
+### Load relationships from a link table
+
+Some ServiceNow relationships are in a table of their own. Define a link under `settings.resources`, then use its name as the `mapping` of a field:
+
+```yaml
+source:
+  name: servicenow
+  settings:
+    resources:
+      ServicenowApplicationService:
+        links:
+          configuration_items: {table: svc_ci_assoc, match: service_id, value: ci_id}
+schema_mapping:
+  - name: ServicenowApplicationService
+    mapping: cmdb_ci_service_auto
+    identifiers: [sys_id]
+    fields:
+      - {name: sys_id, mapping: sys_id}
+      - {name: configuration_items, mapping: configuration_items, reference: ServicenowConfigurationItem}
+```
+
+`match` is the field that holds the record you map, and `value` is the field that holds its peer. Add `query` to read only some of the links, such as `type.name=Depends on::Used by` for `cmdb_rel_ci`.
+
+## Connection settings
+
+Set `source.name: servicenow` and configure the connection under `source.settings`. An unknown setting stops the run.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `url` | Unset | Address of the instance, such as `https://example.service-now.com`. |
+| `url_env` | `SERVICENOW_URL` | Environment variable that holds the address when `url` is not set. |
+| `username_env` | `SERVICENOW_USERNAME` | Environment variable that holds the user name. |
+| `password_env` | `SERVICENOW_PASSWORD` | Environment variable that holds the password. |
+| `page_size` | `1000` | Rows per request, at most 10000. Set a smaller value when ServiceNow cancels requests that run too long. |
+| `timeout` | `60` | Seconds to wait for an answer. |
+| `max_retry_after` | `300` | Longest time in seconds that the run waits when ServiceNow asks it to. |
+| `unresolved_references` | `fail` | What to do with a reference to a record that is not loaded, for every mapping. See below. |
+| `resources` | `{}` | Options for one schema mapping, under its name. |
+
+## Options for one mapping
+
+Set these under `settings.resources.<schema mapping name>`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `query` | Unset | An [encoded query](https://www.servicenow.com/docs/r/zurich/platform-user-interface/c_EncodedQueryStrings.html), so ServiceNow returns only some records. You can copy one from the filter of a list in ServiceNow. |
+| `links` | `{}` | Link tables, see [Load relationships from a link table](#load-relationships-from-a-link-table). |
+| `unresolved_references` | The source setting | `fail` stops the run. `drop` loads the record without that peer. `skip` leaves the record out. |
+| `skip_invalid_records` | `false` | Leaves out the records that cannot be loaded, and logs them, instead of stopping the run. |
+
+ServiceNow can hold references to records that were deleted, and references to tables that you do not map. The example sets `drop` for all mappings, and `skip` where a node makes no sense without its peer, such as a CI relationship.
+
+```yaml
+source:
+  name: servicenow
+  settings:
+    url: https://example.service-now.com
+    unresolved_references: drop
+    resources:
+      ServicenowNetworkDevice:
+        query: install_status=1^location.country=DE
+      ServicenowRelationship:
+        unresolved_references: skip
+```
+
+## Failure handling
+
+| Failure | Result and action |
+| --- | --- |
+| HTTP 401 | The run stops. Check the user name and the password, and whether the instance accepts Basic authentication for this user. |
+| HTTP 403 | The run stops. Give the user a role that can read the table and the fields of the query. |
+| The table has rows, but the user can read none of them | The run stops. ServiceNow answers this case with HTTP 200 and an empty list. |
+| The user can read only some rows | The run continues, and a warning gives the number of hidden rows. |
+| A field of the configuration is in no row | The run stops and names the field. ServiceNow reports no error for a misspelled field, and ignores a condition on it in a query. |
+| HTTP 429, 502, 503 or 504, timeout, dropped connection | The adapter tries again up to five times. It waits as long as `Retry-After` asks, or up to 60 s when the answer has none. |
+| `Retry-After` is above `max_retry_after` | The run stops, and the error gives the time at which the rate limit resets. |
+| Redirect, HTML page or incomplete answer | The run stops. An instance that hibernates answers with an HTML page. |
+| Records that cannot be loaded | The run stops with one error for the mapping. It gives the number of records, and the `sys_id` and the reason for the first 20. |
+
+When rows are deleted while the adapter reads a table, a page can miss rows. The adapter reads the table again, up to three times in total. Every run reads the mapped tables in full; the adapter does not read only the changes since the last run.

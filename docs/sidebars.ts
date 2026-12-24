@@ -48,6 +48,7 @@ const sidebars: SidebarsConfig = {
         'adapters/peering-manager',
         'adapters/peeringdb',
         'adapters/prometheus',
+        'adapters/servicenow',
         'adapters/slurpit',
         'adapters/webex',
       ],
