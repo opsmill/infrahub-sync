@@ -302,7 +302,7 @@ class StrictClient:
         include_metadata: bool = False,
         order: Order | None = None,
     ) -> list[StrictNode]:
-        del order  # the double holds the rows in one order only
+        del order
         assert include_metadata is False, "no adapter here resolves lineage, so no read asks for metadata"
         self.all_calls.append({"kind": kind, "include": include, "populate_store": populate_store})
         requested = set(include or [])

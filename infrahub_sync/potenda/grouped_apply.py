@@ -5,11 +5,9 @@
 dispatching thread and forms groups of creates and updates:
 
 - a recorded delete is recorded as skipped and does not close a group;
-- a group closes at the group size of its tier, at a change of tier, before an operation sent
-  alone, and before an operation whose peer the open group or a group in flight writes. The group
-  size is `batch_size`, or less in a tier too small to fill `concurrency` groups: its creates and
-  updates are then shared equally between `concurrency` groups, so they are sent at the same time.
-  A resume keeps `batch_size` in every tier, so it checks as many creates as before its first write;
+- a group closes at the group size of its tier (`_group_size`), at a change of tier, before an
+  operation sent alone, and before an operation whose peer the open group or a group in flight
+  writes;
 - at a change of tier, and before an operation whose peer is written by a group in flight, the
   engine waits until every group in flight is answered (a barrier), because the operation's peers
   are resolved when it joins a group.
@@ -335,9 +333,10 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         return self._submit(open_writes)
 
     def _group_size(self, tier: int) -> int:
-        """The number of writes at which a group of `tier` closes: an equal share of a small tier.
+        """The number of writes at which a group of `tier` closes.
 
-        A resume keeps full groups: the check of a create refuses the whole open group unsent.
+        A tier too small to fill `concurrency` groups is shared equally between them. A resume keeps
+        `batch_size`: the check of a create refuses the whole open group unsent.
         """
         if self.resume:
             return self.limits.batch_size

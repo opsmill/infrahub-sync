@@ -41,8 +41,6 @@ if TYPE_CHECKING:
 configure_structlog()
 logger = structlog.get_logger(__name__)
 
-# The most transform expressions whose compiled template a process keeps. A sync configuration holds
-# far fewer; the bound limits a process that reads many configurations.
 _COMPILED_TRANSFORMS_KEPT = 1024
 
 
@@ -122,11 +120,7 @@ def new_transform_environment() -> SandboxedNativeEnvironment:
 
 @functools.lru_cache(maxsize=_COMPILED_TRANSFORMS_KEPT)
 def _compiled_transform(transform_expr: str) -> Template:
-    """Compile a transform expression once, and return the same template for every record.
-
-    A template holds nothing of a record: each render has its own context. Both sides of a plan
-    can render one template at the same time.
-    """
+    """Return the compiled template of a transform expression, shared by every record and thread."""
     return new_transform_environment().from_string(transform_expr)
 
 

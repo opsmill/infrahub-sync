@@ -1918,10 +1918,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         (`_TIMESTAMP_FILTER_KW`), the read goes through `client.filters`, which pages the same
         way: `client.all` accepts no filter.
 
-        A destination is read without the ordering of its schema (`order_by`), which Infrahub
-        otherwise computes over every node of the kind for each page. Infrahub then orders the pages
-        by node id, so no node is missed or read twice. A source keeps the ordering of its schema,
-        because the plan lists the operations in the order the source nodes are read.
+        A destination is read without the `order_by` of its schema, which Infrahub computes again
+        for each page. The pages are then ordered by node id, so no node is missed or read twice. A
+        source keeps its `order_by`, which sets the order of the operations in the plan.
 
         Raises:
             ValueError: `limit` or `offset` was given for a parallel read.

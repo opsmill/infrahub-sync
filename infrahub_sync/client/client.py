@@ -135,8 +135,7 @@ _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
 _ERROR_STATUSES = frozenset({401, 403, 404, 409, 410, 413, 422, 503})
 _CONFIG_ERROR_STATUSES = _ERROR_STATUSES | {400}
 _MAX_JSON_BYTES = 16 * 1024 * 1024
-# `GET /runs/{run_id}/plan` returns every operation of a plan in one answer, so this answer has the size limit
-# of a saved plan (`MAX_BUNDLE_BYTES` in `infrahub_sync/product_store/bundle.py`).
+# One answer holds the whole plan: keep equal to `MAX_BUNDLE_BYTES` in `infrahub_sync/product_store/bundle.py`.
 _MAX_PLAN_JSON_BYTES = 128 * 1024 * 1024
 # The health report's `status` that each HTTP status of `GET /health` must carry.
 _HEALTH_STATUS_BY_CODE = {200: "healthy", 503: "unhealthy"}

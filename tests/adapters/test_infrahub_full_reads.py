@@ -436,7 +436,6 @@ def test_a_full_read_through_the_sdk_returns_the_nodes_of_every_page(role: str, 
     assert sorted(item.get_unique_id() for item in adapter.get_all("BenchDevice")) == names
     pages = [call for call in graphql.call_args_list if "offset:" in call.kwargs["query"]]
     assert len(pages) == 7
-    # Every page of a destination, and no page of a source, asks Infrahub not to order the nodes.
     unordered = [call for call in pages if re.search(r"disable:\s*true", call.kwargs["query"])]
     assert len(unordered) == (7 if role == "destination" else 0)
     # A parallel read counts the nodes first, in one more request.
