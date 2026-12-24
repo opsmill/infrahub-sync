@@ -137,7 +137,7 @@ _CONFIG_ERROR_STATUSES = _ERROR_STATUSES | {400}
 _MAX_JSON_BYTES = 16 * 1024 * 1024
 # `GET /runs/{run_id}/plan` returns every operation of a plan in one answer, so this answer has the size limit
 # of a saved plan (`MAX_BUNDLE_BYTES` in `infrahub_sync/product_store/bundle.py`).
-_MAX_PLAN_JSON_BYTES = 64 * 1024 * 1024
+_MAX_PLAN_JSON_BYTES = 128 * 1024 * 1024
 # The health report's `status` that each HTTP status of `GET /health` must carry.
 _HEALTH_STATUS_BY_CODE = {200: "healthy", 503: "unhealthy"}
 _SERVICE_URL_ARG = "service_url"

@@ -59,9 +59,7 @@ The replacement applies to run records, results, links to Prefect flow runs, aud
 
 ## Limits
 
-A saved plan is stored as one checkpoint of at most 64 MiB. A plan that would exceed it is refused at the plan stage, before any write. The number of records that reaches this size is not known.
-
-{/* TODO: the number of records that makes a plan reach 64 MiB. Who can supply it: the maintainers, by measuring a plan. */}
+A saved plan is stored as one checkpoint of at most 128 MiB. A plan that would exceed it is refused at the plan stage, before any write. The number of records that reaches this size depends on the size of each record. See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#size).
 
 ## Databases that an earlier build created
 
@@ -508,7 +506,7 @@ reconciliation required.
 
 ### Storage limits
 
-A bundle is at most 64 MiB and holds at most 1024 members, not counting its manifest. Both
+A bundle is at most 128 MiB and holds at most 1024 members, not counting its manifest. Both
 bounds are enforced on both sides. Writing past either is refused rather than truncated,
 and the size bound is applied to the completed archive, so the ZIP headers and central
 directory count against it exactly as they do when the archive is read back. Every archive

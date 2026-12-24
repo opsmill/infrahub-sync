@@ -71,11 +71,16 @@ upgrade and no return to an earlier release has been verified. See
 
 ## Size
 
-A saved plan is stored as one checkpoint of at most 64 MiB. A plan above that size fails at the plan
-stage, before any write. OpsMill reports that a sync of about 88,000 records stopped before it applied
-anything.
+A saved plan is stored as one checkpoint of at most 128 MiB. A plan above that size fails at the plan
+stage, before any write. The number of records that reaches this size depends on the size of each record:
+the plan of a first sync of about 88,000 records was 66.5 MiB. OpsMill has not run a sync whose plan is
+close to 128 MiB.
 
-The CLI and the Python client read a plan of up to 64 MiB. They refuse any other answer from the Sync API that is larger
-than 16 MiB.
+The CLI and the Python client read a plan of up to 128 MiB. They refuse any other answer from the Sync API that is
+larger than 16 MiB.
 
-{/* TODO: the number of records at which a plan reaches 64 MiB is not known, and the 64 MiB and 16 MiB limits may change before 3.0 (INFP-776). A maintainer of Infrahub Sync can name them. Link "Run large syncs" when it exists. */}
+The Sync API and the client hold the whole plan in memory. In a test with a generated plan of 127 MiB, the
+process that returns the plan used about 1.3 GB of memory, and the process that reads it about 1.1 GB. The
+Sync API uses this memory for each request that reads the plan.
+
+{/* TODO: the 128 MiB and 16 MiB limits may change before 3.0 (INFP-776). Link "Run large syncs" when it exists. */}

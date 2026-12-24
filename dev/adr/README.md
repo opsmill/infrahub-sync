@@ -36,7 +36,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   evidence instead of a retry.
 - [0011 — Internal run bundles are private, uncompressed, and never redacted](0011-internal-run-bundles-are-private-and-byte-stable.md)
   — why stage handoff state is a second artifact class, why its bytes are byte-stable and
-  exempt from redaction, and how an untrusted archive is bounded and validated.
+  exempt from redaction, and how an untrusted archive is bounded and validated. Its amendment of 2026-12-24
+  raises the size limit from 64 MiB to 128 MiB.
 - [0012 — The convergent upsert is the replace-set write](0012-the-convergent-upsert-is-the-replace-set-write.md)
   — **superseded by 0075** — why the targeted relationship flush was deleted, what the live shrink test now pins on the
   Upsert mutation, and the escalation that is unchanged. Supersedes 0003. **Partly amended by 0074.**

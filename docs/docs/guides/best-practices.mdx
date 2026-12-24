@@ -71,11 +71,11 @@ See [Check a schedule](../automated-syncs/manage-schedules.mdx#check-a-schedule-
 
 ## 6. Review a large plan in samples
 
-Infrahub Sync stores each saved plan, with the source snapshots it covers, as one checkpoint of at most 64 MiB. A plan over that size is refused when it is stored, so the plan fails and nothing is written to the destination. The code has no setting to raise the limit. Keep each plan below it by giving each sync configuration fewer kinds or a filter on its records, as in practice 4. See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#size).
+Infrahub Sync stores each saved plan, with the source snapshots it covers, as one checkpoint of at most 128 MiB. A plan over that size is refused when it is stored, so the plan fails and nothing is written to the destination. The code has no setting to raise the limit. Keep each plan below it by giving each sync configuration fewer kinds or a filter on its records, as in practice 4. See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#size).
 
 To review a plan that is too large to read in full, start with the `--samples` option. See [Review the plan](../plan-and-apply/create-review-apply.mdx#review-the-plan).
 
-{/* TODO: the number of records at which a plan reaches 64 MiB depends on the size of each record and is not known. A plan of about 88,000 records was reported as 66.5 MiB, and the platforms page says such a sync stops. The error that a reader sees for an oversized plan is not known. A maintainer can name both (questions 36 to 39). Link the planned page "Run large syncs" when it exists. */}
+{/* TODO: the error that a reader sees for an oversized plan is not known. A maintainer can name it (questions 36 to 39). Link the planned page "Run large syncs" when it exists. */}
 
 ## 7. Treat a one-time migration and a continuous sync differently
 

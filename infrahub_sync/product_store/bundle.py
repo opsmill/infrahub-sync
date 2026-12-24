@@ -51,7 +51,7 @@ __all__ = [
 BUNDLE_FORMAT_VERSION = 1
 BUNDLE_MANIFEST_NAME = "bundle-manifest.json"
 BUNDLE_MEDIA_TYPE = "application/vnd.infrahub-sync.run-bundle.v1+zip"
-MAX_BUNDLE_BYTES = 64 * 1024 * 1024
+MAX_BUNDLE_BYTES = 128 * 1024 * 1024
 # The most members one bundle may hold, not counting the manifest. A checkpoint carries
 # the plan's two or three files plus one Parquet file per extracted resource kind, so this sits far
 # above any real configuration. It exists because the byte bound alone does not bound the
