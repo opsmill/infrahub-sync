@@ -1,0 +1,154 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 147,
+      "method": "get",
+      "params": [
+        {
+          "url": "pm/config/adom/adom-b/obj/dynamic/interface",
+          "range": [
+            0,
+            50
+          ]
+        }
+      ],
+      "session": "<redacted>"
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Date": "<redacted>",
+    "Strict-Transport-Security": "<redacted>",
+    "X-Frame-Options": "<redacted>",
+    "Vary": "<redacted>",
+    "Content-Encoding": "<redacted>",
+    "X-UA-Compatible": "<redacted>",
+    "X-XSS-Protection": "<redacted>",
+    "X-Content-Type-Options": "<redacted>",
+    "Content-Security-Policy": "<redacted>",
+    "Keep-Alive": "<redacted>",
+    "Connection": "<redacted>",
+    "Transfer-Encoding": "<redacted>",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "result": [
+      {
+        "url": "pm/config/adom/adom-b/obj/dynamic/interface",
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "data": [
+          {
+            "dynamic_mapping": null,
+            "oid": 30001,
+            "platform_mapping": [
+              {
+                "egress-shaping-profile": [],
+                "intf-zone": "sample-value",
+                "intrazone-deny": null,
+                "name": "FortiGate-7000E",
+                "oid": 3177
+              }
+            ],
+            "name": "normalized-1",
+            "description": "sample-value",
+            "single-intf": 1,
+            "zone-only": 0,
+            "wildcard": 0,
+            "default-mapping": 0,
+            "defmap-zonemember": [],
+            "defmap-intrazone-deny": null,
+            "egress-shaping-profile": [],
+            "ingress-shaping-profile": [],
+            "color": null
+          },
+          {
+            "dynamic_mapping": [
+              {
+                "_scope": [
+                  {
+                    "name": "value-0803",
+                    "vdom": "name-0007"
+                  }
+                ],
+                "egress-shaping-profile": [],
+                "ingress-shaping-profile": [],
+                "intrazone-deny": null,
+                "local-intf": [
+                  "port1",
+                  "zone-050",
+                  "missing-local",
+                  "port1"
+                ],
+                "oid": 16655
+              },
+              {
+                "_scope": [
+                  {
+                    "name": "value-0803"
+                  }
+                ],
+                "egress-shaping-profile": [],
+                "ingress-shaping-profile": [],
+                "intrazone-deny": null,
+                "local-intf": [
+                  "port1"
+                ],
+                "oid": 16655
+              }
+            ],
+            "oid": 30002,
+            "platform_mapping": null,
+            "name": "normalized-2",
+            "single-intf": 1,
+            "zone-only": 0,
+            "wildcard": 0,
+            "default-mapping": 0,
+            "defmap-zonemember": [],
+            "defmap-intrazone-deny": null,
+            "egress-shaping-profile": [],
+            "ingress-shaping-profile": [],
+            "color": null
+          },
+          {
+            "dynamic_mapping": null,
+            "oid": 30003,
+            "platform_mapping": null,
+            "name": "normalized-3",
+            "single-intf": 1,
+            "zone-only": 0,
+            "wildcard": 0,
+            "default-mapping": 1,
+            "defmap-intf": "wan1",
+            "defmap-zonemember": [],
+            "defmap-intrazone-deny": null,
+            "egress-shaping-profile": [],
+            "ingress-shaping-profile": [],
+            "color": null
+          },
+          {
+            "dynamic_mapping": null,
+            "oid": 30004,
+            "platform_mapping": null,
+            "name": "normalized-4",
+            "single-intf": 1,
+            "zone-only": 0,
+            "wildcard": 0,
+            "default-mapping": 0,
+            "defmap-intf": "wan2",
+            "defmap-zonemember": [],
+            "defmap-intrazone-deny": 0,
+            "egress-shaping-profile": [],
+            "ingress-shaping-profile": [],
+            "color": 0
+          }
+        ]
+      }
+    ],
+    "id": 147
+  }
+}

@@ -1,0 +1,127 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/pblock/blk-common/firewall/policy",
+     "verbose": 1,
+     "option": [
+      "scope member"
+     ],
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/pblock/blk-common/firewall/policy",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "policyid": 100,
+      "uuid": "00000000-0000-4000-8000-000000000069",
+      "action": "accept",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "net-a"
+      ],
+      "dstaddr": [
+       "vip-a"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "HTTP"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "blk-allow",
+      "oid": 1
+     },
+     {
+      "policyid": 101,
+      "uuid": "00000000-0000-4000-8000-000000000070",
+      "action": "deny",
+      "status": "enable",
+      "srcintf": [
+       "normalized-2"
+      ],
+      "dstintf": [
+       "normalized-2"
+      ],
+      "srcaddr": [
+       "all"
+      ],
+      "dstaddr": [
+       "all"
+      ],
+      "srcaddr6": [],
+      "dstaddr6": [],
+      "service": [
+       "PING"
+      ],
+      "schedule": [
+       "always"
+      ],
+      "logtraffic": "utm",
+      "nat": "disable",
+      "groups": [],
+      "users": [],
+      "fsso-groups": [],
+      "srcaddr-negate": "disable",
+      "dstaddr-negate": "disable",
+      "service-negate": "disable",
+      "internet-service": "disable",
+      "internet-service-src": "disable",
+      "internet-service-src-name": [],
+      "internet-service6": "disable",
+      "ip-version-type": "ipv4",
+      "policy-behaviour-type": "standard",
+      "_policy_block": null,
+      "name": "blk-deny",
+      "oid": 2
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

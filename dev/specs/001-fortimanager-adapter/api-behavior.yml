@@ -1,0 +1,375 @@
+---
+# FortiManager JSON-RPC API behavior, read from live captures (FortiManager 7.4, read-only
+# probes). Every request is POST /jsonrpc; `path` is the JSON-RPC `url` parameter.
+# Paging: params[0].range = [offset, count]; a page shorter than count is the last page; a range past
+# the end returns data: [] with status code 0. No Link, rate-limit or Retry-After headers on any answer.
+# Errors come back as HTTP 200 with result[0].status.code != 0. An unknown URL returns -11
+# "No permission for the resource", the same code as a real permission error.
+# A session works only on the network path it logged in on. From a client with several network paths, where each
+# new TCP connection can take another path, a read with the session on another path also returns -11; a new login
+# on that connection returns code 0 and the reads after it return code 0 (read-only test script, 2026-12). The
+# adapter then logs in again once and repeats the read, at most `max_relogins` times per client; a logout of the
+# refused session fails with -11 too, so the adapter does not send one. From a client with one path this never
+# happens.
+# The device record carries its VDOMs inline (`vdom` list), also when `fields` selects other fields.
+# Raw captures stay outside the repository; redacted copies go to tests/fixtures/fortimanagersync/.
+endpoints:
+  - path: sys/status
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: none
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: none
+    filters_supported: []
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: false
+    captures:
+      - sys_status__page1_nofields.json
+      - sys_status__unknown_url.json
+    field_quirks:
+      reference_set: object
+      reference_empty: absent
+      unknown_selected_field: dropped_silently
+    subclass_rows: none
+  - path: dvmdb/adom
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: fields
+    filters_supported:
+      - filter
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: false
+    captures:
+      - dvmdb_adom__page1_nofields.json
+      - dvmdb_adom__page2.json
+      - dvmdb_adom__count.json
+      - dvmdb_adom__fields_selected.json
+      - dvmdb_adom__fields_unknown.json
+      - dvmdb_adom__filter_nomatch.json
+    field_quirks:
+      reference_set: id
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        oid: int
+        uuid: string
+    subclass_rows: none
+  - path: dvmdb/adom/{adom}/device
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: fields
+    filters_supported:
+      - filter
+      - option
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - adom_A__device__page1_nofields.json
+      - adom_A__device__page2.json
+      - adom_A__device__count.json
+      - adom_A__device__get_meta.json
+      - adom_A__device__fields_selected.json
+      - adom_A__device__fields_unknown.json
+      - adom_A__device__filter_nomatch.json
+      - adom_B__device__page1_nofields.json
+      - adom_C__device__page1_nofields.json
+    field_quirks:
+      reference_set: object
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        conn_status: int
+        ha_mode: int
+    subclass_rows: none
+  - path: pm/config/device/{device}/global/system/interface
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all                # about 150 fields per interface
+    field_selection: fields
+    filters_supported:
+      - filter
+      - option                         # option "syntax" returns the attribute definitions
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: false
+    captures:
+      - device_1__interface__page1_nofields.json
+      - device_1__interface__page2.json
+      - device_1__interface__count.json
+      - device_1__interface__fields_selected.json
+      - device_1__interface__fields_unknown.json
+      - device_1__interface__filter_nomatch.json
+      - device_2__interface__page1_nofields.json
+      - device_3__interface__page1_nofields.json
+      - intf_*.json                    # probe of 2026-12-09: syntax, HA and multi-VDOM devices
+    field_quirks:
+      reference_set: id                # interface and member are lists of interface names
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        type: int
+        vdom: list of one string
+        ip: list of two strings (address, netmask)
+      credential_fields: [password, eap-password, pptp-password]
+    subclass_rows: none
+  - path: pm/config/device/{device}/vdom/{vdom}/system/zone
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: fields
+    filters_supported:
+      - filter
+      - option
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - device_1__zone__page1_nofields.json
+      - device_1__zone__page2.json
+      - device_1__zone__count.json
+      - device_1__zone__fields_selected.json
+      - device_1__zone__fields_unknown.json
+      - device_1__zone__filter_nomatch.json
+      - device_2__zone__page1_nofields.json
+      - device_3__zone__page1_nofields.json
+    field_quirks:
+      reference_set: id                # interface is a list of member interface names
+      reference_empty:
+      unknown_selected_field: dropped_silently
+      value_types:
+        intrazone: int
+    subclass_rows: none
+  - path: pm/config/adom/{adom}/obj/dynamic/interface
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: none              # fields did not reliably limit the row (probe report finding 2)
+    filters_supported:
+      - filter
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - adom_A__obj_dynamic_interface__page1_nofields.json
+      - adom_A__obj_dynamic_interface__page2.json
+      - adom_A__obj_dynamic_interface__count.json
+      - adom_A__obj_dynamic_interface__fields_selected.json
+      - adom_A__obj_dynamic_interface__fields_unknown.json
+      - adom_A__obj_dynamic_interface__filter_nomatch.json
+      - adom_B__obj_dynamic_interface__page1_nofields.json
+      - adom_C__obj_dynamic_interface__page1_nofields.json
+      - ni_full_A.json                 # probe of 2026-12-09: every row of the three ADOMs
+      - ni_full_B.json
+      - ni_full_C.json
+    field_quirks:
+      reference_set: id                # local-intf is a list of local interface or zone names
+      reference_empty: null            # dynamic_mapping is null when there is no per-device mapping
+      unknown_selected_field: dropped_silently
+      value_types:
+        default-mapping: int
+        dynamic_mapping: "list of {_scope: [{name, vdom}], local-intf: [name], ...} or null"
+        platform_mapping: "list of {name: platform, intf-zone: name, ...}"
+    subclass_rows: none
+  - path: pm/pkg/adom/{adom}
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all                # packages and folders in one tree; no folder on the live system
+    field_selection: fields            # honored, but the adapter reads the whole node
+    filters_supported:
+      - filter
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true
+    captures:
+      - adom_A__pkg__page1_nofields.json
+      - adom_A__pkg__page2.json
+      - adom_A__pkg__count.json
+      - adom_A__pkg__fields_selected.json
+      - adom_A__pkg__fields_unknown.json
+      - adom_A__pkg__filter_nomatch.json
+      - adom_B__pkg__page1_nofields.json
+      - adom_C__pkg__page1_nofields.json
+      - pkg_tree_A.json                # probe of 2026-12-14: every node of the three ADOMs
+      - pkg_tree_B.json
+      - pkg_tree_C.json
+      - pkg_tree_A_verbose.json        # verbose: 1 returns the same integers
+    field_quirks:
+      reference_set: id                # scope member is a list of {name: device, vdom: name}
+      reference_empty: absent          # scope member is missing on a package with no install target
+      unknown_selected_field: dropped_silently
+      value_types:
+        type: "str: pkg (folder for a folder node, children in subobj)"
+        oid: int
+        "obj ver": int
+        "package settings": "object of ints: central-nat, consolidated-firewall-mode, ngfw-mode, ..."
+        "scope member": "list of {name, vdom}"
+    subclass_rows:
+      discriminator: type
+  - path: pm/config/adom/{adom}/_package/status
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: none                       # one request without range returned every row of the ADOM
+      cursor_param: none
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: none              # not tried
+    filters_supported: []              # not tried
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed for an ADOM without package; not captured
+    captures:
+      - pkg_status_A.json              # probe of 2026-12-14
+      - pkg_status_B.json
+      - pkg_status_C.json
+    field_quirks:
+      reference_set: id                # dev, vdom and pkg are names
+      reference_empty: absent          # an install target can have no row
+      unknown_selected_field: not_tested
+      value_types:
+        dev: str
+        vdom: str
+        pkg: "str: the package name (no folder path seen)"
+        status: "str: installed, modified, conflict, out of sync, unknown"
+        flags: int
+        stype: int
+        type: int
+    subclass_rows: none
+  # Firewall tables (added 2026-12-23). Shapes from anonymized captures of one FortiManager 7.4, kept outside the
+  # repository; tests/fixtures/fortimanagersync/fw_*.json are synthetic copies of those shapes. Not captured: the
+  # answer with verbose 1, policy blocks, an ordinary policy row and _scope.
+  - path: pm/config/adom/{adom}/obj/firewall/{address,addrgrp,address6,addrgrp6,vip,vipgrp,service/custom,service/group}
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: not_used          # the adapter reads whole rows
+    filters_supported: []              # not tried
+    request_options:
+      verbose: 1                       # Fortinet documentation: enum names instead of integers; not captured
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed; not captured
+    captures: []
+    field_quirks:
+      reference_set: id                # member, extip, mappedip, *-portrange are lists of text
+      reference_empty: absent          # a field that is not set is absent; services list them in "unset attrs"
+      unknown_selected_field: not_tested
+      value_types:
+        type: "int without verbose (address: 0, 1, 2, 15, 20 seen; vip: 0)"
+        protocol: "int without verbose (service: 1, 2, 5, 6 seen)"
+        subnet: list of two strings (address, netmask)
+        extip: list of strings, each an address or a range
+        mappedip: list of strings, each an address or a range
+        exclude: int (addrgrp)
+        portforward: int (vip)
+        dynamic_mapping: "list of per-device values, or null"
+    subclass_rows: none
+  - path: pm/config/adom/{adom}/pkg/{package path}/firewall/policy
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: not_used
+    filters_supported: []
+    request_options:
+      verbose: 1
+      option: [scope member]           # without it, no _scope (Install On); captures were taken without it
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed; not captured
+    captures: []
+    field_quirks:
+      reference_set: id                # srcintf, dstintf, srcaddr, dstaddr, service: lists of names
+      reference_empty: absent          # a policy without a name has no name key
+      unknown_selected_field: not_tested
+      value_types:
+        action: int without verbose
+        status: int without verbose
+        logtraffic: int without verbose
+        ip-version-type: "str: ipv4"
+        policy-behaviour-type: "str: standard"
+        _policy_block: "str: block name on a placement row, whose match lists are empty"
+    subclass_rows:
+      discriminator: _policy_block
+  - path: pm/config/adom/{adom}/pblock/{block}/firewall/policy
+    method: POST /jsonrpc, JSON-RPC method get
+    pagination:
+      type: offset
+      cursor_param: range
+      next_link_carries: []
+    required_headers:
+      - Content-Type
+    default_fields: all
+    field_selection: not_used
+    filters_supported: []
+    request_options:
+      verbose: 1
+      option: [scope member]
+    rate_limit:
+      status: none
+      retry_after_header: false
+    empty_result_is_valid: true        # assumed
+    captures: []                       # not captured; assumed to hold package policy rows
+    field_quirks:
+      reference_set: id
+      reference_empty: absent
+      unknown_selected_field: not_tested
+    subclass_rows: none

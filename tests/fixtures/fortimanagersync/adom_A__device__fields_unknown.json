@@ -1,0 +1,123 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 32,
+      "method": "get",
+      "params": [
+        {
+          "url": "dvmdb/adom/adom-a/device",
+          "fields": [
+            "adm_pass",
+            "nosuch_field_zz"
+          ],
+          "range": [
+            0,
+            3
+          ]
+        }
+      ],
+      "session": "<redacted>"
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Date": "<redacted>",
+    "Strict-Transport-Security": "<redacted>",
+    "X-Frame-Options": "<redacted>",
+    "Vary": "<redacted>",
+    "Content-Encoding": "<redacted>",
+    "X-UA-Compatible": "<redacted>",
+    "X-XSS-Protection": "<redacted>",
+    "X-Content-Type-Options": "<redacted>",
+    "Content-Security-Policy": "<redacted>",
+    "Keep-Alive": "<redacted>",
+    "Connection": "<redacted>",
+    "Transfer-Encoding": "<redacted>",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "result": [
+      {
+        "data": [
+          {
+            "adm_pass": "<redacted>",
+            "ha_slave": null,
+            "oid": 10000,
+            "onboard_rule": null,
+            "vdom": [
+              {
+                "comments": "",
+                "devid": "value-0006",
+                "ext_flags": 5,
+                "flags": 1,
+                "name": "name-0007",
+                "node_flags": 65536,
+                "oid": 10001,
+                "opmode": 1,
+                "rtm_prof_id": 0,
+                "status": null,
+                "tab_status": null,
+                "vdom_type": 1,
+                "vpn_id": 0
+              }
+            ]
+          },
+          {
+            "adm_pass": "<redacted>",
+            "ha_slave": [],
+            "oid": 10002,
+            "onboard_rule": null,
+            "vdom": [
+              {
+                "comments": "",
+                "devid": "value-0008",
+                "ext_flags": 5,
+                "flags": 1,
+                "name": "name-0007",
+                "node_flags": 0,
+                "oid": 10001,
+                "opmode": 1,
+                "rtm_prof_id": 0,
+                "status": null,
+                "tab_status": null,
+                "vdom_type": 1,
+                "vpn_id": 0
+              }
+            ]
+          },
+          {
+            "adm_pass": "<redacted>",
+            "ha_slave": null,
+            "oid": 10003,
+            "onboard_rule": null,
+            "vdom": [
+              {
+                "comments": "",
+                "devid": "value-0009",
+                "ext_flags": 5,
+                "flags": 1,
+                "name": "name-0007",
+                "node_flags": 65536,
+                "oid": 10001,
+                "opmode": 1,
+                "rtm_prof_id": 0,
+                "status": null,
+                "tab_status": null,
+                "vdom_type": 1,
+                "vpn_id": 0
+              }
+            ]
+          }
+        ],
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "url": "dvmdb/adom/adom-a/device"
+      }
+    ],
+    "id": 32
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 150,
+      "method": "get",
+      "params": [
+        {
+          "url": "pm/config/device/value-0803/vdom/name-0007/system/zone",
+          "filter": [
+            "name",
+            "==",
+            "value-0003"
+          ],
+          "range": [
+            0,
+            50
+          ]
+        }
+      ],
+      "session": "<redacted>"
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Date": "<redacted>",
+    "Strict-Transport-Security": "<redacted>",
+    "X-Frame-Options": "<redacted>",
+    "Vary": "<redacted>",
+    "Content-Encoding": "<redacted>",
+    "X-UA-Compatible": "<redacted>",
+    "X-XSS-Protection": "<redacted>",
+    "X-Content-Type-Options": "<redacted>",
+    "Content-Security-Policy": "<redacted>",
+    "Keep-Alive": "<redacted>",
+    "Connection": "<redacted>",
+    "Transfer-Encoding": "<redacted>",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "result": [
+      {
+        "url": "pm/config/device/value-0803/vdom/name-0007/system/zone",
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "data": []
+      }
+    ],
+    "id": 150
+  }
+}

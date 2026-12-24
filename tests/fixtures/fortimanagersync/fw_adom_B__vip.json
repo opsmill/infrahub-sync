@@ -1,0 +1,125 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/obj/firewall/vip",
+     "verbose": 1,
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/obj/firewall/vip",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "dynamic_mapping": null,
+      "realservers": null,
+      "name": "vip-a",
+      "type": "static-nat",
+      "extip": [
+       "203.0.113.10"
+      ],
+      "extintf": [
+       "any"
+      ],
+      "mappedip": [
+       "192.0.2.50"
+      ],
+      "portforward": "disable",
+      "id": 0,
+      "arp-reply": "enable",
+      "status": "enable",
+      "uuid": "00000000-0000-4000-8000-000000000031",
+      "comment": "Published server",
+      "oid": 1
+     },
+     {
+      "dynamic_mapping": null,
+      "realservers": null,
+      "name": "vip-range",
+      "type": "static-nat",
+      "extip": [
+       "203.0.113.20-203.0.113.21"
+      ],
+      "extintf": [
+       "any"
+      ],
+      "mappedip": [
+       "192.0.2.60-192.0.2.61",
+       "192.0.2.70"
+      ],
+      "portforward": "disable",
+      "id": 0,
+      "arp-reply": "enable",
+      "status": "enable",
+      "uuid": "00000000-0000-4000-8000-000000000032",
+      "oid": 2
+     },
+     {
+      "dynamic_mapping": null,
+      "realservers": null,
+      "name": "vip-pf",
+      "type": "static-nat",
+      "extip": [
+       "203.0.113.30"
+      ],
+      "extintf": [
+       "any"
+      ],
+      "mappedip": [
+       "192.0.2.80"
+      ],
+      "portforward": "enable",
+      "id": 0,
+      "arp-reply": "enable",
+      "status": "enable",
+      "uuid": "00000000-0000-4000-8000-000000000033",
+      "protocol": "tcp",
+      "extport": "8443",
+      "mappedport": "443",
+      "oid": 3
+     },
+     {
+      "dynamic_mapping": null,
+      "realservers": null,
+      "name": "vip-lb",
+      "type": "load-balance",
+      "extip": [
+       "203.0.113.40"
+      ],
+      "extintf": [
+       "any"
+      ],
+      "mappedip": [],
+      "portforward": "disable",
+      "id": 0,
+      "arp-reply": "enable",
+      "status": "enable",
+      "uuid": "00000000-0000-4000-8000-000000000034",
+      "oid": 4
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}

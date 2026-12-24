@@ -1,0 +1,247 @@
+---
+name: from-fortimanager
+source:
+  name: fortimanagersync
+  settings:
+    url: https://192.0.2.10
+    verify_ssl: true
+    adoms: [adom-a, adom-b, adom-c]
+    page_size: 50
+    timeout: 120
+# Set FORTIMANAGER_USERNAME and FORTIMANAGER_PASSWORD, or FORTIMANAGER_TOKEN.
+# For a certificate from your own CA, set verify_ssl or FORTIMANAGER_CA_BUNDLE to a CA bundle file.
+# Set INFRAHUB_API_TOKEN for the destination.
+destination:
+  name: infrahub
+  settings:
+    url: http://localhost:8000
+order:
+  - SecurityFortimanager
+  - SecurityFortimanagerAdom
+  - NetworkFirewall
+  - NetworkFirewallVdom
+  - NetworkFirewallInterface
+  - NetworkFirewallZone
+  - SecurityNormalizedInterface
+  - SecurityFortigatePolicyPackage
+  - SecurityFirewallAddress
+  - SecurityFirewallVip
+  - SecurityFirewallAddressGroup
+  - SecurityFirewallService
+  - SecurityFirewallServiceGroup
+  - SecurityFirewallInternetService
+  - SecurityFortigateRule
+# Adapt these illustrative kinds and fields to your installed Infrahub schema.
+# This example assumes FortiGate names are unique across the selected ADOMs.
+schema_mapping:
+  - name: SecurityFortimanager
+    mapping: status
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: Hostname
+  - name: SecurityFortimanagerAdom
+    mapping: adom
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: name
+  - name: NetworkFirewall
+    mapping: device
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: name
+      - name: adom
+        mapping: adom
+        reference: SecurityFortimanagerAdom
+      - name: ha_mode
+        mapping: ha_mode
+  - name: NetworkFirewallVdom
+    mapping: vdom
+    identifiers: [device, name]
+    fields:
+      - name: name
+        mapping: name
+      - name: device
+        mapping: device
+        reference: NetworkFirewall
+      - name: adom
+        mapping: adom
+        reference: SecurityFortimanagerAdom
+  - name: NetworkFirewallInterface
+    mapping: interface
+    identifiers: [vdom, name]
+    transforms:
+      - field: vdom_key
+        expression: "{{ vdom | fmg_keys(device) | first }}"
+    fields:
+      - name: name
+        mapping: name
+      - name: vdom
+        mapping: vdom_key
+        reference: NetworkFirewallVdom
+      - name: type
+        mapping: type
+  - name: NetworkFirewallZone
+    mapping: zone
+    identifiers: [vdom, name]
+    transforms:
+      - field: vdom_key
+        expression: "{{ [vdom] | fmg_keys(device) | first }}"
+      - field: member_keys
+        expression: "{{ interface | fmg_keys(device ~ '__' ~ vdom) | sort(case_sensitive=True) }}"
+    fields:
+      - name: name
+        mapping: name
+      - name: vdom
+        mapping: vdom_key
+        reference: NetworkFirewallVdom
+      - name: interfaces
+        mapping: member_keys
+        reference: NetworkFirewallInterface
+      - name: intrazone
+        mapping: intrazone
+  - name: SecurityNormalizedInterface
+    mapping: normalized_interface
+    identifiers: [adom, name]
+    transforms:
+      - field: default_local_name
+        expression: "{{ record.get('defmap-intf') if record.get('default-mapping') == 1 else None }}"
+      - field: interface_keys
+        expression: "{{ mapped_interfaces | map('join', '__') | sort(case_sensitive=True) }}"
+      - field: zone_keys
+        expression: "{{ mapped_zones | map('join', '__') | sort(case_sensitive=True) }}"
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: default_mapping, mapping: default_local_name}
+      - {name: interfaces, mapping: interface_keys, reference: NetworkFirewallInterface}
+      - {name: device_zones, mapping: zone_keys, reference: NetworkFirewallZone}
+  - name: SecurityFortigatePolicyPackage
+    mapping: package
+    identifiers: [name]
+    transforms:
+      - field: package_name
+        expression: "{{ path }} ({{ adom }})"
+      - field: central_nat_on
+        expression: "{{ (record.get('package settings') or {}).get('central-nat') == 1 }}"
+      - field: ngfw
+        expression: "{{ {0: 'profile_based', 1: 'policy_based'}.get((record.get('package settings') or {}).get('ngfw-mode'), 'profile_based') }}"
+      - field: consolidated_on
+        expression: "{{ (record.get('package settings') or {}).get('consolidated-firewall-mode') == 1 }}"
+      - field: vdom_keys
+        expression: "{{ protected_vdoms | map('join', '__') | sort(case_sensitive=True) }}"
+    fields:
+      - {name: name, mapping: package_name}
+      - {name: external_id, mapping: path}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: folder_path, mapping: folder_path}
+      - {name: central_nat, mapping: central_nat_on}
+      - {name: ngfw_mode, mapping: ngfw}
+      - {name: consolidated_firewall_mode, mapping: consolidated_on}
+      - {name: protects, mapping: vdom_keys, reference: NetworkFirewallVdom}
+  # Objects and rules: a key of an object is `<ADOM name>__<object name>`. A relationship whose peers have several
+  # kinds (addresses, address groups, VIPs) names one kind in `reference`; `order` loads every peer kind first.
+  - name: SecurityFirewallAddress
+    mapping: address
+    identifiers: [adom, name]
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: address_type, mapping: address_type}
+      - {name: prefix, mapping: prefix}
+      - {name: address, mapping: address}
+      - {name: start_address, mapping: start_address}
+      - {name: end_address, mapping: end_address}
+      - {name: fqdn, mapping: fqdn}
+  - name: SecurityFirewallVip
+    mapping: vip
+    identifiers: [adom, name]
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: external_ip, mapping: external_ip}
+      - {name: mapped_ip, mapping: mapped_ip}
+  - name: SecurityFirewallAddressGroup
+    mapping: address_group
+    identifiers: [adom, name]
+    transforms:
+      - field: member_keys
+        expression: "{{ members | fmg_keys(adom) | sort(case_sensitive=True) }}"
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: members, mapping: member_keys, reference: SecurityFirewallAddress}
+  - name: SecurityFirewallService
+    mapping: service
+    identifiers: [adom, name]
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: protocol, mapping: service_protocol}
+      - {name: tcp_ports, mapping: tcp_ports}
+      - {name: udp_ports, mapping: udp_ports}
+      - {name: icmp_type, mapping: icmp_type}
+      - {name: predefined, mapping: predefined}
+  - name: SecurityFirewallServiceGroup
+    mapping: service_group
+    identifiers: [adom, name]
+    transforms:
+      - field: member_keys
+        expression: "{{ members | fmg_keys(adom) | sort(case_sensitive=True) }}"
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: members, mapping: member_keys, reference: SecurityFirewallService}
+  - name: SecurityFirewallInternetService
+    mapping: internet_service
+    identifiers: [adom, name]
+    fields:
+      - {name: name, mapping: name}
+      - {name: adom, mapping: adom, reference: SecurityFortimanagerAdom}
+      - {name: fortinet_id, mapping: fortinet_id}
+  - name: SecurityFortigateRule
+    mapping: policy
+    identifiers: [enforcement_point, name]
+    transforms:
+      - field: package_key
+        expression: "{{ package_path }} ({{ adom }})"
+      - field: vdom_keys
+        expression: "{{ install_on | map('join', '__') | sort(case_sensitive=True) }}"
+      - field: source_interface_keys
+        expression: "{{ source_interfaces | fmg_keys(adom) | sort(case_sensitive=True) }}"
+      - field: destination_interface_keys
+        expression: "{{ destination_interfaces | fmg_keys(adom) | sort(case_sensitive=True) }}"
+      - field: service_keys
+        expression: "{{ services | fmg_keys(adom) | sort(case_sensitive=True) }}"
+      - field: source_keys
+        expression: "{{ sources | fmg_keys(adom) | sort(case_sensitive=True) }}"
+      - field: destination_keys
+        expression: "{{ destinations | fmg_keys(adom) | sort(case_sensitive=True) }}"
+    fields:
+      - {name: name, mapping: rule_name}
+      - {name: enforcement_point, mapping: package_key, reference: SecurityFortigatePolicyPackage}
+      - {name: order, mapping: order}
+      - {name: policy_id, mapping: policyid}
+      - {name: action, mapping: rule_action}
+      - {name: enabled, mapping: enabled}
+      - {name: status, static: active}
+      - {name: comments, mapping: comments}
+      - {name: section, mapping: section}
+      - {name: schedule, mapping: schedule_name}
+      - {name: log_traffic, mapping: log_traffic}
+      - {name: av_profile, mapping: av_profile}
+      - {name: ips_sensor, mapping: ips_sensor}
+      - {name: webfilter_profile, mapping: webfilter_profile}
+      - {name: application_list, mapping: application_list}
+      - {name: ssl_ssh_profile, mapping: ssl_ssh_profile}
+      - {name: profile_group, mapping: profile_group}
+      - {name: nat, mapping: nat_enabled}
+      - {name: fortimanager_uuid, mapping: uuid}
+      - {name: install_on, mapping: vdom_keys, reference: NetworkFirewallVdom}
+      - {name: source_interfaces, mapping: source_interface_keys, reference: SecurityNormalizedInterface}
+      - {name: destination_interfaces, mapping: destination_interface_keys, reference: SecurityNormalizedInterface}
+      - {name: services, mapping: service_keys, reference: SecurityFirewallService}
+      - {name: sources, mapping: source_keys, reference: SecurityFirewallAddress}
+      - {name: destinations, mapping: destination_keys, reference: SecurityFirewallAddress}

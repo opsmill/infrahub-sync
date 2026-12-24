@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "https://fortimanager.example/jsonrpc",
+    "body": {
+      "id": 1,
+      "method": "get",
+      "params": [
+        {
+          "url": "pm/pkg/adom/adom-c",
+          "range": [
+            0,
+            50
+          ]
+        }
+      ]
+    }
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "id": 1,
+    "result": [
+      {
+        "data": [],
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "url": "pm/pkg/adom/adom-c"
+      }
+    ]
+  }
+}

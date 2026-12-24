@@ -1,0 +1,50 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "https://fortimanager.example/jsonrpc",
+  "body": {
+   "id": 1,
+   "method": "get",
+   "params": [
+    {
+     "url": "pm/config/adom/adom-b/obj/firewall/vipgrp",
+     "verbose": 1,
+     "range": [
+      0,
+      50
+     ]
+    }
+   ]
+  }
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "result": [
+   {
+    "url": "pm/config/adom/adom-b/obj/firewall/vipgrp",
+    "status": {
+     "code": 0,
+     "message": "OK"
+    },
+    "data": [
+     {
+      "dynamic_mapping": null,
+      "name": "vipgrp-a",
+      "interface": [
+       "any"
+      ],
+      "member": [
+       "vip-a"
+      ],
+      "uuid": "00000000-0000-4000-8000-000000000030",
+      "oid": 1
+     }
+    ]
+   }
+  ],
+  "id": 1
+ }
+}
