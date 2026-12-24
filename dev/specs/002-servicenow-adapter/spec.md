@@ -1,0 +1,111 @@
+# Feature specification: ServiceNow source adapter
+
+**Created**: 2026-12-24
+
+**Status**: Draft
+
+**Request**: "sync the services themselves if it's possible, the idea is not to have a first draft but have a fully working adapter"
+
+A network team keeps its sites, devices, IP addresses and services in the ServiceNow CMDB, and builds its
+automation on Infrahub. The team wants the same records in Infrahub, with their relationships, without typing them
+again. The adapter reads ServiceNow and never writes to it. Writing to ServiceNow is a later piece of work.
+
+## What the team can do
+
+### 1. Bring the inventory into Infrahub
+
+The team names the ServiceNow tables to read in a sync project, runs `diff` to view what would change, and runs `sync`.
+
+1. **Given** a CMDB with network devices, servers, locations, companies and product models, **when** the team runs
+   `sync`, **then** Infrahub holds a node for each record, with its peers.
+2. **Given** a sync that has finished, **when** the team runs `diff` and nothing changed in ServiceNow, **then** the diff is
+   empty.
+3. **Given** a location with a contact, **when** the team maps `contact.email`, **then** the location node holds the email
+   address of the contact.
+
+### 2. View which devices a service depends on
+
+1. **Given** application services linked to devices and servers in `svc_ci_assoc`, **when** the team runs `sync`, **then** each
+   application service node has these devices and servers as peers.
+2. **Given** CI relationships in `cmdb_rel_ci`, **when** the team runs `sync`, **then** a relationship node links the two items,
+   with the type that ServiceNow gives.
+
+### 3. Read any other table through the config
+
+1. **Given** a table that the example does not use, including a custom one, **when** the team adds it to `schema_mapping`,
+   **then** its records load with no change to the adapter.
+
+### 4. Learn about bad data before it reaches Infrahub
+
+1. **Given** records with duplicate identifiers, missing values or references to deleted records, **when** the team runs
+   `diff`, **then** one error lists the records of that mapping, with their `sys_id` and the reason.
+2. **Given** a misspelled field in a query, **when** the team runs `diff`, **then** the run stops. ServiceNow itself
+   ignores the condition and returns the other rows.
+
+## Endpoints
+
+The adapter reads one endpoint per table, `GET /api/now/table/<table>`. [`api-behavior.yml`](api-behavior.yml) holds one entry
+for each table of the example, and names the captures that show the behavior.
+
+| Data | Table |
+| --- | --- |
+| Companies and manufacturers | `core_company` |
+| Users, groups and group members | `sys_user`, `sys_user_group`, `sys_user_grmember` |
+| Locations | `cmn_location` |
+| Product models | `cmdb_model` |
+| Network devices, with switches, routers and firewalls | `cmdb_ci_netgear` |
+| Servers, with Linux and Windows servers | `cmdb_ci_server` |
+| Interfaces | `cmdb_ci_network_adapter` |
+| IP networks and IP addresses | `cmdb_ci_ip_network`, `cmdb_ci_ip_address` |
+| Business services, application services, service offerings | `cmdb_ci_service_business`, `cmdb_ci_service_auto`, `service_offering` |
+| Business applications | `cmdb_ci_business_app` |
+| Links between services and CIs, and between CIs | `svc_ci_assoc`, `cmdb_rel_ci` |
+
+## Requirements
+
+"Behavior file" is [`api-behavior.yml`](api-behavior.yml). The tests are in `tests/adapters/test_servicenow.py` (A) and
+`tests/adapters/test_servicenow_client.py` (C).
+
+| ID | Requirement | Source | Test |
+| --- | --- | --- | --- |
+| FR-001 | Read every page by following the `rel="next"` link as captured | Behavior file, `pagination` | C `test_page_two_of_a_filtered_read_keeps_the_filter` |
+| FR-002 | Refuse a next link to another host, and a next link that repeats | `pagination` | C `test_a_next_link_to_another_host_is_refused`, `test_a_next_link_that_repeats_stops_the_run` |
+| FR-003 | Continue after a page with fewer rows than the limit, or none | `cmdb_model_hidden_rows.json` | C `test_a_short_page_does_not_end_the_read` |
+| FR-004 | Order each read by `sys_id`, and read a table again when rows were deleted during the read | Live run: rows moved between pages while the table changed | C `test_a_table_that_loses_rows_during_the_read_is_read_again` |
+| FR-005 | Warn when the account cannot read some rows, and stop when it can read none | `sys_dictionary_no_readable_rows.json` | C `test_rows_that_the_account_cannot_read_are_reported`, `test_a_table_with_no_readable_row_stops_the_run` |
+| FR-006 | Stop when a field of the config, including a field of a query, is in no row | `cmn_location_unknown_field.json`, `cmn_location_unknown_query_field.json` | C `test_an_unknown_selected_field_stops_the_run`, `test_an_unknown_field_in_a_query_stops_the_run`, `test_a_query_with_no_result_is_checked_on_one_row` |
+| FR-007 | Accept an empty table | Behavior file, `empty_result_is_valid` | C `test_an_empty_table_is_valid` |
+| FR-008 | Stop when an answer is not a complete list of rows | Documentation; not captured | C `test_an_incomplete_answer_is_not_an_empty_table` |
+| FR-009 | Retry 429, 502, 503, 504 and dropped or timed-out connections, five times in total, after `Retry-After` or a delay of at most 60 s | Default retry policy, `rate_limit` | C `test_statuses_and_connection_failures_share_one_retry_budget`, `test_without_a_usable_retry_after_the_delay_is_capped` |
+| FR-010 | Stop with the reset time when `Retry-After` is above `max_retry_after`, 300 s by default | `cmdb_ci_netgear_429.json` | C `test_a_long_retry_after_stops_the_run_with_the_reset_time`, `test_the_retry_after_limit_is_a_setting` |
+| FR-011 | Do not retry a TLS error or a refused request | Default retry policy | C `test_a_tls_error_is_not_retried`, `test_a_refused_request_is_not_retried` |
+| FR-012 | Read the credentials from the environment, send them over HTTPS only, and keep them out of errors and logs | Repository rules | C `test_missing_credentials_name_the_variable`, `test_invalid_settings_are_refused`, `test_an_error_does_not_show_the_credentials`, `test_logs_hold_no_credentials` |
+| FR-013 | Refuse an unknown setting, an option for no schema mapping and a wrong `order` before the first request | Skill rule on settings | A `test_a_wrong_config_is_refused_before_the_first_request`, `test_building_the_adapter_sends_no_request` |
+| FR-014 | Select only the fields that the mapping, its filters and its transforms read | `field_selection` | A `test_only_the_mapped_fields_are_selected`, `test_filters_and_transforms_select_the_fields_that_they_read` |
+| FR-015 | Read a table and query that several mappings use once | Skill rule on settings | A `test_a_table_that_two_mappings_use_is_read_once` |
+| FR-016 | Map a field of a referenced record with a dotted name, and the label of a value with `.display_value` | Request: the contact of a location | A `test_a_location_holds_the_name_and_email_of_its_contact`, `test_a_device_holds_labels_peers_and_its_address` |
+| FR-017 | Load a relationship from a link table | `svc_ci_assoc`, `sys_user_grmember` | A `test_group_members_come_from_the_link_table`, `test_an_application_service_refers_to_configuration_items_of_several_kinds` |
+| FR-018 | Resolve a reference to a generic among all loaded kinds | `cmdb_rel_ci` | A `test_relationships_link_two_loaded_items` |
+| FR-019 | Load a parent before its children in a kind that refers to itself | Infrahub writes in load order | A `test_locations_load_after_their_parent`, `test_locations_that_are_their_own_ancestors_are_reported` |
+| FR-020 | List all records of a mapping that cannot be loaded in one error, or skip them when the config says so | User story 4 | A `test_records_with_the_same_identifiers_are_all_reported`, `test_invalid_records_can_be_skipped` |
+| FR-021 | Let the config choose what a reference to a record that is not loaded does: `fail`, `drop` or `skip` | Live run: demo records refer to deleted companies | A `test_the_policy_for_unresolved_references` |
+| FR-022 | Refuse to be a destination, and refuse writes | Request: source only | A `test_the_adapter_is_a_source_only` |
+| FR-023 | The shipped example and its generated models give an empty second diff | Skill rule on the shipped config | A `test_second_diff_of_the_shipped_example_is_empty` |
+
+## Decisions
+
+- **`sys_id` is the identifier in the example.** Names are not unique in a CMDB: the test data holds one "Server Room" per
+  site. A renamed record updates its node. A team that wants names as identifiers changes the `human_friendly_id` of its schema
+  and the `identifiers` of the mapping together.
+- **The run stops on an unknown field.** The captures show HTTP 200 for it, so the adapter compares the fields of the
+  rows with the fields it asked for.
+- **A page size of 1000.** On the test instance, 1000 rows of `cmdb_ci_netgear` took about 1 s, and 2000 rows took the same time.
+- **Retry limit.** `max_retry_after` keeps the default of 300 s. A team with an hourly limit can raise it in the config.
+
+## Not covered
+
+- Writing to ServiceNow.
+- Reading only the records changed since the last run: every run reads the tables in full.
+- Deleting a node when its record was deleted in ServiceNow, because the Infrahub destination of infrahub-sync does not delete.
+- Authentication other than a user name and a password.
+- `cmdb_ci_vlan` does not exist on the test instance (`table_400_invalid.json`), so no VLAN table is in the example.
