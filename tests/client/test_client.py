@@ -42,6 +42,7 @@ from infrahub_sync.client import (
     TransportError,
     VerifyRunRequest,
 )
+from infrahub_sync.product_store.bundle import MAX_BUNDLE_BYTES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -726,6 +727,32 @@ def test_json_response_over_16_mib_is_a_protocol_error() -> None:
         client.list_configs()
     assert raised.value.operation == "list_configs"
     assert raised.value.status == 200
+
+
+def _plan_client(content: bytes) -> SyncClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        return httpx.Response(200, content=content, headers={"Content-Type": "application/json"})
+
+    return SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+
+
+def _padded_plan(size: int) -> bytes:
+    return json.dumps(_plan_response()).encode().ljust(size)
+
+
+def test_get_plan_reads_an_answer_of_the_size_limit_of_a_saved_plan() -> None:
+    plan = _plan_client(_padded_plan(MAX_BUNDLE_BYTES)).get_plan("run-1")
+
+    assert plan.checksum == _plan_response()["checksum"]
+
+
+def test_get_plan_refuses_an_answer_over_the_size_limit_of_a_saved_plan() -> None:
+    with pytest.raises(ProtocolError) as raised:
+        _plan_client(_padded_plan(MAX_BUNDLE_BYTES + 1)).get_plan("run-1")
+
+    assert raised.value.operation == "get_plan"
 
 
 def test_partial_execution_terminal_fields_are_a_protocol_error() -> None:

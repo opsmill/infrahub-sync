@@ -50,9 +50,7 @@ with SyncClient.from_environment(timeout=30) as client:
 
 `from_environment()` raises `ClientInputError` when the address or the token is empty. To pass them yourself, call `SyncClient("https://sync.example.com", token, timeout=30)`. The client adds `/api` to the address, and accepts an address that already ends in `/api`. `timeout` is the limit of one request in seconds, not of a sync.
 
-The client verifies TLS certificates and does not follow redirects. Use HTTPS across networks that you do not trust, because HTTP does not encrypt the token. The client refuses a reply larger than 16 MiB with `ProtocolError`. `get_plan` returns every operation of a plan in one reply, so a very large plan can reach that limit.
-
-{/* TODO: state the number of operations at which a plan reply reaches 16 MiB. Not known; a saved plan has its own limit of 64 MiB. Who can supply it: the maintainers. */}
+The client verifies TLS certificates and does not follow redirects. Use HTTPS across networks that you do not trust, because HTTP does not encrypt the token. The client refuses a reply larger than 16 MiB with `ProtocolError`. The limit of `get_plan` is 64 MiB, the size limit of a saved plan, because it returns every operation of a plan in one reply.
 
 `get_health()` needs no token. It returns a report for a `200` answer, and for a `503` answer that carries an unhealthy report. Read `health.status` (`healthy` or `unhealthy`), `health.dependencies` and `health.workers` to find the cause. The client raises `APIError` for a `503` answer without a report.
 

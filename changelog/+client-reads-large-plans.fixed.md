@@ -1,0 +1,1 @@
+The CLI and the Python client now read a plan answer of up to 64 MiB, the size limit of a saved plan, so `infrahub-sync plan` and `infrahub-sync runs plan` print the summary and the checksum of a large plan. Before, they refused an answer larger than 16 MiB, although the plan was saved.
