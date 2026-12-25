@@ -1,0 +1,130 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_vm_instance?sysparm_query=ORDERBYsys_id&sysparm_fields=cpus%2Cdisks_size%2Cinstall_status%2Cmemory%2Cname%2Cserver%2Cstate%2Csys_id%2Cvm_inst_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "3"
+ },
+ "body": {
+  "result": [
+   {
+    "server": {
+     "display_value": "ihs-ams01-lnx-00017",
+     "value": "009003f0e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "006502c3e5a1c0dee5a1c0dee5a1c0de",
+     "value": "006502c3e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "memory": {
+     "display_value": "8,192",
+     "value": "8192"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cpus": {
+     "display_value": "4",
+     "value": "4"
+    },
+    "vm_inst_id": {
+     "display_value": "vm-0001",
+     "value": "vm-0001"
+    },
+    "name": {
+     "display_value": "ihs-ams01-vm-1",
+     "value": "ihs-ams01-vm-1"
+    },
+    "disks_size": {
+     "display_value": "100",
+     "value": "100"
+    },
+    "state": {
+     "display_value": "On",
+     "value": "on"
+    }
+   },
+   {
+    "server": {
+     "display_value": "ihs-ams01-lnx-00016",
+     "value": "00f2069ee5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00cc0594e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00cc0594e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "memory": {
+     "display_value": "8,192",
+     "value": "8192"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cpus": {
+     "display_value": "4",
+     "value": "4"
+    },
+    "vm_inst_id": {
+     "display_value": "vm-0000",
+     "value": "vm-0000"
+    },
+    "name": {
+     "display_value": "ihs-ams01-vm-0",
+     "value": "ihs-ams01-vm-0"
+    },
+    "disks_size": {
+     "display_value": "100",
+     "value": "100"
+    },
+    "state": {
+     "display_value": "On",
+     "value": "on"
+    }
+   },
+   {
+    "server": {
+     "display_value": "",
+     "value": ""
+    },
+    "sys_id": {
+     "display_value": "010d075be5a1c0dee5a1c0dee5a1c0de",
+     "value": "010d075be5a1c0dee5a1c0dee5a1c0de"
+    },
+    "memory": {
+     "display_value": "8,192",
+     "value": "8192"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cpus": {
+     "display_value": "4",
+     "value": "4"
+    },
+    "vm_inst_id": {
+     "display_value": "vm-0002",
+     "value": "vm-0002"
+    },
+    "name": {
+     "display_value": "ihs-ams01-vm-2",
+     "value": "ihs-ams01-vm-2"
+    },
+    "disks_size": {
+     "display_value": "100",
+     "value": "100"
+    },
+    "state": {
+     "display_value": "On",
+     "value": "on"
+    }
+   }
+  ]
+ }
+}

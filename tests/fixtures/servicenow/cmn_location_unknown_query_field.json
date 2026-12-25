@@ -1,0 +1,19 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmn_location?sysparm_query=nmae%3Dihs&sysparm_fields=sys_id&sysparm_limit=1"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "1"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "0082038ee5a1c0dee5a1c0dee5a1c0de"
+   }
+  ]
+ }
+}

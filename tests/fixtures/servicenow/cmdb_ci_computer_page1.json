@@ -1,0 +1,178 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_computer?sysparm_query=sys_class_name%3Dcmdb_ci_computer%5EORDERBYsys_id&sysparm_fields=assigned_to%2Ccpu_count%2Cinstall_status%2Clocation%2Cmanufacturer%2Cmodel_id%2Cname%2Cos%2Cos_version%2Cram%2Cserial_number%2Csys_class_name%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "3"
+ },
+ "body": {
+  "result": [
+   {
+    "os": {
+     "display_value": null,
+     "value": ""
+    },
+    "os_version": {
+     "display_value": "10.0",
+     "value": "10.0"
+    },
+    "serial_number": {
+     "display_value": "IHSX00000",
+     "value": "IHSX00000"
+    },
+    "model_id": {
+     "display_value": "",
+     "value": ""
+    },
+    "sys_class_name": {
+     "display_value": "Computer",
+     "value": "cmdb_ci_computer"
+    },
+    "cpu_count": {
+     "display_value": "1",
+     "value": "1"
+    },
+    "manufacturer": {
+     "display_value": "ihs Northnet",
+     "value": "01130785e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "000f0069e5a1c0dee5a1c0dee5a1c0de",
+     "value": "000f0069e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-pc-0",
+     "value": "ihs-ams01-pc-0"
+    },
+    "location": {
+     "display_value": "ihs Server Room",
+     "value": "00ba0516e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "assigned_to": {
+     "display_value": "Ihs User000",
+     "value": "00df0619e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "ram": {
+     "display_value": "16,384",
+     "value": "16384"
+    }
+   },
+   {
+    "os": {
+     "display_value": null,
+     "value": ""
+    },
+    "os_version": {
+     "display_value": "10.0",
+     "value": "10.0"
+    },
+    "serial_number": {
+     "display_value": "IHSX00001",
+     "value": "IHSX00001"
+    },
+    "model_id": {
+     "display_value": "",
+     "value": ""
+    },
+    "sys_class_name": {
+     "display_value": "Computer",
+     "value": "cmdb_ci_computer"
+    },
+    "cpu_count": {
+     "display_value": "1",
+     "value": "1"
+    },
+    "manufacturer": {
+     "display_value": "ihs Northnet",
+     "value": "01130785e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "008b03cde5a1c0dee5a1c0dee5a1c0de",
+     "value": "008b03cde5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-pc-1",
+     "value": "ihs-ams01-pc-1"
+    },
+    "location": {
+     "display_value": "ihs Server Room",
+     "value": "00ba0516e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "assigned_to": {
+     "display_value": "Ihs User001",
+     "value": "006c02f4e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "ram": {
+     "display_value": "16,384",
+     "value": "16384"
+    }
+   },
+   {
+    "os": {
+     "display_value": null,
+     "value": ""
+    },
+    "os_version": {
+     "display_value": "10.0",
+     "value": "10.0"
+    },
+    "serial_number": {
+     "display_value": "IHSX00002",
+     "value": "IHSX00002"
+    },
+    "model_id": {
+     "display_value": "",
+     "value": ""
+    },
+    "sys_class_name": {
+     "display_value": "Computer",
+     "value": "cmdb_ci_computer"
+    },
+    "cpu_count": {
+     "display_value": "1",
+     "value": "1"
+    },
+    "manufacturer": {
+     "display_value": "ihs Northnet",
+     "value": "01130785e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00930405e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00930405e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-pc-2",
+     "value": "ihs-ams01-pc-2"
+    },
+    "location": {
+     "display_value": "ihs Server Room",
+     "value": "00ba0516e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "assigned_to": {
+     "display_value": "Ihs User002",
+     "value": "006d02fbe5a1c0dee5a1c0dee5a1c0de"
+    },
+    "ram": {
+     "display_value": "16,384",
+     "value": "16384"
+    }
+   }
+  ]
+ }
+}

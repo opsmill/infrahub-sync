@@ -1,0 +1,77 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_model?sysparm_query=ORDERBYsys_id&sysparm_fields=display_name%2Cmanufacturer%2Cmodel_number%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "Link": "<https://example.service-now.com/api/now/table/cmdb_model?sysparm_query=ORDERBYsys_id&sysparm_fields=display_name%2Cmanufacturer%2Cmodel_number%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/cmdb_model?sysparm_query=ORDERBYsys_id&sysparm_fields=display_name%2Cmanufacturer%2Cmodel_number%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"next\",<https://example.service-now.com/api/now/table/cmdb_model?sysparm_query=ORDERBYsys_id&sysparm_fields=display_name%2Cmanufacturer%2Cmodel_number%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"last\"",
+  "X-Total-Count": "16"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "004401dce5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "FW-300",
+    "display_name": "ihs Eastbridge ihs Eastbridge FW-300",
+    "manufacturer": "00d205bee5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "004a0206e5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "SRV-400",
+    "display_name": "ihs Northnet ihs Northnet SRV-400",
+    "manufacturer": "01130785e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00530245e5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "RT-200",
+    "display_name": "ihs Westgate ihs Westgate RT-200",
+    "manufacturer": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "0096041ae5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "SRV-400",
+    "display_name": "ihs Westgate ihs Westgate SRV-400",
+    "manufacturer": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00980428e5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "SRV-400",
+    "display_name": "ihs Eastbridge ihs Eastbridge SRV-400",
+    "manufacturer": "00d205bee5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "009d044be5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "RT-200",
+    "display_name": "ihs Northnet ihs Northnet RT-200",
+    "manufacturer": "01130785e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "009e0452e5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "SW-100",
+    "display_name": "ihs Westgate ihs Westgate SW-100",
+    "manufacturer": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00c9057fe5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "SW-100",
+    "display_name": "ihs Eastbridge ihs Eastbridge SW-100",
+    "manufacturer": "00d205bee5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00cf05a9e5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "SW-100",
+    "display_name": "ihs Northnet ihs Northnet SW-100",
+    "manufacturer": "01130785e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00fc06e4e5a1c0dee5a1c0dee5a1c0de",
+    "model_number": "SW-100",
+    "display_name": "ihs Southlink ihs Southlink SW-100",
+    "manufacturer": "00d605dae5a1c0dee5a1c0dee5a1c0de"
+   }
+  ]
+ }
+}

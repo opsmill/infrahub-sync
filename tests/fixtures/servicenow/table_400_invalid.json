@@ -1,0 +1,18 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_vlan?sysparm_limit=1"
+ },
+ "status": 400,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true"
+ },
+ "body": {
+  "error": {
+   "message": "Invalid table cmdb_ci_vlan",
+   "detail": null
+  },
+  "status": "failure"
+ }
+}

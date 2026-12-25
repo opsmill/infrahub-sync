@@ -1,0 +1,16 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/sys_dictionary?sysparm_query=ORDERBYsys_id&sysparm_fields=sys_id&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "Link": "<https://example.service-now.com/api/now/table/sys_dictionary?sysparm_query=ORDERBYsys_id&sysparm_fields=sys_id&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/sys_dictionary?sysparm_query=ORDERBYsys_id&sysparm_fields=sys_id&sysparm_limit=10&sysparm_offset=10>;rel=\"next\",<https://example.service-now.com/api/now/table/sys_dictionary?sysparm_query=ORDERBYsys_id&sysparm_fields=sys_id&sysparm_limit=10&sysparm_offset=160500>;rel=\"last\"",
+  "X-Total-Count": "160506"
+ },
+ "body": {
+  "result": []
+ }
+}

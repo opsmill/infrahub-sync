@@ -1,0 +1,264 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_server?sysparm_query=ORDERBYsys_id&sysparm_fields=cpu_count%2Cinstall_status%2Cip_address%2Clocation%2Cmanufacturer%2Cmodel_id%2Cname%2Cos%2Cos_version%2Cram%2Cserial_number%2Csupport_group%2Csys_class_name%2Csys_id%2Cvirtual&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "4"
+ },
+ "body": {
+  "result": [
+   {
+    "virtual": {
+     "display_value": "false",
+     "value": "false"
+    },
+    "os": {
+     "display_value": "Linux Red Hat",
+     "value": "Linux Red Hat"
+    },
+    "os_version": {
+     "display_value": "9.4",
+     "value": "9.4"
+    },
+    "serial_number": {
+     "display_value": "IHS00000017",
+     "value": "IHS00000017"
+    },
+    "ip_address": {
+     "display_value": "10.128.0.27",
+     "value": "10.128.0.27"
+    },
+    "model_id": {
+     "display_value": "ihs Eastbridge ihs Eastbridge SRV-400",
+     "value": "00980428e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_class_name": {
+     "display_value": "Linux Server",
+     "value": "cmdb_ci_linux_server"
+    },
+    "cpu_count": {
+     "display_value": "2",
+     "value": "2"
+    },
+    "manufacturer": {
+     "display_value": "ihs Eastbridge",
+     "value": "00d205bee5a1c0dee5a1c0dee5a1c0de"
+    },
+    "support_group": {
+     "display_value": "ihs Network Team 17",
+     "value": "00a10467e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "009003f0e5a1c0dee5a1c0dee5a1c0de",
+     "value": "009003f0e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-lnx-00017",
+     "value": "ihs-ams01-lnx-00017"
+    },
+    "location": {
+     "display_value": "ihs Server Room",
+     "value": "00ba0516e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "ram": {
+     "display_value": "65,536",
+     "value": "65536"
+    }
+   },
+   {
+    "virtual": {
+     "display_value": "false",
+     "value": "false"
+    },
+    "os": {
+     "display_value": null,
+     "value": ""
+    },
+    "os_version": {
+     "display_value": "10.0",
+     "value": "10.0"
+    },
+    "serial_number": {
+     "display_value": "IHS00000018",
+     "value": "IHS00000018"
+    },
+    "ip_address": {
+     "display_value": "10.128.0.28",
+     "value": "10.128.0.28"
+    },
+    "model_id": {
+     "display_value": "ihs Southlink ihs Southlink SRV-400",
+     "value": "01080738e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_class_name": {
+     "display_value": "Windows Server",
+     "value": "cmdb_ci_win_server"
+    },
+    "cpu_count": {
+     "display_value": "2",
+     "value": "2"
+    },
+    "manufacturer": {
+     "display_value": "ihs Southlink",
+     "value": "00d605dae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "support_group": {
+     "display_value": "ihs Network Team 18",
+     "value": "005b027de5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00c2054ee5a1c0dee5a1c0dee5a1c0de",
+     "value": "00c2054ee5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-win-00018",
+     "value": "ihs-ams01-win-00018"
+    },
+    "location": {
+     "display_value": "ihs Amsterdam Site 01",
+     "value": "004101c7e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "ram": {
+     "display_value": "65,536",
+     "value": "65536"
+    }
+   },
+   {
+    "virtual": {
+     "display_value": "false",
+     "value": "false"
+    },
+    "os": {
+     "display_value": null,
+     "value": ""
+    },
+    "os_version": {
+     "display_value": "10.0",
+     "value": "10.0"
+    },
+    "serial_number": {
+     "display_value": "IHS00000019",
+     "value": "IHS00000019"
+    },
+    "ip_address": {
+     "display_value": "10.128.0.29",
+     "value": "10.128.0.29"
+    },
+    "model_id": {
+     "display_value": "ihs Westgate ihs Westgate SRV-400",
+     "value": "0096041ae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_class_name": {
+     "display_value": "Windows Server",
+     "value": "cmdb_ci_win_server"
+    },
+    "cpu_count": {
+     "display_value": "2",
+     "value": "2"
+    },
+    "manufacturer": {
+     "display_value": "ihs Westgate",
+     "value": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "support_group": {
+     "display_value": "ihs Network Team 19",
+     "value": "010a0746e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00e9065fe5a1c0dee5a1c0dee5a1c0de",
+     "value": "00e9065fe5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-win-00019",
+     "value": "ihs-ams01-win-00019"
+    },
+    "location": {
+     "display_value": "ihs Server Room",
+     "value": "00ba0516e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "ram": {
+     "display_value": "65,536",
+     "value": "65536"
+    }
+   },
+   {
+    "virtual": {
+     "display_value": "false",
+     "value": "false"
+    },
+    "os": {
+     "display_value": "Linux Red Hat",
+     "value": "Linux Red Hat"
+    },
+    "os_version": {
+     "display_value": "9.4",
+     "value": "9.4"
+    },
+    "serial_number": {
+     "display_value": "IHS00000016",
+     "value": "IHS00000016"
+    },
+    "ip_address": {
+     "display_value": "10.128.0.26",
+     "value": "10.128.0.26"
+    },
+    "model_id": {
+     "display_value": "ihs Northnet ihs Northnet SRV-400",
+     "value": "004a0206e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_class_name": {
+     "display_value": "Linux Server",
+     "value": "cmdb_ci_linux_server"
+    },
+    "cpu_count": {
+     "display_value": "2",
+     "value": "2"
+    },
+    "manufacturer": {
+     "display_value": "ihs Northnet",
+     "value": "01130785e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "support_group": {
+     "display_value": "ihs Network Team 16",
+     "value": "0112077ee5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00f2069ee5a1c0dee5a1c0dee5a1c0de",
+     "value": "00f2069ee5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-lnx-00016",
+     "value": "ihs-ams01-lnx-00016"
+    },
+    "location": {
+     "display_value": "ihs Amsterdam Site 01",
+     "value": "004101c7e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "ram": {
+     "display_value": "65,536",
+     "value": "65536"
+    }
+   }
+  ]
+ }
+}

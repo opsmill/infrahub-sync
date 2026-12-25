@@ -1,0 +1,86 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/sys_user?sysparm_query=sys_id%3E00ae04c2e5a1c0dee5a1c0dee5a1c0de%5EORDERBYsys_id&sysparm_fields=active%2Cemail%2Cname%2Csys_id%2Cuser_name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "10"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "00af04c9e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user005",
+    "name": "Ihs User005",
+    "active": "true",
+    "email": "ihs.user005@example.com"
+   },
+   {
+    "sys_id": "00b004d0e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user006",
+    "name": "Ihs User006",
+    "active": "true",
+    "email": "ihs.user006@example.com"
+   },
+   {
+    "sys_id": "00b80508e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user016",
+    "name": "Ihs User016",
+    "active": "true",
+    "email": "ihs.user016@example.com"
+   },
+   {
+    "sys_id": "00be0532e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user015",
+    "name": "Ihs User015",
+    "active": "true",
+    "email": "ihs.user015@example.com"
+   },
+   {
+    "sys_id": "00bf0539e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user019",
+    "name": "Ihs User019",
+    "active": "false",
+    "email": "ihs.user019@example.com"
+   },
+   {
+    "sys_id": "00df0619e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user000",
+    "name": "Ihs User000",
+    "active": "true",
+    "email": "ihs.user000@example.com"
+   },
+   {
+    "sys_id": "00e4063ce5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user009",
+    "name": "Ihs User009",
+    "active": "false",
+    "email": "ihs.user009@example.com"
+   },
+   {
+    "sys_id": "00ea0666e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user017",
+    "name": "Ihs User017",
+    "active": "true",
+    "email": "ihs.user017@example.com"
+   },
+   {
+    "sys_id": "00eb066de5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user013",
+    "name": "Ihs User013",
+    "active": "true",
+    "email": "ihs.user013@example.com"
+   },
+   {
+    "sys_id": "00f306a5e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user018",
+    "name": "Ihs User018",
+    "active": "true",
+    "email": "ihs.user018@example.com"
+   }
+  ]
+ }
+}

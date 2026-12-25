@@ -1,0 +1,87 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/sys_user?sysparm_query=ORDERBYsys_id&sysparm_fields=active%2Cemail%2Cname%2Csys_id%2Cuser_name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "Link": "<https://example.service-now.com/api/now/table/sys_user?sysparm_query=ORDERBYsys_id&sysparm_fields=active%2Cemail%2Cname%2Csys_id%2Cuser_name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=0>;rel=\"first\",<https://example.service-now.com/api/now/table/sys_user?sysparm_query=ORDERBYsys_id&sysparm_fields=active%2Cemail%2Cname%2Csys_id%2Cuser_name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"next\",<https://example.service-now.com/api/now/table/sys_user?sysparm_query=ORDERBYsys_id&sysparm_fields=active%2Cemail%2Cname%2Csys_id%2Cuser_name&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10&sysparm_offset=10>;rel=\"last\"",
+  "X-Total-Count": "20"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "00010007e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user007",
+    "name": "Ihs User007",
+    "active": "true",
+    "email": "ihs.user007@example.com"
+   },
+   {
+    "sys_id": "003b019de5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user010",
+    "name": "Ihs User010",
+    "active": "true",
+    "email": "ihs.user010@example.com"
+   },
+   {
+    "sys_id": "006b02ede5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user008",
+    "name": "Ihs User008",
+    "active": "true",
+    "email": "ihs.user008@example.com"
+   },
+   {
+    "sys_id": "006c02f4e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user001",
+    "name": "Ihs User001",
+    "active": "true",
+    "email": "ihs.user001@example.com"
+   },
+   {
+    "sys_id": "006d02fbe5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user002",
+    "name": "Ihs User002",
+    "active": "true",
+    "email": "ihs.user002@example.com"
+   },
+   {
+    "sys_id": "007a0356e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user012",
+    "name": "Ihs User012",
+    "active": "true",
+    "email": "ihs.user012@example.com"
+   },
+   {
+    "sys_id": "00810387e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user014",
+    "name": "Ihs User014",
+    "active": "true",
+    "email": "ihs.user014@example.com"
+   },
+   {
+    "sys_id": "008d03dbe5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user011",
+    "name": "Ihs User011",
+    "active": "true",
+    "email": "ihs.user011@example.com"
+   },
+   {
+    "sys_id": "00a9049fe5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user004",
+    "name": "Ihs User004",
+    "active": "true",
+    "email": "ihs.user004@example.com"
+   },
+   {
+    "sys_id": "00ae04c2e5a1c0dee5a1c0dee5a1c0de",
+    "user_name": "ihs.user003",
+    "name": "Ihs User003",
+    "active": "true",
+    "email": "ihs.user003@example.com"
+   }
+  ]
+ }
+}

@@ -1,0 +1,236 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_network_adapter?sysparm_query=sys_id%3E00a70491e5a1c0dee5a1c0dee5a1c0de%5EORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cmac_address%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "10"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": {
+     "display_value": "00ab04ade5a1c0dee5a1c0dee5a1c0de",
+     "value": "00ab04ade5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00008",
+     "value": "00f00690e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:08:00",
+     "value": "02:00:00:00:08:00"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/1",
+     "value": "GigabitEthernet1/0/1"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00d405cce5a1c0dee5a1c0dee5a1c0de",
+     "value": "00d405cce5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00004",
+     "value": "00bc0524e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:04:00",
+     "value": "02:00:00:00:04:00"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/1",
+     "value": "GigabitEthernet1/0/1"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00d505d3e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00d505d3e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00006",
+     "value": "00f806c8e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:06:01",
+     "value": "02:00:00:00:06:01"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/2",
+     "value": "GigabitEthernet1/0/2"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00d905efe5a1c0dee5a1c0dee5a1c0de",
+     "value": "00d905efe5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00002",
+     "value": "008a03c6e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:02:01",
+     "value": "02:00:00:00:02:01"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/2",
+     "value": "GigabitEthernet1/0/2"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00da05f6e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00da05f6e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00005",
+     "value": "00c30555e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:05:00",
+     "value": "02:00:00:00:05:00"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/1",
+     "value": "GigabitEthernet1/0/1"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00e50643e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00e50643e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-duplicate-0",
+     "value": "003f01b9e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:07:00",
+     "value": "02:00:00:00:07:00"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/1",
+     "value": "GigabitEthernet1/0/1"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "0109073fe5a1c0dee5a1c0dee5a1c0de",
+     "value": "0109073fe5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00003",
+     "value": "00bb051de5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:03:00",
+     "value": "02:00:00:00:03:00"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/1",
+     "value": "GigabitEthernet1/0/1"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "010f0769e5a1c0dee5a1c0dee5a1c0de",
+     "value": "010f0769e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00002",
+     "value": "008a03c6e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:02:00",
+     "value": "02:00:00:00:02:00"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/1",
+     "value": "GigabitEthernet1/0/1"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "01100770e5a1c0dee5a1c0dee5a1c0de",
+     "value": "01100770e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00004",
+     "value": "00bc0524e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:04:01",
+     "value": "02:00:00:00:04:01"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/2",
+     "value": "GigabitEthernet1/0/2"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "01110777e5a1c0dee5a1c0dee5a1c0de",
+     "value": "01110777e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00001",
+     "value": "0039018fe5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "02:00:00:00:01:01",
+     "value": "02:00:00:00:01:01"
+    },
+    "name": {
+     "display_value": "GigabitEthernet1/0/2",
+     "value": "GigabitEthernet1/0/2"
+    }
+   }
+  ]
+ }
+}

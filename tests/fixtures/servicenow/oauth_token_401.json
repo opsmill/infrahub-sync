@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/oauth_token.do"
+  },
+  "status": 401,
+  "headers": {
+    "Content-Type": "application/json;charset=utf-8"
+  },
+  "body": {
+    "error_description": "access_denied",
+    "error": "server_error"
+  }
+}

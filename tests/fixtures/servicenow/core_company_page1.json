@@ -1,0 +1,58 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/core_company?sysparm_query=ORDERBYsys_id&sysparm_fields=customer%2Cmanufacturer%2Cname%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "7"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "0059026fe5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Customer 1",
+    "customer": "true",
+    "manufacturer": "false"
+   },
+   {
+    "sys_id": "005c0284e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Westgate",
+    "customer": "false",
+    "manufacturer": "true"
+   },
+   {
+    "sys_id": "00a30475e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Customer 0",
+    "customer": "true",
+    "manufacturer": "false"
+   },
+   {
+    "sys_id": "00a50483e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Customer 2",
+    "customer": "true",
+    "manufacturer": "false"
+   },
+   {
+    "sys_id": "00d205bee5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Eastbridge",
+    "customer": "false",
+    "manufacturer": "true"
+   },
+   {
+    "sys_id": "00d605dae5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Southlink",
+    "customer": "false",
+    "manufacturer": "true"
+   },
+   {
+    "sys_id": "01130785e5a1c0dee5a1c0dee5a1c0de",
+    "name": "ihs Northnet",
+    "customer": "false",
+    "manufacturer": "true"
+   }
+  ]
+ }
+}

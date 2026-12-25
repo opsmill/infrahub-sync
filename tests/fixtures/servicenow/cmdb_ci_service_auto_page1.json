@@ -1,0 +1,166 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_service_auto?sysparm_query=ORDERBYsys_id&sysparm_fields=busines_criticality%2Cenvironment%2Cname%2Coperational_status%2Cowned_by%2Csupport_group%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "5"
+ },
+ "body": {
+  "result": [
+   {
+    "support_group": {
+     "display_value": "ihs Network Team 00",
+     "value": "00ca0586e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00380188e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00380188e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "environment": {
+     "display_value": "Production",
+     "value": "Production"
+    },
+    "busines_criticality": {
+     "display_value": "1 - most critical",
+     "value": "1 - most critical"
+    },
+    "operational_status": {
+     "display_value": "Operational",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs Application Service 000",
+     "value": "ihs Application Service 000"
+    },
+    "owned_by": {
+     "display_value": "Ihs User000",
+     "value": "00df0619e5a1c0dee5a1c0dee5a1c0de"
+    }
+   },
+   {
+    "support_group": {
+     "display_value": "ihs Network Team 01",
+     "value": "009b043de5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "003e01b2e5a1c0dee5a1c0dee5a1c0de",
+     "value": "003e01b2e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "environment": {
+     "display_value": "Test",
+     "value": "Test"
+    },
+    "busines_criticality": {
+     "display_value": "2 - somewhat critical",
+     "value": "2 - somewhat critical"
+    },
+    "operational_status": {
+     "display_value": "Operational",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs Application Service 001",
+     "value": "ihs Application Service 001"
+    },
+    "owned_by": {
+     "display_value": "Ihs User001",
+     "value": "006c02f4e5a1c0dee5a1c0dee5a1c0de"
+    }
+   },
+   {
+    "support_group": {
+     "display_value": "ihs Network Team 04",
+     "value": "01070731e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "008503a3e5a1c0dee5a1c0dee5a1c0de",
+     "value": "008503a3e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "environment": {
+     "display_value": "Production",
+     "value": "Production"
+    },
+    "busines_criticality": {
+     "display_value": "1 - most critical",
+     "value": "1 - most critical"
+    },
+    "operational_status": {
+     "display_value": "Operational",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs Application Service 004",
+     "value": "ihs Application Service 004"
+    },
+    "owned_by": {
+     "display_value": "Ihs User004",
+     "value": "00a9049fe5a1c0dee5a1c0dee5a1c0de"
+    }
+   },
+   {
+    "support_group": {
+     "display_value": "ihs Network Team 02",
+     "value": "00fa06d6e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "008f03e9e5a1c0dee5a1c0dee5a1c0de",
+     "value": "008f03e9e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "environment": {
+     "display_value": "Production",
+     "value": "Production"
+    },
+    "busines_criticality": {
+     "display_value": "3 - less critical",
+     "value": "3 - less critical"
+    },
+    "operational_status": {
+     "display_value": "Operational",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs Application Service 002",
+     "value": "ihs Application Service 002"
+    },
+    "owned_by": {
+     "display_value": "Ihs User002",
+     "value": "006d02fbe5a1c0dee5a1c0dee5a1c0de"
+    }
+   },
+   {
+    "support_group": {
+     "display_value": "ihs Network Team 03",
+     "value": "00db05fde5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00c10547e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00c10547e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "environment": {
+     "display_value": "Test",
+     "value": "Test"
+    },
+    "busines_criticality": {
+     "display_value": "4 - not critical",
+     "value": "4 - not critical"
+    },
+    "operational_status": {
+     "display_value": "Operational",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs Application Service 003",
+     "value": "ihs Application Service 003"
+    },
+    "owned_by": {
+     "display_value": "Ihs User003",
+     "value": "00ae04c2e5a1c0dee5a1c0dee5a1c0de"
+    }
+   }
+  ]
+ }
+}

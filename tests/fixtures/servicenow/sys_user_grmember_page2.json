@@ -1,0 +1,66 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/sys_user_grmember?sysparm_query=sys_id%3E00770341e5a1c0dee5a1c0dee5a1c0de%5EORDERBYsys_id&sysparm_fields=group%2Csys_id%2Cuser&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "10"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "00ac04b4e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00ae04c2e5a1c0dee5a1c0dee5a1c0de",
+    "group": "00db05fde5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00b104d7e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00a9049fe5a1c0dee5a1c0dee5a1c0de",
+    "group": "01070731e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00b204dee5a1c0dee5a1c0dee5a1c0de",
+    "user": "00010007e5a1c0dee5a1c0dee5a1c0de",
+    "group": "00cd059be5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00b504f3e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00810387e5a1c0dee5a1c0dee5a1c0de",
+    "group": "006102a7e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00b604fae5a1c0dee5a1c0dee5a1c0de",
+    "user": "006b02ede5a1c0dee5a1c0dee5a1c0de",
+    "group": "00c80578e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00b70501e5a1c0dee5a1c0dee5a1c0de",
+    "user": "008d03dbe5a1c0dee5a1c0dee5a1c0de",
+    "group": "00d105b7e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00de0612e5a1c0dee5a1c0dee5a1c0de",
+    "user": "007a0356e5a1c0dee5a1c0dee5a1c0de",
+    "group": "00a80498e5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00e10627e5a1c0dee5a1c0dee5a1c0de",
+    "user": "00e4063ce5a1c0dee5a1c0dee5a1c0de",
+    "group": "0099042fe5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00e30635e5a1c0dee5a1c0dee5a1c0de",
+    "user": "006c02f4e5a1c0dee5a1c0dee5a1c0de",
+    "group": "009b043de5a1c0dee5a1c0dee5a1c0de"
+   },
+   {
+    "sys_id": "00e6064ae5a1c0dee5a1c0dee5a1c0de",
+    "user": "00be0532e5a1c0dee5a1c0dee5a1c0de",
+    "group": "00a00460e5a1c0dee5a1c0dee5a1c0de"
+   }
+  ]
+ }
+}

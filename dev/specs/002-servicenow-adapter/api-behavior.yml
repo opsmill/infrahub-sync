@@ -1,0 +1,1028 @@
+---
+# Behavior of the ServiceNow Table API, read from responses captured on 2026-12-24 and 2026-12-25 with the read-only
+# integration account. The captures are in tests/fixtures/servicenow/.
+#
+# - The requests without field selection and with an unknown field were sent to every endpoint. Only those
+#   of cmn_location are kept as fixtures.
+# - reference_set is `object` ({"link", "value"}) unless the request sends sysparm_exclude_reference_link=true,
+#   as the adapter does: then it is the sys_id. With sysparm_display_value=all, every field is an object
+#   ({"display_value", "value"}). An empty reference is "" in the first two forms.
+# - A field that does not exist is ignored in sysparm_query too: the condition is dropped and the other rows come back
+#   (cmn_location_unknown_query_field.json).
+# - A page holds fewer rows than sysparm_limit when the account cannot read some of them, while X-Total-Count counts
+#   them (cmdb_model_hidden_rows.json, sys_dictionary_no_readable_rows.json).
+# - The 429 was captured on an earlier instance. Its message says that the limit covers the whole Table API
+#   (cmdb_ci_netgear_429.json).
+# - The token endpoint is POST /oauth_token.do. The instance gave a token for the client credentials grant and for the
+#   password grant (oauth_token_client_credentials.json, oauth_token_password.json). It refuses an unknown client, and a
+#   grant type that it does not allow, with the same HTTP 401 (oauth_token_401.json). The Table API refuses an invalid
+#   or expired token with HTTP 401 (table_401_bearer.json).
+# - sys_class_nameNOT INSTANCEOF is ignored: the query returns every row. sys_class_name=<table> selects one class.
+# - Refused requests: table_401.json, cmdb_rel_person_403.json, table_400_invalid.json.
+endpoints:
+  - path: /api/now/table/cmdb_ci_appl
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_appl_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_business_app
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_business_app_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_cluster
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_cluster_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_cluster_node
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_cluster_node_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_computer
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_computer_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_computer_room
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_computer_room_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_database
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_database_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_datacenter
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_datacenter_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_ip_address
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_ip_address_page1.json
+      - cmdb_ci_ip_address_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_ip_network
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_ip_network_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_msd
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_msd_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_netgear
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      status: 429
+      retry_after_header: true
+      reset_header: X-RateLimit-Reset
+      limit_header: X-RateLimit-Limit
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_netgear_429.json
+      - cmdb_ci_netgear_page1.json
+      - cmdb_ci_netgear_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_network_adapter
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_network_adapter_page1.json
+      - cmdb_ci_network_adapter_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_printer
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_printer_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_rack
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_rack_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_server
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_server_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_service
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_service_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_service_auto
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_service_auto_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_service_business
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_service_business_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_storage_device
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_storage_device_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_ups
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_ups_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_ci_vm_instance
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_ci_vm_instance_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_model
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_model_hidden_rows.json
+      - cmdb_model_page1.json
+      - cmdb_model_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/cmdb_rel_ci
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmdb_rel_ci_page1.json
+      - cmdb_rel_ci_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows: none
+  - path: /api/now/table/cmn_location
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - cmn_location_all_fields.json
+      - cmn_location_empty.json
+      - cmn_location_one_row.json
+      - cmn_location_page1.json
+      - cmn_location_reference_links.json
+      - cmn_location_unknown_field.json
+      - cmn_location_unknown_query_field.json
+      - table_401.json
+      - table_401_bearer.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows: none
+  - path: /api/now/table/core_company
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - core_company_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/dscy_router_interface
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - dscy_router_interface_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/dscy_switchport
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - dscy_switchport_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/service_offering
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - service_offering_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/svc_ci_assoc
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - svc_ci_assoc_page1.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows: none
+  - path: /api/now/table/sys_user
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - sys_user_page1.json
+      - sys_user_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows:
+      discriminator: sys_class_name
+  - path: /api/now/table/sys_user_grmember
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - sys_user_grmember_page1.json
+      - sys_user_grmember_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows: none
+  - path: /api/now/table/sys_user_group
+    method: GET
+    pagination:
+      type: link_header
+      cursor_param: sysparm_offset
+      next_link_carries:
+        - sysparm_limit
+        - sysparm_query
+        - sysparm_fields
+        - sysparm_display_value
+        - sysparm_exclude_reference_link
+      total_header: X-Total-Count
+    required_headers:
+      - Accept
+    default_fields: all
+    field_selection: sysparm_fields
+    filters_supported:
+      - sysparm_query
+    rate_limit:
+      observed: false
+    empty_result_is_valid: true
+    captures:
+      - sys_user_group_page1.json
+      - sys_user_group_page2.json
+    field_quirks:
+      reference_set: object
+      reference_empty: empty_string
+      unknown_selected_field: dropped_silently
+      value_types: string
+    subclass_rows: none

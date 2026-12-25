@@ -1,0 +1,84 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_appl?sysparm_query=ORDERBYsys_id&sysparm_fields=install_status%2Cname%2Csupport_group%2Csys_class_name%2Csys_id%2Ctcp_port%2Cused_for%2Cversion&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "2"
+ },
+ "body": {
+  "result": [
+   {
+    "tcp_port": {
+     "display_value": "",
+     "value": ""
+    },
+    "support_group": {
+     "display_value": "",
+     "value": ""
+    },
+    "sys_id": {
+     "display_value": "002300f5e5a1c0dee5a1c0dee5a1c0de",
+     "value": "002300f5e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs application",
+     "value": "ihs application"
+    },
+    "used_for": {
+     "display_value": "Production",
+     "value": "Production"
+    },
+    "version": {
+     "display_value": "1.0",
+     "value": "1.0"
+    },
+    "sys_class_name": {
+     "display_value": "Application",
+     "value": "cmdb_ci_appl"
+    }
+   },
+   {
+    "tcp_port": {
+     "display_value": "443",
+     "value": "443"
+    },
+    "support_group": {
+     "display_value": "ihs Network Team 01",
+     "value": "009b043de5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "00750333e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00750333e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs web server",
+     "value": "ihs web server"
+    },
+    "used_for": {
+     "display_value": "Production",
+     "value": "Production"
+    },
+    "version": {
+     "display_value": "2.4",
+     "value": "2.4"
+    },
+    "sys_class_name": {
+     "display_value": "Web Server",
+     "value": "cmdb_ci_web_server"
+    }
+   }
+  ]
+ }
+}

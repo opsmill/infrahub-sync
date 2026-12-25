@@ -1,0 +1,46 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_ip_address?sysparm_query=ip_addressISNOTEMPTY%5Esys_id%3E00c00540e5a1c0dee5a1c0dee5a1c0de%5EORDERBYsys_id&sysparm_fields=ip_address%2Cnetmask%2Cnic%2Csys_id&sysparm_display_value=false&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "5"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": "00c6056ae5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "005d028be5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.11"
+   },
+   {
+    "sys_id": "00ed067be5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "00da05f6e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.15"
+   },
+   {
+    "sys_id": "00f506b3e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "00a70491e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.16"
+   },
+   {
+    "sys_id": "00f606bae5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "255.255.255.0",
+    "nic": "010f0769e5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "10.128.0.12"
+   },
+   {
+    "sys_id": "00ff06f9e5a1c0dee5a1c0dee5a1c0de",
+    "netmask": "64",
+    "nic": "00d405cce5a1c0dee5a1c0dee5a1c0de",
+    "ip_address": "2001:db8::5"
+   }
+  ]
+ }
+}
