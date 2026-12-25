@@ -5,8 +5,9 @@
 dispatching thread and forms groups of creates and updates:
 
 - a recorded delete is recorded as skipped and does not close a group;
-- a group closes at `batch_size` operations, at a change of tier, before an operation sent
-  alone, and before an operation whose peer the open group or a group in flight writes;
+- a group closes at the group size of its tier (`_group_size`), at a change of tier, before an
+  operation sent alone, and before an operation whose peer the open group or a group in flight
+  writes;
 - at a change of tier, and before an operation whose peer is written by a group in flight, the
   engine waits until every group in flight is answered (a barrier), because the operation's peers
   are resolved when it joins a group.
@@ -43,7 +44,9 @@ returned, so the caller releases the write lock only after that wait.
 
 from __future__ import annotations
 
+import math
 import threading
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from functools import partial
@@ -213,6 +216,7 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
         self.writes_before = [0]
         for operation in operations:
             self.writes_before.append(self.writes_before[-1] + (operation.action != "delete"))
+        self.tier_writes = Counter(operation.tier for operation in operations[first:] if operation.action != "delete")
         self.applied: dict[int, str] = {}
         self.failed: dict[int, FailedOperation] = {}
         self.unconfirmed: dict[int, str] = {}
@@ -321,12 +325,23 @@ class _GroupedApply:  # pylint: disable=too-many-instance-attributes  # the stat
             else:
                 open_writes.append(write)
                 reason = None
-                if len(open_writes) >= self.limits.batch_size:
+                if len(open_writes) >= self._group_size(operation.tier):
                     reason = self._submit(open_writes)
                     open_writes = []
             if reason is not None:
                 return reason
         return self._submit(open_writes)
+
+    def _group_size(self, tier: int) -> int:
+        """The number of writes at which a group of `tier` closes.
+
+        A tier too small to fill `concurrency` groups is divided between at most that many. A resume
+        keeps `batch_size`: the check of a create refuses the whole open group unsent.
+        """
+        if self.resume:
+            return self.limits.batch_size
+        share = math.ceil(self.tier_writes[tier] / self.limits.concurrency)
+        return min(self.limits.batch_size, share)
 
     def _prepare(
         self, index: int, operation: PlannedOperation, open_writes: Sequence[PreparedWrite]

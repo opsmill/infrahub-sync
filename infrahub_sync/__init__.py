@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
 import operator
 import re
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
     from diffsync.store import BaseStore
+    from jinja2 import Template
 
     from infrahub_sync.cache.cursors import CursorState
     from infrahub_sync.load_report import LoadReportReason
@@ -38,6 +40,8 @@ if TYPE_CHECKING:
 # Every module's `structlog` logger is delivered through standard `logging`; see `infrahub_sync/log.py`.
 configure_structlog()
 logger = structlog.get_logger(__name__)
+
+_COMPILED_TRANSFORMS_KEPT = 1024
 
 
 class SandboxedNativeEnvironment(ImmutableSandboxedEnvironment):
@@ -112,6 +116,12 @@ def new_transform_environment() -> SandboxedNativeEnvironment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
+
+
+@functools.lru_cache(maxsize=_COMPILED_TRANSFORMS_KEPT)
+def _compiled_transform(transform_expr: str) -> Template:
+    """Return the compiled template of a transform expression, shared by every record and thread."""
+    return new_transform_environment().from_string(transform_expr)
 
 
 class TransformError(ValueError):
@@ -1169,15 +1179,14 @@ class DiffSyncModelMixin:
         attributes, unsafe callables or mutating methods.
         """
         try:
-            native_env = new_transform_environment()
-
-            # Allow subclasses to add custom filters
             add_custom_filters: Callable[..., None] | None = getattr(cls, "_add_custom_filters", None)
-            if add_custom_filters is not None:
+            if add_custom_filters is None:
+                template = _compiled_transform(transform_expr)
+            else:
+                # The hook receives the record, so its filters can differ for each record.
+                native_env = new_transform_environment()
                 add_custom_filters(native_env, item)
-
-            # Compile the template with the native env
-            template = native_env.from_string(transform_expr)
+                template = native_env.from_string(transform_expr)
 
             # Render with the item as context → returns a native Python value
             transformed_value = template.render(**item)

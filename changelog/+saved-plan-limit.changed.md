@@ -1,0 +1,1 @@
+A saved plan can now be up to 128 MiB. The limit was 64 MiB, and a plan above it failed before any write. The Sync API and the client hold the whole plan in memory: about 1.3 GB and 1.1 GB for a plan of 127 MiB in a test.

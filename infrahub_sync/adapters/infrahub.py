@@ -34,6 +34,7 @@ from infrahub_sdk.exceptions import (
 from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.graphql.renderers import render_input_block, render_query_block, render_variables_to_string
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
+from infrahub_sdk.types import Order
 from infrahub_sdk.utils import decode_json
 from packaging.version import InvalidVersion, Version
 
@@ -1917,9 +1918,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         (`_TIMESTAMP_FILTER_KW`), the read goes through `client.filters`, which pages the same
         way: `client.all` accepts no filter.
 
+        A destination is read without the `order_by` of its schema, which Infrahub computes again
+        for each page. The pages are then ordered by node id, so no node is missed or read twice. A
+        source keeps its `order_by`.
+
         Raises:
             ValueError: `limit` or `offset` was given for a parallel read.
         """
+        if self.target == "destination":
+            kwargs.setdefault("order", Order(disable=True))
         parallel: dict[str, Any] = {}
         if self.parallel_reads:
             if kwargs.get("limit") is not None or kwargs.get("offset") is not None:

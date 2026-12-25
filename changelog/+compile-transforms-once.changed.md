@@ -1,0 +1,1 @@
+A plan now compiles each transform expression of a sync configuration once instead of once for each record, so reading a source with many records takes less time. An adapter that registers custom Jinja filters, such as the ACI adapter, still compiles its expressions for each record.
