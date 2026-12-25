@@ -59,6 +59,12 @@ for each table of the example, and names the captures that show the behavior.
 | IP networks and IP addresses | `cmdb_ci_ip_network`, `cmdb_ci_ip_address` |
 | Business services, application services, service offerings | `cmdb_ci_service_business`, `cmdb_ci_service_auto`, `service_offering` |
 | Business applications | `cmdb_ci_business_app` |
+| Data centers, computer rooms, racks | `cmdb_ci_datacenter`, `cmdb_ci_computer_room`, `cmdb_ci_rack` |
+| Computers, storage, UPS, printers | `cmdb_ci_computer`, `cmdb_ci_storage_device`, `cmdb_ci_msd`, `cmdb_ci_ups`, `cmdb_ci_printer` |
+| Virtual machines, clusters and their nodes | `cmdb_ci_vm_instance`, `cmdb_ci_cluster`, `cmdb_ci_cluster_node` |
+| Databases and applications | `cmdb_ci_database`, `cmdb_ci_appl` |
+| Switch ports and router interfaces | `dscy_switchport`, `dscy_router_interface` |
+| Services of the base table | `cmdb_ci_service` |
 | Links between services and CIs, and between CIs | `svc_ci_assoc`, `cmdb_rel_ci` |
 
 ## Requirements

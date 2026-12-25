@@ -217,8 +217,56 @@ def test_relationships_link_two_loaded_items(models: ModuleType) -> None:
     source = make_source(models)
     source.load()
     relationships = records(source, "ServicenowRelationship")
-    assert len(relationships) == 12  # 13 captured, one of them to a device that is not loaded
-    assert {item.type for item in relationships} == {"Depends on::Used by", "Runs on::Runs"}
+    assert len(relationships) == 18  # 19 captured, one of them to a device that is not loaded
+    assert {item.type for item in relationships} == {"Contains::Contained by", "Depends on::Used by", "Runs on::Runs"}
+
+
+def test_relationships_place_a_device_in_its_rack_and_room(models: ModuleType) -> None:
+    source = make_source(models)
+    source.load()
+    contained = {
+        item.child_item: item.parent_item
+        for item in records(source, "ServicenowRelationship")
+        if item.type == "Contains::Contained by"
+    }
+    rack = contained[by_name(source, DEVICE)["ihs-ams01-sw-00000"].sys_id]
+    assert peer(source, "ServicenowRack", rack).rack_units == 42
+    assert peer(source, "ServicenowComputerRoom", contained[rack]).name == "ihs Computer Room 0"
+    assert peer(source, "ServicenowDataCenter", contained[contained[rack]]).name == "ihs Data Center 0"
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "relationship", "expected"),
+    [
+        ("ServicenowComputer", "ihs-ams01-pc-1", "assigned_to", ("ServicenowUser", "Ihs User001")),
+        ("ServicenowStorageDevice", "ihs-ams01-disk-0", "device", ("ServicenowServer", "ihs-ams01-lnx-00016")),
+        ("ServicenowMassStorageDevice", "ihs-ams01-array-0", "location", (LOCATION, "ihs Server Room")),
+        ("ServicenowUps", "ihs-ams01-ups-0", "manufacturer", ("ServicenowCompany", "ihs Northnet")),
+        ("ServicenowPrinter", "ihs-ams01-printer-0", "location", (LOCATION, "ihs Server Room")),
+        ("ServicenowVirtualMachine", "ihs-ams01-vm-0", "server", ("ServicenowServer", "ihs-ams01-lnx-00016")),
+        ("ServicenowClusterNode", "ihs-ams01-node-0", "cluster", ("ServicenowCluster", "ihs-ams01-cluster")),
+        ("ServicenowDatabase", "ihs_database_0", "server", ("ServicenowServer", "ihs-ams01-lnx-00016")),
+        ("ServicenowApplication", "ihs web server", "support_group", ("ServicenowGroup", "ihs Network Team 01")),
+        ("ServicenowSwitchPort", "Vlan-port-0", "device", (DEVICE, "ihs-ams01-sw-00000")),
+        ("ServicenowService", "ihs Service 1", "owner", ("ServicenowUser", "Ihs User001")),
+    ],
+)
+def test_cmdb_items_refer_to_their_peers(
+    models: ModuleType, kind: str, name: str, relationship: str, expected: tuple[str, str]
+) -> None:
+    source = make_source(models)
+    source.load()
+    item = by_name(source, kind)[name]
+    peer_kind, peer_name = expected
+    assert peer(source, peer_kind, getattr(item, relationship)).name == peer_name
+
+
+def test_values_of_a_virtual_machine_and_a_router_interface(models: ModuleType) -> None:
+    source = make_source(models)
+    source.load()
+    machine = by_name(source, "ServicenowVirtualMachine")["ihs-ams01-vm-0"]
+    assert (machine.cpu_count, machine.memory_mb, machine.disk_size_gb) == (4, 8192, 100)
+    assert by_name(source, "ServicenowRouterInterface")["Te0/1/0"].interface_ip == "10.200.0.1/32"
 
 
 def test_group_members_come_from_the_link_table(models: ModuleType) -> None:

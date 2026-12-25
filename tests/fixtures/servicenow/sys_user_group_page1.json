@@ -13,62 +13,62 @@
  "body": {
   "result": [
    {
-    "sys_id": "004c0214e5a1c0dee5a1c0dee5a1c0de",
-    "manager": "00c9057fe5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "005b027de5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00f306a5e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 18",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "0052023ee5a1c0dee5a1c0dee5a1c0de",
-    "manager": "006902dfe5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "006102a7e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00810387e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 14",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "007c0364e5a1c0dee5a1c0dee5a1c0de",
-    "manager": "009103f7e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00970421e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00af04c9e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 05",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "007e0372e5a1c0dee5a1c0dee5a1c0de",
-    "manager": "00bd052be5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "0099042fe5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00e4063ce5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 09",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "007f0379e5a1c0dee5a1c0dee5a1c0de",
-    "manager": "005a0276e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "009b043de5a1c0dee5a1c0dee5a1c0de",
+    "manager": "006c02f4e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 01",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "00830395e5a1c0dee5a1c0dee5a1c0de",
-    "manager": "009d044be5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00a00460e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00be0532e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 15",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "0084039ce5a1c0dee5a1c0dee5a1c0de",
-    "manager": "00c2054ee5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00a10467e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00ea0666e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 17",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "008b03cde5a1c0dee5a1c0dee5a1c0de",
-    "manager": "006302b5e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00a80498e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "007a0356e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 12",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "00a6048ae5a1c0dee5a1c0dee5a1c0de",
-    "manager": "0059026fe5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00c80578e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "006b02ede5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 08",
     "description": "infrahub-sync test"
    },
    {
-    "sys_id": "00a80498e5a1c0dee5a1c0dee5a1c0de",
-    "manager": "00b9050fe5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00ca0586e5a1c0dee5a1c0dee5a1c0de",
+    "manager": "00df0619e5a1c0dee5a1c0dee5a1c0de",
     "name": "ihs Network Team 00",
     "description": "infrahub-sync test"
    }

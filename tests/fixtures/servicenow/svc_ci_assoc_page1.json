@@ -7,39 +7,34 @@
  "headers": {
   "Content-Type": "application/json;charset=UTF-8",
   "X-Is-Logged-In": "true",
-  "X-Total-Count": "6"
+  "X-Total-Count": "5"
  },
  "body": {
   "result": [
    {
-    "ci_id": "00e6064ae5a1c0dee5a1c0dee5a1c0de",
-    "sys_id": "006202aee5a1c0dee5a1c0dee5a1c0de",
-    "service_id": "002a0126e5a1c0dee5a1c0dee5a1c0de"
+    "ci_id": "0114078ce5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00780348e5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "00380188e5a1c0dee5a1c0dee5a1c0de"
    },
    {
-    "ci_id": "006d02fbe5a1c0dee5a1c0dee5a1c0de",
-    "sys_id": "00800380e5a1c0dee5a1c0dee5a1c0de",
-    "service_id": "002a0126e5a1c0dee5a1c0dee5a1c0de"
+    "ci_id": "008603aae5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "009c0444e5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "00380188e5a1c0dee5a1c0dee5a1c0de"
    },
    {
-    "ci_id": "009a0436e5a1c0dee5a1c0dee5a1c0de",
-    "sys_id": "00a9049fe5a1c0dee5a1c0dee5a1c0de",
-    "service_id": "00a00460e5a1c0dee5a1c0dee5a1c0de"
+    "ci_id": "00bb051de5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00cb058de5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "00c10547e5a1c0dee5a1c0dee5a1c0de"
    },
    {
-    "ci_id": "00710317e5a1c0dee5a1c0dee5a1c0de",
-    "sys_id": "00ab04ade5a1c0dee5a1c0dee5a1c0de",
-    "service_id": "00750333e5a1c0dee5a1c0dee5a1c0de"
+    "ci_id": "008a03c6e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "00ce05a2e5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "008f03e9e5a1c0dee5a1c0dee5a1c0de"
    },
    {
-    "ci_id": "009b043de5a1c0dee5a1c0dee5a1c0de",
-    "sys_id": "00d505d3e5a1c0dee5a1c0dee5a1c0de",
-    "service_id": "006c02f4e5a1c0dee5a1c0dee5a1c0de"
-   },
-   {
-    "ci_id": "002b012de5a1c0dee5a1c0dee5a1c0de",
-    "sys_id": "00d605dae5a1c0dee5a1c0dee5a1c0de",
-    "service_id": "00300150e5a1c0dee5a1c0dee5a1c0de"
+    "ci_id": "00bc0524e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "01000700e5a1c0dee5a1c0dee5a1c0de",
+    "service_id": "008503a3e5a1c0dee5a1c0dee5a1c0de"
    }
   ]
  }

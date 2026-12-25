@@ -14,8 +14,8 @@
    {
     "country": "NL",
     "parent": {
-     "link": "https://example.service-now.com/api/now/table/cmn_location/005c0284e5a1c0dee5a1c0dee5a1c0de",
-     "value": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+     "link": "https://example.service-now.com/api/now/table/cmn_location/006e0302e5a1c0dee5a1c0dee5a1c0de",
+     "value": "006e0302e5a1c0dee5a1c0dee5a1c0de"
     },
     "cmn_location_type": "site",
     "city": "Amsterdam",
@@ -23,20 +23,20 @@
     "primary_location": "",
     "managed_by_group": "",
     "sys_updated_on": "2026-12-24 17:07:46",
-    "sys_id": "006a02e6e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "0082038ee5a1c0dee5a1c0dee5a1c0de",
     "sys_updated_by": "example.admin",
     "life_cycle_stage_status": "",
     "stock_room": "false",
     "street": "2 Example Street\nBuilding A",
     "sys_created_on": "2026-12-24 17:07:46",
     "contact": {
-     "link": "https://example.service-now.com/api/now/table/sys_user/005a0276e5a1c0dee5a1c0dee5a1c0de",
-     "value": "005a0276e5a1c0dee5a1c0dee5a1c0de"
+     "link": "https://example.service-now.com/api/now/table/sys_user/006c02f4e5a1c0dee5a1c0dee5a1c0de",
+     "value": "006c02f4e5a1c0dee5a1c0dee5a1c0de"
     },
     "phone_territory": "",
     "company": {
-     "link": "https://example.service-now.com/api/now/table/core_company/004a0206e5a1c0dee5a1c0dee5a1c0de",
-     "value": "004a0206e5a1c0dee5a1c0dee5a1c0de"
+     "link": "https://example.service-now.com/api/now/table/core_company/0059026fe5a1c0dee5a1c0dee5a1c0de",
+     "value": "0059026fe5a1c0dee5a1c0dee5a1c0de"
     },
     "lat_long_error": "",
     "state": "",

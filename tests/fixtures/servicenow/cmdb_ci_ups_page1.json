@@ -1,0 +1,108 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_ups?sysparm_query=ORDERBYsys_id&sysparm_fields=battery_status%2Cinstall_status%2Cip_address%2Clocation%2Cmanufacturer%2Cmodel_id%2Cname%2Crated_output_power%2Cserial_number%2Csupport_group%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "2"
+ },
+ "body": {
+  "result": [
+   {
+    "support_group": {
+     "display_value": "ihs Network Team 00",
+     "value": "00ca0586e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "009a0436e5a1c0dee5a1c0dee5a1c0de",
+     "value": "009a0436e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-ups-0",
+     "value": "ihs-ams01-ups-0"
+    },
+    "rated_output_power": {
+     "display_value": "3,000",
+     "value": "3000"
+    },
+    "location": {
+     "display_value": "ihs Server Room",
+     "value": "00ba0516e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "serial_number": {
+     "display_value": "IHSX00020",
+     "value": "IHSX00020"
+    },
+    "ip_address": {
+     "display_value": "10.210.0.1",
+     "value": "10.210.0.1"
+    },
+    "model_id": {
+     "display_value": "",
+     "value": ""
+    },
+    "battery_status": {
+     "display_value": "Unknown",
+     "value": "1"
+    },
+    "manufacturer": {
+     "display_value": "ihs Northnet",
+     "value": "01130785e5a1c0dee5a1c0dee5a1c0de"
+    }
+   },
+   {
+    "support_group": {
+     "display_value": "ihs Network Team 01",
+     "value": "009b043de5a1c0dee5a1c0dee5a1c0de"
+    },
+    "sys_id": {
+     "display_value": "009f0459e5a1c0dee5a1c0dee5a1c0de",
+     "value": "009f0459e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-ups-1",
+     "value": "ihs-ams01-ups-1"
+    },
+    "rated_output_power": {
+     "display_value": "3,000",
+     "value": "3000"
+    },
+    "location": {
+     "display_value": "ihs Server Room",
+     "value": "00ba0516e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "serial_number": {
+     "display_value": "IHSX00021",
+     "value": "IHSX00021"
+    },
+    "ip_address": {
+     "display_value": "10.210.0.2",
+     "value": "10.210.0.2"
+    },
+    "model_id": {
+     "display_value": "",
+     "value": ""
+    },
+    "battery_status": {
+     "display_value": "Unknown",
+     "value": "1"
+    },
+    "manufacturer": {
+     "display_value": "ihs Northnet",
+     "value": "01130785e5a1c0dee5a1c0dee5a1c0de"
+    }
+   }
+  ]
+ }
+}

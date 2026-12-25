@@ -12,14 +12,14 @@
  "body": {
   "result": [
    {
-    "sys_id": "006a02e6e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "0082038ee5a1c0dee5a1c0dee5a1c0de",
     "parent": {
-     "link": "https://example.service-now.com/api/now/table/cmn_location/005c0284e5a1c0dee5a1c0dee5a1c0de",
-     "value": "005c0284e5a1c0dee5a1c0dee5a1c0de"
+     "link": "https://example.service-now.com/api/now/table/cmn_location/006e0302e5a1c0dee5a1c0dee5a1c0de",
+     "value": "006e0302e5a1c0dee5a1c0dee5a1c0de"
     },
     "contact": {
-     "link": "https://example.service-now.com/api/now/table/sys_user/005a0276e5a1c0dee5a1c0dee5a1c0de",
-     "value": "005a0276e5a1c0dee5a1c0dee5a1c0de"
+     "link": "https://example.service-now.com/api/now/table/sys_user/006c02f4e5a1c0dee5a1c0dee5a1c0de",
+     "value": "006c02f4e5a1c0dee5a1c0dee5a1c0de"
     },
     "name": "ihs Amsterdam Site 02"
    }

@@ -1,7 +1,6 @@
 """OAuth of the ServiceNow client, over HTTP against a local server.
 
-The refusals are captures of a real instance. The answer that holds a token follows RFC 6749, section 5.1,
-because no OAuth client was available on that instance.
+The answers are captures of a real instance, with invented tokens.
 """
 
 from __future__ import annotations
@@ -75,8 +74,8 @@ class Handler(BaseHTTPRequestHandler):
         if server.queued:
             self._answer(*server.queued.pop(0))
             return
-        token = f"token-{len(server.forms)}"
-        self._answer(200, {"access_token": token, "scope": "useraccount", "token_type": "Bearer", "expires_in": 1799})
+        given = load_capture(f"oauth_token_{server.forms[-1]['grant_type']}")
+        self._answer(given["status"], {**given["body"], "access_token": f"token-{len(server.forms)}"})
 
     def do_GET(self) -> None:
         server = self.server

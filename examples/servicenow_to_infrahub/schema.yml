@@ -94,6 +94,38 @@ nodes:
       - {name: model_number, kind: Text, optional: true}
     relationships:
       - {name: manufacturer, peer: ServicenowCompany, cardinality: one, optional: true, kind: Attribute}
+  - name: DataCenter
+    namespace: Servicenow
+    label: Data center
+    icon: mdi:office-building
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    relationships:
+      - {name: location, peer: ServicenowLocation, cardinality: one, optional: true, kind: Attribute}
+  - name: ComputerRoom
+    namespace: Servicenow
+    label: Computer room
+    icon: mdi:door
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: floor_space, kind: Text, optional: true}
+    relationships:
+      - {name: location, peer: ServicenowLocation, cardinality: one, optional: true, kind: Attribute}
+  - name: Rack
+    namespace: Servicenow
+    icon: mdi:server-network
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: rack_units, kind: Number, optional: true}
+      - {name: rack_units_in_use, kind: Number, optional: true}
+    relationships:
+      - {name: location, peer: ServicenowLocation, cardinality: one, optional: true, kind: Attribute}
+      - {name: model, peer: ServicenowProductModel, cardinality: one, optional: true, kind: Attribute}
   - name: NetworkDevice
     namespace: Servicenow
     label: Network device
@@ -135,6 +167,151 @@ nodes:
       - {name: model, peer: ServicenowProductModel, cardinality: one, optional: true, kind: Attribute}
       - {name: manufacturer, peer: ServicenowCompany, cardinality: one, optional: true, kind: Attribute}
       - {name: support_group, peer: ServicenowGroup, cardinality: one, optional: true, kind: Attribute}
+  - name: Computer
+    namespace: Servicenow
+    icon: mdi:desktop-classic
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: serial_number, kind: Text, optional: true}
+      - {name: operating_system, kind: Text, optional: true}
+      - {name: operating_system_version, kind: Text, optional: true}
+      - {name: cpu_count, kind: Number, optional: true}
+      - {name: ram_mb, kind: Number, optional: true}
+    relationships:
+      - {name: assigned_to, peer: ServicenowUser, cardinality: one, optional: true, kind: Attribute}
+      - {name: location, peer: ServicenowLocation, cardinality: one, optional: true, kind: Attribute}
+      - {name: model, peer: ServicenowProductModel, cardinality: one, optional: true, kind: Attribute}
+      - {name: manufacturer, peer: ServicenowCompany, cardinality: one, optional: true, kind: Attribute}
+  - name: StorageDevice
+    namespace: Servicenow
+    label: Storage device
+    icon: mdi:harddisk
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: storage_type, kind: Text, optional: true}
+      - {name: device_id, kind: Text, optional: true}
+      - {name: size_bytes, kind: Number, optional: true}
+    relationships:
+      - name: device
+        peer: ServicenowConfigurationItem
+        cardinality: one
+        optional: true
+        kind: Attribute
+        identifier: storagedevice__device
+        direction: outbound
+  - name: MassStorageDevice
+    namespace: Servicenow
+    label: Mass storage device
+    icon: mdi:database-outline
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: device_type, kind: Text, optional: true}
+      - {name: capacity, kind: Text, optional: true}
+      - {name: serial_number, kind: Text, optional: true}
+    relationships:
+      - {name: location, peer: ServicenowLocation, cardinality: one, optional: true, kind: Attribute}
+      - {name: model, peer: ServicenowProductModel, cardinality: one, optional: true, kind: Attribute}
+      - {name: manufacturer, peer: ServicenowCompany, cardinality: one, optional: true, kind: Attribute}
+      - {name: support_group, peer: ServicenowGroup, cardinality: one, optional: true, kind: Attribute}
+  - name: Ups
+    namespace: Servicenow
+    label: UPS
+    icon: mdi:battery-charging
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: serial_number, kind: Text, optional: true}
+      - {name: rated_output_power, kind: Text, optional: true}
+      - {name: battery_status, kind: Text, optional: true}
+      - {name: management_ip, kind: IPHost, optional: true}
+    relationships:
+      - {name: location, peer: ServicenowLocation, cardinality: one, optional: true, kind: Attribute}
+      - {name: model, peer: ServicenowProductModel, cardinality: one, optional: true, kind: Attribute}
+      - {name: manufacturer, peer: ServicenowCompany, cardinality: one, optional: true, kind: Attribute}
+      - {name: support_group, peer: ServicenowGroup, cardinality: one, optional: true, kind: Attribute}
+  - name: Printer
+    namespace: Servicenow
+    icon: mdi:printer
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: serial_number, kind: Text, optional: true}
+      - {name: management_ip, kind: IPHost, optional: true}
+    relationships:
+      - {name: location, peer: ServicenowLocation, cardinality: one, optional: true, kind: Attribute}
+      - {name: model, peer: ServicenowProductModel, cardinality: one, optional: true, kind: Attribute}
+      - {name: manufacturer, peer: ServicenowCompany, cardinality: one, optional: true, kind: Attribute}
+      - {name: support_group, peer: ServicenowGroup, cardinality: one, optional: true, kind: Attribute}
+  - name: VirtualMachine
+    namespace: Servicenow
+    label: Virtual machine
+    icon: mdi:monitor
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: instance_id, kind: Text, optional: true}
+      - {name: state, kind: Text, optional: true}
+      - {name: cpu_count, kind: Number, optional: true}
+      - {name: memory_mb, kind: Number, optional: true}
+      - {name: disk_size_gb, kind: Number, optional: true}
+    relationships:
+      - {name: server, peer: ServicenowServer, cardinality: one, optional: true, kind: Attribute}
+  - name: Cluster
+    namespace: Servicenow
+    icon: mdi:hexagon-multiple
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: cluster_type, kind: Text, optional: true}
+      - {name: cluster_version, kind: Text, optional: true}
+      - {name: cluster_status, kind: Text, optional: true}
+  - name: ClusterNode
+    namespace: Servicenow
+    label: Cluster node
+    icon: mdi:hexagon
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: node_status, kind: Text, optional: true}
+    relationships:
+      - {name: cluster, peer: ServicenowCluster, cardinality: one, optional: true, kind: Attribute}
+      - {name: server, peer: ServicenowServer, cardinality: one, optional: true, kind: Attribute}
+  - name: Database
+    namespace: Servicenow
+    icon: mdi:database
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: database_type, kind: Text, optional: true}
+      - {name: version, kind: Text, optional: true}
+    relationships:
+      - {name: server, peer: ServicenowServer, cardinality: one, optional: true, kind: Attribute}
+      - {name: support_group, peer: ServicenowGroup, cardinality: one, optional: true, kind: Attribute}
+  - name: Application
+    namespace: Servicenow
+    icon: mdi:application
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: application_class, kind: Text, optional: true}
+      - {name: version, kind: Text, optional: true}
+      - {name: tcp_port, kind: Text, optional: true}
+      - {name: used_for, kind: Text, optional: true}
+    relationships:
+      - {name: support_group, peer: ServicenowGroup, cardinality: one, optional: true, kind: Attribute}
   - name: Interface
     namespace: Servicenow
     icon: mdi:ethernet
@@ -150,6 +327,44 @@ nodes:
         optional: true
         kind: Attribute
         identifier: interface__device
+        direction: outbound
+  - name: SwitchPort
+    namespace: Servicenow
+    label: Switch port
+    icon: mdi:ethernet
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: interface_name, kind: Text, optional: true}
+      - {name: port_number, kind: Number, optional: true}
+      - {name: port_status, kind: Text, optional: true}
+      - {name: mac_address, kind: Text, optional: true}
+    relationships:
+      - name: device
+        peer: ServicenowConfigurationItem
+        cardinality: one
+        optional: true
+        kind: Attribute
+        identifier: switchport__device
+        direction: outbound
+  - name: RouterInterface
+    namespace: Servicenow
+    label: Router interface
+    icon: mdi:ethernet
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: interface_ip, kind: IPHost, optional: true}
+      - {name: mac_address, kind: Text, optional: true}
+    relationships:
+      - name: device
+        peer: ServicenowConfigurationItem
+        cardinality: one
+        optional: true
+        kind: Attribute
+        identifier: routerinterface__device
         direction: outbound
   - name: IpNetwork
     namespace: Servicenow
@@ -174,6 +389,17 @@ nodes:
       - {name: sys_id, kind: Text, unique: true, order_weight: 3000}
     relationships:
       - {name: interface, peer: ServicenowInterface, cardinality: one, optional: true, kind: Attribute}
+  - name: Service
+    namespace: Servicenow
+    icon: mdi:cog
+    inherit_from: [ServicenowConfigurationItem]
+    human_friendly_id: [sys_id__value]
+    display_label: name__value
+    attributes:
+      - {name: criticality, kind: Text, optional: true}
+    relationships:
+      - {name: owner, peer: ServicenowUser, cardinality: one, optional: true, kind: Attribute}
+      - {name: support_group, peer: ServicenowGroup, cardinality: one, optional: true, kind: Attribute}
   - name: BusinessService
     namespace: Servicenow
     label: Business service

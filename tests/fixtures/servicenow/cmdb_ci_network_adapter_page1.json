@@ -14,8 +14,8 @@
   "result": [
    {
     "sys_id": {
-     "display_value": "0004001ce5a1c0dee5a1c0dee5a1c0de",
-     "value": "0004001ce5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "0009003fe5a1c0dee5a1c0dee5a1c0de",
+     "value": "0009003fe5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -23,7 +23,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00008",
-     "value": "00c6056ae5a1c0dee5a1c0dee5a1c0de"
+     "value": "00f00690e5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:08:01",
@@ -36,8 +36,8 @@
    },
    {
     "sys_id": {
-     "display_value": "00050023e5a1c0dee5a1c0dee5a1c0de",
-     "value": "00050023e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "000a0046e5a1c0dee5a1c0dee5a1c0de",
+     "value": "000a0046e5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -45,7 +45,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00009",
-     "value": "00a50483e5a1c0dee5a1c0dee5a1c0de"
+     "value": "00c70571e5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:09:01",
@@ -58,8 +58,8 @@
    },
    {
     "sys_id": {
-     "display_value": "00080038e5a1c0dee5a1c0dee5a1c0de",
-     "value": "00080038e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "000d005be5a1c0dee5a1c0dee5a1c0de",
+     "value": "000d005be5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -67,7 +67,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00009",
-     "value": "00a50483e5a1c0dee5a1c0dee5a1c0de"
+     "value": "00c70571e5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:09:00",
@@ -80,8 +80,8 @@
    },
    {
     "sys_id": {
-     "display_value": "004e0222e5a1c0dee5a1c0dee5a1c0de",
-     "value": "004e0222e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "005d028be5a1c0dee5a1c0dee5a1c0de",
+     "value": "005d028be5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -89,7 +89,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00001",
-     "value": "002b012de5a1c0dee5a1c0dee5a1c0de"
+     "value": "0039018fe5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:01:00",
@@ -102,8 +102,8 @@
    },
    {
     "sys_id": {
-     "display_value": "004f0229e5a1c0dee5a1c0dee5a1c0de",
-     "value": "004f0229e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "005e0292e5a1c0dee5a1c0dee5a1c0de",
+     "value": "005e0292e5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -111,7 +111,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00000",
-     "value": "006d02fbe5a1c0dee5a1c0dee5a1c0de"
+     "value": "008603aae5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:00:00",
@@ -124,8 +124,8 @@
    },
    {
     "sys_id": {
-     "display_value": "00500230e5a1c0dee5a1c0dee5a1c0de",
-     "value": "00500230e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "005f0299e5a1c0dee5a1c0dee5a1c0de",
+     "value": "005f0299e5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -133,7 +133,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00000",
-     "value": "006d02fbe5a1c0dee5a1c0dee5a1c0de"
+     "value": "008603aae5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:00:01",
@@ -146,8 +146,8 @@
    },
    {
     "sys_id": {
-     "display_value": "00510237e5a1c0dee5a1c0dee5a1c0de",
-     "value": "00510237e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "006002a0e5a1c0dee5a1c0dee5a1c0de",
+     "value": "006002a0e5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -155,7 +155,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00003",
-     "value": "009a0436e5a1c0dee5a1c0dee5a1c0de"
+     "value": "00bb051de5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:03:01",
@@ -168,8 +168,8 @@
    },
    {
     "sys_id": {
-     "display_value": "00550253e5a1c0dee5a1c0dee5a1c0de",
-     "value": "00550253e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "006702d1e5a1c0dee5a1c0dee5a1c0de",
+     "value": "006702d1e5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -177,7 +177,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-duplicate-0",
-     "value": "00310157e5a1c0dee5a1c0dee5a1c0de"
+     "value": "003f01b9e5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:07:01",
@@ -190,8 +190,8 @@
    },
    {
     "sys_id": {
-     "display_value": "008703b1e5a1c0dee5a1c0dee5a1c0de",
-     "value": "008703b1e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "00a4047ce5a1c0dee5a1c0dee5a1c0de",
+     "value": "00a4047ce5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -199,7 +199,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00005",
-     "value": "00a2046ee5a1c0dee5a1c0dee5a1c0de"
+     "value": "00c30555e5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:05:01",
@@ -212,8 +212,8 @@
    },
    {
     "sys_id": {
-     "display_value": "008a03c6e5a1c0dee5a1c0dee5a1c0de",
-     "value": "008a03c6e5a1c0dee5a1c0dee5a1c0de"
+     "display_value": "00a70491e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00a70491e5a1c0dee5a1c0dee5a1c0de"
     },
     "install_status": {
      "display_value": "Installed",
@@ -221,7 +221,7 @@
     },
     "cmdb_ci": {
      "display_value": "ihs-ams01-sw-00006",
-     "value": "00ce05a2e5a1c0dee5a1c0dee5a1c0de"
+     "value": "00f806c8e5a1c0dee5a1c0dee5a1c0de"
     },
     "mac_address": {
      "display_value": "02:00:00:00:06:00",

@@ -1,0 +1,42 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_cluster?sysparm_query=ORDERBYsys_id&sysparm_fields=cluster_status%2Ccluster_type%2Ccluster_version%2Cinstall_status%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "1"
+ },
+ "body": {
+  "result": [
+   {
+    "cluster_version": {
+     "display_value": "2.1",
+     "value": "2.1"
+    },
+    "sys_id": {
+     "display_value": "00d305c5e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00d305c5e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "cluster_status": {
+     "display_value": "up",
+     "value": "up"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-cluster",
+     "value": "ihs-ams01-cluster"
+    },
+    "cluster_type": {
+     "display_value": "HA",
+     "value": "HA"
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,120 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/dscy_router_interface?sysparm_query=ORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cip_address%2Cmac_address%2Cname%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "4"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": {
+     "display_value": "00050023e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00050023e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-rt-00011",
+     "value": "00bd052be5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "name": {
+     "display_value": "Te0/1/3",
+     "value": "Te0/1/3"
+    },
+    "ip_address": {
+     "display_value": "10.200.0.4",
+     "value": "10.200.0.4"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "0006002ae5a1c0dee5a1c0dee5a1c0de",
+     "value": "0006002ae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-rt-00011",
+     "value": "00bd052be5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "name": {
+     "display_value": "Te0/1/0",
+     "value": "Te0/1/0"
+    },
+    "ip_address": {
+     "display_value": "10.200.0.1",
+     "value": "10.200.0.1"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00070031e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00070031e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-rt-00011",
+     "value": "00bd052be5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "name": {
+     "display_value": "Te0/1/2",
+     "value": "Te0/1/2"
+    },
+    "ip_address": {
+     "display_value": "10.200.0.3",
+     "value": "10.200.0.3"
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00730325e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00730325e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-rt-00011",
+     "value": "00bd052be5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "name": {
+     "display_value": "Te0/1/1",
+     "value": "Te0/1/1"
+    },
+    "ip_address": {
+     "display_value": "10.200.0.2",
+     "value": "10.200.0.2"
+    }
+   }
+  ]
+ }
+}

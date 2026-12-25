@@ -1,0 +1,152 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/dscy_switchport?sysparm_query=ORDERBYsys_id&sysparm_fields=cmdb_ci%2Cinstall_status%2Cinterface_name%2Cmac_address%2Cname%2Cport_number%2Cstatus%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "4"
+ },
+ "body": {
+  "result": [
+   {
+    "sys_id": {
+     "display_value": "00080038e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00080038e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00000",
+     "value": "008603aae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "port_number": {
+     "display_value": "0",
+     "value": "0"
+    },
+    "interface_name": {
+     "display_value": "Gi2/0/0",
+     "value": "Gi2/0/0"
+    },
+    "name": {
+     "display_value": "Vlan-port-0",
+     "value": "Vlan-port-0"
+    },
+    "status": {
+     "display_value": null,
+     "value": ""
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "0074032ce5a1c0dee5a1c0dee5a1c0de",
+     "value": "0074032ce5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00000",
+     "value": "008603aae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "port_number": {
+     "display_value": "2",
+     "value": "2"
+    },
+    "interface_name": {
+     "display_value": "Gi2/0/2",
+     "value": "Gi2/0/2"
+    },
+    "name": {
+     "display_value": "Vlan-port-2",
+     "value": "Vlan-port-2"
+    },
+    "status": {
+     "display_value": null,
+     "value": ""
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00dd060be5a1c0dee5a1c0dee5a1c0de",
+     "value": "00dd060be5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00000",
+     "value": "008603aae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "port_number": {
+     "display_value": "3",
+     "value": "3"
+    },
+    "interface_name": {
+     "display_value": "Gi2/0/3",
+     "value": "Gi2/0/3"
+    },
+    "name": {
+     "display_value": "Vlan-port-3",
+     "value": "Vlan-port-3"
+    },
+    "status": {
+     "display_value": null,
+     "value": ""
+    }
+   },
+   {
+    "sys_id": {
+     "display_value": "00e00620e5a1c0dee5a1c0dee5a1c0de",
+     "value": "00e00620e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "cmdb_ci": {
+     "display_value": "ihs-ams01-sw-00000",
+     "value": "008603aae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "mac_address": {
+     "display_value": "",
+     "value": ""
+    },
+    "port_number": {
+     "display_value": "1",
+     "value": "1"
+    },
+    "interface_name": {
+     "display_value": "Gi2/0/1",
+     "value": "Gi2/0/1"
+    },
+    "name": {
+     "display_value": "Vlan-port-1",
+     "value": "Vlan-port-1"
+    },
+    "status": {
+     "display_value": null,
+     "value": ""
+    }
+   }
+  ]
+ }
+}

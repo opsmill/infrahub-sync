@@ -48,7 +48,7 @@ export SERVICENOW_CLIENT_SECRET="..."
 
 The adapter asks for a token before the first read. When ServiceNow no longer accepts the token, the adapter asks for a new one and continues, so a sync can run longer than the lifetime of a token.
 
-OAuth was tested with a local server, not yet with an OAuth client on a ServiceNow instance. Certificates and signed tokens (JWT) are not supported.
+Both OAuth methods were tested with a ServiceNow instance, including a token that expired during a run. Certificates and signed tokens (JWT) are not supported.
 
 ### Give the user roles
 
@@ -56,7 +56,7 @@ The user needs a role for each table. On the instance the adapter was tested wit
 
 ## Sync a CMDB
 
-The [example](https://github.com/opsmill/infrahub-sync/blob/main/examples/servicenow_to_infrahub/config.yml) maps 17 ServiceNow tables to 15 kinds. Load its [schema](https://github.com/opsmill/infrahub-sync/blob/main/examples/servicenow_to_infrahub/schema.yml) in Infrahub first, or change the mapping to the kinds of your own schema.
+The [example](https://github.com/opsmill/infrahub-sync/blob/main/examples/servicenow_to_infrahub/config.yml) maps 33 ServiceNow tables to 31 kinds. Load its [schema](https://github.com/opsmill/infrahub-sync/blob/main/examples/servicenow_to_infrahub/schema.yml) in Infrahub first, or change the mapping to the kinds of your own schema.
 
 | Infrahub kind | ServiceNow table | Main peers |
 | --- | --- | --- |
@@ -65,18 +65,36 @@ The [example](https://github.com/opsmill/infrahub-sync/blob/main/examples/servic
 | `ServicenowGroup` | `sys_user_group` | Manager, and members from `sys_user_grmember` |
 | `ServicenowLocation` | `cmn_location` | Parent location, contact, company |
 | `ServicenowProductModel` | `cmdb_model` | Manufacturer |
+| `ServicenowDataCenter` | `cmdb_ci_datacenter` | Location |
+| `ServicenowComputerRoom` | `cmdb_ci_computer_room` | Location |
+| `ServicenowRack` | `cmdb_ci_rack` | Location, model |
 | `ServicenowNetworkDevice` | `cmdb_ci_netgear` | Location, model, manufacturer, company, support group |
 | `ServicenowServer` | `cmdb_ci_server` | Location, model, manufacturer, support group |
+| `ServicenowComputer` | `cmdb_ci_computer` | User, location, model, manufacturer |
+| `ServicenowStorageDevice` | `cmdb_ci_storage_device` | Device or server |
+| `ServicenowMassStorageDevice` | `cmdb_ci_msd` | Location, model, manufacturer, support group |
+| `ServicenowUps` | `cmdb_ci_ups` | Location, model, manufacturer, support group |
+| `ServicenowPrinter` | `cmdb_ci_printer` | Location, model, manufacturer, support group |
+| `ServicenowVirtualMachine` | `cmdb_ci_vm_instance` | Server |
+| `ServicenowCluster` | `cmdb_ci_cluster` | None |
+| `ServicenowClusterNode` | `cmdb_ci_cluster_node` | Cluster, server |
+| `ServicenowDatabase` | `cmdb_ci_database` | Server, support group |
+| `ServicenowApplication` | `cmdb_ci_appl` | Support group |
 | `ServicenowInterface` | `cmdb_ci_network_adapter` | Device or server |
+| `ServicenowSwitchPort` | `dscy_switchport` | Device or server |
+| `ServicenowRouterInterface` | `dscy_router_interface` | Device or server |
 | `ServicenowIpNetwork` | `cmdb_ci_ip_network` | Location |
 | `ServicenowIpAddress` | `cmdb_ci_ip_address` | Interface |
+| `ServicenowService` | `cmdb_ci_service` | Owner, support group |
 | `ServicenowBusinessService` | `cmdb_ci_service_business` | Owner, support group |
 | `ServicenowApplicationService` | `cmdb_ci_service_auto` | Owner, support group, and configuration items from `svc_ci_assoc` |
 | `ServicenowServiceOffering` | `service_offering` | Service, support group |
 | `ServicenowBusinessApplication` | `cmdb_ci_business_app` | Owner |
 | `ServicenowRelationship` | `cmdb_rel_ci` | Parent and child configuration item |
 
-A table also returns the records of the tables that extend it: `cmdb_ci_netgear` returns switches, routers and firewalls. `sys_class_name` tells them apart.
+A table also returns the records of the tables that extend it: `cmdb_ci_netgear` returns switches, routers and firewalls. `sys_class_name` tells them apart. When another kind already loads the child table, set a `query` to load each record once. The example does so for `ServicenowComputer` and `ServicenowService`: `query: sys_class_name=cmdb_ci_computer` leaves out the servers. Do not use `NOT INSTANCEOF`: the test instance ignored it and returned every row.
+
+Remove the schema mappings that you do not need, and their entries in `order`. The run stops when a table of the example does not exist on your instance.
 
 Set the address of your instance in `source.settings.url`, or remove `url` and set `SERVICENOW_URL`. Then generate the project and view the changes:
 
@@ -104,12 +122,12 @@ When a record loses the only peer of a relationship, such as a device whose loca
 
 ### Add other CMDB tables
 
-You do not need another adapter for other parts of the CMDB, such as racks or databases. Add a kind to your schema, and a schema mapping with the name of the table:
+You do not need another adapter for other parts of the CMDB, such as the zones of a computer room. Add a kind to your schema, and a schema mapping with the name of the table:
 
 ```yaml
 schema_mapping:
-  - name: ServicenowRack
-    mapping: cmdb_ci_rack
+  - name: ServicenowZone
+    mapping: cmdb_ci_zone
     identifiers: [sys_id]
     fields:
       - {name: sys_id, mapping: sys_id}

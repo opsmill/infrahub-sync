@@ -13,15 +13,15 @@
   "result": [
    {
     "subnet": "10.128.1.0/24",
-    "sys_id": "002300f5e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "002e0142e5a1c0dee5a1c0dee5a1c0de",
     "name": "10.128.1.0/24",
-    "location": "006a02e6e5a1c0dee5a1c0dee5a1c0de"
+    "location": "0082038ee5a1c0dee5a1c0dee5a1c0de"
    },
    {
     "subnet": "10.128.0.0/24",
-    "sys_id": "00700310e5a1c0dee5a1c0dee5a1c0de",
+    "sys_id": "008903bfe5a1c0dee5a1c0dee5a1c0de",
     "name": "10.128.0.0/24",
-    "location": "00330165e5a1c0dee5a1c0dee5a1c0de"
+    "location": "004101c7e5a1c0dee5a1c0dee5a1c0de"
    }
   ]
  }

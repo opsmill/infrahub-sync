@@ -1,0 +1,106 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/now/table/cmdb_ci_storage_device?sysparm_query=ORDERBYsys_id&sysparm_fields=computer%2Cdevice_id%2Cinstall_status%2Cname%2Csize_bytes%2Cstorage_type%2Csys_id&sysparm_display_value=all&sysparm_exclude_reference_link=true&sysparm_limit=10"
+ },
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json;charset=UTF-8",
+  "X-Is-Logged-In": "true",
+  "X-Total-Count": "3"
+ },
+ "body": {
+  "result": [
+   {
+    "storage_type": {
+     "display_value": "Disk",
+     "value": "disk"
+    },
+    "sys_id": {
+     "display_value": "0036017ae5a1c0dee5a1c0dee5a1c0de",
+     "value": "0036017ae5a1c0dee5a1c0dee5a1c0de"
+    },
+    "computer": {
+     "display_value": "ihs-ams01-lnx-00017",
+     "value": "009003f0e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "size_bytes": {
+     "display_value": "1,024,000,000,000",
+     "value": "1024000000000"
+    },
+    "device_id": {
+     "display_value": "disk1",
+     "value": "disk1"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-disk-1",
+     "value": "ihs-ams01-disk-1"
+    }
+   },
+   {
+    "storage_type": {
+     "display_value": "Disk",
+     "value": "disk"
+    },
+    "sys_id": {
+     "display_value": "007e0372e5a1c0dee5a1c0dee5a1c0de",
+     "value": "007e0372e5a1c0dee5a1c0dee5a1c0de"
+    },
+    "computer": {
+     "display_value": "ihs-ams01-lnx-00016",
+     "value": "00f2069ee5a1c0dee5a1c0dee5a1c0de"
+    },
+    "size_bytes": {
+     "display_value": "512,000,000,000",
+     "value": "512000000000"
+    },
+    "device_id": {
+     "display_value": "disk0",
+     "value": "disk0"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-disk-0",
+     "value": "ihs-ams01-disk-0"
+    }
+   },
+   {
+    "storage_type": {
+     "display_value": "Disk",
+     "value": "disk"
+    },
+    "sys_id": {
+     "display_value": "00f906cfe5a1c0dee5a1c0dee5a1c0de",
+     "value": "00f906cfe5a1c0dee5a1c0dee5a1c0de"
+    },
+    "computer": {
+     "display_value": "ihs-ams01-win-00018",
+     "value": "00c2054ee5a1c0dee5a1c0dee5a1c0de"
+    },
+    "size_bytes": {
+     "display_value": "1,536,000,000,000",
+     "value": "1536000000000"
+    },
+    "device_id": {
+     "display_value": "disk2",
+     "value": "disk2"
+    },
+    "install_status": {
+     "display_value": "Installed",
+     "value": "1"
+    },
+    "name": {
+     "display_value": "ihs-ams01-disk-2",
+     "value": "ihs-ams01-disk-2"
+    }
+   }
+  ]
+ }
+}
