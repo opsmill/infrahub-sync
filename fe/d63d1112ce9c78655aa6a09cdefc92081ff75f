@@ -1,0 +1,19 @@
+dev/specs/041-remove-sync-bootstrap/research.md
+  s_078eeabe95ed50::t_fd7d44c7d247e7 331-333,336-340
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fed63d1112ce9c78655aa6a09cdefc92081ff75f",
+  "prompts": {},
+  "sessions": {
+    "s_078eeabe95ed50": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aprep-plan-9c009377e973df62",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
