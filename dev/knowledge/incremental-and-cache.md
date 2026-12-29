@@ -322,6 +322,9 @@ is not read. A node taken from
 the previous snapshot therefore shows its last changes as a node read in full does, and not
 `not recorded`.
 
+The full read of a destination sets `order.disable`, so Infrahub does not sort the nodes by the `order_by` of
+their schema. The full read of a source keeps that order.
+
 The full read asks for metadata only for a destination kind of built-in nodes
 (`_reads_metadata`: `metadata_read` is true, the adapter is the destination, and the kind is in
 `INFRAHUB_BUILTIN_NODE_KINDS`, which holds `IpamNamespace`). Only the full read of every node of

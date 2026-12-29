@@ -2008,8 +2008,7 @@ Prefect execution link.
 
 Read the plan with `GET /runs/{run_id}/plan` after the worker publishes it.
 
-The worker stores a saved plan as a checkpoint of at most 64 MiB (`MAX_BUNDLE_BYTES`). A plan whose checkpoint is larger is refused at the plan stage, before any write.
-{/* TODO: how many records or operations reach 64 MiB is not known; the engineering owner of the plan checkpoint can supply it. */}
+The worker stores a saved plan as a checkpoint of at most 128 MiB (`MAX_BUNDLE_BYTES`). A plan whose checkpoint is larger is refused at the plan stage, before any write. See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#size).
 
 The plan response includes its checksum, checksum verification state, summary, verification
 notes, per-object operations, and `schema_fingerprint`. For a registered plan,

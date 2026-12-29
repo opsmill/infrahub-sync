@@ -12,10 +12,17 @@ import pytest
 from jinja2.exceptions import SecurityError
 from jinja2.sandbox import unsafe
 
-from infrahub_sync import DiffSyncModelMixin, SchemaMappingTransform, TransformError, _materialize_lazy  # noqa: PLC2701
+import infrahub_sync
+from infrahub_sync import (
+    DiffSyncModelMixin,
+    SchemaMappingTransform,
+    TransformError,
+    _compiled_transform,  # noqa: PLC2701
+    _materialize_lazy,  # noqa: PLC2701
+)
 
 if TYPE_CHECKING:
-    from jinja2 import Environment
+    from jinja2 import Environment, Template
 
 
 class _FilteredModel(DiffSyncModelMixin):
@@ -139,6 +146,85 @@ def test_transform_keeps_model_custom_filters() -> None:
     _FilteredModel.apply_transform(item=item, transform_expr="{{ name | shout }}", field="result")
 
     assert item["result"] == "ETH0!"
+
+
+class _RecordFilterModel(DiffSyncModelMixin):
+    """Model whose custom filter depends on the record it is registered for."""
+
+    @classmethod
+    def _add_custom_filters(cls, native_env: Environment, item: dict[str, Any]) -> None:
+        native_env.filters["with_site"] = lambda value: f"{item['site']}-{value}"
+
+
+@pytest.fixture
+def compiled_expressions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every expression compiled during the test, starting with no kept template."""
+    compiled: list[str] = []
+    new_environment = infrahub_sync.new_transform_environment
+
+    def recording_environment() -> infrahub_sync.SandboxedNativeEnvironment:
+        environment = new_environment()
+        from_string = environment.from_string
+
+        def record(source: str) -> Template:
+            compiled.append(source)
+            return from_string(source)
+
+        monkeypatch.setattr(environment, "from_string", record)
+        return environment
+
+    monkeypatch.setattr(infrahub_sync, "new_transform_environment", recording_environment)
+    _compiled_transform.cache_clear()
+    return compiled
+
+
+def test_an_expression_is_compiled_once_for_every_record(compiled_expressions: list[str]) -> None:
+    items: list[dict[str, Any]] = [{"name": f"eth{index}"} for index in range(3)]
+
+    for item in items:
+        DiffSyncModelMixin.apply_transform(item=item, transform_expr="{{ name | upper }}", field="result")
+
+    assert [item["result"] for item in items] == ["ETH0", "ETH1", "ETH2"]
+    assert compiled_expressions == ["{{ name | upper }}"]
+
+
+def test_a_reused_template_refuses_a_key_missing_from_a_later_record() -> None:
+    DiffSyncModelMixin.apply_transform(item={"mode": "access"}, transform_expr="{{ mode }}", field="result")
+
+    with pytest.raises(TransformError, match="'mode' is undefined"):
+        DiffSyncModelMixin.apply_transform(item={"name": "eth1"}, transform_expr="{{ mode }}", field="result")
+
+
+@pytest.mark.parametrize("expression", ["{{ [] }}", "{{ {} }}", "{{ ['a', 'b'] }}", "{{ [name] }}"])
+def test_a_reused_template_returns_a_new_container_for_each_record(expression: str) -> None:
+    first: dict[str, Any] = {"name": "eth0"}
+    second: dict[str, Any] = {"name": "eth0"}
+
+    DiffSyncModelMixin.apply_transform(item=first, transform_expr=expression, field="result")
+    DiffSyncModelMixin.apply_transform(item=second, transform_expr=expression, field="result")
+
+    assert first["result"] == second["result"]
+    assert first["result"] is not second["result"]
+
+
+def test_a_template_variable_does_not_reach_the_next_record() -> None:
+    expression = "{% if first %}{% set seen = 'yes' %}{% endif %}{{ seen is defined }}"
+    first: dict[str, Any] = {"first": True}
+    second: dict[str, Any] = {"first": False}
+
+    DiffSyncModelMixin.apply_transform(item=first, transform_expr=expression, field="result")
+    DiffSyncModelMixin.apply_transform(item=second, transform_expr=expression, field="result")
+
+    assert [first["result"], second["result"]] == [True, False]
+
+
+def test_custom_filters_are_registered_for_each_record() -> None:
+    items: list[dict[str, Any]] = [{"name": "sw1", "site": "ams"}, {"name": "sw1", "site": "par"}]
+
+    for item in items:
+        _RecordFilterModel.apply_transform(item=item, transform_expr="{{ name | with_site }}", field="result")
+
+    assert [item["result"] for item in items] == ["ams-sw1", "par-sw1"]
 
 
 def _called_from_a_template() -> bool:

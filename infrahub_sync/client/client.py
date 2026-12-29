@@ -135,6 +135,9 @@ _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
 _ERROR_STATUSES = frozenset({401, 403, 404, 409, 410, 413, 422, 503})
 _CONFIG_ERROR_STATUSES = _ERROR_STATUSES | {400}
 _MAX_JSON_BYTES = 16 * 1024 * 1024
+# Twice the size limit of a saved plan (`MAX_BUNDLE_BYTES` in `infrahub_sync/product_store/bundle.py`): the
+# answer also writes the empty fields of each operation, which the saved plan omits.
+_MAX_PLAN_JSON_BYTES = 256 * 1024 * 1024
 # The health report's `status` that each HTTP status of `GET /health` must carry.
 _HEALTH_STATUS_BY_CODE = {200: "healthy", 503: "unhealthy"}
 _SERVICE_URL_ARG = "service_url"
@@ -1695,7 +1698,14 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         """Return one saved plan and its checksum."""
 
         run_id = self._identifier(run_id, "run_id")
-        return self._request_model("get_plan", "GET", f"/runs/{run_id}/plan", model=PlanResource, success={200})
+        return self._request_model(
+            "get_plan",
+            "GET",
+            f"/runs/{run_id}/plan",
+            model=PlanResource,
+            success={200},
+            max_bytes=_MAX_PLAN_JSON_BYTES,
+        )
 
     def get_plan_problems(
         self,
@@ -2025,6 +2035,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         config_route: bool = False,
         request_timeout: float | None = None,
         authenticated: bool = True,
+        max_bytes: int = _MAX_JSON_BYTES,
     ) -> _Model:
         if idempotency_key is not None and (not isinstance(idempotency_key, str) or not idempotency_key.strip()):
             raise ClientInputError(_IDEMPOTENCY_KEY_ARG)
@@ -2042,7 +2053,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             params=params,
             request_timeout=request_timeout,
         )
-        return self._success(response, operation, model, success, config_route=config_route)
+        return self._success(response, operation, model, success, config_route=config_route, max_bytes=max_bytes)
 
     def _request_empty(
         self,
@@ -2100,12 +2111,13 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         success: set[int],
         *,
         config_route: bool = False,
+        max_bytes: int = _MAX_JSON_BYTES,
     ) -> _Model:
         self._require_json(response, operation)
         if response.status_code not in success:
             self._raise_response_error(response, operation, config_route=config_route)
         try:
-            return model.model_validate(self._json(response, operation))
+            return model.model_validate(self._json(response, operation, max_bytes=max_bytes))
         except (ValidationError, TypeError, ValueError):
             raise ProtocolError(operation, response.status_code) from None
 
@@ -2172,8 +2184,8 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             raise TransportError(operation) from None
 
     @staticmethod
-    def _json(response: httpx.Response, operation: str) -> Any:
-        if len(response.content) > _MAX_JSON_BYTES:
+    def _json(response: httpx.Response, operation: str, *, max_bytes: int = _MAX_JSON_BYTES) -> Any:
+        if len(response.content) > max_bytes:
             raise ProtocolError(operation, response.status_code)
         try:
             return response.json()

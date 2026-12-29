@@ -42,9 +42,17 @@ from infrahub_sync.client import (
     TransportError,
     VerifyRunRequest,
 )
+from infrahub_sync.client import client as client_module
+from infrahub_sync.plan.identity import operation_id
+from infrahub_sync.plan.models import PlannedOperation
+from infrahub_sync.plan.writer import _encode_operations  # noqa: PLC2701
+from infrahub_sync.product_store.bundle import MAX_BUNDLE_BYTES
+from infrahub_sync.service.models import EmittedPlanResource
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from infrahub_sync.plan.models import PlanAction
 
 TOKEN = "x"  # noqa: S105 - one-character boundary canary.
 NOW = datetime(2026, 8, 30, 12, tzinfo=UTC).isoformat()
@@ -712,20 +720,63 @@ def test_get_health_raises_protocol_error_for_any_other_answer(response: httpx.R
 
 
 def test_json_response_over_16_mib_is_a_protocol_error() -> None:
-    oversized_json = b"[]" + (b" " * (16 * 1024 * 1024))
-    assert json.loads(oversized_json) == []
+    content = json.dumps({"items": [], "next_cursor": None}).encode()
+    limit = 16 * 1024 * 1024
+    assert _client_answering(content.ljust(limit)).list_configs().items == ()
 
+    with pytest.raises(ProtocolError) as raised:
+        _client_answering(content.ljust(limit + 1)).list_configs()
+    assert raised.value.operation == "list_configs"
+    assert raised.value.status == 200
+
+
+def _client_answering(content: bytes) -> SyncClient:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/version":
             return httpx.Response(200, json=_version())
-        return httpx.Response(200, content=oversized_json, headers={"Content-Type": "application/json"})
+        return httpx.Response(200, content=content, headers={"Content-Type": "application/json"})
 
-    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+    return SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+
+
+def test_get_plan_reads_an_answer_larger_than_the_size_limit_of_a_saved_plan() -> None:
+    content = json.dumps(_plan_response()).encode().ljust(MAX_BUNDLE_BYTES + 1)
+
+    assert _client_answering(content).get_plan("run-1").checksum == _plan_response()["checksum"]
+
+
+def test_get_plan_refuses_an_answer_over_its_own_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    content = json.dumps(_plan_response()).encode()
+    monkeypatch.setattr(client_module, "_MAX_PLAN_JSON_BYTES", len(content) - 1)
 
     with pytest.raises(ProtocolError) as raised:
-        client.list_configs()
-    assert raised.value.operation == "list_configs"
-    assert raised.value.status == 200
+        _client_answering(content).get_plan("run-1")
+
+    assert raised.value.operation == "get_plan"
+
+
+@pytest.mark.parametrize("action", ["create", "update", "delete"])
+def test_the_answer_of_a_saved_plan_of_small_operations_is_within_the_limit(
+    action: PlanAction,
+) -> None:
+    """The fewer bytes an operation has, the more the empty fields of the answer add in proportion."""
+    operation = PlannedOperation(
+        operation_id=operation_id(action, "K", {"n": "0"}),
+        action=action,
+        kind="K",
+        identity={"n": "0"},
+        tier=0,
+        payload=None if action == "delete" else {"n": "0"},
+        destination_id="0" if action == "update" else None,
+    )
+    empty, one = (
+        EmittedPlanResource.model_validate({**_plan_response(), "operations": operations}).model_dump_json()
+        for operations in ([], [operation.model_dump(mode="json")])
+    )
+
+    growth = (len(one) - len(empty)) / len(_encode_operations([operation]))
+
+    assert 1 < growth < client_module._MAX_PLAN_JSON_BYTES / MAX_BUNDLE_BYTES
 
 
 def test_partial_execution_terminal_fields_are_a_protocol_error() -> None:

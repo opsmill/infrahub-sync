@@ -31,7 +31,7 @@ guard describes does not occur regardless of the request shape, and the resultin
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from diffsync import Adapter
 from infrahub_sdk.schema.main import GenericSchemaAPI
@@ -46,6 +46,9 @@ from infrahub_sync import (
     utils,
 )
 from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel
+
+if TYPE_CHECKING:
+    from infrahub_sdk.types import Order
 
 # ---------------------------------------------------------------------------
 # DiffSync models. Identifiers are deliberately absent from the attribute lists,
@@ -297,7 +300,9 @@ class StrictClient:
         include: list[str] | None = None,
         populate_store: bool = True,
         include_metadata: bool = False,
+        order: Order | None = None,
     ) -> list[StrictNode]:
+        del order
         assert include_metadata is False, "no adapter here resolves lineage, so no read asks for metadata"
         self.all_calls.append({"kind": kind, "include": include, "populate_store": populate_store})
         requested = set(include or [])

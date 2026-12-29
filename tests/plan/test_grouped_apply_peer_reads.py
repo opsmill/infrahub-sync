@@ -230,9 +230,9 @@ def test_the_peers_of_a_changed_apply_are_read_once_per_kind_not_once_per_peer()
     assert queries[DEVICE_KIND][0]["site__name__values"] == [SITE_NAME]
     assert sorted(queries[DEVICE_KIND][0]["name__values"]) == [_device(index) for index in range(PEERS)]
     assert sorted(queries[PORT_KIND][0]["name__values"]) == [_port(index) for index in range(PEERS)]
-    # Each write carries the ids the reads found, in one request of 12 updates.
-    assert len(transport.requests) == 1
-    variables = transport.requests[0]["payload"]["query"]
+    # Each write carries the ids the reads found, in four requests of 3 updates.
+    assert len(transport.requests) == 4
+    variables = "".join(request["payload"]["query"] for request in transport.requests)
     for index in range(PEERS):
         assert f"server-id-{index}" in variables
         assert f"device-id-{index}" in variables

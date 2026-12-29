@@ -179,6 +179,16 @@ def test_every_full_read_selects_its_fields_and_reads_pages_in_parallel(role: st
     assert read["parallel"] is True
 
 
+def test_a_destination_is_read_without_the_ordering_of_its_schema() -> None:
+    order = _read(_adapter("destination"), "BenchDevice")["order"]
+
+    assert order.disable is True
+
+
+def test_a_source_keeps_the_ordering_of_its_schema() -> None:
+    assert "order" not in _read(_adapter("source"), "BenchDevice")
+
+
 def test_the_source_reads_only_the_fields_the_mapping_converts() -> None:
     """Filters and transforms run on the converted record, so the source needs no other field."""
     assert _read(_adapter("source"), "BenchMember")["only"] == ["name", "bundle"]
@@ -426,5 +436,7 @@ def test_a_full_read_through_the_sdk_returns_the_nodes_of_every_page(role: str, 
     assert sorted(item.get_unique_id() for item in adapter.get_all("BenchDevice")) == names
     pages = [call for call in graphql.call_args_list if "offset:" in call.kwargs["query"]]
     assert len(pages) == 7
+    unordered = [call for call in pages if re.search(r"disable:\s*true", call.kwargs["query"])]
+    assert len(unordered) == (7 if role == "destination" else 0)
     # A parallel read counts the nodes first, in one more request.
     assert graphql.call_count == len(pages) + (1 if readers > 1 else 0)

@@ -1,7 +1,7 @@
 # 11. Internal run bundles are private, uncompressed, and never redacted
 
 **Status**: Accepted
-**Date**: 2026-09-03
+**Date**: 2026-09-03, amended 2026-12-24 (see [Amendment, 2026-12-24](#amendment-2026-12-24-a-bundle-is-at-most-128-mib))
 **Source**: PH-3 run-bundles unit 2
 
 ## Context
@@ -102,3 +102,32 @@ zlib output is not stable across builds, and because Parquet is already compress
 **Bound reads only at the projection, from the recorded size.** The recorded size is a claim
 about the store made by the same store; it cannot witness itself. The streamed bound is what
 makes the claim checkable.
+
+## Amendment, 2026-12-24: a bundle is at most 128 MiB
+
+The size limit of a bundle is 128 MiB (`MAX_BUNDLE_BYTES`). The body above is unchanged and records the
+limit of 64 MiB as it was taken. The limit of 1024 members does not change, and both limits stay product
+limits: no setting changes them, and a plan above one is refused before any write.
+
+The plan of a first sync of about 88,000 records is 66.5 MiB
+([INFP-776](https://opsmill.atlassian.net/browse/INFP-776)), so a team could not run that sync with the
+limit of 64 MiB. No record states why the limit was 64 MiB.
+
+The Python client reads the answer of `GET /runs/{run_id}/plan` up to 256 MiB (`_MAX_PLAN_JSON_BYTES`),
+twice the limit of a bundle. This answer holds every operation of the plan and also writes the empty fields
+that the saved plan omits: 500,000 small creates in a bundle of 124.8 MiB gave an answer of 138.4 MiB. The
+smaller the operations, the larger the difference; for the smallest delete the answer is 1.6 times the size of
+the saved line. Every other answer keeps the limit of 16 MiB.
+
+A higher limit costs memory, because the worker, the Sync API, the client and the web interface each hold
+the whole plan. Measured on 2026-12-24 with generated data, for one process (the measurement scripts
+are not in the repository):
+
+- Writing a bundle of 128 MiB added 128 MiB to the memory of the process, and writing and reading it added
+  256 MiB.
+- Building the answer for a plan of 127 MiB (131,500 creates) used 1.3 GB, for each request.
+- Reading that answer in the client used 1.1 GB.
+
+For a plan of 233 MiB the last two were 2.3 GB and 1.7 GB, so the memory grows with the size of the plan. A
+limit far above 128 MiB therefore needs a plan that is stored and returned in parts, which this amendment
+does not decide.

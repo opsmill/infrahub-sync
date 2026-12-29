@@ -29,6 +29,8 @@ from infrahub_sync.product_store.bundle import (
 # on any host where the writer stops being reproducible, not only on this one.
 _ARCHIVE_DIGEST = "fbe4fca5318378df86862dee86d8b2885dbf889f1a312d4dd5086d67fd14750b"
 _ARCHIVE_SIZE = 1254
+# The limit that `docs/docs/reference/durable-product-records.mdx` states, not read from the code.
+_DOCUMENTED_MAX_BUNDLE_BYTES = 128 * 1024 * 1024
 
 _MEMBERS = {
     "plan/operations.jsonl": b'{"op": "create", "id": "1"}\n{"op": "update", "id": "2"}\n',
@@ -182,8 +184,10 @@ def test_the_writer_refuses_a_member_path_outside_its_grammar(path: str) -> None
 
 
 def test_the_writer_refuses_a_bundle_over_the_size_bound() -> None:
-    with pytest.raises(BundleFormatError):
-        write_bundle({"A/huge.parquet": b"\x00" * (MAX_BUNDLE_BYTES + 1)})
+    with pytest.raises(BundleFormatError) as refusal:
+        write_bundle({"A/huge.parquet": b"\x00" * (_DOCUMENTED_MAX_BUNDLE_BYTES + 1)})
+
+    assert refusal.value.reason == "bundle-too-large"
 
 
 def test_the_writer_refuses_an_empty_bundle() -> None:
@@ -237,7 +241,7 @@ def test_the_writer_refuses_an_archive_that_only_its_framing_pushes_over_the_bou
             lambda: {f"A/m{index:05d}.parquet": b"x" for index in range(MAX_BUNDLE_MEMBERS)},
             id="most-members",
         ),
-        pytest.param(lambda: {"A/huge.parquet": b"\x00" * (MAX_BUNDLE_BYTES - 1024)}, id="largest-payload"),
+        pytest.param(lambda: {"A/huge.parquet": b"\x00" * (_DOCUMENTED_MAX_BUNDLE_BYTES - 1024)}, id="largest-payload"),
     ],
 )
 def test_the_reader_accepts_every_archive_the_writer_returns(build: Callable[[], dict[str, bytes]]) -> None:

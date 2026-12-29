@@ -1,0 +1,1 @@
+An apply to Infrahub now divides the creates and updates of a small write tier between the parallel requests, instead of filling one request first, so a sync with few changes writes more of them at the same time. A resumed apply still sends full requests.

@@ -55,7 +55,7 @@ class PlannedWriteDestination(Protocol):
 class WriteGroupLimits:
     """How an apply groups its writes (spec 039, data-model.md).
 
-    `batch_size` is the number of operations in one group, and `concurrency` the number of
+    `batch_size` is the most operations in one group, and `concurrency` the number of
     groups in flight; each is at least 1. With both at 1, each group holds one operation and one
     group is in flight.
     """

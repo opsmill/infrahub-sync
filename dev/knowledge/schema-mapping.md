@@ -194,6 +194,10 @@ Admission parses each expression for syntax only; filter names are bound at rend
 Filters an adapter registers through `_add_custom_filters` are ordinary Python and are not
 sandboxed, so keep them free of side effects.
 
+Each process compiles an expression once and renders the compiled template for each record. A model
+that defines `_add_custom_filters` is the exception: the hook receives the record, so its expressions
+are compiled again for each record.
+
 ### See also
 
 - [Adapter anatomy](adapter-anatomy.md) — how an adapter reads these entries at load time.

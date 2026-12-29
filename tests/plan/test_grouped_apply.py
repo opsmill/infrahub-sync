@@ -384,17 +384,83 @@ def test_a_group_closes_at_a_change_of_tier_and_the_next_tier_waits_for_every_gr
     held = threading.Event()
 
     def next_tier_sent(double: _Destination, positions: tuple[int, ...]) -> None:
-        if positions[0] == 2 and not {0, 1} <= double.answered:
+        if positions[0] >= 3 and not {0, 1, 2} <= double.answered:
             double.violations.append("the next tier was sent before the first tier was answered")
             held.set()
 
-    operations = [*_creates(2, tier=0), *_creates(2, kind=DEVICE, tier=1)]
-    destination = _Destination(batch_size=10, concurrency=5, hold={0: held}, on_send=next_tier_sent)
+    # Three creates for two requests: the group size is 2, so the change of tier closes the group of 1.
+    operations = [*_creates(3, tier=0), *_creates(2, kind=DEVICE, tier=1)]
+    destination = _Destination(batch_size=10, concurrency=2, hold={0: held}, on_send=next_tier_sent)
 
     _apply(destination, operations)
 
-    assert destination.groups == [(0, 1), (2, 3)]
+    assert sorted(destination.groups) == [(0, 1), (2,), (3,), (4,)]
     assert destination.violations == []
+
+
+@pytest.mark.parametrize(
+    ("writes", "sizes"),
+    [
+        pytest.param(1, [1], id="one-write"),
+        pytest.param(3, [1, 1, 1], id="fewer-writes-than-requests"),
+        pytest.param(12, [3, 3, 3, 3], id="share-rounded-up"),
+        pytest.param(25, [5, 5, 5, 5, 5], id="an-equal-share-for-each-request"),
+        pytest.param(50, [10, 10, 10, 10, 10], id="exactly-fills-every-request"),
+        pytest.param(51, [10, 10, 10, 10, 10, 1], id="a-larger-tier-keeps-full-groups"),
+    ],
+)
+def test_a_small_tier_is_shared_between_the_requests(writes: int, sizes: list[int]) -> None:
+    destination = _Destination(batch_size=10, concurrency=5)
+
+    record = _apply(destination, _creates(writes))
+
+    assert [len(group) for group in sorted(destination.groups)] == sizes
+    assert len(record.applied_operations) == writes
+
+
+def test_the_groups_of_a_small_tier_are_in_flight_at_the_same_time() -> None:
+    every_group_sent = threading.Event()
+
+    def sent(double: _Destination, _positions: tuple[int, ...]) -> None:
+        if len(double.groups) == 5:
+            every_group_sent.set()
+
+    # Each group answers only once the five groups are sent, or after the gate's timeout.
+    gates = dict.fromkeys((0, 2, 4, 6, 8), every_group_sent)
+    destination = _Destination(batch_size=20, concurrency=5, hold=gates, on_send=sent)
+
+    _apply(destination, _creates(10))
+
+    assert destination.max_active == 5
+
+
+def test_each_tier_has_its_own_group_size_and_a_delete_does_not_count() -> None:
+    operations = [
+        *_creates(20, tier=0),
+        *[_operation(f"gone-{index}", tier=1, action="delete") for index in range(8)],
+        *_creates(4, kind=DEVICE, tier=1),
+    ]
+    destination = _Destination(batch_size=5, concurrency=2)
+
+    _apply(destination, operations)
+
+    assert [len(group) for group in sorted(destination.groups)] == [5, 5, 5, 5, 2, 2]
+
+
+def test_an_apply_from_a_later_position_shares_only_the_writes_left() -> None:
+    destination = _Destination(batch_size=10, concurrency=2)
+
+    _apply(destination, _creates(30), first=24, written_before=24)
+
+    assert sorted(destination.groups) == [(24, 25, 26), (27, 28, 29)]
+
+
+def test_a_resume_keeps_full_groups_in_a_small_tier() -> None:
+    destination = _Destination(batch_size=10, concurrency=5)
+
+    _apply(destination, _creates(8), resume=True)
+
+    assert destination.groups == [tuple(range(8))]
 
 
 def test_a_group_closes_before_an_operation_sent_alone() -> None:
@@ -412,7 +478,7 @@ def test_a_group_closes_before_an_operation_whose_parent_of_the_same_kind_the_op
         _operation("child", parent=(LOCATION, "parent")),
         _operation("site-b"),
     ]
-    destination = _Destination(batch_size=10, concurrency=5)
+    destination = _Destination(batch_size=10, concurrency=1)
 
     record = _apply(destination, operations)
 
@@ -1458,7 +1524,7 @@ def _artifact(tmp_path: Path) -> tuple[Path, list[str]]:
     return directory, [str(record["operation_id"]) for record in records]
 
 
-@pytest.mark.parametrize(("batch_size", "concurrency", "groups"), [(1, 1, 3), (20, 5, 1)])
+@pytest.mark.parametrize(("batch_size", "concurrency", "groups"), [(1, 1, 3), (20, 1, 1), (20, 5, 3)])
 def test_apply_plan_applies_a_grouped_destination_in_groups_at_every_limit(
     tmp_path: Path, batch_size: int, concurrency: int, groups: int
 ) -> None:
