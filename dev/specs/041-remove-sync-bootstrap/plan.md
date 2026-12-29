@@ -12,8 +12,8 @@ and runs none on an ordinary restart.
 
 - **Place**: `serve.main()` passes a start check that runs the setup. `build_app` already calls the start check
   after it validated every setting and before it opens the product database.
-- **One setup at a time**: one PostgreSQL session reads the record, holds a session-level advisory lock during
-  the setup, and writes the record and the hash. A process that lost the session cannot write the record.
+- **One setup at a time**: one PostgreSQL session holds a session-level advisory lock during the setup, reads
+  the record a second time, and writes the record and the hash. A process that lost the session cannot write the record.
 - **Time**: the waits end after 60 s, the lock phase after 40 s, the setup after 30 s. The longest start is
   155 s, and the Compose health check allows 170 s.
 - **Errors**: the start waits only for errors that a wait can correct, and only before it takes the lock.
@@ -54,15 +54,19 @@ No item needs clarification.
 
 Checked against [constitution](../../constitution.md) 4.2.0, before the research and again after the design.
 
-| Principle | Result |
-|---|---|
-| I. Read-only and dry-run by default | Not affected. The setup writes the service's own database, bucket and Prefect objects, never a destination. |
-| II. Sync idempotency and safety | Met. Each step can be repeated, a lock orders the processes, and the record is written last. |
-| III. Adapter symmetry | Not affected. |
-| IV. Type safety and explicit contracts | Met. The two contracts give the sequence and the error table. Broad `except` clauses exist in `bootstrap.py` today, to keep provider text out of the log; the changed code adds a class or a status where the table needs one. |
-| V. Test discipline | Met. Each requirement has a test in the table below. |
-| VI. Security, secrets and input boundaries | Met. The hash has no credential as an input, and the log holds names of families, settings and classes only. |
-| VII. Simplicity and maintainability | Met. No new module in the product and no new dependency. The functions stay in `bootstrap.py`, and have two callers, the Sync API and the command. |
+- **I. Read-only and dry-run by default**: not affected. The setup writes the service's own database, bucket and
+  Prefect objects, never a destination.
+- **II. Sync idempotency and safety**: met. Each step can be repeated, a lock orders the processes, and the
+  record is written last.
+- **III. Adapter symmetry**: not affected.
+- **IV. Type safety and explicit contracts**: met. The two contracts give the sequence and the error table. Broad
+  `except` clauses exist in `bootstrap.py` today, to keep provider text out of the log; the changed code adds
+  a class or a status where the error table needs one.
+- **V. Test discipline**: met. Each requirement has a test in the table below.
+- **VI. Security, secrets and input boundaries**: met. The hash has no credential as an input, and the log holds
+  names of families, settings and classes only.
+- **VII. Simplicity and maintainability**: met. There is no new module in the product and no new dependency. The
+  functions stay in `bootstrap.py`, and have two callers, the Sync API and the command.
 
 ## Project structure
 
@@ -84,17 +88,30 @@ dev/specs/041-remove-sync-bootstrap/
 
 ### Source code
 
-| File | Change |
-|---|---|
-| `infrahub_sync/service/bootstrap.py` | The setup hash, the waits, the lock session, the deadlines, `ensure_setup` for the Sync API, and `main()` on the same path. The module text says today that a long-running service does none of this, and changes. |
-| `infrahub_sync/service/serve.py` | `build_process_service(*, start_check=check_bootstrap_record)`. `main()` passes `ensure_setup` and handles `BootstrapError`. |
-| `infrahub_sync/service/start_check.py` | A function that logs the refusal of a later version. `check_bootstrap_record` does not change. |
-| `infrahub_sync/service/schedules.py` | The keyword `create_runs` of `match_prefect_schedules`. |
-| `infrahub_sync/service/app.py` | `_lifespan` waits for the schedule match for at most 10 s. |
-| `infrahub_sync/service/deploy.py` | Its coroutine becomes a public function, so that the setup can run it with a time limit. `main()` stays. |
-| `infrahub_sync/product_store/store.py` | The table `setup_hash`, and the functions of [data-model.md](data-model.md#functions-of-the-product-store). |
-| `docker-compose.yml`, `infrahub_sync/testcontainers/docker-compose.yml`, `development/docker-compose.yml` | `sync-bootstrap` is removed, and `sync-api` takes over its dependencies. |
-| `infrahub_sync/testcontainers/helpers.py`, `infrahub_sync/service/trust_store.py`, `tasks/dev.py` | The service name is removed. `dev.deps` runs `run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`. |
+In `infrahub_sync/`:
+
+- `service/bootstrap.py`: the setup hash, the waits, the lock session, the deadlines, `ensure_setup` for the Sync
+  API, and `main()` on the same path. The module text says today that a long-running service does none of this,
+  and changes.
+- `service/serve.py`: `build_process_service(*, start_check=check_bootstrap_record)`. `main()` passes
+  `ensure_setup` and handles `BootstrapError`.
+- `service/start_check.py`: a function that logs the refusal of a later version. `check_bootstrap_record` does not
+  change.
+- `service/schedules.py`: the keyword `create_runs` of `match_prefect_schedules`.
+- `service/app.py`: `_lifespan` waits for the schedule match for at most 10 s, and the match then continues
+  ([research R8](research.md#r8-the-schedule-match-of-an-ordinary-start-no-longer-delays-the-start)).
+- `service/deploy.py`: its coroutine becomes a public function, so that the setup can run it with a time limit.
+  `main()` stays.
+- `product_store/store.py`: the table `setup_hash`, and the functions of
+  [data-model.md](data-model.md#functions-of-the-product-store).
+- `testcontainers/helpers.py` and `service/trust_store.py`: the name of the container is removed.
+
+Outside the package:
+
+- `docker-compose.yml`, its copy `infrahub_sync/testcontainers/docker-compose.yml`, and
+  `development/docker-compose.yml`: `sync-bootstrap` is removed, and `sync-api` takes over its dependencies.
+- `tasks/dev.py`: the name of the container is removed. `dev.deps` runs
+  `run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`.
 
 ## Design points that need care
 
@@ -123,15 +140,21 @@ The tree works after each phase.
 
 ### Phase 1: the Sync API runs the setup, and `sync-bootstrap` still exists
 
-1. Product store: table, functions, and their tests on SQLite and PostgreSQL.
+1. Product store: table, functions, and their tests on SQLite and PostgreSQL. The method
+   `write_bootstrap_record` of the projection is removed, so these tests change too:
+   `tests/product_store/test_bootstrap_record.py`, `tests/product_store/test_contract.py` (its list of exported
+   names), `tests/service/test_start_check.py`, `tests/service/test_bootstrap_adapters.py` and
+   `tests/service/test_compose_bootstrap.py`.
 2. `bootstrap.py`: hash, error table, waits, deadlines, lock session; `main()` moves to the new path.
 3. `schedules.py`, `app.py`, `deploy.py`.
 4. `serve.py`: `main()` runs the setup. The fixture of `tests/image/conftest.py` writes the hash too; with the
    record alone, the container would start a setup and wait for a Prefect server that this suite does not run.
 5. ADR 0077, and the amendments of ADR 45 and ADR 51.
+6. The operator page `docs/docs/deploy/troubleshoot.mdx`: the family `setup-lock-not-held`, and the time limits.
+   `python -m infrahub_sync.service.bootstrap`, which `sync-bootstrap` runs, already has them after this phase.
 
-After this phase, a Compose deployment behaves as today: `sync-bootstrap` writes the record and the hash, and the
-Sync API finds that both match.
+After this phase, `sync-bootstrap` writes the record and the hash in a Compose deployment, and the Sync API finds
+that both match.
 
 ### Phase 2: the Compose files, the development tasks and their tests
 
@@ -158,9 +181,9 @@ Sync API finds that both match.
 **Recommendation**: two pull requests, cut after phase 1.
 
 - **Pull request 1** holds phase 1. It changes the start of the Sync API, the lock and the database, which is the
-  part with the most risk. A Compose operator notices no difference, so a problem can be corrected before
-  the container is removed.
-- **Pull request 2** holds phases 2 and 3. It must keep both together, because the constitution asks for the
+  part with the most risk. In Compose, the operator still runs the same containers. What they can notice is that
+  `sync-bootstrap` now waits for the services, has time limits, and can report `setup-lock-not-held`.
+- **Pull request 2** holds phases 2 and 3. The two stay together, because the constitution asks for the
   documentation in the same change as the behavior that a user can notice.
 
 One pull request would mix a review of concurrency with changes in about 35 files that name the service.

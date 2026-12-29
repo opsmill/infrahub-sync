@@ -43,14 +43,14 @@ its own copy of the settings, and FR-016 limits its check.
 
 ## R3. The lock, and the session that holds it
 
-**Decision**: one PostgreSQL session for the whole setup, opened when PostgreSQL first answers. The
-process:
+**Decision**: one PostgreSQL session for the setup, opened after the waits for the services. An earlier,
+short connection makes the first read of the record, so no session is idle during the waits. On the session
+of the setup, the process:
 
-- reads the record and the hash on it;
 - takes `pg_advisory_lock(hashtextextended('infrahub_sync.service.setup.' || current_schema(), 0))` on
   it, with `lock_timeout`;
-- reads the record and the hash again on it;
-- writes the record and the hash on it, in one transaction;
+- reads the record and the hash a second time;
+- writes the record and the hash, in one transaction;
 - releases the lock by closing it.
 
 The connection is built with `PsycopgConnectionFactory` of `service/storage.py`, around
@@ -152,8 +152,8 @@ The limits of the phases are:
 | Phase of a start that runs the setup | Limit | What enforces it |
 |---|---|---|
 | Python start, imports, settings | 10 s allowed | Nothing. Measured: 0.93 s for the imports of `serve.py` and `bootstrap.py` in the 3.0.0a8 image with one CPU. |
-| Waits for PostgreSQL, the object store and Prefect, together | 60 s | One deadline for the three, and the timer |
-| Lock: the wait, and the second read of the record | 40 s, of which 35 s for the wait | `lock_timeout` of 35 s, and the timer at 40 s |
+| From the first attempt to reach PostgreSQL to the answer of Prefect: the three waits, the check of the settings, the check of the database | 60 s | One deadline for all, and the timer |
+| Lock: the connection, the wait, and the second read of the record | 40 s, of which 35 s for the wait | `lock_timeout` of 35 s, and the timer at 40 s |
 | Setup steps, while the lock is held | 30 s | One deadline for all steps, and the timer |
 | Product store, accounts, health checker, uvicorn | 5 s allowed | Nothing. Measured: 0.05 s to open an existing product database. |
 | Schedule match of the start | 10 s | `asyncio.wait` with a timeout; the match then continues (R8) |
@@ -164,6 +164,8 @@ The limits of the phases are:
 - Longest start: a process waits 60 s for the services, then waits 35 s for a lock whose holder ends
   without a record, then runs its own setup: 10 + 60 + 40 + 30 + 5 + 10 = 155 s.
 - Budget of the Compose health check: 20 + 30 x 5 = 170 s. The margin is 15 s.
+
+The lookup of the name `object-store` is part of the first phase, because it can block for 10 s (R4).
 
 The two phases marked "allowed" are not enforced. After the setup, the start uses the clients that serve
 runs, whose timeouts do not change. When PostgreSQL stops answering between the setup and the first
@@ -229,22 +231,31 @@ starts after the store is healthy.
 **Decision**: `match_prefect_schedules` gets a keyword, `create_runs`, which is false by default. The
 setup passes true, so the function calls `create_scheduled_runs` whether or not it changed a schedule.
 
-**Measured**, on a private Prefect server with three schedules `* * * * *`:
+**Measured** on a private Prefect server with its database on PostgreSQL, with 200 schedules: an apply
+changed the number of scheduled flow runs from 600 to 0.
+
+**Measured** on a private Prefect server with its database on SQLite, with three schedules `* * * * *` and
+183 scheduled flow runs:
 
 - The three schedules were still there after each of six applies.
-- The scheduled flow runs were deleted by the apply. In four of the six applies, they existed again
-  after 0.7 s, 0.9 s, 1.8 s and 4.3 s without any request from Infrahub Sync. In the two others, they
-  existed at the first read.
+- After four of the six applies, the first read found no scheduled flow run. 183 existed again after
+  0.7 s, 0.9 s, 1.8 s and 4.3 s, without any request from Infrahub Sync.
+- After the two other applies, the first read found 3 scheduled flow runs. Whether the apply left them, or
+  Prefect had already created them, was not checked.
 
-This agrees with
-[research R13 of spec 021](../archive/021-scheduled-runs/research.md): an apply changes the `updated`
-time of the deployment, and a loop of the Prefect scheduler that runs every 5 s then creates the flow
-runs again, from the current time on.
+The time was not measured on PostgreSQL for this plan.
+[The research of spec 021](../archive/021-scheduled-runs/research.md) observed it on the development stack,
+whose Prefect server uses PostgreSQL: the flow runs existed 0.7 s after an apply. It also gives the reason: an
+apply changes the `updated` time of the deployment, and a loop of the Prefect scheduler that runs every 5 s
+then creates the flow runs again, from the current time on.
 
 **Difference from the specification**: FR-014 said that a start due within about a minute can be
 missed after an apply. That minute applies to a change of one schedule, which does not change the
 `updated` time. After an apply the time is about 5 s. The requirement stays, because a start that falls
 due in those seconds is missed. The sentence in the specification was corrected.
+
+A failure of the request that creates the flow runs is logged and does not end the setup, as today, because
+Prefect then creates them itself.
 
 **What remains**: a start that falls due between the apply and the request that creates the flow runs is
 still missed. The two calls follow each other. With 200 schedules, the request itself took 1.98 s.
@@ -261,11 +272,14 @@ the start for minutes, which FR-010 does not allow. The match takes no lock, as 
 cut off after 10 s would leave stored schedules without a Prefect schedule until the next start, so the
 task is not cancelled.
 
-`ScheduleService.start` never raises an error, by its own contract. Requests of users already run the
-same match while others run it, so a match that is still running when the first request arrives adds no
-new case.
+`ScheduleService.start` never raises an error, by its own contract. After the 10 s, its match can run at the
+same time as the match of a request. This was read in the code, not tested: each request that creates or
+changes a schedule already runs `match_prefect_schedules`, the liveness loop runs it for a schedule that a
+worker paused, and no lock orders these calls. The change therefore adds one more caller to a case that
+exists today.
 
-**Alternatives considered**: no change. Rejected: FR-010 covers the whole start.
+**Alternatives considered**: no change. FR-010 then does not hold when Prefect accepts connections and never
+answers.
 
 ## R9. The setup hash
 

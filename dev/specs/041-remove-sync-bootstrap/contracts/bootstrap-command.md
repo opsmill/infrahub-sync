@@ -42,10 +42,9 @@ credential chain of boto3, `PREFECT_API_URL` and `PREFECT_API_AUTH_STRING`,
 
 ## Exit status
 
-| Status | Meaning |
-|---|---|
-| 0 | The setup completed, and the record names this version and work pool |
-| 1 | The setup did not complete. The last line is `refused: <failure family>`, or names a file of the CA directory |
+- **0**: the setup completed, and the record names this version and work pool.
+- **1**: the setup did not complete. The last line is `refused: <failure family>`, or names a file of the CA
+  directory.
 
 ## What does not change
 

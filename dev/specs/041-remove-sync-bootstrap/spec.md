@@ -52,7 +52,8 @@ The change is reviewed in this repository first. The Helm chart is changed after
 repository.
 
 The [plan](plan.md) decides the time limit of each wait and of the lock, and the failure family of a start
-that did not get the lock. No other item is open.
+that did not get the lock. The plan also lists two decisions for the product owner: what happens when more
+than about 40 Prefect schedules are missing, and D-3 below.
 
 ## Terms used in this specification
 

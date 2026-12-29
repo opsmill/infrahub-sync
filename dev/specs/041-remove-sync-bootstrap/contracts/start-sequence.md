@@ -11,10 +11,10 @@ Compose runs. [The bootstrap command](bootstrap-command.md) uses the same sequen
    settings, accounts.
 2. It computes the setup hash from its settings. This step sends no request and refuses nothing.
 3. It waits for PostgreSQL. On the first connection that answers, it reads the bootstrap record and the
-   setup hash.
+   setup hash. It closes this connection after step 6.
 4. It compares them with its own version, work pool and hash, by the table in
    [data-model.md](../data-model.md#how-a-start-compares-the-record-with-itself):
-    - **match**: it closes the connection and continues with step 11;
+    - **match**: it continues with step 11;
     - **later version**: it logs both versions and `python -m infrahub_sync.service.bootstrap`, and ends;
     - **otherwise**: it continues with step 5.
 5. It validates the settings of the setup: the required settings, the object store client, and the
@@ -22,7 +22,7 @@ Compose runs. [The bootstrap command](bootstrap-command.md) uses the same sequen
    them, because it must work while the object store is stopped.
 6. It checks, with reads only, that the product database is not from an earlier build.
 7. It waits for the object store, then for Prefect.
-8. It takes the setup lock on the connection of step 3, and reads the record and the hash again. When they
+8. It opens a new connection, takes the setup lock on it, and reads the record and the hash again. When they
    now match, it closes the connection and continues with step 11.
 9. It runs the setup steps in the order of today: object store checks and bucket, work pool, deployment,
    product schema, schedule match, creation of the scheduled runs.
@@ -30,7 +30,7 @@ Compose runs. [The bootstrap command](bootstrap-command.md) uses the same sequen
     that connection, which releases the lock.
 11. It builds the application, and then answers HTTP requests.
 
-No transaction stays open on the connection between two steps.
+No transaction stays open on the connection of the lock between two steps.
 
 When the wait for the lock ends without the lock, the process reads the record and the hash once more. It
 continues with step 11 when they match, and otherwise ends with `setup-lock-not-held`.
@@ -41,12 +41,13 @@ A process that ends before step 10 has written no record, so the next start repe
 
 | Steps | Limit | Family reported when the limit is reached |
 |---|---|---|
-| 3 and 7, together | 60 s | The family of the service that did not answer |
+| 3 to 7, together | 60 s | The family of the service that did not answer, or of the check that was running |
 | 8 | 40 s, of which 35 s for the wait for the lock | `setup-lock-not-held` |
 | 9 and 10, together | 30 s | The family of the step that was running |
 
 Between two attempts of a wait, the process pauses for 2 s. It starts no attempt in the last 10 s of the
-60 s, so a service that answers within 50 s is always found.
+60 s. A single attempt normally takes less than 10 s. It can take longer when a name server does not
+answer, and the process then ends at 60 s.
 [Research R5](../research.md#r5-the-time-limit-of-each-call-and-of-each-phase) gives the limit of each call and
 the arithmetic of the whole start.
 
@@ -97,19 +98,22 @@ the process ends with the family as soon as it finds the error.
 
 `GET /ready` needs no sign-in, so a refused `PREFECT_API_AUTH_STRING` is found in step 9.
 
-## Errors after the lock: every error ends the setup
+## Failure families from the lock on: an error ends the setup
 
-| Step | Failure family |
-|---|---|
-| The lock was not obtained, or its session was lost before the record was written | `setup-lock-not-held` |
-| Object store checks and bucket | The families of today: `object-store-unavailable`, `object-store-access-refused`, `object-store-unsupported` |
-| Work pool | `work-pool-unavailable`, or `work-pool-conflict` for a pool of another type |
-| Deployment | `deployment-failed` |
-| Product schema | `product-store-unavailable`, or `product-database-from-earlier-build` |
-| Schedule match and creation of the scheduled runs | `schedules-not-matched` |
-| Record and hash | `bootstrap-record-failed` |
+- **The connection of the lock cannot be opened**: `product-store-unavailable`.
+- **The lock was not obtained, or its session was lost before the record was written**:
+  `setup-lock-not-held`. This is the only new family. The line before it states which of the two cases
+  applies.
+- **Object store checks and bucket**: the families of today, which are `object-store-unavailable`,
+  `object-store-access-refused` and `object-store-unsupported`.
+- **Work pool**: `work-pool-unavailable`, or `work-pool-conflict` for a pool of another type.
+- **Deployment**: `deployment-failed`.
+- **Product schema**: `product-store-unavailable`, or `product-database-from-earlier-build`.
+- **Schedule match**: `schedules-not-matched`.
+- **Record and hash**: `bootstrap-record-failed`.
 
-`setup-lock-not-held` is the only new family. The line before it states which of its two cases applies.
+One failure does not end the setup, as today: when Prefect refuses the request that creates the scheduled
+runs, the error is logged, and Prefect creates the runs itself.
 
 ## What the log holds
 
