@@ -225,22 +225,22 @@ uv run --no-sync pytest -q -rs -m docker tests/image/test_image_artifact.py
 
 **Independent test**: `docker compose config --services` of the three files does not list `sync-bootstrap`.
 
-- [ ] T016 [US1] Change the three Compose files. In `docker-compose.yml` and `development/docker-compose.yml`, delete `sync-bootstrap`, move its dependencies to `sync-api`, and make `sync-worker` wait for `sync-api` with `service_healthy`. Change only the service and `depends_on`, because the branch `040-prometheus-metrics` changes the environment of `sync-api`. Write the packaged copy `infrahub_sync/testcontainers/docker-compose.yml` with `uv run --no-sync invoke release.update-docker-compose --version 3.0.0a8`, check it with `uv run --no-sync invoke release.validate-docker-compose --version 3.0.0a8`, and do not edit it by hand (FR-001, FR-010, FR-016, FR-017, SC-001):
+- [X] T016 [US1] Change the three Compose files. In `docker-compose.yml` and `development/docker-compose.yml`, delete `sync-bootstrap`, move its dependencies to `sync-api`, and make `sync-worker` wait for `sync-api` with `service_healthy`. Change only the service and `depends_on`, because the branch `040-prometheus-metrics` changes the environment of `sync-api`. Write the packaged copy `infrahub_sync/testcontainers/docker-compose.yml` with `uv run --no-sync invoke release.update-docker-compose --version 3.0.0a8`, check it with `uv run --no-sync invoke release.validate-docker-compose --version 3.0.0a8`, and do not edit it by hand (FR-001, FR-010, FR-016, FR-017, SC-001):
     - tests in `tests/compose/test_compose_contract.py`: no file defines `sync-bootstrap`; `sync-api` depends on `db-bootstrap` completed, `prefect-server` healthy, and `object-store` healthy with `required: false`; `sync-worker` depends on `sync-api` healthy; the health check of `sync-api` keeps its 20 s start period and its 30 checks of 5 s;
     - tests in `tests/dev_stack/test_profiles.py`: the development file has no `sync-bootstrap`, and `sync-api` depends on `postgres` healthy in the place of `db-bootstrap`;
     - Compose test `test_up_wait_starts_a_ready_deployment` in `tests/compose/test_lifecycle.py`: the first start returns 0, the worker runs, and `docker compose ps --all` lists no `sync-bootstrap`.
-- [ ] T017 Remove the name from the tasks and the package. In `tasks/dev.py`, `dev.deps` runs `run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`, and `SYNC_SERVICES` and the docstrings lose the name. Do the same in `LOGGED_SERVICES` of `infrahub_sync/testcontainers/helpers.py` and in the module text of `infrahub_sync/service/trust_store.py`. Tests in `tests/dev_stack/test_deps_mode.py` and `tests/dev_stack/test_dev_tasks.py`: the command of `dev.deps`, and no such service in `dev.start`, `dev.restart`, `dev.deps` and `dev.api` (FR-001, FR-019).
-- [ ] T018 [US1] Change the Compose tests that name the service (FR-001, [research R13](research.md#r13-the-throw-away-container-of-the-compose-tests)):
+- [X] T017 Remove the name from the tasks and the package. In `tasks/dev.py`, `dev.deps` runs `run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`, and `SYNC_SERVICES` and the docstrings lose the name. Do the same in `LOGGED_SERVICES` of `infrahub_sync/testcontainers/helpers.py` and in the module text of `infrahub_sync/service/trust_store.py`. Tests in `tests/dev_stack/test_deps_mode.py` and `tests/dev_stack/test_dev_tasks.py`: the command of `dev.deps`, and no such service in `dev.start`, `dev.restart`, `dev.deps` and `dev.api` (FR-001, FR-019).
+- [X] T018 [US1] Change the Compose tests that name the service (FR-001, [research R13](research.md#r13-the-throw-away-container-of-the-compose-tests)):
     - in `tests/compose/lifecycle.py`, `PROBE_SERVICE` becomes `sync-api`, and `run_bootstrap` runs `python -m infrahub_sync.service.bootstrap` in it. A call with `db-bootstrap` keeps the command of that service;
     - `tests/compose/conftest.py`, `tests/compose/test_credential_leaks.py`, `tests/compose/test_managed_run.py`, and `STORE_SERVICES` and `bootstrap_log` in `tests/compose/test_external_store.py`, which reads the log of `sync-api`.
 
-**Test command**, the second one with [the image and its settings](#rules-for-every-chunk). It starts an Infrahub deployment:
+**Test command**, the second one with [the image and its settings](#rules-for-every-chunk). It starts an Infrahub deployment. `test_bootstrap_idempotence.py` runs before `test_managed_run.py`, as in a run of the whole directory: they share one deployment, and the first one checks that no sync configuration is registered on it:
 
 ```bash
 uv run --no-sync pytest -q tests/compose tests/dev_stack tests/testcontainers
-uv run --no-sync pytest -q -rs -m compose tests/compose/test_lifecycle.py tests/compose/test_managed_run.py \
-  tests/compose/test_credential_leaks.py tests/compose/test_external_store.py \
-  tests/compose/test_bootstrap_idempotence.py tests/compose/test_configuration_free_startup.py
+uv run --no-sync pytest -q -rs -m compose tests/compose/test_bootstrap_idempotence.py \
+  tests/compose/test_configuration_free_startup.py tests/compose/test_credential_leaks.py \
+  tests/compose/test_external_store.py tests/compose/test_lifecycle.py tests/compose/test_managed_run.py
 ```
 
 **Checkpoint**: both commands pass, `grep -rn "sync-bootstrap" infrahub_sync tasks tests docker-compose.yml development` finds only the tests that say that the service does not exist, and the work is committed.
