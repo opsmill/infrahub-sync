@@ -1,11 +1,13 @@
 """Refuse to start a Sync API or a worker before the bootstrap of its version has run.
 
 The bootstrap records, as its last step, the Sync version and the work pool it set up
-(`bootstrap.py`). The Sync API and the worker read that record when they start, before
-anything else touches the product database, and refuse to start when it is missing or names
-another version or another work pool (spec 018 FR-007b). Under Kubernetes the refused process
-exits non-zero and is restarted with backoff until the bootstrap Job has written the record;
-under Compose, `depends_on` runs the bootstrap first, so the record is already there.
+(`bootstrap.py`). The worker, and a Sync API that an ASGI server starts with
+`uvicorn --factory`, read that record when they start, before anything else touches the product
+database, and refuse to start when it is missing or names another version or another work pool
+(spec 018 FR-007b). Under Kubernetes the refused process exits non-zero and is restarted with
+backoff until the record is written; under Compose, `depends_on` runs the setup first, so the
+record is already there. `python -m infrahub_sync.service.serve` does not use this check: it runs
+the setup itself when the record does not match (`bootstrap.ensure_setup`, spec 041).
 
 The read uses its own plain connection and runs no schema initialization and no column
 migration, so a refused start changes nothing in the database. Nothing here logs a

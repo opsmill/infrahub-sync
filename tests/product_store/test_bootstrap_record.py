@@ -189,49 +189,35 @@ def test_an_initialized_schema_without_a_bootstrap_holds_no_record(profile: _Pro
     assert _read(profile) is None
 
 
-def test_the_written_record_is_read_back(profile: _Profile) -> None:
-    written = profile.projection().write_bootstrap_record("3.0.0a5", "infrahub-sync", completed_at=_FIRST)
-
-    assert (
-        _read(profile)
-        == written
-        == BootstrapRecord(sync_version="3.0.0a5", work_pool="infrahub-sync", completed_at=_FIRST)
-    )
-
-
 def test_a_second_write_replaces_the_one_row(profile: _Profile) -> None:
-    projection = profile.projection()
-    projection.write_bootstrap_record("3.0.0a5", "infrahub-sync", completed_at=_FIRST)
-    projection.write_bootstrap_record("3.0.0a6", "other-pool", completed_at=_SECOND)
+    other = BootstrapRecord(sync_version="3.0.0a9", work_pool="other-pool", completed_at=_SECOND)
+    profile.projection()
+    _write(profile, _RECORD, _HASH)
 
-    assert _read(profile) == BootstrapRecord(sync_version="3.0.0a6", work_pool="other-pool", completed_at=_SECOND)
+    _write(profile, other, _HASH)
+
+    assert _read(profile) == other
     assert _count(profile, "SELECT COUNT(*) FROM bootstrap_record") == 1
 
 
-def test_a_repeated_write_for_the_same_version_and_pool_changes_nothing(profile: _Profile) -> None:
-    """A repeated bootstrap on a converged deployment keeps the first completion time (FR-010)."""
-    projection = profile.projection()
-    projection.write_bootstrap_record("3.0.0a5", "infrahub-sync", completed_at=_FIRST)
-    projection.write_bootstrap_record("3.0.0a5", "infrahub-sync", completed_at=_SECOND)
-
-    assert _read(profile) == BootstrapRecord(sync_version="3.0.0a5", work_pool="infrahub-sync", completed_at=_FIRST)
-
-
-@pytest.mark.parametrize(("version", "pool"), [("3.0.0a6", "infrahub-sync"), ("3.0.0a5", "other-pool")])
+@pytest.mark.parametrize(("version", "pool"), [("3.0.0a9", "infrahub-sync"), ("3.0.0a8", "other-pool")])
 def test_a_write_for_another_version_or_pool_replaces_the_record(profile: _Profile, version: str, pool: str) -> None:
-    projection = profile.projection()
-    projection.write_bootstrap_record("3.0.0a5", "infrahub-sync", completed_at=_FIRST)
-    projection.write_bootstrap_record(version, pool, completed_at=_SECOND)
+    other = BootstrapRecord(sync_version=version, work_pool=pool, completed_at=_SECOND)
+    profile.projection()
+    _write(profile, _RECORD, _HASH)
 
-    assert _read(profile) == BootstrapRecord(sync_version=version, work_pool=pool, completed_at=_SECOND)
+    _write(profile, other, _HASH)
+
+    assert _read(profile) == other
 
 
-def test_a_record_survives_a_later_schema_initialization(profile: _Profile) -> None:
-    profile.projection().write_bootstrap_record("3.0.0a5", "infrahub-sync", completed_at=_FIRST)
+def test_a_record_and_its_setup_hash_survive_a_later_schema_initialization(profile: _Profile) -> None:
+    profile.projection()
+    _write(profile, _RECORD, _HASH)
 
     profile.projection()
 
-    assert _read(profile) == BootstrapRecord(sync_version="3.0.0a5", work_pool="infrahub-sync", completed_at=_FIRST)
+    assert (_read(profile), _read_hash(profile)) == (_RECORD, _HASH)
 
 
 @pytest.mark.parametrize("initialized", [False, True], ids=["no-table", "no-row"])
@@ -261,6 +247,7 @@ def test_a_second_write_replaces_the_setup_hash(profile: _Profile) -> None:
 
 
 def test_a_write_for_the_same_version_and_pool_keeps_the_completion_time(profile: _Profile) -> None:
+    """A repeated setup keeps the time of the first one (spec 018, FR-010)."""
     profile.projection()
     _write(profile, _RECORD, _HASH)
 

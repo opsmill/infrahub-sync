@@ -365,7 +365,8 @@ class BootstrapRecord(BaseModel):
     """The Sync version and work pool the service bootstrap last set up (spec 018 FR-007b).
 
     The database holds one such record at most. The Sync API and the worker compare it with
-    their own version and work pool when they start, and refuse to start on a difference.
+    their own version and work pool when they start. On a difference, the worker refuses to start,
+    and the Sync API runs the setup, unless the record names a later version (spec 041).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

@@ -1445,8 +1445,6 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def lookup_configuration_baseline(self, config_id: str) -> LookupResult[ConfigurationBaseline]: ...
 
-    def write_bootstrap_record(self, record: BootstrapRecord) -> None: ...
-
     def add_prefect_execution(
         self, run_id: str, link: PrefectExecutionLink, *, receipt_id: str, allocate_attempt: bool = False
     ) -> PrefectExecutionLink: ...
@@ -3344,25 +3342,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 updated_at.isoformat(),
             ),
         )
-
-    def write_bootstrap_record(self, record: BootstrapRecord) -> None:
-        """Replace the one bootstrap record when it names another version or work pool (spec 018 FR-007b)."""
-        connection = self._connect()
-        try:
-            cursor = connection.cursor()
-            try:
-                cursor.execute(
-                    self._sql(_UPSERT_BOOTSTRAP_RECORD),
-                    (record.sync_version, record.work_pool, record.completed_at.isoformat()),
-                )
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
-            finally:
-                cursor.close()
-        finally:
-            connection.close()
 
     def lookup_configuration_baseline(self, config_id: str) -> LookupResult[ConfigurationBaseline]:
         """Return the configuration's durable safety reference, if a write has set one."""
@@ -10653,25 +10632,6 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def lookup_configuration_baseline(self, config_id: str) -> LookupResult[ConfigurationBaseline]:
         """Return one configuration's durable source-count and full-extract reference."""
         return self._records.lookup_configuration_baseline(config_id)
-
-    def write_bootstrap_record(
-        self, sync_version: str, work_pool: str, *, completed_at: datetime | None = None
-    ) -> BootstrapRecord:
-        """Record the Sync version and work pool the bootstrap set up, replacing a record of another one.
-
-        The bootstrap calls this as its last step. The Sync API and the worker read the record
-        with `read_bootstrap_record` before they start (spec 018 FR-007b). A record that already
-        names this version and work pool is left as it is, with its first completion time, so
-        a repeated bootstrap changes nothing (FR-010). Returns the record as this call asked it
-        to be written.
-        """
-        record = BootstrapRecord(
-            sync_version=sync_version,
-            work_pool=work_pool,
-            completed_at=completed_at or datetime.now(UTC),
-        )
-        self._records.write_bootstrap_record(record)
-        return record
 
     def lookup_artifact(self, run_id: str, artifact_id: str) -> LookupResult[bytes]:
         """Resolve only a published, public, run-owned reference, with explicit unavailability."""

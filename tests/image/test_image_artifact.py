@@ -173,6 +173,18 @@ def test_the_default_command_serves_the_sync_api(started_container: str) -> None
     assert served["server_version"] == installed_version("infrahub-sync")
 
 
+def test_the_api_logs_once_that_the_bootstrap_record_matches(started_container: str) -> None:
+    """The start skips the setup, and its log lines reach the log of the container at INFO (spec 041, FR-004)."""
+    wait_for_api(started_container)
+
+    logs = docker(["logs", started_container])
+
+    assert logs.returncode == 0, logs.stderr
+    (line,) = [line for line in (logs.stdout + logs.stderr).splitlines() if "bootstrap record" in line]
+    assert "INFO" in line
+    assert f"bootstrap record matches Sync version {installed_version('infrahub-sync')}" in line
+
+
 def test_the_api_logs_none_of_the_secrets_it_was_started_with(started_container: str) -> None:
     """Principle VI: a bearer token, database password or S3 key never reaches the logs."""
     wait_for_api(started_container)

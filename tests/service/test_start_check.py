@@ -24,6 +24,7 @@ from infrahub_sync.product_store import (
     DBAPIConnection,
     ProductProjection,
     ProductStoreProviderError,
+    write_bootstrap_record,
 )
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from infrahub_sync.service import serve, worker
@@ -61,8 +62,10 @@ def _connect(tmp_path: Path) -> Callable[[Mapping[str, str]], DBAPIConnection]:
 
 
 def _bootstrapped(tmp_path: Path, *, version: str = VERSION, pool: str = POOL) -> None:
-    projection = ProductProjection(SQLiteRunStore(_database(tmp_path)), FileArtifactStore(tmp_path / "objects"))
-    projection.write_bootstrap_record(version, pool, completed_at=_COMPLETED)
+    ProductProjection(SQLiteRunStore(_database(tmp_path)), FileArtifactStore(tmp_path / "objects"))
+    record = BootstrapRecord(sync_version=version, work_pool=pool, completed_at=_COMPLETED)
+    with contextlib.closing(sqlite3.connect(_database(tmp_path))) as connection:
+        write_bootstrap_record(cast("DBAPIConnection", connection), record, "a" * 64, placeholder="?")
 
 
 def _check(tmp_path: Path, pool: str = POOL) -> None:
@@ -83,6 +86,9 @@ def test_a_matching_record_without_a_setup_hash_is_accepted_and_nothing_is_writt
             return list(connection.iterdump())
 
     _bootstrapped(tmp_path)
+    with contextlib.closing(sqlite3.connect(_database(tmp_path))) as connection:
+        connection.execute("DELETE FROM setup_hash")
+        connection.commit()
     before = content()
     assert not [line for line in before if line.startswith('INSERT INTO "setup_hash"')]
 
@@ -279,6 +285,19 @@ def test_the_api_default_check_is_the_bootstrap_record_check() -> None:
     import inspect
 
     assert inspect.signature(serve.build_app).parameters["start_check"].default is check_bootstrap_record
+
+
+def test_the_process_factory_without_an_argument_uses_the_bootstrap_record_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`uvicorn --factory`, as `dev.api` calls it, keeps the read-only check and runs no setup (spec 041, FR-016)."""
+    set_process_start_settings(monkeypatch)
+    received: dict[str, object] = {}
+    monkeypatch.setattr(serve, "build_app", lambda **factories: received.update(factories) or object())
+
+    serve.build_process_service()
+
+    assert received["start_check"] is check_bootstrap_record
 
 
 # ---------------------------------------------------------------------------

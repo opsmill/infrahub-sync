@@ -57,8 +57,8 @@ class _FallbackHandler(logging.StreamHandler):
             super().emit(record)
 
 
-# Used only when no handler would print the package's lines: the Sync API process
-# configures no logging before uvicorn starts.
+# Used only when no handler would print the package's lines: in a process that does not
+# import the flows or the workers of Prefect, whose import adds a handler to the root logger.
 _FALLBACK_HANDLER = _FallbackHandler()
 _FALLBACK_HANDLER.setFormatter(logging.Formatter(SERVICE_LOG_FORMAT))
 

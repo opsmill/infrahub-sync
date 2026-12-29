@@ -667,9 +667,9 @@ def create_app(
     not exercise the route, it answers the 503 ``service-unavailable`` envelope; it never builds a
     client of a real component.
 
-    With ``schedules``, the application serves the schedule routes. When the API process starts,
-    it stops the schedules that can no longer run and makes the Prefect schedules match the stored
-    schedules, once (spec 021, research R6, R8 and R13).
+    With ``schedules``, the application serves the schedule routes. After the API process starts, a
+    background task stops the schedules that can no longer run and makes the Prefect schedules match
+    the stored schedules, and repeats both until they succeed (spec 021, research R6, R8 and R13).
 
     The stored credential routes are always served. Without ``credential_cipher``, which holds the
     key of ``INFRAHUB_SYNC_ENCRYPTION_KEY``, they list and show credentials and answer every change
