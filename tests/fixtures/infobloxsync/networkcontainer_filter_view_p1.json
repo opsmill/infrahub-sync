@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/wapi/v2.13.9/networkcontainer?_paging=1&_return_as_object=1&_max_results=1&_return_fields=network%2Cnetwork_view%2Ccomment%2Cextattrs&network_view=view-2"
+  },
+  "status": 200,
+  "headers": {
+    "Date": "Tue, 29 Dec 2026 13:25:38 GMT",
+    "Server": "Apache",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-XSS-Protection": "0",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": "default-src 'self' blob: *.splunk.com img-src 'self' 'unsafe-inline' 'unsafe-eval' data: https: style-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "Cache-Control": "no-cache, no-store",
+    "Pragma": "no-cache",
+    "Content-Type": "application/json",
+    "Connection": "close",
+    "Transfer-Encoding": "chunked"
+  },
+  "body": {
+    "next_page_id": "fixture-page-10",
+    "result": [
+      {
+        "_ref": "networkcontainer/cmVmLmludmVudGVkLjIx:invented-21",
+        "comment": "comment 13",
+        "extattrs": {},
+        "network": "10.254.254.0/23",
+        "network_view": "view-2"
+      }
+    ]
+  }
+}

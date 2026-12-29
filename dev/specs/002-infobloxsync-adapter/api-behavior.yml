@@ -1,0 +1,251 @@
+---
+# Observed on a live WAPI 2.13.9 system with the integration account. GET only.
+# Captures are anonymized, shortened fixtures under tests/fixtures/infobloxsync/.
+# Entries below describe WAPI endpoints, not uniquely named schema_mapping entries.
+# Repeated-kind settings keys, kind-wide typed peer lookup and design policies D1-D3 are defined in spec.md.
+# network_container remains selectable as plain data; the v1 adapter does not maintain a container parent tree.
+# Shared notes for every endpoint:
+#  - Paging is a cursor, not a link: a first request with _paging=1&_return_as_object=1 returns
+#    {"next_page_id": ..., "result": [...]}. A request that sends only _page_id (nothing else) returned
+#    the next page with the same selected fields and the same filter scope (see *_continue_minimal and
+#    *_filter_view_continue). No Link header, no total-count header.
+#  - Authentication: HTTP Basic on the first request, then the session cookie. Not an Accept-dependent API.
+#  - Selecting "_ref" in _return_fields is rejected with HTTP 400 (_ref is always returned).
+#  - No response carried a rate-limit header and no 429 occurred.
+#  - Last page: the final page carries no next_page_id, also when the row count is an exact multiple of the page size
+#    (s2_ea_exact_multiple_p2 and s2_ea_partial_last_p2; public fixtures must be shortened).
+#  - An invalid _page_id returns HTTP 400 {Error, code, text} "Invalid paging ticket" (s2_invalid_page_id).
+#  - An empty "extattrs" comes back as {} when selected; "comment" and "name" are absent when empty.
+endpoints:
+  - path: /wapi/v2.13.9/networkview
+    method: GET
+    pagination:
+      type: cursor
+      cursor_param: _page_id
+      next_link_carries: []   # terminal page observed; no second-page capture for this type
+    required_headers: []   # Accept and User-Agent each omitted: HTTP 200
+    default_fields: [_ref, comment, is_default, name]
+    field_selection: _return_fields
+    filters_supported: [name]
+    rate_limit: {observed: false}
+    empty_result_is_valid: true
+    captures:
+      - networkview_default.json
+      - networkview_selected_p1.json
+      - networkview_plus_extattrs.json
+      - networkview_unknown_field.json
+      - networkview_empty_filter.json
+      - networkview_filter_value.json
+      - networkview_no_accept.json
+      - networkview_no_useragent.json
+      - networkview_individual_ref.json
+      - 01_networkview_login.json
+      - s2_00_networkview_login.json
+      - 02_networkview_paging_1000_ref.json
+      - 03_networkview_paging_2_ref.json
+    field_quirks:
+      reference_set: id   # only _ref; related objects are named by string, not by reference
+      reference_empty: unobserved   # GAP: no empty relationship observed on this type
+      unknown_selected_field: error   # HTTP 400, body {Error, code, text}
+      value_types: {is_default: boolean, extattrs: object}
+    subclass_rows: none   # no discriminator field in the captured rows
+
+  - path: /wapi/v2.13.9/network
+    method: GET
+    pagination:
+      type: cursor
+      cursor_param: _page_id
+      next_link_carries: []
+    required_headers: []
+    default_fields: [_ref, comment, network, network_view]
+    field_selection: _return_fields   # "_return_fields+" (sent as %2B) keeps default fields and adds the extra
+    filters_supported: [network_view, network, "*<extensible attribute name>"]   # combined filters not tested
+    # network_container=/ is rejected: HTTP 400 "Bad value for network_container" (s2_network_root_filter_slash).
+    rate_limit: {observed: false}
+    empty_result_is_valid: true
+    captures:
+      - s2_network_root_filter_slash.json
+      - s2_invalid_page_id.json
+      - s2_ref_network_ea_integer.json
+      - s2_ref_network_ea_email.json
+      - s2_ref_network_ea_enum_inherited.json
+      - s2_ref_network_ea_string_direct.json
+      - network_default.json
+      - network_selected_p1.json
+      - network_continue_minimal.json
+      - network_filter_view_p1.json
+      - network_filter_view_continue.json
+      - network_filter_value.json
+      - network_filter_extattr.json
+      - network_empty_filter.json
+      - network_plus_extattrs.json
+      - network_unknown_field.json
+      - network_no_accept.json
+      - network_no_useragent.json
+      - network_individual_ref.json
+    field_quirks:
+      # network_view is a view name string; network_container is a CIDR string; inherited EAs carry inheritance_source
+      # as {_ref: ...}
+      reference_set: id
+      # a network without parent returns network_container "/" (a string, never empty or absent); outside the fixed
+      # vocabulary; spec defines slash as no parent
+      reference_empty: unobserved
+      unknown_selected_field: error
+      # extattrs value: string for STRING/ENUM/EMAIL, integer for INTEGER; inherited entries add inheritance_source
+      # {_ref}; no list, DATE or URL attribute in use
+      value_types: {extattrs: object, network_container: string}
+    subclass_rows: none
+
+  - path: /wapi/v2.13.9/networkcontainer
+    method: GET
+    pagination:
+      type: cursor
+      cursor_param: _page_id
+      next_link_carries: []
+    required_headers: []
+    default_fields: [_ref, comment, network, network_view]
+    field_selection: _return_fields
+    # network_container=/ rejected with HTTP 400 (s2_networkcontainer_root_filter_slash)
+    filters_supported: [network_view, network]
+    rate_limit: {observed: false}
+    empty_result_is_valid: true
+    captures:
+      - s2_networkcontainer_selected_with_container.json
+      - s2_networkcontainer_root_filter_slash.json
+      - s2_ref_networkcontainer_ea_email.json
+      - s2_ref_networkcontainer_ea_inherited.json
+      - s2_ref_networkcontainer_ea_direct.json
+      - networkcontainer_default.json
+      - networkcontainer_selected_p1.json
+      - networkcontainer_continue_minimal.json
+      - networkcontainer_filter_view_p1.json
+      - networkcontainer_filter_view_continue.json
+      - networkcontainer_filter_value.json
+      - networkcontainer_empty_filter.json
+      - networkcontainer_plus_extattrs.json
+      - networkcontainer_unknown_field.json
+      - networkcontainer_no_accept.json
+      - networkcontainer_no_useragent.json
+      - networkcontainer_individual_ref.json
+    field_quirks:
+      reference_set: id   # network_container is selectable here (HTTP 200) and is a CIDR string
+      # a container without parent returns network_container "/" (string); outside the fixed vocabulary; spec defines
+      # slash as no parent
+      reference_empty: unobserved
+      unknown_selected_field: error
+      value_types: {extattrs: object}   # same shapes as network; inherited entries carry inheritance_source {_ref}
+    subclass_rows: none
+
+  - path: /wapi/v2.13.9/range
+    method: GET
+    pagination:
+      type: cursor
+      cursor_param: _page_id
+      next_link_carries: []
+    required_headers: []
+    # comment and name are absent when empty
+    default_fields: [_ref, comment, end_addr, network, network_view, start_addr]
+    field_selection: _return_fields
+    filters_supported: [network_view, network, start_addr]
+    # A network filter naming a network that does not exist returns HTTP 400 ("does not match any network"), not an
+    # empty list: range_empty_filter.
+    # start_addr with an unused address returns HTTP 200 with {result: []}: range_empty_filter_start_addr.
+    rate_limit: {observed: false}
+    empty_result_is_valid: true
+    captures:
+      - range_default.json
+      - range_selected_p1.json
+      - range_continue_minimal.json
+      - range_filter_view_p1.json
+      - range_filter_view_continue.json
+      - range_filter_value.json
+      - range_empty_filter.json
+      - range_empty_filter_start_addr.json
+      - range_plus_extattrs.json
+      - range_unknown_field.json
+      - range_no_accept.json
+      - range_no_useragent.json
+      - range_individual_ref.json
+    field_quirks:
+      reference_set: id
+      reference_empty: unobserved   # GAP
+      unknown_selected_field: error
+      value_types: {extattrs: object}   # GAP: no range has populated extensible attributes, only {} was observed
+    subclass_rows: none
+
+  - path: /wapi/v2.13.9/fixedaddress
+    method: GET
+    pagination:
+      type: cursor
+      cursor_param: _page_id
+      next_link_carries: []
+    required_headers: []
+    # comment, mac, name, network are not in the default set; they came back only when selected. match_client is
+    # selectable (HTTP 200); mac is absent from the row when the fixed address has none (s2_ref_fixedaddress_no_mac)
+    default_fields: [_ref, ipv4addr, network_view]
+    field_selection: _return_fields
+    filters_supported: [network_view, ipv4addr]
+    rate_limit: {observed: false}
+    empty_result_is_valid: true
+    captures:
+      - s2_fixedaddress_selected_match_client.json
+      - s2_ref_fixedaddress_ea_integer_email.json
+      - s2_ref_fixedaddress_no_mac.json
+      - fixedaddress_default.json
+      - fixedaddress_selected_p1.json
+      - fixedaddress_continue_minimal.json
+      - fixedaddress_filter_view_p1.json
+      - fixedaddress_filter_view_continue.json
+      - fixedaddress_filter_value.json
+      - fixedaddress_empty_filter.json
+      - fixedaddress_plus_extattrs.json
+      - fixedaddress_unknown_field.json
+      - fixedaddress_no_accept.json
+      - fixedaddress_no_useragent.json
+      - fixedaddress_individual_ref.json
+    field_quirks:
+      reference_set: id
+      reference_empty: unobserved   # GAP
+      unknown_selected_field: error
+      # extattrs values: string (STRING, EMAIL) or integer (INTEGER), none inherited
+      value_types: {extattrs: object, mac: string, match_client: string}
+    subclass_rows: none
+
+  - path: /wapi/v2.13.9/extensibleattributedef
+    method: GET
+    pagination:
+      type: cursor
+      cursor_param: _page_id
+      next_link_carries: []
+    required_headers: []
+    default_fields: [_ref, default_value, name, type]
+    # "extattrs" is not a field of this type: _return_fields+=extattrs returns HTTP 400
+    field_selection: _return_fields
+    filters_supported: [name]
+    rate_limit: {observed: false}
+    empty_result_is_valid: true
+    # GET of a single definition by its _ref returned HTTP 404 "not found", with and without _return_fields
+    # (extensibleattributedef_individual_ref, extensibleattributedef_individual_ref_nofields). The other types resolved
+    # their _ref with HTTP 200.
+    captures:
+      - s2_ea_exact_multiple_p1.json
+      - s2_ea_exact_multiple_p2.json
+      - s2_ea_partial_last_p1.json
+      - s2_ea_partial_last_p2.json
+      - extensibleattributedef_default.json
+      - extensibleattributedef_selected_p1.json
+      - extensibleattributedef_continue_minimal.json
+      - extensibleattributedef_filter_value.json
+      - extensibleattributedef_empty_filter.json
+      - extensibleattributedef_plus_extattrs.json
+      - extensibleattributedef_unknown_field.json
+      - extensibleattributedef_no_accept.json
+      - extensibleattributedef_no_useragent.json
+      - extensibleattributedef_individual_ref.json
+      - extensibleattributedef_individual_ref_nofields.json
+    field_quirks:
+      reference_set: id
+      reference_empty: unobserved
+      unknown_selected_field: error
+      value_types: {allowed_object_types: list, list_values: list, default_value: "null when unset"}
+    subclass_rows: none
