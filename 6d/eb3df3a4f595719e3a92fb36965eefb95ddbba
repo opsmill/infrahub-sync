@@ -1,0 +1,23 @@
+dev/specs/041-remove-sync-bootstrap/spec.md
+  s_5bf492f491c7ad::t_081f28e12c2209 1-108,111-263,266-286,288-295,297-300,302-320,322-335,337-341,344-345,347-351,353-359,361-369,371-379,381-384,386-427,429-445,447-460,467-518
+  s_5bf492f491c7ad::t_8b26f24dbcf84b 109-110,264-265,287,296,301,321,336,342-343,346,352,360,370,380,385,428,446,461-466
+dev/specs/041-remove-sync-bootstrap/checklists/requirements.md
+  s_5bf492f491c7ad::t_a5ba3b5d3070d7 1-39,42-44
+  s_5bf492f491c7ad::t_017b4d57080c46 40-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6deb3df3a4f595719e3a92fb36965eefb95ddbba",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
