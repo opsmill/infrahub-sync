@@ -81,7 +81,9 @@ One failure does not end the setup: when Prefect refuses the request that create
 logged, and Prefect creates the runs itself.
 
 A later version ends the start with the fixed message of the start check, `refusing to start:`, and no family. A
-refused setting of step 1 ends it with a message that names the variable.
+refused setting of step 1 ends it with a message that names the variable. Three refusals come in step 9, after the
+record was written, because they need the product database: the API token of `admin` or the token of `worker` is the API
+token of another account, or an account named `worker` exists that the environment does not manage.
 
 ## What the log holds
 

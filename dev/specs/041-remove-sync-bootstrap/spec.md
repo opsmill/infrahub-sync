@@ -111,8 +111,10 @@ planning of this specification.
 - Q: The endpoint names the bundled object store, `object-store`, and that name does not resolve. What
   does the start report? → A: `object-store-endpoint-not-set`, as today (`check_store_settings` in
   `infrahub_sync/service/bootstrap.py`). In Compose, the Sync API starts only after `object-store` is
-  healthy or was left out (FR-017), so a name that does not resolve is a wrong setting. For an endpoint
-  with another host name, the start reports `object-store-unavailable`.
+  healthy or was left out (FR-017), so a name that does not resolve is a wrong setting. One exception: after a
+  restart of the Docker host, the container `object-store` may not run yet, and the start then reports the same
+  failure family although the setting is correct. For an endpoint with another host name, the start reports
+  `object-store-unavailable`.
 - Q: PostgreSQL answers but refuses the sign-in, or the product database does not exist. What does the
   start report? → A: `product-store-unavailable`, at once. PostgreSQL gives the same answer for a missing
   role and for a wrong password, so both have one failure family.
@@ -308,11 +310,14 @@ the service. The next start of the Sync API completes the setup and becomes heal
 - **The Docker host restarts before the setup completed.** The start order of `depends_on` is applied by
   `docker compose`, not by Docker when it restarts the containers. A Sync API that starts before the other
   containers ends with a failure family, and Docker restarts it (`restart: unless-stopped`) until a start
-  completes the setup. A deployment that is set up needs only PostgreSQL, as today.
+  completes the setup. While the container `object-store` does not run yet, the failure family can be
+  `object-store-endpoint-not-set`, although the setting is correct. A deployment that is set up needs only
+  PostgreSQL, as today.
 - **The Prefect database is lost, and the product database is kept.** The record and the hash match, so the
   Sync API serves and performs no setup. The operator runs the bootstrap command (User Story 4). A schedule
   match finds no Prefect deployment, and its log line names the command. A match runs only when the Sync API
-  starts and when a user changes a schedule, so a Sync API that keeps running can log nothing about the loss.
+  starts, when a user changes a schedule, and when the worker paused a schedule, so a Sync API that keeps
+  running can log nothing about the loss. The log of the worker and the health report show it (FR-020).
 - **More schedules are missing in Prefect than one attempt can create.** The schedule match has no time limit,
   and what it created stays.
 - **Only a credential changed.** The hash does not change, so the start performs no setup and does not
@@ -391,6 +396,10 @@ the requirement.
     - The Sync API validates its own settings before the setup, the settings of adapter files and of automatic
       resume included. A refused setting then leaves the deployment and the record as they were. Its message
       names the variable, as today, and has no failure family.
+    - Three refusals come after the setup, because the Sync API needs the product database to find them: the
+      API token of `admin` or the token of `worker` is the API token of another account, or an account named
+      `worker` exists that the environment does not manage. The record is then written, and the next start
+      performs no setup.
     - When a time limit ends the start, a line before the failure family names the step and the limit, so the
       operator can tell a slow service from a refusal.
 
@@ -449,7 +458,12 @@ the requirement.
 - **FR-020**: The operator documentation describes the new start, the repair command, the logs to read,
   the refusal of a later record, and the removal of the leftover container with `--remove-orphans`.
     - It says that `docker compose up -d` no longer creates missing objects again, and names the cases for the
-      repair command: the Prefect database was lost, the bucket was deleted, the work pool was deleted.
+      repair command: the Prefect database was lost, or the bucket, the work pool or the Prefect deployment was
+      deleted.
+    - It names the two signs of a lost Prefect database: the log of `sync-worker` repeats
+      `Work pool '<name>' not found!`, and `GET /api/health` answers `unhealthy` with `workers` in the state
+      `unknown`. A deleted work pool gives the same signs. A deleted Prefect deployment has no sign in the
+      health report.
     - It says to run `docker compose up -d --wait` again after a start that failed and recovered, and after
       the repair command, because the worker can still be `Created`.
     - To go back to an earlier version, the operator sets `VERSION`, runs the repair command, and then runs
@@ -507,7 +521,7 @@ This is the complete list of what an operator can notice, compared with today.
 - **`docker compose up -d` no longer repairs a deployment.** Today, each call runs the bootstrap again: it creates
   a missing bucket, work pool, Prefect deployment or Prefect schedule, and checks the object store key. After
   this change it does not, because the record and the hash still match. The operator runs the repair command
-  when the Prefect database was lost, when the bucket was deleted, or when the work pool was deleted.
+  when the Prefect database was lost, or when the bucket, the work pool or the Prefect deployment was deleted.
 - **A failed setup is tried again.** Today, a failed `sync-bootstrap` stops, and the Sync API and the worker stay
   `Created`. After this change, Docker restarts `sync-api`, which can recover alone. The worker stays `Created`
   until the operator runs `docker compose up -d --wait` again.

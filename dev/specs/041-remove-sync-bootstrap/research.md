@@ -274,9 +274,12 @@ through `_deployment_id` (`service/orchestration.py`, line 548), so this functio
 `DeploymentMissingError`, when Prefect answers 404. The handlers around its callers do not catch it, because it is in none of the classes of
 `_SCHEDULE_CALL_ERRORS`. `_match` returns this failure under its own name, and the warning names the bootstrap command.
 
-The warning appears only when a match runs: at a start of the Sync API, or at a request that changes a schedule. A Sync
-API that keeps running while the Prefect database is lost logs no such line, because its background task has already
-ended.
+The warning appears only when a match runs: at a start of the Sync API, at a request that changes a schedule, or in the
+liveness loop for a schedule that a worker paused. A Sync API that keeps running while the Prefect database is lost can
+log no such line, because its background task has already ended. Two other signs show the loss. In a probe, the worker
+process ended once, its second process repeated `Work pool '<name>' not found!` at each heartbeat, and it was online
+again within 15 s after the work pool existed. `GET /api/health` answers `unhealthy`, with `workers` in the state
+`unknown` (`infrahub_sync/service/health.py`, `workers_health`).
 
 **The background match and other matches can overlap.** Nothing orders them: each request that creates or changes a
 schedule runs `match_prefect_schedules`, and the liveness loop runs it for a schedule that a worker paused. Prefect

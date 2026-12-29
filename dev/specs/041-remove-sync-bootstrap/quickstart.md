@@ -24,8 +24,8 @@ uv run --no-sync ruff check .
 ```
 
 Expected: all tests pass. They cover the comparison of the record, each failure family, the hash in another
-process, the limits, a start that matches and sends no request to the object store, and a schedule match that is
-repeated until it succeeds.
+process, the limits, a start that matches and sends no request to the object store, a setup function that leaves no
+timer running, and a schedule match that is repeated until it succeeds.
 
 ## 2. Lock and record on PostgreSQL
 
@@ -52,7 +52,7 @@ INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test \
 | Two one-off containers of `sync-api` started together on an empty deployment | Both answer `/api/version`. The two logs together hold one `bootstrap recorded for` line. | SC-003 |
 | PostgreSQL, Prefect or an object store with another host name is stopped, and a one-off container of `sync-api` starts | A status other than 0, the failure family of that service, and no record. After the service answers, the next start is healthy. | SC-004 |
 | A wrong key for an external object store | `up` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within 15 s after the start of the process. | SC-005 |
-| An earlier version in the record, 10 stored schedules, one of them due in the next minute | The 10 Prefect schedules exist within 30 s after `sync-api` is healthy, and the start has its flow run. | SC-006 |
+| An earlier version in the record, and 10 stored schedules, one of them due in the next minute. Five Prefect schedules were deleted before the start, but not the one that is due. | The 10 Prefect schedules exist within 30 s after `sync-api` is healthy, and the start has its flow run. | SC-006 |
 | A later version in the record, then the bootstrap command, then `up` | The first start is refused. After the command, `sync-api` is healthy. | User Story 4 |
 | The row of the hash is deleted, and `sync-api` is restarted | The log of this start holds `bootstrap recorded for`, and the row exists again. | Pull request 1 |
 
@@ -72,11 +72,18 @@ After the merge, the nightly workflow repeats the whole suite on fresh runners w
 ## 4. Repair after the loss of the Prefect database
 
 On a deployment with stored schedules, delete the Prefect database and create it again, start `prefect-server`, then run
-`docker compose up -d --wait`. The command returns 0 and creates nothing again. Restart `sync-api`: its log holds one
-warning that names the bootstrap command. Then run the command of [the bootstrap command](contracts/bootstrap-command.md).
+`docker compose up -d --wait`. The command returns 0 and creates nothing again. Check the two signs of the loss:
+
+- the worker process ends once, Docker starts it again, and the log of `sync-worker` repeats
+  `Work pool '<name>' not found!`;
+- `GET /api/health` answers `unhealthy`, with `workers` in the state `unknown`.
+
+Restart `sync-api`: its log holds one warning that names the bootstrap command. Then run the command of
+[the bootstrap command](contracts/bootstrap-command.md).
 
 Expected: exit status 0; the Prefect deployment `infrahub-sync-service/run` exists again, with one Prefect schedule for
-each stored schedule; the Sync API and the worker did not restart.
+each stored schedule; the Sync API and the worker do not restart while the command runs; the health report lists a live
+worker again.
 
 ## 5. Duration of the setup, before the merge of pull request 1
 

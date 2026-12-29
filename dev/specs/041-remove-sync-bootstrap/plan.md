@@ -11,8 +11,8 @@ An operator who installs or upgrades Infrahub Sync with Docker Compose no longer
 and runs none on an ordinary restart.
 
 - **Place**: `serve.main()` passes a start check that runs the setup. `build_app` calls the start check before it opens
-  the product database. The settings that `create_app` validates today are validated earlier, so no refused setting
-  stops the process after the setup wrote its record.
+  the product database. The settings that `create_app` validates today are validated earlier, so a refused setting stops
+  the process before the setup writes. Three refusals that need the product database still come after it (FR-011).
 - **One setup at a time**: one PostgreSQL session reads the record, holds a session-level advisory lock during
   the setup, reads the record a second time, and writes the record and the hash. A process that lost the session
   cannot write the record.
@@ -125,8 +125,9 @@ Outside the package:
    validated after the record was read.
 2. **The timer ends the process.** `os._exit(1)` is the only mechanism found that stops a blocked name resolution, and
    it also limits the Prefect client ([research R4](research.md#r4-a-timer-ends-the-process-because-no-client-limits-name-resolution-or-a-slow-server)).
-   Each phase stops its timer when it ends. Unit tests replace the function that ends the process, and one test
-   starts a real process.
+   Each phase stops its timer when it ends. A timer that keeps running would end a healthy Sync API after 20 to 40 s, so
+   a unit test shows that none runs when the setup function returns. Unit tests replace the function that ends the
+   process, and one test starts a real process.
 3. **The setup uses its own clients.** A separate S3 client, and a product store connection with a connect and a
    statement time limit, given to `service_product_projection(database_connect=...)`. After the setup,
    `build_app` builds its own clients as today.
@@ -163,12 +164,40 @@ The tree works after each phase.
    the setup itself, with real services. The Compose suite runs only in the nightly workflow, on merged commits, so
    the author runs this test before the merge.
 6. ADR 0077, and the amendments of ADR 45 and ADR 51.
-7. Operator pages that would be incorrect after this phase:
-    - `docs/docs/deploy/maintain/upgrade.mdx`, lines 154 and 155: a Sync API that reads a record of another version no
-      longer always stops;
-    - `docs/docs/deploy/troubleshoot.mdx`, line 92: the same for `sync-api`, and not for `sync-worker`;
-    - `docs/docs/deploy/troubleshoot.mdx`, the table of failure families: `setup-lock-not-held`, the time limits, and
-      `schedules-not-matched`, which now means that the record is written.
+7. Pages that would be incorrect after this phase. Each sentence stays correct for the worker, unless the list says
+   otherwise. The line numbers are those of commit `55cb27102`:
+    - `docs/docs/deploy/install/install.mdx`:
+        - line 105, "The last step of `sync-bootstrap` records": the record is no longer the last step, and `sync-api`
+          no longer always stops when the record is missing or names another version;
+        - lines 197 to 200, "During a first install, the Sync API and the worker exit": a Sync API pod now runs the
+          setup when the record is missing;
+        - lines 306 to 308, "Its last step writes the bootstrap record": the schedule match now follows the record;
+        - lines 309 to 316, "The Sync API and the worker read the bootstrap record", and "A restart does not run the
+          bootstrap";
+        - lines 318 to 332, the example of a refused start, which a Sync API now logs only for a later version, and the
+          paragraph on the settings that the record does not cover, which the setup hash now covers;
+    - `docs/docs/deploy/maintain/upgrade.mdx`:
+        - lines 49 to 52, "The start-up job writes nothing": the check for an earlier build now comes before every write
+          ([research R6](research.md#r6-the-failure-family-of-each-error)), so the bucket, the work pool and the
+          deployment did not change;
+        - lines 54 to 58, "The databases of every 3.0 alpha release": a database of 3.0.0a8 is accepted (FR-013). This
+          sentence is already incorrect today;
+        - lines 154 and 155, "A Sync API or worker that reads a bootstrap record of another version stops";
+        - lines 177 to 182, "On an upgrade to another Sync version, the new Sync API pod refuses to start", and the point
+          after it on another setting that changes;
+    - `docs/docs/deploy/troubleshoot.mdx`:
+        - line 92, `refusing to start:`: the same for `sync-api`, and not for `sync-worker`;
+        - the table of failure families: `setup-lock-not-held`, the time limits, and `schedules-not-matched`, which now
+          means that the record is written;
+        - lines 125 to 129, "A Sync API pod or a worker pod that the start check refuses";
+    - `docs/docs/deploy/install/container-image.mdx`, line 88: "The Sync API and the worker refuse to start until it has
+      run for their version";
+    - `docs/docs/introduction/architecture.mdx`, line 33: the record is no longer written last, and "The Sync API and the
+      worker stop at start";
+    - `docs/docs/deploy/install/adapters.mdx`, line 463, "Infrahub Sync refuses to start on a product database that an
+      alpha release of 3.0 created": the same correction as lines 54 to 58 of the upgrade page;
+    - `dev/knowledge/service-from-source.md`, lines 54 to 60 and 72 to 73, and `dev/knowledge/sync-architecture.md`,
+      lines 154 to 163 and 225 to 226, which describe the same start and the same schedule match to developers.
 8. The measurement of the setup with the real image (next section).
 
 After this phase, `sync-bootstrap` writes the record and the hash in a Compose deployment, and the Sync API finds
@@ -185,7 +214,7 @@ that both match.
 
 ### Phase 3: documentation
 
-1. Operator pages under `docs/docs/`: `deploy/install/` (`configure`, `install`, `overview`, `private-ca`),
+1. Operator pages under `docs/docs/`: `deploy/install/` (`configure`, `container-image`, `install`, `overview`, `private-ca`),
    `deploy/maintain/upgrade`, `deploy/observe/` (`health`, `logs`), `deploy/troubleshoot`, `development-stack`,
    `introduction/architecture`, `reference/service-settings`. The release notes of 3.0.0a8 describe that release
    and do not change.
@@ -218,6 +247,11 @@ this ([research R5](research.md#r5-the-time-limits-of-the-start)).
     - `sync-bootstrap` has time limits, can report `setup-lock-not-held`, and has written the record when it reports
       `schedules-not-matched`;
     - the Sync API repeats a schedule match that failed;
+    - the Sync API can be healthy before Prefect holds every schedule;
+    - a schedule whose owner is disabled or deleted is stopped shortly after the Sync API serves, and no longer before
+      its first request;
+    - `sync-api` logs `refused: product-store-unavailable` instead of `refusing to start:` when PostgreSQL does not
+      answer;
     - a refused setting of adapter files or of automatic resume gives a message instead of a traceback.
 - **Pull request 2** holds phases 2 and 3. The two stay together, because the constitution asks for the
   documentation in the same change as the behavior that a user can notice.
@@ -226,7 +260,8 @@ One pull request would mix a review of concurrency with changes in about 35 file
 
 **Changelog fragments** ([AGENTS.md](../../../AGENTS.md), no issue number):
 
-- Pull request 1: `changelog/+sync-api-setup.added.md`.
+- Pull request 1: `changelog/+sync-api-setup.added.md`. It also corrects `changelog/+bootstrap-record.added.md`, which
+  is not released in a stable version yet and says that the Sync API exits when the record is missing.
 - Pull request 2: `changelog/+remove-sync-bootstrap.removed.md`. It also corrects two fragments that are not
   released in a stable version yet and name the container: `changelog/+upgrade-steps.changed.md` and
   `changelog/+compose-store-credentials-ca.added.md`.
@@ -245,8 +280,8 @@ own deployment when it starts". The number 0076 is used by the local branch `040
   are placed next to `read_bootstrap_record`.
 - Compose files: the branch adds one variable to the environment of `sync-api`. This plan changes `depends_on`
   only.
-- `dev/adr/README.md`, `health.mdx` and `service-settings.mdx` are edited by both. The branch that merges second
-  resolves these.
+- `dev/adr/README.md`, `health.mdx`, `service-settings.mdx` and `tests/service/test_serve_required_settings.py` are edited
+  by both. The branch that merges second resolves these.
 
 ## Tests for each requirement
 
@@ -264,6 +299,7 @@ runs in the nightly workflow. New files are marked "new".
 | FR-008: the second read of the record is delayed, and the process still ends within the limit that started with the lock | `tests/product_store/test_setup_lock.py` (new) | PostgreSQL |
 | FR-008: a real process reaches its limit; its last lines and exit status are read, and another session gets the lock | `tests/product_store/test_setup_lock.py` (new) | PostgreSQL |
 | FR-010: the sum of the constants is below 170 s, and the setup limit is below the lock wait | `tests/service/test_setup_at_start.py` (new) | Unit |
+| FR-008, FR-010: no timer runs when the setup function returns, for a match on the first read, a match after the lock, a match after a wait that ended, and a completed setup | `tests/service/test_setup_at_start.py` (new) | Unit |
 | FR-010, FR-014: the application serves while a match does not end, also when the match blocks in a Prefect call | `tests/service/test_schedule_prefect.py` | Unit |
 | FR-011: each failure family; no credential or provider text in a line, for each step and each limit | `tests/service/test_compose_bootstrap.py` (its canary tests), `tests/service/test_setup_at_start.py` (new) | Unit |
 | FR-011: a refused setting of automatic resume or of adapter files ends the start before the setup | `tests/service/test_serve_required_settings.py` | Unit |
@@ -291,8 +327,11 @@ runs in the nightly workflow. New files are marked "new".
   checked with an `alpine` service.
 - **SC-004**: the test stops one of the three services at a time, runs a one-off container of `sync-api`, and reads its
   exit status and its log. It then starts the service and starts `sync-api`.
-- **SC-006**: the test polls the Prefect schedules for at most 30 s after `sync-api` is healthy. A start that falls due
-  in the few seconds after the apply can still be missed, so the test starts the upgrade early in a minute.
+- **SC-006**: before the test starts the new version, it deletes five of the ten schedules in Prefect, but not the one that
+  is due. An apply keeps the schedules ([research R7](research.md#r7-scheduled-runs-after-an-apply)), so without the
+  deletion the test would pass without a schedule match. It then polls the Prefect schedules for at most 30 s after
+  `sync-api` is healthy. A start that falls due in the few seconds after the apply can still be missed, so the test starts
+  the upgrade early in a minute.
 - **The throw-away container of the Compose tests** becomes `sync-api`
   ([research R13](research.md#r13-the-throw-away-container-of-the-compose-tests)).
 - [quickstart.md](quickstart.md) says how the 10 and 20 runs are repeated.
