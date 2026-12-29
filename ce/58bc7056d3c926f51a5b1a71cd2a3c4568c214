@@ -1,0 +1,19 @@
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_f9fdd3e7d3a3ef::t_959f332dd3d857 23-24,38-39,359-361,441-443,508-509,609-611,620-622,656,709-710,758-759,831,840
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce58bc7056d3c926f51a5b1a71cd2a3c4568c214",
+  "prompts": {},
+  "sessions": {
+    "s_f9fdd3e7d3a3ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aprep-tasks-3918871f46257b38",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
