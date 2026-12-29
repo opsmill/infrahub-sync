@@ -8,8 +8,8 @@ contract lists.
 
 ## Order of the steps
 
-1. The Sync API validates its own settings: encryption key, worker token, CA directory, health settings,
-   accounts, automatic resume, adapter files and package indexes.
+1. The Sync API validates the settings that it reads before the start check, as today: encryption key, worker token,
+   CA directory, health settings, accounts and idle period.
 2. It computes the setup hash from its settings. This step sends no request and refuses nothing.
 3. It opens one connection to PostgreSQL, and reads the bootstrap record and the setup hash.
 4. It compares them with its own version, work pool and hash, by the table in
@@ -23,15 +23,21 @@ contract lists.
    the object store is stopped.
 6. It takes the setup lock on the same connection, reads the record and the hash again, and compares them by the
    same table: a match continues with step 9, and a later version ends the start.
-7. It runs the setup steps: object store checks and bucket, work pool, deployment, request to create the
-   scheduled runs, product schema.
+7. It runs the setup steps, in this order:
+    1. object store checks and bucket;
+    2. work pool;
+    3. product schema, on a second connection;
+    4. deployment, with its pull steps;
+    5. request to create the scheduled runs.
 8. It writes the record and the hash in one transaction on the connection that holds the lock, and closes that
    connection, which releases the lock.
-9. It builds the application, and then answers HTTP requests.
+9. It builds the application, and then answers HTTP requests. The settings of automatic resume and of adapter files
+   are validated here, as today.
 10. In the background, it stops the schedules whose owner is disabled or deleted, and matches the schedules. It
     repeats both 60 s after each attempt that failed, until one succeeds.
 
-No transaction stays open on the connection of the lock between two steps.
+Before each part of step 7, and before step 8, the process runs one statement on the connection of the lock. When this
+statement fails, the setup ends. No transaction stays open on this connection between two steps.
 
 When the wait for the lock ends without the lock, the process reads the record and the hash once more. It
 continues with step 9 when they match, and otherwise ends with `setup-lock-not-held`.
@@ -40,21 +46,39 @@ A process that ends before the transaction of step 8 has written no record, so t
 
 ## Time limits
 
-| Steps | Limit | Failure family when the limit is reached |
-|---|---|---|
-| 3 to 5 | 20 s | `product-store-unavailable`, or `object-store-unavailable` during the check of the endpoint |
-| 6, until the lock is obtained or the wait has ended | 40 s, of which 35 s for the wait | `setup-lock-not-held` |
-| 6, from the moment when the lock is obtained, to 8 | 30 s | The family of the step that is running |
+Each call of steps 3 to 8 has its own limit. The setup as a whole has none, and can hold the lock for longer than
+another process waits for it.
 
-The process ends at the limit. A line before the failure family names the step and the limit in seconds.
-[Research R5](../research.md#r5-the-time-limits-of-the-start) gives the limit of each call and the arithmetic of the
-whole start. Step 10 has no limit, and is not part of the start.
+| Call | Limit | What happens at the limit |
+|---|---|---|
+| PostgreSQL connection | 5 s for each address | The start ends with `product-store-unavailable` |
+| PostgreSQL statement | 40 s | The start ends with the family of the step |
+| Wait for the lock | 35 s | The process reads the record once more, as described above |
+| Object store request | 3 s to connect, 5 s to read, 3 attempts: 27 s | The start ends with `object-store-unavailable` |
+| Work pool step | 10 s | The start ends with `work-pool-unavailable` |
+| Deployment step, with its pull steps | 30 s | The start ends with `deployment-failed` |
+| Request to create the scheduled runs | 20 s | The error is logged, and the setup continues |
+
+[Research R5](../research.md#r5-the-time-limits-of-the-start) gives the reason for each limit and the sum: 240 s, and
+4,800 s with 40 s for each PostgreSQL statement. The Compose health check allows 170 s. A start in which one service does
+not answer ends before that. A longer start continues after Compose reported `sync-api` as unhealthy, and then logs its
+failure family or serves.
+
+Two cases have no limit of Infrahub Sync
+([research R4](../research.md#r4-each-call-has-its-own-time-limit-and-nothing-ends-the-setup-as-a-whole)):
+
+- **Name resolution.** The resolver gives up after 10 to 20 s for each attempt, and the call then fails with its family.
+- **A PostgreSQL server that stops in the middle of a statement, on a host that still answers.** The start waits, and logs
+  no failure family, until PostgreSQL runs again or its host closes the connection.
+
+Step 10 has no limit, and is not part of the start.
 
 ## Failure families
 
-Every failure of steps 3 to 8 ends the process with exit status 1.
+Every failure of steps 3 to 8 ends the process with exit status 1, except the request to create the scheduled runs: its
+error is logged, and Prefect then creates the runs itself.
 
-- **PostgreSQL does not answer, refuses the sign-in, or has no such database, or a read fails**:
+- **PostgreSQL does not answer, refuses the sign-in, or has no such database, or a read or the schema step fails**:
   `product-store-unavailable`.
 - **A required setting is missing** (`INFRAHUB_SYNC_DATABASE_URL`, `INFRAHUB_SYNC_S3_BUCKET`, `PREFECT_API_URL`,
   `INFRAHUB_SYNC_SERVICE_WORK_POOL`): `required-setting-missing`.
@@ -63,7 +87,8 @@ Every failure of steps 3 to 8 ends the process with exit status 1.
 - **The product database is from an earlier build, or several configurations have one name**:
   `product-database-from-earlier-build`.
 - **The object store endpoint is malformed, or holds a user name or a password**: `object-store-endpoint-invalid`.
-- **The endpoint names `object-store`, and that name does not resolve**: `object-store-endpoint-not-set`.
+- **The endpoint names `object-store`, and that name does not resolve**: `object-store-endpoint-not-set`. After a restart
+  of the Docker host, the cause can also be a container `object-store` that does not run yet.
 - **The endpoint does not name `object-store`, and that name resolves**: `bundled-object-store-not-left-out`.
 - **Another setting of the object store client is refused**: `object-store-setting-invalid`.
 - **The object store does not answer, its certificate is not trusted, or it answers with another error**:
@@ -77,23 +102,39 @@ Every failure of steps 3 to 8 ends the process with exit status 1.
   This is the only new family. The line before it says which of the two cases applies.
 - **The record and the hash cannot be written**: `bootstrap-record-failed`.
 
-One failure does not end the setup: when Prefect refuses the request that creates the scheduled runs, the error is
-logged, and Prefect creates the runs itself.
-
 A later version ends the start with the fixed message of the start check, `refusing to start:`, and no family. A
-refused setting of step 1 ends it with a message that names the variable. Three refusals come in step 9, after the
-record was written, because they need the product database: the API token of `admin` or the token of `worker` is the API
-token of another account, or an account named `worker` exists that the environment does not manage.
+refused setting of step 1 ends it with a message that names the variable, as today.
+
+These refusals come in step 9, after the record was written. The next start performs no setup:
+
+- a refused setting of automatic resume or of adapter files, which ends the process as it does today;
+- the API token of `admin` or the token of `worker` is the API token of another account;
+- an account named `worker` exists that the environment does not manage.
+
+## Failures that can follow the apply
+
+Each apply deletes the scheduled runs of a deployment with schedules, until the setup asks Prefect for them, or until
+Prefect creates them itself. When one of these failures ends a start, the next start applies the deployment again
+([research R14](../research.md#r14-the-order-of-the-setup-steps-and-what-a-failed-setup-repeats)):
+
+- `deployment-failed`, when Prefect refuses the pull steps, or when the step reaches its limit after the apply;
+- `setup-lock-not-held`, when the session of the lock is lost;
+- `bootstrap-record-failed`, when the record cannot be written;
+- a stop of the process or of its host before step 8 ended.
 
 ## What the log holds
 
-- Each step of a setup logs one INFO line, with the texts of today. The line `schedules handed to the task manager` is
-  the exception: only the bootstrap command logs it, after its schedule match. `bootstrap recorded for Sync version
-  <version> and work pool <pool>` follows the write of the record, and the line after it gives the time in seconds
-  for which the lock was held.
+- Each step of a setup logs one INFO line when it ends, with the texts of today and in the order of step 7. Today, the
+  lines are written together after the last step. When Compose reports `sync-api` as unhealthy, the log therefore shows the
+  last completed step.
+- Two lines differ from today:
+    - `schedules handed to the task manager` is logged only by the bootstrap command, after its schedule match;
+    - `bootstrap recorded for Sync version <version> and work pool <pool>` follows the write of the record, and the line
+      after it gives the time in seconds for which the lock was held.
 - A process that waits for the lock logs one line when the wait starts.
-- A failure is one line, `refused: <failure family>`. A line before it can name a step, a limit, a setting, a table, a
-  configuration or a class of error. No line holds a credential, an address or the text of a provider.
+- A failure is one line, `refused: <failure family>`. A line before it can name a setting, a table, a configuration or a
+  class of error, as today. When a Prefect step reaches its limit, this line names the step and the limit in seconds. No
+  line holds a credential, an address or the text of a provider.
 - The refusal of a later version keeps the text `the bootstrap record names`.
 - A failed attempt of step 10 is a warning when its failure differs from the one of the attempt before, and a
   debug line otherwise. When the Prefect deployment is missing, the warning names

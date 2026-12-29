@@ -6,8 +6,8 @@ The measurements below were made on 2026-12-29 with the versions that `uv.lock` 
 and botocore 1.43.118, psycopg 3.3.6 with libpq 18.0.6, httpx 0.28.1. The client measurements ran on Python
 3.11 on macOS. The name resolution and import measurements ran in throw-away containers of the image
 `registry.opsmill.io/opsmill/infrahub-sync:3.0.0a8` (Python 3.13, Debian 12, glibc 2.36). The PostgreSQL
-measurements used a throw-away `postgres:16-alpine` container. No Infrahub Sync stack was started or
-stopped.
+measurements used a throw-away `postgres:16-alpine` container. The Docker and Compose measurements used
+throw-away `alpine` containers. No Infrahub Sync stack was started or stopped.
 
 ## R1. Where the setup runs, and how the start calls it
 
@@ -16,21 +16,12 @@ it to `build_service` and `build_app`. The start check runs the setup function o
 `build_process_service` without the argument, which `uvicorn --factory` calls, keeps
 `check_bootstrap_record`.
 
-`build_process_service` also calls `validate_settings()` and `process_adapter_settings()`, next to
-`credential_settings()`, before it builds anything. It raises their errors as one new class,
-`ServiceSettingsError`, and `main()` catches that class.
-
 **Rationale**:
 
 - `build_app` calls `start_check(work_pool)` after it validated the CA directory, the health settings, the
   account settings, the encryption key and the idle period, and before it builds the projection
-  (`infrahub_sync/service/serve.py`, line 242).
-- The two other functions run later, in `create_app` (`infrahub_sync/service/app.py`, lines 669 and 670). They
-  read the setting of automatic resume, the limits of adapter files, the package index settings and the
-  `.netrc` file. Without the earlier call, a refused value would stop the process after the setup had applied
-  the deployment and recorded the new version. `main()` catches neither error today.
-- The two functions raise a plain `ValueError` in some cases. `main()` does not catch `ValueError`, because another
-  part of the start could raise one with a text that holds a value of a setting.
+  (`infrahub_sync/service/serve.py`, line 242). The setup takes the place of this call, so these settings are
+  still validated before anything is written.
 - `uvicorn.run` is called after `build_process_service` returned, so no HTTP request is answered during the
   setup (FR-006), and `asyncio.run` is valid because no event loop runs.
 - `serve.main()` also needs an `except BootstrapError` clause that logs `refused: <failure family>` and exits
@@ -38,8 +29,13 @@ it to `build_service` and `build_app`. The start check runs the setup function o
 - The INFO lines of the setup are printed by the Sync API without a change: `install_custom_ca_bundle`, the
   first call of `build_app`, calls `configure_service_logging`.
 
+**Settings that are read after the setup**: `create_app` reads the settings of automatic resume and of adapter files
+later (`infrahub_sync/service/app.py`, lines 669 and 670). A refused value stops the Sync API after the setup
+wrote the record. Today, the same value stops the Sync API after `sync-bootstrap` wrote the record, so this
+specification changes nothing there.
+
 **Alternatives considered**: a call in `main()` before `build_process_service`. Rejected, because the setup
-would then write before the settings of the Sync API are validated.
+would then write before `build_app` validates its settings.
 
 ## R2. The read-only start check of the worker and of `dev.api` ignores the setup hash
 
@@ -56,8 +52,9 @@ read, and the write of the record and the hash. It takes
 `pg_advisory_lock(hashtextextended('infrahub_sync.service.setup.' || current_schema(), 0))` with
 `lock_timeout`, and releases the lock by closing the session.
 
-The connection is built with `PsycopgConnectionFactory` of `service/storage.py`, around `psycopg.connect` with a
-connect timeout. The key has the form that the schema lock of `product_store/store.py` already uses, so one
+The connection is built with `PsycopgConnectionFactory` of `service/storage.py`, around `psycopg.connect` with the
+limits of [R5](#r5-the-time-limits-of-the-start). The schema step opens a second session with the same connect
+function. The key has the form that the schema lock of `product_store/store.py` already uses, so one
 lock exists for each schema of each database.
 
 **Rationale**:
@@ -65,7 +62,7 @@ lock exists for each schema of each database.
 - `PsycopgConnectionFactory` removes the driver text and keeps the SQLSTATE
   (`ProductStoreProviderError.sqlstate`), which separates a lock timeout (`55P03`) from a lost session.
   `connect_guard_session` of `service/apply_guard.py` returns a plain psycopg connection, and `ApplyGuard` adds
-  messages about a configuration write guard, a deadline of its own and a label with a run ID. Neither
+  messages about a configuration write guard, a time limit of its own and a label with a run ID. Neither
   builder sets a connect timeout, so the setup passes its own `connect`.
 - A lock taken with `pg_advisory_lock` stays held after a commit and after a rollback of the session.
   Measured: one granted lock remained after `commit()` and `rollback()`.
@@ -84,8 +81,8 @@ can start its own setup. The first process cannot undo what it wrote. Three rule
 
 A process whose host loses power does not close its session, and PostgreSQL keeps the lock until it detects the
 loss. The lock session sets `tcp_keepalives_idle` to 10 s, `tcp_keepalives_interval` to 5 s and
-`tcp_keepalives_count` to 3 with `set_config`, so PostgreSQL ends it after about 25 s. PostgreSQL 16 accepted the
-three settings; the 25 s were calculated, not measured.
+`tcp_keepalives_count` to 3 with `set_config`, so PostgreSQL ends it after about 25 s, which is less than the 35 s
+for which another process waits. PostgreSQL 16 accepted the three settings; the 25 s were calculated, not measured.
 
 `python -m infrahub_sync.service.deploy` and the bootstrap of 3.0.0a8 apply the deployment and take no lock. The
 setup cannot order them.
@@ -98,107 +95,157 @@ setup cannot order them.
   the lock could still write the record. The method is removed, and one module function that takes a
   connection replaces it, next to `read_bootstrap_record`.
 
-## R4. A timer ends the process, because no client limits name resolution or a slow server
+## R4. Each call has its own time limit, and nothing ends the setup as a whole
 
-**Decision**: a daemon `threading.Timer` runs during each phase that has a limit in R5. When it expires, it logs
-one line with the name of the running step and the limit in seconds, then `refused: <failure family of the
-step>`, and calls `os._exit(1)`.
+**Decision**: the Sync API gives a fixed limit to each call that it sends before the lock and while it holds the lock
+([R5](#r5-the-time-limits-of-the-start)). No limit covers the whole setup, so a setup can hold the lock for longer than
+another process waits for it.
 
-**Rationale**: the lock must be held for less time than another process waits for it (FR-008), whatever a
-service does. Two cases escape the limits of the clients:
+**Rationale**:
 
-- **Name resolution.** With a DNS server that never answers, `getaddrinfo`, `psycopg.connect` with a connect
-  timeout, and `httpx` with a timeout inside `asyncio.wait_for` each took 10.0 s, and 20 s with the three search
-  domains and `ndots:5` of Kubernetes. An exception or a signal handler of Python cannot interrupt the resolver.
-  A timer that calls `os._exit(1)` ended the process at its limit of 4.0 s, because `getaddrinfo` releases the
-  interpreter lock.
-- **Prefect.** The Prefect client has a request timeout of 60 s and up to 5 retries, so it can retry for minutes
-  against a server that accepts connections and never answers.
+- A wait that ends without the lock is safe. The process reads the record once more, serves when it matches, and
+  otherwise exits. Its next start finds the record, or runs the setup (FR-009).
+- An operator whose setup takes long can complete it with the bootstrap command, as long as each call stays below its
+  own limit.
+- Each limit belongs to the client that sends the call, or to one `asyncio.wait_for`. The process ends as it does for any
+  other failure, with its family in the log.
 
-The timer needs no further limit around the Prefect steps, and `deploy.py` does not change.
+**The three Prefect steps get an `asyncio.wait_for` each**, because the Prefect client has a request timeout of 60 s and
+up to 5 retries, and can retry for minutes against a server that accepts connections and never answers. Measured with a
+limit of 3 s: the work pool step and the deployment step both ended after 3.04 s, against a server that never answers
+and against one that always answers 503.
 
-**What the timer leaves behind**:
+- The deployment step is `deploy.main()`, which owns its event loop. It gets an optional time limit and puts the
+  `asyncio.wait_for` around `_deploy()`, which also updates the pull steps. `python -m infrahub_sync.service.deploy` passes
+  no limit, as today.
+- `bootstrap.apply_deployment` stays a synchronous function. Three test files replace it with a function that takes no
+  argument, and change: `tests/service/test_compose_bootstrap.py`, `tests/service/test_bootstrap_adapters.py` and
+  `tests/service/test_schedule_bootstrap.py`.
 
-- PostgreSQL frees the lock when the process ends. Measured with a process that held an advisory lock and was
-  ended by such a timer after 1.0 s: the line was written, the exit status was 1, and a second session got the
-  lock after 1.01 s.
-- The empty object of the create-only check can stay in the bucket. A setup that is stopped today can leave it
-  too.
+**Name resolution has no limit of Infrahub Sync.** The resolver gives up by itself, and the call then fails with its
+family. An `asyncio.wait_for` does not end it, because `asyncio.run` waits for the thread that resolves the name.
+Measured in a container with a DNS server that never answers, and again with the three search domains and `ndots:5` of
+Kubernetes, one run each:
 
-**Alternatives considered**:
+- `getaddrinfo` and `psycopg.connect` with a connect timeout: 10.0 s, and 20 s;
+- one object store request with three attempts: 31.0 s, and 61.8 s, because each attempt resolves the name again;
+- the work pool step with a limit of 10 s: 10.0 s, and 20.1 s.
 
-- `RES_OPTIONS="timeout:2 attempts:1"` in the environment of the process. Rejected: it changes name resolution for
-  the clients that serve runs, and does not limit Prefect.
-- `asyncio.wait_for` around each Prefect step. Rejected: `asyncio.run` waits for the thread that resolves a
-  name, so the timer is needed in any case.
+**A PostgreSQL server that stops in the middle of a statement, on a host that still answers, has no limit either.** The
+server enforces the limits of a statement and of the wait for the lock, and the host continues to answer the
+keepalives of the client. Measured: with the processes of PostgreSQL paused during a statement, the client still waited
+after 60 s. The Sync API then logs no failure family, and Docker does not restart it, because the process has not
+ended. The start continues or fails when PostgreSQL runs again or its host closes the connection. The bootstrap of
+today has the same case. A PostgreSQL server that is already stopped or paused when the start opens its connection is
+reported after the connect limit.
+
+**Alternative considered**: a timer that ends the process after a limit for the whole setup. Rejected: the lock already
+orders the setups without it, and it would also end a long setup that an operator starts with the bootstrap command. Its
+only advantage is that it would end the two cases above earlier.
 
 ## R5. The time limits of the start
 
-**Decision**: the limits of the calls are:
+**Decision**: these are the limits of the calls that a start sends when it runs the setup.
 
-| Call | Limit | Mechanism, checked against the installed version |
-|---|---|---|
-| Object store request | 3 s to connect, 5 s to read, 3 attempts | `arguments["config"].merge(Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 3}))` on a client that only the setup uses |
-| PostgreSQL connection | 5 s for each address | `psycopg.connect(dsn, connect_timeout=5, tcp_user_timeout=10000)`. A server that never answers gave `ConnectionTimeout` after the limit (measured with 3 s). |
-| Wait for the lock | 35 s | `set_config('lock_timeout', ...)`. For this statement alone, `statement_timeout` is 40 s, because the lower of the two limits ends the wait. |
-| PostgreSQL statement of the setup, the schema step included | 10 s | `set_config('statement_timeout', ...)` after the connection. The `options` keyword is not used, because it replaces the `options` of the connection string (`service/health.py`, `database_check`). |
-| Prefect request, name resolution | None of its own | The timer (R4) |
+| Call | Number of calls | Limit of one call | Product |
+|---|---|---|---|
+| PostgreSQL connection | 2 | 5 s for each address | 10 s |
+| PostgreSQL statement | 114 | 40 s | 4,560 s |
+| Wait for the lock | 1 | 35 s | 35 s |
+| Object store request | 5 | 27 s: 3 attempts of 3 s to connect and 5 s to read, and up to 3 s between them | 135 s |
+| Work pool step | 1 | 10 s | 10 s |
+| Deployment step, with its pull steps | 1 | 30 s | 30 s |
+| Request to create the scheduled runs | 1 | 20 s | 20 s |
 
-Three attempts, and not one: today the client makes 5. With one attempt, a single answer 503 of an external object
-store would end the start, `docker compose up -d --wait` could return 1, and the worker could stay `Created`. Three
-attempts add no wait for a store that stays unavailable beyond the limit of the setup.
+**The sum is 4,800 s, and 240 s without the PostgreSQL statements.** Both are above the 170 s of the Compose health check
+(20 s start period and 30 checks of 5 s). A start reaches such a sum only when each call ends just before its limit.
 
-Measured for one object store request with three attempts:
+- The 114 statements are 90 of the schema step, counted on an empty PostgreSQL database, and 24 on the session of the
+  lock, counted from this design. The schema step makes a second attempt after a deadlock or a duplicate catalog entry.
+- The five object store requests are the check of the bucket, its creation, two writes and one deletion.
+- A deployment that gets temporary object store keys for a role sends one more request, with the same limit of 27 s.
+- Name resolution, and a PostgreSQL server that stops in the middle of a statement, have no limit
+  ([R4](#r4-each-call-has-its-own-time-limit-and-nothing-ends-the-setup-as-a-whole)).
 
-- a refused port: 2.0 s;
-- a store that never answers: 16.0 s;
-- a store that always answers 503: 2.0 s, after 3 requests;
-- a store that answers 403: at once, after 1 request, so a refused key is reported without a retry.
-
-The limits of the parts of a start are:
-
-| Part of a start that runs the setup | Limit | What enforces it |
-|---|---|---|
-| Python start, imports, settings | 10 s allowed | Nothing. Measured: 0.93 s for the imports of `serve.py` and `bootstrap.py` in the 3.0.0a8 image with one CPU. |
-| Before the lock: connection, first read, settings of the setup, check of the database | 20 s | The timer |
-| The lock: the wait, and the last read when the wait ended without the lock | 40 s, of which 35 s for the wait | `lock_timeout`, and the timer |
-| The setup: from the moment when the lock is obtained to the end of the transaction that writes the record | 30 s | The timer |
-| Product store, accounts, health checker, uvicorn | 5 s allowed | Nothing. Measured: 0.05 s to open an existing product database. |
-
-**Arithmetic**:
-
-- Time that the lock is held, compared with the time that another process waits for it: 30 s < 35 s. The 30 s start
-  when the statement that takes the lock returns, so they include the second read of the record.
-- Longest start: 10 + 20 + 40 + 30 + 5 = 105 s.
-- Budget of the Compose health check: 20 + 30 x 5 = 170 s. The margin is 65 s.
-
-**What the arithmetic does not cover**:
-
-- The parts marked "allowed" are not enforced. After the setup, the start uses the clients that serve requests,
-  whose settings do not change. When PostgreSQL stops answering between the setup and the first request, the
-  start can be longer (FR-010).
-- When the host of the process that holds the lock loses power, PostgreSQL frees the lock about 25 s later (R3).
-  Another process can then end with `setup-lock-not-held` and start again.
-- When three processes start together and the first setup fails late, the third can wait for longer than one setup. It
-  then ends with `setup-lock-not-held` and starts again. After a setup that succeeded, the second process releases
-  the lock at once, because the record matches.
-
-Measured duration of the steps, on a private Prefect server with its database on PostgreSQL:
+**Measured duration of the steps**, on a private Prefect server with its database on PostgreSQL:
 
 - creation of the work pool: 0.05 s;
+- product schema: 0.47 s on an empty database, and 0.05 s on an existing one;
 - creation of the deployment: 0.10 s, and 2.88 s for an apply on a deployment with 200 schedules;
 - request to create the scheduled runs of 200 schedules: 1.98 s;
-- product schema on an empty database: 0.47 s.
+- Python start: 0.93 s for the imports of `serve.py` and `bootstrap.py` in the 3.0.0a8 image with one CPU.
 
-**A setup that needs more time cannot complete**, also with the bootstrap command, because its limits are the
-same. The step that can grow is the schema step: it runs in one transaction and can create indexes on tables
-that hold data. Its duration on a large product database was not measured. The margin of 65 s allows higher
-limits. Pull request 1 measures the duration with the real image before it is merged ([plan](plan.md)).
+These add up to about 6 s for an upgrade with 200 schedules. The requests to an object store that answers, and the whole
+setup with the real image, were not measured. The gate before the merge measures the whole ([plan](plan.md)).
+
+### The reason for each limit
+
+- **PostgreSQL connection, 5 s**: `psycopg.connect(dsn, connect_timeout=5)`. Its duration does not grow with the data of
+  the deployment. A server that never answers gave `ConnectionTimeout` after the limit (measured with 3 s).
+- **PostgreSQL statement, 40 s**: `set_config('statement_timeout', ...)` after the connection. It must be higher than the
+  wait for the lock, because the lower of the two limits ends that wait. It is 85 times the duration of the whole schema
+  step on an empty database. The `options` keyword is not used, because it replaces the `options` of the connection string
+  (`service/health.py`, `database_check`).
+- **PostgreSQL host that is lost during a statement**: the client sets `tcp_user_timeout=10000`, `keepalives_idle=5`,
+  `keepalives_interval=5` and `keepalives_count=2`. Measured, with the four settings together and in one run on Linux: the
+  statement failed 10.5 s after the host left the network. Without them, the client still waited after 60 s.
+- **Wait for the lock, 35 s**: `set_config('lock_timeout', ...)`. An upgrade with 200 schedules takes about 5 s without the
+  Python start, and one object store request that needs its three attempts adds up to 27 s. A setup of this kind ends
+  before the other process stops waiting.
+- **Object store request, 3 s, 5 s and 3 attempts**: today the client makes 5 attempts of 60 s and 60 s. With one attempt, a
+  single answer 503 of an external store would end the start, and could leave the worker `Created`. Measured for one
+  request with three attempts:
+    - a refused port: 2.0 s;
+    - a store that never answers: 16.0 s;
+    - a store that always answers 503: 2.0 s, after 3 requests;
+    - a store that answers 403: at once, after 1 request, so a refused key is reported without a retry (SC-005).
+- **Work pool step, 10 s**: at most two requests, 200 times the measured duration. The duration does not grow with the data
+  of the deployment.
+- **Deployment step, 30 s, and request to create the scheduled runs, 20 s**: ten times the measured duration with 200
+  schedules. Both can grow with the number of schedules.
+
+The limits of the object store are the default of a botocore session that only the setup uses, and from which it makes its
+boto3 client: `set_default_client_config(Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 3}))`.
+This also limits the request for the temporary keys of a role. Measured with a sign-in server that never answers, one run
+each: with the limits on the S3 client alone, the request still waited after 40 s; with the default of the session, it
+ended after 16.0 s. When boto3 reads the keys from the metadata service of a virtual machine or of a container, it uses
+its own limits, which were not measured. The clients that serve runs keep their settings.
+
+### What ends a start in which one service does not answer
+
+The first call that reaches its limit ends the start. The service is reported after:
+
+- PostgreSQL that does not answer: 5 s. A statement that is blocked in PostgreSQL: 40 s.
+- An object store that does not answer: 27 s, or 54 s when it stops after the check of the bucket, because the setup then
+  also tries to delete its check object. When its name does not resolve: 31.0 s and 61.8 s (measured, R4).
+- Prefect that does not answer: 10 s in the work pool step, and 30 s in the deployment step. The request to create the
+  scheduled runs does not end the start.
+
+Before that, the process can wait up to 35 s for the lock. The highest of these values, 61.8 s, the 35 s and the 6 s of
+the other steps give about 103 s, which is below 170 s (calculated).
+
+### What an operator views when a start needs more than 170 s
+
+- Compose reports that `sync-api` is unhealthy, `docker compose up -d --wait` returns 1, and the worker stays `Created`.
+- Docker does not stop or restart the container. The setup continues, and logs one line for each completed step.
+- The start then logs its failure family, or serves. Measured with a stand-in service that became ready after `up` had
+  returned 1: the container changed to healthy without a restart, and the next `docker compose up -d --wait` returned 0
+  and started the service that waits for it (one run).
+
+### What can still not complete
+
+A call that always needs more than its limit fails at each start, also with the bootstrap command. Two calls can grow:
+
+- **The apply**, with the number of schedules. Only 200 schedules were measured, and the number has no upper limit.
+- **One statement of the schema step** that creates an index or a constraint on a large table. Its duration on a large
+  product database was not measured. Since 3.0.0a8, the schema text has no new table or index except the table of the
+  setup hash.
 
 ## R6. The failure family of each error
 
-**Decision**: every error ends the start, and no error is tried again by the setup, apart from the three attempts of
-one object store request. The families are those of today, with one addition, `setup-lock-not-held`. The list is in
+**Decision**: every error ends the start, and the setup repeats no step. Only the clients repeat a request: up to three
+attempts for the object store, and the retries of the Prefect client within the limit of its step. The families are
+those of today, with one addition, `setup-lock-not-held`. The list is in
 [contracts/start-sequence.md](contracts/start-sequence.md#failure-families).
 
 **Rationale**:
@@ -217,9 +264,9 @@ refusal at once, so the start runs the two read-only checks of `_RelationalRunSt
 removed columns, duplicate configuration names) before it takes the lock. They become module functions that take a
 cursor and the dialect, and `_initialize` calls the same functions.
 
-**Alternatives considered**: a wait of up to 60 s for the services inside the process. Rejected: Compose operators do
-not need it, it needs a second table that decides which errors to wait for, and it delays the report of a wrong
-database password.
+**Alternatives considered**: a wait of up to 60 s for the services inside the process, as the idea brief of this
+specification asked. Rejected after the critique (D-2): Compose operators do not need it, it needs a second table that
+decides which errors to wait for, and it delays the report of a wrong database password.
 
 ## R7. Scheduled runs after an apply
 
@@ -271,8 +318,8 @@ before. A repeated failure is logged at debug level. One INFO line reports the s
 `read_schedules` raised `OrchestrationUnavailableError` with the class name `ObjectNotFound`. The class name alone is
 not enough, because a schedule that no longer exists gives the same one. Every schedule call reads the deployment
 through `_deployment_id` (`service/orchestration.py`, line 548), so this function raises a subclass,
-`DeploymentMissingError`, when Prefect answers 404. The handlers around its callers do not catch it, because it is in none of the classes of
-`_SCHEDULE_CALL_ERRORS`. `_match` returns this failure under its own name, and the warning names the bootstrap command.
+`DeploymentMissingError`, when Prefect answers 404. The handlers around its callers do not catch it, because it is in none
+of the classes of `_SCHEDULE_CALL_ERRORS`. `_match` returns this failure under its own name, and the warning names the bootstrap command.
 
 The warning appears only when a match runs: at a start of the Sync API, at a request that changes a schedule, or in the
 liveness loop for a schedule that a worker paused. A Sync API that keeps running while the Prefect database is lost can
@@ -359,6 +406,11 @@ not measured.
   failed service, so the operator reads the reason in `docker compose logs sync-api`.
 - **A service that recovers after two exits**: `up` returned 1 in 5 of 10 runs. A return of 1 therefore does not show
   that the failure is permanent.
+- **A service that becomes ready after `up` reported it unhealthy**: `up` returned 1, the container changed to healthy
+  without a restart, and the next `up -d --wait` returned 0 and started the service that waits for it (one run).
+- **The time between two starts of a service that always exits** (300 s, one run for each):
+    - a process that ended after 2 s started again after delays that grew to about 60 s;
+    - a process that ended after 15 s started again at once, 19 times.
 
 ## R12. The number of the decision record
 
@@ -376,3 +428,47 @@ remote-tracking branch holds a record 0077 or later.
 **Rationale**: `docker compose run` publishes no port unless `--service-ports` is given, so it does not conflict with the
 running Sync API. The service has the settings that the probes read: the database, the object store and Prefect.
 `sync-worker` is not used, because it mounts the volume of the installed adapters.
+
+## R14. The order of the setup steps, and what a failed setup repeats
+
+**Decision**: the steps under the lock run in this order:
+
+1. object store checks and bucket;
+2. work pool;
+3. product schema;
+4. deployment, with its pull steps;
+5. request to create the scheduled runs;
+6. bootstrap record and setup hash, in one transaction.
+
+Compared with today, the product schema moves one place forward, before the deployment.
+
+**Rationale**:
+
+- The apply is the only step whose repetition removes something: on a deployment with schedules, it deletes the scheduled
+  runs (R7). A failure of the schema step now comes before it. The deployment step reads nothing from the product
+  database, and the schema step needs nothing from Prefect.
+- The object store comes first, because a refused key then leaves the product database and Prefect as they were.
+- The work pool comes before the schema, so a Prefect that does not answer is found before the schema changes.
+
+**Failures that can still follow the apply**:
+
+- `deployment-failed`: Prefect refuses the update of the pull steps, or the step reaches its limit of 30 s after Prefect
+  received the apply;
+- `setup-lock-not-held`: the session of the lock was lost;
+- `bootstrap-record-failed`: PostgreSQL refuses the write of the record;
+- the process or its host is stopped before the record is written.
+
+**What each start repeats while a setup keeps failing.** Today, `sync-bootstrap` has `restart: "no"`, so the writes are made
+once for each `docker compose up`. The Sync API is restarted by Docker, and each start writes again:
+
+- the check object in the bucket, which the setup deletes. When the store refuses the deletion
+  (`object-store-access-refused`), one empty object stays for each start under `.infrahub-sync/bootstrap-check`;
+- the apply, when the failure follows it. Each apply deletes the scheduled runs of a deployment with schedules, until the
+  setup asks Prefect for them, or until Prefect creates them itself after up to about 5 s (R7). A start that falls due in
+  between is missed.
+
+The bucket, the work pool and the schema are created once, and later starts find them.
+
+Docker waits up to about 60 s between two starts that fail within a few seconds, and repeats a start that lasted 15 s at
+once (R11). From which duration on it stops waiting was not measured. A deployment step that always reaches its limit of
+30 s therefore repeats the apply about every 35 s (calculated).

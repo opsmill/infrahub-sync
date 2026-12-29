@@ -26,13 +26,15 @@ starts no other service. When the worker is `Created`, the operator then runs `d
 
 ## Behavior
 
-The command follows [the start sequence](start-sequence.md) from step 2 to step 8, with the same time limits, lock,
-failure families and log lines. It differs in these points:
+The command follows [the start sequence](start-sequence.md) from step 2 to step 8, with the same order of the steps, lock,
+failure families and log lines. Each call has the same time limit, and the command as a whole has none. It differs in
+these points:
 
-1. It does not compare the record with itself, in step 4 and in step 6. It always runs the setup, and replaces a
-   record of any version, or one that cannot be read.
+1. It makes no comparison in step 4 and in step 6. It always runs the setup, and replaces a record of any version, or
+   one that cannot be read.
 2. When the wait for the lock ends without the lock, it ends with `setup-lock-not-held`, also when the record now
-   matches, because the setup that the operator asked for did not run.
+   matches, because the setup that the operator asked for did not run. This happens when another process holds the lock
+   for longer than 35 s. The operator runs the command again.
 3. After step 8, it matches the schedules. The match takes no lock and has no time limit of its own. When it fails, the
    command tries it once more, because a match of the Sync API at the same moment can create a schedule first. When
    the second attempt fails too, the command ends with `schedules-not-matched`.
