@@ -27,11 +27,14 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+import httpx
 from pydantic import SecretStr
+from typer.testing import CliRunner
 
 from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.declaration import parse_declaration
-from infrahub_sync.client.errors import DESTINATION_CHECK_LIMIT, destination_check_limit_message
+from infrahub_sync.cli import app
+from infrahub_sync.client import SyncClient
 from infrahub_sync.configuration import capabilities as capabilities_module
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.models import ValidationFinding
@@ -447,14 +450,34 @@ def test_a_check_past_the_limit_of_the_account_is_refused_and_changes_nothing(
     assert checks.read(started[-1]).json()["state"] == "queued"
 
 
-def test_the_cli_message_of_the_refusal_has_the_words_of_the_sync_api(checks: Checks) -> None:
-    """The client keeps no message text of an answer, so the CLI writes the message itself."""
+@pytest.mark.parametrize("command", ["check", "validate"])
+def test_the_cli_prints_the_message_that_the_sync_api_answered(checks: Checks, tmp_path: Path, command: str) -> None:
+    """The CLI rebuilds the message from the answer of the test API, because the client keeps no message text."""
+    version = checks.version()
     checks.fill()
+    answers: list[Response] = []
 
-    error = checks.validate_version({"branch": "main"}).json()["error"]
+    def forward(request: httpx.Request) -> httpx.Response:
+        answer = checks.api.client.request(
+            request.method,
+            request.url.path.removeprefix("/api"),
+            headers=request.headers,
+            params=dict(request.url.params),
+            content=request.content,
+        )
+        answers.append(answer)
+        return httpx.Response(answer.status_code, headers=answer.headers, content=answer.content)
 
-    assert error["code"] == DESTINATION_CHECK_LIMIT
-    assert destination_check_limit_message(error["details"]["limit"]) == error["message"]
+    sync_configuration = tmp_path / "sync-configuration.yml"
+    sync_configuration.write_text(json.dumps(_sync_configuration()), encoding="utf-8")
+    subject = [str(sync_configuration)] if command == "check" else [version["config_id"], "1"]
+    client = SyncClient("https://sync.test", ADMIN_TOKEN, transport=httpx.MockTransport(forward))
+
+    result = CliRunner().invoke(app, ["configs", command, *subject, "--branch", "main"], obj={"client": client})
+
+    assert result.exit_code == 1, result.output
+    assert answers[-1].status_code == 429
+    assert f"message: {answers[-1].json()['error']['message']}" in result.output.splitlines()
 
 
 @pytest.mark.parametrize("route", ["configuration", "version"])

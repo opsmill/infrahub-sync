@@ -155,6 +155,8 @@ The review step then shows:
 
 When the sync worker cannot reach the destination, the review step shows "Could not validate: the destination cannot be reached" and the button becomes **Register without validation**. When the check itself does not complete, the review step shows "Validation did not complete." and a **Validate again** button.
 
+When your account already has five destination checks that have not ended, the review step also shows "Validation did not complete." with **Validate again**, and adds "Your account already has 5 destination checks that have not ended." The review step does not start the check again by itself: after one of the checks ends, press **Validate again**. [Limit on the destination checks of one account](../reference/sync-http-api.mdx#destination-check-limit) says how long a check counts. When no check ends, look up `destination-check-limit` in [Failures of `infrahub-sync` commands](../deploy/troubleshoot.mdx#failures-of-infrahub-sync-commands), which covers a sync worker that does not run.
+
 After a registration, the web interface opens the configuration's page at the new version. When the sync configuration is the same as a version already stored for the configuration, not only the newest one, the review step shows "This sync configuration is the same as version N. No new version was registered." When the request does not complete, select **Retry**. The retry sends the same request with the same retry key, so the Sync API stores the version at most once; see [Retry keys](#retry-keys). The reason cannot be changed after the first attempt, because the Sync API refuses a retry key reused with a different request.
 
 ## Registration and versions {#registration-and-versions}

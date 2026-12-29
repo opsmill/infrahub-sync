@@ -17,7 +17,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from infrahub_sync.client.errors import CONFIGURATION_NAME_IN_USE, configuration_name_in_use_message
+from infrahub_sync.client.errors import (
+    CONFIGURATION_NAME_IN_USE,
+    DESTINATION_CHECK_LIMIT,
+    configuration_name_in_use_message,
+    destination_check_limit_message,
+)
 from infrahub_sync.client.models import (
     ConfigurationCheckResource,
     ConfigurationPage,
@@ -116,7 +121,7 @@ _CHECK_QUEUED: dict[int | str, dict[str, Any]] = {
         "model": ErrorEnvelope,
         "description": (
             f"Destination checks were requested, and the account already has {CHECK_ACCOUNT_LIMIT} destination "
-            "checks that have not ended (`destination-check-limit`). No destination check job was queued."
+            f"checks that have not ended (`{DESTINATION_CHECK_LIMIT}`). No destination check job was queued."
         ),
     },
 }
@@ -781,9 +786,8 @@ class ConfigurationRoutes:
         except DestinationCheckLimitError as exc:
             raise ServiceAPIError(
                 429,
-                "destination-check-limit",
-                f"this account already has {exc.limit} destination checks that have not ended (a replaced check "
-                "counts until its flow run ends); wait for one to end, then start the check again",
+                DESTINATION_CHECK_LIMIT,
+                destination_check_limit_message(exc.limit),
                 details={"limit": exc.limit},
             ) from None
         parameters: dict[str, object] = {"stage": DESTINATION_CHECK_STAGE, "check_id": job.check_id}
