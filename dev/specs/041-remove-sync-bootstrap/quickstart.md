@@ -24,8 +24,8 @@ uv run --no-sync ruff check .
 ```
 
 Expected: all tests pass. They cover the comparison of the record, each failure family, the hash in another
-process, the limits, a start that matches and sends no request to the object store, a setup function that leaves no
-timer running, and a schedule match that is repeated until it succeeds.
+process, the time limit of each call, the order of the setup steps, a start that matches and sends no request to the
+object store, and a schedule match that is repeated until it succeeds.
 
 ## 2. Lock and record on PostgreSQL
 
@@ -34,9 +34,8 @@ PRODUCT_STORE_TEST_POSTGRESQL_DSN=... APPLY_GUARD_TEST_POSTGRESQL_DSN=... \
   uv run --no-sync invoke tests.tests-product-store-postgresql
 ```
 
-Expected: two setups that start together give one setup; a holder whose session ends writes no record; a process that
-reaches its limit writes its last line, exits with status 1 and frees the lock; a database made by 3.0.0a8 is
-accepted.
+Expected: two setups that start together give one setup; a process that waited for the lock without getting it reads the
+record once more; a holder whose session ends writes no record; a database made by 3.0.0a8 is accepted.
 
 ## 3. The deployment with the real image
 
@@ -54,7 +53,7 @@ INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test \
 | A wrong key for an external object store | `up` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within 15 s after the start of the process. | SC-005 |
 | An earlier version in the record, and 10 stored schedules, one of them due in the next minute. Five Prefect schedules were deleted before the start, but not the one that is due. | The 10 Prefect schedules exist within 30 s after `sync-api` is healthy, and the start has its flow run. | SC-006 |
 | A later version in the record, then the bootstrap command, then `up` | The first start is refused. After the command, `sync-api` is healthy. | User Story 4 |
-| The row of the hash is deleted, and `sync-api` is restarted | The log of this start holds `bootstrap recorded for`, and the row exists again. | Pull request 1 |
+| Another bucket in `.env`, then `docker compose up -d --wait` | The bucket exists, the log of `sync-api` holds one new `bootstrap recorded for` line, and `sync-api` is healthy. | User Story 3 |
 
 SC-001 asks for 10 runs and SC-003 for 20. Before the merge, repeat only their tests. For
 SC-003:
@@ -85,8 +84,10 @@ Expected: exit status 0; the Prefect deployment `infrahub-sync-service/run` exis
 each stored schedule; the Sync API and the worker do not restart while the command runs; the health report lists a live
 worker again.
 
-## 5. Duration of the setup, before the merge of pull request 1
+## 5. Duration of the setup, before the merge
 
-Follow [the measurement of the plan](plan.md#measurement-before-the-merge-of-pull-request-1).
+Follow [the gate of the plan](plan.md#gate-before-the-merge): one first install, and one upgrade with stored schedules,
+with the real image.
 
-Expected: the longest time for which the lock was held is 10 s or less, compared with the limit of 30 s.
+Expected: both start sequences complete. The duration of each step is information. Compare it with the limit of its calls in
+[research R5](research.md#r5-the-time-limits-of-the-start).

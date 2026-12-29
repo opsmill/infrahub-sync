@@ -79,5 +79,5 @@ The installed version is `installed_server_version()`. Versions are ordered with
 that has another text and is not later runs the setup.
 
 The Sync API makes this comparison twice: on its first read, and again after it got the lock. When the wait for the
-lock ended without the lock, only "Skips the setup" lets the start continue. The bootstrap command does not make
-this comparison.
+lock ended without the lock, only "Skips the setup" lets the start continue. The bootstrap command always runs the
+setup, and does not make this comparison.
