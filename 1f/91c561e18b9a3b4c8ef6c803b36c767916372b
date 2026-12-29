@@ -1,0 +1,21 @@
+dev/specs/041-remove-sync-bootstrap/checklists/requirements.md
+  s_9a5e07e0615011::t_8c923dd7adc18c 40-42
+dev/specs/041-remove-sync-bootstrap/spec.md
+  s_9a5e07e0615011::t_c531ad09859287 108-110,115-116,137-139,150,157-158,235-236,265-267,402-404,441-443,462-466,525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f91c561e18b9a3b4c8ef6c803b36c767916372b",
+  "prompts": {},
+  "sessions": {
+    "s_9a5e07e0615011": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aprep-specify-8a3d8cf4d21b3f97",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
