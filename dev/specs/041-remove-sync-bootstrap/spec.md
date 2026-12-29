@@ -51,11 +51,8 @@ operator already watches.
 The change is reviewed in this repository first. The Helm chart is changed afterwards, in its own
 repository.
 
-Not decided yet, and left to the plan:
-
-- the time limit of each wait, and the time limit of the wait for the lock. FR-008 and FR-010 set the
-  limits that they must respect;
-- the failure family that a start reports when it waited for the lock and did not get it (FR-009).
+The [plan](plan.md) decides the time limit of each wait and of the lock, and the failure family of a start
+that did not get the lock. No other item is open.
 
 ## Terms used in this specification
 
@@ -118,6 +115,10 @@ planning of this specification.
   today.
 - Q: Which command repairs a Compose deployment? → A:
   `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`.
+- Q: How long does a start wait for the lock, and what does it report when it does not get it? → A: At
+  most 35 s, while another process holds the lock for at most 30 s. The failure family is
+  `setup-lock-not-held`. [Research R5](research.md#r5-the-time-limit-of-each-call-and-of-each-phase) gives
+  every time limit.
 - Q: From which moment are the 15 seconds of SC-005 counted? → A: From the start of the Sync API
   process that runs the setup, with PostgreSQL, Prefect and the object store answering.
 
@@ -259,8 +260,8 @@ Start them within the time limit. The Sync API becomes healthy, and its containe
 **Acceptance Scenarios**:
 
 1. **Given** a Sync API that starts before PostgreSQL, Prefect and the object store answer, and an
-   object store endpoint that does not name `object-store`, **When** they answer within the time limit, **Then** the same process completes the setup and serves,
-   without an exit.
+   object store endpoint that does not name `object-store`, **When** they answer within the time
+   limit, **Then** the same process completes the setup and serves, without an exit.
 2. **Given** an empty deployment, **When** two Sync API processes start together, **Then** both serve
    and exactly one runs the setup.
 3. **Given** a Sync API that waits, **When** one of the services does not answer before the time limit,
@@ -353,6 +354,8 @@ the requirement.
       (FR-004).
 - **FR-009**: When the wait for the lock ends without the lock, the process reads the record once more,
   serves when it matches, and otherwise exits with a named failure family.
+    - The failure family is `setup-lock-not-held`. A setup that loses the lock before it wrote the record
+      ends with the same family.
 - **FR-010**: The whole start, waits included, ends before the Compose health check budget of
   `sync-api` (20 s start period and 30 checks of 5 s, 170 s in total).
 
@@ -377,8 +380,9 @@ the requirement.
 #### Schedules
 
 - **FR-014**: After it applies the deployment, the setup asks Prefect to create the scheduled runs
-  again, whether or not the schedule match changed something. An apply deletes them today, so a start
-  due within about a minute can be missed.
+  again, whether or not the schedule match changed something. An apply deletes them today. Prefect
+  creates them again by itself after up to about 5 s, so a start that falls due in those seconds can be
+  missed ([research R7](research.md#r7-scheduled-runs-after-an-apply)).
     - Today the schedule match asks for them only when it changed a Prefect schedule
       (`match_prefect_schedules` in `infrahub_sync/service/schedules.py`).
 
