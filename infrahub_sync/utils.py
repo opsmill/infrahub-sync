@@ -4,7 +4,7 @@ import importlib.util
 import logging
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Union
+from typing import TYPE_CHECKING, Any, Union
 
 import yaml
 from diffsync.store.local import LocalStore
@@ -12,6 +12,7 @@ from diffsync.store.redis import RedisStore
 from infrahub_sdk import Config
 
 from infrahub_sync import SyncAdapter, SyncConfig, SyncInstance
+from infrahub_sync.adapters.infrahub import resolve_address_and_token
 from infrahub_sync.generator import render_template
 from infrahub_sync.plugin_loader import PluginLoader, PluginLoadError
 from infrahub_sync.potenda import Potenda
@@ -19,7 +20,7 @@ from infrahub_sync.potenda import Potenda
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import MutableMapping
+    from collections.abc import Mapping, MutableMapping
 
     from infrahub_sdk.schema import GenericSchema, NodeSchema
 
@@ -281,17 +282,22 @@ def get_potenda_from_instance(
     )
 
 
-def get_infrahub_config(settings: dict[str, str | None], branch: str | None) -> Config:
-    """Creates and returns a Config object for infrahub if settings are valid.
+def get_infrahub_config(settings: Mapping[str, Any], branch: str | None) -> Config:
+    """Return the SDK configuration that `generate` uses to read the schema of Infrahub.
+
+    The address and the token come from the environment first, then from the settings, as in the
+    Infrahub adapter. A value that is found in neither is left out, so the SDK applies its own
+    environment variables (a user name and password, for example) and defaults.
 
     Args:
-        settings (Dict[str, Optional[str]]): The settings dictionary containing `url`, `token`, and `branch`.
-        branch (Optional[str]): The default branch to use if none is provided in settings.
-
-    Returns:
-        Optional[Config]: A Config instance if `token` is available, otherwise None.
+        settings: The settings of the Infrahub side; `url`, `token` and `branch` are read.
+        branch: The branch to use when the settings have none; `main` when this is None too.
     """
-    infrahub_token = settings.get("token") or None
-    infrahub_branch = settings.get("branch") or branch or "main"
+    sdk_config: dict[str, Any] = {"default_branch": settings.get("branch") or branch or "main"}
+    address, token = resolve_address_and_token(settings)
+    if address:
+        sdk_config["address"] = address
+    if token:
+        sdk_config["api_token"] = token
 
-    return Config(default_branch=infrahub_branch, api_token=infrahub_token)
+    return Config(**sdk_config)
