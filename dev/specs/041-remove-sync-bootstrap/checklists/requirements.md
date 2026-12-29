@@ -37,8 +37,8 @@
   are accepted on that basis, as in specs 018 and 038.
 - Five points are listed under "Not decided yet" in the summary instead of as clarification markers.
   Each one is a choice inside the limits that the requirements set, so the plan makes it.
-- FR-012, FR-017, FR-018 and FR-019 have no acceptance scenario of their own. Each one states a
-  condition that a test can check directly on the product database, on a Compose file, on a setting or
-  on a development task.
+- FR-010, FR-012, FR-017, FR-018, FR-019 and FR-020 have no acceptance scenario of their own. Each one
+  states a condition that a test or a reviewer can check directly: the duration of a start, the
+  product database, a Compose file, a setting, a development task and the operator documentation.
 - FR-005 and decision D-3 may be overruled by the product owner. The specification describes the
   behavior as decided.

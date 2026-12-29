@@ -105,12 +105,15 @@ answer, the item is listed under "Not decided yet" in the summary instead.
   that a refused setting? → A: Not at once. Today the check of the endpoint refuses this case
   immediately with `object-store-endpoint-not-set` (`check_store_settings` in
   `infrahub_sync/service/bootstrap.py`). User Story 5 and SC-004 need the Sync API to wait, so a
-  start reports this family only when the name still does not resolve at the end of the wait.
+  start reports this family only when the name still does not resolve at the end of the wait. FR-011
+  allows it, because a wait can correct this error. The cost: an operator who leaves the bundled store
+  out and forgets to change the endpoint reads the reason at the end of the wait, not at once.
 - Q: PostgreSQL answers but refuses the sign-in, or the product database does not exist. Does the
   start end at once? → A: No. Another job creates the role and the database
   (`db-bootstrap` in Compose, the `ensure-databases` step of the chart), and PostgreSQL gives the same
   answer for a missing role and for a wrong password. The Sync API waits until the time limit, then
-  reports `product-store-unavailable`.
+  reports `product-store-unavailable`. The cost: a wrong database password is reported at the end of
+  the wait, not at once.
 - Q: Does a changed credential run the setup again? → A: No. FR-003 excludes every credential from the
   hash. An operator who replaces an object store key and wants the store checked runs the bootstrap
   command.
@@ -131,8 +134,9 @@ sync can run.
 
 **Independent Test**: with the real Sync image, run `docker compose up -d --wait` on empty volumes.
 The command returns 0, the Sync API is healthy, the worker runs, and `docker compose ps --all` lists
-no `sync-bootstrap` container. Repeat with a wrong object store key: the command fails and the log of
-`sync-api` names the failure family.
+no `sync-bootstrap` container. Then, on empty volumes again, turn the bundled object store off and set
+a wrong key for an object store outside the deployment: the command fails and the log of `sync-api`
+names the failure family.
 
 **Acceptance Scenarios**:
 
@@ -143,14 +147,15 @@ no `sync-bootstrap` container. Repeat with a wrong object store key: the command
    the same command, **Then** the command fails and `docker compose logs sync-api` names the failure
    family, without a credential.
 3. **Given** a product database made by 3.0.0a8, **When** the operator starts the new version,
-   **Then** the Sync API accepts the database, runs the setup, and the configurations and runs that
-   were listed before the upgrade are listed after it.
+   **Then** the Sync API accepts the database and runs the setup.
 4. **Given** stored schedules, one of which is due within the next minute, **When** the operator
    upgrades, **Then** every stored schedule has its Prefect schedule and the start that is due still
    has its flow run.
 5. **Given** a product database of an earlier build that the new version cannot use, **When** the
    operator starts the new version, **Then** the start ends at once, and the log names
    `product-database-from-earlier-build`.
+6. **Given** a Sync API that waits or runs the setup, **When** a client calls `/api/version`, **Then**
+   it gets no HTTP answer until the bootstrap record matches.
 
 ---
 
@@ -227,7 +232,8 @@ documented command. The Prefect deployment exists again, and the command returns
    API, **Then** it refuses to start, changes nothing in the database, and logs both versions and the
    command that sets up the deployment for this version.
 4. **Given** the refusal of scenario 3, **When** the operator runs that command and starts the Sync API
-   again, **Then** the record names the version of this Sync API, and the Sync API serves.
+   again, **Then** the record names the version of this Sync API, and the start check no longer
+   refuses the start.
 
 ---
 
@@ -256,6 +262,9 @@ container did not restart.
    written.
 4. **Given** a Sync API that runs the setup, **When** the operator runs the bootstrap command at the
    same moment, **Then** the lock orders them and both complete.
+5. **Given** a Sync API that waits for the lock, **When** the wait ends without the lock, **Then** the
+   process reads the record once more, serves when it matches, and otherwise exits with a named
+   failure family.
 
 ---
 
@@ -390,8 +399,9 @@ the requirement.
       one.
     - The health page runs a command in a container of `sync-bootstrap`
       (`docs/docs/deploy/observe/health.mdx`). It names another service.
-    - The upgrade page says that a release after the pre-release of 26 November 2026 refuses the
-      database of any 3.0 alpha. FR-013 accepts a database of 3.0.0a8, so the page changes.
+    - The upgrade page (`docs/docs/deploy/maintain/upgrade.mdx`) was written before 3.0.0a8. It says that
+      the databases of every 3.0 alpha release have plan approval columns and are refused. A database
+      made by 3.0.0a8 does not have these columns and is accepted (FR-013), so the page changes.
 
 ### Key Entities
 
@@ -428,8 +438,9 @@ and leaves the rest of each source in force.
 ### Spec 018
 
 - **FR-007**, in part. It says that the service bootstrap runs on install and on each upgrade that
-  changes the image or a setting that the bootstrap reads. In Compose, the Sync API now runs the setup,
-  under the conditions of FR-002. Two rules stay: the setup completes before a Sync API or a worker of
+  changes the image or a setting that the bootstrap reads. A Sync API that starts through
+  `serve.main()` now runs the setup itself, under the conditions of FR-002, in Compose and in the chart.
+  Two rules stay: the setup completes before a Sync API or a worker of
   that version serves, and the operator performs no manual step.
 - **FR-007b**, in part. It says that a process exits when the record is missing or names another
   version or another work pool, in every deployment of 3.x. The Sync API now runs the setup when the
@@ -448,7 +459,11 @@ and leaves the rest of each source in force.
 - **ADR 45**, in part: under "Decision", the point "Bootstrap record and start check" for the Sync API,
   and the paragraph after the list, which says that the record covers no setting other than the version
   and the work pool. The start check of the worker stays. The bootstrap Job and its hashed name stay
-  until the Helm port.
+  until the Helm port. Two other parts of the record change with this point:
+    - the consequences "Restarts are expected", "Upgrade to another Sync version" and "Upgrade at the
+      same version" describe a Sync API that exits, or starts too early, until the Job completes;
+    - the context, and the rejected alternative of an init container, rest on the rule that a restart
+      does not run the bootstrap. The rule stays for a restart whose record and hash match (FR-004).
 - **ADR 26**, in part: "External object store" gives `sync-bootstrap` the optional dependency on the
   bundled store, "Bootstrap checks the store" gives it the checks, "CA certificates" gives it the
   mount, and the consequences count its S3 requests for each start. The Sync API takes these over, and
@@ -507,7 +522,7 @@ them.
 - **Health probes of the Helm chart.** FR-010 uses the budget of the Compose health check. Whether the
   probes of the chart allow the same time is not known, and the port checks it.
 - **The branch `040-prometheus-metrics`**, which is not merged, edits `serve.py`, `app.py` and the three
-  Compose files. The branch that merges second resolves the conflicts.
+  Compose files. Conflicts are possible.
 
 ## Out of scope
 
