@@ -20,7 +20,8 @@
 - The phases of one pull request run in order, one worker at a time.
 
 **Pushing a branch and opening a pull request are not tasks.** Each needs the explicit approval of the user. An
-approval by another agent is not enough.
+approval by another agent is not enough. Each pull request then needs exactly one release-intent label,
+`changes/major`, `changes/minor` or `changes/patch`, which the user chooses.
 
 ## Rules for every chunk
 
@@ -34,7 +35,8 @@ Then call every tool with `uv run --no-sync`. A plain `uv run` removes the extra
 fail.
 
 **Tests.** Run the command of the chunk, not the full unit tier. The full unit tier, `invoke format`, `invoke lint`
-and `ruff check .` over the whole repository run once, in the gate of each pull request.
+and `ruff check .` over the whole repository run once, in the gate of each pull request. A point in the list of a test
+task is one test or one parametrized test, because the constitution asks for tests with a single purpose.
 
 **Before the commit of a chunk:**
 
@@ -354,7 +356,9 @@ only then answers requests. `uvicorn --factory` and the worker keep the read-onl
 - [ ] T032 [P] [US1] Write the failing tests in `tests/service/test_serve.py` (FR-006, FR-011):
     - `main()` runs the setup before it calls `uvicorn.run`;
     - a failed setup ends with status 1, and `uvicorn.run` is not called;
-    - a `BootstrapError` gives one line with its failure family, and no traceback.
+    - a `BootstrapError` gives one line with its failure family, and no traceback;
+    - a refusal that needs the product database, such as a token of `admin` that is the API token of another account,
+      comes after the setup and ends with status 1.
 - [ ] T033 [P] [US1] Write the failing tests in `tests/service/test_serve_required_settings.py`: a refused setting of
   automatic resume, of adapter files or of package indexes ends the start before the setup, with a message that names
   the variable and without a traceback (FR-011).
@@ -434,7 +438,9 @@ difference.
   is accepted. The databases of the earlier 3.0 alpha releases are refused as today (FR-013, FR-020).
 - [ ] T042 [P] Correct `docs/docs/deploy/troubleshoot.mdx` (line 92, the table of failure families, and lines 125 to
   129) and `docs/docs/introduction/architecture.mdx` (line 33). The table gets `setup-lock-not-held` and the time
-  limits, and `schedules-not-matched` says that the record is written (FR-009, FR-010, FR-020).
+  limits, and `schedules-not-matched` says that the record is written. The page also says that the Sync API can be
+  healthy before Prefect holds every schedule, and that it repeats a match that failed (FR-009, FR-010, FR-014,
+  FR-020).
 - [ ] T043 [P] Correct `dev/knowledge/service-from-source.md` and `dev/knowledge/sync-architecture.md` at the passages
   of the plan (FR-014, FR-016).
 - [ ] T044 [P] Write `changelog/+sync-api-setup.added.md`, and correct `changelog/+bootstrap-record.added.md`, which
@@ -499,8 +505,8 @@ the other.
   conflict. When 040 is already merged into the base branch, resolve them in this branch, by [the list in the
   plan](plan.md#how-the-plan-limits-conflicts-with-the-branch-040-prometheus-metrics).
 - [ ] T051 Run the checks of the whole repository once, in this order: `uv run --no-sync invoke format`,
-  `uv run --no-sync invoke lint`, `uv run --no-sync ruff check .`, `uv run --no-sync infrahub-sync --help` and
-  `uv run --no-sync invoke tests.tests-unit`. `invoke lint` does not run Ruff on `tests/`, so `ruff check .` is a
+  `uv run --no-sync invoke lint`, `uv run --no-sync ruff check .`, `uv run --no-sync infrahub-sync --help`, the same
+  with `configs --help` and `runs --help`, and `uv run --no-sync invoke tests.tests-unit`. `invoke lint` does not run Ruff on `tests/`, so `ruff check .` is a
   check of its own (constitution, required workflow).
 - [ ] T052 Delete the containers, the volumes and the projects that this work created, commit, and report the figures
   of T046 and the result of T047 to the user. **Stop here.** A push and a pull request need the explicit approval of
@@ -600,8 +606,9 @@ that fails here shows a fault in the product or in the test.
 
 - [ ] T062 [US2] Test SC-002: `prefect-server` and `object-store` are stopped and `sync-api` is restarted. It becomes
   healthy, the log of this start holds no line of a setup step, and the record and the hash do not change. A restarted
-  worker logs `bootstrap record matches`. After Prefect starts again, a schedule that was deleted in Prefect exists
-  again without a request (SC-002, FR-004, FR-014, FR-016).
+  worker logs `bootstrap record matches`. After Prefect starts again, a schedule that was deleted in Prefect before the
+  stop exists again without a request. The match is repeated every 60 s, so the test waits for up to 90 s (SC-002,
+  FR-004, FR-014, FR-016).
 - [ ] T063 [US5] Test SC-003, with `two_processes` in the name of the test, on an empty deployment. Start the services
   without `sync-api`, then two containers with `docker compose run --detach --no-deps sync-api`. Both become healthy,
   both answer `/api/version`, and the two logs together hold one line `bootstrap recorded for` (SC-003, FR-006,
@@ -610,7 +617,9 @@ that fails here shows a fault in the product or in the test.
   Stop `sync-api`, delete five of the ten schedules in Prefect, but not the one that is due, write `3.0.0a7` in the
   record, and start `sync-api` early in a minute. Poll Prefect for at most 30 s after `sync-api` is healthy: the 10
   schedules exist. The start that is due has its flow run. Without the deletion, the test would pass without a
-  schedule match (SC-006, FR-014).
+  schedule match. A sync configuration without a stored credential, as `declared_configuration()` of
+  `tests/compose/test_configuration_free_startup.py` returns it, is enough: a schedule needs no installed adapter. The
+  test prints the measured time (SC-006, FR-014).
 - [ ] T065 [US3] Test a changed setting: another `INFRAHUB_SYNC_S3_BUCKET` in `.env` and `docker compose up -d --wait`
   create the bucket and run the setup, and a changed idle period of a session runs none (FR-002, FR-003, User Story
   3).
@@ -644,7 +653,7 @@ It needs an image of phase 10 and the three settings of phase 6. Use the API por
   completes the setup and is healthy (SC-004, FR-008, FR-011).
 - [ ] T068 [US1] Test SC-005 in `tests/compose/test_external_store.py`: with a wrong key,
   `docker compose up -d --wait` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within
-  15 s after the start of the process, without the key (SC-005, FR-011).
+  15 s after the start of the process, without the key. The test prints the measured time (SC-005, FR-011).
 - [ ] T069 [P] [US4] Extend `tests/compose/test_bootstrap_idempotence.py` (FR-015, User Story 4, scenarios 1, 2 and
   5):
     - the command runs on a deployment where nothing is missing: it returns 0, and `sync-api` and `sync-worker` do not
@@ -697,7 +706,8 @@ lost.
 - [ ] T074 [P] [US2] Change `docs/docs/deploy/observe/health.mdx`, which runs a command in a container of
   `sync-bootstrap`, and `docs/docs/deploy/observe/logs.mdx` (FR-020).
 - [ ] T075 [P] [US1] Change `docs/docs/development-stack.mdx`, `docs/docs/introduction/architecture.mdx` and
-  `docs/docs/reference/service-settings.mdx`. Do not change the release notes of 3.0.0a8 (FR-019, FR-020).
+  `docs/docs/reference/service-settings.mdx`. The page of the development stack says that `dev.start` refuses an
+  earlier version after a later one, and that `dev.deps` does not. Do not change the release notes of 3.0.0a8 (FR-005, FR-019, FR-020).
 
 **Test command**:
 
@@ -745,7 +755,8 @@ work is committed.
 from the last commit and the three settings of phase 6.
 
 - [ ] T079 Build the image, add `--extra testcontainers` to the `uv sync` command, and run the whole Compose suite
-  once: `uv run --no-sync pytest -q -rs -m compose tests/compose --compose-zero-skip` (SC-001 to SC-006).
+  once: `uv run --no-sync pytest -q -rsP -m compose tests/compose --compose-zero-skip`. The option `P` shows the times
+  that the tests print (SC-001 to SC-006).
 - [ ] T080 [US1] Run the test of the first start in `tests/compose/test_lifecycle.py` 10 times. The gate is 10 of 10.
   One failure stops the gate: find its cause, and start again from the first run (SC-001).
 - [ ] T081 [US5] Run the test `two_processes` in `tests/compose/test_setup_in_compose.py` 20 times, with the loop of
@@ -817,7 +828,7 @@ operator still runs the same containers. Pull request 2 gives the result that Us
 | FR-002 | T013, T017, T019, T026, T035, T036, T065 | T048 |
 | FR-003 | T012, T017, T065 | T079 |
 | FR-004 | T013, T019, T026, T036, T062 | T048, T082 |
-| FR-005 | T013, T017, T019, T023, T024, T026, T066, T072 | T079 |
+| FR-005 | T013, T017, T019, T023, T024, T026, T066, T072, T075 | T079 |
 | FR-006 | T032, T035, T063 | T081 |
 | FR-007 | T020, T025, T063 | T049, T081 |
 | FR-008 | T014, T028, T030, T031, T067 | T045, T047, T049 |
@@ -826,7 +837,7 @@ operator still runs the same containers. Pull request 2 gives the result that Us
 | FR-011 | T003, T005, T015, T018, T022, T028, T029, T031, T032, T033, T035, T067, T068 | T082 |
 | FR-012 | T001, T004, T006, T022, T027 | T049 |
 | FR-013 | T001, T002, T004, T040, T041 | T045, T049 |
-| FR-014 | T007 to T011, T016, T018, T021, T043, T062, T064 | T082 |
+| FR-014 | T007 to T011, T016, T018, T021, T042, T043, T062, T064 | T082 |
 | FR-015 | T020, T021, T026, T066, T069 | T048, T083 |
 | FR-016 | T023, T024, T034, T043, T056, T058, T062 | T079 |
 | FR-017 | T056, T057, T058 | T079 |
