@@ -1,10 +1,8 @@
 # Tasks: The Sync API sets up its own deployment, without the `sync-bootstrap` container
 
-**Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md),
-[contracts/start-sequence.md](contracts/start-sequence.md),
-[contracts/bootstrap-command.md](contracts/bootstrap-command.md), [quickstart.md](quickstart.md)
+**Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/start-sequence.md](contracts/start-sequence.md), [contracts/bootstrap-command.md](contracts/bootstrap-command.md), [quickstart.md](quickstart.md)
 
-**Tests**: required. The task that writes a failing test comes before the task that makes it pass, in the same phase.
+**Tests**: required. One task is one edit with its tests. Write the tests first, run them, view them fail, then write the code that makes them pass.
 
 **Format**: `- [ ] T### [P?] [US?] Description with file path (requirement)`
 
@@ -13,17 +11,10 @@
 
 ## How the work is divided
 
-- Each phase is one chunk: one worker with a clean context completes it and ends it with a commit.
-- Pull request 1 is phases 1 to 8. The Sync API runs the setup itself, and `sync-bootstrap` still exists.
-- Pull request 2 is phases 9 to 15. `sync-bootstrap` is removed, and the documentation follows.
-- Phases 8 and 15 are gates. The pull request is not ready before every task of its gate is complete.
-- The phases of one pull request run in order, one worker at a time.
-- Pull request 2 needs a branch of its own, made from the last commit of pull request 1. Its name, and whether it waits
-  for the merge of pull request 1, are not decided. The user decides both before phase 9.
+- One pull request holds all tasks. Its commits have the order of [the plan](plan.md#order-of-the-work): the Sync API (phases 1 to 5), the Compose files with the development tasks and the tests (phases 6 to 8), the documentation and the records (phases 9 and 10), and the gate (phase 11).
+- Each phase is one chunk: one worker with a clean context completes it, and ends it with a commit. The phases run in order, one worker at a time.
 
-**Pushing a branch and opening a pull request are not tasks.** Each needs the explicit approval of the user. An
-approval by another agent is not enough. Each pull request then needs exactly one release-intent label,
-`changes/major`, `changes/minor` or `changes/patch`, which the user chooses.
+**Pushing the branch and opening the pull request are not tasks.** Each needs the explicit approval of the user. An approval by another agent is not enough. The pull request needs exactly one release-intent label, `changes/major`, `changes/minor` or `changes/patch`, which the user chooses.
 
 ## Rules for every chunk
 
@@ -33,34 +24,25 @@ approval by another agent is not enough. Each pull request then needs exactly on
 uv sync --extra dev --extra prefect --extra service
 ```
 
-Then call every tool with `uv run --no-sync`. A plain `uv run` removes the extras, and the tests of the service then
-fail.
+Then call every tool with `uv run --no-sync`. A plain `uv run` removes the extras, and the tests of the service then fail.
 
-**Tests.** Run the command of the chunk, not the full unit tier. The full unit tier, `invoke format`, `invoke lint`
-and `ruff check .` over the whole repository run once, in the gate of each pull request. A point in the list of a test
-task is one test or one parametrized test, because the constitution asks for tests with a single purpose.
+**Tests.** Run the command of the chunk, not the full unit tier. The full unit tier, `invoke format`, `invoke lint` and `ruff check .` over the whole repository run once, in the gate. A point in the list of a task is one test or one parametrized test, because the constitution asks for tests with a single purpose.
 
 **Before the commit of a chunk:**
 
-- run `uv run --no-sync ruff format <files>` and `uv run --no-sync ruff check <files>` on the Python files that
-  changed;
-- run `uv run --no-sync rumdl check <files>` on the Markdown and MDX files that changed, except those under
-  `dev/specs/`, which `rumdl` does not check;
+- run `uv run --no-sync ruff format <files>` and `uv run --no-sync ruff check <files>` on the Python files that changed;
+- run `uv run --no-sync rumdl check <files>` on the Markdown and MDX files that changed, except those under `dev/specs/`, which `rumdl` does not check;
 - mark the tasks of the chunk as `[X]` in this file.
 
-**Commit.** Use `git commit -m "<subject>" -- <paths>` with explicit paths. End the message with the `Co-Authored-By`
-line of the agent, and without a link to the session. Do not use `git stash`: other worktrees share it.
+**Commit.** Use `git commit -m "<subject>" -- <paths>` with explicit paths. End the message with the `Co-Authored-By` line of the agent, and without a link to the session. Do not use `git stash`: other worktrees share it.
 
 **Docker.** Other stacks can run on the same machine:
 
-- Before a test that starts containers, run `docker ps --format '{{.Names}} {{.Ports}}'`. The Compose suite publishes
-  the fixed ports 8031, 8051, 8061, 8071 to 8076 and 8081, and this work adds 8077 to 8079 and 8091. When another
-  stack uses one of them, do not stop that stack. Report the conflict.
-- The setting `INFRAHUB_SYNC_COMPOSE_PROJECT_PREFIX=sync-041` keeps the project names apart from those of another run.
+- Before a test that starts containers, run `docker ps --format '{{.Names}} {{.Ports}}'`. The Compose suite publishes the fixed ports 8031, 8051, 8061, 8071 to 8076 and 8081, and this work adds 8077 to 8079 and 8091. When another stack uses one of them, do not stop that stack. Report the conflict.
 - Use the image `infrahub-sync:spec-041`, and never `infrahub-sync:dev`, which the development stack uses.
 - Delete only containers, volumes and projects that this work created, by their name.
 
-**The image and its settings.** The phases that run image or Compose tests build the image and export three settings:
+**The image and its settings.** The phases that run image or Compose tests build the image and export three settings. The third one keeps the project names apart from those of another run:
 
 ```bash
 git submodule update --init --depth 1 frontend/vendor/infrahub
@@ -72,8 +54,7 @@ export INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=spec-041 INFRAHUB_SYNC_C
 
 An image test compares the revision label with the last commit, so run the image tests before the next commit.
 
-**The PostgreSQL server.** The phases that run PostgreSQL tests start a disposable server and export one setting. They
-delete the server at their end with `docker rm -f -v spec-041-pg`:
+**The PostgreSQL server.** The phases that run PostgreSQL tests start a disposable server and export one setting. They delete the server at their end with `docker rm -f -v spec-041-pg`:
 
 ```bash
 docker run -d --name spec-041-pg -e POSTGRES_PASSWORD=probe -e POSTGRES_DB=probe -p 127.0.0.1:55441:5432 \
@@ -82,66 +63,37 @@ until docker exec spec-041-pg pg_isready -U postgres -d probe; do sleep 2; done
 export PRODUCT_STORE_TEST_POSTGRESQL_DSN="host=127.0.0.1 port=55441 user=postgres password=probe dbname=probe"
 ```
 
-**A test that skips is not a test that passes.** The image, Compose and PostgreSQL tests skip when a setting is
-missing. Run them with `-rs`, and read the number of skipped tests.
+**A test that skips is not a test that passes.** The image, Compose and PostgreSQL tests skip when a setting is missing. Run them with `-rs`, and read the number of skipped tests.
 
-**The package version of the branch is 3.0.0a8**, the version of the last release. A database of the released image
-therefore has the same version in its record and no setup hash. Do not change the version. A test that needs an
-earlier version writes `3.0.0a7` in the record, and one that needs a later version writes `99.0.0`.
+**The package version of the branch is 3.0.0a8**, the version of the last release. A database of the released image therefore has the same version in its record and no setup hash. Do not change the version. A test that needs an earlier version writes `3.0.0a7` in the record, and one that needs a later version writes `99.0.0`.
 
 ---
 
-# Pull request 1: the Sync API runs the setup, and `sync-bootstrap` still exists
+# Part 1: the Sync API
 
 ## Phase 1: Store the setup hash next to the bootstrap record
 
-**Goal**: the product store has the table `setup_hash` and the module functions of
-[data-model.md](data-model.md#functions-of-the-product-store). Nothing uses them yet. The method
-`write_bootstrap_record` of the projection stays until phase 4, because `bootstrap.py` and four test files still call
-it.
+**Goal**: the product store has the table `setup_hash` and the module functions of [data-model.md](data-model.md#functions-of-the-product-store). Nothing uses them yet. The method `write_bootstrap_record` of the projection stays until phase 5, because `bootstrap.py` still calls it.
 
-**Independent test**: a database made with the schema of 3.0.0a8 is opened, gets the table, and then holds one row in
-each of the two tables.
+**Independent test**: a database made with the schema of 3.0.0a8 is opened, gets the table, and then holds one row in each of the two tables.
 
-- [ ] T001 Write the failing tests of the new functions in `tests/product_store/test_bootstrap_record.py`, for SQLite
-  and, with the marker `integration`, for PostgreSQL (FR-012, FR-013):
+- [ ] T001 Add the table and its functions in `infrahub_sync/product_store/store.py`, next to `bootstrap_record` and `read_bootstrap_record`, and export them in `infrahub_sync/product_store/__init__.py`: `CREATE TABLE IF NOT EXISTS setup_hash (record_id INTEGER PRIMARY KEY CHECK (record_id = 1), inputs_sha256 TEXT NOT NULL);`, `read_setup_hash`, and the module function `write_bootstrap_record`, which commits once. Add no entry to `_COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD`. Tests in `tests/product_store/test_bootstrap_record.py`, on SQLite and PostgreSQL, and the list of exported names in `tests/product_store/test_contract.py` (FR-012):
     - `read_setup_hash` returns `None` when the table or the row does not exist;
-    - `write_bootstrap_record(connection, record, setup_hash, placeholder=...)` writes both rows, and a second write
-      replaces the hash;
+    - `write_bootstrap_record` writes both rows, and a second write replaces the hash;
     - a write for the same version and work pool keeps `completed_at`;
     - when the second of the two statements fails, neither row changes.
-- [ ] T002 Write the failing test of a database made by 3.0.0a8 in `tests/product_store/test_bootstrap_record.py`, on
-  PostgreSQL. Take the schema text from the tag with `git show 3.0.0a8:infrahub_sync/product_store/store.py`, and keep
-  it as test data in `tests/product_store/data/schema_3_0_0a8.sql`. The store opens the database, creates
-  `setup_hash`, and `read_setup_hash` returns `None` (FR-013).
-- [ ] T003 [P] Write the failing tests of `refuse_unusable_database(cursor, dialect)` in
-  `tests/product_store/test_contract.py`: a missing column, a removed column and two configurations with one name
-  raise the errors of today, an empty database passes, and no table or row changes. Add the new names to the list of
-  exported names in the same file (FR-011).
-- [ ] T004 In `infrahub_sync/product_store/store.py`, add the table directly after `bootstrap_record`:
-  `CREATE TABLE IF NOT EXISTS setup_hash (record_id INTEGER PRIMARY KEY CHECK (record_id = 1), inputs_sha256 TEXT NOT NULL);`.
-  Add no entry to `_COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD`. Add `read_setup_hash` and the module function
-  `write_bootstrap_record` next to `read_bootstrap_record`. The write commits once (FR-012, FR-013).
-- [ ] T005 In `infrahub_sync/product_store/store.py`, move the two read-only checks of `_initialize` to
-  `refuse_unusable_database(cursor, dialect)`, and call it from `_initialize` (FR-011, [research
-  R6](research.md#r6-the-failure-family-of-each-error)).
-- [ ] T006 Export the three functions in `infrahub_sync/product_store/__init__.py` (FR-012).
+- [ ] T002 Test a database made by 3.0.0a8 in `tests/product_store/test_bootstrap_record.py`, on PostgreSQL. Take the schema text from the tag with `git show 3.0.0a8:infrahub_sync/product_store/store.py`, and keep it as test data in `tests/product_store/data/schema_3_0_0a8.sql`. The store opens the database, creates `setup_hash`, and `read_setup_hash` returns `None` (FR-013).
+- [ ] T003 Move the two read-only checks of `_initialize` in `infrahub_sync/product_store/store.py` to the module function `refuse_unusable_database(cursor, dialect)`, call it from `_initialize`, and export it. Tests in `tests/product_store/test_contract.py`: a missing column, a removed column and two configurations with one name raise the errors of today, an empty database passes, and no table or row changes (FR-011, [research R6](research.md#r6-the-failure-family-of-each-error)).
 
-**Test command**:
+**Test command**, the second one with [the PostgreSQL server](#rules-for-every-chunk):
 
 ```bash
 uv run --no-sync pytest -q tests/product_store/test_bootstrap_record.py tests/product_store/test_contract.py
-```
-
-Then start [the PostgreSQL server](#rules-for-every-chunk), and run the tests with the marker `integration` of the same
-two files:
-
-```bash
 uv run --no-sync pytest -q -rs -m integration tests/product_store/test_bootstrap_record.py \
   tests/product_store/test_contract.py
 ```
 
-**Checkpoint**: both commands pass, no test is skipped in the second one, and the work is committed.
+**Checkpoint**: both commands pass without a skipped test, and the work is committed.
 
 ---
 
@@ -149,35 +101,15 @@ uv run --no-sync pytest -q -rs -m integration tests/product_store/test_bootstrap
 
 **Goal**: the Sync API serves before the schedule match ends, and repeats a failed match 60 s after each attempt.
 
-**Independent test**: with a task manager that does not answer, the application answers `/version`. When the task
-manager answers again, the schedules exist without a restart and without a request.
+**Independent test**: with a task manager that does not answer, the application answers `/version`. When the task manager answers again, the schedules exist without a restart and without a request.
 
-- [ ] T007 [US2] Write the failing tests of the repeated match in `tests/service/test_schedule_prefect.py`, with a
-  delay that the test sets to zero (FR-010, FR-014):
-    - the application serves while a match does not end, also when the match blocks in a Prefect call;
-    - the match is repeated after a failed read, a failed step that stops schedules, and an unexpected error, and ends
-      at the first success;
-    - when the step that stops the schedules of a disabled or deleted owner fails, the match is skipped and the
-      attempt counts as failed;
-    - a failure that differs from the one before is a warning, the same failure again is a debug line, and one INFO
-      line reports the success after a failure;
-    - a missing Prefect deployment gives a warning that names `python -m infrahub_sync.service.bootstrap`, and a
-      schedule that no longer exists does not;
-    - the task is cancelled when the application stops.
-- [ ] T008 [US2] Change `tests/service/test_role_surface.py` (the test that asserts
-  `[call.start(), call.match_paused_schedules()]`), `tests/service/test_schedule_roles.py`,
-  `tests/service/test_schedule_owner.py` and `tests/service/test_schedule_takeover.py`: they wait for the background
-  match before they read the schedules. Put the wait in one helper in `tests/service/schedule_fixtures.py`, with a
-  time limit and without a fixed sleep. Do the same for the tests of `tests/service/test_schedule_prefect.py` that
-  start the application with `with again.client:` (FR-014).
-- [ ] T009 [US2] In `infrahub_sync/service/orchestration.py`, add `DeploymentMissingError`, a subclass of
-  `OrchestrationUnavailableError`, and raise it in `_deployment_id` when Prefect answers 404 (FR-014).
-- [ ] T010 [US2] In `infrahub_sync/service/schedules.py`, make `ScheduleService.start()` return the failure of its
-  attempt, or nothing, and set the log levels of T007. Do not change `match_prefect_schedules` (FR-014).
-- [ ] T011 [US2] In `infrahub_sync/service/app.py`, start one task in `_lifespan`, next to `_adapter_start_loop`, that
-  calls `ScheduleService.start()` and repeats it 60 s after each failed attempt until the first success. The start
-  does not wait for it. Change only `_lifespan` and the new function, because the branch `040-prometheus-metrics`
-  changes `create_app` (FR-010, FR-014).
+- [ ] T004 [US2] Report the failure of an attempt. In `infrahub_sync/service/orchestration.py`, add `DeploymentMissingError`, a subclass of `OrchestrationUnavailableError`, which `_deployment_id` raises when Prefect answers 404. In `infrahub_sync/service/schedules.py`, `ScheduleService.start()` returns the failure of its attempt, or nothing. Do not change `match_prefect_schedules`. Tests in `tests/service/test_schedule_prefect.py` (FR-014):
+    - when the step that stops the schedules of a disabled or deleted owner fails, the match is skipped and the attempt counts as failed;
+    - a failure that differs from the one before is a warning, the same failure again is a debug line, and one INFO line reports the success after a failure;
+    - a missing Prefect deployment gives a warning that names `python -m infrahub_sync.service.bootstrap`, and a schedule that no longer exists does not.
+- [ ] T005 [US2] Repeat the match in the background. In `infrahub_sync/service/app.py`, `_lifespan` starts one task, next to `_adapter_start_loop`, that calls `ScheduleService.start()` and repeats it 60 s after each failed attempt until the first success. The start does not wait for it. Change only `_lifespan` and the new function, because the branch `040-prometheus-metrics` changes `create_app` (FR-010, FR-014):
+    - tests in `tests/service/test_schedule_prefect.py`, with a delay of zero: the application serves while a match does not end, also when the match blocks in a Prefect call; the match is repeated after a failed read, a failed stop step and an unexpected error, and ends at the first success; the task is cancelled when the application stops;
+    - one helper in `tests/service/schedule_fixtures.py` waits for the background match, with a time limit and without a fixed sleep. The tests that read the schedules after the start use it: `tests/service/test_schedule_prefect.py`, `tests/service/test_role_surface.py`, `tests/service/test_schedule_roles.py`, `tests/service/test_schedule_owner.py` and `tests/service/test_schedule_takeover.py`.
 
 **Test command**:
 
@@ -189,49 +121,42 @@ uv run --no-sync pytest -q tests/service/test_schedule_prefect.py tests/service/
   tests/service/test_stored_credentials_helper.py
 ```
 
-**Checkpoint**: the command passes three times in a row, because these tests now wait for a task. The work is
-committed.
+**Checkpoint**: the command passes three times in a row, because these tests now wait for a task. The work is committed.
 
 ---
 
-## Phase 3: Compute the setup hash, compare the record, and limit the object store client
+## Phase 3: Compute the setup hash, compare the record, and limit each call of the setup
 
-**Goal**: `bootstrap.py` has the parts of the setup that need no lock. `main()` still works as today.
+**Goal**: `bootstrap.py` has every part of the setup that needs no lock. `main()` still runs as today, with the new limits and the new order of the steps.
 
-**Independent test**: the same settings give the same hash in two processes, and a changed bucket gives another one.
+**Independent test**: the same settings give the same hash in two processes, and a Prefect server that never answers ends the bootstrap command within the limit of the step.
 
-- [ ] T012 [US3] Write the failing tests of the setup hash in `tests/service/test_setup_at_start.py` (new) (FR-003):
-    - the hash is 64 lower-case hexadecimal characters, and is the same in another process and with another dictionary
-      order;
-    - one change of each of the eight fields of [data-model.md](data-model.md#setup-hash) changes the hash, the
-      deployment definition included;
-    - a changed credential of the object store, of PostgreSQL or of Prefect does not change it, nor does a user name
-      or a password in `PREFECT_API_URL`, nor the idle period of a session;
+- [ ] T006 [US3] Add `compute_setup_hash()` to `infrahub_sync/service/bootstrap.py`, with `canonical_json_bytes` of `infrahub_sync/plan/canonical.py` and the eight fields of [data-model.md](data-model.md#setup-hash). It sends no request and refuses nothing. Tests in `tests/service/test_setup_at_start.py` (new) (FR-003):
+    - the hash is 64 lower-case hexadecimal characters, and is the same in another process and with another dictionary order;
+    - one change of each of the eight fields changes the hash, the deployment definition included;
+    - a changed credential of the object store, of PostgreSQL or of Prefect does not change it, nor does a user name or a password in `PREFECT_API_URL`, nor the idle period of a session;
     - settings of the object store or of Prefect that are not set give a hash and no error.
-- [ ] T013 [US1] Write the failing tests of the comparison in `tests/service/test_setup_at_start.py`: one case for
-  each row of [the comparison table](data-model.md#how-a-start-compares-the-record-with-itself), for the Sync API
-  (FR-002, FR-004, FR-005).
-- [ ] T014 [US1] Write the failing test of the limits in `tests/service/test_setup_at_start.py`: the sum of the limits
-  of a start (10 s, 20 s, 40 s, 30 s and 5 s) is below the 170 s of the Compose health check, which the test reads
-  from `docker-compose.yml`, and the limit of the setup is below the wait for the lock (FR-008, FR-010).
-- [ ] T015 [P] [US1] Write the failing tests in `tests/service/test_compose_bootstrap.py`: the S3 client of the setup
-  has a connect timeout of 3 s, a read timeout of 5 s and 3 attempts, and the client that serves runs keeps its
-  settings (FR-011, SC-005).
-- [ ] T016 [P] [US1] Write the failing tests in `tests/service/test_schedule_bootstrap.py`: the setup asks Prefect to
-  create the scheduled runs directly after it applies the deployment, and a failure of this request is logged and does
-  not end the setup (FR-014).
-- [ ] T017 [US1] In `infrahub_sync/service/bootstrap.py`, add `compute_setup_hash()`, the comparison with
-  `packaging.version`, and the constants of the limits with the names of the parts of [research
-  R5](research.md#r5-the-time-limits-of-the-start). `compute_setup_hash()` sends no request and refuses nothing. Use
-  `canonical_json_bytes` of `infrahub_sync/plan/canonical.py` (FR-002, FR-003, FR-005, FR-010).
-- [ ] T018 [US1] In `infrahub_sync/service/bootstrap.py`, give the S3 client of the setup its own limits, and request
-  the scheduled runs after `apply_deployment()` (FR-011, FR-014, SC-005).
+- [ ] T007 [US1] Add the comparison of the record to `infrahub_sync/service/bootstrap.py`, with `packaging.version`, and the function that logs the refusal of a later version to `infrahub_sync/service/start_check.py`. Do not change `check_bootstrap_record`, which the worker keeps (FR-002, FR-004, FR-005, FR-016):
+    - tests in `tests/service/test_setup_at_start.py`: one case for each row of [the comparison table](data-model.md#how-a-start-compares-the-record-with-itself), for the Sync API;
+    - tests in `tests/service/test_start_check.py`: the refusal logs both versions, the text `the bootstrap record names` and the command `python -m infrahub_sync.service.bootstrap`; `check_bootstrap_record` accepts a record that matches with a missing hash, and writes nothing.
+- [ ] T008 [US1] Limit the object store requests in `infrahub_sync/service/bootstrap.py`: a botocore session that only the setup uses has 3 s to connect, 5 s to read and 3 attempts as the default of its clients, and the boto3 client is made from it. Make the session inside the code that turns an error of botocore into `object-store-setting-invalid`. Tests in `tests/service/test_compose_bootstrap.py` (FR-008, FR-011, SC-005, [research R5](research.md#r5-the-time-limits-of-the-start)):
+    - the S3 client and another client of the same session, such as the one that requests temporary keys, have these limits, and the client that serves runs keeps its settings;
+    - an `AWS_PROFILE` that does not exist ends with `object-store-setting-invalid`.
+- [ ] T009 [US1] Limit the three Prefect steps with one `asyncio.wait_for` each: 10 s for the work pool step, 30 s for the deployment step, and 20 s for the request to create the scheduled runs, which is new and follows the apply directly. `main(time_limit=None)` in `infrahub_sync/service/deploy.py` puts the limit around `_deploy()`, and behaves as today without the argument. The rest is in `infrahub_sync/service/bootstrap.py` (FR-008, FR-011, FR-014):
+    - tests in `tests/service/test_compose_bootstrap.py`: a work pool step and a deployment step that do not end are ended at their limit, with `work-pool-unavailable` or `deployment-failed` and a line that names the step and the limit in seconds;
+    - tests in `tests/service/test_schedule_bootstrap.py`: the request follows the apply directly; a request that fails or does not end is logged, and the setup continues;
+    - the functions that replace `bootstrap.apply_deployment` take the new argument in these two files and in `tests/service/test_bootstrap_adapters.py`.
+- [ ] T010 [US1] Move the product schema before the deployment in `infrahub_sync/service/bootstrap.py`, and log the line of each step when it ends, with the texts of today. Tests in `tests/service/test_compose_bootstrap.py` (FR-011, [research R14](research.md#r14-the-order-of-the-setup-steps-and-what-a-failed-setup-repeats)):
+    - the steps run in the order of [the contract](contracts/start-sequence.md#order-of-the-steps), and a failed step leaves the lines of the completed steps in the log;
+    - a failure of the schema step sends no apply;
+    - for each step, no line holds a credential, an address or the text of a provider.
 
 **Test command**:
 
 ```bash
-uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/test_compose_bootstrap.py \
-  tests/service/test_schedule_bootstrap.py
+uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/test_start_check.py \
+  tests/service/test_compose_bootstrap.py tests/service/test_schedule_bootstrap.py \
+  tests/service/test_bootstrap_adapters.py tests/service/test_installed_flow_identity.py
 ```
 
 **Checkpoint**: the command passes and the work is committed.
@@ -240,498 +165,156 @@ uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/te
 
 ## Phase 4: Run the setup under one PostgreSQL lock, for the Sync API and for the command
 
-**Goal**: `ensure_setup` and `main()` of `bootstrap.py` use one code path: read, compare, lock, read again, set up,
-write the record and the hash on the session that holds the lock. The time limits of the whole process follow in phase
-5.
+**Goal**: `ensure_setup` and `main()` of `bootstrap.py` use one code path: read, compare, lock, read again, set up, and write the record and the hash on the session that holds the lock.
 
 **Independent test**: two setups that start together on one empty database give one setup.
 
-- [ ] T019 [P] [US1] Write the failing tests of `ensure_setup` in `tests/service/test_setup_at_start.py`. One module
-  function opens the session of the lock, so that a unit test can replace it (FR-002, FR-004, FR-005, FR-009, FR-018):
-    - a match closes the connection and sends no request to the object store or to Prefect, also when the name of the
-      store does not resolve;
-    - a later version on the first read, and on the second read, refuses to start and changes nothing;
-    - a setup without `INFRAHUB_SYNC_SERVICE_WORK_POOL` ends with `required-setting-missing`, and a match does not
-      need the variable;
-    - a database of an earlier build ends with `product-database-from-earlier-build` before the first write to the
-      object store or to Prefect;
-    - a wait that ends without the lock serves when the record matches, and otherwise ends with `setup-lock-not-held`.
-- [ ] T020 [P] [US5] Write the failing tests of the lock in `tests/product_store/test_setup_lock.py` (new), with the
-  marker `integration`, on PostgreSQL. The tests set short limits, because the wait of 35 s would make each case slow
-  (FR-007, FR-009, FR-015):
-    - two setups that start together give one setup, and the second process matches after its second read;
-    - the bootstrap command and the setup of a Sync API that run together both complete, one after the other;
-    - a session that PostgreSQL ends during the setup writes no record, and the process ends with
-      `setup-lock-not-held`;
-    - a wait that ends without the lock reads the record once more;
-    - no transaction stays open on the session of the lock between two steps.
-- [ ] T021 [P] [US4] Write the failing tests of the command in `tests/service/test_schedule_bootstrap.py` (FR-014,
-  FR-015):
-    - the command runs the whole setup when the record matches, and replaces a record of a later version and one that
-      cannot be read;
-    - the schedule match runs after the lock was released;
-    - the command makes a second attempt of a failed match, and ends with status 1 and `schedules-not-matched` when
-      both failed, with a written record;
-    - with a task manager that refuses the second create of a slug, two matches of missing schedules at the same
-      moment leave each schedule once, and the command returns 0.
-- [ ] T022 [P] [US1] Change the tests that call the method `write_bootstrap_record` of the projection to the module
-  function, or to the new path: `tests/service/test_compose_bootstrap.py`, `tests/service/test_bootstrap_adapters.py`,
-  `tests/service/test_start_check.py` and `tests/product_store/test_bootstrap_record.py`. Keep one test for each
-  failure family of [the contract](contracts/start-sequence.md#failure-families) (FR-011, FR-012).
-- [ ] T023 [US1] Write the failing test in `tests/service/test_start_check.py`: the refusal of a later version logs
-  both versions, the text `the bootstrap record names` and the command `python -m infrahub_sync.service.bootstrap`.
-  The tests of `check_bootstrap_record` do not change, because the worker keeps it (FR-005, FR-016).
-- [ ] T024 [US1] In `infrahub_sync/service/start_check.py`, add the function that logs the refusal of a later version.
-  Do not change `check_bootstrap_record` (FR-005, FR-016).
-- [ ] T025 [US5] In `infrahub_sync/service/bootstrap.py`, add the session of the lock: `connect_timeout=5`,
-  `tcp_user_timeout=10000`, and `statement_timeout`, `lock_timeout` and the TCP keepalives through `set_config`, with
-  the values of [research R3 and R5](research.md#r5-the-time-limits-of-the-start). Add the failure family
-  `setup-lock-not-held`, the line when a wait starts, and the line with the time in seconds for which the lock was
-  held. The limits are arguments whose default values are the constants of T017, so that a test can set shorter ones
-  (FR-007, FR-009).
-- [ ] T026 [US1] In `infrahub_sync/service/bootstrap.py`, write `ensure_setup` and move `main()` to the same path, by
-  steps 2 to 8 of [the start sequence](contracts/start-sequence.md#order-of-the-steps) and the differences of [the
-  command](contracts/bootstrap-command.md#behavior). Correct the module text, which says that a long-running service
-  does none of this. Keep the log text `bootstrap recorded for` (FR-002, FR-004, FR-005, FR-009, FR-015, FR-018).
-- [ ] T027 [US1] Delete the method `write_bootstrap_record` of the projection, of the run store and of its protocol
-  from `infrahub_sync/product_store/store.py`. Change `tests/image/conftest.py`, whose script `WRITE_BOOTSTRAP_RECORD`
-  calls it, to the module function. The script runs in the image with the environment of the container, and takes the
-  hash from `compute_setup_hash()`. With the record alone, the container would start a setup in phase 6 and fail,
-  because this suite runs no Prefect server. Phase 6 builds the image and runs this suite (FR-012).
+- [ ] T011 [US5] Add the session of the lock to `infrahub_sync/service/bootstrap.py`, by [research R3](research.md#r3-the-lock-and-the-session-that-holds-it) and [R5](research.md#r5-the-time-limits-of-the-start): one connect function with the limits and the keepalives of the client, `statement_timeout`, `lock_timeout` and the keepalives of the server through `set_config`, the lock, one statement on the session before each step, the failure family `setup-lock-not-held`, the line when a wait starts, and the line with the time in seconds for which the lock was held. The limits are arguments whose default values are constants, so that a test can set shorter ones (FR-007, FR-008, FR-009):
+    - unit tests in `tests/service/test_setup_at_start.py`: the limit of the connection, of a statement and of the wait have the values of the contract, and the wait for the lock is shorter than the limit of a statement;
+    - PostgreSQL tests in `tests/product_store/test_setup_lock.py` (new), with the marker `integration`: a statement that is blocked ends at its limit; a session that PostgreSQL ends is reported as `setup-lock-not-held` at the next step; no transaction stays open on the session between two steps.
+- [ ] T012 [US1] Write `ensure_setup` in `infrahub_sync/service/bootstrap.py`, by steps 2 to 8 of [the start sequence](contracts/start-sequence.md#order-of-the-steps). The schema step uses the connect function of T011 for its second connection. Correct the module text, which says that a long-running service does none of this (FR-002, FR-004, FR-005, FR-007, FR-009, FR-011, FR-012, FR-018):
+    - unit tests in `tests/service/test_setup_at_start.py`, with a replaced session: a match closes the connection and sends no request to the object store or to Prefect, also when the name of the store does not resolve; a later version on the first read, and on the second read, refuses to start and changes nothing; a setup without `INFRAHUB_SYNC_SERVICE_WORK_POOL` ends with `required-setting-missing`, and a match does not need the variable; a database of an earlier build ends with `product-database-from-earlier-build` before the first write to the object store or to Prefect; each failure family of [the contract](contracts/start-sequence.md#failure-families) is reported;
+    - PostgreSQL tests in `tests/product_store/test_setup_lock.py`: two setups that start together give one setup, and the second process matches after its second read; with a setup that is longer than the wait, the waiting process serves when the record matches, and ends with `setup-lock-not-held` when it does not; a process that lost its session writes no record.
+- [ ] T013 [US4] Move `main()` of `infrahub_sync/service/bootstrap.py` to the same path, with the differences of [the command](contracts/bootstrap-command.md#behavior), and run the schedule match after the lock was released. Keep the log text `bootstrap recorded for` (FR-007, FR-009, FR-014, FR-015):
+    - unit tests in `tests/service/test_schedule_bootstrap.py`: the command runs the whole setup when the record matches, and replaces a record of a later version and one that cannot be read; a wait that ends without the lock gives `setup-lock-not-held`, also when the record matches; the command makes a second attempt of a failed match, and ends with status 1, `schedules-not-matched` and a written record when both failed; with a task manager that refuses the second create of a slug, two matches at the same moment leave each schedule once, and the command returns 0;
+    - PostgreSQL test in `tests/product_store/test_setup_lock.py`: the command and the setup of a Sync API that run together both complete, one after the other.
 
-**Test command**:
+**Test command**, the second one with [the PostgreSQL server](#rules-for-every-chunk):
 
 ```bash
 uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/test_compose_bootstrap.py \
-  tests/service/test_schedule_bootstrap.py tests/service/test_bootstrap_adapters.py tests/service/test_start_check.py \
-  tests/service/test_trust_store_entry_points.py tests/product_store/test_bootstrap_record.py \
-  tests/product_store/test_contract.py
-```
-
-Then start [the PostgreSQL server](#rules-for-every-chunk), and run:
-
-```bash
-uv run --no-sync pytest -q -rs -m integration tests/product_store/test_setup_lock.py \
-  tests/product_store/test_bootstrap_record.py
-```
-
-**Checkpoint**: both commands pass without a skipped test,
-`grep -rnE "\.write_bootstrap_record\(" infrahub_sync tests` finds nothing, and the work is committed.
-
----
-
-## Phase 5: End a start that reaches a time limit
-
-**Goal**: each phase of a start has a timer that ends the process, and no timer runs after the setup.
-
-**Independent test**: a real process whose setup does not end stops at its limit with exit status 1, and another
-session gets the lock.
-
-- [ ] T028 [P] [US1] Write the failing tests of the timers in `tests/service/test_setup_at_start.py`, with a replaced
-  function in the place of the one that ends the process (FR-008, FR-010, FR-011):
-    - each phase logs the name of its step and its limit in seconds, then `refused: <failure family of the step>`, and
-      ends with status 1;
-    - no timer runs when the setup function returns: after a match on the first read, a match after the lock, a match
-      after a wait that ended without the lock, and a completed setup;
-    - no timer runs after an error of a step.
-- [ ] T029 [P] [US1] Write the failing canary tests in `tests/service/test_compose_bootstrap.py`: for each step and
-  each limit, no line holds a credential, an address or the text of a provider (FR-011).
-- [ ] T030 [P] [US5] Write the failing tests in `tests/product_store/test_setup_lock.py`, on PostgreSQL (FR-008):
-    - the second read of the record is delayed, and the process still ends within the limit that started when it got
-      the lock;
-    - a real process reaches a limit that the test sets to a few seconds: the test reads its last lines and its exit
-      status 1, no record exists, and another session gets the lock.
-- [ ] T031 [US1] In `infrahub_sync/service/bootstrap.py`, add the timer of [research
-  R4](research.md#r4-a-timer-ends-the-process-because-no-client-limits-name-resolution-or-a-slow-server), a daemon
-  `threading.Timer` that calls `os._exit(1)`, for the three phases of [the
-  contract](contracts/start-sequence.md#time-limits). Each phase stops its timer on every way out (FR-008, FR-010,
-  FR-011).
-
-**Test command**:
-
-```bash
-uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/test_compose_bootstrap.py
-```
-
-Then start [the PostgreSQL server](#rules-for-every-chunk), and run:
-
-```bash
+  tests/service/test_schedule_bootstrap.py tests/service/test_bootstrap_adapters.py \
+  tests/service/test_trust_store_entry_points.py
 uv run --no-sync pytest -q -rs -m integration tests/product_store/test_setup_lock.py
 ```
 
-**Checkpoint**: both commands pass without a skipped test and the work is committed.
+**Checkpoint**: both commands pass without a skipped test, and the work is committed.
 
 ---
 
-## Phase 6: Run the setup when the Sync API starts
+## Phase 5: Run the setup when the Sync API starts
 
-**Goal**: `python -m infrahub_sync.service.serve` validates its own settings, runs the setup when it is needed, and
-only then answers requests. `uvicorn --factory` and the worker keep the read-only check.
+**Goal**: `python -m infrahub_sync.service.serve` runs the setup when it is needed, and only then answers requests. `uvicorn --factory` and the worker keep the read-only check.
 
-**Independent test**: the row of the setup hash is deleted from a running Compose deployment, and a restart of
-`sync-api` runs the setup.
+**Independent test**: a container of the real image, on a database whose record and hash match, serves without a Prefect server.
 
-- [ ] T032 [P] [US1] Write the failing tests in `tests/service/test_serve.py` (FR-006, FR-011):
-    - `main()` runs the setup before it calls `uvicorn.run`;
-    - a failed setup ends with status 1, and `uvicorn.run` is not called;
-    - a `BootstrapError` gives one line with its failure family, and no traceback;
-    - a refusal that needs the product database, such as a token of `admin` that is the API token of another account,
-      comes after the setup and ends with status 1.
-- [ ] T033 [P] [US1] Write the failing tests in `tests/service/test_serve_required_settings.py`: a refused setting of
-  automatic resume, of adapter files or of package indexes ends the start before the setup, with a message that names
-  the variable and without a traceback (FR-011).
-- [ ] T034 [P] [US2] Check in `tests/service/test_start_check.py` that `uvicorn --factory` and the worker still call
-  `check_bootstrap_record`, ignore the setup hash and write nothing. Add the case of a record that matches with a
-  missing hash (FR-016, FR-019).
-- [ ] T035 [US1] In `infrahub_sync/service/serve.py`, add `ServiceSettingsError`, change `build_process_service` to
-  `build_process_service(*, start_check=check_bootstrap_record)`, and call `validate_settings()` and
-  `process_adapter_settings()` in it. `main()` passes `ensure_setup`, and handles `BootstrapError` and
-  `ServiceSettingsError` in `except` clauses of their own. Do not change `build_service`, because the branch
-  `040-prometheus-metrics` changes it (FR-002, FR-006, FR-011).
-- [ ] T036 [US1] Write `tests/compose/test_setup_in_compose.py` (new) with a fixture of its own, as in
-  `tests/compose/test_configuration_free_startup.py`: a new project, API port 8077, and no Infrahub. Its first test
-  deletes the row of `setup_hash`, restarts `sync-api`, and finds `bootstrap recorded for` in the log of this start
-  and the row in the database. A second restart logs no line of a setup step (FR-002, FR-004, quickstart part 3).
+- [ ] T014 [US1] In `infrahub_sync/service/serve.py`, change `build_process_service` to `build_process_service(*, start_check=check_bootstrap_record)`. `main()` passes `ensure_setup`, and handles `BootstrapError` in an `except` clause of its own. Do not change `build_service`, because the branch `040-prometheus-metrics` changes it (FR-002, FR-006, FR-011, FR-016):
+    - tests in `tests/service/test_serve.py`: `main()` ends the setup before it calls `uvicorn.run`; a failed setup gives one line with its failure family and status 1, without a traceback and without a call of `uvicorn.run`; a refused setting that is validated before the start check, such as a missing encryption key, runs no setup;
+    - test in `tests/service/test_start_check.py`: `build_process_service` without an argument, which `uvicorn --factory` calls, uses `check_bootstrap_record`.
+- [ ] T015 Delete the method `write_bootstrap_record` of the projection, of the run store and of its protocol from `infrahub_sync/product_store/store.py`, and move its other callers to the module function: `tests/product_store/test_bootstrap_record.py`, `tests/service/test_start_check.py`, `tests/service/test_bootstrap_adapters.py`, `tests/service/test_compose_bootstrap.py`, and the script `WRITE_BOOTSTRAP_RECORD` of `tests/image/conftest.py`. This script runs in the image with the environment of the container, and takes the hash from `compute_setup_hash()`. With the record alone, the container would start a setup and fail, because this suite runs no Prefect server (FR-012).
 
-**Test command**:
+**Test command**, the second one with [the image and its settings](#rules-for-every-chunk):
 
 ```bash
 uv run --no-sync pytest -q tests/service/test_serve.py tests/service/test_serve_required_settings.py \
-  tests/service/test_start_check.py tests/service/test_trust_store_entry_points.py tests/service/test_serve_site.py
-```
-
-Then build [the image and export its settings](#rules-for-every-chunk), and run the tests that need it:
-
-```bash
+  tests/service/test_start_check.py tests/service/test_bootstrap_adapters.py tests/service/test_compose_bootstrap.py \
+  tests/service/test_trust_store_entry_points.py tests/service/test_serve_site.py \
+  tests/product_store/test_bootstrap_record.py tests/product_store/test_contract.py
 uv run --no-sync pytest -q -rs -m docker tests/image/test_image_artifact.py
-uv run --no-sync pytest -q -rs -m compose tests/compose/test_setup_in_compose.py
 ```
 
-**Checkpoint**: the commands pass without a skipped test, no container of the project `sync-041` is left, and the
-work is committed.
+**Checkpoint**: both commands pass without a skipped test, `grep -rnE "\.write_bootstrap_record\(" infrahub_sync tests` finds nothing, and the work is committed.
 
 ---
 
-## Phase 7: Record the decision, and correct the pages that pull request 1 changes
+# Part 2: the Compose files, the development tasks and their tests
 
-**Goal**: no page or record is incorrect when pull request 1 is merged alone. `sync-bootstrap` still exists, so these
-pages still name it.
+## Phase 6: Remove `sync-bootstrap`
 
-**Independent test**: a reader compares each passage of [the list in the
-plan](plan.md#phase-1-the-sync-api-runs-the-setup-and-sync-bootstrap-still-exists) with the two contracts and finds no
-difference.
-
-- [ ] T037 Check that the number 0077 is free: run `git fetch`, then the command below, which reads the last commit of
-  each branch and must print nothing. Do not search with `git log --all`: a commit of an earlier numbering added a
-  record 0077 that no branch holds today. When the number is used, take the next free one, and change it in `plan.md`,
-  `research.md` and this file (recorded decision, [research R12](research.md#r12-the-number-of-the-decision-record)).
-
-  ```bash
-  git for-each-ref --format='%(refname)' refs/heads refs/remotes \
-    | xargs -I{} git ls-tree --name-only {} dev/adr/ | grep '/0077-'
-  ```
-
-- [ ] T038 Write `dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md`, and add it to
-  `dev/adr/README.md` (decisions D-1, D-2 and D-3, [recorded
-  decisions](spec.md#recorded-decisions-that-this-specification-changes)):
-    - it states the setup at the start, the lock, the time limits, the refusal of a later version, the schedule match
-      in the background, and the bootstrap command as the repair command;
-    - it says which passages of spec 018 it supersedes: FR-007, FR-007b and FR-008 in part, the third clarification
-      answer of 2026-11-16, and the edge cases about a pod that restarts and about an upgrade that starts a new pod
-      early;
-    - it says that "the bootstrap job" in ADR 60 and ADR 62 now means the setup;
-    - it cites no Slack message, no Jira ticket and no Claude link.
-- [ ] T039 [P] Amend
-  `dev/adr/0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md` and
-  `dev/adr/0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md` with the passages that [the
-  specification](spec.md#architecture-decision-records) lists, and set their status to "Accepted; amended by ADR 0077"
-  with a link (recorded decision).
-- [ ] T040 [P] Correct `docs/docs/deploy/install/install.mdx`, `docs/docs/deploy/install/container-image.mdx` (line
-  88) and `docs/docs/deploy/install/adapters.mdx` (line 463), at the passages of step 7 of phase 1 of the plan
-  (FR-013, FR-020).
-- [ ] T041 [P] Correct `docs/docs/deploy/maintain/upgrade.mdx` at the four passages of the plan. A database of 3.0.0a8
-  is accepted. The databases of the earlier 3.0 alpha releases are refused as today (FR-013, FR-020).
-- [ ] T042 [P] Correct `docs/docs/deploy/troubleshoot.mdx` (line 92, the table of failure families, and lines 125 to
-  129) and `docs/docs/introduction/architecture.mdx` (line 33). The table gets `setup-lock-not-held` and the time
-  limits, and `schedules-not-matched` says that the record is written. The page also says that the Sync API can be
-  healthy before Prefect holds every schedule, and that it repeats a match that failed (FR-009, FR-010, FR-014,
-  FR-020).
-- [ ] T043 [P] Correct `dev/knowledge/service-from-source.md` and `dev/knowledge/sync-architecture.md` at the passages
-  of the plan (FR-014, FR-016).
-- [ ] T044 [P] Write `changelog/+sync-api-setup.added.md`, and correct `changelog/+bootstrap-record.added.md`, which
-  says that the Sync API exits when the record is missing. The fragment names the six differences that the plan lists
-  for pull request 1 (constitution, changelog rule).
-
-**Test command**:
-
-```bash
-uv run --no-sync pytest -q tests/compose/test_documentation.py
-uv run --no-sync rumdl check docs/docs/deploy docs/docs/introduction dev/adr dev/knowledge changelog
-```
-
-**Checkpoint**: both commands pass and the work is committed.
-
----
-
-## Phase 8: Gate of pull request 1
-
-**Goal**: the duration of the setup is known, the limits allow for it, and all checks pass. The tasks run one after
-the other.
-
-- [ ] T045 Build [the image and export its settings](#rules-for-every-chunk), from the last commit. Without
-  `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, the Compose file would start the released image. Measure the setup through
-  the `sync-bootstrap` container, with `--project-name sync-041-measure` in each command and
-  `INFRAHUB_SYNC_API_PORT=8091`. Read the line that gives the time for which the lock was held (FR-008, FR-010,
-  [measurement in the plan](plan.md#measurement-before-the-merge-of-pull-request-1)):
-    - **First install**: `docker compose up -d --wait` on empty volumes, 5 times, with `down --volumes` of this
-      project between two runs.
-    - **Repeat on a running deployment**: `docker compose run --rm --no-deps sync-bootstrap`, 5 times. Keep the output
-      of the command, because `--rm` deletes the container with its log.
-    - **Upgrade with stored schedules**: start the released image 3.0.0a8 with the Compose file of its tag and without
-      the two settings, and store 10 schedules. Then start the Compose file and the image of the branch on the same
-      volumes. Do this 3 times. One sync configuration takes one schedule, so 10 schedules need 10 sync
-      configurations. When the released image cannot be pulled, use the image of the branch, delete the row of the
-      hash, write `3.0.0a7` in the record, and say so with the figures.
-    - **Upgrade with 200 stored schedules**: once.
-- [ ] T046 Write the lines, the commands, the machine and the versions of Docker and Compose to
-  `dev/specs/041-remove-sync-bootstrap/measurements/setup-duration.md`. Write the shortest and the longest duration of
-  each series in R5 of `research.md`, next to the limit of 30 s, and remove the duration of the setup from "What is
-  not known" in `plan.md` (FR-010).
-- [ ] T047 Compare the longest duration of all series with the limit of 30 s. **The margin is too small when the
-  longest duration is above 10 s**, a third of the limit (FR-008, FR-010):
-    - At 10 s or less, change nothing.
-    - Above 10 s, the new limit of the setup is three times the longest duration, rounded up to the next 5 s. The wait
-      for the lock is 5 s longer than the setup, and its phase is 10 s longer. With a setup limit of L seconds, the
-      longest start is 45 + 2 x L seconds, which must stay below 170 s. L is therefore 60 s at most.
-    - When L would be above 60 s, stop and report to the user. The Compose health check would have to change, which
-      the specification does not allow.
-    - A changed limit is written in the constants of `infrahub_sync/service/bootstrap.py` and their test, in
-      `spec.md`, `plan.md`, R5 of `research.md`, `contracts/start-sequence.md` and part 5 of `quickstart.md`, in ADR
-      0077, in `docs/docs/deploy/troubleshoot.mdx` and `docs/docs/deploy/maintain/upgrade.mdx`, in the changelog
-      fragment of T044, and in the last section of this file. Then repeat the tests of phases 3 to 6.
-- [ ] T048 With the image of T045, run `tests/image/test_image_artifact.py`, then the whole Compose suite once, because
-  this pull request changes the start of each Compose test and no pull request check runs them. Add
-  `--extra testcontainers` to the `uv sync` command first. The suite starts Infrahub deployments (FR-002, FR-004,
-  FR-015): `uv run --no-sync pytest -q -rs -m compose tests/compose --compose-zero-skip`.
-- [ ] T049 Run the PostgreSQL task against a disposable server, with both settings:
-  `PRODUCT_STORE_TEST_POSTGRESQL_DSN` and `APPLY_GUARD_TEST_POSTGRESQL_DSN`. It fails when a test skips (FR-007,
-  FR-008, FR-009, FR-012, FR-013): `uv run --no-sync invoke tests.tests-product-store-postgresql`.
-- [ ] T050 Check conflicts, without a change of the working tree: `git fetch`, then
-  `git merge-tree --write-tree HEAD <branch>` for the base branch `origin/feature/v3-develop` and for the local branch
-  `040-prometheus-metrics`. On 2026-12-29, the second one had one conflict, in `dev/adr/README.md`. Report each
-  conflict. When 040 is already merged into the base branch, resolve them in this branch, by [the list in the
-  plan](plan.md#how-the-plan-limits-conflicts-with-the-branch-040-prometheus-metrics).
-- [ ] T051 Run the checks of the whole repository once, in this order: `uv run --no-sync invoke format`,
-  `uv run --no-sync invoke lint`, `uv run --no-sync ruff check .`, `uv run --no-sync infrahub-sync --help`, the same
-  with `configs --help` and `runs --help`, and `uv run --no-sync invoke tests.tests-unit`. `invoke lint` does not run
-  Ruff on `tests/`, so `ruff check .` is a check of its own (constitution, required workflow).
-- [ ] T052 Delete the containers, the volumes and the projects that this work created, commit, and report the figures
-  of T046 and the result of T047 to the user. **Stop here.** A push and a pull request need the explicit approval of
-  the user, and so does the start of phase 9 when the user wants to merge pull request 1 first.
-
-**Checkpoint**: the longest duration is at most a third of the limit of the setup, and every check passes.
-
----
-
-# Pull request 2: `sync-bootstrap` is removed
-
-## Phase 9: Call the setup through `sync-api` in the tests and the development tasks
-
-**Goal**: no test and no task runs a one-off container of `sync-bootstrap`. The service still exists, so the tree
-works.
-
-**Independent test**: `dev.deps` prints and runs a command that names `sync-api`.
-
-- [ ] T053 Change the expected command in `tests/dev_stack/test_deps_mode.py`:
-  `run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap` (FR-019). The test fails.
-- [ ] T054 Change `dev.deps` in `tasks/dev.py` to this command, and its docstring (FR-019).
-- [ ] T055 In `tests/compose/lifecycle.py`, change `PROBE_SERVICE` to `sync-api`, and make `run_bootstrap` run
-  `python -m infrahub_sync.service.bootstrap` in it. A call with `db-bootstrap` keeps the command of that service.
-  Check the callers in `tests/compose/test_bootstrap_idempotence.py` and
-  `tests/compose/test_configuration_free_startup.py` ([research
-  R13](research.md#r13-the-throw-away-container-of-the-compose-tests)).
-
-**Test command**:
-
-```bash
-uv run --no-sync pytest -q tests/dev_stack/test_deps_mode.py
-uv run --no-sync pytest -q -rs -m compose tests/compose/test_configuration_free_startup.py
-```
-
-The second command needs [the image and its settings](#rules-for-every-chunk).
-
-**Checkpoint**: both commands pass and the work is committed.
-
----
-
-## Phase 10: Remove `sync-bootstrap` from the Compose files
-
-**Goal**: `docker compose up -d --wait` creates no `sync-bootstrap` container, and `sync-worker` starts after
-`sync-api` is healthy.
+**Goal**: `docker compose up -d --wait` creates no `sync-bootstrap` container, and `sync-worker` starts after `sync-api` is healthy.
 
 **Independent test**: `docker compose config --services` of the three files does not list `sync-bootstrap`.
 
-- [ ] T056 [P] [US1] Write the failing tests in `tests/compose/test_compose_contract.py` (FR-001, FR-016, FR-017):
-    - no file defines `sync-bootstrap`;
-    - `sync-api` depends on `db-bootstrap` completed, `prefect-server` healthy, and `object-store` healthy with
-      `required: false`;
-    - `sync-worker` depends on `sync-api` healthy;
-    - the health check of `sync-api` keeps its 20 s start period and its 30 checks of 5 s.
-- [ ] T057 [P] [US1] Write the failing tests in `tests/dev_stack/test_profiles.py`,
-  `tests/dev_stack/test_deps_mode.py`, `tests/dev_stack/test_dev_tasks.py` and `tests/compose/test_lifecycle.py`
-  (FR-001, FR-017, FR-019, SC-001):
-    - the development file has no `sync-bootstrap`, and `sync-api` depends on `postgres` healthy in the place of
-      `db-bootstrap`;
-    - `dev.start`, `dev.restart`, `dev.deps` and `dev.api` name no such service;
-    - in `test_up_wait_starts_a_ready_deployment` of `test_lifecycle.py`, the first start returns 0, the worker runs,
-      and `docker compose ps --all` lists no `sync-bootstrap`.
-- [ ] T058 [US1] In `docker-compose.yml` and `development/docker-compose.yml`, delete `sync-bootstrap`, move its
-  dependencies to `sync-api`, and make `sync-worker` wait for `sync-api` with `service_healthy`. Change only the
-  service and `depends_on`, because the branch `040-prometheus-metrics` changes the environment of `sync-api` (FR-001,
-  FR-016, FR-017).
-- [ ] T059 [US1] Write the packaged copy `infrahub_sync/testcontainers/docker-compose.yml` with
-  `uv run --no-sync invoke release.update-docker-compose --version 3.0.0a8`, and check it with
-  `uv run --no-sync invoke release.validate-docker-compose --version 3.0.0a8`. Do not edit the copy by hand (FR-001).
-- [ ] T060 [US1] Remove the name from `SYNC_SERVICES` in `tasks/dev.py`, `LOGGED_SERVICES` in
-  `infrahub_sync/testcontainers/helpers.py`, and the module text of `infrahub_sync/service/trust_store.py` (FR-001,
-  FR-019).
-- [ ] T061 [US1] Change the Compose tests that name the service: `tests/compose/conftest.py`,
-  `tests/compose/test_credential_leaks.py`, `tests/compose/test_lifecycle.py`, `tests/compose/test_managed_run.py`,
-  and `STORE_SERVICES` and `bootstrap_log` in `tests/compose/test_external_store.py`, which reads the log of
-  `sync-api` (FR-001, SC-001).
+- [ ] T016 [US1] Change the three Compose files. In `docker-compose.yml` and `development/docker-compose.yml`, delete `sync-bootstrap`, move its dependencies to `sync-api`, and make `sync-worker` wait for `sync-api` with `service_healthy`. Change only the service and `depends_on`, because the branch `040-prometheus-metrics` changes the environment of `sync-api`. Write the packaged copy `infrahub_sync/testcontainers/docker-compose.yml` with `uv run --no-sync invoke release.update-docker-compose --version 3.0.0a8`, check it with `uv run --no-sync invoke release.validate-docker-compose --version 3.0.0a8`, and do not edit it by hand (FR-001, FR-010, FR-016, FR-017):
+    - tests in `tests/compose/test_compose_contract.py`: no file defines `sync-bootstrap`; `sync-api` depends on `db-bootstrap` completed, `prefect-server` healthy, and `object-store` healthy with `required: false`; `sync-worker` depends on `sync-api` healthy; the health check of `sync-api` keeps its 20 s start period and its 30 checks of 5 s;
+    - tests in `tests/dev_stack/test_profiles.py`: the development file has no `sync-bootstrap`, and `sync-api` depends on `postgres` healthy in the place of `db-bootstrap`.
+- [ ] T017 Remove the name from the tasks and the package. In `tasks/dev.py`, `dev.deps` runs `run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`, and `SYNC_SERVICES` and the docstrings lose the name. Do the same in `LOGGED_SERVICES` of `infrahub_sync/testcontainers/helpers.py` and in the module text of `infrahub_sync/service/trust_store.py`. Tests in `tests/dev_stack/test_deps_mode.py` and `tests/dev_stack/test_dev_tasks.py`: the command of `dev.deps`, and no such service in `dev.start`, `dev.restart`, `dev.deps` and `dev.api` (FR-001, FR-019).
+- [ ] T018 [US1] Change the Compose tests that name the service (FR-001, SC-001, [research R13](research.md#r13-the-throw-away-container-of-the-compose-tests)):
+    - in `tests/compose/lifecycle.py`, `PROBE_SERVICE` becomes `sync-api`, and `run_bootstrap` runs `python -m infrahub_sync.service.bootstrap` in it. A call with `db-bootstrap` keeps the command of that service;
+    - `tests/compose/conftest.py`, `tests/compose/test_credential_leaks.py`, `tests/compose/test_managed_run.py`, and `STORE_SERVICES` and `bootstrap_log` in `tests/compose/test_external_store.py`, which reads the log of `sync-api`;
+    - in `test_up_wait_starts_a_ready_deployment` of `tests/compose/test_lifecycle.py`, the first start returns 0, the worker runs, and `docker compose ps --all` lists no `sync-bootstrap`.
 
-**Test command**:
+**Test command**, the second one with [the image and its settings](#rules-for-every-chunk). It starts an Infrahub deployment:
 
 ```bash
-uv run --no-sync pytest -q tests/compose tests/dev_stack
+uv run --no-sync pytest -q tests/compose tests/dev_stack tests/testcontainers
 uv run --no-sync pytest -q -rs -m compose tests/compose/test_lifecycle.py tests/compose/test_managed_run.py \
   tests/compose/test_credential_leaks.py tests/compose/test_external_store.py \
-  tests/compose/test_bootstrap_idempotence.py
+  tests/compose/test_bootstrap_idempotence.py tests/compose/test_configuration_free_startup.py
 ```
 
-The second command needs a new [image and its settings](#rules-for-every-chunk). It starts an Infrahub deployment.
-
-**Checkpoint**: both commands pass,
-`grep -rn "sync-bootstrap" infrahub_sync tasks tests docker-compose.yml development` finds only the tests that say
-that the service does not exist, and the work is committed.
+**Checkpoint**: both commands pass, `grep -rn "sync-bootstrap" infrahub_sync tasks tests docker-compose.yml development` finds only the tests that say that the service does not exist, and the work is committed.
 
 ---
 
-## Phase 11: Prove the start, the restart and the upgrade with the real image
+## Phase 7: Prove the start, the restart and the upgrade with the real image
 
-**Goal**: the Compose tests of User Stories 1 to 4 that need no Infrahub, in `tests/compose/test_setup_in_compose.py`.
-One worker writes them one after the other, because they share the file. The behavior exists since phase 6, so a test
-that fails here shows a fault in the product or in the test.
+**Goal**: the Compose tests of User Stories 1 to 5 that need no Infrahub, in `tests/compose/test_setup_in_compose.py` (new). One worker writes them one after the other, because they share the file. Its fixtures follow `tests/compose/test_configuration_free_startup.py`, and use the API ports 8077 to 8079. The behavior exists since phase 6, so a test that fails here shows a fault in the product or in the test.
 
 **Independent test**: the file passes alone, on empty volumes.
 
-- [ ] T062 [US2] Test SC-002: `prefect-server` and `object-store` are stopped and `sync-api` is restarted. It becomes
-  healthy, the log of this start holds no line of a setup step, and the record and the hash do not change. A restarted
-  worker logs `bootstrap record matches`. After Prefect starts again, a schedule that was deleted in Prefect before the
-  stop exists again without a request. The match is repeated every 60 s, so the test waits for up to 150 s after
-  `prefect-server` is healthy (SC-002, FR-004, FR-014, FR-016).
-- [ ] T063 [US5] Test SC-003, with `two_processes` in the name of the test, on an empty deployment. Start the services
-  without `sync-api`, then two containers with `docker compose run --detach --no-deps sync-api`. Both become healthy,
-  both answer `/api/version`, and the two logs together hold one line `bootstrap recorded for` (SC-003, FR-006,
-  FR-007).
-- [ ] T064 [US1] Test SC-006: 10 sync configurations with one schedule each, one of them due within the next minute.
-  Stop `sync-api`, delete five of the ten schedules in Prefect, but not the one that is due, write `3.0.0a7` in the
-  record, and start `sync-api` early in a minute. Poll Prefect for at most 30 s after `sync-api` is healthy: the 10
-  schedules exist. The start that is due has its flow run. Without the deletion, the test would pass without a
-  schedule match. A sync configuration without a stored credential, as `declared_configuration()` of
-  `tests/compose/test_configuration_free_startup.py` returns it, is enough: a schedule needs no installed adapter. The
-  test prints the measured time (SC-006, FR-014).
-- [ ] T065 [US3] Test a changed setting: another `INFRAHUB_SYNC_S3_BUCKET` in `.env` and `docker compose up -d --wait`
-  create the bucket and run the setup, and a changed idle period of a session runs none (FR-002, FR-003, User Story
-  3).
-- [ ] T066 [US4] Test a later version: with `99.0.0` in the record, the start is refused, logs both versions and the
-  command, and changes no row. After
-  `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`,
-  `docker compose up -d --wait` returns 0 and the record names the installed version (FR-005, FR-015, User Story 4).
+- [ ] T019 [US2] Test SC-002: `prefect-server` and `object-store` are stopped and `sync-api` is restarted. It becomes healthy, the log of this start holds no line of a setup step, and the record and the hash do not change. A restarted worker logs `bootstrap record matches`. After Prefect starts again, a schedule that was deleted in Prefect before the stop exists again without a request. The match is repeated every 60 s, so the test waits for up to 150 s after `prefect-server` is healthy (SC-002, FR-004, FR-014, FR-016).
+- [ ] T020 [US5] Test SC-003, with `two_processes` in the name of the test, on an empty deployment. Start the services without `sync-api`, then two containers with `docker compose run --detach --no-deps sync-api`. Both become healthy, both answer `/api/version`, and the two logs together hold one line `bootstrap recorded for`. The line with the time of the lock shows less than 35 s (SC-003, FR-006, FR-007).
+- [ ] T021 [US1] Test SC-006: 10 sync configurations with one schedule each, one of them due within the next minute. Stop `sync-api`, delete five of the ten schedules in Prefect, but not the one that is due, write `3.0.0a7` in the record, and start `sync-api` early in a minute. Poll Prefect for at most 30 s after `sync-api` is healthy: the 10 schedules exist. The start that is due has its flow run. Without the deletion, the test would pass without a schedule match. A sync configuration without a stored credential, as `declared_configuration()` of `tests/compose/test_configuration_free_startup.py` returns it, is enough: a schedule needs no installed adapter. The test prints the measured time (SC-006, FR-014).
+- [ ] T022 [US3] Test a changed setting: another `INFRAHUB_SYNC_S3_BUCKET` in `.env` and `docker compose up -d --wait` create the bucket, and the log of `sync-api` holds one new line `bootstrap recorded for`. A changed idle period of a session runs no setup (FR-002, FR-003, User Story 3).
+- [ ] T023 [US4] Test a later version: with `99.0.0` in the record, the start is refused, logs both versions and the command, and changes no row. After `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`, `docker compose up -d --wait` returns 0 and the record names the installed version (FR-005, FR-015, User Story 4).
 
-**Test command**:
+**Test command**, with an [image](#rules-for-every-chunk) that is built after phase 6:
 
 ```bash
 uv run --no-sync pytest -q -rs -m compose tests/compose/test_setup_in_compose.py
 ```
 
-It needs an image that is built after phase 10, and [its settings](#rules-for-every-chunk). Use the API ports 8077 to
-8079 only.
-
-**Checkpoint**: the command passes, no container of the project is left, and the work is committed.
+**Checkpoint**: the command passes without a skipped test, no container of the project is left, and the work is committed.
 
 ---
 
-## Phase 12: Prove the failures, the external store and the repair with the real image
+## Phase 8: Prove the failures, the external store and the repair with the real image
 
-**Goal**: the Compose tests of User Stories 4 and 5 that use an object store with another host name or a loss of data.
+**Goal**: the Compose tests of User Stories 1, 4 and 5 that use an object store with another host name or a loss of data.
 
 **Independent test**: each stopped service gives its own failure family, and the next start is healthy.
 
-- [ ] T067 [US5] Test SC-004 in `tests/compose/test_external_store.py`, whose store has another host name than
-  `object-store`. Stop PostgreSQL, Prefect and the store, one at a time, before the setup completed, and run a one-off
-  container of `sync-api`. Its exit status is not 0, its log holds `product-store-unavailable`,
-  `work-pool-unavailable` or `object-store-unavailable`, and no record exists. After the service answers, `sync-api`
-  completes the setup and is healthy (SC-004, FR-008, FR-011).
-- [ ] T068 [US1] Test SC-005 in `tests/compose/test_external_store.py`: with a wrong key,
-  `docker compose up -d --wait` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within
-  15 s after the start of the process, without the key. The test prints the measured time (SC-005, FR-011).
-- [ ] T069 [P] [US4] Extend `tests/compose/test_bootstrap_idempotence.py` (FR-015, User Story 4, scenarios 1, 2 and
-  5):
-    - the command runs on a deployment where nothing is missing: it returns 0, and `sync-api` and `sync-worker` do not
-      restart;
-    - after a deletion of the bucket, of the work pool and of the Prefect deployment, `docker compose up -d --wait`
-      creates nothing, and the command creates what is missing;
-    - after the loss of the Prefect database, with stored schedules and a running Sync API, the log of the worker
-      repeats `Work pool '<name>' not found!`, and the health report answers `unhealthy` with `workers` in the state
-      `unknown`. The command returns 0, Prefect holds each schedule once, and the health report lists a live worker
-      again.
+- [ ] T024 [US5] Test SC-004 in `tests/compose/test_external_store.py`, whose store has another host name than `object-store`. Stop PostgreSQL, Prefect and the store, one at a time, before a setup completed, and run a one-off container of `sync-api`. It ends in less than 170 s with a status other than 0, its log holds `product-store-unavailable`, `work-pool-unavailable` or `object-store-unavailable`, and no record exists. After the service answers, `sync-api` completes the setup and is healthy (SC-004, FR-008, FR-010, FR-011).
+- [ ] T025 [US1] Test SC-005 in `tests/compose/test_external_store.py`: with a wrong key, `docker compose up -d --wait` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within 15 s after the start of the process, without the key. The test prints the measured time (SC-005, FR-011).
+- [ ] T026 [P] [US4] Extend `tests/compose/test_bootstrap_idempotence.py` (FR-015, FR-020, User Story 4, scenarios 1, 2 and 5):
+    - the command runs on a deployment where nothing is missing: it returns 0, and `sync-api` and `sync-worker` do not restart;
+    - after a deletion of the bucket, of the work pool and of the Prefect deployment, `docker compose up -d --wait` creates nothing, and the command creates what is missing;
+    - after the loss of the Prefect database, with stored schedules and a running Sync API, the log of the worker repeats `Work pool '<name>' not found!`, and the health report answers `unhealthy` with `workers` in the state `unknown`. The command returns 0, Prefect holds each schedule once, and the health report lists a live worker again.
 
-**Test command**:
+**Test command**, with an [image](#rules-for-every-chunk) that is built after phase 6. It starts an Infrahub deployment:
 
 ```bash
-uv run --no-sync pytest -q -rs -m compose tests/compose/test_external_store.py tests/compose/test_bootstrap_idempotence.py
+uv run --no-sync pytest -q -rs -m compose tests/compose/test_external_store.py \
+  tests/compose/test_bootstrap_idempotence.py
 ```
 
-It needs an image that is built after phase 10, and [its settings](#rules-for-every-chunk). It starts an Infrahub
-deployment.
-
-**Checkpoint**: the command passes and the work is committed.
+**Checkpoint**: the command passes without a skipped test, and the work is committed.
 
 ---
 
-## Phase 13: Describe the new start and the repair command to operators
+# Part 3: the documentation and the records
 
-**Goal**: an operator finds the new start, the logs to read, the repair command and the refusal of a later record in
-the documentation.
+[Part 3 of the plan](plan.md#part-3-the-documentation-and-the-records) lists each passage with its line. A task is complete when each passage of its files in this list is corrected.
 
-**Independent test**: an operator who reads only the documentation repairs a deployment whose Prefect database was
-lost.
+## Phase 9: Describe the new start and the repair command to operators
 
-- [ ] T070 [US4] Write the failing tests in `tests/compose/test_documentation.py` (FR-020):
-    - the repair command is present, word for word, on the upgrade page and on the troubleshooting page;
-    - no page names `sync-bootstrap`, except the release notes of 3.0.0a8 and the passage on the removal of the
-      leftover container;
-    - the two signs of a lost Prefect database are on the troubleshooting page.
-- [ ] T071 [P] [US1] Change `configure.mdx`, `container-image.mdx`, `install.mdx`, `overview.mdx` and `private-ca.mdx`
-  in `docs/docs/deploy/install/`. State the order of the start, the time limit of the setup, and that the operator
-  runs `docker compose up -d --wait` again after a start that failed and recovered (FR-020).
-- [ ] T072 [P] [US4] Change `docs/docs/deploy/maintain/upgrade.mdx`: `--remove-orphans` for the leftover container,
-  the refusal of a later record, and the way back to an earlier version (set `VERSION`, run the repair command, then
-  run `docker compose up -d --wait`) (FR-005, FR-020).
-- [ ] T073 [P] [US4] Change `docs/docs/deploy/troubleshoot.mdx` (FR-020):
-    - `docker compose up -d` no longer creates missing objects again;
-    - the four cases for the repair command: a lost Prefect database, and a deleted bucket, work pool or Prefect
-      deployment;
-    - the two signs of the first case, and no sign in the health report for a deleted Prefect deployment;
+**Goal**: an operator finds the new start, the logs to read, the repair command and the refusal of a later record in the documentation.
+
+**Independent test**: an operator who reads only the documentation repairs a deployment whose Prefect database was lost.
+
+- [ ] T027 [US4] Change `docs/docs/deploy/troubleshoot.mdx`: the passages of the plan, and these points of FR-020. Write the tests first, in `tests/compose/test_documentation.py`: the repair command is on this page and on the upgrade page, word for word; the two signs of a lost Prefect database are on this page; and no page names `sync-bootstrap`, except the release notes of 3.0.0a8 and the passage on the removal of the leftover container. The last test passes at the end of the phase (FR-008, FR-009, FR-010, FR-014, FR-020):
+    - `docker compose up -d` no longer creates missing objects again. The cases for the repair command are a lost Prefect database, and a deleted bucket, work pool or Prefect deployment, with the two signs of the first case, the same signs for a deleted work pool, and no sign in the health report for a deleted Prefect deployment;
+    - after a start that failed and recovered, and after the repair command, the operator runs `docker compose up -d --wait` again;
+    - each call of the setup has a time limit. A start that needs more than 170 s can still complete after Compose reported `sync-api` as unhealthy;
+    - a failed setup is repeated at each restart, with its writes;
     - a changed credential does not run the setup again, and the repair command checks it;
-    - the logs of `sync-api` replace those of `sync-bootstrap`.
-- [ ] T074 [P] [US2] Change `docs/docs/deploy/observe/health.mdx`, which runs a command in a container of
-  `sync-bootstrap`, and `docs/docs/deploy/observe/logs.mdx` (FR-020).
-- [ ] T075 [P] [US1] Change `docs/docs/development-stack.mdx`, `docs/docs/introduction/architecture.mdx` and
-  `docs/docs/reference/service-settings.mdx`. The page of the development stack says that `dev.start` refuses an
-  earlier version after a later one, and that `dev.deps` does not. Do not change the release notes of 3.0.0a8 (FR-005,
-  FR-019, FR-020).
+    - `setup-lock-not-held`, the second cause of `object-store-endpoint-not-set`, and `schedules-not-matched`, which now means that the record is written;
+    - the Sync API can be healthy before Prefect holds every schedule, and repeats a match that failed.
+- [ ] T028 [P] [US1] Change `docs/docs/deploy/install/install.mdx`: the order of the start, the setup by the Sync API, the time limits of the calls, and the settings that the setup hash covers (FR-003, FR-010, FR-020).
+- [ ] T029 [P] [US1] Change the five other pages of `docs/docs/deploy/install/`: `configure.mdx`, with the second cause of `object-store-endpoint-not-set`; `container-image.mdx`; `adapters.mdx`, line 463, because a database of 3.0.0a8 is accepted; `overview.mdx`; and `private-ca.mdx` (FR-013, FR-020).
+- [ ] T030 [P] [US4] Change `docs/docs/deploy/maintain/upgrade.mdx`: the passages of the plan, with the correction for a database of 3.0.0a8; `--remove-orphans` for the leftover container; the refusal of a later record; and the way back to an earlier version (set `VERSION`, run the repair command, then run `docker compose up -d --wait`) (FR-005, FR-013, FR-020).
+- [ ] T031 [P] [US2] Change the pages that name the container in another section: `docs/docs/deploy/observe/health.mdx`, whose command runs in a container of another service; `docs/docs/deploy/observe/logs.mdx`; `docs/docs/introduction/architecture.mdx`; `docs/docs/development-stack.mdx`, which says that `dev.start` refuses an earlier version after a later one, and that `dev.deps` does not; and `docs/docs/reference/service-settings.mdx`. Do not change the release notes of 3.0.0a8 (FR-005, FR-019, FR-020).
 
 **Test command**:
 
@@ -740,29 +323,26 @@ uv run --no-sync pytest -q tests/compose/test_documentation.py
 uv run --no-sync rumdl check docs/docs
 ```
 
-**Checkpoint**: both commands pass and the work is committed.
+**Checkpoint**: both commands pass. The tests check only a part of FR-020, so the report of the chunk names the page and the line of each point of FR-020. The work is committed.
 
 ---
 
-## Phase 14: Correct the developer pages, the amended records and the changelog
+## Phase 10: Correct the developer pages, the decision records and the changelog
 
 **Goal**: no developer page and no accepted record describes the removed container as present.
 
-**Independent test**: `grep -rn "sync-bootstrap" dev/knowledge dev/guidelines changelog` finds only the fragment that
-reports the removal.
+**Independent test**: `grep -rn "sync-bootstrap" dev/knowledge dev/guidelines changelog` finds only the fragment that reports the removal.
 
-- [ ] T076 [P] Change `orchestration-prefect.md`, `repository-tour.md`, `service-from-source.md` and
-  `sync-architecture.md` in `dev/knowledge/`, and `dev/guidelines/secret-redaction.md` (FR-001, FR-019).
-- [ ] T077 [P] Amend these three records with the passages that
-  [the specification](spec.md#architecture-decision-records) lists, and add a link to ADR 0077 in their status. The
-  first and the third already have a status that names another record: keep it (recorded decision):
-    - `dev/adr/0026-the-compose-deployment-takes-an-external-store-credentials-and-ca-from-env.md`;
-    - `dev/adr/0028-the-bundled-object-store-runs-from-the-silo-image.md`;
-    - `dev/adr/0029-the-development-stack-is-one-compose-file-with-profiles.md`.
-- [ ] T078 [P] Write `changelog/+remove-sync-bootstrap.removed.md`, and correct `changelog/+upgrade-steps.changed.md`
-  and `changelog/+compose-store-credentials-ca.added.md`, which name the container. The new fragment says that
-  `docker compose up -d` no longer creates missing objects again, and gives the repair command and `--remove-orphans`
-  (FR-020, changelog rule).
+- [ ] T032 [P] Change the five developer pages: `service-from-source.md`, `sync-architecture.md`, `orchestration-prefect.md` and `repository-tour.md` in `dev/knowledge/`, and `dev/guidelines/secret-redaction.md` (FR-001, FR-014, FR-016, FR-019).
+- [ ] T033 [P] Record the decision in `dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md`, add it to `dev/adr/README.md`, and amend five records (decisions D-1, D-2 and D-3, [recorded decisions](spec.md#recorded-decisions-that-this-specification-changes)):
+    - first check that no branch holds a record 0077: `git fetch`, then `git for-each-ref --format='%(refname)' refs/heads refs/remotes | xargs -I{} git ls-tree --name-only {} dev/adr/ | grep '/0077-'` prints nothing. Otherwise take the next free number, and change it in `plan.md`, `research.md` and this file;
+    - the record states the setup at the start, the lock, the limit of each call without a limit for the whole setup, the order of the steps, the exit when a service does not answer, the refusal of a later version, the schedule match in the background, and the bootstrap command as the repair command;
+    - it says which passages of spec 018 it supersedes, and that "the bootstrap job" in ADR 60 and ADR 62 now means the setup. It cites no Slack message, no Jira ticket and no Claude link;
+    - the amended records are `dev/adr/0026-the-compose-deployment-takes-an-external-store-credentials-and-ca-from-env.md`, `dev/adr/0028-the-bundled-object-store-runs-from-the-silo-image.md`, `dev/adr/0029-the-development-stack-is-one-compose-file-with-profiles.md`, `dev/adr/0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md` and `dev/adr/0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md`, with the passages that [the specification](spec.md#architecture-decision-records) lists. Their status gets a link to ADR 0077, and keeps the links that it has.
+- [ ] T034 [P] Write `changelog/+remove-sync-bootstrap.removed.md`: the Sync API sets up the deployment, `docker compose up -d` no longer creates missing objects again, an earlier version is refused, the repair command, and `--remove-orphans`. Correct the four fragments that are not released in a stable version yet (FR-020, changelog rule of AGENTS.md):
+    - `changelog/+bootstrap-record.added.md`, which says that the Sync API exits when the record is missing;
+    - `changelog/+upgrade-steps.changed.md` and `changelog/+compose-store-credentials-ca.added.md`, which name the container;
+    - `changelog/+prefect-access-boundary.security.md`, line 3, which names the bootstrap job of the Compose deployment.
 
 **Test command**:
 
@@ -771,147 +351,108 @@ uv run --no-sync rumdl check dev/adr dev/knowledge dev/guidelines changelog
 uv run --no-sync towncrier build --draft --version 0.0.0
 ```
 
-**Checkpoint**: both commands pass, the draft lists the new fragment, no file under `changelog/` was deleted, and the
-work is committed.
+**Checkpoint**: both commands pass, the draft lists the new fragment, no file under `changelog/` was deleted, and the work is committed.
 
 ---
 
-## Phase 15: Gate of pull request 2
+# The gate before the merge
 
-**Goal**: each success criterion is met with the real image. The tasks run one after the other, with the image built
-from the last commit and [its settings](#rules-for-every-chunk).
+## Phase 11: Check the last commit with the real image
 
-- [ ] T079 Build the image, add `--extra testcontainers` to the `uv sync` command, and run the whole Compose suite
-  once: `uv run --no-sync pytest -q -rsP -m compose tests/compose --compose-zero-skip`. The option `P` shows the times
-  that the tests print (SC-001 to SC-006).
-- [ ] T080 [US1] Run `test_up_wait_starts_a_ready_deployment` of `tests/compose/test_lifecycle.py` 10 times. The gate is
-  10 of 10. One failure stops the gate: find its cause, and start again from the first run (SC-001).
+**Goal**: each success criterion is met, and every check passes. The tasks run one after the other. A change of the code repeats the tasks that it can affect.
 
-  ```bash
-  for run in $(seq 1 10); do
-    uv run --no-sync pytest -q -rs -m compose tests/compose/test_lifecycle.py \
-      -k test_up_wait_starts_a_ready_deployment || break
-  done
-  ```
-
-- [ ] T081 [US5] Run the test `two_processes` in `tests/compose/test_setup_in_compose.py` 20 times, with the loop of
-  [quickstart part 3](quickstart.md#3-the-deployment-with-the-real-image) and the image tag of this work. The gate is
-  20 of 20, with the same rule (SC-003).
-- [ ] T082 Read these values from the run of T079 (SC-002, SC-004, SC-005, SC-006):
+- [ ] T035 Check conflicts, without a change of the working tree: `git fetch`, then `git merge-tree --write-tree HEAD <branch>` for the base branch `origin/feature/v3-develop` and for the local branch `040-prometheus-metrics`. Before the implementation, the second one had one conflict, in `dev/adr/README.md`. Report each conflict. When 040 is already merged into the base branch, resolve them in this branch, by [the list in the plan](plan.md#how-the-plan-limits-conflicts-with-the-branch-040-prometheus-metrics), and write the packaged Compose file again with the command of T016 (plan, conflicts).
+- [ ] T036 Run the checks of the whole repository once (constitution, required workflow):
+    - `uv run --no-sync invoke format`, `uv run --no-sync invoke lint` and `uv run --no-sync ruff check .`, because `invoke lint` does not run Ruff on `tests/`;
+    - `uv run --no-sync infrahub-sync --help`, and the same with `configs --help` and `runs --help`;
+    - `uv run --no-sync invoke tests.tests-unit`;
+    - `uv run --no-sync invoke tests.tests-product-store-postgresql`, with the server of [the rules](#rules-for-every-chunk) in `PRODUCT_STORE_TEST_POSTGRESQL_DSN` and in `APPLY_GUARD_TEST_POSTGRESQL_DSN`. It fails when a test skips;
+    - `uv run --no-sync invoke docs.docusaurus`, after `pnpm install` in `docs/`.
+- [ ] T037 Build [the image and export its settings](#rules-for-every-chunk) from the last commit. Run `tests/image/test_image_artifact.py`, then the whole Compose suite once. Add `--extra testcontainers` to the `uv sync` command first. The command is `uv run --no-sync pytest -q -rsP -m compose tests/compose --compose-zero-skip`, and the option `P` shows the times that the tests print. Read these values (SC-002, SC-004, SC-005, SC-006):
     - SC-002: no line of a setup step after the restart;
     - SC-004: three failure families, no record, and three starts that complete;
     - SC-005: at most 15 s from the start of the process to the failure family;
     - SC-006: at most 30 s from healthy to 10 of 10 schedules, and the flow run of the start that was due.
-- [ ] T083 [US4] Follow [quickstart part 4](quickstart.md#4-repair-after-the-loss-of-the-prefect-database) by hand,
-  with the text of the documentation pages and not of this file, in a Compose project of its own with
-  `INFRAHUB_SYNC_API_PORT=8091` (FR-015, FR-020).
-- [ ] T084 Write the results of T079 to T083 to `dev/specs/041-remove-sync-bootstrap/measurements/acceptance.md`: the
-  commit, the machine, the number of runs, the failures and the durations (SC-001 to SC-006).
-- [ ] T085 Repeat the conflict check of T050 for the base branch and for `040-prometheus-metrics`. The Compose files,
-  `health.mdx`, `service-settings.mdx` and `dev/adr/README.md` are the likely places. The packaged copy of the Compose
-  file is written again with the command of T059, and never merged by hand (plan, conflicts).
-- [ ] T086 Run the checks of T051 once, then the PostgreSQL task of T049, `tests/image/test_image_artifact.py`, and
-  `uv run --no-sync invoke docs.docusaurus` after `pnpm install` in `docs/` (constitution, required workflow).
-- [ ] T087 Delete the containers, the volumes and the projects that this work created, commit, and report the results
-  to the user. **Stop here.** A push and a pull request need the explicit approval of the user.
+- [ ] T038 Repeat two tests with the same image. One failure stops the gate: find its cause, and start again from the first run (SC-001, SC-003):
+    - SC-001, 10 of 10 runs: `for run in $(seq 1 10); do uv run --no-sync pytest -q -rs -m compose tests/compose/test_lifecycle.py -k test_up_wait_starts_a_ready_deployment || break; done`;
+    - SC-003, 20 of 20 runs: `for run in $(seq 1 20); do uv run --no-sync pytest -q -rs -m compose tests/compose/test_setup_in_compose.py -k two_processes || break; done`.
+- [ ] T039 Measure the duration of the setup with the same image, in the Compose project `sync-041-measure` (`--project-name` in each command) and with `INFRAHUB_SYNC_API_PORT=8091`. Read the time of each step line from `docker compose logs --timestamps sync-api`, and the time for which the lock was held. The durations are information, and no value of them stops the merge by itself (FR-008, FR-013, [gate of the plan](plan.md#gate-before-the-merge)):
+    - **One first install**: `docker compose up -d --wait` on empty volumes. Then delete this project with its volumes.
+    - **One upgrade**: start the released image 3.0.0a8 with the Compose file of its tag, and without the first two settings of the image. Store 10 sync configurations with one schedule each. Then start the Compose file and the image of this branch on the same volumes. The Sync API becomes healthy, and Prefect holds the 10 schedules. `docker compose ps --all` lists the leftover `sync-bootstrap` container until `docker compose up -d --remove-orphans` deletes it. No other task starts this version on a deployment of the released image, so do not replace it with another image. When it cannot be pulled, report this to the user.
+- [ ] T040 Write the results of T035 to T039 to `dev/specs/041-remove-sync-bootstrap/measurements/acceptance.md`: the commit, the machine, the versions of Docker and Compose, the number of runs, the failures, and the duration of each step next to the limit of its calls. Remove the duration of the setup from "What is not known" in `plan.md`. Delete the containers, the volumes and the projects that this work created, commit, and report to the user. **Stop here.** A push and a pull request need the explicit approval of the user (SC-001 to SC-006).
 
 **Checkpoint**: every success criterion has a result in `measurements/acceptance.md`, and every check passes.
 
-After the merge, and only when the user asks for it, the nightly workflow can repeat the Compose suite on both
-architectures with its inputs `compose_repeat` and `compose_architectures`. It shows how Docker on Linux behaves,
-which was not measured for the plan.
+After the merge, and only when the user asks for it, the nightly workflow can repeat the Compose suite on both architectures with its inputs `compose_repeat` and `compose_architectures`. It shows how Docker on Linux behaves, which was not measured for the plan.
 
 ---
 
 ## Dependencies
 
-- Phase 1 comes first. Phase 2 needs nothing from it, but runs after it, because one worker runs at a time.
-- Phase 3 needs nothing from phases 1 and 2.
-- Phase 4 needs phases 1, 2 (`DeploymentMissingError`) and 3. Phase 5 needs phase 4. Phase 6 needs phases 4 and 5.
-- Phase 7 needs phases 2 to 6, because it describes them. Phase 8 needs all of them.
-- Phase 9 needs phase 6. Phase 10 needs phase 9. Phases 11 and 12 need phase 10.
-- Phases 13 and 14 need phase 10. Phase 15 needs phases 9 to 14.
+- Phases 1, 2 and 3 need nothing from each other. They run in order, because one worker runs at a time.
+- Phase 4 needs phases 1 and 3. Phase 5 needs phase 4.
+- Phase 6 needs phase 5. Phases 7 and 8 need phase 6.
+- Phases 9 and 10 need phases 1 to 6, because they describe them. Phase 11 needs all phases.
 
-**Order of the user stories**:
+**Where each user story is complete, and where it is proven with the real image**:
 
-- US1 is complete after phase 10. Its criteria SC-005 and SC-006 are proven in phases 12 and 11.
-- US2 is complete after phase 6, and proven in phase 11.
-- US3 is complete after phase 6, and proven in phase 11.
-- US4 is complete after phase 4, and proven in phases 11 and 12.
-- US5 is complete after phase 6, and proven in phases 4, 5, 11 and 12.
+- US1: complete after phase 6, proven in phases 6, 7 and 8.
+- US2: complete after phase 5, proven in phase 7.
+- US3: complete after phase 5, proven in phase 7.
+- US4: complete after phase 6, proven in phases 7 and 8.
+- US5: complete after phase 5, proven in phases 7 and 8.
 
-**The smallest useful part** is pull request 1. The Sync API then sets up a deployment without help, while each
-operator still runs the same containers. Pull request 2 gives the result that User Story 1 describes.
+**The smallest useful part** is phases 1 to 6: the operator installs and upgrades without `sync-bootstrap`. It is not ready for a merge, because the constitution asks for the documentation in the same change.
 
 **Tasks that can run at the same time**, inside one phase:
 
-- Phase 3: T015 and T016. T012, T013 and T014 share one file and run one after the other.
-- Phase 4: T019, T020, T021 and T022. T023 follows T022, because both change `tests/service/test_start_check.py`.
-- Phase 5: T028, T029 and T030.
-- Phase 6: T032, T033 and T034.
-- Phase 7: T039 to T044, after T038.
-- Phase 10: T056 and T057.
-- Phase 12: T069, next to T067 and T068, which share one file.
-- Phase 13: T071 to T075, after T070.
-- Phase 14: T076, T077 and T078.
+- Phase 8: T026, next to T024 and T025, which share one file.
+- Phase 9: T028 to T031, after the tests of T027 are written.
+- Phase 10: T032, T033 and T034.
 
 ## Tasks for each requirement
 
 | Requirement | Tasks that build it or test it | Gate |
 |---|---|---|
-| FR-001 | T056 to T061, T076 | T079 |
-| FR-002 | T013, T017, T019, T026, T035, T036, T065 | T048 |
-| FR-003 | T012, T017, T065 | T079 |
-| FR-004 | T013, T019, T026, T036, T062 | T048, T082 |
-| FR-005 | T013, T017, T019, T023, T024, T026, T066, T072, T075 | T079 |
-| FR-006 | T032, T035, T063 | T081 |
-| FR-007 | T020, T025, T063 | T049, T081 |
-| FR-008 | T014, T028, T030, T031, T067 | T045, T047, T049 |
-| FR-009 | T019, T020, T025, T026, T042 | T049 |
-| FR-010 | T007, T011, T014, T017, T028, T031, T042 | T045, T046, T047 |
-| FR-011 | T003, T005, T015, T018, T022, T028, T029, T031, T032, T033, T035, T067, T068 | T082 |
-| FR-012 | T001, T004, T006, T022, T027 | T049 |
-| FR-013 | T001, T002, T004, T040, T041 | T045, T049 |
-| FR-014 | T007 to T011, T016, T018, T021, T042, T043, T062, T064 | T082 |
-| FR-015 | T020, T021, T026, T066, T069 | T048, T083 |
-| FR-016 | T023, T024, T034, T043, T056, T058, T062 | T079 |
-| FR-017 | T056, T057, T058 | T079 |
-| FR-018 | T019, T026 | T051 |
-| FR-019 | T034, T053, T054, T057, T060, T075, T076 | T086 |
-| FR-020 | T040, T041, T042, T070 to T075, T078 | T083 |
-| SC-001 | T057, T061 | T080, 10 of 10 |
-| SC-002 | T062 | T082 |
-| SC-003 | T063 | T081, 20 of 20 |
-| SC-004 | T067 | T082 |
-| SC-005 | T015, T018, T068 | T082, 15 s |
-| SC-006 | T064 | T082, 30 s |
+| FR-001 | T016, T017, T018, T032 | T037 |
+| FR-002 | T007, T012, T014, T022 | T037 |
+| FR-003 | T006, T022, T028 | T037 |
+| FR-004 | T007, T012, T019 | T037 |
+| FR-005 | T007, T012, T023, T030, T031 | T037 |
+| FR-006 | T014, T020 | T038 |
+| FR-007 | T011, T012, T013, T020 | T036, T038 |
+| FR-008 | T008, T009, T011, T024, T027 | T036, T039 |
+| FR-009 | T011, T012, T013, T027 | T036 |
+| FR-010 | T005, T016, T024, T027, T028 | T037 |
+| FR-011 | T003, T008, T009, T010, T012, T014, T024, T025 | T037 |
+| FR-012 | T001, T012, T015 | T036 |
+| FR-013 | T002, T029, T030 | T036, T039 |
+| FR-014 | T004, T005, T009, T013, T019, T021, T027, T032 | T037 |
+| FR-015 | T013, T023, T026 | T037 |
+| FR-016 | T007, T014, T016, T019, T032 | T037 |
+| FR-017 | T016 | T037 |
+| FR-018 | T012 | T036 |
+| FR-019 | T017, T031, T032 | T036 |
+| FR-020 | T026, T027, T028, T029, T030, T031, T034 | T036 |
+| SC-001 | T018 | T038, 10 of 10 |
+| SC-002 | T019 | T037 |
+| SC-003 | T020 | T038, 20 of 20 |
+| SC-004 | T024 | T037 |
+| SC-005 | T008, T025 | T037, 15 s |
+| SC-006 | T021 | T037, 30 s |
 
-Tasks that serve no FR or SC of their own:
-
-- T037, T038, T039 and T077 record the decisions.
-- T044 is the changelog fragment of pull request 1.
-- T055 follows [research R13](research.md#r13-the-throw-away-container-of-the-compose-tests).
-- T050, T051, T052, T085, T086 and T087 belong to the gates.
+Tasks without an FR or an SC of their own: T033 records the decisions, and T035 and T036 are checks of the gate.
 
 ## What the port to infrahub-helm has to know
 
-No task of this list changes the infrahub-helm repository. The chart was read from a copy of its templates, and
-whether that copy is current was not checked.
+No task of this list changes the infrahub-helm repository. The chart was read from a copy of its templates, and whether that copy is current was not checked.
 
-- **The bootstrap Job can stay.** The Job and the setup by the Sync API take the same lock, so they are safe together.
-  An image of 3.0.0a8 and `python -m infrahub_sync.service.deploy` take no lock.
-- **One end-to-end test of the chart has to change.** It holds the Job and expects the Sync API to refuse. The Sync
-  API now runs the setup itself.
-- **The probes must allow the longest start**, 105 s with the limits of the plan, or the value that T047 sets. In the
-  copy, the startup probe allows 60 failures, 5 s apart, which is 300 s.
-- **Restarts are expected.** The Sync API does not wait for PostgreSQL, Prefect or the object store. It exits, and
-  Kubernetes starts it again.
-- **The host name of the object store is not `object-store`.** A name that does not resolve is therefore reported as
-  `object-store-unavailable`.
-- **Two pods with different settings can overlap** during a rollout. The last one to start sets up the deployment with
-  its settings. The authors of the port choose the rollout strategy of the chart for this case.
-- **`helm rollback` to an earlier Sync version** is refused by the Sync API until the bootstrap command ran for that
-  version.
-- **Two log texts stay**, because the tests of the chart read them: `bootstrap recorded for` and
-  `the bootstrap record names`.
+- **The bootstrap Job can stay.** The Job and the setup by the Sync API take the same lock, so they are safe together. An image of 3.0.0a8 and `python -m infrahub_sync.service.deploy` take no lock.
+- **One end-to-end test of the chart has to change.** It holds the Job and expects the Sync API to refuse. The Sync API now runs the setup itself.
+- **The setup as a whole has no time limit, and the probes have one.** A start in which one service does not answer ends before 170 s. In the copy, the startup probe allows 60 failures, 5 s apart, which is 300 s. Kubernetes restarts a container whose startup probe failed, while Docker lets a slow setup continue. A setup that always needs more time than the probe allows can therefore complete only in the Job.
+- **Restarts are expected.** The Sync API does not wait for PostgreSQL, Prefect or the object store. It exits, and Kubernetes starts it again. A setup that keeps failing repeats its writes at each restart.
+- **The host name of the object store is not `object-store`.** A name that does not resolve is therefore reported as `object-store-unavailable`. With the search domains of Kubernetes, one lookup that gets no answer took 20 s, and one object store request 61.8 s.
+- **Two pods with different settings can overlap** during a rollout. The last one to start sets up the deployment with its settings. The authors of the port choose the rollout strategy of the chart for this case.
+- **`helm rollback` to an earlier Sync version** is refused by the Sync API until the bootstrap command ran for that version.
+- **Two log texts stay**, because the tests of the chart read them: `bootstrap recorded for` and `the bootstrap record names`.
 - **A PostgreSQL proxy that pools connections by transaction** stays unsupported. The lock belongs to a session.
