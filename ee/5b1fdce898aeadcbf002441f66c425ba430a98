@@ -1,0 +1,48 @@
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_5bf492f491c7ad::t_66f788c028fa0e 172,175,178
+tests/service/setup_database.py
+  s_5bf492f491c7ad::t_6dd6f5a76df584 1-62,64-154
+  s_5bf492f491c7ad::t_edba86f8aa4b28 63
+infrahub_sync/product_store/store.py
+  s_eaf97a072acc9e::t_693b76d6dd4440 1007,10807-10811,10848-10851,10855-10862
+infrahub_sync/service/bootstrap.py
+  s_eaf97a072acc9e::t_befaaf55f8acf6 1,3-6,8-21,30-31,40,44,46,48-49,54,68,75-76,84,86,97,100,108,144-172,199-200,290-391,558-568,657-660,662,668-673,745-747,749,758-775,794-795,797-801,803-808,810-812,826-846,848,850-852,854-855,857-858,860-861,863-864,866-938,954-958,966-969
+tests/product_store/test_bootstrap_record.py
+  s_eaf97a072acc9e::t_9fddb861ccfd21 272-287
+tests/product_store/test_setup_lock.py
+  s_eaf97a072acc9e::t_f52b63062101c1 1-509
+tests/service/test_bootstrap_adapters.py
+  s_eaf97a072acc9e::t_88454c47b25e13 33,62,113-114,130,133,137,139,144,147
+tests/service/test_compose_bootstrap.py
+  s_eaf97a072acc9e::t_4727d2a59084e6 54,57,77-83,359-361,364-365,367,369,395,402,451,581,586,626,960,1037,1090-1094,1117,1137
+tests/service/test_schedule_bootstrap.py
+  s_eaf97a072acc9e::t_b75b4887061b6a 1,3,5-6,13,15,24-25,28,30,32,35,38-39,89,102-108,306,337,355,366-536
+tests/service/test_setup_at_start.py
+  s_eaf97a072acc9e::t_2c9717ba513161 1,4-6,12,16,28-30,32,39,49-50,53-54,56,59-60,510-1232
+tests/service/test_trust_store_entry_points.py
+  s_eaf97a072acc9e::t_fafa8dda35bd71 22-23,27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee5b1fdce898aeadcbf002441f66c425ba430a98",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_eaf97a072acc9e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-4-1b1ae78e6509c6ed",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
