@@ -5,12 +5,14 @@ import {
   CONFIGURATION_NAME_IN_USE,
   checkedCredential,
   checkedCredentialState,
+  checkLimitText,
   credentialRefusalNextStep,
   credentialRefusalTitle,
   isQueuedCheck,
   nameInUseOf,
   otherNamesake,
   pendingCheckText,
+  refusalMessage,
   refusedBlockLabel,
   refusedCredentialHasRemedy,
   refusedCredentialResolved,
@@ -397,5 +399,25 @@ describe("destination check jobs", () => {
       "Waiting for a sync worker. No sync worker has taken the check yet."
     );
     expect(pendingCheckText(job({ state: "running" }))).toBe("Reading the destination schema…");
+  });
+
+  it("says how many checks have not ended when the account is at its limit", () => {
+    expect(checkLimitText(envelope("destination-check-limit", 429, { limit: 5 }))).toBe(
+      "Your account already has 5 destination checks that have not ended. A check that a newer one replaced also counts until it ends. Wait for one to end, then press Validate again."
+    );
+    expect(checkLimitText(envelope("destination-check-limit", 429))).toContain(
+      "Your account already has too many destination checks that have not ended."
+    );
+  });
+
+  it("keeps the review open at the limit, so the check can start again", () => {
+    // A message of `refusalMessage` blames the sync configuration and offers no "Validate again".
+    expect(refusalMessage(envelope("destination-check-limit", 429, { limit: 5 }))).toBeUndefined();
+  });
+
+  it("says nothing about the limit for any other error", () => {
+    expect(checkLimitText(envelope("too-many-requests", 429))).toBeUndefined();
+    expect(checkLimitText(new TypeError("Failed to fetch"))).toBeUndefined();
+    expect(checkLimitText(undefined)).toBeUndefined();
   });
 });

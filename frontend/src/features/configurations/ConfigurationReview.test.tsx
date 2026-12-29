@@ -17,7 +17,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Node's Request needs an origin for the browser client's relative API URLs.
 vi.hoisted(() => {
@@ -29,6 +29,7 @@ vi.hoisted(() => {
   };
 });
 
+import { queryClient } from "#/api/client";
 import { credentialsQuery, meQuery } from "#/api/queries";
 import { clearToken, getToken, setToken } from "#/api/token";
 import type { ConfigurationCheck, DeclaredContent } from "#/api/types";
@@ -461,6 +462,146 @@ describe("ConfigurationRegistration with a destination check job", () => {
       await screen.findByText("Valid against branch main", {}, { timeout: 3000 })
     ).toBeTruthy();
   }, 10_000);
+});
+
+describe("ConfigurationRegistration and the limit on destination checks", () => {
+  const declared = {
+    format_version: 1,
+    configuration: {
+      name: "inventory",
+      source: { name: "netbox", settings: {} },
+      destination: { name: "infrahub", settings: { branch: "main" } },
+      schema_mapping: [],
+    },
+  };
+  const page = {
+    configuration_checksum: "a".repeat(64),
+    name: "inventory",
+    declared_content: declared,
+    destination_read: "not_requested",
+    destination_schema_fingerprint: null,
+    findings: [],
+    offset: 0,
+    limit: 256,
+    total_findings: 0,
+    next_offset: null,
+  };
+  const checkId = `chk-${"d".repeat(32)}`;
+  const accepted = () =>
+    Response.json({ ...page, check_id: checkId, state: "queued" }, { status: 202 });
+  const refused = () =>
+    Response.json(
+      {
+        error: {
+          code: "destination-check-limit",
+          message: "text of the Sync API",
+          status: 429,
+          details: { limit: 5 },
+        },
+      },
+      { status: 429 }
+    );
+
+  /**
+   * Drops a file with the query client of the application, so its retry rules apply. Each
+   * destination check gets the next answer, then `accepted`; no check ends. Returns the branches
+   * of the destination checks that the page asked for.
+   */
+  function review(...answers: (() => Response)[]): (string | null)[] {
+    const branches: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const url = new URL(request.url);
+      if (request.method === "POST" && url.pathname === "/api/configs/validate") {
+        if (!url.searchParams.has("branch")) return Response.json(page);
+        branches.push(url.searchParams.get("branch"));
+        return (answers.shift() ?? accepted)();
+      }
+      if (url.pathname === `/api/configs/checks/${checkId}`) {
+        return Response.json({
+          check_id: checkId,
+          state: "queued",
+          created_at: "2026-12-08T10:00:00Z",
+          worker_seen: true,
+        });
+      }
+      if (url.pathname === "/api/configs") return Response.json({ items: [], next_cursor: null });
+      return new Promise<Response>(() => {});
+    });
+    setToken("browser-test-session");
+    queryClient.setQueryData(meQuery().queryKey, {
+      administrator: false,
+      permissions: ["manage-configurations"],
+    } as never);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConfigurationRegistration
+          action="Register a configuration"
+          target={{ kind: "configuration" }}
+        />
+      </QueryClientProvider>
+    );
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no file input");
+    fireEvent.change(input, {
+      target: { files: [new File([JSON.stringify(declared)], "inventory.json")] },
+    });
+    return branches;
+  }
+
+  const wait = (milliseconds: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(milliseconds);
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    clearToken(getToken());
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("says why the check was refused, and sends it again only after Validate again", async () => {
+    const branches = review(refused);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Your account already has 5 destination checks that have not ended."
+    );
+    expect(alert.textContent).toContain("Wait for one to end, then press Validate again.");
+    expect(alert.textContent).not.toContain("text of the Sync API");
+    await wait(60_000);
+    expect(branches).toEqual(["main"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Validate again" }));
+
+    expect(await screen.findByText("Waiting for a sync worker…")).toBeTruthy();
+    expect(branches).toEqual(["main", "main"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("starts one check for a branch typed with a second between two keys", async () => {
+    const branches = review();
+    await screen.findByText("Waiting for a sync worker…");
+    const field = screen.getByLabelText<HTMLInputElement>("Validation branch");
+
+    for (const typed of ["r", "re", "rev", "revi", "revie", "review"]) {
+      fireEvent.change(field, { target: { value: typed } });
+      await wait(1000);
+    }
+    expect(branches).toEqual(["main"]);
+
+    await wait(1000);
+    expect(branches).toEqual(["main", "review"]);
+  });
 });
 
 describe("ConfigurationRegistration with a destination without branches", () => {

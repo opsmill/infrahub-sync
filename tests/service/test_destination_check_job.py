@@ -31,6 +31,7 @@ from pydantic import SecretStr
 
 from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.declaration import parse_declaration
+from infrahub_sync.client.errors import DESTINATION_CHECK_LIMIT, destination_check_limit_message
 from infrahub_sync.configuration import capabilities as capabilities_module
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.models import ValidationFinding
@@ -444,6 +445,16 @@ def test_a_check_past_the_limit_of_the_account_is_refused_and_changes_nothing(
     assert [submitted["check_id"] for submitted in checks.submitted] == started
     assert checks.stored() == before
     assert checks.read(started[-1]).json()["state"] == "queued"
+
+
+def test_the_cli_message_of_the_refusal_has_the_words_of_the_sync_api(checks: Checks) -> None:
+    """The client keeps no message text of an answer, so the CLI writes the message itself."""
+    checks.fill()
+
+    error = checks.validate_version({"branch": "main"}).json()["error"]
+
+    assert error["code"] == DESTINATION_CHECK_LIMIT
+    assert destination_check_limit_message(error["details"]["limit"]) == error["message"]
 
 
 @pytest.mark.parametrize("route", ["configuration", "version"])

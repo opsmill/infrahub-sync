@@ -445,6 +445,45 @@ def test_configs_validate_exits_1_when_the_check_failed(client: MagicMock) -> No
     assert "failure: adapter_unavailable" in result.output
 
 
+@pytest.mark.parametrize("target", [("--branch", "main"), ("--destination",)], ids=["branch", "destination"])
+@pytest.mark.parametrize("command", ["validate", "check"])
+def test_a_destination_check_over_the_limit_prints_what_to_do_and_exits_1(
+    tmp_path: Path, command: str, target: tuple[str, ...]
+) -> None:
+    """The refusal of the Sync API is printed with its message, exits 1 as any refusal, and is not sent again."""
+    checks: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            version = {"server_version": "3.0.0", "api_versions": ["v3-unstable"], "stability": "unstable"}
+            return httpx.Response(200, json=version)
+        if request.method == "GET":
+            configuration = ConfigurationSummaryResource(config_id="edge-sync", created_at=NOW)
+            return httpx.Response(200, json=configuration.model_dump(mode="json"))
+        checks.append(request)
+        error = {"code": "destination-check-limit", "message": "text", "status": 429, "details": {"limit": 5}}
+        return httpx.Response(429, json={"error": error})
+
+    sync_configuration = tmp_path / "sync-configuration.yml"
+    sync_configuration.write_text("name: edge-sync\n", encoding="utf-8")
+    subject = ("edge-sync", "1") if command == "validate" else (str(sync_configuration),)
+    sync_client = SyncClient("https://example.test", "token-1", transport=httpx.MockTransport(handler))
+
+    result = RUNNER.invoke(app, ["configs", command, *subject, *target], obj={"client": sync_client})
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines() == [
+        "error: api",
+        "status: 429",
+        "code: destination-check-limit",
+        "run_id: <none>",
+        "mutation_id: <none>",
+        "message: this account already has 5 destination checks that have not ended (a replaced check counts until "
+        "its flow run ends); wait for one to end, then start the check again",
+    ]
+    assert len(checks) == 1
+
+
 @pytest.mark.parametrize(
     ("arguments", "severities", "exit_code"),
     [
