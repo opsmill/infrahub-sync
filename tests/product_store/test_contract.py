@@ -11,13 +11,14 @@ import subprocess  # noqa: S404 - fixed local interpreter probes restart durabil
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
 from itertools import count
 from pathlib import Path
 from threading import Barrier, Event, local
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -56,6 +57,7 @@ from infrahub_sync.product_store import (
     ScheduleRecord,
     WriteAdmissionConflictError,
     local_product_projection,
+    refuse_unusable_database,
 )
 from infrahub_sync.product_store import store as product_store_store
 from infrahub_sync.product_store.claim_proof import ReleaseClaim, new_claim_proof, verifier
@@ -193,8 +195,11 @@ EXPECTED_PUBLIC_NAMES = {
     "local_product_projection",
     "production_product_projection",
     "read_bootstrap_record",
+    "read_setup_hash",
     "receipt_claim_time",
+    "refuse_unusable_database",
     "run_apply_progress",
+    "write_bootstrap_record",
 }
 
 
@@ -6268,3 +6273,142 @@ def test_earlier_database_with_the_package_checksum_column_is_refused(tmp_path: 
 
     assert refusal.value.missing == {table: ("configuration_checksum",)}
     assert refusal.value.removed == {table: ("package_checksum",)}
+
+
+# --- The read-only checks of a database, before the schema initialization (spec 041 FR-011) ---
+
+
+@dataclass(frozen=True)
+class _CheckedDatabase:
+    """An empty database, the store that creates its schema, and the query that lists each table with its columns."""
+
+    dialect: Literal["sqlite", "postgresql"]
+    connect: Callable[[], DBAPIConnection]
+    create_schema: Callable[[], object]
+    columns_query: str
+
+    def execute(self, *statements: str) -> None:
+        connection = self.connect()
+        try:
+            cursor = connection.cursor()
+            for statement in statements:
+                cursor.execute(statement)
+            cursor.close()
+            connection.commit()
+        finally:
+            connection.close()
+
+    def check(self) -> None:
+        """Run the checks, then commit, so that a change they made would stay."""
+        connection = self.connect()
+        try:
+            cursor = connection.cursor()
+            try:
+                refuse_unusable_database(cursor, self.dialect)
+            finally:
+                cursor.close()
+                connection.commit()
+        finally:
+            connection.close()
+
+    def content(self) -> tuple[list[tuple[Any, ...]], dict[str, list[str]]]:
+        """Return each table with its columns, and the rows of each table."""
+        connection = self.connect()
+        try:
+            cursor = connection.cursor()
+            cursor.execute(self.columns_query)
+            columns = sorted(tuple(row) for row in cursor.fetchall())
+            rows = {}
+            for table in sorted({str(column[0]) for column in columns}):
+                cursor.execute(f"SELECT * FROM {table}")  # noqa: S608 - a name from the catalog.
+                rows[table] = sorted(repr(tuple(row)) for row in cursor.fetchall())
+            cursor.close()
+        finally:
+            connection.close()
+        return columns, rows
+
+
+@pytest.fixture(params=("sqlite", pytest.param("postgresql", marks=pytest.mark.integration)))
+def checked_database(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[_CheckedDatabase]:
+    if request.param == "sqlite":
+        path = tmp_path / "records.sqlite3"
+        yield _CheckedDatabase(
+            dialect="sqlite",
+            connect=lambda: cast("DBAPIConnection", sqlite3.connect(path)),
+            create_schema=lambda: SQLiteRunStore(path),
+            columns_query=(
+                "SELECT entry.name, field.name FROM sqlite_master AS entry "
+                "JOIN pragma_table_info(entry.name) AS field WHERE entry.type = 'table'"
+            ),
+        )
+        return
+    schema = isolated_schema(dsn_or_skip("the read-only checks' PostgreSQL parameter"))
+    schema.create()
+    # pylint: disable-next=import-outside-toplevel,import-error
+    import psycopg  # ty: ignore[unresolved-import] - TODO: optional service dependency
+
+    from infrahub_sync.service.storage import PsycopgConnectionFactory
+
+    def connect() -> DBAPIConnection:
+        return PsycopgConnectionFactory(psycopg.connect)(schema.dsn)
+
+    try:
+        yield _CheckedDatabase(
+            dialect="postgresql",
+            connect=connect,
+            create_schema=lambda: PostgreSQLRunStore(connect),
+            columns_query=(
+                "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()"
+            ),
+        )
+    finally:
+        schema.drop()
+
+
+@pytest.mark.parametrize(
+    ("changes", "error", "facts"),
+    [
+        pytest.param(
+            ("ALTER TABLE audit_events DROP COLUMN details",),
+            EarlierProductDatabaseError,
+            {"missing": {"audit_events": ("details",)}, "removed": {}},
+            id="missing-column",
+        ),
+        pytest.param(
+            ("ALTER TABLE product_runs ADD COLUMN approved_by TEXT",),
+            EarlierProductDatabaseError,
+            {"missing": {}, "removed": {"product_runs": ("approved_by",)}},
+            id="removed-column",
+        ),
+        pytest.param(
+            (
+                "DROP INDEX configurations_name_unique",
+                "INSERT INTO configurations (config_id, created_at, name) VALUES "
+                "('cfg-1', '2026-11-16', 'inventory'), ('cfg-2', '2026-11-16', 'inventory')",
+            ),
+            DuplicateConfigurationNamesError,
+            {"duplicates": {"inventory": ("cfg-1", "cfg-2")}},
+            id="two-configurations-with-one-name",
+        ),
+    ],
+)
+def test_refuse_unusable_database_raises_the_error_and_changes_nothing(
+    checked_database: _CheckedDatabase, changes: tuple[str, ...], error: type[RuntimeError], facts: dict[str, object]
+) -> None:
+    checked_database.create_schema()
+    checked_database.execute(*changes)
+    before = checked_database.content()
+
+    with pytest.raises(error) as refusal:
+        checked_database.check()
+
+    assert vars(refusal.value) == facts
+    assert checked_database.content() == before
+
+
+def test_refuse_unusable_database_accepts_an_empty_database_and_creates_nothing(
+    checked_database: _CheckedDatabase,
+) -> None:
+    checked_database.check()
+
+    assert checked_database.content() == ([], {})
