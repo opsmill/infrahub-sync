@@ -1,0 +1,56 @@
+infrahub_sync/service/deploy.py
+  s_5bf492f491c7ad::t_bfd8732355da38 69-78
+  s_5bf492f491c7ad::t_2c5f857a23c44d 12,30-39
+  s_5bf492f491c7ad::t_35f0f54778476e 40-41
+tests/service/test_start_check.py
+  s_5bf492f491c7ad::t_d587bcadb28500 10,23,31-36,78-103
+  s_5bf492f491c7ad::t_39be0bfdfec685 104-105
+tests/service/test_compose_bootstrap.py
+  s_5bf492f491c7ad::t_1fdd268a653296 19,905-911,925,956,1032
+  s_5bf492f491c7ad::t_212e809192f5e8 898,901,997-1001,1003,1005,1020,1028-1031,1033-1036,1038,1040,1042-1043
+  s_5bf492f491c7ad::t_d587bcadb28500 14,17,32-33,35,43,57,824-839,875-897,899-900,902-904,912-924,926-955,957-996,1002,1004,1006-1019,1021-1027,1037,1039,1041,1044-1082,1085-1086,1088-1093,1095-1098,1105,1107-1158,1191-1196
+  s_5bf492f491c7ad::t_62ff851139b3af 370-373,375-379,440,443-444,1083-1084,1087,1094,1099-1104,1106
+  s_5bf492f491c7ad::t_192fb7f83a2829 1159-1190
+  s_5bf492f491c7ad::t_daeb346ddc6e9e 22,340,351-352,354,357-362,367-368,382-391,432,437,559,612,614-615,629,632,634,648,655,698,813
+tests/service/test_bootstrap_adapters.py
+  s_5bf492f491c7ad::t_daeb346ddc6e9e 131,137
+infrahub_sync/service/bootstrap.py
+  s_5bf492f491c7ad::t_2c5f857a23c44d 34,37,40,45,47,49,53,57,62-64,68,73-75,78,80,92,119-122,128-131,169-242,448-464,466,472-473
+  s_5bf492f491c7ad::t_c5420a9267ed12 123-124
+  s_5bf492f491c7ad::t_bfd8732355da38 125-127,413-415,417-439,508-509,511-528,558,567-568,587,590,593,595-599,601-602,633,636,644
+  s_5bf492f491c7ad::t_192fb7f83a2829 33,90,531-534,537-542,544-545,547-549,551-557,560-562,564,572,575-576,588-589,591-592,594,600,603-632
+  s_5bf492f491c7ad::t_793171c7bd6a8b 529-530,559,569
+tests/service/test_schedule_bootstrap.py
+  s_5bf492f491c7ad::t_1fdd268a653296 13,185,190
+  s_5bf492f491c7ad::t_daeb346ddc6e9e 54,74,302-303,331-332
+  s_5bf492f491c7ad::t_d587bcadb28500 4-5,11,43-44,46-53,65-68,84-85,111,123-184,186-189,191-193
+  s_5bf492f491c7ad::t_1f823a533c8524 194-195
+infrahub_sync/service/start_check.py
+  s_5bf492f491c7ad::t_2c5f857a23c44d 20,97-110
+  s_5bf492f491c7ad::t_5e5646298d704d 111-112
+tests/service/test_setup_at_start.py
+  s_5bf492f491c7ad::t_62ff851139b3af 29-34
+  s_5bf492f491c7ad::t_8b804e926f459c 1-28,35-153,155-210,212-213,215-245,247-425,428-489
+  s_5bf492f491c7ad::t_c5420a9267ed12 154,246
+  s_5bf492f491c7ad::t_212e809192f5e8 211,214,426-427
+infrahub_sync/service/storage.py
+  s_5bf492f491c7ad::t_2c5f857a23c44d 40,255
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_5bf492f491c7ad::t_1fdd268a653296 134,139,142,145,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc25df434649603c4f3c14f0d90d4d34ed101997",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
