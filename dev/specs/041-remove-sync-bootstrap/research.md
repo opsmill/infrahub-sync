@@ -144,6 +144,10 @@ The timer needs no further limit around the Prefect steps, and `deploy.py` does 
 | PostgreSQL statement of the setup, the schema step included | 10 s | `set_config('statement_timeout', ...)` after the connection. The `options` keyword is not used, because it replaces the `options` of the connection string (`service/health.py`, `database_check`). |
 | Prefect request, name resolution | None of its own | The timer (R4) |
 
+Three attempts, and not one: today the client makes 5. With one attempt, a single answer 503 of an external object
+store would end the start, `docker compose up -d --wait` could return 1, and the worker could stay `Created`. Three
+attempts add no wait for a store that stays unavailable beyond the limit of the setup.
+
 Measured for one object store request with three attempts:
 
 - a refused port: 2.0 s;
@@ -175,6 +179,9 @@ The limits of the parts of a start are:
   start can be longer (FR-010).
 - When the host of the process that holds the lock loses power, PostgreSQL frees the lock about 25 s later (R3).
   Another process can then end with `setup-lock-not-held` and start again.
+- When three processes start together and the first setup fails late, the third can wait for longer than one setup. It
+  then ends with `setup-lock-not-held` and starts again. After a setup that succeeded, the second process releases
+  the lock at once, because the record matches.
 
 Measured duration of the steps, on a private Prefect server with its database on PostgreSQL:
 
@@ -255,8 +262,7 @@ exist when the application has no reconciler.
 - It includes the step that stops the schedules whose owner is disabled or deleted, so this step runs before each
   match. When it fails, the match is skipped and the attempt counts as failed.
 - `prefect_synced` is not used, because it stays true when the first read of the match fails.
-- An unexpected error is logged with its class and counts as a failed attempt, as in `_adapter_start_loop`. Each
-  attempt runs in its own redaction scope, for the same reason as there.
+- An unexpected error is logged with its class and counts as a failed attempt, as in `_adapter_start_loop`.
 
 **Log level**: an attempt logs its failure as a warning only when the failure differs from the one of the attempt
 before. A repeated failure is logged at debug level. One INFO line reports the success after a failure.
@@ -267,6 +273,10 @@ not enough, because a schedule that no longer exists gives the same one. Every s
 through `_deployment_id` (`service/orchestration.py`, line 548), so this function raises a subclass,
 `DeploymentMissingError`, when Prefect answers 404. The handlers around its callers do not catch it, because it is in none of the classes of
 `_SCHEDULE_CALL_ERRORS`. `_match` returns this failure under its own name, and the warning names the bootstrap command.
+
+The warning appears only when a match runs: at a start of the Sync API, or at a request that changes a schedule. A Sync
+API that keeps running while the Prefect database is lost logs no such line, because its background task has already
+ended.
 
 **The background match and other matches can overlap.** Nothing orders them: each request that creates or changes a
 schedule runs `match_prefect_schedules`, and the liveness loop runs it for a schedule that a worker paused. Prefect

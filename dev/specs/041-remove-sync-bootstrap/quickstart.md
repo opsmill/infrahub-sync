@@ -72,8 +72,8 @@ After the merge, the nightly workflow repeats the whole suite on fresh runners w
 ## 4. Repair after the loss of the Prefect database
 
 On a deployment with stored schedules, delete the Prefect database and create it again, start `prefect-server`, then run
-`docker compose up -d --wait`. The command returns 0, and the log of `sync-api` holds one warning that names the
-bootstrap command. Then run the command of [the bootstrap command](contracts/bootstrap-command.md).
+`docker compose up -d --wait`. The command returns 0 and creates nothing again. Restart `sync-api`: its log holds one
+warning that names the bootstrap command. Then run the command of [the bootstrap command](contracts/bootstrap-command.md).
 
 Expected: exit status 0; the Prefect deployment `infrahub-sync-service/run` exists again, with one Prefect schedule for
 each stored schedule; the Sync API and the worker did not restart.

@@ -85,9 +85,10 @@ refused setting of step 1 ends it with a message that names the variable.
 
 ## What the log holds
 
-- Each step of a setup logs one INFO line, with the texts of today. `bootstrap recorded for Sync version <version>
-  and work pool <pool>` follows the write of the record, and the line after it gives the time in seconds for which
-  the lock was held.
+- Each step of a setup logs one INFO line, with the texts of today. The line `schedules handed to the task manager` is
+  the exception: only the bootstrap command logs it, after its schedule match. `bootstrap recorded for Sync version
+  <version> and work pool <pool>` follows the write of the record, and the line after it gives the time in seconds
+  for which the lock was held.
 - A process that waits for the lock logs one line when the wait starts.
 - A failure is one line, `refused: <failure family>`. A line before it can name a step, a limit, a setting, a table, a
   configuration or a class of error. No line holds a credential, an address or the text of a provider.

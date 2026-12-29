@@ -310,8 +310,9 @@ the service. The next start of the Sync API completes the setup and becomes heal
   containers ends with a failure family, and Docker restarts it (`restart: unless-stopped`) until a start
   completes the setup. A deployment that is set up needs only PostgreSQL, as today.
 - **The Prefect database is lost, and the product database is kept.** The record and the hash match, so the
-  Sync API serves and performs no setup. The schedule match finds no Prefect deployment, and its log line
-  names the bootstrap command. The operator runs that command (User Story 4).
+  Sync API serves and performs no setup. The operator runs the bootstrap command (User Story 4). A schedule
+  match finds no Prefect deployment, and its log line names the command. A match runs only when the Sync API
+  starts and when a user changes a schedule, so a Sync API that keeps running can log nothing about the loss.
 - **More schedules are missing in Prefect than one attempt can create.** The schedule match has no time limit,
   and what it created stays.
 - **Only a credential changed.** The hash does not change, so the start performs no setup and does not
@@ -491,15 +492,18 @@ the requirement.
   `object-store`.
 - **SC-005**: A refused object store key is reported by its failure family within 15 seconds.
 - **SC-006**: After an upgrade, every stored schedule has its Prefect schedule within 30 seconds after the
-  Sync API is healthy, for a deployment with 10 stored schedules. A scheduled start due within the next minute
-  still has its flow run.
+  Sync API is healthy, for a deployment with 10 stored schedules whose Prefect server answers. A scheduled
+  start due within the next minute still has its flow run. When the first match fails, the next one follows
+  after 60 seconds, and this criterion does not apply.
 
 ## What changes for operators
 
 This is the complete list of what an operator can notice, compared with today.
 
 - **One container fewer.** The setup runs in `sync-api`, and `docker compose logs sync-api` holds its lines. The
-  stopped `sync-bootstrap` container of an earlier version stays until the operator deletes it.
+  stopped `sync-bootstrap` container of an earlier version stays until the operator deletes it. When the setup
+  fails, `docker compose up -d --wait` reports that `sync-api` is unhealthy, and no longer that `sync-bootstrap`
+  did not complete.
 - **`docker compose up -d` no longer repairs a deployment.** Today, each call runs the bootstrap again: it creates
   a missing bucket, work pool, Prefect deployment or Prefect schedule, and checks the object store key. After
   this change it does not, because the record and the hash still match. The operator runs the repair command
@@ -516,11 +520,18 @@ This is the complete list of what an operator can notice, compared with today.
   return 0. Today, a schedule match that fails also fails the bootstrap.
 - **The schedule match repairs itself.** When Prefect does not answer at the start of the Sync API, the match is
   repeated until it succeeds. Today, it runs again only at the next change of a schedule or the next restart.
+- **A schedule whose owner is disabled or deleted is stopped shortly after the Sync API serves.** Today, it is stopped
+  before the first request is answered. The worker checks the owner before each scheduled run, as today.
 - **The repair command can exit with status 1 after it wrote the record**, when only the schedule match failed.
 - **The worker starts after the Sync API is healthy.** Today, both start when `sync-bootstrap` has completed.
-- **New lines in the log**: the failure family `setup-lock-not-held`, a line that names a step and its time limit,
-  and a line that names the repair command when the Prefect deployment is missing. When PostgreSQL does not
-  answer, `sync-api` logs `refused: product-store-unavailable` instead of `refusing to start:`.
+- **New lines in the log**:
+    - the failure family `setup-lock-not-held`;
+    - a line that names a step and its time limit, when the limit ended the start;
+    - a line when a process starts to wait for the lock, and a line with the time for which it held the lock;
+    - a line that names the repair command, when a schedule match finds no Prefect deployment;
+    - a line when a schedule match succeeds after a failure.
+- **A changed line in the log.** When PostgreSQL does not answer, `sync-api` logs `refused: product-store-unavailable`
+  instead of `refusing to start:`.
 - **A refused setting of adapter files or of automatic resume** ends the start with a message that names the
   variable. Today, the start ends with a Python traceback.
 

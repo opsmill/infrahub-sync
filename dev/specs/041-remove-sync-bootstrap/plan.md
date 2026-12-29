@@ -319,3 +319,5 @@ creates missing objects again.
 |---|---|---|
 | A timer that ends the process | No client limits name resolution, and the lock must be held for less time than another process waits | Client time limits only: a resolver that does not answer blocked each call for 10 to 20 s |
 | A second one-row table | FR-012 and FR-013 | A column in `bootstrap_record`: the start check of the store would refuse a 3.0.0a8 database |
+| A background task that repeats the schedule match | FR-014: a match that failed at the start is repaired only by the next change or restart today | One attempt in the background: a Sync API that started while Prefect was down would keep schedules that Prefect does not hold |
+| Two error classes, `ServiceSettingsError` and `DeploymentMissingError` | The first lets `main()` report a refused setting without catching every `ValueError`; the second tells a missing deployment from a Prefect that does not answer | The class name of the Prefect error: a schedule that no longer exists has the same one |
