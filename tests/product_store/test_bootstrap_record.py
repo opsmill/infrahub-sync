@@ -269,6 +269,22 @@ def test_a_write_for_the_same_version_and_pool_keeps_the_completion_time(profile
     assert _read(profile) == _RECORD
 
 
+def test_a_write_replaces_a_record_that_cannot_be_read(profile: _Profile) -> None:
+    """The bootstrap command repairs such a record, also for the same version and work pool (spec 041, FR-015)."""
+    profile.projection()
+    _write(profile, _RECORD, _HASH)
+    connection = profile.connect()
+    try:
+        connection.cursor().execute("UPDATE bootstrap_record SET completed_at = 'not a time'")
+        connection.commit()
+    finally:
+        connection.close()
+
+    _write(profile, _RECORD, _HASH)
+
+    assert _read(profile) == _RECORD
+
+
 def test_a_failure_of_the_second_statement_changes_neither_row(profile: _Profile) -> None:
     profile.projection()
     _write(profile, _RECORD, _HASH)

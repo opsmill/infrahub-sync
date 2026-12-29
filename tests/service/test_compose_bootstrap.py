@@ -51,9 +51,10 @@ from infrahub_sync.service.bootstrap import (
 )
 from infrahub_sync.service.compatibility import installed_server_version
 from tests.configuration.validation_configurations import configuration_data
+from tests.service.setup_database import PREFECT_URL, SetupDatabase, replace_setup_database
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Callable, Coroutine, Iterator
     from typing import NoReturn, Self
 
     from prefect.client.schemas.actions import WorkPoolCreate
@@ -71,6 +72,13 @@ POOL = "infrahub-sync"
 ENDPOINT_CANARY = "http://object-store.internal:9000"
 CREDENTIAL_CANARY = "bootstrap-object-store-canary"
 PROVIDER_CANARY = "provider-endpoint-and-secret-canary"
+
+
+@pytest.fixture(name="database", autouse=True)
+def _database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SetupDatabase]:
+    """The settings that a setup requires, and its sessions on the product database of `_projection`."""
+    with temporary_settings({PREFECT_API_URL: PREFECT_URL}):
+        yield replace_setup_database(monkeypatch, tmp_path / "product" / "product-records.sqlite3")
 
 
 class _Bucket:
@@ -348,14 +356,17 @@ def test_an_invalid_endpoint_stops_bootstrap_before_any_s3_request(
     assert endpoint not in caplog.text
 
 
-def test_the_steps_run_in_the_order_of_the_contract(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_the_steps_run_in_the_order_of_the_contract(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, database: SetupDatabase
+) -> None:
     """The object store, the work pool and the product schema come before the apply, which deletes scheduled runs.
 
-    The request to create the scheduled runs follows the apply directly.
+    The request to create the scheduled runs follows the apply directly. The lock covers these steps,
+    and not the match of the schedules.
     """
-    events: list[str] = []
+    events = database.events
 
-    def schema() -> ProductProjection:
+    def schema(**_connect: object) -> ProductProjection:
         events.append("schema")
         return _projection(tmp_path)
 
@@ -381,12 +392,14 @@ def test_the_steps_run_in_the_order_of_the_contract(monkeypatch: pytest.MonkeyPa
     assert bootstrap.main() == 0
     assert events == [
         "settings",
+        "locked",
         "bucket",
         "create-only",
         "pool",
         "schema",
         "deployment",
         "scheduled runs",
+        "closed",
         "schedules",
     ]
 
@@ -435,7 +448,7 @@ def _converged(monkeypatch: pytest.MonkeyPatch, projection: ProductProjection) -
     monkeypatch.setattr(bootstrap, "check_create_only", lambda *_arguments: None)
     monkeypatch.setattr(bootstrap, "_required", lambda _name: "present")
     monkeypatch.setattr(bootstrap, "apply_deployment", lambda **_limit: 0)
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: projection)
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: projection)
 
     async def finish(*_arguments: object) -> bool:  # noqa: RUF029 - replaces a coroutine function.
         return False
@@ -565,13 +578,12 @@ def test_a_bootstrap_that_fails_before_the_last_step_writes_no_record(
 def test_a_record_that_cannot_be_written_is_a_bootstrap_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    projection = _projection(tmp_path)
-    _converged(monkeypatch, projection)
+    _converged(monkeypatch, _projection(tmp_path))
 
     def refuse(*_arguments: object, **_settings: object) -> NoReturn:
         raise RuntimeError(PROVIDER_CANARY)
 
-    monkeypatch.setattr(projection, "write_bootstrap_record", refuse)
+    monkeypatch.setattr(bootstrap, "write_bootstrap_record", refuse)
 
     with caplog.at_level("ERROR"):
         assert bootstrap.main() == 1
@@ -611,7 +623,7 @@ def test_no_registration_path_is_retained_for_a_configured_deployment() -> None:
 
 def _bootstrap_before_deployment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Replace the successful steps before deployment without leaking a coroutine."""
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: _projection(tmp_path))
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: _projection(tmp_path))
     monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket())
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: False)
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: None)
@@ -945,7 +957,7 @@ def test_a_deployment_step_that_does_not_end_is_ended_at_its_limit(
     client = _NeverAnswers()
     _bootstrap_before_the_work_pool(monkeypatch)
     monkeypatch.setattr(bootstrap, "get_client", lambda: _Context(_Pool(existing_type=PROCESS_POOL_TYPE)))
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: _projection(tmp_path))
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: _projection(tmp_path))
     monkeypatch.setattr(bootstrap, "DEPLOYMENT_LIMIT", 0.05)
     monkeypatch.setenv(deploy.WORK_POOL_ENV, POOL)
     if step == "apply":
@@ -1022,7 +1034,7 @@ def test_the_real_prefect_client_is_closed_at_the_limit_of_its_step(  # noqa: PL
         return clients[-1]
 
     _bootstrap_before_the_work_pool(monkeypatch)
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: _projection(tmp_path))
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: _projection(tmp_path))
     monkeypatch.setattr(bootstrap, limit, 0.5)
     monkeypatch.setenv(deploy.WORK_POOL_ENV, POOL)
     if step == "work pool":
@@ -1060,7 +1072,6 @@ _LINES = [
     "product schema converged; the configuration registry is the operator's to fill",
     "deployment applied",
     "scheduled runs requested from the task manager",
-    "schedules handed to the task manager",
 ]
 
 
@@ -1076,8 +1087,11 @@ def test_each_step_logs_its_line_in_the_order_of_the_steps(
     with caplog.at_level("INFO"):
         assert bootstrap.main() == 0
 
-    recorded = f"bootstrap recorded for Sync version {installed_server_version()} and work pool present"
-    assert _step_lines(caplog) == [*_LINES, recorded]
+    *steps, record, held, schedules = _step_lines(caplog)
+    assert steps == _LINES
+    assert record == f"bootstrap recorded for Sync version {installed_server_version()} and work pool present"
+    assert held.startswith("the setup lock was held for ")
+    assert schedules == "schedules handed to the task manager"
 
 
 def _failing_step(monkeypatch: pytest.MonkeyPatch, projection: ProductProjection, step: str) -> None:
@@ -1100,7 +1114,7 @@ def _failing_step(monkeypatch: pytest.MonkeyPatch, projection: ProductProjection
         monkeypatch.setattr(bootstrap, "check_create_only", check_create_only)
         monkeypatch.setattr(bootstrap, "Boto3S3Client", lambda _client: objects)
     elif step == "record":
-        monkeypatch.setattr(projection, "write_bootstrap_record", fail)
+        monkeypatch.setattr(bootstrap, "write_bootstrap_record", fail)
     else:
         name, failure = {
             "work pool": ("_converge_pool", fail_request),
@@ -1120,8 +1134,7 @@ def _failing_step(monkeypatch: pytest.MonkeyPatch, projection: ProductProjection
         ("work pool", 2),
         ("product schema", 3),
         ("deployment", 4),
-        ("schedules", 6),
-        ("record", 7),
+        ("record", 6),
     ],
 )
 def test_a_failed_step_leaves_the_lines_of_the_completed_steps_in_the_log(

@@ -1,17 +1,18 @@
-"""The bootstrap job gives the deployment its Prefect schedules again (spec 021, research R13).
+"""The bootstrap command gives the deployment its Prefect schedules again (spec 021, research R13).
 
-The job applies the deployment with a definition that holds no schedule, and that removes the
+The command applies the deployment with a definition that holds no schedule, and that removes the
 Prefect schedules of the deployment. It asks Prefect for the scheduled runs directly after the
-apply (spec 041, FR-014), and its last step creates the Prefect schedule of every stored
-schedule again.
+apply (spec 041, FR-014). After it wrote the bootstrap record and released the lock of the setup,
+it creates the Prefect schedule of every stored schedule again (FR-015).
 """
 
 from __future__ import annotations
 
 import asyncio
 import sqlite3
+import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,14 +21,21 @@ pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 pytest.importorskip("opsmill_prefect_extras")
 
+from prefect.settings import PREFECT_API_URL, temporary_settings
+
 from infrahub_sync.product_store import local_product_projection
 from infrahub_sync.service import bootstrap
+from infrahub_sync.service.compatibility import installed_server_version
 from infrahub_sync.service.orchestration import OrchestrationUnavailableError
+from infrahub_sync.service.schedules import match_prefect_schedules
 from tests.service.schedule_fixtures import ScheduleApi, schedule_api, sync_configuration
+from tests.service.setup_database import PREFECT_URL, SetupDatabase, replace_setup_database
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
     from pathlib import Path
+
+    from infrahub_sync.service.orchestration import DeploymentSchedule, ObservedDeploymentSchedule
 
 PROVIDER_CANARY = "provider-endpoint-and-secret-canary"
 
@@ -78,7 +86,7 @@ def _bootstrap(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(bootstrap, "_required", lambda _name: "present")
     monkeypatch.setattr(bootstrap, "_converge_pool", converge_pool)
     monkeypatch.setattr(bootstrap, "apply_deployment", apply_deployment)
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: api.projection)
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: api.projection)
     monkeypatch.setattr(bootstrap, "get_client", get_client)
     monkeypatch.setattr(bootstrap, "PrefectOrchestration", orchestration)
     monkeypatch.setattr(api.orchestration, "create_scheduled_runs", create_scheduled_runs)
@@ -89,6 +97,13 @@ def _bootstrap(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 @pytest.fixture(name="api")
 def _api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScheduleApi:
     return schedule_api(monkeypatch, tmp_path)
+
+
+@pytest.fixture(name="database", autouse=True)
+def _database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SetupDatabase]:
+    """The settings that a setup requires, and its sessions on the product database of `api`."""
+    with temporary_settings({PREFECT_API_URL: PREFECT_URL}):
+        yield replace_setup_database(monkeypatch, tmp_path / "product-records.sqlite3")
 
 
 def test_after_the_bootstrap_job_every_stored_schedule_has_its_prefect_schedule_again(
@@ -288,7 +303,7 @@ def test_a_product_database_of_an_earlier_build_is_reported_with_its_own_failure
         connection.execute("CREATE TABLE product_runs (run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL)")
         connection.commit()
     # The real store raises the refusal; the bootstrap job receives it as it does from PostgreSQL.
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: local_product_projection(earlier))
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: local_product_projection(earlier))
 
     with caplog.at_level("ERROR"):
         result = bootstrap.main()
@@ -319,7 +334,7 @@ def test_configurations_that_share_a_name_are_reported_with_the_names_and_what_t
                 (config_id, "2026-11-20T00:00:00+00:00"),
             )
         connection.commit()
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: local_product_projection(earlier))
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: local_product_projection(earlier))
 
     with caplog.at_level("ERROR"):
         result = bootstrap.main()
@@ -337,7 +352,7 @@ def test_another_product_store_failure_keeps_the_product_store_failure_code(
 ) -> None:
     _bootstrap(api, monkeypatch)
 
-    def fail() -> object:
+    def fail(**_connect: object) -> object:
         raise RuntimeError(PROVIDER_CANARY)
 
     monkeypatch.setattr(bootstrap, "service_product_projection", fail)
@@ -348,3 +363,174 @@ def test_another_product_store_failure_keeps_the_product_store_failure_code(
     assert result == 1
     assert "refused: product-store-unavailable" in caplog.text
     assert PROVIDER_CANARY not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# What the command does differently from a start of the Sync API (spec 041, FR-015)
+# ---------------------------------------------------------------------------
+
+
+def _change_the_record(database: SetupDatabase, column: str, value: str) -> None:
+    with closing(sqlite3.connect(database.path)) as connection:
+        connection.execute(f"UPDATE bootstrap_record SET {column} = ?", (value,))  # noqa: S608 - a fixed column name.
+        connection.commit()
+
+
+def test_the_command_runs_the_whole_setup_when_the_record_matches(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, database: SetupDatabase
+) -> None:
+    """The record cannot show that somebody deleted the bucket, the work pool or the Prefect deployment."""
+    steps = _bootstrap(api, monkeypatch)
+    assert bootstrap.main() == 0
+    stored = database.stored()
+    first = list(steps)
+    steps.clear()
+
+    assert bootstrap.main() == 0
+
+    assert steps == first
+    assert database.stored() == stored
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("sync_version", "99.0.0"), ("sync_version", "not a version"), ("completed_at", "not a time")],
+    ids=["later-version", "no-version", "no-time"],
+)
+def test_the_command_replaces_a_record_that_a_start_refuses(
+    column: str, value: str, api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, database: SetupDatabase
+) -> None:
+    """The command sets up the version that is installed, also after the operator went back to it."""
+    steps = _bootstrap(api, monkeypatch)
+    assert bootstrap.main() == 0
+    _change_the_record(database, column, value)
+    steps.clear()
+
+    assert bootstrap.main() == 0
+
+    assert "deployment" in steps
+    stored = database.stored()
+    assert stored is not None
+    assert stored[:2] == (installed_server_version(), "present")
+
+
+def test_the_command_ends_when_its_wait_ends_without_the_lock_although_the_record_matches(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, database: SetupDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The setup that the operator asked for did not run."""
+    steps = _bootstrap(api, monkeypatch)
+    assert bootstrap.main() == 0
+    steps.clear()
+    database.other_process = lambda: False
+
+    with caplog.at_level("ERROR"):
+        assert bootstrap.main() == 1
+
+    assert "refused: setup-lock-not-held" in caplog.text
+    assert steps == []
+
+
+def test_the_command_matches_the_schedules_after_it_released_the_lock(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, database: SetupDatabase
+) -> None:
+    """The time to create the schedules has no upper limit, so the match takes no lock."""
+    steps = _bootstrap(api, monkeypatch)
+    database.events = steps
+
+    assert bootstrap.main() == 0
+
+    assert steps.index("locked") < steps.index("deployment") < steps.index("closed") < steps.index("match")
+
+
+def test_the_command_tries_a_failed_match_a_second_time(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    schedule_id = api.create()["schedule_id"]
+    steps = _bootstrap(api, monkeypatch)
+    read = api.orchestration.read_schedules
+    failures = [OrchestrationUnavailableError(PROVIDER_CANARY)]
+
+    async def fail_once() -> tuple[ObservedDeploymentSchedule, ...]:
+        held = await read()
+        if failures:
+            raise failures.pop()
+        return held
+
+    monkeypatch.setattr(api.orchestration, "read_schedules", fail_once)
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 0
+
+    assert steps.count("match") == 2
+    assert steps.count("deployment") == 1
+    assert api.orchestration.slugs() == {schedule_id}
+    assert "refused:" not in caplog.text
+    assert PROVIDER_CANARY not in caplog.text
+
+
+def test_the_command_ends_with_status_1_and_a_written_record_when_both_attempts_fail(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, database: SetupDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    api.create()
+    steps = _bootstrap(api, monkeypatch)
+    api.orchestration.unavailable = True
+
+    with caplog.at_level("ERROR"):
+        assert bootstrap.main() == 1
+
+    assert steps.count("match") == 2
+    assert "refused: schedules-not-matched" in caplog.text
+    assert database.stored() is not None
+
+
+def test_two_matches_at_the_same_moment_leave_each_schedule_once(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prefect refuses a second schedule with the same slug, so one of the two matches fails, or both."""
+    expected = {api.create()["schedule_id"]}
+    for name in ("from-nautobot", "from-peeringmanager"):
+        config_id = api.projection.create_configuration(sync_configuration(name)).config_id
+        expected.add(api.create(name=f"{name}-nightly", config_id=config_id)["schedule_id"])
+    _bootstrap(api, monkeypatch)
+    read, create = api.orchestration.read_schedules, api.orchestration.create_schedule
+    # Both matches read the empty deployment before one of them creates a schedule.
+    both_read = threading.Barrier(2, timeout=10)
+    creates = threading.Lock()
+    reads: list[None] = []
+    refused: list[str] = []
+
+    def match_of_the_sync_api() -> None:
+        try:
+            asyncio.run(match_prefect_schedules(api.projection, api.orchestration))
+        except OrchestrationUnavailableError:
+            # The Sync API repeats its match later.
+            refused.append("sync-api")
+
+    other = threading.Thread(target=match_of_the_sync_api)
+
+    async def read_together() -> tuple[ObservedDeploymentSchedule, ...]:
+        held = await read()
+        reads.append(None)
+        if len(reads) == 1:
+            other.start()
+        if len(reads) <= 2:
+            both_read.wait()
+        return held
+
+    async def create_once(schedule: DeploymentSchedule) -> str:
+        with creates:
+            if schedule.slug in api.orchestration.slugs():
+                refused.append(schedule.slug)
+                message = "the slug is taken"
+                raise OrchestrationUnavailableError(message, error_class="PrefectHTTPStatusError")
+            return await create(schedule)
+
+    monkeypatch.setattr(api.orchestration, "read_schedules", read_together)
+    monkeypatch.setattr(api.orchestration, "create_schedule", create_once)
+
+    result = bootstrap.main()
+    other.join(10)
+
+    assert result == 0
+    assert refused
+    assert sorted(schedule.slug for schedule in api.orchestration.schedules.values()) == sorted(expected)

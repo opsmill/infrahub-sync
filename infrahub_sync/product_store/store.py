@@ -1004,6 +1004,7 @@ ON CONFLICT (record_id) DO UPDATE SET sync_version = EXCLUDED.sync_version,
 work_pool = EXCLUDED.work_pool, completed_at = EXCLUDED.completed_at
 WHERE bootstrap_record.sync_version <> EXCLUDED.sync_version OR bootstrap_record.work_pool <> EXCLUDED.work_pool"""
 _SELECT_BOOTSTRAP_RECORD = "SELECT sync_version, work_pool, completed_at FROM bootstrap_record WHERE record_id = 1"
+_DELETE_BOOTSTRAP_RECORD = "DELETE FROM bootstrap_record WHERE record_id = 1"
 # The hash of the values that the same setup used, also one row at most. It has its own table, because
 # start-up refuses a database whose table lacks a column: with a new column of `bootstrap_record`, it
 # would refuse a database of 3.0.0a8 (spec 041 FR-012 and FR-013).
@@ -10803,8 +10804,11 @@ def read_bootstrap_record(connection: DBAPIConnection) -> BootstrapRecord | None
     transaction. The caller owns the connection and closes it.
     """
     row = _read_setup_row(connection, _SELECT_BOOTSTRAP_RECORD)
-    if row is None:
-        return None
+    return None if row is None else _bootstrap_record(row)
+
+
+def _bootstrap_record(row: Sequence[Any]) -> BootstrapRecord:
+    """Return the record that a row holds; pydantic's `ValidationError` when its values are not a record."""
     return BootstrapRecord.model_validate({"sync_version": row[0], "work_pool": row[1], "completed_at": row[2]})
 
 
@@ -10841,12 +10845,21 @@ def write_bootstrap_record(
 ) -> None:
     """Store the bootstrap record and the hash of the setup in one transaction (spec 041 FR-012).
 
-    A record that already names this version and work pool keeps its first completion time. The
-    hash is replaced in every case. When a statement or the commit fails, both rows stay as they
-    were and the error is raised again. The caller owns the connection and closes it.
+    A record that already names this version and work pool keeps its first completion time, unless
+    the stored row cannot be read as a record. The hash is replaced in every case. When a statement
+    or the commit fails, both rows stay as they were and the error is raised again. The caller owns
+    the connection and closes it.
     """
     cursor = connection.cursor()
     try:
+        cursor.execute(_SELECT_BOOTSTRAP_RECORD)
+        stored = cursor.fetchone()
+        if stored is not None:
+            try:
+                _bootstrap_record(stored)
+            except ValidationError:
+                # The next statement keeps a row of the same version and work pool, whatever its time holds.
+                cursor.execute(_DELETE_BOOTSTRAP_RECORD)
         cursor.execute(
             _UPSERT_BOOTSTRAP_RECORD.replace("?", placeholder),
             (record.sync_version, record.work_pool, record.completed_at.isoformat()),
