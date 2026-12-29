@@ -139,9 +139,9 @@ uv run --no-sync pytest -q tests/service/test_schedule_prefect.py tests/service/
 - [ ] T007 [US1] Add the comparison of the record to `infrahub_sync/service/bootstrap.py`, with `packaging.version`, and the function that logs the refusal of a later version to `infrahub_sync/service/start_check.py`. Do not change `check_bootstrap_record`, which the worker keeps (FR-002, FR-004, FR-005, FR-016):
     - tests in `tests/service/test_setup_at_start.py`: one case for each row of [the comparison table](data-model.md#how-a-start-compares-the-record-with-itself), for the Sync API;
     - tests in `tests/service/test_start_check.py`: the refusal logs both versions, the text `the bootstrap record names` and the command `python -m infrahub_sync.service.bootstrap`; `check_bootstrap_record` accepts a record that matches with a missing hash, and writes nothing.
-- [ ] T008 [US1] Limit the object store requests in `infrahub_sync/service/bootstrap.py`: a botocore session that only the setup uses has 3 s to connect, 5 s to read and 3 attempts as the default of its clients, and the boto3 client is made from it. Make the session inside the code that turns an error of botocore into `object-store-setting-invalid`. Tests in `tests/service/test_compose_bootstrap.py` (FR-008, FR-011, SC-005, [research R5](research.md#r5-the-time-limits-of-the-start)):
-    - the S3 client and another client of the same session, such as the one that requests temporary keys, have these limits, and the client that serves runs keeps its settings;
-    - an `AWS_PROFILE` that does not exist ends with `object-store-setting-invalid`.
+- [ ] T008 [US1] Limit the object store requests in `infrahub_sync/service/bootstrap.py`: a botocore session that only the setup uses has 3 s to connect, 5 s to read and 3 attempts as the default of its clients, and the boto3 client is made from it. Make the session inside the code that turns an error of botocore into `object-store-setting-invalid` (FR-008, FR-011, SC-005, [research R5](research.md#r5-the-time-limits-of-the-start)):
+    - test in `tests/service/test_setup_at_start.py`: the S3 client and another client of the same session, such as the one that requests temporary keys, have these limits, and the client that serves runs keeps its settings;
+    - test in `tests/service/test_compose_bootstrap.py`: an `AWS_PROFILE` that does not exist ends with `object-store-setting-invalid`.
 - [ ] T009 [US1] Limit the three Prefect steps with one `asyncio.wait_for` each: 10 s for the work pool step, 30 s for the deployment step, and 20 s for the request to create the scheduled runs, which is new and follows the apply directly. `main(time_limit=None)` in `infrahub_sync/service/deploy.py` puts the limit around `_deploy()`, and behaves as today without the argument. The rest is in `infrahub_sync/service/bootstrap.py` (FR-008, FR-011, FR-014):
     - tests in `tests/service/test_compose_bootstrap.py`: a work pool step and a deployment step that do not end are ended at their limit, with `work-pool-unavailable` or `deployment-failed` and a line that names the step and the limit in seconds;
     - tests in `tests/service/test_schedule_bootstrap.py`: the request follows the apply directly; a request that fails or does not end is logged, and the setup continues;
@@ -225,14 +225,14 @@ uv run --no-sync pytest -q -rs -m docker tests/image/test_image_artifact.py
 
 **Independent test**: `docker compose config --services` of the three files does not list `sync-bootstrap`.
 
-- [ ] T016 [US1] Change the three Compose files. In `docker-compose.yml` and `development/docker-compose.yml`, delete `sync-bootstrap`, move its dependencies to `sync-api`, and make `sync-worker` wait for `sync-api` with `service_healthy`. Change only the service and `depends_on`, because the branch `040-prometheus-metrics` changes the environment of `sync-api`. Write the packaged copy `infrahub_sync/testcontainers/docker-compose.yml` with `uv run --no-sync invoke release.update-docker-compose --version 3.0.0a8`, check it with `uv run --no-sync invoke release.validate-docker-compose --version 3.0.0a8`, and do not edit it by hand (FR-001, FR-010, FR-016, FR-017):
+- [ ] T016 [US1] Change the three Compose files. In `docker-compose.yml` and `development/docker-compose.yml`, delete `sync-bootstrap`, move its dependencies to `sync-api`, and make `sync-worker` wait for `sync-api` with `service_healthy`. Change only the service and `depends_on`, because the branch `040-prometheus-metrics` changes the environment of `sync-api`. Write the packaged copy `infrahub_sync/testcontainers/docker-compose.yml` with `uv run --no-sync invoke release.update-docker-compose --version 3.0.0a8`, check it with `uv run --no-sync invoke release.validate-docker-compose --version 3.0.0a8`, and do not edit it by hand (FR-001, FR-010, FR-016, FR-017, SC-001):
     - tests in `tests/compose/test_compose_contract.py`: no file defines `sync-bootstrap`; `sync-api` depends on `db-bootstrap` completed, `prefect-server` healthy, and `object-store` healthy with `required: false`; `sync-worker` depends on `sync-api` healthy; the health check of `sync-api` keeps its 20 s start period and its 30 checks of 5 s;
-    - tests in `tests/dev_stack/test_profiles.py`: the development file has no `sync-bootstrap`, and `sync-api` depends on `postgres` healthy in the place of `db-bootstrap`.
+    - tests in `tests/dev_stack/test_profiles.py`: the development file has no `sync-bootstrap`, and `sync-api` depends on `postgres` healthy in the place of `db-bootstrap`;
+    - Compose test `test_up_wait_starts_a_ready_deployment` in `tests/compose/test_lifecycle.py`: the first start returns 0, the worker runs, and `docker compose ps --all` lists no `sync-bootstrap`.
 - [ ] T017 Remove the name from the tasks and the package. In `tasks/dev.py`, `dev.deps` runs `run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`, and `SYNC_SERVICES` and the docstrings lose the name. Do the same in `LOGGED_SERVICES` of `infrahub_sync/testcontainers/helpers.py` and in the module text of `infrahub_sync/service/trust_store.py`. Tests in `tests/dev_stack/test_deps_mode.py` and `tests/dev_stack/test_dev_tasks.py`: the command of `dev.deps`, and no such service in `dev.start`, `dev.restart`, `dev.deps` and `dev.api` (FR-001, FR-019).
-- [ ] T018 [US1] Change the Compose tests that name the service (FR-001, SC-001, [research R13](research.md#r13-the-throw-away-container-of-the-compose-tests)):
+- [ ] T018 [US1] Change the Compose tests that name the service (FR-001, [research R13](research.md#r13-the-throw-away-container-of-the-compose-tests)):
     - in `tests/compose/lifecycle.py`, `PROBE_SERVICE` becomes `sync-api`, and `run_bootstrap` runs `python -m infrahub_sync.service.bootstrap` in it. A call with `db-bootstrap` keeps the command of that service;
-    - `tests/compose/conftest.py`, `tests/compose/test_credential_leaks.py`, `tests/compose/test_managed_run.py`, and `STORE_SERVICES` and `bootstrap_log` in `tests/compose/test_external_store.py`, which reads the log of `sync-api`;
-    - in `test_up_wait_starts_a_ready_deployment` of `tests/compose/test_lifecycle.py`, the first start returns 0, the worker runs, and `docker compose ps --all` lists no `sync-bootstrap`.
+    - `tests/compose/conftest.py`, `tests/compose/test_credential_leaks.py`, `tests/compose/test_managed_run.py`, and `STORE_SERVICES` and `bootstrap_log` in `tests/compose/test_external_store.py`, which reads the log of `sync-api`.
 
 **Test command**, the second one with [the image and its settings](#rules-for-every-chunk). It starts an Infrahub deployment:
 
@@ -303,6 +303,8 @@ uv run --no-sync pytest -q -rs -m compose tests/compose/test_external_store.py \
 
 **Independent test**: an operator who reads only the documentation repairs a deployment whose Prefect database was lost.
 
+**No page of the user documentation names an alpha release by its version number.** `tests/test_no_pinned_candidate_version.py` refuses a text such as `3.0.0a8` on every page outside the release notes. Write "the last alpha release" instead, for example on the pages that say which product databases are accepted.
+
 - [ ] T027 [US4] Change `docs/docs/deploy/troubleshoot.mdx`: the passages of the plan, and these points of FR-020. Write the tests first, in `tests/compose/test_documentation.py`: the repair command is on this page and on the upgrade page, word for word; the two signs of a lost Prefect database are on this page; and no page names `sync-bootstrap`, except the release notes of 3.0.0a8 and the passage on the removal of the leftover container. The last test passes at the end of the phase (FR-008, FR-009, FR-010, FR-014, FR-020):
     - `docker compose up -d` no longer creates missing objects again. The cases for the repair command are a lost Prefect database, and a deleted bucket, work pool or Prefect deployment, with the two signs of the first case, the same signs for a deleted work pool, and no sign in the health report for a deleted Prefect deployment;
     - after a start that failed and recovered, and after the repair command, the operator runs `docker compose up -d --wait` again;
@@ -319,7 +321,8 @@ uv run --no-sync pytest -q -rs -m compose tests/compose/test_external_store.py \
 **Test command**:
 
 ```bash
-uv run --no-sync pytest -q tests/compose/test_documentation.py
+uv run --no-sync pytest -q tests/compose/test_documentation.py tests/test_no_pinned_candidate_version.py \
+  tests/test_development_stack_docs.py tests/test_task_names_in_docs.py tests/test_service_storage_docs.py
 uv run --no-sync rumdl check docs/docs
 ```
 
@@ -339,10 +342,11 @@ uv run --no-sync rumdl check docs/docs
     - the record states the setup at the start, the lock, the limit of each call without a limit for the whole setup, the order of the steps, the exit when a service does not answer, the refusal of a later version, the schedule match in the background, and the bootstrap command as the repair command;
     - it says which passages of spec 018 it supersedes, and that "the bootstrap job" in ADR 60 and ADR 62 now means the setup. It cites no Slack message, no Jira ticket and no Claude link;
     - the amended records are `dev/adr/0026-the-compose-deployment-takes-an-external-store-credentials-and-ca-from-env.md`, `dev/adr/0028-the-bundled-object-store-runs-from-the-silo-image.md`, `dev/adr/0029-the-development-stack-is-one-compose-file-with-profiles.md`, `dev/adr/0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md` and `dev/adr/0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md`, with the passages that [the specification](spec.md#architecture-decision-records) lists. Their status gets a link to ADR 0077, and keeps the links that it has.
-- [ ] T034 [P] Write `changelog/+remove-sync-bootstrap.removed.md`: the Sync API sets up the deployment, `docker compose up -d` no longer creates missing objects again, an earlier version is refused, the repair command, and `--remove-orphans`. Correct the four fragments that are not released in a stable version yet (FR-020, changelog rule of AGENTS.md):
+- [ ] T034 [P] Write `changelog/+remove-sync-bootstrap.removed.md`: the Sync API sets up the deployment, `docker compose up -d` no longer creates missing objects again, an earlier version is refused, the repair command, and `--remove-orphans`. Correct the five fragments that are not released in a stable version yet (FR-020, changelog rule of AGENTS.md):
     - `changelog/+bootstrap-record.added.md`, which says that the Sync API exits when the record is missing;
     - `changelog/+upgrade-steps.changed.md` and `changelog/+compose-store-credentials-ca.added.md`, which name the container;
-    - `changelog/+prefect-access-boundary.security.md`, line 3, which names the bootstrap job of the Compose deployment.
+    - `changelog/+prefect-access-boundary.security.md`, line 3, which names the bootstrap job of the Compose deployment;
+    - `changelog/+structlog-logging.changed.md`, which names the bootstrap job too. The plan does not list this one.
 
 **Test command**:
 
@@ -368,7 +372,7 @@ uv run --no-sync towncrier build --draft --version 0.0.0
     - `uv run --no-sync invoke tests.tests-unit`;
     - `uv run --no-sync invoke tests.tests-product-store-postgresql`, with the server of [the rules](#rules-for-every-chunk) in `PRODUCT_STORE_TEST_POSTGRESQL_DSN` and in `APPLY_GUARD_TEST_POSTGRESQL_DSN`. It fails when a test skips;
     - `uv run --no-sync invoke docs.docusaurus`, after `pnpm install` in `docs/`.
-- [ ] T037 Build [the image and export its settings](#rules-for-every-chunk) from the last commit. Run `tests/image/test_image_artifact.py`, then the whole Compose suite once. Add `--extra testcontainers` to the `uv sync` command first. The command is `uv run --no-sync pytest -q -rsP -m compose tests/compose --compose-zero-skip`, and the option `P` shows the times that the tests print. Read these values (SC-002, SC-004, SC-005, SC-006):
+- [ ] T037 Build [the image and export its settings](#rules-for-every-chunk) from the last commit. Run the image tests with `uv run --no-sync pytest -q -rs -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py`, as in [testing tiers](../../guidelines/testing-tiers.md), then the whole Compose suite once. Add `--extra testcontainers` to the `uv sync` command first. The command is `uv run --no-sync pytest -q -rsP -m compose tests/compose --compose-zero-skip`, and the option `P` shows the times that the tests print. Read these values (SC-002, SC-004, SC-005, SC-006):
     - SC-002: no line of a setup step after the restart;
     - SC-004: three failure families, no record, and three starts that complete;
     - SC-005: at most 15 s from the start of the process to the failure family;
@@ -434,7 +438,7 @@ After the merge, and only when the user asks for it, the nightly workflow can re
 | FR-018 | T012 | T036 |
 | FR-019 | T017, T031, T032 | T036 |
 | FR-020 | T026, T027, T028, T029, T030, T031, T034 | T036 |
-| SC-001 | T018 | T038, 10 of 10 |
+| SC-001 | T016 | T038, 10 of 10 |
 | SC-002 | T019 | T037 |
 | SC-003 | T020 | T038, 20 of 20 |
 | SC-004 | T024 | T037 |
