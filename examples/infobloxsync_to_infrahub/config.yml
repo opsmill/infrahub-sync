@@ -1,0 +1,107 @@
+---
+name: from-infobloxsync
+source:
+  name: infobloxsync
+  settings:
+    page_size: 1000
+    resources:
+      IpamPrefix/networkcontainer:
+        params:
+          network_view: view-1
+      IpamPrefix/network:
+        params:
+          network_view: view-1
+      IpamRange:
+        params:
+          network_view: view-1
+        allow_empty: true
+      IpamIPAddress:
+        params:
+          network_view: view-1
+        allow_empty: true
+      InfobloxAttribute:
+        allow_empty: true
+destination:
+  name: infrahub
+  settings:
+    url: http://localhost:8000
+schema_mapping:
+  # Existing destination records: read by Infrahub, never requested from WAPI.
+  - name: LocationSite
+    identifiers: [name]
+    fields:
+      - name: name
+  - name: IpamNamespace
+    mapping: networkview
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: name
+  - name: IpamPrefix
+    mapping: networkcontainer
+    identifiers: [ip_namespace, prefix]
+    fields:
+      - name: ip_namespace
+        mapping: network_view
+        reference: IpamNamespace
+      - name: prefix
+        mapping: network
+      - name: member_type
+        static: prefix
+      - name: source_parent
+        mapping: network_container
+  - name: IpamPrefix
+    mapping: network
+    identifiers: [ip_namespace, prefix]
+    transforms:
+      - field: site_key
+        expression: "{{ extattrs.get('ExampleSite', {}).get('value', 'example-site') }}"
+    fields:
+      - name: site
+        mapping: site_key
+        reference: LocationSite
+      - name: ip_namespace
+        mapping: network_view
+        reference: IpamNamespace
+      - name: prefix
+        mapping: network
+      - name: member_type
+        static: address
+      - name: source_parent
+        mapping: network_container
+  - name: IpamRange
+    mapping: range
+    identifiers: [ip_namespace, start, end]
+    fields:
+      - name: ip_namespace
+        mapping: network_view
+        reference: IpamNamespace
+      - name: start
+        mapping: start_addr
+      - name: end
+        mapping: end_addr
+      - name: source_network
+        mapping: network
+        reference: IpamPrefix
+  - name: IpamIPAddress
+    mapping: fixedaddress
+    identifiers: [ip_namespace, address]
+    transforms:
+      - field: address
+        expression: "{{ ipv4addr ~ '/32' }}"
+    fields:
+      - name: ip_namespace
+        mapping: network_view
+        reference: IpamNamespace
+      - name: address
+        mapping: address
+      - name: mac
+        mapping: mac
+  - name: InfobloxAttribute
+    mapping: extensibleattributedef
+    identifiers: [name]
+    fields:
+      - name: name
+        mapping: name
+      - name: value_type
+        mapping: type
