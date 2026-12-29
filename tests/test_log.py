@@ -249,3 +249,17 @@ def test_fallback_handler_prints_nothing_while_the_run_log_bridge_receives_the_l
 
     assert run_logger.lines == [(logging.INFO, f"{LOGGER_NAME} | request failed header=Bearer ***")]
     assert not capsys.readouterr().err
+
+
+def test_the_own_handler_prints_a_line_once_and_gives_none_to_the_root_logger(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The Sync API keeps its format while Prefect has a handler on the root logger, as `caplog` has here."""
+    monkeypatch.setattr(log_module._OWN_HANDLER, "stream", sys.stderr)
+
+    configure_service_logging(own_handler=True)
+    configure_service_logging()
+    structlog.get_logger(LOGGER_NAME).info("bundle written", count=2)
+
+    assert capsys.readouterr().err == "INFO | infrahub-sync | bundle written count=2\n"
+    assert not caplog.records

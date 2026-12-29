@@ -14,12 +14,12 @@ from prefect.settings import get_current_settings
 
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.execution import collect_secret_values
+from infrahub_sync.log import configure_service_logging
 from infrahub_sync.product_store.accounts import DuplicateCredentialError, EnvironmentAccountConflictError
 
 from .adapter_health import adapters_health, log_adapters_at_start
 from .app import create_app
 from .auth import WORKER_ACCOUNT_NAME, StoreAccountResolver, apply_admin_account, apply_worker_account
-from .bootstrap import LOGGER_NAME as SETUP_LOGGER_NAME
 from .bootstrap import BootstrapError, ensure_setup
 from .config_routes import ConfigurationRoutes
 from .credential_crypto import CredentialCipher
@@ -83,7 +83,9 @@ if TYPE_CHECKING:
 # is refused with ``schedule-setting-not-available``.
 DELIVERED_SCHEDULE_WRITE_TARGETS: frozenset[str] = frozenset({"branch-review", "default-branch"})
 
-logger = structlog.get_logger(__name__)
+# Named, not `__name__`: under `python -m`, this module is `__main__`, which is outside the
+# `infrahub_sync` package logger, so its lines would not get the format of the other ones.
+logger = structlog.get_logger("infrahub_sync.service.serve")
 
 
 class _ClientPerCallOrchestration:
@@ -386,6 +388,9 @@ def build_process_service(*, start_check: Any = check_bootstrap_record) -> Starl
     and ``INFRAHUB_SYNC_WORKER_TOKEN`` are required here, and they are checked before anything is
     built, so a refused start opens no database.
 
+    From here on, the process prints its log lines through a handler of its own, because the import of
+    the setup loads the part of Prefect that adds a handler to the root logger.
+
     ``start_check`` receives the work pool. An ASGI server passes none, and gets the check that only
     reads the bootstrap record; ``main`` passes the one that runs the setup (spec 041, FR-016).
 
@@ -399,6 +404,7 @@ def build_process_service(*, start_check: Any = check_bootstrap_record) -> Starl
         StartRefusedError: when the bootstrap record does not name this version and work pool.
         BootstrapError: when ``start_check`` runs the setup and a step of it fails.
     """
+    configure_service_logging(own_handler=True)
     credential_settings()
     return build_service(start_check=start_check)
 
@@ -408,17 +414,14 @@ def main() -> None:
 
     Prefect workers are separate processes. A start without ``INFRAHUB_SYNC_ENCRYPTION_KEY`` or
     ``INFRAHUB_SYNC_WORKER_TOKEN``, or with a value that is not accepted, exits with a message that
-    names the variable. A failed setup exits with status 1 after one line with its failure family,
-    in the form of the bootstrap command.
+    names the variable. A failed setup exits with status 1 after the line ``refused: <failure family>``.
     """
     try:
         app = build_process_service(start_check=ensure_setup)
     except (TrustStoreError, AccountSettingsError, HealthSettingsError, StartRefusedError) as error:
         raise SystemExit(str(error)) from None
     except BootstrapError as error:
-        # The logger of the setup, not `logger`: under `python -m`, this module is `__main__`, which is
-        # outside the package logger that the service logging configures.
-        structlog.get_logger(SETUP_LOGGER_NAME).error("refused: %s", error.family)
+        logger.error("refused: %s", error.family)  # noqa: TRY400 - the family is the whole report.
         raise SystemExit(1) from None
     uvicorn.run(app, host=os.environ.get("INFRAHUB_SYNC_SERVICE_HOST", "127.0.0.1"), port=8000)
 

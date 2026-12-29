@@ -11,7 +11,9 @@ because the handlers above read only the message. A value that must be redacted 
 redacted with the rest of the line.
 
 `configure_structlog` runs when `infrahub_sync` is imported. `configure_service_logging` is
-the standard `logging` half for the service processes; each of them calls it at start.
+the standard `logging` half for the service processes; each of them calls it at start. The worker
+and the bootstrap command print their lines through the handler that Prefect adds to the root
+logger. The Sync API prints its lines through a handler of its own, in `SERVICE_LOG_FORMAT`.
 """
 
 from __future__ import annotations
@@ -61,6 +63,9 @@ class _FallbackHandler(logging.StreamHandler):
 # import the flows or the workers of Prefect, whose import adds a handler to the root logger.
 _FALLBACK_HANDLER = _FallbackHandler()
 _FALLBACK_HANDLER.setFormatter(logging.Formatter(SERVICE_LOG_FORMAT))
+# The handler of the Sync API. It prints every line, also when Prefect adds a handler to the package logger.
+_OWN_HANDLER = logging.StreamHandler()
+_OWN_HANDLER.setFormatter(logging.Formatter(SERVICE_LOG_FORMAT))
 
 
 def _render_value(value: object) -> str:
@@ -138,15 +143,22 @@ def configure_structlog() -> None:
     )
 
 
-def configure_service_logging() -> None:
+def configure_service_logging(*, own_handler: bool = False) -> None:
     """Report the package's INFO lines in a service process.
 
     Importing Prefect sets the root logger to a level that drops INFO before a service's
     `main` runs, so the package logger gets its own level. A level already at INFO or lower
     is kept. One standard-error handler is added when no handler would print the lines; it
     prints a line only while no other handler receives it.
+
+    With `own_handler`, the package logger prints its lines in `SERVICE_LOG_FORMAT` and gives none to
+    the root logger, so the handler that Prefect adds there changes no line and repeats none. A later
+    call without it keeps this.
     """
     package_logger = logging.getLogger(PACKAGE_LOGGER_NAME)
+    if own_handler:
+        package_logger.addHandler(_OWN_HANDLER)
+        package_logger.propagate = False
     if package_logger.getEffectiveLevel() > logging.INFO:
         package_logger.setLevel(logging.INFO)
     if not package_logger.hasHandlers():

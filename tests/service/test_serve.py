@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
-import subprocess  # noqa: S404 - the start of the real process, with a fixed command.
+import re
+import subprocess  # noqa: S404 - the start of a real process, with a fixed command.
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
@@ -16,7 +19,8 @@ pytest.importorskip("fastapi")
 from infrahub_sync.product_store import local_product_projection
 from infrahub_sync.service import serve
 from infrahub_sync.service.bootstrap import OBJECT_STORE_ACCESS_REFUSED, BootstrapError
-from infrahub_sync.service.health import DEPENDENCY_NAMES, Check, HealthChecker
+from infrahub_sync.service.compatibility import installed_server_version
+from infrahub_sync.service.health import DEPENDENCY_NAMES, HealthChecker
 from infrahub_sync.service.serve import HealthSettingMissingError, health_checks
 from infrahub_sync.service.settings import (
     ADMIN_ACCOUNT_PASSWORD_ENV,
@@ -27,12 +31,17 @@ from infrahub_sync.service.settings import (
     WORKER_TOKEN_ENV,
     HealthSettingsError,
 )
-from infrahub_sync.service.storage import DATABASE_URL_ENV, S3_BUCKET_ENV, S3_ENDPOINT_ENV
+from infrahub_sync.service.storage import DATABASE_URL_ENV, S3_BUCKET_ENV, S3_ENDPOINT_ENV, S3_REGION_ENV
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY_BASE64, set_process_start_settings
-from tests.service.setup_database import DATABASE_PASSWORD_CANARY, PREFECT_URL, SETUP_SETTINGS
+from tests.service.serve_process import RECORD_MATCHES, SETUP_NEEDED
+from tests.service.setup_database import SETUP_SETTINGS
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from infrahub_sync.service.health import Check
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+VERSION = installed_server_version()
+CLOSED_PREFECT_URL = "http://127.0.0.1:1/api"
 
 
 async def _run(check: Check) -> None:
@@ -146,8 +155,10 @@ def test_main_reports_a_failed_setup_in_one_line_and_starts_no_server(
         raise BootstrapError(OBJECT_STORE_ACCESS_REFUSED)
 
     monkeypatch.setattr(serve, "ensure_setup", refuse)
+    # The Sync API gives no line to the root logger, where `caplog` reads.
+    logging.getLogger("infrahub_sync").addHandler(caplog.handler)
 
-    with caplog.at_level("INFO"), pytest.raises(SystemExit) as stopped:
+    with pytest.raises(SystemExit) as stopped:
         serve.main()
 
     assert stopped.value.code == 1
@@ -156,33 +167,85 @@ def test_main_reports_a_failed_setup_in_one_line_and_starts_no_server(
     assert start == []
 
 
-def test_a_process_whose_setup_fails_prints_its_failure_family_once_and_ends_with_status_1() -> None:
-    """The real process: `python -m` gives this module another logger name, which only a process shows."""
-    settings = {
+def _start_process(arguments: list[str], home: Path, settings: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run one Sync API process that reaches no service, with no setting of the host."""
+    environment = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "PREFECT_HOME": str(home / "prefect"),
+        "PYTHONPATH": str(REPO_ROOT),
         **SETUP_SETTINGS,
-        "PREFECT_API_URL": PREFECT_URL,
+        # Port 1 on loopback refuses at once.
+        S3_ENDPOINT_ENV: "http://127.0.0.1:1",
+        S3_REGION_ENV: "us-east-1",
+        # Without keys, the S3 client asks the network for temporary ones.
+        "AWS_ACCESS_KEY_ID": "process-test-access-key",
+        "AWS_SECRET_ACCESS_KEY": "process-test-secret-key",
         ADMIN_ACCOUNT_PASSWORD_ENV: "start-of-process-password-0001",
         ENCRYPTION_KEY_ENV: TEST_ENCRYPTION_KEY_BASE64,
         WORKER_TOKEN_ENV: "worker-token-of-the-process-test-01",
+        **settings,
     }
-
-    ended = subprocess.run(  # noqa: S603 - a fixed command.
-        [sys.executable, "-m", "infrahub_sync.service.serve"],
-        env={**os.environ, **settings},
+    return subprocess.run(  # noqa: S603 - a fixed command.
+        [sys.executable, "-m", *arguments],
+        env=environment,
+        cwd=home,
         capture_output=True,
         text=True,
         check=False,
         timeout=120,
     )
 
+
+def test_a_process_whose_setup_fails_prints_its_failure_family_once_and_ends_with_status_1(tmp_path: Path) -> None:
+    ended = _start_process(["infrahub_sync.service.serve"], tmp_path, {"PREFECT_API_URL": CLOSED_PREFECT_URL})
+
     assert ended.returncode == 1
-    output = ended.stdout + ended.stderr
-    (line,) = [line for line in output.splitlines() if "product-store-unavailable" in line]
-    assert line.endswith("refused: product-store-unavailable")
-    assert "ERROR" in line
-    assert "Traceback" not in output
-    holds_the_password = DATABASE_PASSWORD_CANARY in output
-    assert not holds_the_password
+    assert ended.stdout + ended.stderr == "ERROR | infrahub-sync | refused: product-store-unavailable\n"
+
+
+@pytest.mark.parametrize(
+    ("kind", "settings", "first_lines"),
+    [
+        pytest.param(
+            SETUP_NEEDED,
+            {"PREFECT_API_URL": CLOSED_PREFECT_URL},
+            [
+                "INFO | infrahub-sync | bucket created",
+                "INFO | infrahub-sync | object store refuses a second create-only write",
+                "INFO | infrahub-sync | work pool created",
+                "INFO | infrahub-sync | product schema converged; the configuration registry is the operator's to fill",
+                "INFO | infrahub-sync | deployment applied",
+                "INFO | infrahub-sync | scheduled runs requested from the task manager",
+                f"INFO | infrahub-sync | bootstrap recorded for Sync version {VERSION} and work pool team-pool",
+            ],
+            id=SETUP_NEEDED,
+        ),
+        pytest.param(
+            RECORD_MATCHES,
+            # Without the address of Prefect, which only a setup requires, and without a server that Prefect starts.
+            {"PREFECT_SERVER_ALLOW_EPHEMERAL_MODE": "false"},
+            [
+                f"INFO | infrahub-sync | bootstrap record matches Sync version {VERSION} and work pool team-pool",
+                # The start module logs this one: under `python -m`, its module name is `__main__`.
+                "WARNING | infrahub-sync | health check has no usable setting component=task_manager",
+            ],
+            id=RECORD_MATCHES,
+        ),
+    ],
+)
+def test_a_process_prints_each_line_once_in_the_documented_format(
+    tmp_path: Path, kind: str, settings: dict[str, str], first_lines: list[str]
+) -> None:
+    """The format of `docs/docs/deploy/observe/logs.mdx` holds before, during and after the setup (spec 041)."""
+    ended = _start_process(["tests.service.serve_process", kind, str(tmp_path / "product")], tmp_path, settings)
+
+    assert ended.returncode == 0, ended.stderr
+    lines = (ended.stdout + ended.stderr).splitlines()
+    assert lines[: len(first_lines)] == first_lines
+    assert any("health check failed component=database" in line for line in lines)
+    assert [line for line in lines if not re.fullmatch(r"(INFO|WARNING|ERROR) \| infrahub-sync \| \S.*", line)] == []
+    assert len(lines) == len(set(lines))
 
 
 @pytest.mark.parametrize(
