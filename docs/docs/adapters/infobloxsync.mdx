@@ -262,9 +262,9 @@ range filtered by a nonexistent network can return 400 rather than an empty list
 
 The checked-in example contains generated models and an offline template renderer.
 Offline rendering verifies the mapping contract with local schema definitions;
-normal `generate` still needs an authorized Infrahub schema endpoint. Verify the
-destination URL and obtain approval before connecting or writing. The example's
-README explains the distinction and the live regeneration command.
+normal `generate` reads the schema from a running Infrahub. Verify the
+destination URL and branch before you run `sync`. The example's README explains
+the distinction and the command that regenerates the models.
 
 The automated round trip loads the shipped configuration and generated models,
 reads shortened captures, writes only to an in-memory destination, and checks
@@ -277,4 +277,4 @@ because its current destination model does not delete them.
 - EA definitions are collection reads; reading one by `_ref` was rejected in the captured contract.
 - Container roots are detected locally; a server filter `network_container=/` is rejected.
 - Other WAPI versions, expiry-specific responses and naturally observed throttling need additional validation.
-- Destination schema loading, live regeneration and live synchronization require separate authorization.
+- Ranges and extensible attribute definitions are tested with captured responses, not with a live synchronization.

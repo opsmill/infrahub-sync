@@ -301,7 +301,7 @@ Documentation sources: [general WAPI GET](https://ipam.illinois.edu/wapidoc/inde
 
 ## Requirements
 
-This is the single numbered requirements table for the final audit. `E1`–`E6` refer to the exact behavior entries in the endpoint table; `All E` means those six entries, not other WAPI endpoints. The acceptance and result/evidence columns record the implementation audit. Partly met rows identify outstanding capture or external validation limits; they do not claim live validation. FR-044 is retired by approved D3 and deliberately absent; the remaining audit IDs are unchanged.
+This is the single numbered requirements table for the final audit. `E1`–`E6` refer to the exact behavior entries in the endpoint table; `All E` means those six entries, not other WAPI endpoints. The acceptance and result/evidence columns record the implementation audit. Partly met rows identify outstanding capture or external validation limits. The live run is described under Validation and remaining limits. FR-044 is retired by approved D3 and deliberately absent; the remaining audit IDs are unchanged.
 
 | ID | Requirement | Source | Test / acceptance evidence | Result | Implementation evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -407,7 +407,8 @@ services and optional SDK skips are unrelated to this adapter.
 | `uv run invoke docs.generate` | Passed |
 | `uv run invoke docs.docusaurus` | Blocked: `pnpm: command not found` |
 | `uv run python examples/infobloxsync_to_infrahub/render_offline.py` | Passed; uses the packaged generator templates |
-| Live example `generate`, `diff` and destination reread | Not run; require external systems |
+| Live `generate`, `diff`, `sync` and second `diff` with a separate project configuration | Passed on 2026-12-29 at `a3a5513d`; the second diff reported no differences |
+| Live run of the shipped example | Not run |
 | `changelog/+infobloxsync.added.md`, adapter lists and sidebar | Present |
 | `git diff --check` and adapter-only changed-path audit | Passed |
 
@@ -415,8 +416,11 @@ Normal CLI generation fetches the Infrahub schema API and needs a running
 endpoint, credentials and the loaded example schema. The offline renderer uses
 an explicitly expanded minimal schema and verifies the template/mapping
 contract; it does not validate a deployed schema. No source or destination
-service was contacted during automated validation. A live second diff after
-destination reread remains unverified.
+service was contacted during automated validation.
+
+The live run read WAPI 2.13.9 and wrote to Infrahub 1.12.5. It created network
+views, networks, network containers and fixed addresses without errors. Ranges,
+extensible attribute definitions and the shipped example were not part of it.
 
 Capture gaps remain for expiry-specific errors, EA lists/DATE/URL values,
 populated view/range EAs and a direct network-root row. Fault injection is not

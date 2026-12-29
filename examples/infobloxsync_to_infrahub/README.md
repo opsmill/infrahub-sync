@@ -3,8 +3,8 @@
 The source reads all six supported collections. Network containers and networks
 share `IpamPrefix`, with equal namespace/prefix identifiers. `view-1` is an invented
 scope: change the per-entry filter for your environment. The example uses the
-existing `IpamNamespace` generic implementation; load `schema.yml` only through
-your normal, approved schema workflow. No schema or node is changed by `list`.
+existing `IpamNamespace` generic implementation; load `schema.yml` into
+Infrahub before the first run. `infrahub-sync list` changes no schema or node.
 
 Set `INFOBLOX_URL`, `INFOBLOX_USERNAME`, `INFOBLOX_PASSWORD` and the normal Infrahub
 environment settings through your secret manager. Do not put their values in the
@@ -18,10 +18,10 @@ no connection and is reproducible with:
 uv run python examples/infobloxsync_to_infrahub/render_offline.py
 ```
 
-Normal `infrahub-sync generate` calls Infrahub's schema API. It requires an
-authorized running Infrahub endpoint, credentials and the loaded example schema;
-offline rendering does not verify that deployed schema. With those available,
-and only when their use is authorized, regenerate and review the result:
+Normal `infrahub-sync generate` calls Infrahub's schema API. It requires a
+running Infrahub, credentials and the loaded example schema; offline rendering
+does not verify that deployed schema. With those available, regenerate and
+review the result:
 
 ```bash
 uv run infrahub-sync generate --name from-infobloxsync --directory examples/infobloxsync_to_infrahub/
