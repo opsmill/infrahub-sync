@@ -63,7 +63,7 @@ research R8 on 2026-12-08 (constitution 4.1.0).
 | `branch` | text, nullable | The Infrahub branch of the request; null for the declared branch and for `destination=true`. |
 | `page_offset`, `page_limit` | integers | The page of findings that the request asked for. |
 | `state` | `queued`, `running`, `done`, `failed` | `queued` to `running` at claim, then `done` or `failed`. |
-| `created_at`, `claimed_at`, `claim_expires_at`, `ended_at` | timestamps | The claim ends ten minutes after `claimed_at`; a running job whose claim expired is failed with `check_expired` when it is read. |
+| `created_at`, `claimed_at`, `claim_expires_at`, `ended_at` | timestamps | The claim ends ten minutes after `claimed_at`; a running job whose claim expired is failed with `check_expired` when it is read. Once the flow run of a replaced job ends, `claim_expires_at` is the time of the replacement, also when no worker claimed the job ([ADR 0076](../../adr/0076-an-account-can-have-five-destination-checks-that-have-not-ended.md)). |
 | `claiming_worker_id`, `flow_run_id`, `verifier` | text, nullable | The worker execution that claimed the job, and the verifier of its proof (spec 032 FR-004). Never the proof. |
 | `result` | JSON text, nullable | The findings, `destination_schema_fingerprint` and, for a package, `destination_read`, `name` and `declared_content`: the body of the synchronous answer before paging. |
 | `failure` | text, nullable | `replaced`, `adapter_unavailable`, `credential_unavailable`, `check_expired`, `orchestration_unavailable` or `internal_error`. |

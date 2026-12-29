@@ -1516,8 +1516,9 @@ number. The Sync API refuses the next request that starts a destination check wi
 - A check counts until its flow run ends. A new check does not stop the flow run of the check that it
   replaces, so the replaced check still counts until that flow run ends.
 - A check counts for at most ten minutes after it was queued, or, once a sync worker claimed it, for at
-  most ten minutes after the claim. A check that no sync worker claims therefore stops counting after
-  ten minutes.
+  most ten minutes after the claim. A check that no sync worker claims, or whose read lasts longer,
+  therefore stops counting before its flow run ends. More than five reads of one account can then run at
+  the same time.
 - The answer has no `Retry-After` header. Read the state of the earlier checks with
   `GET /configs/checks/{check_id}`. When one of them is `done`, or `failed` with a failure other than
   `replaced`, send the request again.

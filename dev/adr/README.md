@@ -255,7 +255,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   that an earlier build created is created again. Supersedes 0037; amends 0052 and 0056, and the
   approval parts of 0027, 0029, 0033, 0036, 0038, 0046, 0050, 0057 and 0066.
 - [0072 — Destination adapters read their schema through a class method](0072-destination-adapters-read-their-schema-through-a-class-method.md)
-  — **amended by 0076** — why a destination adapter outside Sync reads its schema with the class method `read_destination_schema`, why
+  — **amended by 0076, which is proposed** — why a destination adapter outside Sync reads its schema with the class method `read_destination_schema`, why
   its declaration states the yes/no field `destination_schema_read`, why that field sets schema validation in the
   Sync API without a schema-read function, why the peer resolver is a Protocol that names no adapter, and why the
   destination check of the configuration page is a worker job for every destination. It amends constitution
@@ -276,7 +276,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   that the product owner confirmed. Its amendment of 2026-12-23 divides a small write tier between the parallel
   requests. Supersedes 0012; amends 0027 and 0074.
 - [0076 — An account can have five destination checks that have not ended](0076-an-account-can-have-five-destination-checks-that-have-not-ended.md)
-  — why the Sync API answers the next destination check of an account with `429 destination-check-limit`, why the
+  — **proposed, not confirmed yet** — why the Sync API answers the next destination check of an account with `429 destination-check-limit`, why the
   limit is on the checks that have not ended and not on how often they start, why it applies to each account and
   not to the whole site, and until when a check counts. Amends 0072.
 

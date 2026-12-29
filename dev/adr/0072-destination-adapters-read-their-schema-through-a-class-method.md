@@ -3,8 +3,8 @@
 **Status**: Accepted. The destination check as a worker job was accepted on 2026-12-08, with the product owner's
 amendment of constitution principle VI to version 4.1.0. Amends
 [ADR 0057](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md). Amended by
-[ADR 0076](0076-an-account-can-have-five-destination-checks-that-have-not-ended.md), which limits the destination checks
-of one account.
+[ADR 0076](0076-an-account-can-have-five-destination-checks-that-have-not-ended.md), which is proposed and limits the
+destination checks of one account.
 **Date**: 2026-12-08, amended 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-sync-configuration-names-and-adr-0054))
 **Source**: `dev/specs/036-write-non-infrahub-destinations/spec.md` (FR-003, FR-005, FR-006, FR-022, FR-024),
 `dev/specs/036-write-non-infrahub-destinations/research.md` (R1, R2, R4, R8),
