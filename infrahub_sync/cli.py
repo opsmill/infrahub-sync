@@ -375,20 +375,15 @@ def generate(
         else:
             sync_instance.adapters_path = adapter_path
 
-    # Check if the destination is infrahub
-    infrahub_address = ""
-    # Determine if infrahub is in source or destination
-    # We are using the destination as the "constraint", if there is 2 infrahubs instance
+    # Read the schema of the destination when both sides are Infrahub. When no side is named
+    # "infrahub", the SDK builds its whole configuration from its environment variables.
     sdk_config = None
-    if sync_instance.destination.name == "infrahub" and sync_instance.destination.settings:
-        infrahub_address = sync_instance.destination.settings.get("url") or ""
-        sdk_config = get_infrahub_config(settings=sync_instance.destination.settings, branch=branch)
-    elif sync_instance.source.name == "infrahub" and sync_instance.source.settings:
-        infrahub_address = sync_instance.source.settings.get("url") or ""
-        sdk_config = get_infrahub_config(settings=sync_instance.source.settings, branch=branch)
+    for side in (sync_instance.destination, sync_instance.source):
+        if side.name == "infrahub":
+            sdk_config = get_infrahub_config(settings=side.settings or {}, branch=branch)
+            break
 
-    # Initialize InfrahubClientSync if address and config are available
-    client = InfrahubClientSync(address=infrahub_address, config=sdk_config)
+    client = InfrahubClientSync(config=sdk_config)
 
     try:
         schema = client.schema.all()

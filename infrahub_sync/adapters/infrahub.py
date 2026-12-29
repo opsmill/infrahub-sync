@@ -132,6 +132,18 @@ def _positive_int_setting(settings: Mapping[str, Any], name: str) -> int | None:
     return value
 
 
+def resolve_address_and_token(settings: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """Return the address and the API token of Infrahub, each None when it is not found.
+
+    An environment variable takes precedence over the setting; an empty one counts as not set.
+    The adapter and `infrahub-sync generate` both use this function, so `generate` reads the
+    schema of the Infrahub that `diff` and `sync` use.
+    """
+    address = os.environ.get("INFRAHUB_ADDRESS") or os.environ.get("INFRAHUB_URL") or settings.get("url")
+    token = os.environ.get("INFRAHUB_API_TOKEN") or settings.get("token")
+    return address or None, token or None
+
+
 def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     """Return the SDK configuration of the page size and of the number of concurrent page reads.
 
@@ -1021,8 +1033,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         self.config = config
 
         settings = adapter.settings or {}
-        infrahub_url = os.environ.get("INFRAHUB_ADDRESS") or os.environ.get("INFRAHUB_URL") or settings.get("url")
-        infrahub_token = os.environ.get("INFRAHUB_API_TOKEN") or settings.get("token")
+        infrahub_url, infrahub_token = resolve_address_and_token(settings)
         infrahub_branch = settings.get("branch") or branch
         verify_ssl = settings.get("verify_ssl")
 
@@ -1030,7 +1041,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             msg = "Both url and token must be specified!"
             raise ValueError(msg)
 
-        sdk_config: dict[str, Any] = {"timeout": 60, "api_token": infrahub_token}
+        # The address is set here too: without it, the SDK reads INFRAHUB_ADDRESS and refuses an empty one.
+        sdk_config: dict[str, Any] = {"address": infrahub_url, "timeout": 60, "api_token": infrahub_token}
         if infrahub_branch:
             sdk_config["default_branch"] = infrahub_branch
         if verify_ssl is not None:
