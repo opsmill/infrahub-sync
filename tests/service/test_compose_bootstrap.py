@@ -909,8 +909,14 @@ def _refused_in_time() -> bool:
     return time.monotonic() - started < 5
 
 
+def _bootstrap_lines(caplog: pytest.LogCaptureFixture, level: str) -> list[str]:
+    """Return the lines of one level that the bootstrap itself logged."""
+    records = [record for record in caplog.records if record.name == bootstrap.LOGGER_NAME]
+    return [record.getMessage() for record in records if record.levelname == level]
+
+
 def _refusal_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+    return _bootstrap_lines(caplog, "ERROR")
 
 
 def test_a_work_pool_step_that_does_not_end_is_ended_at_its_limit(
@@ -1059,7 +1065,7 @@ _LINES = [
 
 
 def _step_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [record.getMessage() for record in caplog.records if record.levelname == "INFO"]
+    return _bootstrap_lines(caplog, "INFO")
 
 
 def test_each_step_logs_its_line_in_the_order_of_the_steps(
@@ -1170,6 +1176,7 @@ def test_a_failed_request_for_temporary_keys_logs_no_address(
         "AWS_WEB_IDENTITY_TOKEN_FILE": str(tmp_path / "token"),
         "AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/infrahub-sync",
         "AWS_ENDPOINT_URL_STS": "http://127.0.0.1:1",
+        "INFRAHUB_SYNC_S3_ENDPOINT_URL": "http://127.0.0.1:1",
         "INFRAHUB_SYNC_S3_REGION": "eu-west-1",
         "INFRAHUB_SYNC_S3_BUCKET": BUCKET,
     }

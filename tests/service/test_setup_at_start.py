@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from typing import Self
 
     from prefect.client.schemas.actions import DeploymentUpdate
+    from prefect.settings import Setting
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CREDENTIAL_CANARY = "setup-hash-credential-canary"
@@ -236,15 +237,23 @@ def test_the_hash_covers_the_deployment_that_the_setup_applies(
         "AWS_SECRET_ACCESS_KEY",
         "AWS_SESSION_TOKEN",
         "INFRAHUB_SYNC_DATABASE_URL",
-        "PREFECT_API_AUTH_STRING",
-        "PREFECT_API_KEY",
         "INFRAHUB_SYNC_SESSION_IDLE_SECONDS",
     ],
 )
 def test_a_credential_or_the_idle_period_does_not_change_the_hash(name: str) -> None:
     """A rotated key must not run the setup again, and must not be stored in any form."""
-    with temporary_settings({PREFECT_API_AUTH_STRING: CREDENTIAL_CANARY, PREFECT_API_KEY: CREDENTIAL_CANARY}):
-        assert _hash({**SETTINGS, name: CREDENTIAL_CANARY}) == _hash(SETTINGS)
+    assert _hash({**SETTINGS, name: CREDENTIAL_CANARY}) == _hash(SETTINGS)
+
+
+@pytest.mark.parametrize("setting", [PREFECT_API_AUTH_STRING, PREFECT_API_KEY], ids=["auth-string", "api-key"])
+def test_a_prefect_credential_does_not_change_the_hash(setting: Setting, hashed: list[dict[str, Any]]) -> None:
+    """Prefect holds its credentials in its own settings, next to the address that the hash covers."""
+    without = _hash(SETTINGS)
+
+    with temporary_settings({setting: CREDENTIAL_CANARY}):
+        assert _hash(SETTINGS) == without
+
+    assert CREDENTIAL_CANARY not in repr(hashed)
 
 
 @pytest.mark.parametrize(
