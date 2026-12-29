@@ -1,0 +1,19 @@
+dev/specs/041-remove-sync-bootstrap/alignment-check.md
+  s_f9fdd3e7d3a3ef::t_2f1a50ed5bde7e 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "19c79ec3b1efc7193942d5c10db691c49f7579fd",
+  "prompts": {},
+  "sessions": {
+    "s_f9fdd3e7d3a3ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aprep-tasks-3918871f46257b38",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
