@@ -702,9 +702,13 @@ def _services(database: SetupDatabase, monkeypatch: pytest.MonkeyPatch) -> _Serv
     monkeypatch.setattr(bootstrap, "get_client", lambda: services)
     monkeypatch.setattr(bootstrap, "apply_deployment", services.apply_deployment)
     monkeypatch.setattr(bootstrap, "PrefectOrchestration", lambda _client: services)
-    monkeypatch.setattr(
-        bootstrap, "service_product_projection", lambda **_connect: local_product_projection(database.path.parent)
-    )
+
+    def converge_product_schema(**_connect: object) -> object:
+        if "product schema" in services.during:
+            services.during["product schema"]()
+        return local_product_projection(database.path.parent)
+
+    monkeypatch.setattr(bootstrap, "service_product_projection", converge_product_schema)
     return services
 
 
@@ -960,15 +964,28 @@ def test_a_wait_that_ends_without_the_lock_and_without_a_match_ends_the_start(
 
 @pytest.mark.parametrize(
     ("last_request", "sent"),
-    [("delete object", 4), ("create work pool", 6), ("apply deployment", 7), ("create scheduled runs", 8)],
+    [
+        ("delete object", 4),
+        ("create work pool", 6),
+        # The step that comes next deletes the scheduled runs of the deployment.
+        ("product schema", 6),
+        ("apply deployment", 7),
+        ("create scheduled runs", 8),
+    ],
 )
-def test_a_lost_session_ends_the_setup_before_the_next_step(
-    last_request: str, sent: int, database: SetupDatabase, services: _Services, caplog: pytest.LogCaptureFixture
+def test_a_lost_session_ends_the_setup_before_the_next_step(  # noqa: PLR0913, PLR0917 - two values and four fixtures.
+    last_request: str,
+    sent: int,
+    database: SetupDatabase,
+    services: _Services,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     def end_the_session() -> None:
         database.lost = True
 
     services.during[last_request] = end_the_session
+    monkeypatch.setattr(bootstrap, "write_bootstrap_record", lambda *_arguments: pytest.fail("the record was written"))
 
     with caplog.at_level("DEBUG"), pytest.raises(BootstrapError) as refusal:
         ensure_setup("team-pool")

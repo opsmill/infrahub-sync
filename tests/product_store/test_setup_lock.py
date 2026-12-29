@@ -1,9 +1,9 @@
 """The lock of the setup on a PostgreSQL server (spec 041, FR-007, FR-008, FR-009, FR-012).
 
-The product database, its sessions and its locks are real. The object store and Prefect are
-replaced by functions that record each step, so a test can hold a setup in the middle of one.
-Two processes are two threads here: each one has a PostgreSQL session of its own, and PostgreSQL
-grants the lock to a session.
+The product database, its sessions, its locks and the schema step are real. The object store and
+Prefect are replaced. Each step is recorded, so a test can hold a setup in the middle of one. Two
+processes are two threads here: each one has a PostgreSQL session of its own, and PostgreSQL grants
+the lock to a session.
 
 Every case needs a server at ``PRODUCT_STORE_TEST_POSTGRESQL_DSN`` (``-m integration``), and works in a
 generated schema; see ``tests/product_store/postgresql_isolation``. The number of the lock contains
@@ -42,6 +42,7 @@ from infrahub_sync.product_store.models import BootstrapRecord
 from infrahub_sync.service import bootstrap
 from infrahub_sync.service.bootstrap import BootstrapError, compute_setup_hash, connect_for_setup, ensure_setup
 from infrahub_sync.service.compatibility import installed_server_version
+from infrahub_sync.service.storage import service_product_projection
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ SETTINGS = {
     "AWS_ACCESS_KEY_ID": "setup-key",
     "AWS_SECRET_ACCESS_KEY": "setup-secret",
 }
-STEPS = ["object store", "work pool", "deployment", "scheduled runs"]
+STEPS = ["object store", "work pool", "product schema", "deployment", "scheduled runs"]
 # How long a test waits for another thread, in seconds.
 TIME_LIMIT = 30.0
 SHORT_WAIT = 0.5
@@ -159,6 +160,12 @@ def _deployment(_postgresql_schema: IsolatedSchema, monkeypatch: pytest.MonkeyPa
 
         return answer
 
+    def converge_product_schema(**connect: Any) -> object:  # noqa: ANN401 - the arguments of the replaced function.
+        projection = service_product_projection(**connect)
+        deployment.step("product schema")
+        return projection
+
+    monkeypatch.setattr(bootstrap, "service_product_projection", converge_product_schema)
     monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: object())
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments: None)
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: deployment.step("object store") or False)
