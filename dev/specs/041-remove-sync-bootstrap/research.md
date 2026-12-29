@@ -161,11 +161,21 @@ only advantage is that it would end the two cases above earlier.
 (20 s start period and 30 checks of 5 s). A start reaches such a sum only when each call ends just before its limit.
 
 - The 114 statements are 90 of the schema step, counted on an empty PostgreSQL database, and 24 on the session of the
-  lock, counted from this design. The schema step makes a second attempt after a deadlock or a duplicate catalog entry.
+  lock, counted from this design.
+- The sum counts one attempt of the schema step. After a deadlock or a duplicate catalog entry, this step makes a second
+  attempt, with a third connection and 90 more statements.
 - The five object store requests are the check of the bucket, its creation, two writes and one deletion.
 - A deployment that gets temporary object store keys for a role sends one more request, with the same limit of 27 s.
 - Name resolution, and a PostgreSQL server that stops in the middle of a statement, have no limit
   ([R4](#r4-each-call-has-its-own-time-limit-and-nothing-ends-the-setup-as-a-whole)).
+
+**The calls before the lock**, with what limits each of them:
+
+- the first connection to PostgreSQL: 5 s;
+- the first read of the record and of the hash, and the read-only check for an earlier build: 40 s for each statement;
+- the lookup of the name `object-store`: no limit of Infrahub Sync, and 10.0 s with a DNS server that never answers (R4);
+- the creation of the S3 client. Without any key in the settings, boto3 asks the metadata service of a virtual machine at
+  this point. Measured: 2.1 s, on macOS and in a container.
 
 **Measured duration of the steps**, on a private Prefect server with its database on PostgreSQL:
 
@@ -216,13 +226,14 @@ its own limits, which were not measured. The clients that serve runs keep their 
 The first call that reaches its limit ends the start. The service is reported after:
 
 - PostgreSQL that does not answer: 5 s. A statement that is blocked in PostgreSQL: 40 s.
-- An object store that does not answer: 27 s, or 54 s when it stops after the check of the bucket, because the setup then
-  also tries to delete its check object. When its name does not resolve: 31.0 s and 61.8 s (measured, R4).
+- An object store that does not answer: 27 s. When its name does not resolve: 31.0 s and 61.8 s (measured, R4). When the
+  store stops after the check of the bucket, these values double, because the setup also tries to delete its check object.
 - Prefect that does not answer: 10 s in the work pool step, and 30 s in the deployment step. The request to create the
   scheduled runs does not end the start.
 
-Before that, the process can wait up to 35 s for the lock. The highest of these values, 61.8 s, the 35 s and the 6 s of
-the other steps give about 103 s, which is below 170 s (calculated).
+Before that, the process can wait up to 35 s for the lock. With this wait and the 6 s of the other steps, a service that
+never answers is reported after about 103 s at most (61.8 + 35 + 6). When name resolution stops after the check of the
+bucket, the start takes about 165 s (2 x 61.8 + 35 + 6). Both values were calculated, and are below 170 s.
 
 ### What an operator views when a start needs more than 170 s
 

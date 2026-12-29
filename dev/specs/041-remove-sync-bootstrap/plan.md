@@ -16,8 +16,9 @@ and runs none on an ordinary restart.
   the setup, reads the record a second time, and writes the record and the hash. A process that lost the session
   cannot write the record.
 - **Time**: each call has its own time limit, and the setup as a whole has none. A process waits up to 35 s for the lock.
-  When the wait ends, it reads the record once more, and otherwise exits and starts again. A start in which one service
-  does not answer ends before the 170 s of the Compose health check.
+  When the wait ends without the lock, it reads the record once more, serves when the record matches, and otherwise exits
+  and starts again. A start in which one service does not answer ends before the 170 s of the Compose health check, with
+  the exception that FR-010 names.
 - **Order of the setup steps**: object store, work pool, product schema, deployment, request to create the scheduled runs,
   record with hash. The schema moves before the deployment, because an apply deletes the scheduled runs, and a failed setup
   is repeated at each restart.
@@ -132,8 +133,9 @@ Outside the package:
       ([research R5](research.md#r5-the-time-limits-of-the-start)).
     - The settings of the PostgreSQL client that detect a lost host are needed too, because PostgreSQL itself enforces the
       limit of a statement.
-    - The profile of `AWS_PROFILE` is read when the session is made, so the session is built inside the code that turns
-      an error of botocore into `object-store-setting-invalid`.
+    - An `AWS_PROFILE` that does not exist fails when the boto3 session is made, before the client (measured:
+      `ProfileNotFound`). The session is therefore made inside the code that turns an error of botocore into
+      `object-store-setting-invalid`.
 3. **The setup uses its own clients.** A separate S3 client, and one connect function with the PostgreSQL limits, for the
    session of the lock and for `service_product_projection(database_connect=...)`. This function also builds an S3 client
    with the settings of today, which sends no request during the schema step. After the setup, `build_app` builds its own

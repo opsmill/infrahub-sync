@@ -91,8 +91,8 @@ These are not open, except D-3.
   API waits inside its process until PostgreSQL, Prefect and the object store answer. After the
   [critique](critiques/critique-20261229.md) of the plan, this was reversed: the start ends with the failure family
   of the service, and the restart policy starts the process again. The reasons:
-    - The critique found that the waits for the object store and Prefect serve only the later port to the Helm
-      chart (finding P1).
+    - The critique asked whether the waits for the object store and Prefect can move to the later port to the Helm
+      chart, with only the wait for PostgreSQL in this change (question P1). This decision removes all three waits.
     - Compose orders the start with `depends_on`, so the services answer before the Sync API starts
       (FR-017).
     - Today, a `sync-bootstrap` that fails already makes `docker compose up -d --wait` return 1, and
@@ -421,8 +421,9 @@ the requirement.
 - **FR-010**: When one service does not answer, the start ends with the failure family of that service before the
   Compose health check budget of `sync-api` is used (20 s start period and 30 checks of 5 s, 170 s in total). The
   second exception of FR-008 also applies here.
-    - The longest such start takes about 103 s, the wait for the lock included. This was calculated from the
-      limits and from measured durations ([research R5](research.md#r5-the-time-limits-of-the-start)).
+    - A service that never answers is reported after about 103 s at most, the wait for the lock included. When name
+      resolution stops during the checks of the object store, the start takes about 165 s at most. Both were calculated
+      from the limits and from measured durations ([research R5](research.md#r5-the-time-limits-of-the-start)).
     - A start in which many calls are slow can last longer than 170 s. The sum of the limits is 240 s, and up to 40 s
       more for each PostgreSQL statement. Compose then reports `sync-api` as unhealthy, `docker compose up -d --wait`
       returns 1, and the worker stays `Created`. The setup continues. The log of `sync-api` holds one line for each
