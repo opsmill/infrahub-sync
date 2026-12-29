@@ -1,0 +1,42 @@
+dev/specs/041-remove-sync-bootstrap/research.md
+  s_5bf492f491c7ad::t_fa4baffaf8cc28 1-336
+dev/specs/041-remove-sync-bootstrap/data-model.md
+  s_5bf492f491c7ad::t_870adc6253a860 1-83
+dev/specs/041-remove-sync-bootstrap/plan.md
+  s_5bf492f491c7ad::t_57da919644f4e3 1,3,5,9-11,13-20,22-24,26,28,30-31,33,35-36,38,40,42,44-46,48-49,51,53,55,57-65,67,69,72-80,83-254
+  s_5bf492f491c7ad::t_3a187f90e07c01 2,4,6-8,12,21,25,27,29,32,34,37,39,41,43,47,50,52,54,56,66,68,70-71,81-82
+dev/specs/041-remove-sync-bootstrap/contracts/bootstrap-command.md
+  s_5bf492f491c7ad::t_0e9321b63e88df 1-54
+dev/specs/041-remove-sync-bootstrap/contracts/start-sequence.md
+  s_5bf492f491c7ad::t_d5715eb3d8fd6f 1-20,23-128
+  s_5bf492f491c7ad::t_5711fe69046aa0 21-22
+dev/specs/041-remove-sync-bootstrap/quickstart.md
+  s_5bf492f491c7ad::t_1fe9d9fe0f7c17 1-58,60-71
+  s_5bf492f491c7ad::t_7e0082ecbf8091 59
+dev/specs/041-remove-sync-bootstrap/spec.md
+  s_078eeabe95ed50::t_cfe7e4ec056df0 54-55,118-121,263-264,357-358,383-385
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5df58a161b69b37baf57ca7681fd22839a3eed4b",
+  "prompts": {},
+  "sessions": {
+    "s_078eeabe95ed50": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aprep-plan-9c009377e973df62",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
