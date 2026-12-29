@@ -1,0 +1,19 @@
+dev/specs/041-remove-sync-bootstrap/critiques/critique-20261229.md
+  s_5bf492f491c7ad::t_c63cecbe0c7764 542-641
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8a45ba9eacd1d3af721826e992ac43e4c922ee2b",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
