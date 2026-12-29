@@ -6,12 +6,13 @@ import logging
 from typing import TYPE_CHECKING
 
 import fsspec
+import pyarrow as pa
+import pyarrow.parquet as pq
+from pyarrow.fs import LocalFileSystem
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
-import pyarrow as pa
-import pyarrow.parquet as pq
 
 logger = logging.getLogger(__name__)
 
@@ -72,10 +73,21 @@ def write_table(uri: str, table: pa.Table) -> None:
 
 
 def read_table(uri: str) -> pa.Table:
-    """Read a Parquet table from `uri`."""
-    fs, path = fsspec.core.url_to_fs(uri)
-    with fs.open(path, "rb") as fh:
-        return pq.read_table(fh)
+    """Read a Parquet table from `uri`, the path of a local file.
+
+    pyarrow opens the file, not Python. A pyarrow thread can still hold a Python
+    file object after the read returns, and the process then sometimes does not
+    exit (https://github.com/apache/arrow/issues/50482).
+    """
+    # Only resolves the path, in the same way as `write_table`. pyarrow refuses a
+    # relative path that starts like a URL, such as `s3:/bucket`.
+    _, path = fsspec.core.url_to_fs(uri)
+    return pq.read_table(
+        path,
+        filesystem=LocalFileSystem(),
+        # Otherwise pyarrow can add a column for a directory named like `env=prod`.
+        partitioning=None,
+    )
 
 
 def write_plan(*, run_dir: Path, rows: list[dict[str, str]]) -> None:
