@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import structlog
 
@@ -92,6 +92,22 @@ def check_bootstrap_record(
         )
         raise StartRefusedError
     logger.info("bootstrap record matches Sync version %s and work pool %s", expected_version, work_pool)
+
+
+def refuse_later_version(record: BootstrapRecord, sync_version: str) -> NoReturn:
+    """Refuse to start when the bootstrap record names a later Sync version than the installed one (spec 041, FR-005).
+
+    Raises:
+        StartRefusedError: always, after both versions and the command that sets up this version are logged.
+    """
+    logger.error(
+        "refusing to start: the bootstrap record names Sync version %s, which is later than the installed Sync "
+        "version %s. To set up the deployment for the installed version, run "
+        "`python -m infrahub_sync.service.bootstrap`.",
+        record.sync_version,
+        sync_version,
+    )
+    raise StartRefusedError
 
 
 def _read(values: Mapping[str, str], connect: Callable[[Mapping[str, str]], DBAPIConnection]) -> BootstrapRecord | None:

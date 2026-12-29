@@ -1,13 +1,16 @@
 """The bootstrap job gives the deployment its Prefect schedules again (spec 021, research R13).
 
 The job applies the deployment with a definition that holds no schedule, and that removes the
-Prefect schedules of the deployment. Its last step creates the Prefect schedule of every stored
+Prefect schedules of the deployment. It asks Prefect for the scheduled runs directly after the
+apply (spec 041, FR-014), and its last step creates the Prefect schedule of every stored
 schedule again.
 """
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
+import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -37,8 +40,18 @@ def _bootstrap(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Replace every provider of the bootstrap job; the fake deployment apply removes the Prefect schedules."""
     steps: list[str] = []
     client = object()
+    request_runs = api.orchestration.create_scheduled_runs
+    read_schedules = api.orchestration.read_schedules
 
-    def apply_deployment() -> int:
+    async def create_scheduled_runs() -> None:
+        steps.append("scheduled runs")
+        await request_runs()
+
+    async def match() -> object:
+        steps.append("match")
+        return await read_schedules()
+
+    def apply_deployment(**_limit: float) -> int:
         api.orchestration.schedules.clear()
         steps.append("deployment")
         return 0
@@ -49,14 +62,16 @@ def _bootstrap(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     @asynccontextmanager
     async def get_client() -> AsyncIterator[object]:  # noqa: RUF029 - replaces Prefect's client context.
         steps.append("client")
-        yield client
+        try:
+            yield client
+        finally:
+            steps.append("client closed")
 
     def orchestration(received: object) -> object:
         assert received is client
-        steps.append("match")
         return api.orchestration
 
-    monkeypatch.setattr(bootstrap.boto3, "client", lambda *_arguments, **_settings: _Bucket())
+    monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket())
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: False)
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: None)
     monkeypatch.setattr(bootstrap, "check_create_only", lambda *_arguments: None)
@@ -66,6 +81,8 @@ def _bootstrap(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(bootstrap, "service_product_projection", lambda: api.projection)
     monkeypatch.setattr(bootstrap, "get_client", get_client)
     monkeypatch.setattr(bootstrap, "PrefectOrchestration", orchestration)
+    monkeypatch.setattr(api.orchestration, "create_scheduled_runs", create_scheduled_runs)
+    monkeypatch.setattr(api.orchestration, "read_schedules", match)
     return steps
 
 
@@ -91,7 +108,7 @@ def test_after_the_bootstrap_job_every_stored_schedule_has_its_prefect_schedule_
     result = bootstrap.main()
 
     assert result == 0
-    assert steps == ["deployment", "client", "match"]
+    assert steps.index("match") > steps.index("deployment")
     assert api.orchestration.slugs() == {active["schedule_id"], paused["schedule_id"]}
     for slug, earlier in before.items():
         held = api.orchestration.by_slug(slug)
@@ -101,6 +118,79 @@ def test_after_the_bootstrap_job_every_stored_schedule_has_its_prefect_schedule_
         assert (stored.prefect_synced, stored.prefect_schedule_id) == (True, held.orchestrator_id)
     assert api.orchestration.by_slug(active["schedule_id"]).active is True
     assert api.orchestration.by_slug(paused["schedule_id"]).active is False
+
+
+def test_the_scheduled_runs_are_requested_directly_after_the_apply(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The apply deletes the scheduled runs, so a start that falls due before this request is missed (FR-014)."""
+    steps = _bootstrap(api, monkeypatch)
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 0
+
+    assert steps == ["deployment", "client", "scheduled runs", "client closed", "client", "match", "client closed"]
+    assert "scheduled runs requested from the task manager" in caplog.text
+
+
+def test_a_refused_request_for_the_scheduled_runs_is_logged_and_the_setup_continues(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Prefect creates the scheduled runs itself a few seconds later, so the setup does not end here."""
+    _bootstrap(api, monkeypatch)
+    api.orchestration.runs_unavailable = True
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 0
+
+    assert "the request to create the scheduled runs failed (ReadTimeout)" in caplog.text
+    assert "scheduled runs requested from the task manager" not in caplog.text
+    assert "bootstrap recorded for" in caplog.text
+
+
+def test_a_failed_client_of_the_request_for_the_scheduled_runs_is_logged_by_its_class(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The text of a provider error can hold an address or a credential."""
+    _bootstrap(api, monkeypatch)
+    working_client = bootstrap.get_client
+    failures = [RuntimeError(PROVIDER_CANARY)]
+
+    def get_client() -> object:
+        if failures:
+            raise failures.pop()
+        return working_client()
+
+    monkeypatch.setattr(bootstrap, "get_client", get_client)
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 0
+
+    assert "the request to create the scheduled runs failed (RuntimeError)" in caplog.text
+    assert "bootstrap recorded for" in caplog.text
+    assert PROVIDER_CANARY not in caplog.text
+
+
+def test_a_request_for_the_scheduled_runs_that_does_not_end_is_ended_at_its_limit(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    steps = _bootstrap(api, monkeypatch)
+    monkeypatch.setattr(bootstrap, "SCHEDULED_RUNS_LIMIT", 0.05)
+
+    async def never_answers() -> None:
+        steps.append("scheduled runs")
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(api.orchestration, "create_scheduled_runs", never_answers)
+    started = time.monotonic()
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 0
+
+    assert time.monotonic() - started < 5
+    assert "the request to create the scheduled runs did not end within its limit of 0.05 s" in caplog.text
+    assert "bootstrap recorded for" in caplog.text
+    assert steps[:4] == ["deployment", "client", "scheduled runs", "client closed"]
 
 
 def test_the_bootstrap_job_stops_no_schedule_and_writes_no_event(
@@ -209,7 +299,8 @@ def test_a_product_database_of_an_earlier_build_is_reported_with_its_own_failure
     assert "created by an earlier build" in caplog.text
     assert "Replace it with a new, empty database" in caplog.text
     assert "table 'product_runs' lacks trigger_type, schedule_id, scheduled_start_at" in caplog.text
-    assert steps == ["deployment"]
+    # The schema step comes before the apply, which deletes the scheduled runs of the deployment.
+    assert steps == []
 
 
 def test_configurations_that_share_a_name_are_reported_with_the_names_and_what_to_do(
@@ -237,7 +328,8 @@ def test_configurations_that_share_a_name_are_reported_with_the_names_and_what_t
     assert "refused: product-database-from-earlier-build" in caplog.text
     assert "'from-netbox' (config-a, config-b)" in caplog.text
     assert "register a new version with another name" in caplog.text
-    assert steps == ["deployment"]
+    # The schema step comes before the apply, which deletes the scheduled runs of the deployment.
+    assert steps == []
 
 
 def test_another_product_store_failure_keeps_the_product_store_failure_code(

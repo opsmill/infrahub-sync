@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from typing import Any
 
 from opsmill_prefect_extras.deployments import apply_deployments
 from opsmill_prefect_extras.workflows import WorkflowCatalogue, assert_valid_definitions
@@ -24,6 +25,18 @@ CATALOGUE = WorkflowCatalogue(SERVICE_DEFINITION)
 # put a source tree in front of the flow run, and none may choose its working
 # directory. Prefect then leaves each flow run in its own disposable directory.
 _NO_PULL_STEPS: list[dict[str, dict[str, str]]] = []
+
+
+def deployment_definition() -> dict[str, Any]:
+    """Return, as plain data, the deployment that `main` applies; the setup hash covers it (spec 041, FR-003).
+
+    The payload that the deployment library sends holds neither the flow name nor the pull steps.
+    """
+    return {
+        "flow_name": SERVICE_DEFINITION.flow_name,
+        "pull_steps": _NO_PULL_STEPS,
+        **SERVICE_DEFINITION.to_deployment_input(),
+    }
 
 
 async def _converge_pull_steps() -> None:
@@ -53,9 +66,16 @@ async def _deploy() -> int:
     return 0
 
 
-def main() -> int:
-    """Validate the catalogue and apply the service deployment."""
-    return asyncio.run(_deploy())
+def main(time_limit: float | None = None) -> int:
+    """Validate the catalogue and apply the service deployment.
+
+    With a time limit in seconds, the apply and the update of the pull steps are cancelled together
+    when they have not ended by then. Without one, nothing ends them.
+
+    Raises:
+        TimeoutError: when the time limit is reached.
+    """
+    return asyncio.run(asyncio.wait_for(_deploy(), time_limit))
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ real entry points with the check injected or refusing.
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 import traceback
 from datetime import UTC, datetime
@@ -19,6 +20,7 @@ pytest.importorskip("prefect")
 pytest.importorskip("psycopg")
 
 from infrahub_sync.product_store import (
+    BootstrapRecord,
     DBAPIConnection,
     ProductProjection,
     ProductStoreProviderError,
@@ -26,7 +28,12 @@ from infrahub_sync.product_store import (
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from infrahub_sync.service import serve, worker
 from infrahub_sync.service.settings import ADMIN_ACCOUNT_PASSWORD_ENV
-from infrahub_sync.service.start_check import START_REFUSED_MESSAGE, StartRefusedError, check_bootstrap_record
+from infrahub_sync.service.start_check import (
+    START_REFUSED_MESSAGE,
+    StartRefusedError,
+    check_bootstrap_record,
+    refuse_later_version,
+)
 from infrahub_sync.service.storage import DATABASE_URL_ENV
 from tests.helpers.stored_credentials import set_process_start_settings
 
@@ -66,6 +73,34 @@ def test_a_matching_record_lets_the_process_start(tmp_path: Path) -> None:
     _bootstrapped(tmp_path)
 
     _check(tmp_path)
+
+
+def test_a_matching_record_without_a_setup_hash_is_accepted_and_nothing_is_written(tmp_path: Path) -> None:
+    """The worker compares the version and the work pool only; the hash belongs to the Sync API (spec 041 FR-016)."""
+
+    def content() -> list[str]:
+        with contextlib.closing(sqlite3.connect(_database(tmp_path))) as connection:
+            return list(connection.iterdump())
+
+    _bootstrapped(tmp_path)
+    before = content()
+    assert not [line for line in before if line.startswith('INSERT INTO "setup_hash"')]
+
+    _check(tmp_path)
+
+    assert content() == before
+
+
+def test_a_later_version_is_refused_with_both_versions_and_the_command(caplog: pytest.LogCaptureFixture) -> None:
+    record = BootstrapRecord(sync_version="99.0.0", work_pool=POOL, completed_at=_COMPLETED)
+
+    with caplog.at_level("ERROR"), pytest.raises(StartRefusedError, match=START_REFUSED_MESSAGE):
+        refuse_later_version(record, VERSION)
+
+    (line,) = [entry.getMessage() for entry in caplog.records]
+    assert "the bootstrap record names Sync version 99.0.0" in line
+    assert f"the installed Sync version {VERSION}" in line
+    assert "python -m infrahub_sync.service.bootstrap" in line
 
 
 def test_a_missing_record_refuses_and_names_what_was_expected(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

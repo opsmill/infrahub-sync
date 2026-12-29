@@ -37,7 +37,7 @@ S3_ADDRESSING_STYLES = frozenset({"path", "virtual"})
 DEFAULT_S3_ADDRESSING_STYLE = "path"
 # With no endpoint URL the client reaches AWS S3, and botocore chooses the style itself, as
 # it did before the addressing style was a setting: forcing `path` there would change it.
-_SDK_ADDRESSING_STYLE = "auto"
+SDK_ADDRESSING_STYLE = "auto"
 DEFAULT_S3_PREFIX = "infrahub-sync"
 _ENDPOINT_URL_ADAPTER = TypeAdapter(AnyHttpUrl)
 
@@ -252,7 +252,7 @@ def _addressing_style(values: Mapping[str, str], *, endpoint: str | None) -> str
     """Return the configured S3 addressing style; an unknown value is refused without its value."""
     style = _optional_setting(values, S3_ADDRESSING_STYLE_ENV)
     if style is None:
-        return DEFAULT_S3_ADDRESSING_STYLE if endpoint is not None else _SDK_ADDRESSING_STYLE
+        return DEFAULT_S3_ADDRESSING_STYLE if endpoint is not None else SDK_ADDRESSING_STYLE
     if style not in S3_ADDRESSING_STYLES:
         msg = f"{S3_ADDRESSING_STYLE_ENV} must be path or virtual"
         raise ValueError(msg)
