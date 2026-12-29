@@ -395,3 +395,57 @@ def test_invalid_destination_only_declaration(case: str) -> None:
         entries[0].pop("identifiers")
     with pytest.raises(InfobloxError):
         source(config(entries, resources))
+
+
+@pytest.mark.parametrize("engine", ["diffsync", "potenda"])
+def test_prefix_create_order_is_stable_shortest_first(engine: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from infrahub_sync.potenda import Potenda
+
+    cfg = config([mapping("networkcontainer"), mapping("network")])
+    adapter = source(cfg)
+    # Synthetic ordering data exercises equal lengths across entries, not WAPI behavior.
+    cidrs = {
+        "networkcontainer": ["10.1.1.0/24", "10.2.0.0/16", "10.3.1.0/24"],
+        "network": ["10.4.1.0/24", "11.0.0.0/8", "10.5.0.0/16"],
+    }
+    rows = {
+        resource: [
+            {"_ref": f"{resource}/synthetic-{index}", "network": cidr, "network_view": "view-1"}
+            for index, cidr in enumerate(values)
+        ]
+        for resource, values in cidrs.items()
+    }
+    monkeypatch.setattr(adapter.client, "read", lambda resource, *_args: rows[resource])
+    adapter.load()
+    creates: list[str] = []
+
+    def record_create(cls: type[Prefix], adapter: Adapter, ids: dict[Any, Any], attrs: dict[Any, Any]) -> Prefix | None:
+        creates.append(ids["cidr"])
+        return cls.create_base(adapter=adapter, ids=ids, attrs=attrs)
+
+    stored = type("StoredPrefix", (Prefix,), {"create": classmethod(record_create)})
+    destination = type("RecordingDestination", (Adapter,), {"Prefix": stored, "top_level": ["Prefix"]})()
+    if engine == "potenda":
+        sync = Potenda(
+            source=adapter,
+            destination=destination,
+            config=cast("Any", cfg),
+            top_level=cfg.compute_order(),
+            show_progress=False,
+        )
+        sync.sync(sync.diff())
+    else:
+        adapter.sync_to(destination)
+    assert creates == ["11.0.0.0/8", "10.2.0.0/16", "10.5.0.0/16", "10.1.1.0/24", "10.3.1.0/24", "10.4.1.0/24"]
+    assert adapter.config.order == []
+    assert adapter.top_level == ["Prefix"]
+
+
+def test_non_prefix_kind_keeps_entry_and_source_order() -> None:
+    adapter = source(
+        config([mapping("networkview", kind="Namespace"), mapping("extensibleattributedef", kind="Namespace")])
+    )
+    fake = cast("FakeSession", adapter.client.session)
+    expected = [row["name"] for resource in ["networkview", "extensibleattributedef"] for row in fake.rows[resource]]
+    adapter.load()
+    assert [row.get_unique_id() for row in adapter.get_all("Namespace")] == expected

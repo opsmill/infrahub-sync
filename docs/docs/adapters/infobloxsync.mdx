@@ -43,6 +43,11 @@ containers both map to one `IpamPrefix` kind inheriting from `BuiltinIPPrefix`.
 Namespaces come from network views; the namespace is part of every prefix and
 address identifier, so overlapping CIDRs in different views stay distinct.
 
+The example sets an explicit `order` with prefixes before ranges and addresses
+because IPAM containment is not represented by every mapped `reference`.
+Infrahub assigns parents during creation, so adding broader prefixes before their
+descendants avoids repeatedly moving existing nodes.
+
 Store the URL, username and password in environment variables or your secret
 manager. The settings contain variable names, never credential values:
 
@@ -166,6 +171,11 @@ fields:
     mapping: site_code
 ```
 
+Transforms return native types: text such as `"None"`, `"True"` or `"1411"` can
+become `None`, a boolean or an integer. When an EA represents a string identifier,
+end the expression with `| tojson` to preserve that string, as the shipped
+`site_key` transform does.
+
 `fields[].reference` names a destination kind, covering all its source entries.
 View-name references resolve to network views. Network CIDR references use both
 the network view and the expected WAPI type: a range referencing a shared prefix
@@ -193,7 +203,7 @@ schema_mapping:
     identifiers: [ip_namespace, prefix]
     transforms:
       - field: site_key
-        expression: "{{ extattrs.get('ExampleSite', {}).get('value', 'example-site') }}"
+        expression: "{{ extattrs.get('ExampleSite', {}).get('value', 'example-site') | tojson }}"
     fields:
       - name: site
         mapping: site_key

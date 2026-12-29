@@ -403,6 +403,9 @@ class InfobloxsyncAdapter(DiffSyncMixin, Adapter):
                 if key[0] == model_name:
                     del self._index[key]
             raise
+        if all(entry.resource in {"network", "networkcontainer"} for entry in self._entries[model_name]):
+            # Infrahub reparents descendants during creates; broader prefixes first avoid repeated moves.
+            rows.sort(key=lambda row: ipaddress.IPv4Network(_cidr(row.raw["network"])).prefixlen)
         for row in rows:
             if row.model is not None:
                 self.add(row.model)

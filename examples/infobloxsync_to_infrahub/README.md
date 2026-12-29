@@ -36,8 +36,13 @@ Removed source records remain in Infrahub under its current deletion behavior.
 The network entry maps the invented `ExampleSite` extensible attribute to the
 `site` relationship, defaulting to `example-site`. Declare `LocationSite` without
 `mapping` to load existing sites only from Infrahub; create `example-site` before
-the first sync. No WAPI request or empty-result option is needed for this kind.
+the first sync. The transform ends in `| tojson` to preserve string identifiers
+such as `"None"`. No WAPI request or empty-result option is needed for this kind.
 Retain the default `SKIP_UNMATCHED_DST` diff flag when customizing flags so
 existing sites remain unchanged. Other relationship inputs use peer unique IDs
 (the ordered identifiers joined with `__`) after transforms. The destination
 warns when a peer cannot be resolved; ensure existing site identifiers match.
+
+The explicit kind order loads prefixes before ranges and addresses. Within a
+prefix kind, the adapter publishes shorter prefix lengths first, stably across
+its network and container entries, reducing Infrahub parent reconciliation work.

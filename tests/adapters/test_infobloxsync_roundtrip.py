@@ -7,9 +7,10 @@ import ipaddress
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 from unittest.mock import Mock
 
+import pytest
 import yaml
 from diffsync import Adapter, DiffSyncFlags
 
@@ -18,9 +19,6 @@ from infrahub_sync.adapters.infrahub import InfrahubAdapter
 from infrahub_sync.utils import import_adapter
 
 from .infobloxsync_fakes import FakeSession
-
-if TYPE_CHECKING:
-    import pytest
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/infobloxsync_to_infrahub"
 
@@ -35,7 +33,8 @@ def generated_models() -> ModuleType:
     return module
 
 
-def test_shipped_config_second_diff_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("site_name", ["example-site", "None", "True", "1411"])
+def test_shipped_config_second_diff_is_empty(monkeypatch: pytest.MonkeyPatch, site_name: str) -> None:
     from infrahub_sync import SyncInstance
 
     monkeypatch.setenv("INFOBLOX_URL", "https://wapi.example.test")
@@ -50,6 +49,10 @@ def test_shipped_config_second_diff_is_empty(monkeypatch: pytest.MonkeyPatch) ->
     # Select a coherent subset of captured rows; no fabricated peer data.
     network_keys = {(r["network_view"], r["network"]) for r in fake.rows["network"]}
     fake.rows["range"] = [r for r in fake.rows["range"] if (r["network_view"], r["network"]) in network_keys]
+    # Synthetic EA strings check native-transform quoting, not captured vendor behavior.
+    if site_name != "example-site":
+        for row in fake.rows["network"]:
+            row.setdefault("extattrs", {})["ExampleSite"] = {"value": site_name}
     source.client.session = fake
     source.load()
     prefixes = source.get_all("IpamPrefix")
@@ -81,7 +84,7 @@ def test_shipped_config_second_diff_is_empty(monkeypatch: pytest.MonkeyPatch) ->
     destination._model_field_selection = Mock(return_value={})
     destination._read_all = Mock(
         return_value=[
-            SimpleNamespace(id="site-id", name="example-site"),
+            SimpleNamespace(id="site-id", name=site_name),
             SimpleNamespace(id="other-id", name="other-site"),
         ]
     )
@@ -92,7 +95,7 @@ def test_shipped_config_second_diff_is_empty(monkeypatch: pytest.MonkeyPatch) ->
     assert (
         InfrahubAdapter.peer_id_from_records(
             destination,
-            "example-site",
+            site_name,
             cast("Any", SimpleNamespace(peer="LocationSite")),
             cast("Any", SimpleNamespace()),
         )
@@ -100,8 +103,14 @@ def test_shipped_config_second_diff_is_empty(monkeypatch: pytest.MonkeyPatch) ->
     )
     before = [row.model_dump() for row in destination.get_all("LocationSite")]
     assert not source.get_all("LocationSite")
-    assert any(row.site == "example-site" for row in prefixes)
+    assert any(row.site == site_name for row in prefixes)
     assert source.top_level.index("LocationSite") < source.top_level.index("IpamPrefix")
+    assert (
+        source.top_level.index("IpamPrefix")
+        < source.top_level.index("IpamRange")
+        < source.top_level.index("IpamIPAddress")
+    )
+    assert config.order == source.top_level
     # Potenda uses this flag by default: destination-only records are not deletions.
     flags = DiffSyncFlags.SKIP_UNMATCHED_DST
     source.sync_to(destination, flags=flags)

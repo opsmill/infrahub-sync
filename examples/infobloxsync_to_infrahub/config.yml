@@ -1,5 +1,12 @@
 ---
 name: from-infobloxsync
+order:
+  - LocationSite
+  - IpamNamespace
+  - InfobloxAttribute
+  - IpamPrefix
+  - IpamRange
+  - IpamIPAddress
 source:
   name: infobloxsync
   settings:
@@ -55,7 +62,7 @@ schema_mapping:
     identifiers: [ip_namespace, prefix]
     transforms:
       - field: site_key
-        expression: "{{ extattrs.get('ExampleSite', {}).get('value', 'example-site') }}"
+        expression: "{{ extattrs.get('ExampleSite', {}).get('value', 'example-site') | tojson }}"
     fields:
       - name: site
         mapping: site_key

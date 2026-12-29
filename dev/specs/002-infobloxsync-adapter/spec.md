@@ -174,9 +174,21 @@ Process all entries of a kind in configuration order, staging each entry's compl
 
 Top-level `order` contains kind names once, not entry keys. Validate dependencies aggregated across all entries; explicit order must include each configured kind exactly once and put referenced other kinds first. The core [dependency graph](../../../infrahub_sync/dependency_graph.py) excludes kind self-edges, so a valid same-kind reference must not be rejected as a kind-order cycle. This does not allow cyclic identity definitions: a same-kind reference cannot be part of the shared `identifiers` list or another circular identifier dependency; reject such a configuration before requests. Cross-kind references that cannot be satisfied in the actual order also fail validation. Do not reorder matching entries to make a self-reference resolve and do not patch core ordering.
 
-The standard example uses views/namespaces before the shared prefix kind and that kind before ranges/fixed addresses. No container-to-container relationship, container-tree traversal, parent-first row sort or tree-cycle validation is performed in v1 (D3). A custom network-to-container same-kind relationship, if configured outside the standard example, resolves through the combined index and is tested separately; it never writes Infrahub's built-in parent. Missing or filtered-out required peers stop the run under approved D2; no skip policy exists.
+The standard example uses views/namespaces before the shared prefix kind and that kind before ranges/fixed addresses. No container-to-container relationship, container-tree traversal, tree-cycle validation is performed in v1 (D3). A custom network-to-container same-kind relationship, if configured outside the standard example, resolves through the combined index and is tested separately; it never writes Infrahub's built-in parent. Missing or filtered-out required peers stop the run under approved D2; no skip policy exists.
 
 For networks and containers the raw `network_container: "/"` means **no parent**, never a peer named `/`. Preserve that slash in plain field mappings/filters. For an explicitly configured optional network-to-container custom relationship it becomes null without lookup; absent/null/empty selected relationship input is not a synonym. Container entries expose `network_container` only as plain data in v1; they cannot configure a parent-container reference through it. Do not query Infrahub for omitted peers or add an unobserved endpoint to resolve them.
+
+Publication order for a kind whose entries read `network` or `networkcontainer`
+is stable ascending raw IPv4 prefix length across the combined entries. Extraction,
+filtering and transforms still follow entry/source order; equal-length rows retain
+that order. Other kinds are unchanged, and the adapter does not alter kind order
+or dependency tiers. Infrahub reparents existing descendants while creating a
+prefix, so broader prefixes first reduce repeated reconciliation work. The
+shipped example explicitly places `IpamPrefix` before `IpamRange` and
+`IpamIPAddress`, because computed containment need not appear as a mapped
+`reference` edge. The default DiffSync store/differ/syncer preserve source
+insertion order, and Potenda delegates to that write path; regression tests
+observe destination creates through both engines.
 
 ### EA relationships and destination-only peers
 
@@ -214,7 +226,9 @@ check. Empty-string inputs follow the same missing-value rule.
 
 The example declares destination-only `LocationSite` records and maps the
 invented `ExampleSite` EA through a transform, defaulting to `example-site`.
-That site must already exist in Infrahub. The shipped round trip uses generated
+That site must already exist in Infrahub. The expression ends in `| tojson`:
+native Jinja transforms can reinterpret text such as `"None"`, `"True"` and
+`"1411"` as null, boolean or integer values unless the string is JSON-quoted. The shipped round trip uses generated
 models, calls the real Infrahub destination loader with local node doubles,
 preserves both the selected site and an unrelated existing site, and checks an
 empty second diff with the default flags.
@@ -347,6 +361,8 @@ This is the single numbered requirements table for the final audit. `E1`–`E6` 
 | FR-055 | Permit a single destination-only declaration without mapping, with explicit identifiers and their fields; exclude it from WAPI and resources options, retain generated models and dependency order, and defer its peer resolution to the destination. Document warnings and preserve existing records under the default diff flags. | Generator, dependency graph, Infrahub destination loader and default diff flags | Destination-only validation and shipped round trip using the real destination loader | Met | test_invalid_destination_only_declaration, test_ea_peer_unique_id, test_source_mapped_empty_peer_kind_does_not_become_destination_only and test_shipped_config_second_diff_is_empty. |
 | FR-056 | Treat absent/null/empty relationship inputs as no peer only on optional fields; otherwise fail with entry and field names, after applying transform defaults. | Model requiredness and identifier contract | Optional, required, identifier and transform-default tests | Met | test_absent_ea_peer_is_optional_or_named_error, test_absent_ea_identifier_names_entry_and_field and test_ea_peer_default_after_transform. |
 | FR-057 | With verification enabled, use ssl.create_default_context() operating-system roots without adding certifi; an explicit CA file replaces those roots. Keep environment-based Requests authentication/proxies disabled and add no dependency. | Python SSL and Requests transport contract | Inspect the actual mounted adapter, pool and certificate verification configuration without a connection | Met | test_verified_transport_uses_selected_trust_store checks both trust sources and prevents certifi augmentation. |
+| FR-058 | For a kind whose entries read network or networkcontainer, publish combined rows in stable ascending raw IPv4 prefix length, preserving source order among equal lengths; keep other kinds unchanged and do not alter kind order or tiers in the adapter. | Infrahub IPAM create reconciliation; default DiffSync/Potenda write ordering | Observe resulting creates through both engines for two mixed-length entries, plus a non-prefix kind | Met | test_prefix_create_order_is_stable_shortest_first covers DiffSync and Potenda creates with cross-entry equal lengths; test_non_prefix_kind_keeps_entry_and_source_order. |
+| FR-059 | Ship explicit kind order placing ranges and addresses after prefixes, and preserve string EA peer identifiers with a final tojson filter; explain native transform types and IPAM create-order costs. | Example configuration and native Jinja transform contract | Shipped round trip for example-site, None, True and 1411 strings, plus explicit-order assertions | Met | test_shipped_config_second_diff_is_empty verifies all four strings and an empty second diff; example and docs show explicit order and site_key tojson. |
 
 ## Capture follow-up and fixture preparation
 
@@ -369,9 +385,9 @@ Acceptance is demonstrated by the single requirements table: all supported mappe
 
 ## Validation and remaining limits
 
-The requirement audit records **50 met and 6 partly met** requirements. Automated
+The requirement audit records **52 met and 6 partly met** requirements. Automated
 validation uses shortened responses from a live WAPI 2.13.9 system and labelled
-fault injections. The suite passes with **713 passed and 9 skipped**; all **100
+fault injections. The suite passes with **719 passed and 9 skipped**; all **106
 Infoblox adapter cases pass without skips**. Integration skips require external
 services and optional SDK skips are unrelated to this adapter.
 
@@ -383,9 +399,9 @@ services and optional SDK skips are unrelated to this adapter.
 | `uv run ruff format --check .`, `uv run ruff check .`, `uv run ty check .`, `uv run yamllint .` | Passed |
 | `uv run pylint infrahub_sync/` | Existing shared-module and optional-import findings; rating 9.63/10 |
 | Pylint on both Infoblox adapter modules | Passed, 10.00/10; no findings in the new modules |
-| `uv run invoke tests.tests-unit` | Passed: 713 passed, 5 skipped, 4 deselected |
-| `uv run pytest -q -rs` with live-service environment variables unset | Passed: 713 passed, 9 skipped |
-| `uv run pytest -q -rs tests/adapters/test_infobloxsync*.py` | Passed: 100 passed, zero skipped |
+| `uv run invoke tests.tests-unit` | Passed: 719 passed, 5 skipped, 4 deselected |
+| `uv run pytest -q -rs` with live-service environment variables unset | Passed: 719 passed, 9 skipped |
+| `uv run pytest -q -rs tests/adapters/test_infobloxsync*.py` | Passed: 106 passed, zero skipped |
 | Targeted `rumdl check --no-exclude` on the adapter Markdown/MDX files | Passed |
 | `uv run infrahub-sync --help` and `uv run infrahub-sync list --directory examples/` | Passed |
 | `uv run invoke docs.generate` | Passed |
