@@ -573,6 +573,30 @@ async def _adapter_start_loop(adapter_start: Callable[[], Sequence[object]]) -> 
         await sleep(PENDING_RETRY_SECONDS)
 
 
+# How long the application waits after a failed match of the schedules before the next attempt (spec 041, FR-014).
+SCHEDULE_MATCH_RETRY_SECONDS = 60
+
+
+async def _schedule_match_loop(schedules: ScheduleService) -> None:
+    """Match the schedules with Prefect, again `SCHEDULE_MATCH_RETRY_SECONDS` after each failure, until a success.
+
+    It runs on the event loop, not in a thread: a call that waits for Prefect lets the application
+    serve, and ends at once when the application stops and cancels this task.
+    """
+    while True:
+        try:
+            failed = await schedules.start()
+        except CancelledError:  # pylint: disable=try-except-raise
+            raise
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            # The attempt logs and returns its own failures; this is an error that it did not expect.
+            logger.error("schedules not matched after the start: %s", type(exc).__name__)  # noqa: TRY400
+            failed = exc
+        if failed is None:
+            return
+        await sleep(SCHEDULE_MATCH_RETRY_SECONDS)
+
+
 def _lifespan(
     reconciler: RunLivenessReconciler | None,
     schedules: ScheduleService | None,
@@ -582,14 +606,14 @@ def _lifespan(
 
     With ``adapter_start``, the pass that installs the listed adapter versions runs in a thread, and
     again every `PENDING_RETRY_SECONDS` while one stays pending; the start does not wait for it.
+    With ``schedules``, `_schedule_match_loop` runs in the background; the start does not wait for it.
     """
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI):
         task = None
         start_task = None if adapter_start is None else create_task(_adapter_start_loop(adapter_start))
-        if schedules is not None:
-            await schedules.start()
+        match_task = None if schedules is None else create_task(_schedule_match_loop(schedules))
         if reconciler is not None:
 
             async def reconcile_loop() -> None:
@@ -608,7 +632,7 @@ def _lifespan(
         try:
             yield
         finally:
-            for running in (task, start_task):
+            for running in (task, start_task, match_task):
                 if running is not None:
                     running.cancel()
                     with suppress(CancelledError):

@@ -90,6 +90,10 @@ class OrchestrationUnavailableError(RuntimeError):
         self.error_class = error_class
 
 
+class DeploymentMissingError(OrchestrationUnavailableError):
+    """Prefect answered that it holds no service deployment; the bootstrap command creates it (spec 041, FR-014)."""
+
+
 # What `PrefectOrchestration.submit` raises when the orchestrator does not confirm a submission: a Prefect
 # error (`ParameterTypeError` among them), a failed or late request, a deployment that does not exist, an
 # executor that is shut down, and a value that Prefect refuses when the request is built (a pydantic
@@ -546,8 +550,16 @@ class PrefectOrchestration:
         return RunLogRead(expired=False, logs=tuple(logs))
 
     async def _deployment_id(self, client: _ScheduleClient) -> UUID:
-        """Return the identifier of the service deployment ``infrahub-sync-service/run``."""
-        deployment = await client.read_deployment_by_name(SERVICE_DEFINITION.key)
+        """Return the identifier of the service deployment ``infrahub-sync-service/run``.
+
+        Raises:
+            DeploymentMissingError: Prefect holds no such deployment. A schedule that Prefect no
+                longer holds gives the same Prefect error, so it is told apart here.
+        """
+        try:
+            deployment = await client.read_deployment_by_name(SERVICE_DEFINITION.key)
+        except ObjectNotFound as exc:
+            raise DeploymentMissingError(_SCHEDULES_UNAVAILABLE, error_class=type(exc).__name__) from None
         return cast("UUID", deployment.id)
 
     async def read_schedules(self) -> tuple[ObservedDeploymentSchedule, ...]:

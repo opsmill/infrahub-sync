@@ -76,6 +76,7 @@ from .events import SCHEDULE_START, SCHEDULE_STOPPED, schedule_decision_type, sc
 from .failure_cause import ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
 from .models import EmittedSchedulePage, EmittedScheduleResource, ScheduleNextStarts
 from .orchestration import (
+    DeploymentMissingError,
     DeploymentSchedule,
     ObservedDeploymentSchedule,
     OrchestrationUnavailableError,
@@ -116,8 +117,8 @@ _SAVE_ATTEMPTS: Final = 3
 # The refusal of a schedule that names a configuration version with an error finding for the
 # active version of its adapter (spec 031, FR-026b).
 SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER: Final = "schedule-version-not-valid-for-adapter"
-# How many times the start of the API process runs its stop step when the store fails, and the
-# wait in seconds between two attempts.
+# How many times one attempt of the start of the API process runs its stop step when the store fails,
+# and the wait in seconds between two of these runs.
 _STOP_ATTEMPTS: Final = 3
 _STOP_RETRY_SECONDS: float = 2.0
 _MATCH_PAGE_SIZE: Final = 200
@@ -132,7 +133,9 @@ _STORE_UNAVAILABLE_MESSAGE: Final = (
     "stored schedules; the Sync API matches them again at the next change to a schedule or at a restart "
     "of the Sync API"
 )
-_MatchFailure = Literal["orchestration", "product-store"]
+_MatchFailure = Literal["orchestration", "deployment-missing", "product-store"]
+# What an operator runs when Prefect holds no service deployment (spec 041, FR-014 and FR-015).
+_BOOTSTRAP_COMMAND: Final = "python -m infrahub_sync.service.bootstrap"
 # What a stopped schedule needs before a resume is accepted, by the reason it stopped for.
 _RESUME_ACTIONS: Final = {
     "owner-not-found": (
@@ -205,6 +208,26 @@ def _change_details(stored: ScheduleRecord, changed: ScheduleRecord) -> EventDet
 def _cadence_code(error: schedule_cadence.InvalidCadenceError) -> str:
     """Return the error code that names the refused value of a cadence."""
     return "schedule-cron-invalid" if error.field == "cron" else "schedule-timezone-invalid"
+
+
+@dataclass(frozen=True)
+class _FailedMatch:
+    """A match that failed, or that the start skipped because its stop step failed: what failed, and its log line.
+
+    ``error_class`` is the class name only, because the text of a provider error can hold an
+    address. ``unexpected`` marks an error that is neither one of the task manager nor one of the
+    product store.
+    """
+
+    failure: _MatchFailure
+    event: str
+    error_class: str | None
+    unexpected: bool = False
+
+    def write(self, log: Callable[..., object], step: str) -> None:
+        """Write the log line; for a missing deployment, it names the command that creates it."""
+        command = {"command": _BOOTSTRAP_COMMAND} if self.failure == "deployment-missing" else {}
+        log(self.event, step=step, error_class=self.error_class, **command)
 
 
 class _StopRequiredError(Exception):
@@ -500,6 +523,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         # Read again at each use, so the list holds the values registered in the current request.
         self._secrets = LiveSecretValues((*collect_secret_values(), *secrets))
         self._clock = clock
+        # The failure of the last attempt of `start`, or ``None`` when it succeeded or none ran.
+        self._start_failure: _FailedMatch | None = None
 
     # ------------------------------------------------------------------
     # Reads
@@ -881,18 +906,37 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         if pending.items:
             await self._matched(step="worker-pause")
 
-    async def start(self) -> None:
-        """Run the step of the start of the API process; it never stops the process from starting.
+    async def start(self) -> _FailedMatch | None:
+        """Run one attempt of the step of the start of the API process; return its failure, or ``None``.
 
         The step stops each active schedule whose owner's account is disabled or deleted, and
         writes the event of each stop. It then makes the Prefect schedules match the stored
-        schedules. When Prefect or the product store fails, the failure is logged and the
-        schedules that Prefect does not hold keep ``prefect_synced`` false.
+        schedules. When Prefect or the product store fails, the schedules that Prefect does not
+        hold keep ``prefect_synced`` false. The application runs the step again until an attempt
+        succeeds (spec 041, FR-014).
+
+        A failure is logged as a warning when it differs from the one of the attempt before, and
+        at debug level otherwise. One INFO line reports the success after a failure.
+        """
+        try:
+            failed = await self._stop_then_match()
+        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            # An error of the stop step that is not one of the store: the next attempt repeats the step.
+            failed = _FailedMatch("product-store", "schedules.stop_failed", type(error).__name__, unexpected=True)
+        before, self._start_failure = self._start_failure, failed
+        if failed is not None:
+            failed.write(logger.debug if failed == before else logger.warning, "start")
+        elif before is not None:
+            logger.info("schedules.matched_after_failure", step="start")
+        return failed
+
+    async def _stop_then_match(self) -> _FailedMatch | None:
+        """Stop the schedules that cannot run, then make Prefect match the store; return the failure, or ``None``.
 
         A store error of the stop step is tried again ``_STOP_ATTEMPTS`` times in all, with a
-        wait between the attempts. When every attempt fails, the error is logged and the match
-        is skipped, so Prefect does not turn on a schedule that should be stopped. The worker
-        checks the owner's account before each scheduled run as well.
+        wait between the attempts. When every attempt fails, the match is skipped, so Prefect
+        does not turn on a schedule that should be stopped. The worker checks the owner's account
+        before each scheduled run as well.
         """
         for attempt in range(1, _STOP_ATTEMPTS + 1):
             try:
@@ -900,15 +944,11 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 break
             except ProductStoreProviderError:
                 if attempt == _STOP_ATTEMPTS:
-                    logger.error(  # noqa: TRY400 - the class only: the text of a store error can hold an address.
-                        "schedules.stop_failed", step="start", attempts=attempt, error_class="ProductStoreProviderError"
-                    )
-                    return
-                logger.warning(
-                    "schedules.stop_retried", step="start", attempt=attempt, error_class="ProductStoreProviderError"
-                )
+                    return _FailedMatch("product-store", "schedules.stop_failed", "ProductStoreProviderError")
+                log = logger.warning if self._start_failure is None else logger.debug
+                log("schedules.stop_retried", step="start", attempt=attempt, error_class="ProductStoreProviderError")
                 await asyncio.sleep(_STOP_RETRY_SECONDS)
-        await self._matched(step="start")
+        return await self._failed_match()
 
     def _owner_missing(self, schedule: ScheduleRecord) -> bool:
         """Return whether the owner of the schedule is disabled or deleted now (``owner-not-found``)."""
@@ -964,25 +1004,31 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         """Make Prefect match the store; return ``None``, or which dependency failed.
 
         The schedule is stored before this step, so the request must still save its answer and
-        its event, and the API process must still start, whatever the step raises. A task
-        manager that could not be reached is logged as a warning. A store error, which is not a
+        its event, whatever the step raises. A task manager that could not be reached, or that
+        holds no service deployment, is logged as a warning. A store error, which is not a
         failure of the task manager, is logged apart at error level. Any other error is
-        unexpected: it is logged at error level with its class. Only the class name of a
-        failure is logged, because the text of a provider error can hold an address.
+        unexpected: it is logged at error level with its class.
         """
+        failed = await self._failed_match()
+        if failed is None:
+            return None
+        failed.write(logger.error if failed.unexpected or failed.failure == "product-store" else logger.warning, step)
+        return failed.failure
+
+    async def _failed_match(self) -> _FailedMatch | None:
+        """Make Prefect match the store; return the failure, which the caller logs, or ``None``."""
         try:
             await match_prefect_schedules(self._projection, self._orchestration)
+        except DeploymentMissingError as error:
+            return _FailedMatch("deployment-missing", "schedules.deployment_missing", error.error_class)
         except OrchestrationUnavailableError as error:
-            logger.warning("schedules.match_failed", step=step, error_class=error.error_class)
-            return "orchestration"
+            return _FailedMatch("orchestration", "schedules.match_failed", error.error_class)
         except ProductStoreProviderError:
-            logger.error("schedules.match_store_failed", step=step, error_class="ProductStoreProviderError")  # noqa: TRY400 - the class only.
-            return "product-store"
+            return _FailedMatch("product-store", "schedules.match_store_failed", "ProductStoreProviderError")
         except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             # The last boundary of the step: a driver error of the local store or a fault of
             # this code must not stop the answer of a stored request or the start of the API.
-            logger.error("schedules.match_failed", step=step, error_class=type(error).__name__)  # noqa: TRY400 - the class only.
-            return "orchestration"
+            return _FailedMatch("orchestration", "schedules.match_failed", type(error).__name__, unexpected=True)
         return None
 
     def _unavailable(self, failure: _MatchFailure, mutation_id: str) -> ServiceAPIError:

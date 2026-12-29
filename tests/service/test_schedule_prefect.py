@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import socket
+import threading
+import time
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -15,12 +19,14 @@ pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
 import httpx
+from prefect.client.orchestration import PrefectClient
 from prefect.client.schemas.schedules import CronSchedule, IntervalSchedule
 from prefect.exceptions import ObjectNotFound, PrefectException
 from structlog.testing import capture_logs
 
 from infrahub_sync.product_store import ProductStoreProviderError
-from infrahub_sync.service import schedules
+from infrahub_sync.service import app as app_module
+from infrahub_sync.service import schedules, serve
 from infrahub_sync.service.orchestration import (
     DeploymentSchedule,
     ObservedDeploymentSchedule,
@@ -28,9 +34,18 @@ from infrahub_sync.service.orchestration import (
     PrefectOrchestration,
 )
 from infrahub_sync.service.schedules import match_prefect_schedules
-from tests.service.schedule_fixtures import ScheduleApi, headers, restarted, schedule_api, sync_configuration
+from tests.service.schedule_fixtures import (
+    MATCH_TIME_LIMIT,
+    ScheduleApi,
+    headers,
+    restarted,
+    schedule_api,
+    started,
+    sync_configuration,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from prefect.client.schemas.actions import DeploymentScheduleCreate
@@ -260,7 +275,7 @@ def test_a_failed_call_of_an_action_answers_503_and_a_restart_repairs_it(api: Sc
 
     api.orchestration.unavailable = False
     again = restarted(api)
-    with again.client:
+    with started(again.client, again.schedules):
         pass
 
     if action == "delete":
@@ -278,14 +293,15 @@ def test_the_api_starts_when_the_task_manager_cannot_be_reached(api: ScheduleApi
     api.orchestration.unavailable = True
     again = restarted(api)
 
-    with again.client as client:
+    with started(again.client, again.schedules, matched=False) as client:
         response = client.get("/version")
 
     assert response.status_code == 200
     assert again.orchestration.slugs() == set()
 
     api.orchestration.unavailable = False
-    with restarted(api).client:
+    again = restarted(api)
+    with started(again.client, again.schedules):
         pass
     assert api.orchestration.by_slug(schedule_id).active is False
 
@@ -326,7 +342,7 @@ def test_the_api_starts_when_the_task_manager_fails_in_another_way(
     _break_the_task_manager(api, monkeypatch)
     again = restarted(api)
 
-    with again.client as client:
+    with started(again.client, again.schedules, matched=False) as client:
         response = client.get("/version")
 
     assert response.status_code == 200
@@ -767,3 +783,319 @@ def test_an_unexpected_error_of_the_match_is_logged_at_error_level_with_its_clas
         ("schedules.match_failed", "error", "RuntimeError")
     ]
     assert PROVIDER_CANARY not in str(logs)
+
+
+# ---------------------------------------------------------------------------
+# One attempt of the start of the API process, and what it logs (spec 041, FR-014)
+# ---------------------------------------------------------------------------
+
+BOOTSTRAP_COMMAND = "python -m infrahub_sync.service.bootstrap"
+
+
+def _start(api: ScheduleApi) -> object:
+    """Run one attempt of the start step, and return its failure, or ``None``."""
+    return asyncio.run(api.schedules.start())
+
+
+def _fail_the_read(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
+    """Make the task manager refuse every call, as when it cannot be reached."""
+    broken.setattr(api.orchestration, "unavailable", True)
+
+
+def _fail_the_stop_step(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
+    """Make the store refuse the list of the schedules, which the stop step reads first."""
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise ProductStoreProviderError
+
+    broken.setattr(schedules, "_STOP_RETRY_SECONDS", 0)
+    broken.setattr(api.projection, "list_schedules", refuse)
+
+
+def _fail_the_store_in_the_match(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
+    """Make the store fail in the match itself, after the stop step."""
+
+    async def refuse(*_args: object) -> None:  # noqa: RUF029 - replaces a coroutine function.
+        raise ProductStoreProviderError
+
+    del api
+    broken.setattr(schedules, "match_prefect_schedules", refuse)
+
+
+def _break_the_stop_step(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
+    """Make the stop step fail with an error that it does not expect."""
+
+    def fail(_account_id: str) -> None:
+        raise RuntimeError(PROVIDER_CANARY)
+
+    broken.setattr(api.schedules._resolver, "principal_of", fail)
+
+
+_FAILURES: tuple[Callable[[ScheduleApi, pytest.MonkeyPatch], None], ...] = (
+    _fail_the_read,
+    _fail_the_stop_step,
+    _fail_the_store_in_the_match,
+    _break_the_task_manager,
+    _break_the_stop_step,
+)
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> list[tuple[int, str]]:
+    """Return the level and the text of each line of the schedule service, and forget the lines."""
+    lines = [(record.levelno, record.getMessage()) for record in caplog.records if record.name == schedules.__name__]
+    caplog.clear()
+    return lines
+
+
+def test_a_failed_stop_step_skips_the_match_and_fails_the_attempt(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A match after a failed stop step could turn on a schedule that should be stopped."""
+    schedule_id = api.create()["schedule_id"]
+    api.orchestration.schedules.clear()
+
+    with monkeypatch.context() as broken:
+        _fail_the_stop_step(api, broken)
+        failure = _start(api)
+
+    assert failure is not None
+    assert api.orchestration.slugs() == set()
+    assert _start(api) is None
+    assert api.orchestration.slugs() == {schedule_id}
+
+
+@pytest.mark.parametrize("fail", _FAILURES)
+def test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line(
+    api: ScheduleApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fail: Callable[[ScheduleApi, pytest.MonkeyPatch], None],
+) -> None:
+    api.create()
+    caplog.set_level(logging.DEBUG, logger=schedules.__name__)
+    caplog.clear()
+
+    with monkeypatch.context() as broken:
+        fail(api, broken)
+        assert _start(api) is not None
+        first = _logged(caplog)
+        assert _start(api) is not None
+        second = _logged(caplog)
+    assert _start(api) is None
+    success = _logged(caplog)
+    assert _start(api) is None
+
+    assert {level for level, _text in first} == {logging.WARNING}
+    assert {level for level, _text in second} == {logging.DEBUG}
+    assert [text for _level, text in second] == [text for _level, text in first]
+    assert [level for level, _text in success] == [logging.INFO]
+    assert _logged(caplog) == []
+    assert PROVIDER_CANARY not in str((first, second, success))
+
+
+def test_a_failure_of_the_start_that_differs_from_the_one_before_is_a_warning(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    api.create()
+    caplog.set_level(logging.DEBUG, logger=schedules.__name__)
+    caplog.clear()
+
+    for fail in (_fail_the_read, _break_the_task_manager, _fail_the_read):
+        with monkeypatch.context() as broken:
+            fail(api, broken)
+            assert _start(api) is not None
+
+    assert _logged(caplog) == [
+        (logging.WARNING, "schedules.match_failed step=start error_class=ConnectError"),
+        (logging.WARNING, "schedules.match_failed step=start error_class=RuntimeError"),
+        (logging.WARNING, "schedules.match_failed step=start error_class=ConnectError"),
+    ]
+
+
+def test_a_missing_prefect_deployment_is_a_warning_that_names_the_bootstrap_command(
+    api: ScheduleApi, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = _PrefectClient()
+    client.error = ObjectNotFound(http_exc=RuntimeError("not found"))
+    again = restarted(replace(api, orchestration=_orchestration(client)))
+
+    assert _start(again) is not None
+
+    ((level, text),) = _logged(caplog)
+    assert level == logging.WARNING
+    assert BOOTSTRAP_COMMAND in text
+
+
+def test_a_schedule_that_prefect_no_longer_holds_is_a_warning_without_the_bootstrap_command(
+    api: ScheduleApi, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Prefect answers 404 as for a missing deployment, but a setup of the deployment would not help."""
+    slug = api.create()["schedule_id"]
+    client = _PrefectClient()
+    gone = SimpleNamespace(id=uuid4(), schedule=None, active=True, parameters={}, slug=slug)
+
+    async def read(_deployment_id: UUID) -> list[Any]:  # noqa: RUF029 - replaces a coroutine function.
+        return [gone]
+
+    client.read_deployment_schedules = read  # ty: ignore[invalid-assignment]
+    again = restarted(replace(api, orchestration=_orchestration(client)))
+    caplog.clear()
+
+    assert _start(again) is not None
+
+    ((level, text),) = _logged(caplog)
+    assert level == logging.WARNING
+    assert "error_class=ObjectNotFound" in text
+    assert BOOTSTRAP_COMMAND not in text
+
+
+def test_a_request_that_finds_no_prefect_deployment_answers_503(api: ScheduleApi) -> None:
+    client = _PrefectClient()
+    client.error = ObjectNotFound(http_exc=RuntimeError("not found"))
+    again = restarted(replace(api, orchestration=_orchestration(client)))
+
+    response = again.client.post("/schedules", json=again.body(), headers=headers())
+
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "orchestration-unavailable"
+
+
+# ---------------------------------------------------------------------------
+# The application repeats the attempt in the background (spec 041, FR-010 and FR-014)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.timeout(60)
+def test_the_application_serves_while_a_match_does_not_end(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    waiting = threading.Event()
+
+    async def never_end(*_args: object) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(schedules, "match_prefect_schedules", never_end)
+
+    with restarted(api).client as client:
+        assert waiting.wait(MATCH_TIME_LIMIT)
+        assert client.get("/version").status_code == 200
+
+
+@pytest.mark.timeout(60)
+def test_the_application_serves_and_stops_while_a_prefect_call_of_the_match_gets_no_answer(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The call uses the Prefect client of a served process, which waits 60 s for an answer."""
+    with socket.create_server(("127.0.0.1", 0)) as prefect:
+        prefect.settimeout(MATCH_TIME_LIMIT)
+        address = f"http://127.0.0.1:{prefect.getsockname()[1]}/api"
+        monkeypatch.setattr(serve, "get_client", lambda: PrefectClient(address))
+        again = restarted(replace(api, orchestration=serve._ClientPerCallOrchestration()))
+
+        with again.client as client:
+            connection, _peer = prefect.accept()
+            connection.settimeout(MATCH_TIME_LIMIT)
+            assert b"/deployments/name/infrahub-sync-service/run" in connection.recv(4096)
+            assert client.get("/version").status_code == 200
+            stopping = time.monotonic()
+        stopped_after = time.monotonic() - stopping
+        connection.close()
+
+    assert stopped_after < MATCH_TIME_LIMIT
+
+
+@pytest.mark.parametrize("fail", [_fail_the_read, _fail_the_stop_step, _break_the_stop_step])
+def test_the_application_repeats_a_failed_match_without_a_restart_and_without_a_request(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, fail: Callable[[ScheduleApi, pytest.MonkeyPatch], None]
+) -> None:
+    schedule_id = api.create()["schedule_id"]
+    api.orchestration.schedules.clear()
+    again = restarted(api)
+    attempt = again.schedules.start
+    failures: list[object] = []
+
+    async def fail_twice() -> object:
+        if len(failures) == 2:
+            return await attempt()
+        with monkeypatch.context() as broken:
+            fail(again, broken)
+            failures.append(await attempt())
+        return failures[-1]
+
+    monkeypatch.setattr(app_module, "SCHEDULE_MATCH_RETRY_SECONDS", 0)
+    monkeypatch.setattr(again.schedules, "start", fail_twice)
+
+    with started(again.client, again.schedules):
+        assert again.orchestration.slugs() == {schedule_id}
+
+    assert len(failures) == 2
+    assert None not in failures
+
+
+class _Attempts:
+    """Stand in for the schedule service: each attempt returns or raises the next of the given results."""
+
+    def __init__(self, *results: object) -> None:
+        self._results = list(results)
+
+    async def start(self) -> object:
+        result = self._results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+@pytest.fixture(name="waits")
+def _waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record each wait of the background match instead of waiting."""
+    waits: list[float] = []
+
+    async def no_wait(seconds: float) -> None:  # noqa: RUF029 - replaces the sleep of the loop.
+        waits.append(seconds)
+
+    monkeypatch.setattr(app_module, "sleep", no_wait)
+    return waits
+
+
+async def test_the_background_match_waits_60_seconds_after_each_failure_and_ends_at_the_first_success(
+    waits: list[float],
+) -> None:
+    await app_module._schedule_match_loop(_Attempts("failed", "failed", None, "not reached"))  # ty: ignore[invalid-argument-type]
+
+    assert waits == [60, 60]
+
+
+async def test_an_error_that_leaves_an_attempt_is_logged_by_its_class_and_the_match_is_repeated(
+    waits: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    await app_module._schedule_match_loop(_Attempts(RuntimeError(PROVIDER_CANARY), None))  # ty: ignore[invalid-argument-type]
+
+    assert waits == [60]
+    (record,) = [record for record in caplog.records if record.name == app_module.__name__]
+    assert record.levelno == logging.ERROR
+    assert "RuntimeError" in record.getMessage()
+    assert PROVIDER_CANARY not in caplog.text
+
+
+@pytest.mark.parametrize("moment", ["during a match", "between two attempts"])
+async def test_the_background_match_is_cancelled_when_the_application_stops(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    waiting = asyncio.Event()
+
+    async def never_end(*_args: object) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    if moment == "during a match":
+        monkeypatch.setattr(schedules, "match_prefect_schedules", never_end)
+    else:
+        api.orchestration.unavailable = True
+        monkeypatch.setattr(app_module, "sleep", never_end)
+    application = restarted(api).app
+    others = asyncio.all_tasks()
+
+    async with application.router.lifespan_context(application):
+        (task,) = asyncio.all_tasks() - others
+        await asyncio.wait_for(waiting.wait(), MATCH_TIME_LIMIT)
+
+    assert task.cancelled()

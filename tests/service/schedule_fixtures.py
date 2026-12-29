@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from threading import Event
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi.testclient import TestClient
@@ -39,7 +42,7 @@ from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import IDLE_SECONDS, TOKEN_NAME, AccountSpec, seed_accounts
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
     import pytest
@@ -57,6 +60,8 @@ ACCOUNTS: Mapping[str, AccountSpec] = {
 }
 BOTH_WRITE_TARGETS = frozenset({"branch-review", "default-branch"})
 WORKER_ID = "0f4b8a8e-5d0c-4f0e-9b6a-3c1d2e4f5a6b"
+# How long a test waits, in seconds, for the background match of an application before it fails.
+MATCH_TIME_LIMIT = 10.0
 
 
 class NoDeploymentSchedules:
@@ -350,7 +355,7 @@ def restarted(
 ) -> ScheduleApi:
     """Return the API as a new API process builds it: same store and task manager, settings read again.
 
-    The lifespan of the application has not run; a test runs it with ``with api.client:``.
+    The lifespan of the application has not run; a test runs it with ``with started(...):``.
     """
     resolver = StoreAccountResolver(api.projection, idle_seconds=IDLE_SECONDS, admin_token=ADMIN_TOKEN)
     schedules = ScheduleService(
@@ -364,3 +369,25 @@ def restarted(
     service = RunService(api.projection, api.orchestration, secrets=resolver.secret_values)
     app = create_app(service, resolver, schedules=schedules)
     return ScheduleApi(api.projection, api.orchestration, schedules, app, TestClient(app), api.config_id)
+
+
+@contextmanager
+def started(client: TestClient, schedules: ScheduleService, *, matched: bool = True) -> Iterator[TestClient]:
+    """Start the application, and go on when its background match of the schedules has succeeded (spec 041, FR-014).
+
+    The application accepts requests before that match ends, so a test that reads the schedules
+    after the start waits for it here. With ``matched`` false, the test goes on after the first
+    attempt, also when that attempt failed.
+    """
+    ended = Event()
+    attempt = schedules.start
+
+    async def observed() -> Any:  # noqa: ANN401 - passes the failure of the attempt through.
+        failure = await attempt()
+        if failure is None or not matched:
+            ended.set()
+        return failure
+
+    with patch.object(schedules, "start", observed), client:
+        assert ended.wait(MATCH_TIME_LIMIT), "the background match of the schedules did not end in time"
+        yield client
