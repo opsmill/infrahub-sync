@@ -328,8 +328,15 @@ an earlier version.
 under `restart: unless-stopped`, with the health check of `sync-api`, and a second service that waits for
 it to be healthy: `docker compose up -d --wait` returned 1 in 12 of 12 runs, after 3 to 16 s, with
 `dependency failed to start: container <name> is unhealthy`. Three further runs did not start, because
-Docker had no free network address. The operator therefore reads the reason in
+Docker had no free network address. A separate series with the same kind of service returned 1 in 7 of 7
+runs, after 0.9 to 12.8 s, and left the second service in the state `Created`. Compose prints neither the exit
+status nor the log of the failed service. The operator therefore reads the reason in
 `docker compose logs sync-api`, as User Story 1 says.
+
+A return of 1 does not show that the failure is permanent: Docker was still restarting the service, and a
+service that recovers after two exits also gave 1 in 5 of 10 runs (D-2 of the specification).
+
+Both series ran on macOS with OrbStack. Docker on Linux and other Compose versions were not measured.
 
 ## R12. The number of the decision record
 
