@@ -77,7 +77,13 @@ can start its own setup. The first process cannot undo what it wrote. Three rule
    failed at once with SQLSTATE `57P01`.
 2. The record and the hash are written on the lock session itself. A process that lost its session cannot write
    them, so a record always comes from a process that still held the lock.
-3. Every step can be repeated, and the start that follows runs the whole setup again.
+3. Every step can be repeated. The start that follows runs the whole setup again, unless another process has written a
+   matching record.
+
+In one narrow case, the third rule corrects nothing. A process with another version or other settings loses the lock
+while its apply is on the way, and the other process completes its setup before Prefect applies it. The deployment then
+has the definition or the work pool of the first process, while the record and the hash match the second. The next start
+performs no setup, and the bootstrap command corrects it. This was read from the code, not run.
 
 A process whose host loses power does not close its session, and PostgreSQL keeps the lock until it detects the
 loss. The lock session sets `tcp_keepalives_idle` to 10 s, `tcp_keepalives_interval` to 5 s and
@@ -98,8 +104,8 @@ setup cannot order them.
 ## R4. Each call has its own time limit, and nothing ends the setup as a whole
 
 **Decision**: the Sync API gives a fixed limit to each call that it sends before the lock and while it holds the lock
-([R5](#r5-the-time-limits-of-the-start)). No limit covers the whole setup, so a setup can hold the lock for longer than
-another process waits for it.
+([R5](#r5-the-time-limits-of-the-start)). Four cases, described below, escape these limits. No limit covers the whole
+setup, so a setup can hold the lock for longer than another process waits for it.
 
 **Rationale**:
 
@@ -139,9 +145,21 @@ ended. The start continues or fails when PostgreSQL runs again or its host close
 today has the same case. A PostgreSQL server that is already stopped or paused when the start opens its connection is
 reported after the connect limit.
 
+**A commit that waits for a synchronous standby has no limit.** PostgreSQL does not apply `statement_timeout` to this wait.
+Measured by the [critique](critiques/critique-20261229.md): with a limit of 3 s and a standby that did not exist, the
+commit still waited after 45 s. This reaches only an external PostgreSQL server with synchronous replication. The schema
+step and the write of the record both commit.
+
+**An object store that sends its answer slowly has no total limit.** The read limit of botocore applies to each read, and
+not to the whole answer. Measured by the critique with the limits of R5, against a server that sent one byte every 2 s: one
+request ended successfully after 144.4 s.
+
+In these two cases, the start continues when the service answers, and another process ends with `setup-lock-not-held`
+after 35 s. The bootstrap of today has both cases too.
+
 **Alternative considered**: a timer that ends the process after a limit for the whole setup. Rejected: the lock already
 orders the setups without it, and it would also end a long setup that an operator starts with the bootstrap command. Its
-only advantage is that it would end the two cases above earlier.
+only advantage is that it would end the four cases above earlier.
 
 ## R5. The time limits of the start
 
@@ -152,13 +170,15 @@ only advantage is that it would end the two cases above earlier.
 | PostgreSQL connection | 2 | 5 s for each address | 10 s |
 | PostgreSQL statement | 114 | 40 s | 4,560 s |
 | Wait for the lock | 1 | 35 s | 35 s |
-| Object store request | 5 | 27 s: 3 attempts of 3 s to connect and 5 s to read, and up to 3 s between them | 135 s |
+| Object store request | 5 | 27 s: 3 attempts of 3 s to connect and 5 s for each read, and up to 3 s between them | 135 s |
 | Work pool step | 1 | 10 s | 10 s |
 | Deployment step, with its pull steps | 1 | 30 s | 30 s |
 | Request to create the scheduled runs | 1 | 20 s | 20 s |
 
 **The sum is 4,800 s, and 240 s without the PostgreSQL statements.** Both are above the 170 s of the Compose health check
-(20 s start period and 30 checks of 5 s). A start reaches such a sum only when each call ends just before its limit.
+(20 s start period and 30 checks of 5 s). A start reaches such a sum only when each call ends just before its limit. The
+sum is not a maximum, because the four cases of
+[R4](#r4-each-call-has-its-own-time-limit-and-nothing-ends-the-setup-as-a-whole) can add to it.
 
 - The 114 statements are 90 of the schema step, counted on an empty PostgreSQL database, and 24 on the session of the
   lock, counted from this design.
@@ -166,8 +186,7 @@ only advantage is that it would end the two cases above earlier.
   attempt, with a third connection and 90 more statements.
 - The five object store requests are the check of the bucket, its creation, two writes and one deletion.
 - A deployment that gets temporary object store keys for a role sends one more request, with the same limit of 27 s.
-- Name resolution, and a PostgreSQL server that stops in the middle of a statement, have no limit
-  ([R4](#r4-each-call-has-its-own-time-limit-and-nothing-ends-the-setup-as-a-whole)).
+- The 27 s are for an object store that sends each answer in one read.
 
 **The calls before the lock**, with what limits each of them:
 
@@ -223,7 +242,9 @@ its own limits, which were not measured. The clients that serve runs keep their 
 
 ### What ends a start in which one service does not answer
 
-The first call that reaches its limit ends the start. The service is reported after:
+The first call that reaches its limit ends the start. The service is reported after the times below. They do not apply to
+the three cases of R4 in which the start waits: the PostgreSQL server that stops in the middle of a statement, the
+synchronous standby and the slow answer of the object store.
 
 - PostgreSQL that does not answer: 5 s. A statement that is blocked in PostgreSQL: 40 s.
 - An object store that does not answer: 27 s. When its name does not resolve: 31.0 s and 61.8 s (measured, R4). When the

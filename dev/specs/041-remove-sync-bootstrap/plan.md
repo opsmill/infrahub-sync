@@ -15,10 +15,11 @@ and runs none on an ordinary restart.
 - **One setup at a time**: one PostgreSQL session reads the record, holds a session-level advisory lock during
   the setup, reads the record a second time, and writes the record and the hash. A process that lost the session
   cannot write the record.
-- **Time**: each call has its own time limit, and the setup as a whole has none. A process waits up to 35 s for the lock.
+- **Time**: each call has its own time limit, apart from the four cases of FR-008, and the setup as a whole has none. A
+  process waits up to 35 s for the lock.
   When the wait ends without the lock, it reads the record once more, serves when the record matches, and otherwise exits
   and starts again. A start in which one service does not answer ends before the 170 s of the Compose health check, with
-  the exception that FR-010 names.
+  the exceptions that FR-010 names.
 - **Order of the setup steps**: object store, work pool, product schema, deployment, request to create the scheduled runs,
   record with hash. The schema moves before the deployment, because an apply deletes the scheduled runs, and a failed setup
   is repeated at each restart.
@@ -50,9 +51,9 @@ new dependency.
 
 **Performance goals**: a refused object store key is reported within 15 s (SC-005)
 
-**Constraints**: each call before the lock and while the lock is held has a fixed time limit (FR-008); a start in which one
-service does not answer ends within 170 s (FR-010); the timeouts of the clients that serve runs do not change; the
-vendored `opsmill_prefect_extras` does not change
+**Constraints**: each call before the lock and while the lock is held has a fixed time limit, apart from four cases
+(FR-008); a start in which one service does not answer ends within 170 s, apart from three of these cases (FR-010); the
+timeouts of the clients that serve runs do not change; the vendored `opsmill_prefect_extras` does not change
 
 **Scale/Scope**: several Sync API processes that start together. The number of stored schedules has no upper limit
 ([research R8](research.md#r8-the-schedule-match-runs-in-the-background-until-it-succeeds)).

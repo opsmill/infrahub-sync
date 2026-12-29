@@ -311,8 +311,12 @@ the service. The next start of the Sync API completes the setup and becomes heal
 - **The bootstrap command and the Sync API run at the same time.** The lock orders them. When the first setup
   lasts longer than 35 s, the second process ends with `setup-lock-not-held`. Docker starts a Sync API again. An
   operator runs the command again.
-- **The start is stopped in the middle of the setup.** No record is written, and the next start
-  repeats the setup.
+- **The start is stopped in the middle of the setup.** No record is written. The next start repeats the setup,
+  unless another process has written a matching record in the meantime.
+- **A process loses the lock while its application of the Prefect deployment is on the way.** When the other
+  process has another version or other settings, and completes its setup first, Prefect can then apply the
+  definition or the work pool of the first process. The record matches the second process, so the next start
+  performs no setup. The operator runs the bootstrap command. This case was read from the code, not run.
 - **A setup keeps failing.** Each restart of the Sync API repeats its writes. Today they are made once, because
   `sync-bootstrap` has `restart: "no"`. The first reason of pull request #208, that a restart does not repeat the
   writes, therefore holds only for a deployment whose setup completed.
@@ -399,20 +403,25 @@ the requirement.
     - The schedule match is not part of the setup, and takes no lock.
 - **FR-008**: The Sync API does not wait for PostgreSQL, Prefect or the object store (D-2). It waits only for
   the lock, for at most 35 s. Each call that it sends before the lock and while it holds the lock has a fixed time
-  limit, with the two exceptions below. The setup as a whole has no limit.
+  limit. Four cases, named below, escape these limits. The setup as a whole has no limit.
     - The limits, whose reasons are in [research R5](research.md#r5-the-time-limits-of-the-start):
         - PostgreSQL connection: 5 s;
         - PostgreSQL statement: 40 s;
-        - object store request: 27 s for its three attempts;
+        - object store request: 27 s for its three attempts, of which 5 s for each read of an answer;
         - work pool step: 10 s;
         - application of the Prefect deployment: 30 s;
         - request to create the scheduled runs: 20 s.
     - A setup can last longer than another process waits for the lock. FR-009 covers this case.
-    - First exception: name resolution. The resolver gives up after 10 to 20 s for each attempt, and the call then
-      fails with its failure family.
-    - Second exception: a PostgreSQL server that stops in the middle of a statement, on a host that still answers.
-      The start waits until PostgreSQL runs again or its host closes the connection. The bootstrap of today does the
-      same.
+    - No limit ends these four cases, which the bootstrap of today has too
+      ([research R4](research.md#r4-each-call-has-its-own-time-limit-and-nothing-ends-the-setup-as-a-whole)):
+        - name resolution: the resolver gives up after 10 to 20 s for each attempt, and the call then fails with its
+          failure family;
+        - a PostgreSQL server that stops in the middle of a statement, on a host that still answers: the start waits
+          until PostgreSQL runs again or its host closes the connection;
+        - a commit that waits for a synchronous standby of an external PostgreSQL server: the limit of a statement does
+          not apply to this wait;
+        - an object store that sends its answer slowly: the 5 s apply to each read, and not to the whole answer. In a
+          measurement, one request took 144 s.
 - **FR-009**: When the wait for the lock ends without the lock, the process reads the record once more,
   serves when it matches, and otherwise exits with a named failure family.
     - The failure family is `setup-lock-not-held`. A setup that loses the lock before it wrote the record
@@ -420,15 +429,17 @@ the requirement.
     - The next start finds the record of the other process, or runs the setup.
 - **FR-010**: When one service does not answer, the start ends with the failure family of that service before the
   Compose health check budget of `sync-api` is used (20 s start period and 30 checks of 5 s, 170 s in total). The
-  second exception of FR-008 also applies here.
+  last three cases of FR-008 are exceptions.
     - A service that never answers is reported after about 103 s at most, the wait for the lock included. When name
       resolution stops during the checks of the object store, the start takes about 165 s at most. Both were calculated
       from the limits and from measured durations ([research R5](research.md#r5-the-time-limits-of-the-start)).
     - A start in which many calls are slow can last longer than 170 s. The sum of the limits is 240 s, and up to 40 s
-      more for each PostgreSQL statement. Compose then reports `sync-api` as unhealthy, `docker compose up -d --wait`
-      returns 1, and the worker stays `Created`. The setup continues. The log of `sync-api` holds one line for each
-      completed step, and later the failure family, or the line that reports the bootstrap record.
-    - In the second exception of FR-008, the log holds the completed steps and no failure family.
+      more for each PostgreSQL statement. It is not a maximum, because the four cases of FR-008 can add to it.
+    - After 170 s, Compose reports `sync-api` as unhealthy, `docker compose up -d --wait` returns 1, and the worker
+      stays `Created`. The setup continues. The log of `sync-api` holds one line for each completed step, and later
+      the failure family, or the line that reports the bootstrap record.
+    - In the last three cases of FR-008, the log holds the completed steps, and no failure family while the start
+      waits.
     - The schedule match is not part of the start (FR-014).
     - When PostgreSQL stops answering after the setup and before the first request, no limit applies, because the
       clients that serve requests keep their settings.
@@ -522,7 +533,7 @@ the requirement.
       the repair command, because the worker can still be `Created`.
     - To go back to an earlier version, the operator sets `VERSION`, runs the repair command, and then runs
       `docker compose up -d --wait`.
-    - It says that each call of the setup has a time limit, and that a start that needs more than 170 s can still
+    - It says that the calls of the setup have time limits, and that a start that needs more than 170 s can still
       complete after Compose reported `sync-api` as unhealthy.
     - It says that a failed setup is repeated at each restart, with its writes.
     - It says that `object-store-endpoint-not-set` can also mean that the container `object-store` does not run
@@ -593,7 +604,8 @@ This is the complete list of what an operator can notice, compared with today.
 - **An earlier version is refused.** Today, a `VERSION` that is set back replaces the record. After this change, the
   Sync API refuses to start until the operator ran the repair command. This also reaches the development
   stack, when an engineer returns to a branch with an earlier version.
-- **Each call of the setup has a time limit.** Today, the setup sets none of its own. A call that always needs more
+- **The calls of the setup have time limits.** Today, the setup sets none of its own. FR-008 names the four cases
+  that no limit ends, as today. A call that always needs more
   than its limit fails at each start, also with the repair command: for example an application of the Prefect
   deployment that takes more than 30 s, or one statement of the schema step that takes more than 40 s. The setup as a
   whole has no limit.

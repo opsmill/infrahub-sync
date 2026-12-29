@@ -42,34 +42,39 @@ statement fails, the setup ends. No transaction stays open on this connection be
 When the wait for the lock ends without the lock, the process reads the record and the hash once more. It
 continues with step 9 when they match, and otherwise ends with `setup-lock-not-held`.
 
-A process that ends before the transaction of step 8 has written no record, so the next start repeats the setup.
+A process that ends before the transaction of step 8 has written no record. The next start repeats the setup, unless
+another process has written a matching record.
 
 ## Time limits
 
-Each call of steps 3 to 8 has its own limit. The setup as a whole has none, and can hold the lock for longer than
-another process waits for it.
+Each call of steps 3 to 8 has its own limit, apart from the four cases below. The setup as a whole has none, and can hold
+the lock for longer than another process waits for it.
 
 | Call | Limit | What happens at the limit |
 |---|---|---|
 | PostgreSQL connection | 5 s for each address | The start ends with `product-store-unavailable` |
 | PostgreSQL statement | 40 s | The start ends with the family of the step |
 | Wait for the lock | 35 s | The process reads the record once more, as described above |
-| Object store request | 3 s to connect, 5 s to read, 3 attempts: 27 s | The start ends with `object-store-unavailable` |
+| Object store request | 3 s to connect, 5 s for each read, 3 attempts: 27 s when each answer comes in one read | The start ends with `object-store-unavailable` |
 | Work pool step | 10 s | The start ends with `work-pool-unavailable` |
 | Deployment step, with its pull steps | 30 s | The start ends with `deployment-failed` |
 | Request to create the scheduled runs | 20 s | The error is logged, and the setup continues |
 
 [Research R5](../research.md#r5-the-time-limits-of-the-start) gives the reason for each limit and the sum: 240 s, and
-4,800 s with 40 s for each PostgreSQL statement. The Compose health check allows 170 s. A start in which one service does
-not answer ends before that. A longer start continues after Compose reported `sync-api` as unhealthy, and then logs its
-failure family or serves.
+4,800 s with 40 s for each PostgreSQL statement. The sum is not a maximum, because of the four cases below. The Compose
+health check allows 170 s. A start in which one service does not answer ends before that, apart from the last three cases.
+A longer start continues after Compose reported `sync-api` as unhealthy, and then logs its failure family or serves.
 
-Two cases have no limit of Infrahub Sync
+No limit of Infrahub Sync ends these four cases
 ([research R4](../research.md#r4-each-call-has-its-own-time-limit-and-nothing-ends-the-setup-as-a-whole)):
 
 - **Name resolution.** The resolver gives up after 10 to 20 s for each attempt, and the call then fails with its family.
 - **A PostgreSQL server that stops in the middle of a statement, on a host that still answers.** The start waits, and logs
   no failure family, until PostgreSQL runs again or its host closes the connection.
+- **A commit that waits for a synchronous standby.** PostgreSQL does not apply the limit of a statement to this wait. It
+  reaches only an external PostgreSQL server with synchronous replication.
+- **An object store that sends its answer slowly.** The 5 s apply to each read, and not to the whole answer. In a
+  measurement, one request took 144 s.
 
 Step 10 has no limit, and is not part of the start.
 
@@ -114,8 +119,11 @@ These refusals come in step 9, after the record was written. The next start perf
 ## Failures that can follow the apply
 
 Each apply deletes the scheduled runs of a deployment with schedules, until the setup asks Prefect for them, or until
-Prefect creates them itself. When one of these failures ends a start, the next start applies the deployment again
-([research R14](../research.md#r14-the-order-of-the-setup-steps-and-what-a-failed-setup-repeats)):
+Prefect creates them itself. When one of the failures below ends a start, the next start applies the deployment again
+([research R14](../research.md#r14-the-order-of-the-setup-steps-and-what-a-failed-setup-repeats)), unless another process
+has written a matching record. When that process has another version or other settings, a late apply of the first process
+can stay in Prefect, and the repair command corrects it
+([research R3](../research.md#r3-the-lock-and-the-session-that-holds-it)). The failures are:
 
 - `deployment-failed`, when Prefect refuses the pull steps, or when the step reaches its limit after the apply;
 - `setup-lock-not-held`, when the session of the lock is lost;

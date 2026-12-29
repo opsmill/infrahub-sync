@@ -27,8 +27,8 @@ starts no other service. When the worker is `Created`, the operator then runs `d
 ## Behavior
 
 The command follows [the start sequence](start-sequence.md) from step 2 to step 8, with the same order of the steps, lock,
-failure families and log lines. Each call has the same time limit, and the command as a whole has none. It differs in
-these points:
+failure families and log lines. The calls have the same time limits, with the same four exceptions, and the command as a
+whole has none. It differs in these points:
 
 1. It makes no comparison in step 4 and in step 6. It always runs the setup, and replaces a record of any version, or
    one that cannot be read.
