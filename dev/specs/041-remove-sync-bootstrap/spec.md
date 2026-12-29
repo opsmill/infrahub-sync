@@ -51,17 +51,21 @@ operator already watches.
 The change is reviewed in this repository first. The Helm chart is changed afterwards, in its own
 repository.
 
-The [plan](plan.md) decides the time limit of each wait and of the lock, and the failure family of a start
-that did not get the lock. The plan also lists two decisions for the product owner: what happens when more
-than about 40 Prefect schedules are missing, and D-3 below.
+The operator loses one behavior: today each `docker compose up -d` runs the container again, and creates again
+a bucket, a work pool or a Prefect deployment that was deleted. After this change, one documented command does
+this. "What changes for operators" lists every difference.
+
+One decision can still change: the product owner may overrule D-3 below.
 
 ## Terms used in this specification
 
 - **Setup**: the steps that create or check what a deployment needs before it serves: the object
-  store checks and the bucket, the Prefect work pool, the Prefect deployment, the product schema, the
-  schedule match, and last the bootstrap record with the setup hash.
+  store checks and the bucket, the Prefect work pool, the Prefect deployment with the request to create
+  its scheduled runs, the product schema, and last the bootstrap record with the setup hash.
+- **Schedule match**: the step that makes the Prefect schedules match the stored schedules
+  (`match_prefect_schedules`). It is not part of the setup.
 - **Bootstrap command**: `python -m infrahub_sync.service.bootstrap`, which runs the setup outside the
-  Sync API.
+  Sync API, and then the schedule match.
 - **Failure family**: the fixed name that the setup logs for a failure, for example
   `object-store-access-refused`. It contains no credential and no text of the system that failed.
 - **Sync API**: in this specification, the process that the `sync-api` service of Compose runs, as in
@@ -76,10 +80,18 @@ These are not open.
   chart both start the Sync API there, with no running event loop, so the three `asyncio.run` calls of
   the bootstrap stay valid. `uvicorn --factory`, which `dev.api` uses, calls the factory inside a
   running loop and keeps the read-only start check.
-- **D-2. The Sync API waits inside its process instead of exiting.** In an experiment with a stand-in
-  image, `docker compose up -d --wait` failed in 5 of 10 runs when the Sync API exited twice before it
-  recovered, and the worker stayed `Created`. The wait inside the process was measured in one run
-  only, so SC-001 and SC-004 repeat it with the real image.
+- **D-2. The Sync API does not wait for a service that does not answer.** The start ends with the failure
+  family of that service, and the restart policy starts the process again. The reasons:
+    - Compose orders the start with `depends_on`, so the services answer before the Sync API starts
+      (FR-017).
+    - Today, a `sync-bootstrap` that fails already makes `docker compose up -d --wait` return 1, and
+      leaves the Sync API and the worker `Created`. This was measured with two `alpine` services, in 3 of
+      3 runs.
+    - On Kubernetes, [ADR 45](../../adr/0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md)
+      accepts restarts ("Restarts are expected").
+    - The cost: in an experiment with a stand-in image, `docker compose up -d --wait` returned 1 in 5 of 10
+      runs when the Sync API exited twice before it recovered, and the worker stayed `Created`. The operator
+      then runs the command again (FR-020).
 - **D-3. The Sync API refuses to start when the record names a later Sync version** (FR-005). The
   cost is described under Assumptions. The product owner may overrule this decision.
 - **D-4. The change is reviewed in this repository first**, and ported to the Helm chart afterwards.
@@ -91,29 +103,26 @@ These are not open.
 The answers below were taken from the decisions above and from the code, or were decided during the
 planning of this specification.
 
-- Q: Which services does a start wait for when the deployment is already set up? → A: PostgreSQL only,
-  because the Sync API reads the bootstrap record and the setup hash there. It waits for Prefect and
-  the object store only when it has to run the setup. Otherwise FR-004 and User Story 2 would not
-  hold.
-- Q: The endpoint names the bundled object store, `object-store`, and that name does not resolve. Does
-  the start wait? → A: No. The start ends at once with `object-store-endpoint-not-set`, as today
-  (`check_store_settings` in `infrahub_sync/service/bootstrap.py`). In Compose, the Sync API starts only
-  after `object-store` is healthy or was left out (FR-017), so a name that does not resolve is a wrong
-  setting. On Kubernetes, and with an object store outside the deployment, the endpoint has another host
-  name. The Sync API waits when it cannot resolve that name or cannot reach that host.
-- Q: PostgreSQL answers but refuses the sign-in, or the product database does not exist. Does the
-  start end at once? → A: No. Another job creates the role and the database
-  (`db-bootstrap` in Compose, the `ensure-databases` step of the chart), and PostgreSQL gives the same
-  answer for a missing role and for a wrong password. The Sync API waits until the time limit, then
-  reports `product-store-unavailable`. The cost: a wrong database password is reported at the end of
-  the wait, not at once.
+- Q: Which services does a start need when the deployment is already set up? → A: PostgreSQL only,
+  because the Sync API reads the bootstrap record and the setup hash there. It needs Prefect and the
+  object store only when it has to run the setup. Otherwise FR-004 and User Story 2 would not hold.
+- Q: Does a start wait until PostgreSQL, Prefect or the object store answers? → A: No (D-2). It ends with
+  the failure family of the service, and writes no record.
+- Q: The endpoint names the bundled object store, `object-store`, and that name does not resolve. What
+  does the start report? → A: `object-store-endpoint-not-set`, as today (`check_store_settings` in
+  `infrahub_sync/service/bootstrap.py`). In Compose, the Sync API starts only after `object-store` is
+  healthy or was left out (FR-017), so a name that does not resolve is a wrong setting. For an endpoint
+  with another host name, the start reports `object-store-unavailable`.
+- Q: PostgreSQL answers but refuses the sign-in, or the product database does not exist. What does the
+  start report? → A: `product-store-unavailable`, at once. PostgreSQL gives the same answer for a missing
+  role and for a wrong password, so both have one failure family.
 - Q: Does a changed credential run the setup again? → A: No. FR-003 excludes every credential from the
   hash. An operator who replaces an object store key and wants the store checked runs the bootstrap
   command.
-- Q: Does the bootstrap command wait for PostgreSQL, Prefect and the object store too? → A: Yes. It uses
-  the same waits, the same time limits and the same lock as the Sync API, in the same code.
-- Q: Does the schedule match of a start that needs no setup take the lock? → A: No. It takes no lock, as
-  today.
+- Q: Does the bootstrap command have the same time limits and the same lock as the Sync API? → A: Yes, for
+  the setup, in the same code. The schedule match that follows has no time limit of its own.
+- Q: Does the schedule match take the lock? → A: No. It takes no lock, as today for the match at the start
+  of the Sync API and after a schedule request.
 - Q: Which command repairs a Compose deployment? → A:
   `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`.
 - Q: How long does a start wait for the lock, and what does it report when it does not get it? → A: At
@@ -152,12 +161,12 @@ names the failure family.
 3. **Given** a product database made by 3.0.0a8, **When** the operator starts the new version,
    **Then** the Sync API accepts the database and runs the setup.
 4. **Given** stored schedules, one of which is due within the next minute, **When** the operator
-   upgrades, **Then** every stored schedule has its Prefect schedule and the start that is due still
-   has its flow run.
+   upgrades, **Then** every stored schedule has its Prefect schedule soon after the Sync API is healthy
+   (SC-006), and the start that is due still has its flow run.
 5. **Given** a product database of an earlier build that the new version cannot use, **When** the
    operator starts the new version, **Then** the start ends at once, and the log names
    `product-database-from-earlier-build`.
-6. **Given** a Sync API that waits or runs the setup, **When** a client calls `/api/version`, **Then**
+6. **Given** a Sync API that waits for the lock or runs the setup, **When** a client calls `/api/version`, **Then**
    it gets no HTTP answer until the bootstrap record matches.
 
 ---
@@ -177,11 +186,13 @@ restart `sync-api`. The Sync API becomes healthy, and its log contains no line o
 **Acceptance Scenarios**:
 
 1. **Given** a deployment that is set up, **When** the Sync API restarts while Prefect or the object
-   store is down, **Then** it starts as it does today and performs no setup.
+   store is down, **Then** it serves and performs no setup.
 2. **Given** a deployment that is set up and whose services all run, **When** the Sync API restarts,
    **Then** it performs no setup, and the bootstrap record and the setup hash do not change.
 3. **Given** a deployment that is set up, **When** the worker restarts, **Then** it reads the bootstrap
    record, checks the Sync version and the work pool, and performs no setup.
+4. **Given** a Sync API that restarted while Prefect was down, **When** Prefect answers again, **Then** the
+   Sync API matches the schedules without a restart and without a request of a user.
 
 ---
 
@@ -213,9 +224,10 @@ Sync API is healthy.
 
 ### User Story 4 - Repair a deployment, or go back to an earlier version, with one command (Priority: P4)
 
-Somebody deletes the bucket, the work pool or the Prefect deployment. The bootstrap record and the
-setup hash still match, so a restart does not create the missing object again. The operator runs one
-documented command, which runs the setup whatever the record says:
+Somebody deletes the bucket or the work pool, or the Prefect database is lost. The bootstrap record and the
+setup hash are in the product database and still match, so neither a restart nor `docker compose up -d`
+creates the missing object again. The operator runs one documented command, which runs the setup whatever
+the record says, and then the schedule match:
 
 ```bash
 docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap
@@ -234,42 +246,45 @@ documented command. The Prefect deployment exists again, and the command returns
 1. **Given** a bucket, a work pool or a Prefect deployment that was deleted, **When** the operator runs
    one documented command, **Then** the setup runs again and creates what is missing.
 2. **Given** a deployment that is set up and where nothing is missing, **When** the operator runs the
-   command, **Then** the whole setup runs and completes, and the Sync API and the worker continue to
-   run.
+   command, **Then** the whole setup and the schedule match run and complete, and the Sync API and the
+   worker continue to run.
 3. **Given** a bootstrap record that names a later Sync version, **When** the operator starts the Sync
    API, **Then** it refuses to start, changes nothing in the database, and logs both versions and the
    command that sets up the deployment for this version.
 4. **Given** the refusal of scenario 3, **When** the operator runs that command and starts the Sync API
    again, **Then** the record names the version of this Sync API, and the start check no longer
    refuses the start.
+5. **Given** a Prefect database that was lost, stored schedules, and a Sync API that runs, **When** the
+   operator runs the command, **Then** it returns 0 and every stored schedule has one Prefect schedule,
+   also when the Sync API creates the same schedules at the same moment.
 
 ---
 
-### User Story 5 - Start before PostgreSQL, Prefect and the object store are ready (Priority: P5)
+### User Story 5 - Start while a service does not answer, or several Sync API processes at once (Priority: P5)
 
 A team runs Infrahub Sync on Kubernetes, or with services that it runs outside the deployment. No
-rule orders the start, so the Sync API can start first. Several Sync API processes can also start at
-the same time, for example during a rolling upgrade.
+rule orders the start, so the Sync API can start before PostgreSQL, Prefect or the object store answers.
+Several Sync API processes can also start at the same time, for example during a rolling upgrade.
 
-**Why this priority**: the Compose file orders the start of its services, so its operators do not need
-this. The port to the Helm chart, which comes later, depends on it.
+**Why this priority**: the Compose file orders the start of its services, so its operators need this
+less often. The port to the Helm chart, which comes later, depends on it.
 
-**Independent Test**: use an object store whose host name is not `object-store`, as on Kubernetes.
-Start the Sync API with the real Sync image, with PostgreSQL, Prefect and that object store stopped.
-Start them within the time limit. The Sync API becomes healthy, and its container did not restart.
+**Independent Test**: use an object store whose host name is not `object-store`, as on Kubernetes. Start the
+Sync API with the real Sync image and with one of PostgreSQL, Prefect and that object store stopped. The
+process exits with a status other than 0, and its log names the failure family of the stopped service. Start
+the service. The next start of the Sync API completes the setup and becomes healthy.
 
 **Acceptance Scenarios**:
 
-1. **Given** a Sync API that starts before PostgreSQL, Prefect and the object store answer, and an
-   object store endpoint that does not name `object-store`, **When** they answer within the time
-   limit, **Then** the same process completes the setup and serves, without an exit.
+1. **Given** a deployment that needs the setup, and one of PostgreSQL, Prefect and the object store that does
+   not answer, **When** the Sync API starts, **Then** the process exits with a status other than 0 and with
+   the failure family of that service, and no bootstrap record is written.
 2. **Given** an empty deployment, **When** two Sync API processes start together, **Then** both serve
    and exactly one runs the setup.
-3. **Given** a Sync API that waits, **When** one of the services does not answer before the time limit,
-   **Then** the process exits with the failure family of that service, and no bootstrap record is
-   written.
+3. **Given** the exit of scenario 1, **When** the service answers and the restart policy starts the Sync API
+   again, **Then** this start completes the setup and serves.
 4. **Given** a Sync API that runs the setup, **When** the operator runs the bootstrap command at the
-   same moment, **Then** the lock orders them and both complete.
+   same moment, **Then** the lock orders the two setups and both complete.
 5. **Given** a Sync API that waits for the lock, **When** the wait ends without the lock, **Then** the
    process reads the record once more, serves when it matches, and otherwise exits with a named
    failure family.
@@ -290,12 +305,15 @@ Start them within the time limit. The Sync API becomes healthy, and its containe
   with `--remove-orphans` (FR-020). In scenario 1 of User Story 1, "no `sync-bootstrap` container
   exists" therefore means that Compose creates and runs none; the older stopped container is present
   until the operator deletes it.
-- **The Docker host restarts before the setup completed, and the endpoint names `object-store`.** The
-  start order of `depends_on` is applied by `docker compose`, not by Docker when it restarts the
-  containers. A Sync API that starts before the container of the bundled object store cannot resolve its
-  name, and ends at once with `object-store-endpoint-not-set`. Docker restarts it
-  (`restart: unless-stopped`), and a later start completes the setup. A deployment that is set up is not
-  affected, because its start does not run this check (FR-004).
+- **The Docker host restarts before the setup completed.** The start order of `depends_on` is applied by
+  `docker compose`, not by Docker when it restarts the containers. A Sync API that starts before the other
+  containers ends with a failure family, and Docker restarts it (`restart: unless-stopped`) until a start
+  completes the setup. A deployment that is set up needs only PostgreSQL, as today.
+- **The Prefect database is lost, and the product database is kept.** The record and the hash match, so the
+  Sync API serves and performs no setup. The schedule match finds no Prefect deployment, and its log line
+  names the bootstrap command. The operator runs that command (User Story 4).
+- **More schedules are missing in Prefect than one attempt can create.** The schedule match has no time limit,
+  and what it created stays.
 - **Only a credential changed.** The hash does not change, so the start performs no setup and does not
   check the new credential. When the object store refuses the new key, the health report shows
   `object_store` as `down`.
@@ -305,9 +323,9 @@ Start them within the time limit. The Sync API becomes healthy, and its containe
   runs that check.
 - **The bucket or the work pool was renamed.** The setup creates the new one. It deletes neither the
   earlier bucket nor the earlier work pool, and moves no file.
-- **A service answers after the time limit.** The process has exited. Compose restarts it
-  (`restart: unless-stopped`), and Kubernetes restarts the pod; the new process starts the waits
-  again. In that case, `docker compose up -d --wait` can fail although the Sync API recovers (D-2).
+- **A service does not answer, or answers too slowly.** The start ends, and the restart policy starts the
+  process again. The Sync API can recover alone, while a `docker compose up -d --wait` that was running
+  returned 1 and left the worker `Created`. The operator runs that command again (FR-020).
 
 ## Requirements *(mandatory)*
 
@@ -333,7 +351,7 @@ the requirement.
   deployment. The definition is included because a source checkout reports the same version after its
   code changed. No credential is hashed or stored.
 - **FR-004**: When the record and the hash match, the start performs no setup: no object store
-  request, and no Prefect request other than the schedule match that exists today.
+  request, and no Prefect request other than the schedule match.
     - The requirement covers the start of the process. What the Sync API does once it serves, such as
       its health checks and the observation of runs, does not change.
 - **FR-005**: When the record names a later Sync version, the Sync API refuses to start, changes
@@ -343,34 +361,37 @@ the requirement.
 
 #### One setup at a time, and the time that a start takes
 
-- **FR-007**: One PostgreSQL lock covers every write of the setup, the schedule match included. After
-  it gets the lock, a process reads the record again and skips the setup when the record now matches.
+- **FR-007**: One PostgreSQL lock covers every write of the setup. After it gets the lock, a process
+  reads the record again and compares it by the same rules as before: it skips the setup when the record now
+  matches, and refuses to start when the record now names a later version.
     - "Matches" includes the setup hash, as in FR-004.
-    - The schedule match of a start that needs no setup is not part of the setup. It takes no lock, as
-      today.
-- **FR-008**: The Sync API waits for PostgreSQL, Prefect and the object store before it takes the lock.
-  The lock is held only for the setup steps. Every call has an explicit time limit, so the time the
-  lock is held stays below the time another process waits for it.
-    - The wait for Prefect and the object store applies only to a start that has to run the setup
-      (FR-004).
+    - The schedule match is not part of the setup, and takes no lock.
+- **FR-008**: The Sync API does not wait for PostgreSQL, Prefect or the object store (D-2). It waits only for
+  the lock. One time limit starts when a process gets the lock, and covers everything until the lock is
+  released, the second read of the record included. This limit is shorter than the wait of another process
+  for the lock.
 - **FR-009**: When the wait for the lock ends without the lock, the process reads the record once more,
   serves when it matches, and otherwise exits with a named failure family.
     - The failure family is `setup-lock-not-held`. A setup that loses the lock before it wrote the record
       ends with the same family.
-- **FR-010**: The whole start, waits included, ends before the Compose health check budget of
-  `sync-api` (20 s start period and 30 checks of 5 s, 170 s in total).
+- **FR-010**: The whole start ends before the Compose health check budget of `sync-api` (20 s start period
+  and 30 checks of 5 s, 170 s in total), the wait for the lock included.
+    - The schedule match is not part of the start (FR-014).
+    - One exception: when PostgreSQL stops answering after the setup and before the first request, no limit
+      applies, because the clients that serve requests keep their settings.
 
 #### Failures
 
-- **FR-011**: An error that a wait cannot correct ends the start at once with its failure family: a
-  missing or refused setting, a refused key, an unsupported object store, a work pool of another type,
-  a product database of an earlier build. No message contains a credential or a provider text.
-    - An endpoint that names the bundled object store, `object-store`, while that name does not resolve
-      is a refused setting: the start ends at once with `object-store-endpoint-not-set`. An endpoint with
-      another host name that does not resolve or does not answer is an error that a wait can correct.
-    - A PostgreSQL server that refuses the sign-in is an error that a wait can correct.
-      "Clarifications" gives the reasons.
-    - A start that ends because a wait reached its time limit also logs a failure family.
+- **FR-011**: Every error ends the start at once, with its failure family: a service that does not answer, a
+  missing or refused setting, a refused key or sign-in, an unsupported object store, a work pool of another
+  type, a product database of an earlier build. No message contains a credential or a provider text.
+    - An endpoint that names the bundled object store, `object-store`, while that name does not resolve is
+      reported as `object-store-endpoint-not-set`.
+    - The Sync API validates its own settings before the setup, the settings of adapter files and of automatic
+      resume included. A refused setting then leaves the deployment and the record as they were. Its message
+      names the variable, as today, and has no failure family.
+    - When a time limit ends the start, a line before the failure family names the step and the limit, so the
+      operator can tell a slow service from a refusal.
 
 #### What the setup stores
 
@@ -380,12 +401,16 @@ the requirement.
 
 #### Schedules
 
-- **FR-014**: After it applies the deployment, the setup asks Prefect to create the scheduled runs
-  again, whether or not the schedule match changed something. An apply deletes them today. Prefect
-  creates them again by itself after up to about 5 s, so a start that falls due in those seconds can be
-  missed ([research R7](research.md#r7-scheduled-runs-after-an-apply)).
-    - Today the schedule match asks for them only when it changed a Prefect schedule
-      (`match_prefect_schedules` in `infrahub_sync/service/schedules.py`).
+- **FR-014**: After it applies the deployment, the setup asks Prefect at once to create the scheduled runs,
+  because an apply deletes them. The Sync API then runs its schedule match in the background at every start,
+  and repeats it until it succeeds. It serves before the match ends.
+    - Prefect also creates the scheduled runs by itself after up to about 5 s, so a start that falls due
+      between the apply and the request can be missed
+      ([research R7](research.md#r7-scheduled-runs-after-an-apply)).
+    - Before each match, the Sync API stops the schedules whose owner is disabled or deleted, as today at the
+      start.
+    - The setup of today runs the match as its last step and fails with it (`_restore_schedules` in
+      `infrahub_sync/service/bootstrap.py`).
 
 #### The bootstrap command and the worker
 
@@ -393,9 +418,12 @@ the requirement.
   the whole setup, and replaces the record of any version. It is the repair command, the command to go
   back to an earlier version, and the command of the Helm Job until the port. The log texts
   `bootstrap recorded for` and `the bootstrap record names` stay, because the chart's tests read them.
-    - The command uses the same waits, time limits and lock as the Sync API, in one code path. The only
-      difference is that it does not skip the setup when the record matches, and does not refuse a later
-      version.
+    - The command uses the same time limits and lock as the Sync API for the setup, in one code path. It
+      does not skip the setup when the record matches, and does not refuse a later version.
+    - After it wrote the record and released the lock, the command runs the schedule match, with no time limit
+      of its own. When the match fails, the command exits with status 1 and `schedules-not-matched`; the
+      record is written.
+    - A match that the Sync API runs at the same moment does not make the command fail.
     - The first text is logged by `bootstrap.py`, the second by `start_check.py`.
 - **FR-016**: The worker keeps its start check, on the version and the work pool only. In Compose it
   starts after `sync-api` is healthy.
@@ -419,6 +447,13 @@ the requirement.
 
 - **FR-020**: The operator documentation describes the new start, the repair command, the logs to read,
   the refusal of a later record, and the removal of the leftover container with `--remove-orphans`.
+    - It says that `docker compose up -d` no longer creates missing objects again, and names the cases for the
+      repair command: the Prefect database was lost, the bucket was deleted, the work pool was deleted.
+    - It says to run `docker compose up -d --wait` again after a start that failed and recovered, and after
+      the repair command, because the worker can still be `Created`.
+    - To go back to an earlier version, the operator sets `VERSION`, runs the repair command, and then runs
+      `docker compose up -d --wait`.
+    - It states the time limit of the setup.
     - The repair command on Compose is
       `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`.
     - It also states that a changed credential does not run the setup again, and what to run to check
@@ -450,12 +485,44 @@ the requirement.
   becomes healthy, and no setup step runs.
 - **SC-003**: When two Sync API processes start together on an empty deployment, both serve and exactly
   one runs the setup, in 20 of 20 runs.
-- **SC-004**: With the real Sync image, and an object store whose host name is not `object-store`, a Sync
-  API started before PostgreSQL, Prefect and that object store becomes healthy without a process exit
-  when they answer within the time limit.
+- **SC-004**: With the real Sync image, a Sync API whose PostgreSQL, Prefect or object store does not answer
+  exits with a status other than 0 and the failure family of that service, and writes no record. After the
+  service answers, the next start completes the setup. The host name of the object store in this test is not
+  `object-store`.
 - **SC-005**: A refused object store key is reported by its failure family within 15 seconds.
-- **SC-006**: After an upgrade, every stored schedule has its Prefect schedule, and a scheduled start
-  due within the next minute still has its flow run.
+- **SC-006**: After an upgrade, every stored schedule has its Prefect schedule within 30 seconds after the
+  Sync API is healthy, for a deployment with 10 stored schedules. A scheduled start due within the next minute
+  still has its flow run.
+
+## What changes for operators
+
+This is the complete list of what an operator can notice, compared with today.
+
+- **One container fewer.** The setup runs in `sync-api`, and `docker compose logs sync-api` holds its lines. The
+  stopped `sync-bootstrap` container of an earlier version stays until the operator deletes it.
+- **`docker compose up -d` no longer repairs a deployment.** Today, each call runs the bootstrap again: it creates
+  a missing bucket, work pool, Prefect deployment or Prefect schedule, and checks the object store key. After
+  this change it does not, because the record and the hash still match. The operator runs the repair command
+  when the Prefect database was lost, when the bucket was deleted, or when the work pool was deleted.
+- **A failed setup is tried again.** Today, a failed `sync-bootstrap` stops, and the Sync API and the worker stay
+  `Created`. After this change, Docker restarts `sync-api`, which can recover alone. The worker stays `Created`
+  until the operator runs `docker compose up -d --wait` again.
+- **An earlier version is refused.** Today, a `VERSION` that is set back replaces the record. After this change, the
+  Sync API refuses to start until the operator ran the repair command. This also reaches the development
+  stack, when an engineer returns to a branch with an earlier version.
+- **The setup has time limits**, for each request to the object store and for the setup as a whole. Today it has
+  none of its own. A setup that needs more time cannot complete, also with the repair command.
+- **The Sync API can be healthy before Prefect holds every schedule.** `docker compose up -d --wait` can then
+  return 0. Today, a schedule match that fails also fails the bootstrap.
+- **The schedule match repairs itself.** When Prefect does not answer at the start of the Sync API, the match is
+  repeated until it succeeds. Today, it runs again only at the next change of a schedule or the next restart.
+- **The repair command can exit with status 1 after it wrote the record**, when only the schedule match failed.
+- **The worker starts after the Sync API is healthy.** Today, both start when `sync-bootstrap` has completed.
+- **New lines in the log**: the failure family `setup-lock-not-held`, a line that names a step and its time limit,
+  and a line that names the repair command when the Prefect deployment is missing. When PostgreSQL does not
+  answer, `sync-api` logs `refused: product-store-unavailable` instead of `refusing to start:`.
+- **A refused setting of adapter files or of automatic resume** ends the start with a message that names the
+  variable. Today, the start ends with a Python traceback.
 
 ## Recorded decisions that this specification changes
 
@@ -487,8 +554,9 @@ and leaves the rest of each source in force.
   and the paragraph after the list, which says that the record covers no setting other than the version
   and the work pool. The start check of the worker stays. The bootstrap Job and its hashed name stay
   until the Helm port. Two other parts of the record change with this point:
-    - the consequences "Restarts are expected", "Upgrade to another Sync version" and "Upgrade at the
-      same version" describe a Sync API that exits, or starts too early, until the Job completes;
+    - the consequence "Restarts are expected" stays true while a service does not answer. The Sync API no
+      longer exits because the Job has not written the record yet, so this consequence changes in part, with
+      "Upgrade to another Sync version" and "Upgrade at the same version";
     - the context, and the rejected alternative of an init container, rest on the rule that a restart
       does not run the bootstrap. The rule stays for a restart whose record and hash match (FR-004).
 - **ADR 26**, in part: "External object store" gives `sync-bootstrap` the optional dependency on the
@@ -497,9 +565,14 @@ and leaves the rest of each source in force.
   sends the requests only when it runs the setup.
 - **ADR 28**, in part: "Bucket creation stays in `sync-bootstrap`". The setup still creates the bucket
   over the S3 API, and no `mc` or `aws` container is added.
-- **ADR 51**, in part: the match step runs "at the end of the bootstrap job", and "the match step of the
-  bootstrap job therefore repairs differences only". The step is now part of the setup, and the setup
-  then always asks Prefect to create the scheduled runs (FR-014).
+- **ADR 51**, in part:
+    - "One step makes Prefect match it" says that the match step runs at the end of the bootstrap job and when
+      the API process starts. The bootstrap command still runs it, after the setup. The Sync API repeats it
+      after its start until it succeeds.
+    - "No periodic task runs in the API process": the repeated match is a task that ends at its first success.
+      The rest of the sentence stays, because two processes that run the match need no rule between them.
+    - "The match step of the bootstrap job therefore repairs differences only": this step is no longer part of
+      the setup. The setup asks Prefect to create the scheduled runs directly after the apply (FR-014).
 - **ADR 60** says that the bootstrap job attaches no adapter version to a configuration, but ADR 62
   already supersedes the whole record. This specification changes no rule about adapters: the setup
   installs no adapter and chooses no adapter version, and the Sync API still installs the listed
@@ -540,7 +613,11 @@ them.
 
 - **Cost of FR-005.** Today, a Compose `VERSION` set back, or a `helm rollback`, runs the bootstrap
   again and replaces the record. With this change, the Sync API refuses and names the command. The
-  operator documentation says that no return to an earlier release is verified.
+  operator documentation says that no return to an earlier release is verified. The same refusal reaches the
+  development stack: an engineer who starts a branch with a later version and then returns to an earlier branch
+  gets it from `dev.start`. `dev.deps` runs the bootstrap command, so it does not refuse.
+- **A lost repair.** `docker compose up -d` no longer creates missing objects again (User Story 4). There is no
+  automatic repair.
 - **Connection poolers.** Transaction-mode connection poolers stay unsupported
   ([apply guard](../../knowledge/apply-guard.md)).
 - **The Helm chart keeps its Job** (pull request opsmill/infrahub-helm#129). The Job and the setup by
@@ -548,6 +625,8 @@ them.
   API to refuse will need a change in the port.
 - **Health probes of the Helm chart.** FR-010 uses the budget of the Compose health check. Whether the
   probes of the chart allow the same time is not known, and the port checks it.
+- **A large product database.** The setup ends the schema step at its time limit. How long this step takes on
+  a large product database was not measured.
 - **The branch `040-prometheus-metrics`**, which is not merged, edits `serve.py`, `app.py` and the three
   Compose files. Conflicts are possible.
 
@@ -557,4 +636,7 @@ them.
 - Every change in the infrahub-helm repository.
 - A health check that detects a missing Prefect deployment.
 - An update of the job template of an existing work pool.
+- An automatic repair of a bucket, a work pool or a Prefect deployment that was deleted.
+- A sign-in inside `PREFECT_API_URL` that the log shows. This exists today: with `PREFECT_LOGGING_ROOT_LEVEL=INFO`,
+  the HTTP client logs the complete URL. The Compose file sets no sign-in in this URL.
 - A new name for the module, the record or the failure families.
