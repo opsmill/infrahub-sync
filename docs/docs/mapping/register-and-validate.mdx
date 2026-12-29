@@ -34,6 +34,8 @@ With a branch of an Infrahub destination, or with a destination check for any de
 
 A destination adapter takes part in a destination check only when its declaration states `destination_schema_read: true`. In `opsmill/infrahub-sync-adapters`, at the `main` branch, only the Peering Manager adapter states it. For any other adapter, `destination_read` is `not_read`, and a finding says so.
 
+Your account can have at most five destination checks that have not ended. When you start another one, the Sync API refuses it with the code `destination-check-limit`. Wait until one of your checks ends, then start the check again. [Limit on the destination checks of one account](../reference/sync-http-api.mdx#destination-check-limit) says how long a check counts.
+
 Each finding has a `code`, a `severity` of `error` or `warning`, a `location` in the file as a JSON Pointer, and a message. The commands print findings in pages of 256 by default; read the next page with `--offset`. [Validation messages](../reference/validation-messages.mdx) explains each code.
 
 Validating a version again after an upgrade can report findings that the first validation did not, because validation uses the adapter declarations of the release that runs now.

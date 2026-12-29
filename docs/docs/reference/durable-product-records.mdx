@@ -396,8 +396,14 @@ that no worker claimed, or whose worker claim ended, more than seven days ago is
 sync configuration when a new row is written. A worker whose claim ended records no end. Once the flow run of
 a new check is submitted, the new check of the same account, of the same kind, for the same
 configuration version, or the same sync configuration, ends the earlier queued or running check with the
-failure `replaced`. The store creates the table on an
-existing database; it adds no column to another table.
+failure `replaced`.
+
+The flow run of a replaced check still runs, and the check counts towards the
+[limit on the destination checks of one account](./sync-http-api.mdx#destination-check-limit) until that
+flow run ends. The store then sets the end of the claim, `claim_expires_at`, to the time of the
+replacement, so a replaced check can have an end of the claim although no worker claimed it.
+
+The store creates the table on an existing database; it adds no column to another table.
 
 ## Artifact publication and lookup
 

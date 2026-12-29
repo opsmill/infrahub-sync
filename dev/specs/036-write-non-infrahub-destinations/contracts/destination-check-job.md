@@ -40,6 +40,11 @@ Status `202` (`DestinationCheckQueuedResource`). The answer holds no credential 
 not accept the flow run, the job is failed with `orchestration_unavailable` and the answer is
 `503 orchestration-unavailable`, with `details.check_id`.
 
+Added on 2026-12-29 for [issue 419](https://github.com/opsmill/infrahub-sync/issues/419): one account can have at most five
+destination checks that have not ended. The answer to the next one is `429 destination-check-limit`, with
+`details: {"limit": 5}`. No job is written, no flow run is submitted and no earlier job is replaced. See
+[ADR 0076](../../../adr/0076-an-account-can-have-five-destination-checks-that-have-not-ended.md).
+
 ### `GET /configs/checks/{check_id}`
 
 `DestinationCheckResource`:
@@ -96,6 +101,10 @@ When a person starts a destination check while an earlier `queued` or `running` 
 the same configuration version (or, for `POST /configs/validate`, the same package checksum), the earlier job ends
 as `failed` with the failure `replaced`. A worker can no longer claim it, its credential release is refused with
 `403 claim-proof-refused`, and its result is not recorded (decided by the product owner on 2026-12-08).
+
+The replacement does not stop the flow run of the earlier job, so a replaced job counts towards the limit of the account
+until that flow run ends. The store then sets `claim_expires_at` to the time of the replacement, also when no worker
+claimed the job ([ADR 0076](../../../adr/0076-an-account-can-have-five-destination-checks-that-have-not-ended.md)).
 
 A job that ended, or that no worker claimed, more than seven days ago is removed with its package when a new job is
 written. The product store removes no run record, so the jobs have their own retention. A job holds the package of
