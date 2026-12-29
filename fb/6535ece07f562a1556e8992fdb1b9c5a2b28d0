@@ -1,0 +1,19 @@
+.gitignore
+  s_246b04efba93cd::t_5c70a40430c48c 31-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb6535ece07f562a1556e8992fdb1b9c5a2b28d0",
+  "prompts": {},
+  "sessions": {
+    "s_246b04efba93cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "012f2c1b-4e60-41b2-a852-6231b62ed3a2",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
