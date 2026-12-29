@@ -1,0 +1,19 @@
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_53888903ba2a61::t_f712ff5fa4dd1e 201,204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "448e20b30b0d0efb6846bb120748cda1f13e7642",
+  "prompts": {},
+  "sessions": {
+    "s_53888903ba2a61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-5-a4780dee7a68c64c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
