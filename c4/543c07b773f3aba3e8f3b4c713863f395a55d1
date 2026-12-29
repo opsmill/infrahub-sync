@@ -1,0 +1,23 @@
+dev/specs/041-remove-sync-bootstrap/data-model.md
+  s_078eeabe95ed50::t_6bbb8b0a5d3c3b 82-83
+dev/specs/041-remove-sync-bootstrap/plan.md
+  s_078eeabe95ed50::t_58cc61bd41cb68 13-14,18-23,31-32,52-54,100-106,129-140,143,146,152,154,162-168,175-247,251-275,277-287,293-294,300-301,316-319,321-322,334-335,338,356-361,363-365,369-371,373,382
+dev/specs/041-remove-sync-bootstrap/quickstart.md
+  s_078eeabe95ed50::t_1b7216fec83228 27-28,37-38,56,87,89-90,92-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4543c07b773f3aba3e8f3b4c713863f395a55d1",
+  "prompts": {},
+  "sessions": {
+    "s_078eeabe95ed50": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aprep-plan-9c009377e973df62",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
