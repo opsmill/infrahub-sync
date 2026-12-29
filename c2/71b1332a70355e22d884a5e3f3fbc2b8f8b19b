@@ -1,0 +1,60 @@
+tests/compose/test_external_store.py
+  s_5bf492f491c7ad::t_f7a98a43789dbe 6,63,70,381-392,545,557,559-560,703-704,718,764,766,781
+  s_5bf492f491c7ad::t_10d29a3cce39de 393-403,507,561
+tests/compose/test_compose_contract.py
+  s_5bf492f491c7ad::t_5a8c7daafa5ee1 51,97,101,136,165-166,170,415,1308-1331,1333-1340,1342-1355,1451,1489-1490,1492
+tests/compose/lifecycle.py
+  s_5bf492f491c7ad::t_f7a98a43789dbe 439-441,456-464
+development/docker-compose.yml
+  s_5bf492f491c7ad::t_09f3f7d65a1b53 22,84,98,239-242,324-325
+tests/dev_stack/test_deps_mode.py
+  s_5bf492f491c7ad::t_47ba18a79b1384 302-309
+  s_5bf492f491c7ad::t_5a8c7daafa5ee1 205-206,401,415,582
+tasks/dev.py
+  s_5bf492f491c7ad::t_09f3f7d65a1b53 116,1032,1427-1428,1449
+tests/compose/test_bootstrap_idempotence.py
+  s_5bf492f491c7ad::t_a8dddd4f3f9eeb 3-6
+tests/compose/test_managed_run.py
+  s_5bf492f491c7ad::t_f7a98a43789dbe 61-62
+infrahub_sync/testcontainers/docker-compose.yml
+  s_5bf492f491c7ad::t_f7a98a43789dbe 180-182
+  s_5bf492f491c7ad::t_09f3f7d65a1b53 183,185,241-242
+infrahub_sync/service/trust_store.py
+  s_5bf492f491c7ad::t_09f3f7d65a1b53 4
+tests/compose/conftest.py
+  s_5bf492f491c7ad::t_f7a98a43789dbe 546,548
+tests/compose/test_credential_leaks.py
+  s_5bf492f491c7ad::t_f7a98a43789dbe 67,69-71
+infrahub_sync/testcontainers/helpers.py
+  s_5bf492f491c7ad::t_09f3f7d65a1b53 50
+tests/dev_stack/test_dev_tasks.py
+  s_5bf492f491c7ad::t_5a8c7daafa5ee1 416
+  s_5bf492f491c7ad::t_9edf96fd7ebe4d 423-429
+  s_5bf492f491c7ad::t_a8dddd4f3f9eeb 422
+  s_5bf492f491c7ad::t_47ba18a79b1384 421
+tests/compose/test_lifecycle.py
+  s_5bf492f491c7ad::t_f7a98a43789dbe 38,214,217-222
+tests/compose/fixture-override.yaml
+  s_5bf492f491c7ad::t_f7a98a43789dbe 17
+docker-compose.yml
+  s_5bf492f491c7ad::t_09f3f7d65a1b53 183,185,241-242
+  s_5bf492f491c7ad::t_f7a98a43789dbe 180-182
+tests/dev_stack/test_profiles.py
+  s_5bf492f491c7ad::t_5a8c7daafa5ee1 73-88,96,145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c271b1332a70355e22d884a5e3f3fbc2b8f8b19b",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
