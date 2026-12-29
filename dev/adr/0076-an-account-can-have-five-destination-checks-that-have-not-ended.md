@@ -1,7 +1,7 @@
 # 76. An account can have five destination checks that have not ended
 
-**Status**: Proposed. The code applies this choice, but nobody has confirmed it yet: a limit for each account, the
-number five, no setting, and a replaced check that still counts.
+**Status**: Accepted. The limit for each account, the number five and the absence of a setting were confirmed on
+2026-12-29 by the person who asked for the fix of issue 419.
 **Date**: 2026-12-29
 **Source**: [issue 419](https://github.com/opsmill/infrahub-sync/issues/419), from the review of
 [pull request 409](https://github.com/opsmill/infrahub-sync/pull/409#discussion_r4552593891)
@@ -73,11 +73,11 @@ One account can have at most five destination checks that have not ended.
 
 ## Alternatives considered
 
-- **Restrict who can run a destination check.** Not chosen: a destination check already needs `manage-configurations`,
+- **Restrict who can run a destination check.** Rejected: a destination check already needs `manage-configurations`,
   and a permission does not limit the number of checks.
-- **A rate limit.** Not chosen: it limits how often checks start, not how many reads run at the same time when a
+- **A rate limit.** Rejected: it limits how often checks start, not how many reads run at the same time when a
   destination answers slowly. It would also refuse a person who runs short checks one after the other. For reads that
   last longer than ten minutes, the limit of this record also only limits how often checks start: at most five every
   ten minutes.
-- **One limit for the whole site.** Not chosen: one account that repeats its requests would refuse the checks of the
+- **One limit for the whole site.** Rejected: one account that repeats its requests would refuse the checks of the
   other accounts.
