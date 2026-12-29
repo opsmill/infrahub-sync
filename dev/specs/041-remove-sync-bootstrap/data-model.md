@@ -32,7 +32,6 @@ The hash is the SHA-256 of the canonical JSON (`canonical_json_bytes`) of this o
 
 | Field | Value | Source |
 |---|---|---|
-| `format` | `1` | A constant in `bootstrap.py` |
 | `s3_endpoint` | The endpoint, or null | `INFRAHUB_SYNC_S3_ENDPOINT_URL` |
 | `s3_bucket` | The bucket | `INFRAHUB_SYNC_S3_BUCKET` |
 | `s3_prefix` | The key prefix, without its outer slashes; `infrahub-sync` when it is not set | `INFRAHUB_SYNC_S3_PREFIX` |
@@ -79,5 +78,6 @@ The installed version is `installed_server_version()`. Versions are ordered with
 "Same version" compares the text of the two versions, as the start check of the worker does. A version
 that has another text and is not later runs the setup.
 
-The Sync API makes this comparison twice: on its first read, and again after it got the lock or after the
-wait for the lock ended. The bootstrap command does not make it.
+The Sync API makes this comparison twice: on its first read, and again after it got the lock. When the wait for the
+lock ended without the lock, only "Skips the setup" lets the start continue. The bootstrap command does not make
+this comparison.

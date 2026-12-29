@@ -18,12 +18,14 @@ yet. The names of new test files come from the [plan](plan.md#tests-for-each-req
 
 ```bash
 uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/test_compose_bootstrap.py \
-  tests/service/test_start_check.py tests/service/test_serve.py tests/service/test_schedule_prefect.py
+  tests/service/test_start_check.py tests/service/test_serve.py tests/service/test_serve_required_settings.py \
+  tests/service/test_schedule_prefect.py tests/service/test_schedule_bootstrap.py
 uv run --no-sync ruff check .
 ```
 
-Expected: all tests pass. They cover the comparison of the record, the table of errors, the hash in another
-process, the deadlines, and a start that matches and sends no request to the object store.
+Expected: all tests pass. They cover the comparison of the record, each failure family, the hash in another
+process, the limits, a start that matches and sends no request to the object store, and a schedule match that is
+repeated until it succeeds.
 
 ## 2. Lock and record on PostgreSQL
 
@@ -32,8 +34,9 @@ PRODUCT_STORE_TEST_POSTGRESQL_DSN=... APPLY_GUARD_TEST_POSTGRESQL_DSN=... \
   uv run --no-sync invoke tests.tests-product-store-postgresql
 ```
 
-Expected: two setups that start together give one setup; a holder whose session ends writes no record; a
-database made by 3.0.0a8 is accepted.
+Expected: two setups that start together give one setup; a holder whose session ends writes no record; a process that
+reaches its limit writes its last line, exits with status 1 and frees the lock; a database made by 3.0.0a8 is
+accepted.
 
 ## 3. The deployment with the real image
 
@@ -47,11 +50,14 @@ INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test \
 | `docker compose up -d --wait` on empty volumes | Returns 0. The worker runs. `docker compose ps --all` lists no `sync-bootstrap`. | SC-001 |
 | `prefect-server` and `object-store` stopped, then `sync-api` restarted | Healthy. The log of this start holds no line of a setup step. | SC-002 |
 | Two one-off containers of `sync-api` started together on an empty deployment | Both answer `/api/version`. The two logs together hold one `bootstrap recorded for` line. | SC-003 |
-| `sync-api` started 20 s before PostgreSQL, Prefect and an object store with another host name | Healthy, with the same container start time and a restart count of 0. | SC-004 |
+| PostgreSQL, Prefect or an object store with another host name is stopped, and a one-off container of `sync-api` starts | A status other than 0, the failure family of that service, and no record. After the service answers, the next start is healthy. | SC-004 |
 | A wrong key for an external object store | `up` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within 15 s after the start of the process. | SC-005 |
-| An earlier version in the record, and a schedule due in the next minute | The Prefect schedule exists, and the start has its flow run. | SC-006 |
+| An earlier version in the record, 10 stored schedules, one of them due in the next minute | The 10 Prefect schedules exist within 30 s after `sync-api` is healthy, and the start has its flow run. | SC-006 |
+| A later version in the record, then the bootstrap command, then `up` | The first start is refused. After the command, `sync-api` is healthy. | User Story 4 |
+| The row of the hash is deleted, and `sync-api` is restarted | The log of this start holds `bootstrap recorded for`, and the row exists again. | Pull request 1 |
 
-SC-001 asks for 10 runs and SC-003 for 20. Before the merge, repeat only those tests:
+SC-001 asks for 10 runs and SC-003 for 20. Before the merge, repeat only their tests. For
+SC-003:
 
 ```bash
 for run in $(seq 1 20); do
@@ -63,9 +69,17 @@ done
 After the merge, the nightly workflow repeats the whole suite on fresh runners with its input
 `compose_repeat` (1 to 20). Record the results under `dev/specs/041-remove-sync-bootstrap/measurements/`.
 
-## 4. Repair by an operator
+## 4. Repair after the loss of the Prefect database
 
-On a running deployment, delete the Prefect deployment `infrahub-sync-service/run` in the Prefect interface,
-then run the command of [the bootstrap command](contracts/bootstrap-command.md).
+On a deployment with stored schedules, delete the Prefect database and create it again, start `prefect-server`, then run
+`docker compose up -d --wait`. The command returns 0, and the log of `sync-api` holds one warning that names the
+bootstrap command. Then run the command of [the bootstrap command](contracts/bootstrap-command.md).
 
-Expected: exit status 0, the Prefect deployment exists again, and the Sync API and the worker did not restart.
+Expected: exit status 0; the Prefect deployment `infrahub-sync-service/run` exists again, with one Prefect schedule for
+each stored schedule; the Sync API and the worker did not restart.
+
+## 5. Duration of the setup, before the merge of pull request 1
+
+Follow [the measurement of the plan](plan.md#measurement-before-the-merge-of-pull-request-1).
+
+Expected: the longest time for which the lock was held is 10 s or less, compared with the limit of 30 s.
