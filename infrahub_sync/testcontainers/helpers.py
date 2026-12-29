@@ -47,7 +47,7 @@ SYNC_API_SERVICE = "sync-api"
 SYNC_API_CONTAINER_PORT = 8000
 SYNC_WORKER_SERVICE = "sync-worker"
 # The services whose logs a failed class reports.
-LOGGED_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker", "prefect-server")
+LOGGED_SERVICES = ("sync-api", "sync-worker", "prefect-server")
 
 # The API token of the `admin` account of the test deployment. `INFRAHUB_SYNC_API_TOKEN` is
 # what the root file's `cli` service presents, so the two defaults hold the same token.

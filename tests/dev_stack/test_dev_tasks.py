@@ -413,9 +413,18 @@ def test_dev_restart_recreates_the_sync_containers(context: Context, fake: FakeD
     assert fake.compose_commands() == [
         "docker compose --profile sync --profile infrahub --project-name infrahub-sync-dev "
         "-f development/docker-compose.yml up --detach --wait --wait-timeout 420 --force-recreate --no-deps "
-        "sync-bootstrap sync-api sync-worker"
+        "sync-api sync-worker"
     ]
     assert not any(command.startswith("docker image inspect") for command in fake.commands)
+
+
+@pytest.mark.parametrize("task_object", [dev.dev_start, dev.dev_restart, dev.dev_deps])
+def test_no_start_task_names_the_removed_setup_service(context: Context, fake: FakeDocker, task_object: object) -> None:
+    """Spec 041, FR-019: the Sync API runs the setup, so no task starts a `sync-bootstrap` container."""
+    _body(task_object)(context)
+
+    assert fake.commands
+    assert [command for command in fake.commands if "sync-bootstrap" in command] == []
 
 
 @pytest.mark.parametrize(

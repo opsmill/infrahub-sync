@@ -14,7 +14,7 @@
 services:
   # The one service that reaches the destination: the worker that runs against
   # it. The API resolves runs out of PostgreSQL and dispatches through Prefect,
-  # and the bootstrap job reaches no destination at all.
+  # and its setup reaches no destination at all.
   sync-worker:
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -70,10 +70,22 @@ def test_without_profiles_only_the_core_services_resolve() -> None:
 
 
 def test_the_sync_profile_adds_the_sync_services_only() -> None:
-    assert set(_services(("sync",))) - CORE_SERVICES == {
-        "sync-bootstrap",
-        "sync-api",
-        "sync-worker",
+    assert set(_services(("sync",))) - CORE_SERVICES == {"sync-api", "sync-worker"}
+
+
+def test_no_profile_resolves_the_removed_setup_service() -> None:
+    """Spec 041, FR-001: the Sync API runs the setup, so the development stack has no `sync-bootstrap`."""
+    assert "sync-bootstrap" not in _services(("sync", "infrahub"))
+
+
+def test_the_sync_api_waits_for_the_services_that_its_setup_uses() -> None:
+    """Spec 041, FR-017: PostgreSQL creates the two databases itself here, so there is no `db-bootstrap` to wait for."""
+    depends = _services(("sync",))["sync-api"]["depends_on"]
+
+    assert {name: (entry["condition"], entry["required"]) for name, entry in depends.items()} == {
+        "postgres": ("service_healthy", True),
+        "object-store": ("service_healthy", False),
+        "prefect-server": ("service_healthy", True),
     }
 
 
@@ -81,7 +93,7 @@ def test_the_infrahub_profile_adds_the_included_infrahub_services() -> None:
     added = set(_services(("infrahub",))) - CORE_SERVICES
 
     assert "infrahub-server" in added
-    assert not added & {"sync-bootstrap", "sync-api", "sync-worker"}
+    assert not added & {"sync-api", "sync-worker"}
 
 
 def test_the_prefect_server_publishes_its_ui_on_loopback() -> None:
@@ -126,12 +138,11 @@ def test_the_sync_image_services_are_the_prefect_server_and_the_sync_services() 
     assert _sync_image_services() == [
         "prefect-server",
         "sync-api",
-        "sync-bootstrap",
         "sync-worker",
     ]
 
 
-@pytest.mark.parametrize("service", ["prefect-server", "sync-api", "sync-bootstrap", "sync-worker"])
+@pytest.mark.parametrize("service", ["prefect-server", "sync-api", "sync-worker"])
 @pytest.mark.parametrize("package", MOUNTED_PACKAGES)
 def test_every_sync_image_service_mounts_the_checkout_read_only(service: str, package: str) -> None:
     """A code change reaches a restarted container without an image rebuild (FR-019)."""

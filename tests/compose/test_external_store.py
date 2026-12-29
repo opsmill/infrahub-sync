@@ -3,7 +3,7 @@
 Spec 015 user story 1. A Silo instance stands in for the team's store: it runs on its own
 Docker network, with the bucket created before the deployment starts, and the deployment
 leaves its bundled store out (`INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`). A test-only override
-connects the three Sync services that use the store to that network; the shipped file is not
+connects the two Sync services that use the store to that network; the shipped file is not
 changed. Both addressing styles run: Silo answers virtual-hosted requests for its domain.
 
 The proxy case puts a forwarding proxy in front of Silo that answers a repeated create-only
@@ -60,14 +60,14 @@ STORE_DOMAIN = "s3.external.test"
 PROXY_HOST = "s3-proxy.external.test"
 BUCKET = "external-bucket"
 ACCESS_KEY = "compose-suite-access-key"
-STORE_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker")
+STORE_SERVICES = ("sync-api", "sync-worker")
 # The TLS front's names, and the port it listens on as the image's non-root user.
 INFRAHUB_HOST = "infrahub.external.test"
 NETBOX_HOST = "netbox.external.test"
 FRONT_PORT = 8443
 # The stored credential the NetBox block of the private-CA sync configuration names.
 NETBOX_CREDENTIAL = "netbox-token"
-# Where the Compose file mounts the CA directory in the three Sync services.
+# Where the Compose file mounts the CA directory in the two Sync services.
 CA_MOUNT = "/etc/infrahub-sync/ca"
 # The HTTP clients of the Sync package that the image can build. The NetBox, Nautobot,
 # Prometheus, ACI, Peering Manager and generic REST adapters left the Sync package (spec 031, T063,
@@ -378,8 +378,29 @@ class ExternalStore:
 
 
 def bootstrap_log(deployment: Deployment) -> str:
-    """The one-off bootstrap container's whole log, redacted, read from the container itself."""
-    return docker(["logs", deployment.container("sync-bootstrap")]).output
+    """The whole log of the Sync API, which runs the setup, redacted, read from the container itself.
+
+    Docker restarts a Sync API whose setup failed, and the log holds the lines of each of these starts.
+    """
+    return docker(["logs", deployment.container("sync-api")]).output
+
+
+def wait_for_refusal(deployment: Deployment, family: str) -> str:
+    """Wait until the setup reports one failure family, and return the log that holds it."""
+    refusal = f"refused: {family}"
+
+    def refused() -> str:
+        logs = bootstrap_log(deployment)
+        assert refusal in logs, logs[-2000:]
+        return logs
+
+    return str(wait_for(f"the setup reporting `{refusal}`", refused, timeout=120))
+
+
+def check_keys(store: ExternalStore) -> list[str]:
+    """The keys of the create-only check that are in the bucket."""
+    keys = store.keys()
+    return [key for key in keys if key.startswith(CHECK_PATH)]
 
 
 def store_override(directory: Path, network: str) -> Path:
@@ -483,8 +504,7 @@ def test_bootstrap_found_the_bucket_and_checked_create_only_writes(
 
     assert "bucket present" in logs
     assert "object store refuses a second create-only write" in logs
-    keys = external_store.keys()
-    assert not [key for key in keys if key.startswith(CHECK_PATH)], keys
+    assert check_keys(external_store) == []
 
 
 def test_a_plan_and_an_apply_keep_their_files_in_the_external_bucket(
@@ -522,7 +542,7 @@ def test_a_store_that_accepts_a_second_create_only_write_stops_bootstrap(
     canaries: dict[str, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
-    """FR-004: the deployment does not start, bootstrap names the reason, and no check key stays."""
+    """FR-004: the deployment does not start, the setup names the reason, and no check key stays."""
     external_store.start_proxy()
     deployment = external_deployment(
         tmp_path_factory.mktemp("external-proxy"),
@@ -533,13 +553,12 @@ def test_a_store_that_accepts_a_second_create_only_write_stops_bootstrap(
         canaries=canaries,
     )
     try:
-        # `sync-api` waits for bootstrap to complete, so `up` returns once bootstrap has ended.
         launched = deployment.up("sync-api")
-        logs = bootstrap_log(deployment)
-        assert "refused: object-store-unsupported" in logs, logs[-2000:]
+        wait_for_refusal(deployment, "object-store-unsupported")
         assert launched.returncode != 0
-        keys = external_store.keys()
-        assert not [key for key in keys if key.startswith(CHECK_PATH)], keys
+        # Docker restarts the Sync API, and each start writes a check key with a name of its own and
+        # deletes it. A key that a start left would stay in every later listing.
+        wait_for("the bucket holding no check key", lambda: not check_keys(external_store), timeout=120)
     finally:
         deployment.down(volumes=True)
 
@@ -681,8 +700,8 @@ def test_a_plan_reaches_netbox_infrahub_and_the_store_behind_a_private_ca(
 ) -> None:
     """SC-004: the store, a NetBox stand-in and Infrahub present certificates from the test CA.
 
-    `.env` names the CA directory and nothing turns certificate checks off. Bootstrap, the API
-    and the worker each load the CA; the plan reads NetBox and Infrahub through the TLS front
+    `.env` names the CA directory and nothing turns certificate checks off. The Sync API and
+    the worker each load the CA; the plan reads NetBox and Infrahub through the TLS front
     and writes its files to the TLS store.
     """
     deployment = external_deployment(
@@ -696,10 +715,8 @@ def test_a_plan_reaches_netbox_infrahub_and_the_store_behind_a_private_ca(
     )
     try:
         launched = deployment.up()
-        logs = bootstrap_log(deployment)
-        assert launched.returncode == 0, launched.stderr[-2000:] + logs[-2000:]
+        assert launched.returncode == 0, launched.stderr[-2000:] + bootstrap_log(deployment)[-2000:]
         wait_for("the deployment reporting a live worker", lambda: worker_state(deployment) in {"ready", "busy"})
-        assert "loaded 1 CA certificate(s)" in logs
         for name in ("sync-api", "sync-worker"):
             assert "loaded 1 CA certificate(s)" in deployment.logs(name).output, name
         before = set(tls_store.keys())
@@ -744,9 +761,9 @@ def test_without_the_ca_bootstrap_refuses_the_tls_store(
     canaries: dict[str, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
-    """The same TLS store, with no CA named in `.env`: bootstrap stops and the deployment does not start.
+    """The same TLS store, with no CA named in `.env`: the setup fails and the deployment does not start.
 
-    Bootstrap reports only the failure family, which a store that is down also gives. The
+    The setup reports only the failure family, which a store that is down also gives. The
     listing run without the CA shows the cause, a certificate the client does not trust, and
     the listing with the CA shows the store is up.
     """
@@ -760,11 +777,9 @@ def test_without_the_ca_bootstrap_refuses_the_tls_store(
         trust_ca=False,
     )
     try:
-        # `sync-api` waits for bootstrap to complete, so `up` returns once bootstrap has ended.
         launched = deployment.up("sync-api")
-        logs = bootstrap_log(deployment)
+        logs = wait_for_refusal(deployment, "object-store-unavailable")
         assert launched.returncode != 0
-        assert "refused: object-store-unavailable" in logs, logs[-2000:]
         assert "loaded 1 CA certificate(s)" not in logs
     finally:
         deployment.down(volumes=True)

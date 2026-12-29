@@ -1,9 +1,9 @@
 """Bootstrap converges. Repeated, it finds what it made and changes nothing.
 
-`start` is safe to repeat, and Compose re-runs a completion-style job whenever
-its container is gone, so every one of these jobs runs again on an ordinary
-restart. A second run that created a second database, bucket, pool, or
-deployment would turn restart into a slow corruption rather than a no-op.
+Compose runs `db-bootstrap` again whenever its container is gone, and an operator
+repeats the setup of the Sync API with the bootstrap command. A second run that
+created a second database, bucket, pool, or deployment would turn a repeat into a
+slow corruption rather than a no-op.
 
 The configuration registry is the operator's. A bootstrap registers nothing into
 it, and a repeat leaves whatever an operator put there exactly as it was.

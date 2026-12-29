@@ -64,11 +64,11 @@ STORED_UNUSED = f"stored credential {UNUSED_CREDENTIAL}"
 # Which services may hold each credential, by the `.env` setting that carries it.
 RECEIVERS: dict[str, set[str]] = {
     "INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD": {"postgres", "db-bootstrap"},
-    "INFRAHUB_SYNC_PRODUCT_PASSWORD": {"db-bootstrap", "sync-bootstrap", "sync-api", "sync-worker"},
+    "INFRAHUB_SYNC_PRODUCT_PASSWORD": {"db-bootstrap", "sync-api", "sync-worker"},
     "INFRAHUB_SYNC_PREFECT_PASSWORD": {"db-bootstrap", "prefect-server"},
-    "INFRAHUB_SYNC_PREFECT_AUTH_STRING": {"prefect-server", "sync-bootstrap", "sync-api", "sync-worker"},
-    "INFRAHUB_SYNC_S3_ACCESS_KEY": {"object-store", "sync-bootstrap", "sync-api", "sync-worker"},
-    "INFRAHUB_SYNC_S3_SECRET_KEY": {"object-store", "sync-bootstrap", "sync-api", "sync-worker"},
+    "INFRAHUB_SYNC_PREFECT_AUTH_STRING": {"prefect-server", "sync-api", "sync-worker"},
+    "INFRAHUB_SYNC_S3_ACCESS_KEY": {"object-store", "sync-api", "sync-worker"},
+    "INFRAHUB_SYNC_S3_SECRET_KEY": {"object-store", "sync-api", "sync-worker"},
     "INFRAHUB_SYNC_ENCRYPTION_KEY": {"sync-api"},
     "INFRAHUB_SYNC_WORKER_TOKEN": {"sync-api", "sync-worker"},
     # The Sync API keeps a stored credential encrypted in PostgreSQL and releases it to the

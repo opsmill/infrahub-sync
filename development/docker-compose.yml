@@ -19,7 +19,7 @@
 #
 # - No profile: `postgres`, `object-store-init`, `object-store` and
 #   `prefect-server`. They always start.
-# - `sync`: `sync-bootstrap`, `sync-api` and `sync-worker`. Leave it off to run
+# - `sync`: `sync-api` and `sync-worker`. Leave it off to run
 #   the Sync API and the worker as processes on the host instead
 #   (`uv run invoke dev.deps`, then `dev.api` and `dev.worker`). They reach
 #   PostgreSQL, the object store and the Prefect server on their loopback ports.
@@ -81,7 +81,7 @@ x-sync-image: &sync-image "${SYNC_IMAGE:-infrahub-sync:dev}"
 x-sync-source: &sync-source
   - "../infrahub_sync:/opt/infrahub-sync/venv/lib/python3.13/site-packages/infrahub_sync:ro"
   - "../opsmill_prefect_extras:/opt/infrahub-sync/venv/lib/python3.13/site-packages/opsmill_prefect_extras:ro"
-# The same source mounts, plus the operator's CA certificates, read-only, for the three
+# The same source mounts, plus the operator's CA certificates, read-only, for the two
 # services that make outgoing TLS connections. INFRAHUB_SYNC_CA_CERTIFICATES names a host
 # directory of *.pem and *.crt files; unset, the mount is an empty named volume.
 x-sync-source-and-ca: &sync-source-and-ca
@@ -95,7 +95,7 @@ x-sync-env: &sync-env
   INFRAHUB_SYNC_S3_PREFIX: "infrahub-sync"
   # The bundled store by default. To use an S3-compatible store the team runs, set the
   # endpoint and the addressing style in `.env`, and leave the bundled store out with
-  # INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0; sync-bootstrap refuses either setting without
+  # INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0; the setup refuses either setting without
   # the other.
   INFRAHUB_SYNC_S3_ENDPOINT_URL: "${INFRAHUB_SYNC_S3_ENDPOINT_URL:-http://object-store:9000}"
   INFRAHUB_SYNC_S3_ADDRESSING_STYLE: "${INFRAHUB_SYNC_S3_ADDRESSING_STYLE:-path}"
@@ -236,15 +236,13 @@ services:
       retries: 30
       start_period: 20s
 
-  # Converges the product schema, the artifact bucket, the work pool, and the
-  # installed deployment. Installs no adapter and registers
-  # no configuration. Safe to repeat, which is what makes a rebuild-and-restart a
-  # one-liner.
-  sync-bootstrap:
+  # Runs the setup before it answers, when the bootstrap record or the setup hash does
+  # not match: the product schema, the artifact bucket, the work pool and the Prefect
+  # deployment. The setup installs no adapter and registers no configuration.
+  sync-api:
     profiles: ["sync"]
     image: *sync-image
     build: *sync-build
-    command: ["python", "-m", "infrahub_sync.service.bootstrap"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -254,16 +252,6 @@ services:
         required: false
       prefect-server:
         condition: service_healthy
-    environment: *sync-env
-    volumes: *sync-source-and-ca
-
-  sync-api:
-    profiles: ["sync"]
-    image: *sync-image
-    build: *sync-build
-    depends_on:
-      sync-bootstrap:
-        condition: service_completed_successfully
     environment:
       <<: *sync-env
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
@@ -333,8 +321,8 @@ services:
     build: *sync-build
     command: ["python", "-m", "infrahub_sync.service.worker", "--pool", "${WORK_POOL:-infrahub-sync}"]
     depends_on:
-      sync-bootstrap:
-        condition: service_completed_successfully
+      sync-api:
+        condition: service_healthy
     environment:
       <<: *sync-env
       PREFECT_WORKER_HEARTBEAT_SECONDS: "10"

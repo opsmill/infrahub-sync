@@ -58,8 +58,8 @@ def test_the_deployed_worker_container_mounts_only_the_ca_directory(deployment: 
 
     A resolved Compose model says what was requested; this says what Docker
     actually gave the process that ran the plan below. ADR 0026 gives the worker
-    one mount: the operator's CA certificates, read-only, which `sync-api` and
-    `sync-bootstrap` share. Anything else, or a writable CA mount, fails.
+    one mount: the operator's CA certificates, read-only, which `sync-api`
+    shares. Anything else, or a writable CA mount, fails.
     """
     worker = inspect(deployment.container("sync-worker"))
     api = inspect(deployment.container("sync-api"))

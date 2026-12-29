@@ -436,8 +436,9 @@ def operator_environment(  # noqa: PLR0913 -- every input of one `.env` varies i
 # The one-off command form every durable-state probe uses. It runs in the Sync
 # image, on the deployment's own network, so a probe reaches PostgreSQL, the
 # object store, Prefect, and the API exactly the way the deployment's own
-# processes do -- and needs no published port to do it.
-PROBE_SERVICE = "sync-bootstrap"
+# processes do -- and needs no published port to do it. `docker compose run`
+# publishes none, so the probe runs beside the Sync API of the deployment.
+PROBE_SERVICE = "sync-api"
 
 
 def probe_json(deployment: Deployment, script: str) -> Any:  # noqa: ANN401 -- it returns whatever the probe printed
@@ -452,8 +453,15 @@ def probe_json(deployment: Deployment, script: str) -> Any:  # noqa: ANN401 -- i
 
 
 def run_bootstrap(deployment: Deployment, service: str = PROBE_SERVICE) -> Captured:
-    """Run one bootstrap job again against the state a previous run left."""
-    return deployment.compose(["run", "--rm", "-T", "--quiet-pull", service])
+    """Run one bootstrap again against the state a previous run left.
+
+    By default it is the bootstrap command, the way an operator runs it: in a one-off container of the
+    Sync API, without starting another service. `db-bootstrap` runs its own command.
+    """
+    if service != PROBE_SERVICE:
+        return deployment.compose(["run", "--rm", "-T", "--quiet-pull", service])
+    command = ["python", "-m", "infrahub_sync.service.bootstrap"]
+    return deployment.compose(["run", "--rm", "--no-deps", "-T", "--quiet-pull", service, *command])
 
 
 def container_reachable_host() -> str:

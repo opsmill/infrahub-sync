@@ -543,9 +543,9 @@ def deployment(
     started = Deployment(instance=instance, environment_file=environment_file, overrides=(FIXTURE_OVERRIDE,))
     result = started.up("sync-api", "sync-worker")
     if result.returncode != 0:
-        # Bootstrap first: it is the step every other service waits on, and a
+        # The Sync API first: it runs the setup that the worker waits for, and a
         # tail of the whole project is almost entirely PostgreSQL's own startup.
-        detail = started.logs("sync-bootstrap", "sync-api", "sync-worker", tail=80)
+        detail = started.logs("sync-api", "sync-worker", tail=80)
         started.down(volumes=True)
         pytest.fail(f"the deployment did not start: {result.stderr[-1500:]}\n{detail.output[-4000:]}")
     try:

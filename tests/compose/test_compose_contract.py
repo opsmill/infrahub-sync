@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 IMMUTABLE_REFERENCE = re.compile(r"^(?:sha256:[0-9a-f]{64}|[^\s]+@sha256:[0-9a-f]{64})$")
 # Every Sync service, the opt-in CLI included, and the one image reference form
 # they all use: the registry repository and the release version, each overridable.
-ALL_SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker", "cli")
+ALL_SYNC_SERVICES = ("sync-api", "sync-worker", "cli")
 SYNC_IMAGE_FORM = re.compile(
     r'^\s*image:\s*"\$\{INFRAHUB_SYNC_DOCKER_IMAGE:-registry\.opsmill\.io/opsmill/infrahub-sync\}'
     r':\$\{VERSION:-(?P<version>[0-9][0-9A-Za-z.+-]*)\}"\s*$'
@@ -94,11 +94,11 @@ PERSISTENT_VOLUMES = {"postgres-data", "object-store-data"}
 PERSISTENT_SERVICES = {"postgres", "object-store-init", "object-store"}
 
 # Spec 015 FR-011: the one shared, read-only mount -- the operator's CA directory -- on the
-# three services that make outgoing TLS connections. Unset, its source is an empty named
+# two services that make outgoing TLS connections. Unset, its source is an empty named
 # volume that nothing writes.
 CA_TARGET = "/etc/infrahub-sync/ca"
 CA_VOLUME = "sync-ca-certificates"
-CA_SERVICES = {"sync-bootstrap", "sync-api", "sync-worker"}
+CA_SERVICES = {"sync-api", "sync-worker"}
 
 
 def writable_mounts(definition: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -133,7 +133,7 @@ def _state_mounts(name: str, definition: Mapping[str, Any]) -> list[dict[str, An
 # resolves it to, since the file writes `name:value` and the model renders
 # `name=value`. One service reaches the declared destination: the worker that
 # runs against it. The API resolves runs out of PostgreSQL and dispatches through
-# Prefect, and the bootstrap job reaches no destination at all.
+# Prefect, and its setup reaches no destination at all.
 FIXTURE_OVERRIDE = Path(__file__).resolve().parent / "fixture-override.yaml"
 HOST_ROUTE = "host.docker.internal=host-gateway"
 ROUTED_SERVICES = {"sync-worker"}
@@ -162,12 +162,12 @@ CLIENT_CREDENTIAL_RECEIVERS = {CLI_SERVICE}
 
 # The Prefect API credential: the operator setting `init` generates, the server
 # setting that turns authentication on, and the client setting every Prefect
-# caller presents. The bootstrap job applies the deployment, the API submits and
-# observes runs, and the worker polls for them; nothing else calls Prefect.
+# caller presents. The API applies the deployment, submits runs and observes
+# them, and the worker polls for them; nothing else calls Prefect.
 PREFECT_CREDENTIAL_SETTING = "INFRAHUB_SYNC_PREFECT_AUTH_STRING"
 PREFECT_SERVER_CREDENTIAL = "PREFECT_SERVER_API_AUTH_STRING"
 PREFECT_CLIENT_CREDENTIAL = "PREFECT_API_AUTH_STRING"
-PREFECT_CREDENTIAL_RECEIVERS = {"sync-bootstrap", "sync-api", "sync-worker"}
+PREFECT_CREDENTIAL_RECEIVERS = {"sync-api", "sync-worker"}
 
 # The Prefect server runs from the Sync image, so it is a Sync-image service:
 # it shares the reference the other Sync services use and is exempt from the
@@ -412,7 +412,7 @@ def test_a_named_ca_directory_is_the_only_host_path_and_is_read_only(contract_en
 
 
 def test_the_ca_mount_and_setting_reach_only_the_tls_clients(model: dict[str, Any]) -> None:
-    """FR-011: sync-bootstrap, sync-api and sync-worker, and no other service."""
+    """FR-011: sync-api and sync-worker, and no other service."""
     mounted = {
         name for name, definition in services(model).items() if any(map(is_ca_mount, definition.get("volumes") or []))
     }
@@ -1305,17 +1305,54 @@ def test_the_worker_accepts_the_stored_credential_settings_it_is_given(
     assert accepted.api_url == WORKER_API_ADDRESS
 
 
-def test_the_long_running_sync_services_wait_for_that_convergence(model: dict[str, Any]) -> None:
-    """Neither can do its job before the pool, the deployment, and the registry exist.
+# ---------------------------------------------------------------------------
+# The Sync API sets up its own deployment (spec 041)
+# ---------------------------------------------------------------------------
 
-    The worker in particular refuses to create its own pool, so starting it first
-    would leave it restarting until something else made one.
+
+@pytest.mark.parametrize("path", SHIPPED_COMPOSE_FILES, ids=["operator", "development", "testcontainers"])
+def test_no_compose_file_names_the_removed_setup_service(path: Path) -> None:
+    """Spec 041, FR-001: the Sync API runs the setup, so no file defines or names `sync-bootstrap`."""
+    assert "sync-bootstrap" not in path.read_text(encoding="utf-8")
+
+
+def _waits_for(model: Mapping[str, Any], name: str) -> dict[str, tuple[str, bool]]:
+    """The condition of each dependency of one service, and whether the dependency has to exist."""
+    depends = service(model, name)["depends_on"]
+    return {dependency: (entry["condition"], entry["required"]) for dependency, entry in depends.items()}
+
+
+def test_the_sync_api_waits_for_the_services_that_its_setup_uses(model: dict[str, Any]) -> None:
+    """Spec 041, FR-017: the setup needs the databases, the Prefect server, and the bundled store when it runs."""
+    assert _waits_for(model, "sync-api") == {
+        "db-bootstrap": ("service_completed_successfully", True),
+        "object-store": ("service_healthy", False),
+        "prefect-server": ("service_healthy", True),
+    }
+
+
+@pytest.mark.parametrize("which", ["operator", "development"])
+def test_the_sync_worker_waits_for_a_healthy_sync_api(
+    model: dict[str, Any], development_model: dict[str, Any], which: str
+) -> None:
+    """Spec 041, FR-016: the Sync API is healthy after the setup, which creates the work pool of the worker.
+
+    The worker does not create its own pool, so a worker that starts first would restart until the pool exists.
     """
-    for name in SYNC_SERVICES:
-        depends = service(model, name)["depends_on"]
-        assert depends.get("sync-bootstrap", {}).get("condition") == "service_completed_successfully", (
-            f"{name} does not wait for sync-bootstrap to complete: {depends}"
-        )
+    resolved = model if which == "operator" else development_model
+
+    assert _waits_for(resolved, "sync-worker") == {"sync-api": ("service_healthy", True)}
+
+
+@pytest.mark.parametrize("which", ["operator", "development"])
+def test_the_health_check_of_the_sync_api_leaves_time_for_the_setup(
+    model: dict[str, Any], development_model: dict[str, Any], which: str
+) -> None:
+    """Spec 041, FR-010: a start period of 20 s and 30 checks of 5 s, so 170 s for a start that runs the setup."""
+    resolved = model if which == "operator" else development_model
+    check = service(resolved, "sync-api")["healthcheck"]
+
+    assert (check["start_period"], check["interval"], check["retries"]) == ("20s", "5s", 30)
 
 
 def test_the_host_route_is_test_only_and_reaches_exactly_the_destination_consumer(
@@ -1411,7 +1448,7 @@ def test_the_cli_service_runs_the_cli_in_the_image_the_deployment_runs(cli_model
 # The team's own S3-compatible store (spec 015, FR-001, FR-002)
 # ---------------------------------------------------------------------------
 
-STORE_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker")
+STORE_SERVICES = ("sync-api", "sync-worker")
 BUNDLED_STORE_SERVICES = ("object-store-init", "object-store")
 LEAVE_OUT_SETTING = "INFRAHUB_SYNC_BUNDLED_OBJECT_STORE"
 EXTERNAL_STORE = {
@@ -1449,10 +1486,10 @@ def test_the_bundled_store_can_be_left_out(contract_environment: dict[str, str],
     assert resolved[name].get("scale") == 0
 
 
-def test_bootstrap_does_not_require_a_left_out_bundled_store(contract_environment: dict[str, str]) -> None:
-    """Every Sync service still resolves, and bootstrap waits for the store only when it runs."""
+def test_the_sync_api_does_not_require_a_left_out_bundled_store(contract_environment: dict[str, str]) -> None:
+    """Every Sync service still resolves, and the Sync API waits for the store only when it runs."""
     resolved = services(resolve({**contract_environment, **EXTERNAL_STORE}))
-    dependency = resolved["sync-bootstrap"]["depends_on"]["object-store"]
+    dependency = resolved["sync-api"]["depends_on"]["object-store"]
 
     assert dependency["condition"] == "service_healthy"
     assert dependency["required"] is False

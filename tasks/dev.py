@@ -113,7 +113,7 @@ INFRAHUB_PROFILES = ("sync", "infrahub")
 # Every profile of the development file, so `dev.destroy` removes every service it started.
 ALL_PROFILES = INFRAHUB_PROFILES
 # The services `dev.restart` recreates so they import the mounted source again.
-SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker")
+SYNC_SERVICES = ("sync-api", "sync-worker")
 # The API token of the dev stack's `admin` account, the value docker-compose.yml defaults to.
 API_TOKEN = "infrahub-sync-dev-token"  # noqa: S105 -- a local-only development credential
 ADMIN_PASSWORD = "infrahub-sync-dev-password"  # noqa: S105 -- the public default of development/docker-compose.yml
@@ -1029,7 +1029,7 @@ def host_object_store_url(settings: DevSettings, endpoint: str) -> str:
 
     An endpoint that names the bundled store's service moves onto the store's loopback
     publication; any other endpoint is an external store and is kept as it is. An endpoint
-    the URL parser refuses is kept too, so `sync-bootstrap` reports it by name.
+    the URL parser refuses is kept too, so the setup reports it by name.
 
     Raises:
         DevStackError: when the endpoint names the bundled store but the file leaves the
@@ -1424,8 +1424,8 @@ def dev_deps(context: Context, preset: str = "", infrahub_network: str = "") -> 
     """Start the core services, and the preset's Infrahub and NetBox, for a Sync API and worker run on the host.
 
     Rebuilds the image when its inputs changed, starts the containers, converges the
-    database, the bucket, the work pools and their deployments with a one-off `sync-bootstrap`
-    container, prints the URLs and returns. Run `dev.api` and `dev.worker` in separate
+    database, the bucket, the work pools and their deployments with the bootstrap command in a
+    one-off `sync-api` container, prints the URLs and returns. Run `dev.api` and `dev.worker` in separate
     terminals. The preset is chosen as `dev.start` chooses it. Without a local
     Infrahub (the `sync` preset, or --infrahub-network NAME), the host worker reaches the
     Infrahub at INFRAHUB_SYNC_DEV_INFRAHUB_URL, which must be an address the host can
@@ -1446,7 +1446,7 @@ def dev_deps(context: Context, preset: str = "", infrahub_network: str = "") -> 
     )
     compose(
         context,
-        "run --rm --no-deps sync-bootstrap",
+        "run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap",
         ComposeTarget(project=settings.project, profiles=profiles),
         pty=True,
     )
