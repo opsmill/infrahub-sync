@@ -10,14 +10,20 @@ An operator who installs or upgrades Infrahub Sync with Docker Compose no longer
 `sync-bootstrap`. The Sync API runs the setup itself when its bootstrap record or its setup hash does not match,
 and runs none on an ordinary restart.
 
-- **Place**: `serve.main()` passes a start check that runs the setup. `build_app` already calls the start check
-  after it validated every setting and before it opens the product database.
-- **One setup at a time**: one PostgreSQL session holds a session-level advisory lock during the setup, reads
-  the record a second time, and writes the record and the hash. A process that lost the session cannot write the record.
-- **Time**: the waits end after 60 s, the lock phase after 40 s, the setup after 30 s. The longest start is
-  155 s, and the Compose health check allows 170 s.
-- **Errors**: the start waits only for errors that a wait can correct, and only before it takes the lock.
-- **Repair**: `python -m infrahub_sync.service.bootstrap` stays, uses the same code, and always runs the setup.
+- **Place**: `serve.main()` passes a start check that runs the setup. `build_app` calls the start check before it opens
+  the product database. The settings that `create_app` validates today are validated earlier, so no refused setting
+  stops the process after the setup wrote its record.
+- **One setup at a time**: one PostgreSQL session reads the record, holds a session-level advisory lock during
+  the setup, reads the record a second time, and writes the record and the hash. A process that lost the session
+  cannot write the record.
+- **Time**: a process holds the lock for at most 30 s, and another process waits 35 s for it. The longest start is
+  105 s, and the Compose health check allows 170 s.
+- **Errors**: the Sync API does not wait for a service that does not answer. The start ends with the failure family of
+  the service, and the next start completes the setup.
+- **Schedules**: the Sync API matches the Prefect schedules in the background after its start, and repeats the match
+  until it succeeds.
+- **Repair**: `python -m infrahub_sync.service.bootstrap` stays. It always runs the setup in the same code, and then the
+  schedule match. `docker compose up -d` no longer creates missing objects again.
 
 The work is divided into two pull requests. The first changes the Sync API while `sync-bootstrap` still exists.
 The second removes `sync-bootstrap` from the Compose files, the development tasks, the tests and the
@@ -45,8 +51,8 @@ new dependency.
 waits for it (FR-008); the timeouts of the clients that serve runs do not change; the vendored
 `opsmill_prefect_extras` does not change
 
-**Scale/Scope**: several Sync API processes that start together; about 40 missing Prefect schedules in one setup
-([research R5](research.md#r5-the-time-limit-of-each-call-and-of-each-phase))
+**Scale/Scope**: several Sync API processes that start together. The number of stored schedules has no upper limit
+([research R8](research.md#r8-the-schedule-match-runs-in-the-background-until-it-succeeds)).
 
 No item needs clarification.
 
@@ -59,9 +65,8 @@ Checked against [constitution](../../constitution.md) 4.2.0, before the research
 - **II. Sync idempotency and safety**: met. Each step can be repeated, a lock orders the processes, and the
   record is written last.
 - **III. Adapter symmetry**: not affected.
-- **IV. Type safety and explicit contracts**: met. The two contracts give the sequence and the error table. Broad
-  `except` clauses exist in `bootstrap.py` today, to keep provider text out of the log; the changed code adds
-  a class or a status where the error table needs one.
+- **IV. Type safety and explicit contracts**: met. The two contracts give the sequence and the failure families. Broad
+  `except` clauses exist in `bootstrap.py` today, to keep provider text out of the log.
 - **V. Test discipline**: met. Each requirement has a test in the table below.
 - **VI. Security, secrets and input boundaries**: met. The hash has no credential as an input, and the log holds
   names of families, settings and classes only.
@@ -79,7 +84,7 @@ dev/specs/041-remove-sync-bootstrap/
 ├── research.md                 # Decisions, measurements, rejected alternatives
 ├── data-model.md               # Record, hash, comparison
 ├── contracts/
-│   ├── start-sequence.md       # Order, limits, error table
+│   ├── start-sequence.md       # Order, limits, failure families
 │   └── bootstrap-command.md
 └── quickstart.md               # Acceptance guide
 ```
@@ -90,18 +95,18 @@ dev/specs/041-remove-sync-bootstrap/
 
 In `infrahub_sync/`:
 
-- `service/bootstrap.py`: the setup hash, the waits, the lock session, the deadlines, `ensure_setup` for the Sync
-  API, and `main()` on the same path. The module text says today that a long-running service does none of this,
-  and changes.
-- `service/serve.py`: `build_process_service(*, start_check=check_bootstrap_record)`. `main()` passes
-  `ensure_setup` and handles `BootstrapError`.
+- `service/bootstrap.py`: the setup hash, the lock session, the deadlines and their timer, `ensure_setup` for the
+  Sync API, and `main()` on the same path, followed by the schedule match with a second attempt. The module text
+  says today that a long-running service does none of this, and changes.
+- `service/serve.py`: `build_process_service(*, start_check=check_bootstrap_record)`, which also calls
+  `validate_settings()` and `process_adapter_settings()`, and raises their errors as `ServiceSettingsError`. `main()`
+  passes `ensure_setup`, and handles `BootstrapError` and `ServiceSettingsError`.
 - `service/start_check.py`: a function that logs the refusal of a later version. `check_bootstrap_record` does not
   change.
-- `service/schedules.py`: the keyword `create_runs` of `match_prefect_schedules`.
-- `service/app.py`: `_lifespan` waits for the schedule match for at most 10 s, and the match then continues
-  ([research R8](research.md#r8-the-schedule-match-of-an-ordinary-start-no-longer-delays-the-start)).
-- `service/deploy.py`: its coroutine becomes a public function, so that the setup can run it with a time limit.
-  `main()` stays.
+- `service/app.py`: `_lifespan` starts the task that repeats the start step of the schedules, and does not wait for it.
+- `service/schedules.py`: `ScheduleService.start()` returns the failure of its attempt, or nothing, and logs a repeated
+  failure at debug level. `match_prefect_schedules` does not change.
+- `service/orchestration.py`: `DeploymentMissingError`, raised by `_deployment_id`.
 - `product_store/store.py`: the table `setup_hash`, and the functions of
   [data-model.md](data-model.md#functions-of-the-product-store).
 - `testcontainers/helpers.py` and `service/trust_store.py`: the name of the container is removed.
@@ -117,11 +122,11 @@ Outside the package:
 
 1. **A start that matches checks no setup setting.** With the object store stopped, its name does not resolve, and
    the check of the bundled store would refuse the start (User Story 2). The settings of the setup are therefore
-   validated after the record was read. When PostgreSQL does not answer, a wrong setup setting is reported after
-   that wait.
-2. **The timer ends the process.** `os._exit(1)` is the only mechanism found that stops a blocked name resolution
-   ([research R4](research.md#r4-no-client-setting-limits-name-resolution-so-a-timer-ends-the-process)). The
-   timer is stopped at the end of each phase, and tests replace the function that ends the process.
+   validated after the record was read.
+2. **The timer ends the process.** `os._exit(1)` is the only mechanism found that stops a blocked name resolution, and
+   it also limits the Prefect client ([research R4](research.md#r4-a-timer-ends-the-process-because-no-client-limits-name-resolution-or-a-slow-server)).
+   Each phase stops its timer when it ends. Unit tests replace the function that ends the process, and one test
+   starts a real process.
 3. **The setup uses its own clients.** A separate S3 client, and a product store connection with a connect and a
    statement time limit, given to `service_product_projection(database_connect=...)`. After the setup,
    `build_app` builds its own clients as today.
@@ -133,6 +138,9 @@ Outside the package:
 6. **Order without dependencies.** `dev.restart` calls `up --force-recreate --no-deps` with the services by name.
    Compose still waits for `sync-api` to be healthy before it starts `sync-worker`; this was checked with two
    `alpine` services.
+7. **Tests that rely on a match before the first request.** The start step of the schedules is complete today when the
+   application accepts its first request. The tests that start the application with `with api.client:` and then read
+   the Prefect schedules have to wait for the background task.
 
 ## Order of the work
 
@@ -145,13 +153,23 @@ The tree works after each phase.
    `tests/product_store/test_bootstrap_record.py`, `tests/product_store/test_contract.py` (its list of exported
    names), `tests/service/test_start_check.py`, `tests/service/test_bootstrap_adapters.py` and
    `tests/service/test_compose_bootstrap.py`.
-2. `bootstrap.py`: hash, error table, waits, deadlines, lock session; `main()` moves to the new path.
-3. `schedules.py`, `app.py`, `deploy.py`.
-4. `serve.py`: `main()` runs the setup. The fixture of `tests/image/conftest.py` writes the hash too; with the
-   record alone, the container would start a setup and wait for a Prefect server that this suite does not run.
-5. ADR 0077, and the amendments of ADR 45 and ADR 51.
-6. The operator page `docs/docs/deploy/troubleshoot.mdx`: the family `setup-lock-not-held`, and the time limits.
-   `python -m infrahub_sync.service.bootstrap`, which `sync-bootstrap` runs, already has them after this phase.
+2. `orchestration.py`, `schedules.py` and `app.py`: the schedule match in the background.
+3. `bootstrap.py`: hash, deadlines, lock session; `main()` moves to the new path, and matches the schedules after the
+   setup.
+4. `serve.py`: the settings that are validated earlier, and `main()` runs the setup. The fixture of
+   `tests/image/conftest.py` writes the hash too; with the record alone, the container would start a setup and fail,
+   because this suite runs no Prefect server.
+5. One Compose test of the new path: it deletes the row of the hash and restarts `sync-api`. The Sync API then runs
+   the setup itself, with real services. The Compose suite runs only in the nightly workflow, on merged commits, so
+   the author runs this test before the merge.
+6. ADR 0077, and the amendments of ADR 45 and ADR 51.
+7. Operator pages that would be incorrect after this phase:
+    - `docs/docs/deploy/maintain/upgrade.mdx`, lines 154 and 155: a Sync API that reads a record of another version no
+      longer always stops;
+    - `docs/docs/deploy/troubleshoot.mdx`, line 92: the same for `sync-api`, and not for `sync-worker`;
+    - `docs/docs/deploy/troubleshoot.mdx`, the table of failure families: `setup-lock-not-held`, the time limits, and
+      `schedules-not-matched`, which now means that the record is written.
+8. The measurement of the setup with the real image (next section).
 
 After this phase, `sync-bootstrap` writes the record and the hash in a Compose deployment, and the Sync API finds
 that both match.
@@ -176,13 +194,31 @@ that both match.
 3. The amendments of ADR 26, ADR 28 and ADR 29.
 4. The changelog fragments.
 
+## Measurement before the merge of pull request 1
+
+The duration of the whole setup with the real image is not known. The setup must stay below its limit of 30 s, so it is
+measured through the `sync-bootstrap` container, which still exists after phase 1:
+
+- build the image of the branch, and start the root Compose file on empty volumes, 5 times;
+- read the time for which the lock was held from the log of `sync-bootstrap`;
+- repeat it with `docker compose run --rm --no-deps sync-bootstrap` on the running deployment, 5 times, and with 200
+  stored schedules once;
+- write the results to `dev/specs/041-remove-sync-bootstrap/measurements/`.
+
+When the longest duration is above 10 s, the limits are changed before the merge. The start has a margin of 65 s for
+this ([research R5](research.md#r5-the-time-limits-of-the-start)).
+
 ## Pull requests
 
 **Recommendation**: two pull requests, cut after phase 1.
 
-- **Pull request 1** holds phase 1. It changes the start of the Sync API, the lock and the database, which is the
-  part with the most risk. In Compose, the operator still runs the same containers. What they can notice is that
-  `sync-bootstrap` now waits for the services, has time limits, and can report `setup-lock-not-held`.
+- **Pull request 1** holds phase 1. It changes the start of the Sync API, the lock and the database, which is the part
+  with the most risk. In Compose, the operator still runs the same containers, and `docker compose up -d` still runs
+  the bootstrap again. They can notice these differences:
+    - `sync-bootstrap` has time limits, can report `setup-lock-not-held`, and has written the record when it reports
+      `schedules-not-matched`;
+    - the Sync API repeats a schedule match that failed;
+    - a refused setting of adapter files or of automatic resume gives a message instead of a traceback.
 - **Pull request 2** holds phases 2 and 3. The two stay together, because the constitution asks for the
   documentation in the same change as the behavior that a user can notice.
 
@@ -203,8 +239,7 @@ own deployment when it starts". The number 0076 is used by the local branch `040
 
 - `serve.py`: the branch changes `build_service`, adds a line to `build_process_service`, and extends the tuple of
   errors in `main()`. This plan does not touch `build_service`. It changes the signature of
-  `build_process_service`, and adds a separate `except BootstrapError` clause instead of extending the tuple. A
-  small conflict in these two functions is still likely.
+  `build_process_service`, and adds separate `except` clauses instead of extending the tuple. A small conflict in these two functions is still likely.
 - `app.py`: the branch changes `create_app`, from line 638 on. This plan changes `_lifespan`, lines 576 to 617.
 - `store.py`: the branch adds code at other places than the bootstrap record functions. The new functions
   are placed next to `read_bootstrap_record`.
@@ -222,21 +257,29 @@ runs in the nightly workflow. New files are marked "new".
 | Requirement | Test file | Tier |
 |---|---|---|
 | FR-001, FR-017 | `tests/compose/test_compose_contract.py`, `tests/dev_stack/test_profiles.py` | Unit |
-| FR-002, FR-004, FR-005, FR-018 | `tests/service/test_setup_at_start.py` (new) | Unit |
+| FR-002, FR-004, FR-005, FR-018; a later version on the second read | `tests/service/test_setup_at_start.py` (new) | Unit |
 | FR-003: same hash in another process and with another dictionary order; one change of each field; no credential | `tests/service/test_setup_at_start.py` (new) | Unit |
 | FR-006 | `tests/service/test_serve.py`: the setup ends before `uvicorn.run` is called | Unit |
-| FR-007, FR-009: two setups together, a lost session, a wait that ends | `tests/product_store/test_setup_lock.py` (new) | PostgreSQL |
-| FR-008, FR-010: the sum of the constants is below 170 s, and the hold is below the lock wait; a timer that expires in each phase | `tests/service/test_setup_at_start.py` (new) | Unit |
-| FR-010: a schedule match that does not end does not hold the start | `tests/service/test_schedule_bootstrap.py` | Unit |
-| FR-011: each row of the error table | `tests/service/test_compose_bootstrap.py`, `tests/service/test_setup_at_start.py` (new) | Unit |
+| FR-007, FR-009: two setups together, the command together with the Sync API, a lost session, a wait that ends | `tests/product_store/test_setup_lock.py` (new) | PostgreSQL |
+| FR-008: the second read of the record is delayed, and the process still ends within the limit that started with the lock | `tests/product_store/test_setup_lock.py` (new) | PostgreSQL |
+| FR-008: a real process reaches its limit; its last lines and exit status are read, and another session gets the lock | `tests/product_store/test_setup_lock.py` (new) | PostgreSQL |
+| FR-010: the sum of the constants is below 170 s, and the setup limit is below the lock wait | `tests/service/test_setup_at_start.py` (new) | Unit |
+| FR-010, FR-014: the application serves while a match does not end, also when the match blocks in a Prefect call | `tests/service/test_schedule_prefect.py` | Unit |
+| FR-011: each failure family; no credential or provider text in a line, for each step and each limit | `tests/service/test_compose_bootstrap.py` (its canary tests), `tests/service/test_setup_at_start.py` (new) | Unit |
+| FR-011: a refused setting of automatic resume or of adapter files ends the start before the setup | `tests/service/test_serve_required_settings.py` | Unit |
 | FR-012 | `tests/product_store/test_bootstrap_record.py` | Unit and PostgreSQL |
 | FR-013: a database made by the schema of 3.0.0a8 | `tests/product_store/test_bootstrap_record.py` | PostgreSQL |
-| FR-014 | `tests/service/test_schedule_prefect.py`, `tests/service/test_schedule_bootstrap.py` | Unit |
-| FR-015 | `tests/service/test_compose_bootstrap.py`, `tests/compose/test_bootstrap_idempotence.py` | Unit, Compose |
+| FR-014: the request directly after the apply, also when it fails | `tests/service/test_schedule_bootstrap.py` | Unit |
+| FR-014: the match is repeated after a failed read, a failed stop step and an unexpected error, and ends at the first success; the log level; the missing deployment | `tests/service/test_schedule_prefect.py` | Unit |
+| FR-015: the match runs after the lock was released; exit status 1 with a written record | `tests/service/test_schedule_bootstrap.py` | Unit |
+| FR-015: two matches of missing schedules at the same moment; the command succeeds and each schedule exists once | `tests/service/test_schedule_bootstrap.py`, with a task manager that refuses the second create of a slug | Unit |
+| FR-015, User Story 4, scenarios 1 and 2 | `tests/compose/test_bootstrap_idempotence.py` | Compose |
+| User Story 4, scenarios 3 and 4: a later version in the record, the refusal, the command, the next start | `tests/compose/test_setup_in_compose.py` (new) | Compose |
 | FR-016 | `tests/service/test_start_check.py`, `tests/compose/test_compose_contract.py` | Unit |
 | FR-019 | `tests/dev_stack/test_deps_mode.py`, `tests/dev_stack/test_dev_tasks.py` | Unit |
 | FR-020 | `tests/compose/test_documentation.py`: the documented repair command, and no page that names the container except the release notes and the removal of the leftover container | Unit |
 | SC-001 | `tests/compose/test_lifecycle.py` | Compose, 10 runs |
+| The setup by the Sync API with real services (pull request 1): the row of the hash is deleted, and `sync-api` is restarted | `tests/compose/test_setup_in_compose.py` (new) | Compose |
 | SC-002, SC-006 | `tests/compose/test_setup_in_compose.py` (new) | Compose |
 | SC-003 | `tests/compose/test_setup_in_compose.py` (new) | Compose, 20 runs |
 | SC-004, SC-005 | `tests/compose/test_external_store.py`, which already runs a store with another host name | Compose |
@@ -246,28 +289,29 @@ runs in the nightly workflow. New files are marked "new".
   `docker compose run --detach --no-deps sync-api`, waits until both are healthy, and counts the
   `bootstrap recorded for` lines. A container made by `run` keeps the health check of its service; this was
   checked with an `alpine` service.
-- **SC-006**: a start that falls due in the few seconds after the apply can still be missed, so the test starts
-  the upgrade early in a minute.
+- **SC-004**: the test stops one of the three services at a time, runs a one-off container of `sync-api`, and reads its
+  exit status and its log. It then starts the service and starts `sync-api`.
+- **SC-006**: the test polls the Prefect schedules for at most 30 s after `sync-api` is healthy. A start that falls due
+  in the few seconds after the apply can still be missed, so the test starts the upgrade early in a minute.
 - **The throw-away container of the Compose tests** becomes `sync-api`
   ([research R13](research.md#r13-the-throw-away-container-of-the-compose-tests)).
 - [quickstart.md](quickstart.md) says how the 10 and 20 runs are repeated.
 
-## Decisions for the product owner
+## Decision for the product owner
 
-1. **A deployment that lost its Prefect database and has more than about 40 stored schedules.** One setup creates
-   a Prefect schedule in 0.66 s, and has 30 s. Above that number, the Sync API creates the others over several
-   restarts, and `docker compose up -d --wait` can fail in between. Today the bootstrap job has no time limit and
-   creates them all. The plan accepts this. The alternative is to let the start serve before all schedules exist,
-   which changes the rule that the setup completes first.
-2. **D-3 of the specification**: the refusal of a later version, which the specification already marks as a
-   decision that the product owner may overrule.
+**D-3 of the specification**: the refusal of a later version, which the specification already marks as a decision that
+the product owner may overrule. The product owner should also know the list
+["What changes for operators"](spec.md#what-changes-for-operators), above all that `docker compose up -d` no longer
+creates missing objects again.
 
 ## What is not known
 
-- Whether the probes of the Helm chart allow a start of 155 s. The port checks it.
-- The duration of the whole setup with the real image. The steps were measured one by one.
-- Which status the bundled object store answers while it starts. In Compose, the Sync API starts after it is
-  healthy.
+- The duration of the whole setup with the real image. The steps were measured one by one, and pull request 1 measures
+  the whole.
+- The duration of the schema step on a large product database
+  ([research R5](research.md#r5-the-time-limits-of-the-start)).
+- Whether the probes of the Helm chart allow a start of 105 s. The port checks it.
+- How Compose reports a failed start with Docker on Linux.
 
 ## Complexity tracking
 

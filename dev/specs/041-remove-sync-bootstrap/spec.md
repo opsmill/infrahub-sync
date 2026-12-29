@@ -127,7 +127,7 @@ planning of this specification.
   `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`.
 - Q: How long does a start wait for the lock, and what does it report when it does not get it? → A: At
   most 35 s, while another process holds the lock for at most 30 s. The failure family is
-  `setup-lock-not-held`. [Research R5](research.md#r5-the-time-limit-of-each-call-and-of-each-phase) gives
+  `setup-lock-not-held`. [Research R5](research.md#r5-the-time-limits-of-the-start) gives
   every time limit.
 - Q: From which moment are the 15 seconds of SC-005 counted? → A: From the start of the Sync API
   process that runs the setup, with PostgreSQL, Prefect and the object store answering.
