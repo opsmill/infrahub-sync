@@ -18,6 +18,8 @@
 - Pull request 2 is phases 9 to 15. `sync-bootstrap` is removed, and the documentation follows.
 - Phases 8 and 15 are gates. The pull request is not ready before every task of its gate is complete.
 - The phases of one pull request run in order, one worker at a time.
+- Pull request 2 needs a branch of its own, made from the last commit of pull request 1. Its name, and whether it waits
+  for the merge of pull request 1, are not decided. The user decides both before phase 9.
 
 **Pushing a branch and opening a pull request are not tasks.** Each needs the explicit approval of the user. An
 approval by another agent is not enough. Each pull request then needs exactly one release-intent label,
@@ -54,15 +56,30 @@ line of the agent, and without a link to the session. Do not use `git stash`: ot
 - Before a test that starts containers, run `docker ps --format '{{.Names}} {{.Ports}}'`. The Compose suite publishes
   the fixed ports 8031, 8051, 8061, 8071 to 8076 and 8081, and this work adds 8077 to 8079 and 8091. When another
   stack uses one of them, do not stop that stack. Report the conflict.
-- Export `INFRAHUB_SYNC_COMPOSE_PROJECT_PREFIX=sync-041`, so that no project name is shared with another run.
+- The setting `INFRAHUB_SYNC_COMPOSE_PROJECT_PREFIX=sync-041` keeps the project names apart from those of another run.
 - Use the image `infrahub-sync:spec-041`, and never `infrahub-sync:dev`, which the development stack uses.
 - Delete only containers, volumes and projects that this work created, by their name.
 
-The image is built with these commands, from the commit under test:
+**The image and its settings.** The phases that run image or Compose tests build the image and export three settings:
 
 ```bash
 git submodule update --init --depth 1 frontend/vendor/infrahub
-docker build -f development/Dockerfile -t infrahub-sync:spec-041 .
+docker build -f development/Dockerfile -t infrahub-sync:spec-041 \
+  --label org.opencontainers.image.version=3.0.0a8 \
+  --label org.opencontainers.image.revision="$(git rev-parse HEAD)" .
+export INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=spec-041 INFRAHUB_SYNC_COMPOSE_PROJECT_PREFIX=sync-041
+```
+
+An image test compares the revision label with the last commit, so run the image tests before the next commit.
+
+**The PostgreSQL server.** The phases that run PostgreSQL tests start a disposable server and export one setting. They
+delete the server at their end with `docker rm -f -v spec-041-pg`:
+
+```bash
+docker run -d --name spec-041-pg -e POSTGRES_PASSWORD=probe -e POSTGRES_DB=probe -p 127.0.0.1:55441:5432 \
+  postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+until docker exec spec-041-pg pg_isready -U postgres -d probe; do sleep 2; done
+export PRODUCT_STORE_TEST_POSTGRESQL_DSN="host=127.0.0.1 port=55441 user=postgres password=probe dbname=probe"
 ```
 
 **A test that skips is not a test that passes.** The image, Compose and PostgreSQL tests skip when a setting is
@@ -116,17 +133,12 @@ each of the two tables.
 uv run --no-sync pytest -q tests/product_store/test_bootstrap_record.py tests/product_store/test_contract.py
 ```
 
-Then run the tests with the marker `integration` of the same two files against a disposable server. Use the server of
-[testing tiers](../../guidelines/testing-tiers.md) with another name and port:
+Then start [the PostgreSQL server](#rules-for-every-chunk), and run the tests with the marker `integration` of the same
+two files:
 
 ```bash
-docker run -d --name spec-041-pg -e POSTGRES_PASSWORD=probe -e POSTGRES_DB=probe -p 127.0.0.1:55441:5432 \
-  postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
-until docker exec spec-041-pg pg_isready -U postgres -d probe; do sleep 2; done
-PRODUCT_STORE_TEST_POSTGRESQL_DSN="host=127.0.0.1 port=55441 user=postgres password=probe dbname=probe" \
-  uv run --no-sync pytest -q -rs -m integration tests/product_store/test_bootstrap_record.py \
+uv run --no-sync pytest -q -rs -m integration tests/product_store/test_bootstrap_record.py \
   tests/product_store/test_contract.py
-docker rm -f -v spec-041-pg
 ```
 
 **Checkpoint**: both commands pass, no test is skipped in the second one, and the work is committed.
@@ -194,7 +206,8 @@ committed.
     - one change of each of the eight fields of [data-model.md](data-model.md#setup-hash) changes the hash, the
       deployment definition included;
     - a changed credential of the object store, of PostgreSQL or of Prefect does not change it, nor does a user name
-      or a password in `PREFECT_API_URL`, nor the idle period of a session.
+      or a password in `PREFECT_API_URL`, nor the idle period of a session;
+    - settings of the object store or of Prefect that are not set give a hash and no error.
 - [ ] T013 [US1] Write the failing tests of the comparison in `tests/service/test_setup_at_start.py`: one case for
   each row of [the comparison table](data-model.md#how-a-start-compares-the-record-with-itself), for the Sync API
   (FR-002, FR-004, FR-005).
@@ -244,7 +257,8 @@ write the record and the hash on the session that holds the lock. The time limit
       object store or to Prefect;
     - a wait that ends without the lock serves when the record matches, and otherwise ends with `setup-lock-not-held`.
 - [ ] T020 [P] [US5] Write the failing tests of the lock in `tests/product_store/test_setup_lock.py` (new), with the
-  marker `integration`, on PostgreSQL (FR-007, FR-009, FR-015):
+  marker `integration`, on PostgreSQL. The tests set short limits, because the wait of 35 s would make each case slow
+  (FR-007, FR-009, FR-015):
     - two setups that start together give one setup, and the second process matches after its second read;
     - the bootstrap command and the setup of a Sync API that run together both complete, one after the other;
     - a session that PostgreSQL ends during the setup writes no record, and the process ends with
@@ -273,16 +287,17 @@ write the record and the hash on the session that holds the lock. The time limit
   `tcp_user_timeout=10000`, and `statement_timeout`, `lock_timeout` and the TCP keepalives through `set_config`, with
   the values of [research R3 and R5](research.md#r5-the-time-limits-of-the-start). Add the failure family
   `setup-lock-not-held`, the line when a wait starts, and the line with the time in seconds for which the lock was
-  held (FR-007, FR-009).
+  held. The limits are arguments whose default values are the constants of T017, so that a test can set shorter ones
+  (FR-007, FR-009).
 - [ ] T026 [US1] In `infrahub_sync/service/bootstrap.py`, write `ensure_setup` and move `main()` to the same path, by
   steps 2 to 8 of [the start sequence](contracts/start-sequence.md#order-of-the-steps) and the differences of [the
   command](contracts/bootstrap-command.md#behavior). Correct the module text, which says that a long-running service
   does none of this. Keep the log text `bootstrap recorded for` (FR-002, FR-004, FR-005, FR-009, FR-015, FR-018).
 - [ ] T027 [US1] Delete the method `write_bootstrap_record` of the projection, of the run store and of its protocol
   from `infrahub_sync/product_store/store.py`. Change `tests/image/conftest.py`, whose script `WRITE_BOOTSTRAP_RECORD`
-  calls it, to the module function with the setup hash of the container. With the record alone, the container would
-  start a setup in phase 6 and fail, because this suite runs no Prefect server. Phase 6 builds the image and runs this
-  suite (FR-012).
+  calls it, to the module function. The script runs in the image with the environment of the container, and takes the
+  hash from `compute_setup_hash()`. With the record alone, the container would start a setup in phase 6 and fail,
+  because this suite runs no Prefect server. Phase 6 builds the image and runs this suite (FR-012).
 
 **Test command**:
 
@@ -293,16 +308,15 @@ uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/te
   tests/product_store/test_contract.py
 ```
 
-Then start the server of phase 1 again, and run:
+Then start [the PostgreSQL server](#rules-for-every-chunk), and run:
 
 ```bash
-PRODUCT_STORE_TEST_POSTGRESQL_DSN="host=127.0.0.1 port=55441 user=postgres password=probe dbname=probe" \
-  uv run --no-sync pytest -q -rs -m integration tests/product_store/test_setup_lock.py \
+uv run --no-sync pytest -q -rs -m integration tests/product_store/test_setup_lock.py \
   tests/product_store/test_bootstrap_record.py
 ```
 
 **Checkpoint**: both commands pass without a skipped test,
-`grep -rn "projection.write_bootstrap_record" infrahub_sync tests` finds nothing, and the work is committed.
+`grep -rnE "\.write_bootstrap_record\(" infrahub_sync tests` finds nothing, and the work is committed.
 
 ---
 
@@ -339,7 +353,11 @@ session gets the lock.
 uv run --no-sync pytest -q tests/service/test_setup_at_start.py tests/service/test_compose_bootstrap.py
 ```
 
-Then start the server of phase 1 again, and run `tests/product_store/test_setup_lock.py` as in phase 4.
+Then start [the PostgreSQL server](#rules-for-every-chunk), and run:
+
+```bash
+uv run --no-sync pytest -q -rs -m integration tests/product_store/test_setup_lock.py
+```
 
 **Checkpoint**: both commands pass without a skipped test and the work is committed.
 
@@ -382,18 +400,14 @@ uv run --no-sync pytest -q tests/service/test_serve.py tests/service/test_serve_
   tests/service/test_start_check.py tests/service/test_trust_store_entry_points.py tests/service/test_serve_site.py
 ```
 
-Then build the image and run the tests that need it:
+Then build [the image and export its settings](#rules-for-every-chunk), and run the tests that need it:
 
 ```bash
-export INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=spec-041 INFRAHUB_SYNC_COMPOSE_PROJECT_PREFIX=sync-041
 uv run --no-sync pytest -q -rs -m docker tests/image/test_image_artifact.py
 uv run --no-sync pytest -q -rs -m compose tests/compose/test_setup_in_compose.py
 ```
 
-The case of `test_image_artifact.py` that compares the revision label fails for an image without labels. Every other
-case passes.
-
-**Checkpoint**: the commands pass with this one exception, no container of the project `sync-041` is left, and the
+**Checkpoint**: the commands pass without a skipped test, no container of the project `sync-041` is left, and the
 work is committed.
 
 ---
@@ -429,8 +443,9 @@ difference.
     - it cites no Slack message, no Jira ticket and no Claude link.
 - [ ] T039 [P] Amend
   `dev/adr/0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md` and
-  `dev/adr/0051-*.md` with the passages that [the specification](spec.md#architecture-decision-records) lists, and set
-  their status to "Accepted; amended by ADR 0077" with a link (recorded decision).
+  `dev/adr/0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md` with the passages that [the
+  specification](spec.md#architecture-decision-records) lists, and set their status to "Accepted; amended by ADR 0077"
+  with a link (recorded decision).
 - [ ] T040 [P] Correct `docs/docs/deploy/install/install.mdx`, `docs/docs/deploy/install/container-image.mdx` (line
   88) and `docs/docs/deploy/install/adapters.mdx` (line 463), at the passages of step 7 of phase 1 of the plan
   (FR-013, FR-020).
@@ -463,18 +478,20 @@ uv run --no-sync rumdl check docs/docs/deploy docs/docs/introduction dev/adr dev
 **Goal**: the duration of the setup is known, the limits allow for it, and all checks pass. The tasks run one after
 the other.
 
-- [ ] T045 Build the image from the last commit. Measure the setup through the `sync-bootstrap` container, with a
-  Compose project of its own, `sync-041-measure`, and `INFRAHUB_SYNC_API_PORT=8091`. Read the line that gives the time
-  for which the lock was held (FR-008, FR-010, [measurement in the
-  plan](plan.md#measurement-before-the-merge-of-pull-request-1)):
+- [ ] T045 Build [the image and export its settings](#rules-for-every-chunk), from the last commit. Without
+  `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, the Compose file would start the released image. Measure the setup through
+  the `sync-bootstrap` container, with `--project-name sync-041-measure` in each command and
+  `INFRAHUB_SYNC_API_PORT=8091`. Read the line that gives the time for which the lock was held (FR-008, FR-010,
+  [measurement in the plan](plan.md#measurement-before-the-merge-of-pull-request-1)):
     - **First install**: `docker compose up -d --wait` on empty volumes, 5 times, with `down --volumes` of this
       project between two runs.
-    - **Repeat on a running deployment**: `docker compose run --rm --no-deps sync-bootstrap`, 5 times.
-    - **Upgrade with stored schedules**: start the released image 3.0.0a8 with the Compose file of its tag, and store
-      10 schedules. Then start the Compose file and the image of the branch on the same volumes. Do this 3 times. One
-      sync configuration takes one schedule, so 10 schedules need 10 sync configurations. When the released image
-      cannot be pulled, use the image of the branch, delete the row of the hash, write `3.0.0a7` in the record, and
-      say so with the figures.
+    - **Repeat on a running deployment**: `docker compose run --rm --no-deps sync-bootstrap`, 5 times. Keep the output
+      of the command, because `--rm` deletes the container with its log.
+    - **Upgrade with stored schedules**: start the released image 3.0.0a8 with the Compose file of its tag and without
+      the two settings, and store 10 schedules. Then start the Compose file and the image of the branch on the same
+      volumes. Do this 3 times. One sync configuration takes one schedule, so 10 schedules need 10 sync
+      configurations. When the released image cannot be pulled, use the image of the branch, delete the row of the
+      hash, write `3.0.0a7` in the record, and say so with the figures.
     - **Upgrade with 200 stored schedules**: once.
 - [ ] T046 Write the lines, the commands, the machine and the versions of Docker and Compose to
   `dev/specs/041-remove-sync-bootstrap/measurements/setup-duration.md`. Write the shortest and the longest duration of
@@ -490,12 +507,12 @@ the other.
       the specification does not allow.
     - A changed limit is written in the constants of `infrahub_sync/service/bootstrap.py` and their test, in
       `spec.md`, `plan.md`, R5 of `research.md`, `contracts/start-sequence.md` and part 5 of `quickstart.md`, in ADR
-      0077, and in `docs/docs/deploy/troubleshoot.mdx` and `docs/docs/deploy/maintain/upgrade.mdx`. Then repeat the
-      tests of phases 3 to 6.
-- [ ] T048 With the image of T045, run `tests/image/test_image_artifact.py` and
-  `tests/compose/test_setup_in_compose.py` as in phase 6, then `tests/compose/test_bootstrap_idempotence.py` and
-  `tests/compose/test_configuration_free_startup.py`, which run `sync-bootstrap` again. The first of these two starts
-  an Infrahub deployment (FR-002, FR-004, FR-015).
+      0077, in `docs/docs/deploy/troubleshoot.mdx` and `docs/docs/deploy/maintain/upgrade.mdx`, in the changelog
+      fragment of T044, and in the last section of this file. Then repeat the tests of phases 3 to 6.
+- [ ] T048 With the image of T045, run `tests/image/test_image_artifact.py`, then the whole Compose suite once, because
+  this pull request changes the start of each Compose test and no pull request check runs them. Add
+  `--extra testcontainers` to the `uv sync` command first. The suite starts Infrahub deployments (FR-002, FR-004,
+  FR-015): `uv run --no-sync pytest -q -rs -m compose tests/compose --compose-zero-skip`.
 - [ ] T049 Run the PostgreSQL task against a disposable server, with both settings:
   `PRODUCT_STORE_TEST_POSTGRESQL_DSN` and `APPLY_GUARD_TEST_POSTGRESQL_DSN`. It fails when a test skips (FR-007,
   FR-008, FR-009, FR-012, FR-013): `uv run --no-sync invoke tests.tests-product-store-postgresql`.
@@ -506,8 +523,8 @@ the other.
   plan](plan.md#how-the-plan-limits-conflicts-with-the-branch-040-prometheus-metrics).
 - [ ] T051 Run the checks of the whole repository once, in this order: `uv run --no-sync invoke format`,
   `uv run --no-sync invoke lint`, `uv run --no-sync ruff check .`, `uv run --no-sync infrahub-sync --help`, the same
-  with `configs --help` and `runs --help`, and `uv run --no-sync invoke tests.tests-unit`. `invoke lint` does not run Ruff on `tests/`, so `ruff check .` is a
-  check of its own (constitution, required workflow).
+  with `configs --help` and `runs --help`, and `uv run --no-sync invoke tests.tests-unit`. `invoke lint` does not run
+  Ruff on `tests/`, so `ruff check .` is a check of its own (constitution, required workflow).
 - [ ] T052 Delete the containers, the volumes and the projects that this work created, commit, and report the figures
   of T046 and the result of T047 to the user. **Stop here.** A push and a pull request need the explicit approval of
   the user, and so does the start of phase 9 when the user wants to merge pull request 1 first.
@@ -541,7 +558,7 @@ uv run --no-sync pytest -q tests/dev_stack/test_deps_mode.py
 uv run --no-sync pytest -q -rs -m compose tests/compose/test_configuration_free_startup.py
 ```
 
-The second command needs the image and the three settings of phase 6.
+The second command needs [the image and its settings](#rules-for-every-chunk).
 
 **Checkpoint**: both commands pass and the work is committed.
 
@@ -561,9 +578,13 @@ The second command needs the image and the three settings of phase 6.
     - `sync-worker` depends on `sync-api` healthy;
     - the health check of `sync-api` keeps its 20 s start period and its 30 checks of 5 s.
 - [ ] T057 [P] [US1] Write the failing tests in `tests/dev_stack/test_profiles.py`,
-  `tests/dev_stack/test_deps_mode.py` and `tests/dev_stack/test_dev_tasks.py`: the development file has no
-  `sync-bootstrap`, `sync-api` depends on `postgres` healthy in the place of `db-bootstrap`, and `dev.start`,
-  `dev.restart`, `dev.deps` and `dev.api` name no such service (FR-001, FR-017, FR-019).
+  `tests/dev_stack/test_deps_mode.py`, `tests/dev_stack/test_dev_tasks.py` and `tests/compose/test_lifecycle.py`
+  (FR-001, FR-017, FR-019, SC-001):
+    - the development file has no `sync-bootstrap`, and `sync-api` depends on `postgres` healthy in the place of
+      `db-bootstrap`;
+    - `dev.start`, `dev.restart`, `dev.deps` and `dev.api` name no such service;
+    - in `test_up_wait_starts_a_ready_deployment` of `test_lifecycle.py`, the first start returns 0, the worker runs,
+      and `docker compose ps --all` lists no `sync-bootstrap`.
 - [ ] T058 [US1] In `docker-compose.yml` and `development/docker-compose.yml`, delete `sync-bootstrap`, move its
   dependencies to `sync-api`, and make `sync-worker` wait for `sync-api` with `service_healthy`. Change only the
   service and `depends_on`, because the branch `040-prometheus-metrics` changes the environment of `sync-api` (FR-001,
@@ -577,18 +598,18 @@ The second command needs the image and the three settings of phase 6.
 - [ ] T061 [US1] Change the Compose tests that name the service: `tests/compose/conftest.py`,
   `tests/compose/test_credential_leaks.py`, `tests/compose/test_lifecycle.py`, `tests/compose/test_managed_run.py`,
   and `STORE_SERVICES` and `bootstrap_log` in `tests/compose/test_external_store.py`, which reads the log of
-  `sync-api`. In `test_lifecycle.py`, the first start returns 0, the worker runs, and `docker compose ps --all` lists
-  no `sync-bootstrap` (SC-001, FR-001).
+  `sync-api` (FR-001, SC-001).
 
 **Test command**:
 
 ```bash
-uv run --no-sync pytest -q tests/compose/test_compose_contract.py tests/compose/test_image_pins.py tests/dev_stack
+uv run --no-sync pytest -q tests/compose tests/dev_stack
 uv run --no-sync pytest -q -rs -m compose tests/compose/test_lifecycle.py tests/compose/test_managed_run.py \
-  tests/compose/test_credential_leaks.py tests/compose/test_external_store.py
+  tests/compose/test_credential_leaks.py tests/compose/test_external_store.py \
+  tests/compose/test_bootstrap_idempotence.py
 ```
 
-The second command needs a new image and the three settings of phase 6. It starts an Infrahub deployment.
+The second command needs a new [image and its settings](#rules-for-every-chunk). It starts an Infrahub deployment.
 
 **Checkpoint**: both commands pass,
 `grep -rn "sync-bootstrap" infrahub_sync tasks tests docker-compose.yml development` finds only the tests that say
@@ -607,8 +628,8 @@ that fails here shows a fault in the product or in the test.
 - [ ] T062 [US2] Test SC-002: `prefect-server` and `object-store` are stopped and `sync-api` is restarted. It becomes
   healthy, the log of this start holds no line of a setup step, and the record and the hash do not change. A restarted
   worker logs `bootstrap record matches`. After Prefect starts again, a schedule that was deleted in Prefect before the
-  stop exists again without a request. The match is repeated every 60 s, so the test waits for up to 90 s (SC-002,
-  FR-004, FR-014, FR-016).
+  stop exists again without a request. The match is repeated every 60 s, so the test waits for up to 150 s after
+  `prefect-server` is healthy (SC-002, FR-004, FR-014, FR-016).
 - [ ] T063 [US5] Test SC-003, with `two_processes` in the name of the test, on an empty deployment. Start the services
   without `sync-api`, then two containers with `docker compose run --detach --no-deps sync-api`. Both become healthy,
   both answer `/api/version`, and the two logs together hold one line `bootstrap recorded for` (SC-003, FR-006,
@@ -634,7 +655,8 @@ that fails here shows a fault in the product or in the test.
 uv run --no-sync pytest -q -rs -m compose tests/compose/test_setup_in_compose.py
 ```
 
-It needs an image of phase 10 and the three settings of phase 6. Use the API ports 8077 to 8079 only.
+It needs an image that is built after phase 10, and [its settings](#rules-for-every-chunk). Use the API ports 8077 to
+8079 only.
 
 **Checkpoint**: the command passes, no container of the project is left, and the work is committed.
 
@@ -671,7 +693,8 @@ It needs an image of phase 10 and the three settings of phase 6. Use the API por
 uv run --no-sync pytest -q -rs -m compose tests/compose/test_external_store.py tests/compose/test_bootstrap_idempotence.py
 ```
 
-It needs an image of phase 10 and the three settings of phase 6. It starts an Infrahub deployment.
+It needs an image that is built after phase 10, and [its settings](#rules-for-every-chunk). It starts an Infrahub
+deployment.
 
 **Checkpoint**: the command passes and the work is committed.
 
@@ -707,7 +730,8 @@ lost.
   `sync-bootstrap`, and `docs/docs/deploy/observe/logs.mdx` (FR-020).
 - [ ] T075 [P] [US1] Change `docs/docs/development-stack.mdx`, `docs/docs/introduction/architecture.mdx` and
   `docs/docs/reference/service-settings.mdx`. The page of the development stack says that `dev.start` refuses an
-  earlier version after a later one, and that `dev.deps` does not. Do not change the release notes of 3.0.0a8 (FR-005, FR-019, FR-020).
+  earlier version after a later one, and that `dev.deps` does not. Do not change the release notes of 3.0.0a8 (FR-005,
+  FR-019, FR-020).
 
 **Test command**:
 
@@ -729,9 +753,12 @@ reports the removal.
 
 - [ ] T076 [P] Change `orchestration-prefect.md`, `repository-tour.md`, `service-from-source.md` and
   `sync-architecture.md` in `dev/knowledge/`, and `dev/guidelines/secret-redaction.md` (FR-001, FR-019).
-- [ ] T077 [P] Amend `dev/adr/0026-*.md`, `dev/adr/0028-*.md` and `dev/adr/0029-*.md` with the passages that [the
-  specification](spec.md#architecture-decision-records) lists, and add a link to ADR 0077 in their status. ADR 26 and
-  ADR 29 already have a status that names another record: keep it (recorded decision).
+- [ ] T077 [P] Amend these three records with the passages that
+  [the specification](spec.md#architecture-decision-records) lists, and add a link to ADR 0077 in their status. The
+  first and the third already have a status that names another record: keep it (recorded decision):
+    - `dev/adr/0026-the-compose-deployment-takes-an-external-store-credentials-and-ca-from-env.md`;
+    - `dev/adr/0028-the-bundled-object-store-runs-from-the-silo-image.md`;
+    - `dev/adr/0029-the-development-stack-is-one-compose-file-with-profiles.md`.
 - [ ] T078 [P] Write `changelog/+remove-sync-bootstrap.removed.md`, and correct `changelog/+upgrade-steps.changed.md`
   and `changelog/+compose-store-credentials-ca.added.md`, which name the container. The new fragment says that
   `docker compose up -d` no longer creates missing objects again, and gives the repair command and `--remove-orphans`
@@ -752,13 +779,21 @@ work is committed.
 ## Phase 15: Gate of pull request 2
 
 **Goal**: each success criterion is met with the real image. The tasks run one after the other, with the image built
-from the last commit and the three settings of phase 6.
+from the last commit and [its settings](#rules-for-every-chunk).
 
 - [ ] T079 Build the image, add `--extra testcontainers` to the `uv sync` command, and run the whole Compose suite
   once: `uv run --no-sync pytest -q -rsP -m compose tests/compose --compose-zero-skip`. The option `P` shows the times
   that the tests print (SC-001 to SC-006).
-- [ ] T080 [US1] Run the test of the first start in `tests/compose/test_lifecycle.py` 10 times. The gate is 10 of 10.
-  One failure stops the gate: find its cause, and start again from the first run (SC-001).
+- [ ] T080 [US1] Run `test_up_wait_starts_a_ready_deployment` of `tests/compose/test_lifecycle.py` 10 times. The gate is
+  10 of 10. One failure stops the gate: find its cause, and start again from the first run (SC-001).
+
+  ```bash
+  for run in $(seq 1 10); do
+    uv run --no-sync pytest -q -rs -m compose tests/compose/test_lifecycle.py \
+      -k test_up_wait_starts_a_ready_deployment || break
+  done
+  ```
+
 - [ ] T081 [US5] Run the test `two_processes` in `tests/compose/test_setup_in_compose.py` 20 times, with the loop of
   [quickstart part 3](quickstart.md#3-the-deployment-with-the-real-image) and the image tag of this work. The gate is
   20 of 20, with the same rule (SC-003).
@@ -844,7 +879,7 @@ operator still runs the same containers. Pull request 2 gives the result that Us
 | FR-018 | T019, T026 | T051 |
 | FR-019 | T034, T053, T054, T057, T060, T075, T076 | T086 |
 | FR-020 | T040, T041, T042, T070 to T075, T078 | T083 |
-| SC-001 | T061 | T080, 10 of 10 |
+| SC-001 | T057, T061 | T080, 10 of 10 |
 | SC-002 | T062 | T082 |
 | SC-003 | T063 | T081, 20 of 20 |
 | SC-004 | T067 | T082 |
@@ -874,7 +909,7 @@ whether that copy is current was not checked.
 - **The host name of the object store is not `object-store`.** A name that does not resolve is therefore reported as
   `object-store-unavailable`.
 - **Two pods with different settings can overlap** during a rollout. The last one to start sets up the deployment with
-  its settings. The chart chooses its rollout strategy with this in mind.
+  its settings. The authors of the port choose the rollout strategy of the chart for this case.
 - **`helm rollback` to an earlier Sync version** is refused by the Sync API until the bootstrap command ran for that
   version.
 - **Two log texts stay**, because the tests of the chart read them: `bootstrap recorded for` and
