@@ -1,0 +1,35 @@
+tests/service/schedule_fixtures.py
+  s_520665618c656f::t_e75c5845b38473 5,8,10,45,63-64,358,372-393
+tests/service/test_role_surface.py
+  s_520665618c656f::t_806fa23ecfda35 7,17,29,181,183,185,192-193
+tests/service/test_schedule_owner.py
+  s_520665618c656f::t_0981759bcf8836 21,38-48,54,242,250,256
+tests/service/test_schedule_takeover.py
+  s_520665618c656f::t_7e4d2e14675e0d 30,49
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_520665618c656f::t_e8f8b140ea3559 106,110
+infrahub_sync/service/app.py
+  s_520665618c656f::t_fa2bbd7b0416b2 576-599,609,616,635
+infrahub_sync/service/orchestration.py
+  s_520665618c656f::t_b1d1bd44eb96c2 93-96,553-562
+infrahub_sync/service/schedules.py
+  s_520665618c656f::t_d697ab81ddba39 79,120-121,136-138,213-232,526-527,909-910,914-934,937-939,947-949,951,1007-1008,1010,1012-1019,1022-1023,1025,1027,1031
+tests/service/test_schedule_prefect.py
+  s_520665618c656f::t_8fa358048f4015 6-9,22,28-29,37-45,48,278,296,303-304,345,786-1101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "414f240010014cb9b38142b7bbc533be58f48737",
+  "prompts": {},
+  "sessions": {
+    "s_520665618c656f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-2-260719ae95b80b75",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
