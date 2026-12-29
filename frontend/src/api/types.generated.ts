@@ -263,7 +263,8 @@ export interface paths {
          *
          *     With ``branch`` or ``destination=true``, the Sync API runs the checks that read no
          *     destination and queues a destination check job for a sync worker: the answer is ``202``
-         *     with the job (spec 036, FR-022).
+         *     with the job (spec 036, FR-022), or ``429`` when the account already has as many destination
+         *     checks as one account can have at a time.
          */
         post: operations["check_configuration_configs_validate_post"];
         delete?: never;
@@ -365,7 +366,8 @@ export interface paths {
          * @description Validate a registered version.
          *
          *     With ``branch`` or ``destination=true``, the caller needs Configuration Manager, and the
-         *     answer is ``202`` with a destination check job (spec 036, FR-022).
+         *     answer is ``202`` with a destination check job (spec 036, FR-022), or ``429`` when the
+         *     account already has as many destination checks as one account can have at a time.
          */
         post: operations["validate_configs__config_id__versions__registry_version__validate_post"];
         delete?: never;
@@ -713,7 +715,7 @@ export interface paths {
         put?: never;
         /**
          * Create Account
-         * @description Create an account with its first password.
+         * @description Create an account with its first password, its roles and the role requests for it.
          */
         post: operations["create_account_accounts_post"];
         delete?: never;
@@ -5418,6 +5420,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Destination checks were requested, and the account already has 5 destination checks that have not ended (`destination-check-limit`). No destination check job was queued. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Service Unavailable */
             503: {
                 headers: {
@@ -5715,6 +5726,15 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Destination checks were requested, and the account already has 5 destination checks that have not ended (`destination-check-limit`). No destination check job was queued. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

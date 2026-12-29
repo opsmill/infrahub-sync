@@ -1,52 +1,52 @@
 """The table of destination check jobs (spec 036, FR-022, T027, T028, T032).
 
-Each test runs on SQLite and on the PostgreSQL dialect (emulated, as the other store tests do).
+Each test runs on SQLite, on the PostgreSQL dialect (emulated, as the other store tests do) and, with the
+marker ``integration``, on a real PostgreSQL server. The test with several threads does not run on the
+emulated profile, which discards the lock that serializes the new checks of an account.
 """
 
 from __future__ import annotations
 
 import hashlib
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import SecretStr
 
 from infrahub_sync.account_roles import Role
-from infrahub_sync.product_store import ProductProjection
 from infrahub_sync.product_store.destination_checks import (
+    CHECK_ACCOUNT_LIMIT,
     CHECK_CLAIM_SECONDS,
     CHECK_RETENTION_SECONDS,
     DestinationCheckJob,
+    DestinationCheckLimitError,
 )
 from infrahub_sync.product_store.models import AuditEvent, EventFilters, RelatedResource
-from infrahub_sync.product_store.store import (
-    FileArtifactStore,
-    PostgreSQLRunStore,
-    S3ArtifactStore,
-    SQLiteRunStore,
-)
-from tests.product_store.test_contract import _connect, _FakeS3
+from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+    from infrahub_sync.product_store import ProductProjection
 
 _NOW = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
 _WORKER = "6f0b4f4e-2d6c-4a43-9a4c-1f5b8f0b1c11"
 _FLOW_RUN = "2b9a4a4e-2d6c-4a43-9a4c-1f5b8f0b1c22"
 _PROOF = SecretStr("proof-of-the-claim")
-_PROFILES = ("local", "postgresql-emulated")
 
 
-@pytest.fixture(params=_PROFILES)
-def projection(request: pytest.FixtureRequest, tmp_path: Path) -> ProductProjection:
-    if request.param == "local":
-        return ProductProjection(SQLiteRunStore(tmp_path / "records.sqlite3"), FileArtifactStore(tmp_path / "objects"))
-    return ProductProjection(
-        PostgreSQLRunStore(_connect(tmp_path / "postgres-emulator.sqlite3")),
-        S3ArtifactStore(_FakeS3(), bucket="product-artifacts", prefix="contract"),
-    )
+@pytest.fixture(params=_PROFILES_WITH_POSTGRESQL)
+def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ProductProjection]:
+    yield from _projection_profile(request.param, tmp_path, "the destination check store's PostgreSQL parameter")
+
+
+@pytest.fixture(params=("local", pytest.param("postgresql", marks=pytest.mark.integration)))
+def serialized_projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ProductProjection]:
+    yield from _projection_profile(request.param, tmp_path, "the destination check store's PostgreSQL parameter")
 
 
 def _manager(projection: ProductProjection, name: str = "manager") -> str:
@@ -486,3 +486,255 @@ def test_a_claim_that_expired_records_no_end(projection: ProductProjection) -> N
         ended_at=_NOW + timedelta(seconds=CHECK_CLAIM_SECONDS),
     )
     assert _state(projection, "chk-1") == ("running", None)
+
+
+# --- the limit of one account ----------------------------------------------------------------
+
+_CLAIM_TIME = timedelta(seconds=CHECK_CLAIM_SECONDS)
+_SECOND = timedelta(seconds=1)
+
+
+def _fill(projection: ProductProjection, actor: str, *, count: int = CHECK_ACCOUNT_LIMIT) -> None:
+    """Queue ``count`` checks of ``actor``, ``chk-1`` first, each of its own sync configuration."""
+    for index in range(1, count + 1):
+        projection.create_destination_check(_job(actor, f"chk-{index}"), now=_NOW)
+
+
+def _refused(projection: ProductProjection, actor: str, *, at: datetime = _NOW) -> bool:
+    """Return whether the store refuses one more check of ``actor`` at ``at`` and writes nothing."""
+    job = _job(actor, "chk-one-more", created_at=at)
+    try:
+        projection.create_destination_check(job, now=at)
+    except DestinationCheckLimitError:
+        return projection.read_destination_check("chk-one-more") is None
+    return False
+
+
+def test_one_account_can_have_five_checks_and_the_sixth_is_refused(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    _fill(projection, actor, count=4)
+    projection.create_destination_check(_job(actor, "chk-5"), now=_NOW)
+
+    assert CHECK_ACCOUNT_LIMIT == 5
+    with pytest.raises(DestinationCheckLimitError) as refused:
+        projection.create_destination_check(_job(actor, "chk-6"), now=_NOW)
+
+    assert refused.value.limit == 5
+    assert projection.read_destination_check("chk-6") is None
+    assert [_state(projection, f"chk-{index}") for index in range(1, 6)] == [("queued", None)] * 5
+
+
+def test_the_checks_of_one_account_do_not_count_for_another(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    other = _manager(projection, "other")
+    _fill(projection, actor)
+
+    assert _refused(projection, actor)
+    assert not _refused(projection, other)
+
+
+@pytest.mark.parametrize("ending", ["done", "adapter_unavailable", "orchestration_unavailable"])
+def test_a_check_that_ended_no_longer_counts(projection: ProductProjection, ending: str) -> None:
+    actor = _manager(projection)
+    _fill(projection, actor)
+    assert _refused(projection, actor)
+
+    if ending == "orchestration_unavailable":
+        assert projection.fail_destination_check(
+            "chk-1", from_state="queued", failure="orchestration_unavailable", ended_at=_NOW
+        )
+    else:
+        _claimed(projection)
+        assert _refused(projection, actor)
+        assert projection.finish_destination_check(
+            "chk-1",
+            worker_id=_WORKER,
+            flow_run_id=_FLOW_RUN,
+            proof=_PROOF,
+            result={"findings": []} if ending == "done" else None,
+            failure=None if ending == "done" else "adapter_unavailable",
+            ended_at=_NOW,
+        )
+
+    assert not _refused(projection, actor)
+
+
+def test_a_queued_check_counts_for_ten_minutes(projection: ProductProjection) -> None:
+    """Without a sync worker, a queued check would otherwise count until its row is removed after seven days."""
+    actor = _manager(projection)
+    _fill(projection, actor)
+
+    assert timedelta(minutes=10) == _CLAIM_TIME
+    assert _refused(projection, actor, at=_NOW + _CLAIM_TIME - _SECOND)
+    assert not _refused(projection, actor, at=_NOW + _CLAIM_TIME)
+
+
+def test_a_running_check_counts_until_its_claim_ends(projection: ProductProjection) -> None:
+    """A flow run that stopped without recording an end frees its place when its claim ends, not before."""
+    actor = _manager(projection)
+    _fill(projection, actor)
+    claimed_at = _NOW + timedelta(minutes=9)
+    for index in range(1, CHECK_ACCOUNT_LIMIT + 1):
+        assert projection.claim_destination_check(
+            f"chk-{index}", worker_id=_WORKER, flow_run_id=f"flow-{index}", proof=_PROOF, claimed_at=claimed_at
+        )
+
+    assert _refused(projection, actor, at=claimed_at + _CLAIM_TIME - _SECOND)
+    assert not _refused(projection, actor, at=claimed_at + _CLAIM_TIME)
+
+
+def _replaced_at_the_limit(projection: ProductProjection, actor: str, *, claimed: bool) -> None:
+    """Bring ``actor`` to the limit with ``chk-replaced``, which ``chk-newer`` replaced before or after its claim."""
+    _submitted(projection, _version_job(actor, "chk-replaced"))
+    if claimed:
+        _claimed(projection, "chk-replaced")
+    _submitted(projection, _version_job(actor, "chk-newer", created_at=_NOW + _SECOND))
+    assert _state(projection, "chk-replaced") == ("failed", "replaced")
+    _fill(projection, actor, count=CHECK_ACCOUNT_LIMIT - 2)
+
+
+def test_a_check_replaced_before_its_claim_counts_until_its_flow_run_asks_for_it(
+    projection: ProductProjection,
+) -> None:
+    actor = _manager(projection)
+    _replaced_at_the_limit(projection, actor, claimed=False)
+    assert _refused(projection, actor, at=_NOW + _SECOND)
+
+    # The flow run starts, and the store refuses the claim: the flow run ends without a read.
+    assert not projection.claim_destination_check(
+        "chk-replaced", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, claimed_at=_NOW + _SECOND
+    )
+
+    job = projection.read_destination_check("chk-replaced")
+    assert job is not None
+    assert (job.state, job.failure, job.claimed_at, job.flow_run_id) == ("failed", "replaced", None, None)
+    assert not _refused(projection, actor, at=_NOW + _SECOND)
+
+
+def test_a_check_replaced_during_its_read_counts_until_its_flow_run_records_the_end(
+    projection: ProductProjection,
+) -> None:
+    actor = _manager(projection)
+    _replaced_at_the_limit(projection, actor, claimed=True)
+    assert _refused(projection, actor, at=_NOW + _SECOND)
+
+    assert not projection.finish_destination_check(
+        "chk-replaced",
+        worker_id=_WORKER,
+        flow_run_id=_FLOW_RUN,
+        proof=_PROOF,
+        result={"findings": []},
+        ended_at=_NOW + _SECOND,
+    )
+
+    job = projection.read_destination_check("chk-replaced")
+    assert job is not None
+    assert (job.state, job.failure, job.result) == ("failed", "replaced", None)
+    assert not _refused(projection, actor, at=_NOW + _SECOND)
+
+
+@pytest.mark.parametrize("claimed", [False, True], ids=["never-claimed", "claimed"])
+def test_a_replaced_check_whose_flow_run_records_no_end_counts_for_ten_minutes(
+    projection: ProductProjection, *, claimed: bool
+) -> None:
+    actor = _manager(projection)
+    other_checks_end = _NOW + _CLAIM_TIME
+    _submitted(projection, _version_job(actor, "chk-replaced"))
+    if claimed:
+        _claimed(projection, "chk-replaced")
+    _submitted(projection, _version_job(actor, "chk-newer", created_at=_NOW + _SECOND))
+    for index in range(1, CHECK_ACCOUNT_LIMIT - 1):
+        projection.create_destination_check(_job(actor, f"chk-{index}", created_at=_NOW + _SECOND), now=_NOW + _SECOND)
+
+    # Only the replaced check stops counting at this time: each of the others was queued one second later.
+    assert _refused(projection, actor, at=other_checks_end - _SECOND)
+    assert not _refused(projection, actor, at=other_checks_end)
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        {"worker_id": "7f0b4f4e-2d6c-4a43-9a4c-1f5b8f0b1c11"},
+        {"flow_run_id": "another-flow-run"},
+        {"proof": SecretStr("another-proof")},
+    ],
+    ids=["another-worker", "another-flow-run", "another-proof"],
+)
+def test_the_end_of_another_claim_leaves_a_replaced_check_as_it_is(
+    projection: ProductProjection, identity: dict[str, Any]
+) -> None:
+    actor = _manager(projection)
+    _replaced_at_the_limit(projection, actor, claimed=True)
+    before = projection.read_destination_check("chk-replaced")
+    claim: dict[str, Any] = {"worker_id": _WORKER, "flow_run_id": _FLOW_RUN, "proof": _PROOF, **identity}
+
+    assert not projection.finish_destination_check(
+        "chk-replaced", **claim, result={"findings": []}, ended_at=_NOW + _SECOND
+    )
+    # A second flow run that asks for a check that another one claimed stops no count either.
+    assert not projection.claim_destination_check("chk-replaced", **claim, claimed_at=_NOW + _SECOND)
+
+    assert projection.read_destination_check("chk-replaced") == before
+    assert _refused(projection, actor, at=_NOW + _SECOND)
+
+
+def test_a_refused_claim_or_end_changes_no_check_that_was_not_replaced(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor, "chk-running"), now=_NOW)
+    _claimed(projection, "chk-running")
+    projection.create_destination_check(_job(actor, "chk-failed"), now=_NOW)
+    assert projection.fail_destination_check(
+        "chk-failed", from_state="queued", failure="orchestration_unavailable", ended_at=_NOW
+    )
+    before = [projection.read_destination_check(check_id) for check_id in ("chk-running", "chk-failed")]
+
+    for check_id in ("chk-running", "chk-failed"):
+        assert not projection.claim_destination_check(
+            check_id, worker_id=_WORKER, flow_run_id="flow-late", proof=SecretStr("late"), claimed_at=_NOW
+        )
+        assert not projection.finish_destination_check(
+            check_id, worker_id=_WORKER, flow_run_id="flow-late", proof=SecretStr("late"), result={}, ended_at=_NOW
+        )
+
+    assert [projection.read_destination_check(check_id) for check_id in ("chk-running", "chk-failed")] == before
+
+
+def test_a_repeated_check_of_the_same_version_is_refused_at_the_limit(projection: ProductProjection) -> None:
+    """A repeated check replaces the earlier one, but the flow run of the earlier one still starts."""
+    actor = _manager(projection)
+    for index in range(1, CHECK_ACCOUNT_LIMIT + 1):
+        _submitted(projection, _version_job(actor, f"chk-{index}", created_at=_NOW + index * _SECOND))
+
+    with pytest.raises(DestinationCheckLimitError):
+        _submitted(projection, _version_job(actor, "chk-again", created_at=_NOW + timedelta(minutes=1)))
+
+    states = [_state(projection, f"chk-{index}") for index in range(1, CHECK_ACCOUNT_LIMIT + 1)]
+    assert states == [("failed", "replaced")] * (CHECK_ACCOUNT_LIMIT - 1) + [("queued", None)]
+
+
+def test_checks_written_at_the_same_moment_cannot_pass_the_limit(serialized_projection: ProductProjection) -> None:
+    actor = _manager(serialized_projection)
+    callers = CHECK_ACCOUNT_LIMIT + 5
+    start = threading.Barrier(callers)
+    outcomes: list[str] = []
+
+    def write(index: int) -> None:
+        try:
+            start.wait(timeout=10)
+            serialized_projection.create_destination_check(_job(actor, f"chk-{index}"), now=_NOW)
+        except BaseException as error:  # noqa: BLE001 - reported by the assertion below.
+            outcomes.append(type(error).__name__)
+        else:
+            outcomes.append("written")
+
+    threads = [threading.Thread(target=write, args=(index,)) for index in range(callers)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert sorted(outcomes) == ["DestinationCheckLimitError"] * 5 + ["written"] * CHECK_ACCOUNT_LIMIT
+    written = [
+        index for index in range(callers) if serialized_projection.read_destination_check(f"chk-{index}") is not None
+    ]
+    assert len(written) == CHECK_ACCOUNT_LIMIT

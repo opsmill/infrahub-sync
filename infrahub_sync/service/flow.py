@@ -2708,6 +2708,11 @@ def _destination_check(
     credential of the job to that claim only (constitution 4.1.0, Principle VI). The check itself is
     `destination_check_job.run_destination_check`. A check that cannot give a result is failed with
     a failure type; the flow run then ends with a returned `Failed` state and no traceback.
+
+    A newer check can replace this one before the claim or during the read. The store then refuses
+    the claim or the end of the check, and in the same transaction stops counting the check for the
+    limit of the account that started it (`destination_checks.CHECK_ACCOUNT_LIMIT`), because this
+    flow run ends without another read.
     """
     run_logger, prefect_context = _run_logger()
     lines = SyncFlowLines(run_logger, secrets)

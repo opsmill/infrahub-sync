@@ -17,6 +17,12 @@ removed with its sync configuration when a new row is written. The product store
 retention. A new check, once its flow run is submitted, replaces the open check of the same account and kind for the same
 configuration version or sync configuration: that check ends with the failure ``replaced``.
 
+One account can have at most :data:`CHECK_ACCOUNT_LIMIT` destination checks at a time, because each check starts one
+process on the sync worker, which reads the destination schema. A check counts from the moment its row is written
+until its flow run ends, and for at most :data:`CHECK_CLAIM_SECONDS` after it was queued or, once claimed, after its
+claim. The replacement of a check does not stop its flow run, so a replaced check still counts until that flow run
+asks for the claim or records its end; the store then writes ``claim_expires_at``, and the check no longer counts.
+
 ``store.py`` holds the transactions; this module holds what they execute with their cursor, as
 ``pending_installs.py`` does.
 """
@@ -25,7 +31,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from infrahub_sync.product_store.worker_readiness import stored_time
@@ -37,6 +43,7 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store.store import _Cursor
 
 __all__ = [
+    "CHECK_ACCOUNT_LIMIT",
     "CHECK_CLAIM_SECONDS",
     "CHECK_FAILURES",
     "CHECK_RETENTION_SECONDS",
@@ -44,11 +51,16 @@ __all__ = [
     "CheckKind",
     "CheckState",
     "DestinationCheckJob",
+    "DestinationCheckLimitError",
 ]
 
 CHECK_CLAIM_SECONDS: Final = 600
 """How long the claim of a worker lasts. After it, the Sync API releases no value to the claim, and the
-check reads as failed with ``check_expired``."""
+check reads as failed with ``check_expired``. A queued check counts towards :data:`CHECK_ACCOUNT_LIMIT` for the
+same time."""
+CHECK_ACCOUNT_LIMIT: Final = 5
+"""How many destination checks of one account can wait for or run on a sync worker at a time. The Sync API refuses
+the next one."""
 CHECK_RETENTION_SECONDS: Final = 7 * 24 * 3600
 """How long a row is kept after its check ended."""
 
@@ -117,6 +129,22 @@ _REPLACE: Final = (
     f"AND EXISTS (SELECT 1 FROM {TABLE} AS newer WHERE newer.check_id = ? "
     "AND (newer.failure IS NULL OR newer.failure <> 'orchestration_unavailable'))"
 )
+# The checks that count for the limit of an account: a queued or running check, and a replaced check whose flow run did
+# not end yet. The time bounds end the count when no worker takes the check, or when its flow run stops without
+# recording an end. Only a check that no worker claimed has no `claim_expires_at`.
+_COUNT_NOT_ENDED: Final = (
+    f"SELECT COUNT(*) FROM {TABLE} WHERE actor = ? "  # noqa: S608 - module constants only.
+    "AND (state IN ('queued', 'running') OR (state = 'failed' AND failure = 'replaced')) "
+    "AND ((claim_expires_at IS NULL AND created_at > ?) OR claim_expires_at > ?)"
+)
+# Serializes, on PostgreSQL, the transactions that count the checks of one account and then write a check: without it,
+# two transactions could both count four checks and both write one. SQLite takes its write lock before the count. The
+# transaction-level lock is released at commit or rollback. No other transaction takes it, and it is taken first, so
+# it adds no lock order to the one of the release of a credential (the row of the check, then the row of the account).
+POSTGRESQL_CHECK_ACCOUNT_LOCK: Final = (
+    "SELECT pg_advisory_xact_lock(hashtextextended('infrahub_sync.product_store.destination_checks.' "
+    "|| current_schema() || '.' || ?, 0))"
+)
 _CLAIM: Final = (
     f"UPDATE {TABLE} SET state = 'running', claimed_at = ?, claim_expires_at = ?, "  # noqa: S608 - module constants only.
     "claiming_worker_id = ?, flow_run_id = ?, verifier = ? WHERE check_id = ? AND state = 'queued'"
@@ -127,6 +155,14 @@ _FINISH: Final = (
     f"UPDATE {TABLE} SET state = ?, ended_at = ?, result = ?, failure = ?, sync_configuration = NULL "  # noqa: S608 - module constants only.
     f"WHERE {_CLAIMED} AND claim_expires_at > ?"
 )
+# Ends the count of a replaced check when its flow run ends: the flow run asked for the claim after the replacement, or
+# recorded its end after the replacement. The claim then ended with the check, at `ended_at`, a time of the Sync API
+# that counts the checks, so a worker whose clock is ahead does not make the check count longer.
+_STOP_COUNT: Final = (
+    f"UPDATE {TABLE} SET claim_expires_at = ended_at WHERE check_id = ? AND state = 'failed' AND failure = 'replaced' "  # noqa: S608 - module constants only.
+)
+_STOP_COUNT_UNCLAIMED: Final = _STOP_COUNT + "AND claim_expires_at IS NULL"
+_STOP_COUNT_CLAIMED: Final = _STOP_COUNT + "AND claiming_worker_id = ? AND flow_run_id = ? AND verifier = ?"
 _FAIL_UNCLAIMED: Final = (
     f"UPDATE {TABLE} SET state = 'failed', ended_at = ?, failure = ?, sync_configuration = NULL "  # noqa: S608 - module constants only.
     "WHERE check_id = ? AND state = ?"
@@ -148,6 +184,17 @@ CREATE TABLE IF NOT EXISTS {TABLE} (
 """
 
 
+class DestinationCheckLimitError(RuntimeError):
+    """The account already has :data:`CHECK_ACCOUNT_LIMIT` destination checks that have not ended.
+
+    Nothing was written.
+    """
+
+    def __init__(self) -> None:
+        self.limit = CHECK_ACCOUNT_LIMIT
+        super().__init__(f"the account already has {self.limit} destination checks that have not ended")
+
+
 @dataclass(frozen=True)
 class DestinationCheckJob:  # pylint: disable=too-many-instance-attributes
     """One destination check job and its state.
@@ -162,7 +209,8 @@ class DestinationCheckJob:  # pylint: disable=too-many-instance-attributes
 
     ``result`` is the body of the finished check before paging: the findings, the schema fingerprint and
     how the destination read ended. ``failure`` is one of :data:`CHECK_FAILURES` for a failed check.
-    ``verifier`` is the digest of the claim proof, never the proof.
+    ``verifier`` is the digest of the claim proof, never the proof. ``claim_expires_at`` of a check that was replaced
+    is the time of the replacement once its flow run ended, also when no worker claimed the check.
     """
 
     check_id: str
@@ -245,14 +293,26 @@ def holds_claim(
     )
 
 
-def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None:
-    """Write a new queued row and remove the old rows.
+def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, now: datetime) -> None:
+    """Write a new queued row and remove the old rows, unless the account is at its limit at ``now``.
 
-    A row that ended, that no worker claimed, or whose claim ended, before ``remove_ended_before`` is
-    removed with its sync configuration. The earlier checks that the new one replaces stay open until
-    :func:`replace_earlier_checks` runs, once the flow run of the new check is submitted.
+    The caller holds the lock that serializes the new checks of the account, so the count stays true until the
+    transaction ends. Every check of the account counts, also one that the new check will replace.
+
+    A row that ended, that no worker claimed, or whose claim ended, more than :data:`CHECK_RETENTION_SECONDS`
+    before ``now`` is removed with its sync configuration. The earlier checks that the new one replaces stay open
+    until :func:`replace_earlier_checks` runs, once the flow run of the new check is submitted.
+
+    Raises:
+        DestinationCheckLimitError: the account has :data:`CHECK_ACCOUNT_LIMIT` checks that have not ended.
     """
-    cutoff = stored_time(remove_ended_before)
+    queued_after = stored_time(now - timedelta(seconds=CHECK_CLAIM_SECONDS))
+    cursor.execute(sql(_COUNT_NOT_ENDED), (job.actor, queued_after, stored_time(now)))
+    counted = cursor.fetchone()
+    assert counted is not None
+    if int(counted[0]) >= CHECK_ACCOUNT_LIMIT:
+        raise DestinationCheckLimitError
+    cutoff = stored_time(now - timedelta(seconds=CHECK_RETENTION_SECONDS))
     cursor.execute(sql(_DELETE_OLD), (cutoff, cutoff, cutoff))
     cursor.execute(
         sql(_INSERT),
@@ -291,6 +351,9 @@ def replace_earlier_checks(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, 
     ``failed``: a worker can no longer claim it, receive its credential or record its result. A
     ``job`` that a worker already finished still replaces them; nothing changes when ``job`` failed
     with ``orchestration_unavailable``, because its flow run was never submitted.
+
+    The flow run of a replaced check still starts, or still reads. The check therefore counts for the limit of the
+    account until :func:`claim_check` or :func:`finish_check` refuses that flow run.
     """
     created = stored_time(job.created_at)
     cursor.execute(
@@ -332,12 +395,19 @@ def claim_check(  # pylint: disable=too-many-arguments
     claimed_at: datetime,
     expires_at: datetime,
 ) -> bool:
-    """Give a queued check to one worker execution; ``False`` when it is not queued."""
+    """Give a queued check to one worker execution; ``False`` when it is not queued.
+
+    The flow run that is refused ends without a read. When the check was replaced before a worker claimed it, the
+    check then no longer counts for the limit of the account.
+    """
     cursor.execute(
         sql(_CLAIM),
         (stored_time(claimed_at), stored_time(expires_at), worker_id, flow_run_id, verifier, check_id),
     )
-    return cursor.rowcount == 1
+    if cursor.rowcount == 1:
+        return True
+    cursor.execute(sql(_STOP_COUNT_UNCLAIMED), (check_id,))
+    return False
 
 
 def finish_check(  # pylint: disable=too-many-arguments
@@ -354,7 +424,8 @@ def finish_check(  # pylint: disable=too-many-arguments
 ) -> bool:
     """End a running check of this claim with its result or its failure.
 
-    ``False`` when the claim is not held, or when it expired before ``ended_at``.
+    ``False`` when the claim is not held, or when it expired before ``ended_at``. When the check was replaced after
+    this claim took it, the read has ended, and the check then no longer counts for the limit of the account.
     """
     state = "failed" if failure is not None else "done"
     cursor.execute(
@@ -371,7 +442,10 @@ def finish_check(  # pylint: disable=too-many-arguments
             stored_time(ended_at),
         ),
     )
-    return cursor.rowcount == 1
+    if cursor.rowcount == 1:
+        return True
+    cursor.execute(sql(_STOP_COUNT_CLAIMED), (check_id, worker_id, flow_run_id, verifier))
+    return False
 
 
 def fail_check(
