@@ -2,348 +2,357 @@
 
 **Specification**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md) | **Date**: 2026-12-29
 
-The measurements below were made on 2026-12-29 at commit `a757de875`, with the versions that `uv.lock`
-names: Prefect 3.8.6, boto3 and botocore 1.43.118, psycopg 3.3.6 with libpq 18.0.6, httpx 0.28.1. The
-client measurements ran on Python 3.11 on macOS. The name resolution and import measurements ran in
-throw-away containers of the image `registry.opsmill.io/opsmill/infrahub-sync:3.0.0a8` (Python 3.13,
-Debian 12, glibc 2.36). The PostgreSQL measurements used a throw-away `postgres:16-alpine` container.
-No Infrahub Sync stack was started or stopped.
+The measurements below were made on 2026-12-29 with the versions that `uv.lock` names: Prefect 3.8.6, boto3
+and botocore 1.43.118, psycopg 3.3.6 with libpq 18.0.6, httpx 0.28.1. The client measurements ran on Python
+3.11 on macOS. The name resolution and import measurements ran in throw-away containers of the image
+`registry.opsmill.io/opsmill/infrahub-sync:3.0.0a8` (Python 3.13, Debian 12, glibc 2.36). The PostgreSQL
+measurements used a throw-away `postgres:16-alpine` container. No Infrahub Sync stack was started or
+stopped.
 
 ## R1. Where the setup runs, and how the start calls it
 
-**Decision**: `serve.main()` passes a start check to `build_process_service(start_check=...)`, which
-passes it to `build_service` and `build_app`. The start check runs the setup function of
-`bootstrap.py`. `build_process_service` without the argument, which `uvicorn --factory` calls, keeps
+**Decision**: `serve.main()` passes a start check to `build_process_service(start_check=...)`, which passes
+it to `build_service` and `build_app`. The start check runs the setup function of `bootstrap.py`.
+`build_process_service` without the argument, which `uvicorn --factory` calls, keeps
 `check_bootstrap_record`.
+
+`build_process_service` also calls `validate_settings()` and `process_adapter_settings()`, next to
+`credential_settings()`, before it builds anything. It raises their errors as one new class,
+`ServiceSettingsError`, and `main()` catches that class.
 
 **Rationale**:
 
-- `build_app` calls `start_check(work_pool)` after it validated the CA directory, the health settings,
-  the account settings, the encryption key and the idle period, and before it builds the projection
-  (`infrahub_sync/service/serve.py`, line 242). `build_service` already passes `start_check` on. Only
-  `build_process_service` does not take it.
-- `uvicorn.run` is called after `build_process_service` returned, so no HTTP request is answered during
-  the setup (FR-006), and `asyncio.run` is valid because no event loop runs.
-- `serve.main()` catches `StartRefusedError` and does not catch `BootstrapError`. It needs an
-  `except BootstrapError` clause that logs `refused: <failure family>` and exits with status 1.
-- The INFO lines of the setup are printed by the Sync API without a change: `install_custom_ca_bundle`,
-  the first call of `build_app`, calls `configure_service_logging`.
+- `build_app` calls `start_check(work_pool)` after it validated the CA directory, the health settings, the
+  account settings, the encryption key and the idle period, and before it builds the projection
+  (`infrahub_sync/service/serve.py`, line 242).
+- The two other functions run later, in `create_app` (`infrahub_sync/service/app.py`, lines 669 and 670). They
+  read the setting of automatic resume, the limits of adapter files, the package index settings and the
+  `.netrc` file. Without the earlier call, a refused value would stop the process after the setup had applied
+  the deployment and recorded the new version. `main()` catches neither error today.
+- The two functions raise a plain `ValueError` in some cases. `main()` does not catch `ValueError`, because another
+  part of the start could raise one with a text that holds a value of a setting.
+- `uvicorn.run` is called after `build_process_service` returned, so no HTTP request is answered during the
+  setup (FR-006), and `asyncio.run` is valid because no event loop runs.
+- `serve.main()` also needs an `except BootstrapError` clause that logs `refused: <failure family>` and exits
+  with status 1.
+- The INFO lines of the setup are printed by the Sync API without a change: `install_custom_ca_bundle`, the
+  first call of `build_app`, calls `configure_service_logging`.
 
-**Alternatives considered**: a call in `main()` before `build_process_service`. Rejected, because the
-setup would then write before the account settings and the encryption key are validated.
+**Alternatives considered**: a call in `main()` before `build_process_service`. Rejected, because the setup
+would then write before the settings of the Sync API are validated.
 
 ## R2. The read-only start check of the worker and of `dev.api` ignores the setup hash
 
-**Decision**: `check_bootstrap_record` compares the Sync version and the work pool only, as today
-(FR-016).
+**Decision**: `check_bootstrap_record` compares the Sync version and the work pool only, as today (FR-016).
 
-**Rationale**: `dev.api` runs on the host. It reaches the object store and Prefect at other addresses
-than the container in which `dev.deps` ran the setup, so its hash would always differ. The worker reads
-its own copy of the settings, and FR-016 limits its check.
+**Rationale**: `dev.api` runs on the host. It reaches the object store and Prefect at other addresses than the
+container in which `dev.deps` ran the setup, so its hash would always differ. The worker reads its own copy of
+the settings, and FR-016 limits its check.
 
 ## R3. The lock, and the session that holds it
 
-**Decision**: one PostgreSQL session for the setup, opened after the waits for the services. An earlier,
-short connection makes the first read of the record, so no session is idle during the waits. On the session
-of the setup, the process:
+**Decision**: the process uses one PostgreSQL session for the first read of the record, the lock, the second
+read, and the write of the record and the hash. It takes
+`pg_advisory_lock(hashtextextended('infrahub_sync.service.setup.' || current_schema(), 0))` with
+`lock_timeout`, and releases the lock by closing the session.
 
-- takes `pg_advisory_lock(hashtextextended('infrahub_sync.service.setup.' || current_schema(), 0))` on
-  it, with `lock_timeout`;
-- reads the record and the hash a second time;
-- writes the record and the hash, in one transaction;
-- releases the lock by closing it.
-
-The connection is built with `PsycopgConnectionFactory` of `service/storage.py`, around
-`psycopg.connect` with a connect timeout. The key has the form that the schema lock of
-`product_store/store.py` already uses, so one lock exists for each schema of each database.
+The connection is built with `PsycopgConnectionFactory` of `service/storage.py`, around `psycopg.connect` with a
+connect timeout. The key has the form that the schema lock of `product_store/store.py` already uses, so one
+lock exists for each schema of each database.
 
 **Rationale**:
 
 - `PsycopgConnectionFactory` removes the driver text and keeps the SQLSTATE
-  (`ProductStoreProviderError.sqlstate`), which the setup needs. `connect_guard_session` of
-  `service/apply_guard.py` returns a plain psycopg connection, and `ApplyGuard` adds messages about a
-  configuration write guard, a deadline of its own and a label with a run ID. Neither builder sets a
-  connect timeout, so the setup passes its own `connect`.
+  (`ProductStoreProviderError.sqlstate`), which separates a lock timeout (`55P03`) from a lost session.
+  `connect_guard_session` of `service/apply_guard.py` returns a plain psycopg connection, and `ApplyGuard` adds
+  messages about a configuration write guard, a deadline of its own and a label with a run ID. Neither
+  builder sets a connect timeout, so the setup passes its own `connect`.
 - A lock taken with `pg_advisory_lock` stays held after a commit and after a rollback of the session.
   Measured: one granted lock remained after `commit()` and `rollback()`.
-- Measured: a second session with `lock_timeout` of 1.5 s failed after 1.50 s with SQLSTATE `55P03`, and
-  after `rollback()` the same session read the bootstrap record.
+- Measured: a second session with `lock_timeout` of 1.5 s failed after 1.50 s with SQLSTATE `55P03`, and after
+  `rollback()` the same session read the bootstrap record.
 
-**What happens when the session is lost during the setup**: PostgreSQL releases the lock, and another
-process can start its own setup. The first process cannot undo what it wrote. Three rules follow:
+**What happens when the session is lost during the setup**: PostgreSQL releases the lock, and another process
+can start its own setup. The first process cannot undo what it wrote. Three rules follow:
 
-1. Before each step, the process runs one statement on the lock session. When it fails, the setup ends
-   with the failure family `setup-lock-not-held`. Measured: after the server ended the session, the next
-   statement failed at once with SQLSTATE `57P01`.
-2. The record and the hash are written on the lock session itself. A process that lost its session
-   cannot write them, so a record always comes from a process that still held the lock.
+1. Before each step, the process runs one statement on the lock session. When it fails, the setup ends with
+   the failure family `setup-lock-not-held`. Measured: after the server ended the session, the next statement
+   failed at once with SQLSTATE `57P01`.
+2. The record and the hash are written on the lock session itself. A process that lost its session cannot write
+   them, so a record always comes from a process that still held the lock.
 3. Every step can be repeated, and the start that follows runs the whole setup again.
 
-A process whose host loses power does not close its session, and PostgreSQL keeps the lock until it
-detects the loss. The lock session sets `tcp_keepalives_idle` to 10 s, `tcp_keepalives_interval` to 5 s
-and `tcp_keepalives_count` to 3 with `set_config`, so PostgreSQL ends it after about 25 s. PostgreSQL 16
-accepted the three settings; the 25 s were calculated, not measured.
+A process whose host loses power does not close its session, and PostgreSQL keeps the lock until it detects the
+loss. The lock session sets `tcp_keepalives_idle` to 10 s, `tcp_keepalives_interval` to 5 s and
+`tcp_keepalives_count` to 3 with `set_config`, so PostgreSQL ends it after about 25 s. PostgreSQL 16 accepted the
+three settings; the 25 s were calculated, not measured.
+
+`python -m infrahub_sync.service.deploy` and the bootstrap of 3.0.0a8 apply the deployment and take no lock. The
+setup cannot order them.
 
 **Alternatives considered**:
 
-- `pg_advisory_xact_lock`, as for the schema. Rejected: the transaction would stay open during the
-  requests to the object store and to Prefect.
-- `ProductProjection.write_bootstrap_record` on a connection of its own, as today. Rejected: a process
-  that lost the lock could still write the record. The method is removed, and one module function that
-  takes a connection replaces it, next to `read_bootstrap_record`.
+- `pg_advisory_xact_lock`, as for the schema. Rejected: the transaction would stay open during the requests to
+  the object store and to Prefect.
+- `ProductProjection.write_bootstrap_record` on a connection of its own, as today. Rejected: a process that lost
+  the lock could still write the record. The method is removed, and one module function that takes a
+  connection replaces it, next to `read_bootstrap_record`.
 
-## R4. No client setting limits name resolution, so a timer ends the process
+## R4. A timer ends the process, because no client limits name resolution or a slow server
 
-**Decision**: each phase of the setup has a deadline, and a daemon `threading.Timer` runs until that
-deadline. When it expires, it logs `refused: <failure family of the current phase or step>` and calls
-`os._exit(1)`. The limits of each call (R5) end a slow call earlier in the ordinary cases, with an
-ordinary exception.
+**Decision**: a daemon `threading.Timer` runs during each phase that has a limit in R5. When it expires, it logs
+one line with the name of the running step and the limit in seconds, then `refused: <failure family of the
+step>`, and calls `os._exit(1)`.
 
-**Rationale**: with a DNS server that never answers, every client waited for the resolver, whatever its
-time limit:
+**Rationale**: the lock must be held for less time than another process waits for it (FR-008), whatever a
+service does. Two cases escape the limits of the clients:
 
-| Call, with its limit | One name server | With the three search domains and `ndots:5` of Kubernetes |
-|---|---|---|
-| `getaddrinfo("object-store.")`, the check of the bundled store | 10.0 s | 10.0 s |
-| `getaddrinfo("prefect-server")` | 10.0 s | 20.0 s |
-| `psycopg.connect(connect_timeout=3)` | 10.0 s | 20.0 s |
-| `httpx` with `timeout=3`, in `asyncio.wait_for(..., 3)` and `asyncio.run` | 10.0 s | 20.1 s |
-| `getaddrinfo` with a timer of 4 s that calls `os._exit(1)` | ended at 4.0 s | ended at 4.0 s |
+- **Name resolution.** With a DNS server that never answers, `getaddrinfo`, `psycopg.connect` with a connect
+  timeout, and `httpx` with a timeout inside `asyncio.wait_for` each took 10.0 s, and 20 s with the three search
+  domains and `ndots:5` of Kubernetes. An exception or a signal handler of Python cannot interrupt the resolver.
+  A timer that calls `os._exit(1)` ended the process at its limit of 4.0 s, because `getaddrinfo` releases the
+  interpreter lock.
+- **Prefect.** The Prefect client has a request timeout of 60 s and up to 5 retries, so it can retry for minutes
+  against a server that accepts connections and never answers.
 
-`asyncio.wait_for` stops waiting, but `asyncio.run` then waits for the thread that resolves the name. An
-exception or a signal handler of Python cannot interrupt the resolver either. The timer can, because
-`getaddrinfo` releases the interpreter lock.
+The timer needs no further limit around the Prefect steps, and `deploy.py` does not change.
 
-The timer also limits the calls that are slow without an error, for example an object store that
-answers each of its requests just before the read timeout. This is what makes the time that the lock is
-held smaller than the lock wait by construction (FR-008).
+**What the timer leaves behind**:
 
-Ending the process this way has one effect: the empty object of the create-only check can stay in the
-bucket. A setup that is stopped today can leave it too.
+- PostgreSQL frees the lock when the process ends. Measured with a process that held an advisory lock and was
+  ended by such a timer after 1.0 s: the line was written, the exit status was 1, and a second session got the
+  lock after 1.01 s.
+- The empty object of the create-only check can stay in the bucket. A setup that is stopped today can leave it
+  too.
 
 **Alternatives considered**:
 
-- `RES_OPTIONS="timeout:2 attempts:1"` in the environment of the process. Rejected: it changes name
-  resolution for the clients that serve runs.
-- A thread that resolves each host name before each call. Rejected: every client resolves the name again
-  for itself.
-- No limit for name resolution. Rejected: the setup could then hold the lock longer than another process
-  waits for it.
+- `RES_OPTIONS="timeout:2 attempts:1"` in the environment of the process. Rejected: it changes name resolution for
+  the clients that serve runs, and does not limit Prefect.
+- `asyncio.wait_for` around each Prefect step. Rejected: `asyncio.run` waits for the thread that resolves a
+  name, so the timer is needed in any case.
 
-## R5. The time limit of each call and of each phase
+## R5. The time limits of the start
 
 **Decision**: the limits of the calls are:
 
 | Call | Limit | Mechanism, checked against the installed version |
 |---|---|---|
-| Object store request | 3 s to connect, 5 s to read, 1 attempt | `arguments["config"].merge(Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1}))` on a client that only the setup uses. A server that never answers gave `ReadTimeoutError` after 5.00 s. |
+| Object store request | 3 s to connect, 5 s to read, 3 attempts | `arguments["config"].merge(Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 3}))` on a client that only the setup uses |
 | PostgreSQL connection | 5 s for each address | `psycopg.connect(dsn, connect_timeout=5, tcp_user_timeout=10000)`. A server that never answers gave `ConnectionTimeout` after the limit (measured with 3 s). |
 | Wait for the lock | 35 s | `set_config('lock_timeout', ...)`. For this statement alone, `statement_timeout` is 40 s, because the lower of the two limits ends the wait. |
-| PostgreSQL statement of the setup | 10 s | `set_config('statement_timeout', ...)` after the connection. The `options` keyword is not used, because it replaces the `options` of the connection string (`service/health.py`, `database_check`). |
-| Prefect readiness | 5 s | `task_manager_db_check(url, 5)` of `service/health.py`: one `GET {PREFECT_API_URL}/ready` with a plain httpx client. It answers 503 without the Prefect database. |
-| Prefect step: work pool, deployment, schedules | The time that remains for the setup, less 2 s | `asyncio.run(asyncio.wait_for(step, limit))`. Against a server that never answers, the pool step and the deployment step ended after 3.04 s with a limit of 3 s. |
-| Name resolution | None of its own | The timer of the phase (R4). |
+| PostgreSQL statement of the setup, the schema step included | 10 s | `set_config('statement_timeout', ...)` after the connection. The `options` keyword is not used, because it replaces the `options` of the connection string (`service/health.py`, `database_check`). |
+| Prefect request, name resolution | None of its own | The timer (R4) |
 
-The Prefect client keeps its own request timeout (60 s) and retries (5). `asyncio.wait_for` cancels them,
-so no Prefect setting changes. The clients that serve runs keep their settings.
+Measured for one object store request with three attempts:
 
-The limits of the phases are:
+- a refused port: 2.0 s;
+- a store that never answers: 16.0 s;
+- a store that always answers 503: 2.0 s, after 3 requests;
+- a store that answers 403: at once, after 1 request, so a refused key is reported without a retry.
 
-| Phase of a start that runs the setup | Limit | What enforces it |
+The limits of the parts of a start are:
+
+| Part of a start that runs the setup | Limit | What enforces it |
 |---|---|---|
 | Python start, imports, settings | 10 s allowed | Nothing. Measured: 0.93 s for the imports of `serve.py` and `bootstrap.py` in the 3.0.0a8 image with one CPU. |
-| From the first attempt to reach PostgreSQL to the answer of Prefect: the three waits, the check of the settings, the check of the database | 60 s | One deadline for all, and the timer |
-| Lock: the connection, the wait, and the second read of the record | 40 s, of which 35 s for the wait | `lock_timeout` of 35 s, and the timer at 40 s |
-| Setup steps, while the lock is held | 30 s | One deadline for all steps, and the timer |
+| Before the lock: connection, first read, settings of the setup, check of the database | 20 s | The timer |
+| The lock: the wait, and the last read when the wait ended without the lock | 40 s, of which 35 s for the wait | `lock_timeout`, and the timer |
+| The setup: from the moment when the lock is obtained to the end of the transaction that writes the record | 30 s | The timer |
 | Product store, accounts, health checker, uvicorn | 5 s allowed | Nothing. Measured: 0.05 s to open an existing product database. |
-| Schedule match of the start | 10 s | `asyncio.wait` with a timeout; the match then continues (R8) |
 
 **Arithmetic**:
 
-- Time that the lock is held, compared with the time that another process waits for it: 30 s < 35 s.
-- Longest start: a process waits 60 s for the services, then waits 35 s for a lock whose holder ends
-  without a record, then runs its own setup: 10 + 60 + 40 + 30 + 5 + 10 = 155 s.
-- Budget of the Compose health check: 20 + 30 x 5 = 170 s. The margin is 15 s.
+- Time that the lock is held, compared with the time that another process waits for it: 30 s < 35 s. The 30 s start
+  when the statement that takes the lock returns, so they include the second read of the record.
+- Longest start: 10 + 20 + 40 + 30 + 5 = 105 s.
+- Budget of the Compose health check: 20 + 30 x 5 = 170 s. The margin is 65 s.
 
-The lookup of the name `object-store` is part of the first phase, because it can block for 10 s (R4).
+**What the arithmetic does not cover**:
 
-The two phases marked "allowed" are not enforced. After the setup, the start uses the clients that serve
-runs, whose timeouts do not change. When PostgreSQL stops answering between the setup and the first
-request, the start can be longer.
+- The parts marked "allowed" are not enforced. After the setup, the start uses the clients that serve requests,
+  whose settings do not change. When PostgreSQL stops answering between the setup and the first request, the
+  start can be longer (FR-010).
+- When the host of the process that holds the lock loses power, PostgreSQL frees the lock about 25 s later (R3).
+  Another process can then end with `setup-lock-not-held` and start again.
 
 Measured duration of the steps, on a private Prefect server with its database on PostgreSQL:
 
 - creation of the work pool: 0.05 s;
 - creation of the deployment: 0.10 s, and 2.88 s for an apply on a deployment with 200 schedules;
-- product schema on an empty database: 0.47 s;
-- schedule match without a stored schedule: 0.04 s.
+- request to create the scheduled runs of 200 schedules: 1.98 s;
+- product schema on an empty database: 0.47 s.
 
-The Prefect server was ready 5 s after its start on an empty PostgreSQL database.
+**A setup that needs more time cannot complete**, also with the bootstrap command, because its limits are the
+same. The step that can grow is the schema step: it runs in one transaction and can create indexes on tables
+that hold data. Its duration on a large product database was not measured. The margin of 65 s allows higher
+limits. Pull request 1 measures the duration with the real image before it is merged ([plan](plan.md)).
 
-**Limit on the number of schedules**: the creation of 200 schedules, one after the other, took 132.5 s,
-or 0.66 s each. About 40 missing schedules therefore fit in the 30 s. An apply keeps the schedules
-(R7), so many schedules are missing only when the Prefect database was lost and the product database
-was kept. With more than about 40, the setup ends with `schedules-not-matched`. The schedules that it
-created stay, and the next start continues with the others. `docker compose up -d --wait` can then
-fail while the Sync API recovers after some restarts. Today the container has no time limit, so this is
-a change. See "Decisions for the product owner" in the [plan](plan.md).
+## R6. The failure family of each error
 
-## R6. Which errors the start waits for, and which end it at once
+**Decision**: every error ends the start, and no error is tried again by the setup, apart from the three attempts of
+one object store request. The families are those of today, with one addition, `setup-lock-not-held`. The list is in
+[contracts/start-sequence.md](contracts/start-sequence.md#failure-families).
 
-**Decision**: the start separates the two kinds only before it takes the lock, where it makes its own
-requests: a connection to PostgreSQL, `HeadBucket`, and `GET /ready`. After it holds the lock, every
-failure ends the setup at once with the family of the step. The complete table is in
-[contracts/start-sequence.md](contracts/start-sequence.md).
+**Rationale**:
 
-**Rationale**: the type of an error alone does not separate the two kinds.
+- In Compose, `depends_on` orders the start, so a service that does not answer is a fault that the operator has to
+  view. Elsewhere, the restart policy starts the process again (D-2 of the specification).
+- The functions of today already give each error its family (`_refusal`, `converge_bucket`, `converge_work_pool`,
+  `_converge`), so the setup needs no table that separates a slow service from a wrong setting.
+- PostgreSQL gave `OperationalError` with no SQLSTATE for a wrong password, a missing role, a missing database and
+  a refused port, so these four have one family, `product-store-unavailable`.
+- `GET /ready` of Prefect is not requested. The work pool step is the first request to Prefect, and reports a
+  server that does not answer as `work-pool-unavailable`. Measured: a refused port took about 1.5 s.
 
-- **Object store**: status 403 and status 503 are both `ClientError`, so the HTTP status is part of the
-  rule. `NoCredentialsError` is a `BotoCoreError` like the connection errors, but not a
-  `botocore.exceptions.ConnectionError` or `HTTPClientError`, which are the parents of the errors that a
-  wait can correct.
-- **Certificates**: a certificate that is not trusted gives `ssl.SSLCertVerificationError` inside
-  `botocore.exceptions.SSLError` and inside `httpx.ConnectError`. A TLS request to a port without TLS
-  gives the same `SSLError` around a plain `ssl.SSLError`. The rule therefore searches the wrapped errors
-  for `SSLCertVerificationError`. The function `_wrapped` of `service/health.py` already lists them.
-- **PostgreSQL**: a wrong password, a missing role, a missing database and a refused port all gave
-  `OperationalError` with no SQLSTATE. The start waits for all of them, as the specification decided.
-  After the connection, the SQLSTATE separates the errors.
-- **Prefect**: `/ready` needs no sign-in, so a wrong `PREFECT_API_AUTH_STRING` is found by the work pool
-  step, after the lock. The vendored `apply_deployments` returns the same "failed" result for a refused
-  port and for an answer 401, and
-  [`opsmill_prefect_extras/VENDORED.md`](../../../opsmill_prefect_extras/VENDORED.md) forbids local
-  changes. This does not matter when every failure after the lock ends the setup.
+**Product database of an earlier build**: today the schema step finds it, after the Prefect writes. FR-011 asks for a
+refusal at once, so the start runs the two read-only checks of `_RelationalRunStore._initialize` (missing or
+removed columns, duplicate configuration names) before it takes the lock. They become module functions that take a
+cursor and the dialect, and `_initialize` calls the same functions.
 
-**Order of the waits**: PostgreSQL, then the object store, then Prefect. A refused object store key is
-then reported although Prefect does not answer (SC-005).
-
-**Product database of an earlier build**: today the schema step finds it, after the Prefect writes.
-FR-011 asks for a refusal at once, so the start runs the two read-only checks of
-`_RelationalRunStore._initialize` (missing or removed columns, duplicate configuration names) on its
-first connection, before it waits for the object store and Prefect. They become module functions that
-take a cursor and the dialect, and `_initialize` calls the same functions.
-
-**Not checked**: which status the bundled object store answers while it starts. In Compose the Sync API
-starts after the store is healthy.
+**Alternatives considered**: a wait of up to 60 s for the services inside the process. Rejected: Compose operators do
+not need it, it needs a second table that decides which errors to wait for, and it delays the report of a wrong
+database password.
 
 ## R7. Scheduled runs after an apply
 
-**Decision**: `match_prefect_schedules` gets a keyword, `create_runs`, which is false by default. The
-setup passes true, so the function calls `create_scheduled_runs` whether or not it changed a schedule.
+**Decision**: the setup calls `create_scheduled_runs` directly after the apply. A failure of this request is logged and
+does not end the setup, because Prefect then creates the runs itself.
 
-**Measured** on a private Prefect server with its database on PostgreSQL, with 200 schedules: an apply
-changed the number of scheduled flow runs from 600 to 0.
+**Measured** on a private Prefect server with its database on PostgreSQL, with 200 schedules: an apply changed the
+number of scheduled flow runs from 600 to 0.
 
-**Measured** on a private Prefect server with its database on SQLite, with three schedules `* * * * *` and
-183 scheduled flow runs:
+**Measured** on a private Prefect server with its database on SQLite, with three schedules `* * * * *` and 183
+scheduled flow runs:
 
 - The three schedules were still there after each of six applies.
-- After four of the six applies, the first read found no scheduled flow run. 183 existed again after
-  0.7 s, 0.9 s, 1.8 s and 4.3 s, without any request from Infrahub Sync.
-- After the two other applies, the first read found 3 scheduled flow runs. Whether the apply left them, or
-  Prefect had already created them, was not checked.
+- After four of the six applies, the first read found no scheduled flow run. 183 existed again after 0.7 s, 0.9 s,
+  1.8 s and 4.3 s, without any request from Infrahub Sync.
+- After the two other applies, the first read found 3 scheduled flow runs. Whether the apply left them, or Prefect
+  had already created them, was not checked.
 
 The time was not measured on PostgreSQL for this plan.
-[The research of spec 021](../archive/021-scheduled-runs/research.md) observed it on the development stack,
-whose Prefect server uses PostgreSQL: the flow runs existed 0.7 s after an apply. It also gives the reason: an
-apply changes the `updated` time of the deployment, and a loop of the Prefect scheduler that runs every 5 s
-then creates the flow runs again, from the current time on.
+[The research of spec 021](../archive/021-scheduled-runs/research.md) observed it on the development stack, whose
+Prefect server uses PostgreSQL: the flow runs existed 0.7 s after an apply. It also gives the reason: an apply
+changes the `updated` time of the deployment, and a loop of the Prefect scheduler that runs every 5 s then creates the
+flow runs again, from the current time on.
 
-**Difference from the specification**: FR-014 said that a start due within about a minute can be
-missed after an apply. That minute applies to a change of one schedule, which does not change the
-`updated` time. After an apply the time is about 5 s. The requirement stays, because a start that falls
-due in those seconds is missed. The sentence in the specification was corrected.
+**What remains**: a start that falls due between the apply and the request is still missed.
 
-A failure of the request that creates the flow runs is logged and does not end the setup, as today, because
-Prefect then creates them itself.
+## R8. The schedule match runs in the background until it succeeds
 
-**What remains**: a start that falls due between the apply and the request that creates the flow runs is
-still missed. The two calls follow each other. With 200 schedules, the request itself took 1.98 s.
+**Decision**: the lifespan of the application starts one task that calls `ScheduleService.start()` and calls it again
+60 s after each attempt that failed. The task ends at the first success. The start does not wait for it, and the
+lifespan cancels it when the application stops.
 
-## R8. The schedule match of an ordinary start no longer delays the start
+**Where the loop lives**: a task of its own in `app.py`, next to `_adapter_start_loop`, which does the same for adapter
+installs. The liveness loop cannot carry it: that loop runs its steps one after the other, and a match that creates
+200 schedules took 132.5 s (0.66 s each), during which no run would be reconciled. The liveness loop also does not
+exist when the application has no reconciler.
 
-**Decision**: the lifespan of the application runs `schedules.start()` as a task and waits for it for at
-most 10 s. The task then continues, and the lifespan cancels it when the application stops, as it does
-for the liveness loop.
+**What triggers the repeat**: `ScheduleService.start()` returns the failure of its attempt, or nothing.
 
-**Rationale**: `schedules.start()` runs before uvicorn answers its first request, and its Prefect client
-has a timeout of 60 s and 5 retries. A Prefect server that accepts connections and never answers holds
-the start for minutes, which FR-010 does not allow. The match takes no lock, as today. A match that is
-cut off after 10 s would leave stored schedules without a Prefect schedule until the next start, so the
-task is not cancelled.
+- It includes the step that stops the schedules whose owner is disabled or deleted, so this step runs before each
+  match. When it fails, the match is skipped and the attempt counts as failed.
+- `prefect_synced` is not used, because it stays true when the first read of the match fails.
+- An unexpected error is logged with its class and counts as a failed attempt, as in `_adapter_start_loop`. Each
+  attempt runs in its own redaction scope, for the same reason as there.
 
-`ScheduleService.start` never raises an error, by its own contract. After the 10 s, its match can run at the
-same time as the match of a request. This was read in the code, not tested: each request that creates or
-changes a schedule already runs `match_prefect_schedules`, the liveness loop runs it for a schedule that a
-worker paused, and no lock orders these calls. The change therefore adds one more caller to a case that
-exists today.
+**Log level**: an attempt logs its failure as a warning only when the failure differs from the one of the attempt
+before. A repeated failure is logged at debug level. One INFO line reports the success after a failure.
 
-**Alternatives considered**: no change. FR-010 then does not hold when Prefect accepts connections and never
-answers.
+**A missing Prefect deployment is told apart from a Prefect that does not answer.** Measured: without a deployment,
+`read_schedules` raised `OrchestrationUnavailableError` with the class name `ObjectNotFound`. The class name alone is
+not enough, because a schedule that no longer exists gives the same one. Every schedule call reads the deployment
+through `_deployment_id` (`service/orchestration.py`, line 548), so this function raises a subclass,
+`DeploymentMissingError`, when Prefect answers 404. The handlers around its callers do not catch it, because it is in none of the classes of
+`_SCHEDULE_CALL_ERRORS`. `_match` returns this failure under its own name, and the warning names the bootstrap command.
+
+**The background match and other matches can overlap.** Nothing orders them: each request that creates or changes a
+schedule runs `match_prefect_schedules`, and the liveness loop runs it for a schedule that a worker paused. Prefect
+refuses the second schedule with the same slug (`prefect/server/api/deployments.py`, status 409 on PostgreSQL), so no
+duplicate can exist.
+
+**Measured**, with 12 stored schedules, none in Prefect, and two matches started together against a private Prefect
+server on PostgreSQL: one match succeeded. The other had 12 refused creates and failed; its second attempt succeeded.
+Prefect then held 12 schedules with 12 slugs, and every stored schedule was marked as synced.
+
+**The bootstrap command makes a second attempt** when its match failed, and exits with status 1 when both failed. This
+is enough for an overlap: the first attempt tries every stored schedule, so at its end each one exists, created by one
+match or the other.
+
+The match reads and writes the product store with synchronous calls on the event loop, as the liveness loop and the
+requests on schedules do today.
+
+**What remains**: a user request that changes a schedule while the background match creates schedules can answer
+`503 orchestration-unavailable`, as two such requests can today. The change is stored. A schedule whose second create
+was refused can keep the mark "not synced", although Prefect holds it, until the next match: at the next change of any
+schedule or the next restart, as today.
+
+**Alternatives considered**:
+
+- Handle the refused create in `_match_one`, with a second read of the Prefect schedules. Rejected as the larger
+  change: the Prefect client raises a general HTTP error, which needs a new error class, and on SQLite, which the
+  tests use, Prefect does not answer 409. It would also remove the case under "What remains".
+- The match as a step of the setup, under the lock. Rejected: the time to create the schedules has no upper limit, and
+  each failed match would apply the deployment again at the next start.
 
 ## R9. The setup hash
 
 **Decision**: the SHA-256, in hexadecimal, of the canonical JSON of the fields in
-[data-model.md](data-model.md#setup-hash). `canonical_json_bytes` of `infrahub_sync/plan/canonical.py`
-writes the JSON with sorted keys, so the order of a dictionary and the process do not change it.
+[data-model.md](data-model.md#setup-hash). `canonical_json_bytes` of `infrahub_sync/plan/canonical.py` writes the
+JSON with sorted keys, so the order of a dictionary and the process do not change it.
 
-- The values are the effective ones, after the defaults: the prefix without its outer slashes, and the
-  addressing style `path`, `virtual` or `auto`.
-- The deployment definition is `SERVICE_DEFINITION.to_deployment_input()`, the plain data that the
-  library sends to Prefect, with the flow name and the pull steps, which that data does not hold.
-- A user name and a password in `PREFECT_API_URL` are removed before the hash (FR-003). The S3 endpoint
-  setting already refuses both.
-- The field `format` is a number in the code. A maintainer raises it when a step of the setup changes in
-  a way that no other field shows, so that a source checkout of the same version runs the setup again.
+- The values are the effective ones, after the defaults: the prefix without its outer slashes, and the addressing
+  style `path`, `virtual` or `auto`.
+- The deployment definition is `SERVICE_DEFINITION.to_deployment_input()`, the plain data that the library sends to
+  Prefect, with the flow name and the pull steps, which that data does not hold.
+- A user name and a password in `PREFECT_API_URL` are removed before the hash (FR-003). The S3 endpoint setting
+  already refuses both.
 
 **What happens on the first start after an upgrade**:
 
-- **A new Sync release**, with or without a new Prefect version or a new definition: the record names an
-  earlier version, so the setup runs.
-- **A source checkout whose definition changed at the same version**: the hash differs, so the setup
-  runs.
-- **A source checkout whose Prefect version changed at the same Sync version**: the hash does not hold
-  the Prefect version, so the setup does not run. Prefect moves its own database when its server starts,
-  and the setup does not update the job template of an existing work pool (out of scope).
-- **3.0.0a8 to this version**: the table is absent, and the record names an earlier version. The setup
-  runs.
+- **A new Sync release**, with or without a new Prefect version or a new definition: the record names an earlier
+  version, so the setup runs.
+- **A source checkout whose definition changed at the same version**: the hash differs, so the setup runs.
+- **A source checkout whose Prefect version changed at the same Sync version**: the hash does not hold the Prefect
+  version, so the setup does not run. Prefect moves its own database when its server starts, and the setup does not
+  update the job template of an existing work pool (out of scope).
+- **3.0.0a8 to this version**: the table is absent, and the record names an earlier version. The setup runs.
 
-**Not covered**: a region that comes only from `AWS_REGION` or an AWS profile is not a setting of
-Infrahub Sync, so its change does not change the hash.
+**Not covered**: a region that comes only from `AWS_REGION` or an AWS profile is not a setting of Infrahub Sync, so its
+change does not change the hash.
 
 ## R10. The table of the hash
 
-**Decision**: a new one-row table in the schema text of `product_store/store.py`, after
-`bootstrap_record`. No entry is added to `_COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD`.
+**Decision**: a new one-row table in the schema text of `product_store/store.py`, after `bootstrap_record`. No entry is
+added to `_COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD`.
 
-**Rationale**: a new table is created by `CREATE TABLE IF NOT EXISTS` on a database of 3.0.0a8, and that
-start-up check reads only the tables that it lists. A start of 3.0.0a8 on a database with the new table
-is not refused either, because the check looks at no unknown table. When 3.0.0a8 replaces the record,
-the row of the hash stays, and the next start of this version runs the setup because the record names
-an earlier version.
+**Rationale**: a new table is created by `CREATE TABLE IF NOT EXISTS` on a database of 3.0.0a8, and that start-up check
+reads only the tables that it lists. A start of 3.0.0a8 on a database with the new table is not refused either, because
+the check looks at no unknown table. When 3.0.0a8 replaces the record, the row of the hash stays, and the next start
+of this version runs the setup because the record names an earlier version.
 
 ## R11. How Compose reports a start that fails
 
-**Measured**, with Docker 29.8.2 and Compose 5.5.0, an `alpine` service that always exits with status 1
-under `restart: unless-stopped`, with the health check of `sync-api`, and a second service that waits for
-it to be healthy: `docker compose up -d --wait` returned 1 in 12 of 12 runs, after 3 to 16 s, with
-`dependency failed to start: container <name> is unhealthy`. Three further runs did not start, because
-Docker had no free network address. A separate series with the same kind of service returned 1 in 7 of 7
-runs, after 0.9 to 12.8 s, and left the second service in the state `Created`. Compose prints neither the exit
-status nor the log of the failed service. The operator therefore reads the reason in
-`docker compose logs sync-api`, as User Story 1 says.
+All series ran on macOS with OrbStack, Docker 29.8.2 and Compose 5.5.0. Docker on Linux and other Compose versions were
+not measured.
 
-A return of 1 does not show that the failure is permanent: Docker was still restarting the service, and a
-service that recovers after two exits also gave 1 in 5 of 10 runs (D-2 of the specification).
-
-Both series ran on macOS with OrbStack. Docker on Linux and other Compose versions were not measured.
+- **A one-off service that fails, as `sync-bootstrap` today**: `docker compose up -d --wait` returned 1 in 3 of 3 runs,
+  and left the service that depends on it `Created`.
+- **A service that always exits, under `restart: unless-stopped` and with the health check of `sync-api`**: `up`
+  returned 1 in 19 of 19 runs, after 0.9 to 16 s, with `dependency failed to start: container <name> is unhealthy`.
+  The service that waits for it stayed `Created`. Compose prints neither the exit status nor the log of the
+  failed service, so the operator reads the reason in `docker compose logs sync-api`.
+- **A service that recovers after two exits**: `up` returned 1 in 5 of 10 runs. A return of 1 therefore does not show
+  that the failure is permanent.
 
 ## R12. The number of the decision record
 
 **Decision**: `dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md`.
 
-**Rationale**: the last record on this branch is 0075. The local branch `040-prometheus-metrics` uses
-0076. No local or remote-tracking branch holds a record 0077 or later.
+**Rationale**: the last record on this branch is 0075. The local branch `040-prometheus-metrics` uses 0076. No local or
+remote-tracking branch holds a record 0077 or later.
 
 ## R13. The throw-away container of the Compose tests
 
@@ -351,7 +360,6 @@ Both series ran on macOS with OrbStack. Docker on Linux and other Compose versio
 `docker compose run --rm --no-deps -T --quiet-pull sync-api python -c <script>`. `run_bootstrap` calls
 `python -m infrahub_sync.service.bootstrap` in the same service.
 
-**Rationale**: `docker compose run` publishes no port unless `--service-ports` is given, so it does not
-conflict with the running Sync API. The service has the settings that the probes read: the database, the
-object store and Prefect. `sync-worker` is not used, because it mounts the volume of the installed
-adapters.
+**Rationale**: `docker compose run` publishes no port unless `--service-ports` is given, so it does not conflict with the
+running Sync API. The service has the settings that the probes read: the database, the object store and Prefect.
+`sync-worker` is not used, because it mounts the volume of the installed adapters.
