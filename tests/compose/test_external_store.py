@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from tasks.dev import install_demo_adapter
 from tasks.smoke_dataset import SMOKE_BRANCH, SMOKE_KIND
 from tests.compose.conftest import FIXTURE_INFRAHUB_PORT, PROJECT_PREFIX
 from tests.compose.lifecycle import (
@@ -730,6 +731,9 @@ def test_a_plan_reaches_netbox_infrahub_and_the_store_behind_a_private_ca(
                 SMOKE_CREDENTIAL: {"token": infrahub_fixture["token"]},
             }
         )
+        # The image holds no NetBox adapter. The Sync API installs the version that `dev.demo` installs
+        # from GitHub, and the worker its libraries from PyPI, so this test needs access to the network.
+        install_demo_adapter(deployment.api, principal)
         with api_client(deployment, principal) as client:
             config_id, registry_version = register(
                 client, sync_configuration, "compose suite: private CA configuration"
