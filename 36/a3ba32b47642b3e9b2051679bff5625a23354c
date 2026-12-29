@@ -1,0 +1,31 @@
+tests/cache/test_parquet_io.py
+  s_496cf859179196::t_b5b1ae8ce2814d 5,8,11-13,40-84
+changelog/500.fixed.md
+  s_246b04efba93cd::t_77c94967bb85c9 1
+infrahub_sync/cache/parquet_io.py
+  s_496cf859179196::t_b17326acfaf593 11,62-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "36a3ba32b47642b3e9b2051679bff5625a23354c",
+  "prompts": {},
+  "sessions": {
+    "s_246b04efba93cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "012f2c1b-4e60-41b2-a852-6231b62ed3a2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    },
+    "s_496cf859179196": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a70f758cc31d46fc6",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
