@@ -7,11 +7,12 @@ emulated profile, which discards the lock that serializes the new checks of an a
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from pydantic import SecretStr
@@ -28,7 +29,7 @@ from infrahub_sync.product_store.models import AuditEvent, EventFilters, Related
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from infrahub_sync.product_store import ProductProjection
@@ -712,11 +713,68 @@ def test_a_repeated_check_of_the_same_version_is_refused_at_the_limit(projection
     assert states == [("failed", "replaced")] * (CHECK_ACCOUNT_LIMIT - 1) + [("queued", None)]
 
 
-def test_checks_written_at_the_same_moment_cannot_pass_the_limit(serialized_projection: ProductProjection) -> None:
+class _HeldAfterTheCount:
+    """A cursor that calls ``hold`` when it has read the count of the checks, before the transaction goes on."""
+
+    def __init__(self, cursor: Any, hold: Callable[[], None]) -> None:  # noqa: ANN401 - a cursor of either driver.
+        self._cursor = cursor
+        self._hold = hold
+        self._counts = False
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - the attribute of the driver's cursor.
+        return getattr(self._cursor, name)
+
+    def execute(self, operation: str, parameters: Sequence[Any] = ()) -> _HeldAfterTheCount:
+        self._cursor.execute(operation, parameters)
+        self._counts = operation.startswith("SELECT COUNT(*) FROM destination_check_jobs")
+        return self
+
+    def fetchone(self) -> Sequence[Any] | None:
+        row = self._cursor.fetchone()
+        if self._counts:
+            self._hold()
+        return row
+
+
+class _HeldConnection:
+    """A connection of the store whose cursors are :class:`_HeldAfterTheCount`."""
+
+    def __init__(self, connection: Any, hold: Callable[[], None]) -> None:  # noqa: ANN401 - of either driver.
+        self._connection = connection
+        self._hold = hold
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - the attribute of the driver's connection.
+        return getattr(self._connection, name)
+
+    def cursor(self) -> _HeldAfterTheCount:
+        return _HeldAfterTheCount(self._connection.cursor(), self._hold)
+
+
+def test_checks_written_at_the_same_moment_cannot_pass_the_limit(
+    serialized_projection: ProductProjection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each transaction waits between its count and its insert until all of them have counted, or for one second.
+
+    Without the lock, every transaction counts no check, and then every one writes. With the lock, the second
+    transaction cannot count before the first one ends, so the first one waits for the whole second and the
+    others do not wait.
+    """
     actor = _manager(serialized_projection)
     callers = CHECK_ACCOUNT_LIMIT + 5
     start = threading.Barrier(callers)
+    all_counted = threading.Barrier(callers)
+    counted: list[int] = []
     outcomes: list[str] = []
+
+    def hold() -> None:
+        counted.append(threading.get_ident())
+        # The barrier stays broken after the first wait that ends without the others: no later one waits.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            all_counted.wait(timeout=1)
+
+    records = cast("Any", serialized_projection._records)
+    connect = records._connect
+    monkeypatch.setattr(records, "_connect", lambda: _HeldConnection(connect(), hold))
 
     def write(index: int) -> None:
         try:
@@ -733,6 +791,8 @@ def test_checks_written_at_the_same_moment_cannot_pass_the_limit(serialized_proj
     for thread in threads:
         thread.join(timeout=30)
 
+    # Every transaction went through the wait, so the test still recognizes the statement that counts.
+    assert len(counted) == callers
     assert sorted(outcomes) == ["DestinationCheckLimitError"] * 5 + ["written"] * CHECK_ACCOUNT_LIMIT
     written = [
         index for index in range(callers) if serialized_projection.read_destination_check(f"chk-{index}") is not None
