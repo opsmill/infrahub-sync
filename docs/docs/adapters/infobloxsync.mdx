@@ -41,7 +41,7 @@ and writing to Infoblox are not supported.
 Start with `examples/infobloxsync_to_infrahub/` in the repository. Its networks and
 containers both map to one `IpamPrefix` kind inheriting from `BuiltinIPPrefix`.
 Namespaces come from network views; the namespace is part of every prefix and
-address identifier, so overlapping CIDRs in different views stay distinct.
+address identifier, so overlapping prefixes in different views stay distinct.
 
 The example sets an explicit `order` with prefixes before ranges and addresses
 because IPAM containment is not represented by every mapped `reference`.
@@ -53,8 +53,8 @@ broader one. Setting `write_concurrency: 1` on the Infrahub destination keeps th
 order, including with the default batch size, and makes the sync slower.
 
 To give a network view a different namespace name, transform it into a field
-named `network_view` on the namespace entry and map the namespace's `name` to
-that output:
+named `network_view` on the namespace entry and map the `name` of the
+namespace to that output:
 
 ```yaml
 schema_mapping:
@@ -113,7 +113,7 @@ with `ca_file`.
 
 Unknown settings, invalid TLS configuration, missing variables and invalid
 mapping dependencies fail before the first request. The session does not use
-implicit proxy or netrc authentication.
+implicit proxy authentication or a `.netrc` file.
 
 ### Options for individual mapping entries
 
@@ -179,9 +179,9 @@ silently removed and retried.
 Use `mapping: extattrs.EA_4.value` to read one EA value. Map `extattrs` itself to
 retain the whole envelope. Inherited values are used directly and retain
 `inheritance_source._ref` when requested; no parent lookup is needed. Values keep
-their JSON types, including integers and lists. List-valued, DATE and URL EAs are
+their JSON types, including integers and lists. List-valued, DATE and URL attributes are
 supported as raw data but have no populated capture coverage in the current
-fixture set. Missing optional fields map to null; selected empty EAs remain `{}`.
+fixture set. Missing optional fields map to null; selected empty attributes remain `{}`.
 
 A misspelled EA name can produce empty values without an error. Synchronizing
 those values can replace existing destination attributes with null. Check `diff`
@@ -271,9 +271,9 @@ on a timeout, and never automatically logs in again. HTTP 401 or 403 stops the
 run immediately, avoiding repeated attempts that might lock the account. Cookies
 are held only in memory.
 
-Basic credentials must be encodable as Latin-1, as required by the HTTP client.
-An unencodable username or password stops in the constructor with the environment
-variable name and no credential value. Redirects are never followed.
+The username and password can contain only Latin-1 characters, as required by the
+HTTP client. Any other character stops the run before the first request, with an
+error that names the environment variable and not the value. Redirects are never followed.
 
 Paging uses `_page_id` alone on continuation. A rejected, expired or repeated
 token stops the extraction; partial rows are never accepted as a completed read.
@@ -284,8 +284,8 @@ URLs are excluded from errors and logs.
 After authentication, transient 429/502/503/504 responses and dropped or timed-out
 connections share a budget of five retries per request. TLS failures and other
 4xx responses are not retried. `Retry-After` seconds or dates are honored up to
-300 seconds; longer waits stop the run. Without a usable header, exponential
-backoff with jitter is capped at 60 seconds.
+300 seconds; longer waits stop the run. Without a usable header, the wait
+before each retry grows exponentially, with a random part, up to 60 seconds.
 
 Connections cut during a response body use the same retry budget after login;
 they never cause the login request to be retried. Invalid content encoding stops
