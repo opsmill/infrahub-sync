@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC
 from pathlib import Path
+from unittest.mock import Mock
 
 import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+from pyarrow.fs import LocalFileSystem
 
 from infrahub_sync.cache.parquet_io import (
     PLAN_SCHEMA,
@@ -30,6 +35,51 @@ def test_write_table_overwrites_existing(tmp_path: Path) -> None:
     write_table(str(target), pa.table({"x": [1]}))
     write_table(str(target), pa.table({"x": [42]}))
     assert read_table(str(target)).column("x").to_pylist() == [42]
+
+
+def test_read_table_lets_pyarrow_open_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """pyarrow must receive a path, never a Python file object.
+
+    A pyarrow thread can still hold a Python file object after the read returns, and
+    the process then sometimes does not exit. That depends on timing, so this test
+    checks what pyarrow receives instead of checking that a process exits.
+    """
+    target = tmp_path / "out.parquet"
+    write_table(str(target), pa.table({"x": [1, 2, 3]}))
+    recorder = Mock(wraps=pq.read_table)
+    monkeypatch.setattr("infrahub_sync.cache.parquet_io.pq.read_table", recorder)
+
+    table = read_table(str(target))
+
+    assert table.column("x").to_pylist() == [1, 2, 3]
+    recorder.assert_called_once()
+    (source,), kwargs = recorder.call_args
+    assert isinstance(source, (str, os.PathLike)), f"pyarrow received a Python object: {source!r}"
+    assert Path(source) == target
+    assert isinstance(kwargs.get("filesystem"), LocalFileSystem)
+    # `None` turns partition inference off. A missing argument leaves it on.
+    assert "partitioning" in kwargs
+    assert kwargs["partitioning"] is None
+
+
+@pytest.mark.parametrize(
+    "directory",
+    [
+        pytest.param("env=prod", id="looks-like-a-partition"),
+        pytest.param("name=prod", id="looks-like-a-partition-named-as-a-column"),
+        pytest.param("s3:/bucket/cache", id="looks-like-a-url"),
+        pytest.param("file:cache", id="file-url"),
+    ],
+)
+def test_read_table_returns_what_write_table_wrote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str
+) -> None:
+    """The name of the cache directory changes neither the columns nor which file is read."""
+    monkeypatch.chdir(tmp_path)
+    uri = f"{directory}/out.parquet"
+    table = pa.table({"name": ["tag-1", "tag-2"]})
+    write_table(uri, table)
+    assert read_table(uri).equals(table)
 
 
 def test_plan_roundtrip(tmp_path: Path) -> None:
