@@ -74,9 +74,12 @@ None.
 
 ## Evidence that each new or changed test passed
 
-251 rows (195 unit, 28 integration, 28 e2e), and none is missing. A row can stand for several cases of one test.
+253 rows (197 unit, 28 integration, 28 e2e), and none is missing. A row can stand for several cases of one test.
 
-- The diff adds or renames 152 test functions. Each one has a row, and each one passed again in the checks of phase 11.
+- The diff adds or changes 183 test functions, and 152 of them are new or have a new name. Each one has a row, and each
+  one passed in the checks of phase 11.
+- Phase 6 changed only the docstring of two tests in `tests/dev_stack/test_deps_mode.py` and gave no row for them. Their
+  rows come from the full unit run of phase 11.
 - Two tests of phase 2 have no row, because a fix after the review replaced them with the tests of the new log levels.
 - The changed code is the same in phase 11 and in the head commit. The commits after `0e1a0edbc` change only
   documentation and this specification.
@@ -118,7 +121,8 @@ The files of the test command of each phase are in [tasks.md](tasks.md).
 | Run 16 | `uv run --no-sync pytest -v tests/compose/test_documentation.py tests/test_no_pinned_candidate_version.py tests/test_development_stack_docs.py tests/test_task_names_in_docs.py tests/test_service_storage_docs.py` | commit 36b8f6cdd, no container |
 | Run 17 | `uv run --no-sync pytest tests/service/test_bootstrap_adapters.py tests/service/test_schedule_bootstrap.py -v` | commit c66cc2a97, no container |
 | Run 18 | `uv run --no-sync pytest tests/compose/test_documentation.py tests/test_development_stack_docs.py tests/test_task_names_in_docs.py tests/test_no_pinned_candidate_version.py -v` | commit c66cc2a97, no container |
-| Run 19 | `uv run --no-sync pytest -v -rs tests/service/test_schedule*.py tests/service/test_setup_at_start.py` | commit 0e1a0edbc, no container |
+| Run 19 | `uv run --no-sync invoke tests.tests-unit` | commit ae2c6682f, Python 3.11.8, macOS, 18 test processes |
+| Run 20 | `uv run --no-sync pytest -v -rs tests/service/test_schedule*.py tests/service/test_setup_at_start.py` | commit 0e1a0edbc, no container |
 
 ### Tests
 
@@ -362,19 +366,21 @@ The files of the test command of each phase are in [tasks.md](tasks.md).
 | `tests/compose/test_documentation.py::test_no_page_names_the_service_that_ran_the_setup` (87 cases, one for each page) | unit | Run 16 | 2026-12-30T02:39:23+0100 | `tests/compose/test_documentation.py::test_no_page_names_the_service_that_ran_the_setup[deploy/maintain/upgrade.mdx] PASSED` |
 | both files, 41 tests | unit | Run 17 | 2026-12-30T01:56:01Z | `======================== 41 passed, 1 warning in 15.54s ========================` |
 | four files of documentation tests | unit | Run 18 | 2026-12-30T01:56:03Z | `============================= 422 passed in 0.81s ==============================` |
-| `tests/service/test_schedule_prefect.py::test_a_request_during_the_match_of_the_start_succeeds_and_the_schedule_stays_synced` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_request_during_the_match_of_the_start_succeeds_and_the_schedule_stays_synced PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_match_that_waits_runs_when_the_running_match_is_cancelled` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_match_that_waits_runs_when_the_running_match_is_cancelled PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_match_that_is_cancelled_while_it_waits_does_not_stop_the_next_match` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_match_that_is_cancelled_while_it_waits_does_not_stop_the_next_match PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_read-30]` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_read-30] PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_stop_step-40]` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_stop_step-40] PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_store_in_the_match-40]` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_store_in_the_match-40] PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_task_manager-40]` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_task_manager-40] PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_stop_step-40]` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_stop_step-40] PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_failure_of_the_start_that_differs_from_the_one_before_is_not_a_debug_line` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_failure_of_the_start_that_differs_from_the_one_before_is_not_a_debug_line PASSED` |
-| `tests/service/test_schedule_owner.py::test_a_start_whose_stop_step_keeps_failing_logs_an_error` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_owner.py::test_a_start_whose_stop_step_keeps_failing_logs_an_error PASSED` |
-| `tests/service/test_setup_at_start.py::test_a_fault_of_the_check_is_not_reported_as_a_lost_session` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_setup_at_start.py::test_a_fault_of_the_check_is_not_reported_as_a_lost_session PASSED` |
-| `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[stop step]` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[stop step] PASSED` |
-| `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[match]` | unit | Run 19 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[match] PASSED` |
+| `tests/dev_stack/test_deps_mode.py::test_the_refusal_does_not_print_the_endpoint` | unit | Run 19 | 2026-12-30T05:11:28+01:00 | `[gw17] PASSED tests/dev_stack/test_deps_mode.py::test_the_refusal_does_not_print_the_endpoint` |
+| `tests/dev_stack/test_deps_mode.py::test_an_endpoint_the_url_parser_refuses_is_passed_on_unchanged` | unit | Run 19 | 2026-12-30T05:11:28+01:00 | `[gw17] PASSED tests/dev_stack/test_deps_mode.py::test_an_endpoint_the_url_parser_refuses_is_passed_on_unchanged` |
+| `tests/service/test_schedule_prefect.py::test_a_request_during_the_match_of_the_start_succeeds_and_the_schedule_stays_synced` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_request_during_the_match_of_the_start_succeeds_and_the_schedule_stays_synced PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_match_that_waits_runs_when_the_running_match_is_cancelled` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_match_that_waits_runs_when_the_running_match_is_cancelled PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_match_that_is_cancelled_while_it_waits_does_not_stop_the_next_match` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_match_that_is_cancelled_while_it_waits_does_not_stop_the_next_match PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_read-30]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_read-30] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_stop_step-40]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_stop_step-40] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_store_in_the_match-40]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_store_in_the_match-40] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_task_manager-40]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_task_manager-40] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_stop_step-40]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_stop_step-40] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_failure_of_the_start_that_differs_from_the_one_before_is_not_a_debug_line` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_a_failure_of_the_start_that_differs_from_the_one_before_is_not_a_debug_line PASSED` |
+| `tests/service/test_schedule_owner.py::test_a_start_whose_stop_step_keeps_failing_logs_an_error` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_owner.py::test_a_start_whose_stop_step_keeps_failing_logs_an_error PASSED` |
+| `tests/service/test_setup_at_start.py::test_a_fault_of_the_check_is_not_reported_as_a_lost_session` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_setup_at_start.py::test_a_fault_of_the_check_is_not_reported_as_a_lost_session PASSED` |
+| `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[stop step]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[stop step] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[match]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[match] PASSED` |
 
 ## Review findings
 
@@ -412,6 +418,10 @@ What remains after the fixes:
 - The review ran before phase 11, not after it, so that the full checks ran once, on the final code.
 - The severities in the table above were set during the check of the findings.
 - Two findings of the review were not fixed, for the reasons in the table.
+- The conductor, not the worker of phase 11, made the commit `6330bb4d4`. The upgrade page now describes each earlier
+  release that has a separate container for the setup. Only 3.0.0a8 was run.
+- The evidence is in two tables, one for the runs and one for the tests, because 253 rows share 20 runs. The
+  implementation command names one table with six columns.
 - `dev.api` does not start on the host, and this is not fixed. `host_environment` in `tasks/dev.py` passes the container
   path in `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the process on the host. The base commit has the same function, the same
   variable and the same check, since [#463](https://github.com/opsmill/infrahub-sync/pull/463). The task was not run on
@@ -429,11 +439,13 @@ What remains after the fixes:
 ## Suggested next steps
 
 1. Read ADR 0077 and the four choices above.
-2. Open the pull request into `feature/v3-develop`.
-3. Fix `dev.api` and `dev.worker` in a separate pull request: map `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the file on the
+2. Run `/code-review` again before the merge. Its second pass did not finish, and it did not review the five fix commits,
+   which change the lock and the pauses of the schedule match in `app.py` and `schedules.py`.
+3. Open the pull request into `feature/v3-develop`.
+4. Fix `dev.api` and `dev.worker` in a separate pull request: map `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the file on the
    host, or leave it out.
-4. Resolve two conflicts in the branch that merges second, this one or `040-prometheus-metrics`: `dev/adr/README.md` and
+5. Resolve two conflicts in the branch that merges second, this one or `040-prometheus-metrics`: `dev/adr/README.md` and
    `infrahub_sync/service/serve.py`.
-5. Check the number of the ADR at the merge. The number 0077 was free on every branch, but three other branches each
+6. Check the number of the ADR at the merge. The number 0077 was free on every branch, but three other branches each
    hold a different record 0076.
-6. Port the change to the Helm chart after the merge.
+7. Port the change to the Helm chart after the merge.
