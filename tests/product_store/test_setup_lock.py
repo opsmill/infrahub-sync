@@ -126,11 +126,13 @@ class _Deployment:
             time.sleep(0.02)
         pytest.fail("no session waited for the lock of the setup")
 
-    def end_the_session_of_the_lock(self) -> None:
-        """Let PostgreSQL end the session that holds the lock, as a restart of the server does."""
-        pid = self.holder().pid
+    def end_the_session(self, session: _LockSession) -> None:
+        """Let PostgreSQL end one session, as a restart of the server does."""
         with psycopg.connect(self.dsn, autocommit=True) as administrator:
-            administrator.execute("SELECT pg_terminate_backend(%s, 5000)", (pid,))
+            administrator.execute("SELECT pg_terminate_backend(%s, 5000)", (session.pid,))
+
+    def end_the_session_of_the_lock(self) -> None:
+        self.end_the_session(self.holder())
 
     def stored(self) -> tuple[str, str, str | None] | None:
         """Return the version, the work pool and the hash that the database holds, or None without a record."""
@@ -365,6 +367,38 @@ def test_a_session_that_postgresql_ends_during_the_write_writes_no_record(
     assert deployment.stored() is None
     assert "terminating connection" not in caplog.text
     assert "Traceback" not in caplog.text
+
+
+@pytest.mark.parametrize("waiting_process", ["sync-api", "command"])
+def test_a_session_that_postgresql_ends_during_the_wait_for_the_lock_ends_the_process(
+    waiting_process: str, deployment: _Deployment, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The process reports its lost session, and not a wait that ended because another process holds the lock."""
+    gate = _Gate()
+    deployment.during["object store"] = gate
+
+    with caplog.at_level("DEBUG"):
+        first = _sync_api()
+        gate.wait()
+        waiting = _sync_api() if waiting_process == "sync-api" else _command()
+        deployment.end_the_session(deployment.wait_for_a_waiting_session())
+        waiting.ended()
+        gate.open()
+        first.ended()
+
+    if waiting_process == "sync-api":
+        assert isinstance(waiting.failure, BootstrapError)
+        assert waiting.failure.family == "setup-lock-not-held"
+    else:
+        assert waiting.result == 1
+        assert "setup-lock-not-held" in caplog.text
+    assert caplog.text.count("the PostgreSQL session of the setup lock was lost") == 1
+    assert "because another process holds it" not in caplog.text
+    assert "terminating connection" not in caplog.text
+    assert "Traceback" not in caplog.text
+    # The setup of the first process is not disturbed.
+    assert first.failure is None
+    assert deployment.steps == STEPS
 
 
 _KILLED_SETUP = """
