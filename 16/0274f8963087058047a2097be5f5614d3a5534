@@ -1,0 +1,38 @@
+dev/specs/041-remove-sync-bootstrap/spec.md
+  s_5bf492f491c7ad::t_4ea57093647836 349
+docs/docs/automated-syncs/schedule.mdx
+  s_5bf492f491c7ad::t_4ea57093647836 151
+dev/specs/041-remove-sync-bootstrap/research.md
+  s_5bf492f491c7ad::t_4ea57093647836 369,376,437,444-448
+docs/docs/automated-syncs/manage-schedules.mdx
+  s_5bf492f491c7ad::t_4ea57093647836 117
+infrahub_sync/service/schedules.py
+  s_5bf492f491c7ad::t_4ea57093647836 126-127,930-935
+  s_5bf492f491c7ad::t_0ece5dd465f179 128
+docs/docs/reference/sync-http-api.mdx
+  s_5bf492f491c7ad::t_4ea57093647836 2444
+frontend/src/api/queries.test.ts
+  s_5bf492f491c7ad::t_6cdc4d689f6d3a 61
+frontend/src/api/queries.ts
+  s_5bf492f491c7ad::t_4ea57093647836 1167
+tests/service/test_schedule_prefect.py
+  s_5bf492f491c7ad::t_6cdc4d689f6d3a 232-233
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_5bf492f491c7ad::t_3bb84b1d883c81 256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "160274f8963087058047a2097be5f5614d3a5534",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
