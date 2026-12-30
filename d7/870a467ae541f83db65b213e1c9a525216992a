@@ -1,0 +1,31 @@
+tests/compose/test_setup_in_compose.py
+  s_5bf492f491c7ad::t_3b90dc7d3d3d5c 19
+  s_5bf492f491c7ad::t_2e7f6a2863ddb8 18,24-30,33-35,37,39-42,44,52-53
+tests/compose/test_bootstrap_idempotence.py
+  s_5bf492f491c7ad::t_3d1b188ee803d5 14-17,22,28-45,47-51,55,60-67,119,123-146,309-338,365-378,380,382,387-389,391-393,395-444,450-453,455-475
+  s_5bf492f491c7ad::t_a5d29d65ea6940 46,54,339-346,349-364,379,381,383-386,390,394,445-449
+  s_5bf492f491c7ad::t_7445e8a9c34921 347-348
+  s_5bf492f491c7ad::t_45aa3f3e2fb228 454
+tests/compose/lifecycle.py
+  s_5bf492f491c7ad::t_170b72391fbb5e 626-627,632-739,741-771
+  s_5bf492f491c7ad::t_663b17e96d3f1b 12,16-17,30,628-631,740
+tests/compose/test_external_store.py
+  s_5bf492f491c7ad::t_cd228c515793c4 756
+  s_5bf492f491c7ad::t_24a93f809b64c7 17-20,28,39-41,46,51-52,54,56,58-59,61,64,98-117,464,469-470,472-474,606-755,757-778
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d7870a467ae541f83db65b213e1c9a525216992a",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
