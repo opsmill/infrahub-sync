@@ -9,6 +9,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import timedelta
+from itertools import pairwise
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
@@ -1060,6 +1061,42 @@ async def test_a_match_that_is_cancelled_while_it_waits_does_not_stop_the_next_m
     assert waiting.cancelled()
     assert await asyncio.wait_for(running, MATCH_TIME_LIMIT) is None
     assert await asyncio.wait_for(again.schedules._matched(), MATCH_TIME_LIMIT) is True
+
+
+@pytest.mark.parametrize("step", ["stop step", "match"])
+async def test_another_task_runs_between_two_schedules_of_the_start(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """The store calls block the event loop, so without a pause a start with many schedules blocks every request."""
+    for number in range(3):
+        config_id = api.projection.create_configuration(sync_configuration(f"from-netbox-{number}")).config_id
+        api.create(name=f"nightly-{number}", config_id=config_id)
+    order: list[str] = []
+    # The store call that the step makes for each schedule: the account of its owner, or the schedule itself.
+    holder: Any = api.schedules._resolver if step == "stop step" else api.projection
+    name = "principal_of" if step == "stop step" else "lookup_schedule"
+    read = getattr(holder, name)
+
+    def observed(identifier: str) -> object:
+        order.append("schedule")
+        return read(identifier)
+
+    async def serve() -> None:
+        while True:
+            order.append("other task")
+            await asyncio.sleep(0)
+
+    monkeypatch.setattr(holder, name, observed)
+    api.orchestration.calls.clear()
+    other_task = asyncio.create_task(serve())
+
+    failure = await api.schedules.start()
+
+    other_task.cancel()
+    assert failure is None
+    assert api.orchestration.calls == []
+    assert order.count("schedule") == 3
+    assert ("schedule", "schedule") not in pairwise(order)
 
 
 # ---------------------------------------------------------------------------

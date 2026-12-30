@@ -290,6 +290,10 @@ async def match_prefect_schedules(projection: ProductProjection, orchestration: 
     this call, a start within that minute gets no flow run. A failure of this call is logged and
     not raised: the schedules match, and Prefect's scheduler creates the flow runs at its next loop.
 
+    The calls to the store are synchronous, so the step lets the other tasks of the event loop run
+    before each stored schedule. A change that such a task saves is not lost: `_match_one` reads the
+    schedule again.
+
     Raises:
         OrchestrationUnavailableError: Prefect could not be reached.
         ProductStoreProviderError: The store failed to record the match of a schedule.
@@ -299,6 +303,7 @@ async def match_prefect_schedules(projection: ProductProjection, orchestration: 
     failures: list[OrchestrationUnavailableError | ProductStoreProviderError] = []
     changed = False
     for current in stored:
+        await asyncio.sleep(0)
         try:
             changed |= await _match_one(projection, orchestration, current, held.pop(current.schedule_id, None))
         except (OrchestrationUnavailableError, ProductStoreProviderError) as error:
@@ -954,7 +959,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         """
         for attempt in range(1, _STOP_ATTEMPTS + 1):
             try:
-                self._stop_schedules_that_cannot_run()
+                await self._stop_schedules_that_cannot_run()
                 break
             except ProductStoreProviderError:
                 if attempt == _STOP_ATTEMPTS:
@@ -974,8 +979,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             return "owner-not-found"
         return None
 
-    def _stop_schedules_that_cannot_run(self) -> None:
+    async def _stop_schedules_that_cannot_run(self) -> None:
+        """Stop each active schedule whose owner's account is disabled or deleted.
+
+        The other tasks of the event loop run before each schedule, as in `match_prefect_schedules`.
+        A schedule that such a task changed is skipped, and the next start checks it again.
+        """
         for schedule in _all_schedules(self._projection, ScheduleFilters(state="active")):
+            await asyncio.sleep(0)
             reason = self._stop_reason(schedule)
             if reason is None:
                 continue

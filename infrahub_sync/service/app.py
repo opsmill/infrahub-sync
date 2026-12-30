@@ -580,10 +580,10 @@ SCHEDULE_MATCH_RETRY_SECONDS = 60
 async def _schedule_match_loop(schedules: ScheduleService) -> None:
     """Match the schedules with Prefect, again `SCHEDULE_MATCH_RETRY_SECONDS` after each failure, until a success.
 
-    It runs on the event loop, not in a thread. The application serves only while this task waits,
-    as for an answer of Prefect, and such a wait ends at once when the application stops and cancels
-    this task. The calls to the product store are synchronous and run on the event loop, as those of
-    the liveness loop do, so the application serves nothing during each of them.
+    It runs on the event loop, not in a thread. The calls to the product store are synchronous, as
+    those of the liveness loop are, so the application serves nothing during each of them. It serves
+    between two schedules, and while an attempt waits, as for an answer of Prefect. The task ends at
+    its next pause or at once during a wait, when the application stops and cancels it.
     """
     while True:
         try:
