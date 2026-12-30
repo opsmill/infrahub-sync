@@ -1,0 +1,29 @@
+dev/specs/041-remove-sync-bootstrap/contracts/start-sequence.md
+  s_05dd48a5075e61::t_acc2eb1c4f4168 147-149
+dev/specs/041-remove-sync-bootstrap/research.md
+  s_05dd48a5075e61::t_580263a139e67f 346-349
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_05dd48a5075e61::t_90f862bf455805 108
+infrahub_sync/service/schedules.py
+  s_05dd48a5075e61::t_0e3d60c7f67249 227-239,931-933,942,1021-1022,1027
+tests/service/test_schedule_owner.py
+  s_05dd48a5075e61::t_efd4c34962d001 242,256
+tests/service/test_schedule_prefect.py
+  s_05dd48a5075e61::t_734418c84a2967 836-843,871,877,893-896,904,918
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1576a745bc3adbbe1f26f6b191c062f7a2484286",
+  "prompts": {},
+  "sessions": {
+    "s_05dd48a5075e61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-review-46c0b29338077a1a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
