@@ -38,26 +38,24 @@ The same PostgreSQL server holds the Prefect database, so the Prefect flow run h
 Whether a new release can use the records of an earlier one depends on the release. The product database has
 no migration: a column that a release adds to an existing table is part of the statement that creates the
 table, so only a database that is created afterwards has it. When the product database was created by an earlier build and
-lacks a column that the new release stores, or holds a column that the release removed, the start-up job
-`sync-bootstrap` logs this message and exits with status 1, so the Sync API and the worker do not start:
+lacks a column that the new release stores, or holds a column that the release removed, the Sync API logs
+this message and exits with status 1, so the worker does not start either:
 
 ```text
 The product database was created by an earlier build of Infrahub Sync and cannot be used: table 'product_runs' holds the removed approved_by, approved_at, ... Infrahub Sync does not upgrade a product database in place. Replace it with a new, empty database, then start Infrahub Sync again.
 refused: product-database-from-earlier-build
 ```
 
-The message names the tables and columns, and no value of the database. The start-up job writes nothing to the
-product database when it refuses it. The steps of the job that run before the refusal have already run, so the
-job has created the bucket and the work pool if they were missing, and has applied the Prefect deployment of
-the new release.
+The message names the tables and columns, and no value of the database. The Sync API makes this check before it
+changes anything: it creates no bucket and no work pool, applies no Prefect deployment, and writes nothing to
+the product database.
 
-The databases of every 3.0 alpha release have plan approval columns, which a later release removed, so a
-release after the latest pre-release (published on 26 November 2026) refuses a database that any alpha release created. A start also refuses a database in which
-several configurations share a name, because the new release requires each name to be unique, and the
-message names those configurations. Before you upgrade, register a new version with another name for all
-but one configuration of each name, or replace the database.
-
-{/* TODO: the number of the first release that refuses a database of an earlier alpha. The changelog fragments of the unreleased code describe the refusal, and the latest pre-release does not contain it. A maintainer can name the release when it is published, and say where its notes tell the reader. Source: changelog/+remove-plan-approval.removed.md. */}
+A database that the last alpha release of 3.0 (published on 16 December 2026) created is accepted. The databases
+of the earlier alpha releases have plan approval columns, which the last alpha release removed, so the last
+alpha release and every later release refuse them. A start also refuses a database in which several
+configurations share a name, because each name must be unique, and the message names those configurations.
+Before you upgrade, register a new version with another name for all but one configuration of each name, or
+replace the database.
 
 ### Keep the old Compose installation {#moving-from-an-older-version}
 
@@ -150,9 +148,47 @@ docker compose up -d --wait
 ```
 
 Compose recreates only the services whose image changed, and `--wait` returns when every service is
-healthy. When the image of `sync-bootstrap` changes, that job runs again and applies the Prefect deployment and writes the
-bootstrap record before `sync-api` and `sync-worker` start. A Sync API or worker that reads a bootstrap record of
-another version stops with a line that starts with `refusing to start:`.
+healthy. The new `sync-api` finds that an earlier version set up the installation, and runs the setup before it
+serves: it creates the tables that the new release adds, applies the Prefect deployment of the new release, and
+records its version. `sync-worker` starts when `sync-api` is healthy. When the setup fails, read
+[Failures of the setup at the start of the Sync API](../troubleshoot.mdx#failures-of-the-setup-at-the-start-of-the-sync-api).
+
+Up to the last alpha release, a service named `sync-bootstrap` ran the setup. After the upgrade, its stopped
+container is left, and Compose names it in a warning about orphan containers. To remove it, run
+`docker compose up -d --wait --remove-orphans`. The option removes every container of the project whose service
+is not in your Compose files.
+
+### Return to an earlier release {#return-to-an-earlier-release}
+
+No return to an earlier release is verified. Whether an earlier release can use the records of a later one
+depends on the release.
+
+When a later release set up the installation, the `sync-api` of an earlier release refuses to start and changes
+nothing. Its log names both versions:
+
+```text
+refusing to start: the bootstrap record names Sync version <later version>, which is later than the installed Sync version <earlier version>. To set up the deployment for the installed version, run `python -m infrahub_sync.service.bootstrap`.
+```
+
+To set up the installation for the earlier release:
+
+1. Follow [Before you upgrade](#before-you-upgrade), so that no run is executing.
+2. Set `VERSION` in `.env` to the earlier release, and fetch the `docker-compose.yml` of that release.
+3. Run the setup for that release. The command replaces the bootstrap record, whatever version it names:
+
+   ```bash
+   docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap
+   ```
+
+4. Start the services:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+If `sync-api` had already refused to start, Docker can still wait before it starts the container again, and the
+last command then reports `sync-api` as unhealthy. In that case, follow
+[Start the installation again after a failed setup](../troubleshoot.mdx#start-the-installation-again-after-a-failed-setup).
 
   </TabItem>
   <TabItem value="kubernetes" label="Kubernetes">
@@ -174,12 +210,15 @@ before the new one starts.
   creates a Job with a new name, because the name ends with a hash of those values, and Helm deletes the
   Job of the previous release. The new Job runs the bootstrap again and applies the Prefect deployment
   again. When none of them changes, the completed Job stays and the bootstrap does not run again.
-- On an upgrade to another Sync version, the new Sync API pod refuses to start until the new Job has
-  written the bootstrap record, and Kubernetes restarts it. The previous Sync API pod keeps answering
+- On an upgrade to a later Sync version, the new Sync API pod runs the setup itself when the new Job has not
+  written the bootstrap record yet. One process at a time runs the setup. The new worker pod refuses to start
+  until the record names its version, and Kubernetes restarts it. The previous Sync API pod keeps answering
   requests until the new pod is ready.
-- The bootstrap record holds only the Sync version and the work pool name. When an upgrade changes
-  another setting that the bootstrap reads and keeps the Sync version, the new Sync API and worker pods
-  can start before the new Job completes. Send no requests to the Sync API until `helm upgrade` returns.
+- On a change to an earlier Sync version, the new Sync API pod refuses to start until the new Job has written
+  the bootstrap record, and Kubernetes restarts it.
+- The worker compares only the Sync version and the work pool name with the bootstrap record. When an upgrade
+  changes another setting that the setup reads and keeps the Sync version, the new worker pod can start
+  before the setup is complete. Send no requests to the Sync API until `helm upgrade` returns.
 
 </TabItem>
 </Tabs>
@@ -295,5 +334,7 @@ docker compose restart sync-api sync-worker
 ```
 
 A restart keeps the stored records. It does not start stopped dependencies, and it does not read a changed
-`.env`; use `docker compose up -d --wait` for both. To delete the records, see
-[Replace the installation with a fresh one](#reset-the-deployment).
+`.env`; use `docker compose up -d --wait` for both. Neither command creates a deleted bucket, work pool or
+Prefect deployment again: for this, read
+[Create a missing bucket, work pool or Prefect deployment again](../troubleshoot.mdx#create-missing-objects-again).
+To delete the records, see [Replace the installation with a fresh one](#reset-the-deployment).

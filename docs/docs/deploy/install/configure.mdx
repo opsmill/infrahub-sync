@@ -329,23 +329,28 @@ Use `https` for your store. Over `http`, object content is sent in plain text.
 
 ### What Sync needs from the store
 
-Before the Sync API starts, the start-up job (`sync-bootstrap` on Compose, the bootstrap Job on
-Kubernetes) checks the store and stops with a `refused:` line that names one of these reasons:
+When the Sync API starts and has to set up the installation, it first checks the store, and stops with a
+`refused:` line that names one of these reasons. On Kubernetes, the bootstrap Job makes the same check:
 
 | Reason | Cause |
 | --- | --- |
 | `bundled-object-store-not-left-out` | The endpoint names your store while the bundled store runs. Set `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`, then run `docker compose up -d --wait --remove-orphans`. |
-| `object-store-endpoint-not-set` | The bundled store is left out but the endpoint still names it. |
+| `object-store-endpoint-not-set` | On Docker Compose, the endpoint names the bundled store, and the name `object-store` does not resolve. Either the bundled store is left out and you set no other endpoint, or the container `object-store` does not run yet, for example after a restart of the Docker host. |
 | `object-store-endpoint-invalid` | The endpoint carries a user name or a password, or is not a valid address. |
 | `object-store-setting-invalid` | An addressing style, key prefix, region or other client setting is refused, such as a key pair with one half missing. |
 | `object-store-access-refused` | The store answers 403 to the check for the bucket, to the creation of the bucket, to the check write or to its deletion. |
 | `object-store-unsupported` | The store answers 501, accepts a second write of the same key, or refuses the first write of a key that did not exist. |
 
-The job checks for the bucket with `HeadBucket` and creates it only when the store answers that it is
+The setup checks for the bucket with `HeadBucket` and creates it only when the store answers that it is
 absent, so a credential that may not create buckets works with a bucket you created. It then writes one
 empty check object under `<prefix>/.infrahub-sync/bootstrap-check/` twice with `If-None-Match: *`, and
-deletes it. The job also stops when the store refuses the delete, because Sync deletes objects it no longer
+deletes it. The setup also stops when the store refuses the delete, because Sync deletes objects it no longer
 needs.
+
+The Sync API makes this check at its first start, after an upgrade, and after a change of the endpoint, the
+bucket, the key prefix, the region or the addressing style. A new key pair does not start the check. To check
+it on Docker Compose, run the
+[repair command](../troubleshoot.mdx#create-missing-objects-again).
 
 ## Turn on automatic resume
 

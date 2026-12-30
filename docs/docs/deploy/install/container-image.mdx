@@ -3,12 +3,12 @@ title: Container image
 description: Find the tag to pull, the supported platforms, the paths the image writes to, and the commands that check the signature and the bills of materials.
 ---
 
-In installations that use the bundled PostgreSQL and object storage, the Sync API, the Prefect server,
-the worker and the start-up job run from the Infrahub Sync image. In Docker Compose, the bundled
+In installations that use the bundled PostgreSQL and object storage, the Sync API, the Prefect server
+and the worker run from the Infrahub Sync image. In Docker Compose, the bundled
 `db-bootstrap` job runs from the PostgreSQL image and the bundled `object-store-init` job runs from
 the object storage image; the CLI also runs from the Infrahub Sync image and the Sync API serves
 the web interface.
-In a Kubernetes release, the start-up job is the bootstrap Job
+In a Kubernetes release, the bootstrap Job also runs from the Infrahub Sync image
 ([What a Kubernetes release contains](./install.mdx#what-a-kubernetes-release-contains)). You
 approve and pin the Infrahub Sync image, and that approval covers each part that runs from it. Look here for the tag to pull, the platforms,
 the paths the image writes to, and the commands that check who built it.
@@ -81,11 +81,11 @@ Replace `IMAGE` with the image reference that you pulled.
 
 | Part | Command | What it does |
 | --- | --- | --- |
-| Sync API | `docker run IMAGE` | Serves the Sync API and the web interface. |
-| Prefect server | `docker run IMAGE uvicorn --host 0.0.0.0 --port 4200 --factory infrahub_sync.service.prefect_server:create_prefect_app` | Serves the Prefect API that the Sync API, the worker and the start-up jobs call. |
+| Sync API | `docker run IMAGE` | Sets up the installation when it is needed, then serves the Sync API and the web interface. |
+| Prefect server | `docker run IMAGE uvicorn --host 0.0.0.0 --port 4200 --factory infrahub_sync.service.prefect_server:create_prefect_app` | Serves the Prefect API that the Sync API, the worker and the bootstrap command call. |
 | Worker | `docker run IMAGE python -m infrahub_sync.service.worker --pool POOL` | Runs the syncs that start in the Prefect work pool `POOL`. |
 | Deployment job | `docker run IMAGE python -m infrahub_sync.service.deploy` | Applies the worker's deployment to the Prefect work pool that `INFRAHUB_SYNC_SERVICE_WORK_POOL` names. |
-| Bootstrap job | `docker run IMAGE python -m infrahub_sync.service.bootstrap` | Creates the product schema, the artifact bucket and the work pool, applies the worker's deployment, and records the Infrahub Sync version. The Sync API and the worker refuse to start until it has run for their version. |
+| Bootstrap command | `docker run IMAGE python -m infrahub_sync.service.bootstrap` | Runs the whole setup, also when the installation is already set up: creates the product schema, the artifact bucket and the work pool when they are missing, applies the worker's deployment, and records the Infrahub Sync version. It then hands the stored schedules to Prefect. The worker refuses to start until the Sync API or this command has run the setup for its version. |
 | CLI | `docker run IMAGE infrahub-sync --help` | Runs an `infrahub-sync` command. |
 | Python | `docker run IMAGE python -c "import infrahub_sync"` | Runs Python with Infrahub Sync installed. |
 
@@ -129,12 +129,12 @@ A named volume or a bind mount of a host directory needs the same owner.
 ## Prefect API authentication
 
 The Prefect server requires basic authentication on its whole API, because a caller that can create a
-deployment in the work pool decides what the worker runs. The Sync API, the worker and the start-up jobs
+deployment in the work pool decides what the worker runs. The Sync API, the worker and the bootstrap command
 present `INFRAHUB_SYNC_PREFECT_AUTH_STRING`. The `cli` service does not receive it. Only the health and
 readiness checks answer without it.
 
 The worker starts a flow run only when the run belongs to the service's own deployment, exactly as the
-start-up job applied it. It marks any other flow run in the pool as `Crashed`, with a fixed reason, and
+setup applied it. It marks any other flow run in the pool as `Crashed`, with a fixed reason, and
 starts no process for it. The default installation serves no Prefect UI and does not publish the Prefect
 port.
 

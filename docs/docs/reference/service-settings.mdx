@@ -23,8 +23,7 @@ In the tables, a default is the value that the Compose file uses when the variab
 
 A value that is not accepted stops the process that reads it, and the message names the variable and never shows the value:
 
-- `sync-bootstrap` stops for the object store settings, and the start stops with it.
-- `sync-api` stops at start for the other settings that it reads.
+- `sync-api` stops at start for the settings that it reads, including the object store settings.
 - `sync-worker` fails each run that loads an adapter, for the adapter settings that it reads.
 
 Two cases differ. A bad `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` or `PREFECT_WORKER_QUERY_SECONDS` stops `sync-api` with the message `service liveness settings are invalid`, which names no variable. A bad `INFRAHUB_SYNC_WEB_DIRECTORY` stops nothing: the Sync API logs a warning and serves no web interface.
@@ -33,12 +32,12 @@ Some names differ between `.env` and the container that reads the value. The Com
 
 | Set in `.env` | Reaches the container as | Container |
 | --- | --- | --- |
-| `INFRAHUB_SYNC_WORK_POOL` | `INFRAHUB_SYNC_SERVICE_WORK_POOL`, and the `--pool` argument of the worker | `sync-bootstrap`, `sync-api`, `sync-worker` |
+| `INFRAHUB_SYNC_WORK_POOL` | `INFRAHUB_SYNC_SERVICE_WORK_POOL`, and the `--pool` argument of the worker | `sync-api`, `sync-worker` |
 | `INFRAHUB_SYNC_S3_ACCESS_KEY` | `AWS_ACCESS_KEY_ID`; `MINIO_ROOT_USER` | The Sync services; `object-store` |
 | `INFRAHUB_SYNC_S3_SECRET_KEY` | `AWS_SECRET_ACCESS_KEY`; `MINIO_ROOT_PASSWORD` | The Sync services; `object-store` |
 | `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `PREFECT_API_AUTH_STRING`; `PREFECT_SERVER_API_AUTH_STRING` | The Sync services; `prefect-server` |
 | `INFRAHUB_SYNC_PREFECT_DATABASE_URL` | `PREFECT_SERVER_DATABASE_CONNECTION_URL` | `prefect-server` |
-| `INFRAHUB_SYNC_CA_CERTIFICATES` | A read-only mount at `/etc/infrahub-sync/ca`, which `INFRAHUB_SYNC_CA_DIRECTORY` names | `sync-bootstrap`, `sync-api`, `sync-worker` |
+| `INFRAHUB_SYNC_CA_CERTIFICATES` | A read-only mount at `/etc/infrahub-sync/ca`, which `INFRAHUB_SYNC_CA_DIRECTORY` names | `sync-api`, `sync-worker` |
 | `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` | A Compose secret at `/run/secrets/runtime-netrc`, which `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` names | `sync-api`, `sync-worker` |
 
 ## Required secrets
@@ -94,7 +93,7 @@ The environment defines the `admin` and `worker` accounts. The API and the CLI r
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
-| `INFRAHUB_SYNC_DATABASE_URL` | composed from the role, database and password settings | Read by `sync-bootstrap`, `sync-api`, `sync-worker`. The product database connection string, as a whole: a PostgreSQL connection string that Psycopg accepts. |
+| `INFRAHUB_SYNC_DATABASE_URL` | composed from the role, database and password settings | Read by `sync-api`, `sync-worker`. The product database connection string, as a whole: a PostgreSQL connection string that Psycopg accepts. |
 | `INFRAHUB_SYNC_PREFECT_DATABASE_URL` | composed | Read by `prefect-server`. The Prefect database connection string, as a whole. |
 | `INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE` | `postgres` | The PostgreSQL administrator role. |
 | `INFRAHUB_SYNC_PRODUCT_DATABASE`, `INFRAHUB_SYNC_PRODUCT_ROLE` | `infrahub_sync` | The product database and its owner role. |
@@ -103,7 +102,7 @@ The environment defines the `admin` and `worker` accounts. The API and the CLI r
 | `INFRAHUB_SYNC_S3_PREFIX` | `infrahub-sync` | The object key prefix, without surrounding slashes. |
 | `INFRAHUB_SYNC_S3_REGION` | `us-east-1` | The object store region. |
 | `INFRAHUB_SYNC_S3_ENDPOINT_URL` | `http://object-store:9000` | The object store address: an absolute `http` or `https` URL with no user information. Set it together with `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` to use your own store. |
-| `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | `path` | `path` puts the bucket in the request path and `virtual` in the host name. Any other value stops the Sync services and `sync-bootstrap`. |
+| `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | `path` | `path` puts the bucket in the request path and `virtual` in the host name. Any other value stops the Sync services. |
 | `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE` | `1` | `0` leaves the bundled store out: Compose creates no `object-store-init` or `object-store` container. |
 | `INFRAHUB_SYNC_DOCKER_IMAGE` | `registry.opsmill.io/opsmill/infrahub-sync` | The repository of the Sync image. |
 | `VERSION` | the release that the file was taken from | The tag of the Sync image. |
@@ -132,7 +131,7 @@ Both settings are read by `sync-api`. [Check health](../deploy/observe/health.md
 
 | Variable | Default | Read by | What it sets |
 | --- | --- | --- | --- |
-| `INFRAHUB_SYNC_WORK_POOL` | `infrahub-sync` | `sync-bootstrap`, `sync-api`, `sync-worker` | The name of the Prefect work pool. `sync-bootstrap` creates a pool of type `process` with this name when none exists, and stops when a pool of another type has the name. `sync-api` and `sync-worker` refuse to start when the bootstrap record names another work pool. |
+| `INFRAHUB_SYNC_WORK_POOL` | `infrahub-sync` | `sync-api`, `sync-worker` | The name of the Prefect work pool. After a change of the name, `sync-api` runs its setup at the next start: it creates a pool of type `process` with this name when none exists, and stops when a pool of another type has the name. `sync-worker` refuses to start when the bootstrap record names another work pool. |
 | `PREFECT_WORKER_QUERY_SECONDS` | `10` | `sync-api`, `sync-worker` | The polling interval of the worker, in seconds: a finite number above 0 and up to 3600. `sync-api` takes the larger of three times this value and 30 seconds as its stall threshold. It marks a flow run that no worker has claimed within that time as stalled, and it starts to judge the worker of a claimed flow run only after that time. |
 | `PREFECT_WORKER_HEARTBEAT_SECONDS` | `10` (Prefect's own default is 30) | `sync-worker` | The heartbeat interval of the worker, in seconds. The Sync API counts a worker as live while its last heartbeat is no older than three times this interval or 30 seconds, whichever is longer. The health check of the worker container uses the same limit. |
 
@@ -165,13 +164,13 @@ A limit is a whole number from 1 to 999999999999. Any other value, including an 
 
 ## Proxy
 
-Compose passes these variables from `.env` or your shell to `sync-api` and `sync-worker`: `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lowercase forms. They have no default. Compose adds `sync-api`, `prefect-server`, `object-store`, `postgres`, `localhost` and `127.0.0.1` after your own `NO_PROXY` entries, so calls between the containers bypass the proxy. Set `NO_PROXY` to the other hosts that bypass it, such as a source system, a destination or an external object store. [The network of an adapter install](../deploy/install/adapters.mdx#adapter-install-network) describes how the proxy affects installs.
+Compose passes these variables from `.env` or your shell to `sync-api` and `sync-worker`: `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lowercase forms. They have no default. Compose adds `sync-api`, `prefect-server`, `object-store`, `postgres`, `localhost` and `127.0.0.1` after your own `NO_PROXY` entries, so calls between the containers bypass the proxy. Set `NO_PROXY` to the other hosts that bypass it, such as a source system, a destination or an external object store. The setup that `sync-api` runs at its start also follows these variables when it connects to an external object store. [The network of an adapter install](../deploy/install/adapters.mdx#adapter-install-network) describes how the proxy affects installs.
 
 ## Certificates
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
-| `INFRAHUB_SYNC_CA_CERTIFICATES` | empty (an empty named volume) | A host directory of CA certificate files in PEM text format, named `*.pem` or `*.crt`, that `sync-bootstrap`, `sync-api` and `sync-worker` trust next to the public roots. A file that holds a private key or is not a readable certificate stops the process. |
+| `INFRAHUB_SYNC_CA_CERTIFICATES` | empty (an empty named volume) | A host directory of CA certificate files in PEM text format, named `*.pem` or `*.crt`, that `sync-api` and `sync-worker` trust next to the public roots. A file that holds a private key or is not a readable certificate stops the process. |
 
 Each of these processes sets `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `AWS_CA_BUNDLE` and `INFRAHUB_TLS_CA_FILE` to the combined bundle, except a variable that is already set; it logs a warning for that one. See [Trust a private certificate authority](../deploy/install/private-ca.mdx).
 

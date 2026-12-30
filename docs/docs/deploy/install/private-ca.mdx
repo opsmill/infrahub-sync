@@ -1,6 +1,6 @@
 ---
 title: Trust a private certificate authority
-description: Give the Sync API, the worker and the start-up job the certificate of your company's certificate authority, so syncs connect to systems that use your certificates with certificate checks on.
+description: Give the Sync API and the worker the certificate of your company's certificate authority, so syncs connect to systems that use your certificates with certificate checks on.
 ---
 
 import Tabs from '@theme/Tabs';
@@ -18,7 +18,7 @@ that you install on the host where you run the CLI does not fix a sync.
 | CLI | The Sync API only |
 | Worker | The source systems, Infrahub and the object storage. A worker also runs the check of a sync configuration against an Infrahub branch. It also connects to the Sync API to receive stored credential values, and trusts the certificate authority there when `INFRAHUB_SYNC_API_URL` of the worker is an `https://` address. |
 | Sync API | The object storage, and Infrahub when it reads the states of earlier Proposed Changes for a scheduled sync. It also connects to the Git server and the package indexes of an adapter install. |
-| Start-up job | The object storage |
+| Bootstrap Job, on Kubernetes only | The object storage |
 
 Each worker also connects to the package indexes of an adapter install. See
 [The network of an install](./adapters.mdx#network-of-a-build), on Docker Compose and on Kubernetes.
@@ -46,23 +46,23 @@ Each worker also connects to the package indexes of an adapter install. See
    docker compose up -d --wait
    ```
 
-4. Read the start log of the start-up job, the Sync API and the worker. Each states how many
-   certificates the service loaded:
+4. Read the start log of the Sync API and the worker. Each states how many certificates the service
+   loaded:
 
    ```bash
-   docker compose logs sync-bootstrap sync-api sync-worker | grep "CA certificate"
+   docker compose logs sync-api sync-worker | grep "CA certificate"
    ```
 
 5. Start the sync again.
 
 To add or replace a file in a directory that `.env` already names, restart the Sync API and the worker.
-They read the directory only when they start. `docker compose up -d` starts the start-up job again:
+They read the directory only when they start:
 
 ```bash
 docker compose restart sync-api sync-worker
 ```
 
-The start-up job, the Sync API and the worker mount the directory read-only at `/etc/infrahub-sync/ca`.
+The Sync API and the worker mount the directory read-only at `/etc/infrahub-sync/ca`.
 At each start, each of them writes one trust file from the directory, trusts it next to the public
 root certificates of the image, and logs the number of certificates that it loaded and the path of
 the file. A flow run that the worker starts trusts the same certificates. When the directory holds no
@@ -78,7 +78,7 @@ the variable and not its value. A variable with an empty value counts as not set
 
 ### Trust a certificate authority on Kubernetes
 
-Give the Sync API, the worker and the start-up job the certificate of the authority in one of two ways:
+Give the Sync API, the worker and the bootstrap Job the certificate of the authority in one of two ways:
 
 - Set the PEM text in your values file. The chart creates a ConfigMap from it:
 
@@ -102,8 +102,8 @@ The chart refuses to render when you set both. It mounts the files read-only at
 `/etc/infrahub-sync/ca` in the three pods, and each one trusts them next to the public root
 certificates of the image.
 
-A change to `caCertificates.certificates` replaces the Sync API and worker pods, and runs a new start-up
-job at the next `helm upgrade`. A change to a ConfigMap that you created does not. Restart the pods, as
+A change to `caCertificates.certificates` replaces the Sync API and worker pods, and runs a new bootstrap
+Job at the next `helm upgrade`. A change to a ConfigMap that you created does not. Restart the pods, as
 [Apply a change and check it](./configure.mdx#apply-a-change-and-check-it) describes.
 {/* TODO(release): the Helm chart is not published yet. The values, the refusal and the upgrade behavior match the chart of opsmill/infrahub-helm#129 (open); check them against the published chart. The maintainer of the chart can supply it. */}
 

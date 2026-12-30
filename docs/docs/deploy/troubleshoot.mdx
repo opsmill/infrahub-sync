@@ -59,48 +59,138 @@ Docker Compose reports these failures itself, when you run `docker compose up -d
 | The services run an unexpected image | A `VERSION` or `INFRAHUB_SYNC_DOCKER_IMAGE` that you exported in your shell overrides `.env`. | Unset the variable, then run `docker compose up -d --wait`. |
 | A service fails after you set `VERSION` to another release | The `docker-compose.yml` of a newer release can use services, settings or a schema that an older image does not have. | Fetch the `docker-compose.yml` of the release that you run. |
 
-## Failures of the start-up job
+## Failures of the setup at the start of the Sync API
 
-`sync-bootstrap` runs once before `sync-api` and `sync-worker`, and they start only after it completes.
-When it fails, neither of them starts. Read its log with `docker compose logs sync-bootstrap`. The job
-reports most failures as one line, `refused: <name>`, and logs no detail from the system that failed,
-because that detail can hold an address or a credential. A file in the CA directory that the job refuses is
+When `sync-api` starts and the installation is not set up for its version and settings, it runs the setup
+before it serves, as
+[When the Sync API sets up the deployment](./install/install.mdx#setup-at-the-start) describes. When the setup
+fails, `sync-api` exits, Docker starts it again, and a `sync-worker` that does not run yet is not started.
+`docker compose up -d --wait` then reports only that `sync-api` is unhealthy. Read the cause in the log:
+
+```bash
+docker compose logs sync-api
+```
+
+The setup reports most failures as one line, `refused: <name>`, and logs no detail from the system that failed,
+because that detail can hold an address or a credential. A file in the CA directory that `sync-api` refuses is
 reported on a line that names the file instead; the table in [Failures after the start](#failures-after-the-start)
-has its row. Run `docker compose up -d --wait` again after you remove the cause: the job is safe to repeat.
+has its row.
 
 | Line in the log | Cause | Action |
 | --- | --- | --- |
-| `refused: object-store-unavailable` | The job cannot reach the object store, or the store answered with an error that is neither a refused credential nor a missing feature. | With the bundled store, run `docker compose ps --all object-store` and read its log. With your own store, check that the host reaches `INFRAHUB_SYNC_S3_ENDPOINT_URL` from the Compose network. |
-| `refused: object-store-access-refused`, `refused: object-store-unsupported`, `refused: object-store-setting-invalid`, `refused: object-store-endpoint-invalid`, `refused: bundled-object-store-not-left-out` or `refused: object-store-endpoint-not-set` | The job refuses a setting of your own object store, or the store refuses a permission of the credential. | For each name and its fix, read [Use your own S3-compatible store with Compose](./install/configure.mdx#use-your-own-s3-compatible-store-with-compose). |
-| `refused: work-pool-unavailable` | The job could not read the Prefect work pool, or could not create it, at `prefect-server`. | Run `docker compose ps`, read the log of `prefect-server`, then run `docker compose up -d --wait`. |
+| `refused: object-store-unavailable` | The setup cannot reach the object store, or the store answered with an error that is neither a refused credential nor a missing feature. | With the bundled store, run `docker compose ps --all object-store` and read its log. With your own store, check that the host reaches `INFRAHUB_SYNC_S3_ENDPOINT_URL` from the Compose network. |
+| `refused: object-store-access-refused`, `refused: object-store-unsupported`, `refused: object-store-setting-invalid`, `refused: object-store-endpoint-invalid` or `refused: bundled-object-store-not-left-out` | The setup refuses a setting of your own object store, or the store refuses a permission of the credential. | For each name and its fix, read [Use your own S3-compatible store with Compose](./install/configure.mdx#use-your-own-s3-compatible-store-with-compose). |
+| `refused: object-store-endpoint-not-set` | The endpoint names the bundled store `object-store`, and this name does not resolve. Either `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` leaves the bundled store out and no endpoint of your own store is set, or the container `object-store` does not run yet, for example after a restart of the Docker host. | With your own store, set `INFRAHUB_SYNC_S3_ENDPOINT_URL`, as in [Use your own S3-compatible store with Compose](./install/configure.mdx#use-your-own-s3-compatible-store-with-compose). With the bundled store, run `docker compose up -d --wait`, which starts `object-store` first. |
+| `refused: work-pool-unavailable` | The setup could not read the Prefect work pool, or could not create it, at `prefect-server`. | Run `docker compose ps`, read the log of `prefect-server`, then run `docker compose up -d --wait`. |
 | `refused: work-pool-conflict` | A Prefect work pool named by `INFRAHUB_SYNC_WORK_POOL` exists with a type other than `process`. | Check the type of the work pool in Prefect: Infrahub Sync creates a work pool of type `process` and refuses another type. |
-| `refused: deployment-failed` | The job could not apply the Prefect deployment that runs syncs. | Read the log of `prefect-server`, then run `docker compose up -d --wait`. |
-| `refused: product-store-unavailable` or `refused: bootstrap-record-failed` | The job could not open the product database in PostgreSQL, could not set up its tables, or could not write the bootstrap record. | Read the log of `postgres`, and check the database settings as for a `database` that is `down` in [Failures after the start](#failures-after-the-start). |
+| `refused: deployment-failed` | The setup could not apply the Prefect deployment that runs syncs. | Read the log of `prefect-server`, then run `docker compose up -d --wait`. |
+| `refused: product-store-unavailable` or `refused: bootstrap-record-failed` | The setup could not open the product database in PostgreSQL, could not set up its tables, or could not write the bootstrap record. | Read the log of `postgres`, and check the database settings as for a `database` that is `down` in [Failures after the start](#failures-after-the-start). |
 | `refused: product-database-from-earlier-build` | The product database was created by an earlier build of Infrahub Sync, or holds several configurations that have one name. The lines before the refusal name the tables and columns, or the configuration names. | Infrahub Sync does not upgrade a product database in place. Replace it with a new, empty database, as in [Replace the installation with a fresh one](./maintain/upgrade.mdx#reset-the-deployment). Replacing the installation that way deletes both volumes. For several configurations that have one name, you can also register, with the earlier build, a new version with another name for all but one configuration of each name. |
-| `refused: schedules-not-matched` | The job could not create again the Prefect schedules of the stored schedules. The line before the refusal names the class of the error. | Read the logs of `prefect-server` and `postgres`, then run `docker compose up -d --wait`. |
+| `refused: setup-lock-not-held` | One process at a time runs the setup. Another process, such as a second Sync API or the repair command, was still running it after a wait of 35 seconds, or the connection to PostgreSQL ended before the setup was recorded. | Docker starts `sync-api` again, and that start finds the setup recorded or runs it. When the repair command logged the line, run the command again. |
+| `refused: required-setting-missing` | A setting that the setup needs is empty. The line before the refusal, `bootstrap setting <name> is missing`, names it. `docker-compose.yml` sets each of these settings, so an override file removed the value. | Set the value in your override file, then run `docker compose up -d --wait`. |
+| `refused: schedules-not-matched` | Only the [repair command](#create-missing-objects-again) logs this line. The setup is complete and recorded, but the command could not create the Prefect schedules of the stored schedules again, in two attempts. The line before the refusal names the class of the error. | Read the logs of `prefect-server` and `postgres`, then run the repair command again. |
 
 {/* TODO: the action that clears `refused: work-pool-conflict` is not documented. Setting `INFRAHUB_SYNC_WORK_POOL` to another name, or removing the other work pool in Prefect, may work; whether the schedules of earlier syncs follow a new work pool name is not known. A maintainer of Infrahub Sync can supply it. */}
 
+### Start the installation again after a failed setup
+
+Remove the cause, then run `docker compose up -d --wait`. Run this command also when `sync-api` became
+healthy by itself after a failure, because Docker does not start a `sync-worker` that waited for it.
+
+Docker waits longer before each new start of a container that keeps failing. While it waits, the command can
+report `sync-api` as unhealthy although you removed the cause. When the log shows no new failure, start
+`sync-api` without this wait:
+
+```bash
+docker compose restart sync-api
+docker compose up -d --wait
+```
+
+### Writes that a failed setup repeats
+
+While the setup keeps failing, each start of `sync-api` runs it again from its first step. The bucket, the work
+pool and the tables that exist are kept. Two steps write again at each start:
+
+- The check of the object store writes an empty object under `<prefix>/.infrahub-sync/bootstrap-check/` and
+  deletes it. When the store refuses the deletion, one object stays for each start.
+- The step that logs `deployment applied` updates the Prefect deployment, which deletes its scheduled flow
+  runs. Prefect creates them again, but a scheduled sync that is due in between does not start. This repeats
+  only when the setup fails after that line.
+
+To end the repetition while you remove the cause, run `docker compose stop sync-api`.
+
+### A setup that takes longer than Compose waits
+
+Each call that the setup sends has a [time limit](./install/install.mdx#time-limits-of-the-setup), so a service
+that does not answer ends the start with one of the lines above. The setup as a whole has no limit. Compose
+reports `sync-api` as unhealthy when it does not answer within 170 seconds after its start, but the container
+keeps running and the setup can still complete. View its progress with `docker compose logs --follow sync-api`.
+When the log shows a line that starts with `bootstrap recorded for`, run `docker compose up -d --wait` again,
+which starts `sync-worker`.
+
 ## Failures after the start
 
-These failures appear after `sync-bootstrap` completed: a container is not running, a service exited at its
-start, or the health report names a component that is down.
+These failures appear after the setup completed: a container is not running, a service exited at its start,
+or the health report names a component that is down.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | No container is running | The installation is stopped. | Run `docker compose up -d --wait`. |
-| `sync-api` or `sync-worker` exits, and its log reads `refusing to start:` | The start check found no bootstrap record for this Sync version and work pool: the record is missing, or it names another version or another work pool. A line that names the product database means that the process cannot reach or read it. | Run the bootstrap for this version, as the log line says: `docker compose up -d --wait` runs `sync-bootstrap` before `sync-api` and `sync-worker`. For a product database that cannot be reached, follow the row for a `database` that is `down`. |
+| `sync-api` exits, and its log reads `refusing to start: the bootstrap record names Sync version <version>, which is later than the installed Sync version <version>` | A later release set up this installation, and `sync-api` runs an earlier one. It changes nothing in the installation. | Set `VERSION` to the release that the line names, then run `docker compose up -d --wait`. To run the earlier release instead, read [Return to an earlier release](./maintain/upgrade.mdx#return-to-an-earlier-release). |
+| `sync-worker` exits, and its log reads `refusing to start:` | The worker never runs the setup. The bootstrap record is missing, or names another Sync version or work pool. A line that names the product database means that the worker cannot reach or read it. | Run `docker compose up -d --wait`, which starts `sync-api` with its setup before `sync-worker`. For a product database that cannot be reached, follow the row for a `database` that is `down`. |
 | `/api/health` shows `workers.live_workers` below `workers.minimum`, or `sync-worker` is `unhealthy` | The worker stopped sending its heartbeat. Docker still lists a hung worker as `running`, and the health check of its container fails, so Docker marks it `unhealthy`. Docker runs no health check in a paused container, which shows as paused. `/api/health` lists a worker as `stale` when its last heartbeat is older than three heartbeat intervals or 30 seconds, whichever is longer. | Read the worker log, then run `docker compose restart sync-api sync-worker`. The stored records stay after a restart. A sync that was writing when the worker stopped ends with the outcome `ambiguous`: read [When a write may have reached the destination](#when-a-write-may-have-reached-the-destination). |
 | `/api/health` shows `database` and `task_manager_db` as `down` | One PostgreSQL service holds the product database and the Prefect database, so both components are `down` when `postgres` is stopped, paused or unreachable. | Read the log of `postgres`, then run `docker compose up -d --wait`. When `postgres` runs, read the `error` of each component in the report, and check the result of `db-bootstrap`. A password that you changed in `.env` after the first start does not change the password of the existing PostgreSQL role, because `db-bootstrap` creates a role only when it does not exist. This release has no tested procedure to rotate the database passwords: read [Replace the internal passwords](./install/configure.mdx#replace-the-internal-passwords). |
-| `/api/health` shows `object_store` or `task_manager` as `down` | The object store, or the Prefect server, cannot be reached or cannot serve requests. The `error` of the component names the reason. | Read the log of `object-store` or `prefect-server`, then run `docker compose up -d --wait`. With your own object store, check its endpoint and credential instead. |
-| `sync-bootstrap`, `sync-api` or `sync-worker` exits with a line that names a file in the CA directory | The CA directory holds a file that holds a private key, or a file that is not a readable certificate. The line reads `<file> holds a private key; the CA directory takes public certificates only`, `cannot read <file> in the CA directory` or `<file> is not a readable CA certificate`. | Remove the private key, or replace the file with a readable certificate. Read [Rules for the certificate files](./install/private-ca.mdx#rules-for-the-certificate-files). |
+| `/api/health` shows `task_manager_db` as `down`, and `database` and `task_manager` as `up` | The Prefect server cannot use its database: the database is missing, or refuses the connection. | Read the log of `prefect-server`. When the database is missing, [create the missing objects again](#create-missing-objects-again). |
+| `/api/health` shows `workers.state` as `unknown` while every component is `up` | The Prefect work pool does not exist, so no worker receives a run. | [Create the missing objects again](#create-missing-objects-again). |
+| `/api/health` shows `object_store` or `task_manager` as `down` | The object store, or the Prefect server, cannot be reached or cannot serve requests. The `error` of the component names the reason. | Read the log of `object-store` or `prefect-server`, then run `docker compose up -d --wait`. With your own object store, check its endpoint and credential instead. When the bucket was deleted, [create it again](#create-missing-objects-again). |
+| The log of `sync-api` holds `schedules.deployment_missing`, `schedules.match_failed` or `schedules.match_store_failed` | `sync-api` hands the stored schedules to Prefect after it starts to serve, so it can be healthy before Prefect holds every schedule. This attempt failed. | `sync-api` repeats the attempt 60 seconds after each failure, and logs `schedules.matched_after_failure` when one succeeds. For `schedules.deployment_missing`, [create the Prefect deployment again](#create-missing-objects-again). For the other lines, read the logs of `prefect-server` and `postgres`. |
+| `sync-api` or `sync-worker` exits with a line that names a file in the CA directory | The CA directory holds a file that holds a private key, or a file that is not a readable certificate. The line reads `<file> holds a private key; the CA directory takes public certificates only`, `cannot read <file> in the CA directory` or `<file> is not a readable CA certificate`. | Remove the private key, or replace the file with a readable certificate. Read [Rules for the certificate files](./install/private-ca.mdx#rules-for-the-certificate-files). |
 | A changed `.env` value has no effect | A container reads its environment once, when Compose creates it. A restarted container keeps the old environment. | Run `docker compose up -d --wait`. |
-
-{/* TODO: when the refusal `refusing to start:` occurs on a Docker Compose installation is not known. Compose runs the bootstrap first, so the record is normally present (`start_check.py`). A maintainer of Infrahub Sync can give a case seen in practice, for example after a change of `VERSION` without a new bootstrap. */}
 
 To delete all data and start again, follow [Reset the deployment](./maintain/upgrade.mdx#reset-the-deployment).
 `docker compose down --volumes` cannot be undone. For the other ways to stop an installation, read
 [Stop, restart, and reset](./maintain/upgrade.mdx#stop-restart-and-reset).
+
+### Create a missing bucket, work pool or Prefect deployment again {#create-missing-objects-again}
+
+`docker compose up -d --wait` and a restart do not create a deleted object again: `sync-api` reads in the
+bootstrap record that the installation is set up, and runs no setup. Run the setup yourself with the repair
+command, then start every service that does not run:
+
+```bash
+docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap
+docker compose up -d --wait
+```
+
+The repair command runs the whole setup with the settings of `.env`, whatever the bootstrap record holds. It
+creates only what is missing, applies the Prefect deployment again, and then hands the stored schedules to
+Prefect. It is complete when it logs `schedules handed to the task manager` and ends with exit status 0. The
+services can run while you use it.
+
+Use the repair command in these cases:
+
+| Case | What you view |
+| --- | --- |
+| The Prefect database was lost | Two signs, after Prefect runs again on an empty database. The log of `sync-worker` repeats `Work pool 'infrahub-sync' not found!`, with the name of your work pool. In the report of `/api/health`, `status` is `unhealthy` and `workers.state` is `unknown`, while every component is `up`. Before the database exists again, the report shows `task_manager_db` as `down`. Follow the steps below the table. |
+| The work pool was deleted in Prefect | The same two signs. |
+| The Prefect deployment was deleted | No sign in the health report. The Sync API cannot start a run, and no schedule starts a sync. `sync-api` logs `schedules.deployment_missing` when it starts, or when someone changes a schedule. |
+| The bucket was deleted | The health report shows `object_store` as `down`. The repair command creates an empty bucket: the saved plans and run files that the deleted bucket held are lost. |
+| You changed the credential of the object store or of Prefect in `.env` | A changed credential does not run the setup again, so `sync-api` starts without checking it. The repair command uses the new credential, and logs one of the `refused:` lines above when the service refuses it. |
+
+When the Prefect database was lost, start `prefect-server` again before you run the repair command. With the
+bundled PostgreSQL, Compose runs `db-bootstrap` first, which creates the missing database. `prefect-server`
+creates its tables when it starts:
+
+```bash
+docker compose stop prefect-server
+docker compose up -d --wait prefect-server
+```
+
+Then run the two commands at the start of this section.
+
+A `sync-worker` that ended because its work pool was missing is started again by Docker, and needs no restart
+after the repair. The repair restores no flow run history of Prefect. The runs that Infrahub Sync recorded are
+in the product database.
 
 ### A `sync-api` that stops because a setting is not valid
 
@@ -122,11 +212,17 @@ variable and the rule, never the value. Correct the value in `.env`, then run `d
 
 ## A pod that the start check refuses
 
-A Sync API pod or a worker pod that the start check refuses logs what it found in the bootstrap record and
-what it expected, then exits. Kubernetes restarts the pod, with a longer delay after each failure, until the
-bootstrap Job has written the record. Read the log of the pod that stopped with
-`kubectl -n infrahub-sync logs <pod name> --previous`. For the log line and the order in which the services
-start, read [Start order and the bootstrap record](./install/install.mdx#start-order-and-the-bootstrap-record).
+A worker pod that the start check refuses logs what it found in the bootstrap record and what it expected,
+then exits. Kubernetes restarts the pod, with a longer delay after each failure, until the record names the
+version and the work pool of the worker.
+
+A Sync API pod runs the setup itself when the record is missing, names an earlier version, or was written with
+other settings. When the setup fails, the pod logs `refused: <name>` and exits, and Kubernetes restarts it. The
+start check refuses the pod only when the record names a later Sync version than the one of its image.
+
+Read the log of the pod that stopped with `kubectl -n infrahub-sync logs <pod name> --previous`. For the log
+line and the order in which the services start, read
+[Start order and the bootstrap record](./install/install.mdx#start-order-and-the-bootstrap-record).
 
 {/* TODO: the Helm chart is not published yet (opsmill/infrahub-helm#129), so this section covers only the start check. How the bootstrap Job reports a failure and how the pods report health are not documented. The maintainer of the chart can supply them. */}
 

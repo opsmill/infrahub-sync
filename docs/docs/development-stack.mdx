@@ -204,12 +204,34 @@ restart, not a rebuild:
 uv run invoke dev.restart
 ```
 
-`dev.restart` recreates `sync-bootstrap`, `sync-api` and `sync-worker`, so they import the
-mounted code again. It does not rebuild the image, and it keeps the data volumes. To check that
+`dev.restart` recreates `sync-api` and `sync-worker`, so they import the mounted code again. It does not rebuild the image, and it keeps the data volumes. To check that
 a change is running, read the service logs:
 
 ```bash
 uv run invoke dev.logs -n sync-api -l 50
+```
+
+### When the Sync API or the worker stops
+
+The Sync API sets up the stack when it starts, as it does in a deployment (see
+[When the Sync API sets up the deployment](./deploy/install/install.mdx#setup-at-the-start)). The
+containers of this stack have no restart policy, so one that stopped stays stopped until you start
+it again. Read the reason with `uv run invoke dev.logs -n sync-api` or `-n sync-worker`, remove the
+cause, then run `uv run invoke dev.start` with the same preset.
+
+In two cases, `dev.start` is not enough:
+
+- You checked out an earlier Sync version than the one that set up the stack. `sync-api` refuses to
+  start, so `dev.start` fails.
+- The bucket, the Prefect work pool or its deployment was deleted. `dev.start` does not create it
+  again, and `sync-worker` stops when its work pool does not exist.
+
+In both cases, run `dev.deps` first. It runs the whole setup for the version of your checkout,
+whatever version set up the stack before:
+
+```bash
+uv run invoke dev.deps
+uv run invoke dev.start
 ```
 
 ### When the image is rebuilt
@@ -239,8 +261,9 @@ uv run invoke dev.deps --preset infrahub
 ```
 
 `dev.deps` rebuilds the image when its inputs changed, starts PostgreSQL, the object store, the
-Prefect server and the Infrahub and NetBox of the preset, and runs `sync-bootstrap` once to create the database, the bucket,
-the Prefect work pools and their deployments. It prints the addresses, including PostgreSQL on
+Prefect server and the Infrahub and NetBox of the preset, and runs the setup once, in a temporary
+`sync-api` container, to create the product schema, the bucket, the Prefect work pool and its
+deployment. It prints the addresses, including PostgreSQL on
 `127.0.0.1:5440` (`STORAGE_POSTGRES_PORT`) and the object store on `http://127.0.0.1:9010`
 (`MINIO_PORT`), and then returns.
 
@@ -258,11 +281,11 @@ PostgreSQL, the object store and the Prefect server moved to their loopback port
 starts a background process or writes a process ID file. After a code change, stop the process
 with Ctrl-C and run the task again.
 
-`sync-bootstrap` records the Sync version and the work pool it set up. `dev.api` and
-`dev.worker` read that record when they start. They refuse to start when no record exists,
-because `dev.deps` has not run yet, or when it names another Sync version or work pool. Run
+`dev.deps` records the Sync version and the work pool it set up. `dev.api` and `dev.worker` read
+that record when they start, and run no setup themselves. They refuse to start when no record
+exists, because `dev.deps` has not run yet, or when it names another Sync version or work pool. Run
 `dev.deps` before you start them, and again when the version in `pyproject.toml` or the
-`WORK_POOL` or `BUILD_WORK_POOL` setting changes. The two pools must have distinct names.
+`WORK_POOL` setting changes.
 
 In the first terminal, run the smoke suite:
 
