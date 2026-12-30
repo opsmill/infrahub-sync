@@ -95,7 +95,9 @@ This record uses three terms:
   restart policy for `sync-api`, so the container stays stopped there.
 - **The schedule match runs in the background.** The Sync API serves without waiting for it, and repeats it 60
   seconds after each failure until the first attempt that succeeds (`_schedule_match_loop` in
-  `service/app.py`). It takes no lock.
+  `service/app.py`). It does not take the lock of the setup. One match at a time runs in a Sync API process, so
+  a request that changes a schedule waits for a match that runs. A match of another process, such as the
+  bootstrap command, can still overlap.
 - **The bootstrap command is the repair command.** It runs the same setup, with the same lock and the same
   limits, whatever the record holds, and replaces a record of any version. After it released the lock, it runs
   the schedule match itself. It makes a second attempt when the first one fails, because a match of the Sync API

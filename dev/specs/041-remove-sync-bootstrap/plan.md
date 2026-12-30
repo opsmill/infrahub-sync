@@ -110,7 +110,8 @@ In `infrahub_sync/`:
   change.
 - `service/app.py`: `_lifespan` starts the task that repeats the start step of the schedules, and does not wait for it.
 - `service/schedules.py`: `ScheduleService.start()` returns the failure of its attempt, or nothing, and logs a repeated
-  failure at debug level. `match_prefect_schedules` does not change.
+  failure at debug level. One match at a time runs in a process, and `match_prefect_schedules` lets the other tasks of
+  the event loop run before each schedule ([research R8](research.md#r8-the-schedule-match-runs-in-the-background-until-it-succeeds)).
 - `service/orchestration.py`: `DeploymentMissingError`, raised by `_deployment_id`.
 - `product_store/store.py`: the table `setup_hash`, and the functions of
   [data-model.md](data-model.md#functions-of-the-product-store).

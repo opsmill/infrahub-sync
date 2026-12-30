@@ -132,8 +132,9 @@ planning of this specification.
 - Q: Does the bootstrap command have the same time limits and the same lock as the Sync API? → A: Yes, for
   each call of the setup, in the same code. Neither has a limit for the whole setup. The schedule match that
   follows has no time limit of its own.
-- Q: Does the schedule match take the lock? → A: No. It takes no lock, as today for the match at the start
-  of the Sync API and after a schedule request.
+- Q: Does the schedule match take the lock? → A: No, as today for the match at the start of the Sync API and
+  after a schedule request. One match at a time runs in a Sync API process, and the matches of two processes can
+  overlap.
 - Q: Which command repairs a Compose deployment? → A:
   `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`.
 - Q: How long does a start wait for the lock, and what does it report when it does not get it? → A: At
@@ -400,7 +401,7 @@ the requirement.
   reads the record again and compares it by the same rules as before: it skips the setup when the record now
   matches, and refuses to start when the record now names a later version.
     - "Matches" includes the setup hash, as in FR-004.
-    - The schedule match is not part of the setup, and takes no lock.
+    - The schedule match is not part of the setup, and does not take this lock.
 - **FR-008**: The Sync API does not wait for PostgreSQL, Prefect or the object store (D-2). It waits only for
   the lock, for at most 35 s. Each call that it sends before the lock and while it holds the lock has a fixed time
   limit. Four cases, named below, escape these limits. The setup as a whole has no limit.
