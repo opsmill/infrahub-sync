@@ -500,8 +500,8 @@ def _principal_resolver(
         if resolution.principal is not None and resolution.principal.actor in RESERVED_ACTORS:
             # A reserved actor is never a request's actor, whatever resolver is configured: only the
             # liveness reconciler acts as the actor of the automatic check and resume (spec 030,
-            # research R5), and only the bootstrap job as the actor that registers the adapter
-            # files of the image (spec 031).
+            # research R5), and only a start of the Sync API as the actor that installs the listed
+            # adapter versions (spec 031).
             service.record_authentication_refusal(request.scope["route"].path, "reserved-actor")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         if resolution.principal is not None:
@@ -573,6 +573,32 @@ async def _adapter_start_loop(adapter_start: Callable[[], Sequence[object]]) -> 
         await sleep(PENDING_RETRY_SECONDS)
 
 
+# How long the application waits after a failed match of the schedules before the next attempt (spec 041, FR-014).
+SCHEDULE_MATCH_RETRY_SECONDS = 60
+
+
+async def _schedule_match_loop(schedules: ScheduleService) -> None:
+    """Match the schedules with Prefect, again `SCHEDULE_MATCH_RETRY_SECONDS` after each failure, until a success.
+
+    It runs on the event loop, not in a thread. The calls to the product store are synchronous, as
+    those of the liveness loop are, so the application serves nothing during each of them. It serves
+    between two schedules, and while an attempt waits, as for an answer of Prefect. The task ends at
+    its next pause or at once during a wait, when the application stops and cancels it.
+    """
+    while True:
+        try:
+            failed = await schedules.start()
+        except CancelledError:  # pylint: disable=try-except-raise
+            raise
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            # The attempt logs and returns its own failures; this is an error that it did not expect.
+            logger.error("schedules not matched after the start: %s", type(exc).__name__)  # noqa: TRY400
+            failed = exc
+        if failed is None:
+            return
+        await sleep(SCHEDULE_MATCH_RETRY_SECONDS)
+
+
 def _lifespan(
     reconciler: RunLivenessReconciler | None,
     schedules: ScheduleService | None,
@@ -582,14 +608,14 @@ def _lifespan(
 
     With ``adapter_start``, the pass that installs the listed adapter versions runs in a thread, and
     again every `PENDING_RETRY_SECONDS` while one stays pending; the start does not wait for it.
+    With ``schedules``, `_schedule_match_loop` runs in the background; the start does not wait for it.
     """
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI):
         task = None
         start_task = None if adapter_start is None else create_task(_adapter_start_loop(adapter_start))
-        if schedules is not None:
-            await schedules.start()
+        match_task = None if schedules is None else create_task(_schedule_match_loop(schedules))
         if reconciler is not None:
 
             async def reconcile_loop() -> None:
@@ -608,7 +634,7 @@ def _lifespan(
         try:
             yield
         finally:
-            for running in (task, start_task):
+            for running in (task, start_task, match_task):
                 if running is not None:
                     running.cancel()
                     with suppress(CancelledError):
@@ -643,9 +669,9 @@ def create_app(
     not exercise the route, it answers the 503 ``service-unavailable`` envelope; it never builds a
     client of a real component.
 
-    With ``schedules``, the application serves the schedule routes. When the API process starts,
-    it stops the schedules that can no longer run and makes the Prefect schedules match the stored
-    schedules, once (spec 021, research R6, R8 and R13).
+    With ``schedules``, the application serves the schedule routes. After the API process starts, a
+    background task stops the schedules that can no longer run and makes the Prefect schedules match
+    the stored schedules, and repeats both until they succeed (spec 021, research R6, R8 and R13).
 
     The stored credential routes are always served. Without ``credential_cipher``, which holds the
     key of ``INFRAHUB_SYNC_ENCRYPTION_KEY``, they list and show credentials and answer every change

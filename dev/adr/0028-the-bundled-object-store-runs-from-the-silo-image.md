@@ -1,7 +1,7 @@
 # 28. The bundled object store runs from the Silo image
 
-**Status**: Accepted
-**Date**: 2026-10-22
+**Status**: Accepted; amended by [ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md)
+**Date**: 2026-10-22, amended 2026-12-30 (see [Amendment, 2026-12-30](#amendment-2026-12-30-the-sync-api-runs-the-setup))
 **Source**: `dev/specs/archive/008-prefect-from-sync-image/research.md` (R3),
 `dev/specs/archive/008-prefect-from-sync-image/spec.md` (D-5)
 
@@ -54,3 +54,9 @@ tag and digest. Silo is a maintained fork of MinIO.
   deployment.
 - **Keep the Chainguard MinIO build.** Rejected: its upstream is archived, and the tag is not a
   fixed release.
+
+## Amendment, 2026-12-30: the Sync API runs the setup
+
+[ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md) removes the service `sync-bootstrap`. The setup that the Sync API runs when it starts now creates the
+bucket, over the S3 API as before, and treats an existing bucket as success. No `mc` or `aws` container is
+added. The body above is unchanged; where it names `sync-bootstrap`, this amendment takes precedence.

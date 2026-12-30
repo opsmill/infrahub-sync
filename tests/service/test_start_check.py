@@ -7,6 +7,7 @@ real entry points with the check injected or refusing.
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 import traceback
 from datetime import UTC, datetime
@@ -19,14 +20,21 @@ pytest.importorskip("prefect")
 pytest.importorskip("psycopg")
 
 from infrahub_sync.product_store import (
+    BootstrapRecord,
     DBAPIConnection,
     ProductProjection,
     ProductStoreProviderError,
+    write_bootstrap_record,
 )
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from infrahub_sync.service import serve, worker
 from infrahub_sync.service.settings import ADMIN_ACCOUNT_PASSWORD_ENV
-from infrahub_sync.service.start_check import START_REFUSED_MESSAGE, StartRefusedError, check_bootstrap_record
+from infrahub_sync.service.start_check import (
+    START_REFUSED_MESSAGE,
+    StartRefusedError,
+    check_bootstrap_record,
+    refuse_later_version,
+)
 from infrahub_sync.service.storage import DATABASE_URL_ENV
 from tests.helpers.stored_credentials import set_process_start_settings
 
@@ -54,8 +62,10 @@ def _connect(tmp_path: Path) -> Callable[[Mapping[str, str]], DBAPIConnection]:
 
 
 def _bootstrapped(tmp_path: Path, *, version: str = VERSION, pool: str = POOL) -> None:
-    projection = ProductProjection(SQLiteRunStore(_database(tmp_path)), FileArtifactStore(tmp_path / "objects"))
-    projection.write_bootstrap_record(version, pool, completed_at=_COMPLETED)
+    ProductProjection(SQLiteRunStore(_database(tmp_path)), FileArtifactStore(tmp_path / "objects"))
+    record = BootstrapRecord(sync_version=version, work_pool=pool, completed_at=_COMPLETED)
+    with contextlib.closing(sqlite3.connect(_database(tmp_path))) as connection:
+        write_bootstrap_record(cast("DBAPIConnection", connection), record, "a" * 64, placeholder="?")
 
 
 def _check(tmp_path: Path, pool: str = POOL) -> None:
@@ -66,6 +76,37 @@ def test_a_matching_record_lets_the_process_start(tmp_path: Path) -> None:
     _bootstrapped(tmp_path)
 
     _check(tmp_path)
+
+
+def test_a_matching_record_without_a_setup_hash_is_accepted_and_nothing_is_written(tmp_path: Path) -> None:
+    """The worker compares the version and the work pool only; the hash belongs to the Sync API (spec 041 FR-016)."""
+
+    def content() -> list[str]:
+        with contextlib.closing(sqlite3.connect(_database(tmp_path))) as connection:
+            return list(connection.iterdump())
+
+    _bootstrapped(tmp_path)
+    with contextlib.closing(sqlite3.connect(_database(tmp_path))) as connection:
+        connection.execute("DELETE FROM setup_hash")
+        connection.commit()
+    before = content()
+    assert not [line for line in before if line.startswith('INSERT INTO "setup_hash"')]
+
+    _check(tmp_path)
+
+    assert content() == before
+
+
+def test_a_later_version_is_refused_with_both_versions_and_the_command(caplog: pytest.LogCaptureFixture) -> None:
+    record = BootstrapRecord(sync_version="99.0.0", work_pool=POOL, completed_at=_COMPLETED)
+
+    with caplog.at_level("ERROR"), pytest.raises(StartRefusedError, match=START_REFUSED_MESSAGE):
+        refuse_later_version(record, VERSION)
+
+    (line,) = [entry.getMessage() for entry in caplog.records]
+    assert "the bootstrap record names Sync version 99.0.0" in line
+    assert f"the installed Sync version {VERSION}" in line
+    assert "python -m infrahub_sync.service.bootstrap" in line
 
 
 def test_a_missing_record_refuses_and_names_what_was_expected(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -244,6 +285,19 @@ def test_the_api_default_check_is_the_bootstrap_record_check() -> None:
     import inspect
 
     assert inspect.signature(serve.build_app).parameters["start_check"].default is check_bootstrap_record
+
+
+def test_the_process_factory_without_an_argument_uses_the_bootstrap_record_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`uvicorn --factory`, as `dev.api` calls it, keeps the read-only check and runs no setup (spec 041, FR-016)."""
+    set_process_start_settings(monkeypatch)
+    received: dict[str, object] = {}
+    monkeypatch.setattr(serve, "build_app", lambda **factories: received.update(factories) or object())
+
+    serve.build_process_service()
+
+    assert received["start_check"] is check_bootstrap_record
 
 
 # ---------------------------------------------------------------------------

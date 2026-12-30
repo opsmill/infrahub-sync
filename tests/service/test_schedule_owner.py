@@ -18,7 +18,7 @@ from infrahub_sync.product_store import ProductStoreProviderError
 from infrahub_sync.service import schedules
 from infrahub_sync.service.auth import Principal, StoreAccountResolver
 from tests.service.accounts import IDLE_SECONDS
-from tests.service.schedule_fixtures import ADMIN_TOKEN, ScheduleApi, restarted, schedule_api
+from tests.service.schedule_fixtures import ADMIN_TOKEN, ScheduleApi, restarted, schedule_api, started
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -35,14 +35,23 @@ def _api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScheduleApi:
     return schedule_api(monkeypatch, tmp_path)
 
 
-def _restart(api: ScheduleApi, _monkeypatch: pytest.MonkeyPatch, owner_enabled: bool) -> ScheduleApi:  # noqa: FBT001
-    """Enable or disable the owner's account, start a new API process and run the step of its start."""
+def _restart(
+    api: ScheduleApi,
+    _monkeypatch: pytest.MonkeyPatch,
+    owner_enabled: bool,  # noqa: FBT001
+    *,
+    matched: bool = True,
+) -> ScheduleApi:
+    """Enable or disable the owner's account, start a new API process and run the step of its start.
+
+    With ``matched`` false, the step runs once and may fail.
+    """
     owner = api.projection.lookup_account(api.account_id("owner"))
     assert owner is not None
     if owner.disabled == owner_enabled:
         (api.enable if owner_enabled else api.disable)("owner")
     again = restarted(api)
-    with again.client:
+    with started(again.client, again.schedules, matched=matched):
         pass
     return again
 
@@ -238,7 +247,7 @@ def test_a_start_whose_stop_step_keeps_failing_logs_an_error(
     calls = _store_fails(api, monkeypatch, 100)
 
     with caplog.at_level(logging.WARNING, logger=schedules.__name__):
-        again = _restart(api, monkeypatch, WITHOUT_OWNER)
+        again = _restart(api, monkeypatch, WITHOUT_OWNER, matched=False)
 
     # The match with Prefect is skipped, so Prefect does not turn on a schedule that should be stopped.
     assert len(calls) == schedules._STOP_ATTEMPTS

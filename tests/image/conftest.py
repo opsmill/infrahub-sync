@@ -309,20 +309,33 @@ def api_environment(storage_host: str) -> dict[str, str]:
     }
 
 
-# The bootstrap's last step, run from the image: the Sync API refuses to start until the
-# bootstrap record names its version and work pool (spec 018 FR-007b). The full bootstrap
-# needs a Prefect server, which this suite does not run.
-WRITE_BOOTSTRAP_RECORD = (
-    "import os; "
-    "from infrahub_sync.service.compatibility import installed_server_version; "
-    "from infrahub_sync.service.storage import service_product_projection; "
-    "service_product_projection().write_bootstrap_record("
-    "installed_server_version(), os.environ.get('INFRAHUB_SYNC_SERVICE_WORK_POOL', 'default'))"
+# The schema step and the last step of the setup, run from the image. The Sync API runs the whole
+# setup when it starts, unless the bootstrap record and the setup hash match its version, its work
+# pool and its settings (spec 041 FR-002). That setup needs a Prefect server, which this suite does
+# not run, so the hash comes from the same function, with the environment of the API's container.
+WRITE_BOOTSTRAP_RECORD = """
+import os
+from datetime import UTC, datetime
+
+from infrahub_sync.product_store import BootstrapRecord, write_bootstrap_record
+from infrahub_sync.service.bootstrap import compute_setup_hash
+from infrahub_sync.service.compatibility import installed_server_version
+from infrahub_sync.service.storage import service_database_connection, service_product_projection
+
+service_product_projection()
+record = BootstrapRecord(
+    sync_version=installed_server_version(),
+    work_pool=os.environ.get("INFRAHUB_SYNC_SERVICE_WORK_POOL", "default"),
+    completed_at=datetime.now(UTC),
 )
+connection = service_database_connection(os.environ)
+write_bootstrap_record(connection, record, compute_setup_hash())
+connection.close()
+"""
 
 
 def write_bootstrap_record(image_ref: str, storage_network: str, storage: str) -> None:
-    """Record this image's version and the default work pool, as the bootstrap does last."""
+    """Record this image's version, the default work pool and the setup hash, as a setup does last."""
     command = ["run", "--rm", "--read-only", "--network", storage_network, *tmpfs_arguments(WRITABLE_ROOTS)]
     for key, value in api_environment(storage).items():
         command += ["--env", f"{key}={value}"]

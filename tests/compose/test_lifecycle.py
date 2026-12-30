@@ -35,6 +35,7 @@ from tests.compose.lifecycle import (
     docker,
     health_report,
     idempotency,
+    inspect,
     online_worker_names,
     operator_environment,
     plant_pending_update,
@@ -69,7 +70,6 @@ SERVICES = (
     "object-store-init",
     "object-store",
     "prefect-server",
-    "sync-bootstrap",
     "sync-api",
     "sync-worker",
 )
@@ -211,9 +211,15 @@ def test_up_wait_starts_a_ready_deployment(started: Deployment) -> None:
 
     Readiness here is the API's own report of a registered worker. A stack whose
     containers were all running but whose worker never joined the pool would not
-    report READY.
+    report READY. The fixture checked that this first `up` returned 0.
     """
     assert started.status() == "READY"
+    containers = started.containers()
+    worker = inspect(containers["sync-worker"])["State"]
+    assert worker["Status"] == "running", worker["Status"]
+    # `ps --all` also lists a one-off service that ended: the Sync API runs the setup itself (spec 041).
+    assert set(containers) == set(SERVICES)
+    assert "sync-bootstrap" not in containers
 
 
 def test_a_second_up_of_the_same_deployment_is_a_no_op(started: Deployment) -> None:

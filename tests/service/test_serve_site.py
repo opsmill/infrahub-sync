@@ -116,7 +116,7 @@ def test_build_service_passes_the_schedule_service_factory_to_the_api(
 def test_main_serves_the_outer_application(monkeypatch: pytest.MonkeyPatch) -> None:
     set_process_start_settings(monkeypatch)
     sentinel = object()
-    monkeypatch.setattr(serve, "build_service", lambda: sentinel)
+    monkeypatch.setattr(serve, "build_service", lambda **_options: sentinel)
     captured: dict[str, object] = {}
     monkeypatch.setattr(serve.uvicorn, "run", lambda app, **_kwargs: captured.update(app=app))
 

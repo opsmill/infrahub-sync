@@ -1,7 +1,7 @@
 # 45. The Kubernetes deployment orders its start with a hashed Job and a bootstrap record
 
-**Status**: Accepted
-**Date**: 2026-11-16
+**Status**: Accepted; amended by [ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md)
+**Date**: 2026-11-16, amended 2026-12-30 (see [Amendment, 2026-12-30](#amendment-2026-12-30-the-sync-api-runs-the-setup))
 **Source**: dev/specs/018-helm-chart-kubernetes/spec.md (FR-007, FR-007b); research.md (R-2, R-3);
 verification.md (T018, T021, T046 and T047)
 
@@ -137,3 +137,26 @@ Job runs again, but the start check already passes.
 - **A Job named after `.Release.Revision`.** Rejected. A tool that applies `helm template` output
   renders the revision as 1 every time, so the Job would keep its name, receive a new pod template
   after an image change, and be refused because a Job's pod template cannot be changed.
+
+## Amendment, 2026-12-30: the Sync API runs the setup
+
+[ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md) changes the start check of the Sync API. The database bootstrap, the bootstrap Job with its hashed name,
+the object store name and the start check of the worker stay as described above. These parts change:
+
+- **Bootstrap record and start check.** When the record is missing, or names an earlier version or another
+  work pool, the Sync API no longer exits: it runs the setup itself, and then serves. It refuses to start only
+  when the record names a later version. The Job and the Sync API take the same PostgreSQL lock, so one of
+  them at a time runs the setup.
+- **What the record covers.** A hash of the other settings of the setup, such as the bucket, is stored next to
+  the record. The Sync API runs the setup when this hash does not match. The worker compares only the version
+  and the work pool, as before.
+- **Restarts are expected.** The Sync API still exits and restarts while PostgreSQL does not answer. When it
+  runs the setup, it also does so while the object store or the Prefect server does not answer. It no longer
+  restarts because the Job has not written the record yet. The worker does.
+- **Upgrade to another Sync version, and upgrade at the same version.** The new Sync API pod does not wait for
+  the new Job. It runs the setup when the Job has not completed it.
+- **A pod restart does not run the bootstrap.** This rule of the context, on which the rejection of an init
+  container rests, now holds for a restart whose record and hash match.
+
+The measured numbers of restarts above were taken before this change. The body above is unchanged; where it
+describes the start check of the Sync API, this amendment takes precedence.

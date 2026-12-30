@@ -460,9 +460,9 @@ Every other local source (`editable`, `virtual`, `path`), every Git source and e
 
 ## After an upgrade from an alpha {#upgrade-an-alpha-deployment}
 
-Infrahub Sync refuses to start on a product database that an alpha release of 3.0 created, because the alpha releases stored plan approval columns that this build removed. Start the upgraded service on a new, empty product database; [Upgrade Infrahub Sync](../maintain/upgrade.mdx) describes the steps.
+Infrahub Sync accepts a product database that the last alpha release of 3.0 (published on 16 December 2026) created, and keeps its adapter versions. It refuses to start on a product database that an earlier alpha release created, because those releases stored plan approval columns that the last one removed. In that case, start the upgraded service on a new, empty product database; [Upgrade Infrahub Sync](../maintain/upgrade.mdx) describes the steps.
 
-The new product database holds no adapter version. Before you register the configurations again, install each adapter that their sources name, as [Install an adapter version](#install-an-adapter-version) describes. Registration refuses a configuration whose source adapter has no installed version, with the finding `missing-adapter`. Run `infrahub-sync adapters list` to view the active versions.
+A new product database holds no adapter version. Before you register the configurations again, install each adapter that their sources name, as [Install an adapter version](#install-an-adapter-version) describes. Registration refuses a configuration whose source adapter has no installed version, with the finding `missing-adapter`. Run `infrahub-sync adapters list` to view the active versions.
 
 ## Related pages
 

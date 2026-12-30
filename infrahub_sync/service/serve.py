@@ -14,11 +14,13 @@ from prefect.settings import get_current_settings
 
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.execution import collect_secret_values
+from infrahub_sync.log import configure_service_logging
 from infrahub_sync.product_store.accounts import DuplicateCredentialError, EnvironmentAccountConflictError
 
 from .adapter_health import adapters_health, log_adapters_at_start
 from .app import create_app
 from .auth import WORKER_ACCOUNT_NAME, StoreAccountResolver, apply_admin_account, apply_worker_account
+from .bootstrap import BootstrapError, ensure_setup
 from .config_routes import ConfigurationRoutes
 from .credential_crypto import CredentialCipher
 from .credentials import no_account_hash
@@ -81,7 +83,9 @@ if TYPE_CHECKING:
 # is refused with ``schedule-setting-not-available``.
 DELIVERED_SCHEDULE_WRITE_TARGETS: frozenset[str] = frozenset({"branch-review", "default-branch"})
 
-logger = structlog.get_logger(__name__)
+# Named, not `__name__`: under `python -m`, this module is `__main__`, which is outside the
+# `infrahub_sync` package logger, so its lines would not get the format of the other ones.
+logger = structlog.get_logger("infrahub_sync.service.serve")
 
 
 class _ClientPerCallOrchestration:
@@ -192,9 +196,10 @@ def build_app(
     The CA bundle is installed here, before any client exists, so `main()` and an ASGI server
     that calls this factory (`uvicorn --factory`, as `dev.api` does) trust the same certificates.
 
-    The bootstrap record is checked here too, before the projection initializes the product
-    schema, so a refused start, through `main()` or through `uvicorn --factory`, changes
-    nothing in the database (spec 018 FR-007b).
+    ``start_check`` runs here too, after these settings are validated and before the projection
+    initializes the product schema. The default only reads the bootstrap record, so a start that it
+    refuses changes nothing in the database (spec 018 FR-007b). `main()` passes `ensure_setup`,
+    which runs the setup when the record or the setup hash does not match (spec 041).
 
     Without a ``resolver_factory``, the ``admin`` account of the store is made to match
     ``INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`` and ``INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN``, the
@@ -375,13 +380,19 @@ def build_service(
     return create_site(api, web_directory())
 
 
-def build_process_service() -> Starlette:
+def build_process_service(*, start_check: Any = check_bootstrap_record) -> Starlette:
     """Construct the application that a Sync API process serves, or refuse the start.
 
     It is the factory of every process start: ``main`` calls it, and so does an ASGI server that
     is given a factory (``uvicorn --factory``, as ``dev.api`` does). ``INFRAHUB_SYNC_ENCRYPTION_KEY``
     and ``INFRAHUB_SYNC_WORKER_TOKEN`` are required here, and they are checked before anything is
     built, so a refused start opens no database.
+
+    From here on, the process prints its log lines through a handler of its own, because the import of
+    the setup loads the part of Prefect that adds a handler to the root logger.
+
+    ``start_check`` receives the work pool. An ASGI server passes none, and gets the check that only
+    reads the bootstrap record; ``main`` passes the one that runs the setup (spec 041, FR-016).
 
     Raises:
         CredentialSettingsError: the encryption key is unset, empty, not base64 or not 32 bytes
@@ -391,21 +402,27 @@ def build_process_service() -> Starlette:
         AccountSettingsError: when a variable of the ``admin`` account or the idle period of a
             session holds a value that is not accepted.
         StartRefusedError: when the bootstrap record does not name this version and work pool.
+        BootstrapError: when ``start_check`` runs the setup and a step of it fails.
     """
+    configure_service_logging(own_handler=True)
     credential_settings()
-    return build_service()
+    return build_service(start_check=start_check)
 
 
 def main() -> None:
-    """Serve the Sync API and the web interface; Prefect workers and deployments are separate.
+    """Set up the deployment when it is needed, then serve the Sync API and the web interface.
 
-    A start without ``INFRAHUB_SYNC_ENCRYPTION_KEY`` or ``INFRAHUB_SYNC_WORKER_TOKEN``, or with a
-    value that is not accepted, exits with a message that names the variable.
+    Prefect workers are separate processes. A start without ``INFRAHUB_SYNC_ENCRYPTION_KEY`` or
+    ``INFRAHUB_SYNC_WORKER_TOKEN``, or with a value that is not accepted, exits with a message that
+    names the variable. A failed setup exits with status 1 after the line ``refused: <failure family>``.
     """
     try:
-        app = build_process_service()
+        app = build_process_service(start_check=ensure_setup)
     except (TrustStoreError, AccountSettingsError, HealthSettingsError, StartRefusedError) as error:
         raise SystemExit(str(error)) from None
+    except BootstrapError as error:
+        logger.error("refused: %s", error.family)  # noqa: TRY400 - the family is the whole report.
+        raise SystemExit(1) from None
     uvicorn.run(app, host=os.environ.get("INFRAHUB_SYNC_SERVICE_HOST", "127.0.0.1"), port=8000)
 
 

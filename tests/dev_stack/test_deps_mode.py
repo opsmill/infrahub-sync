@@ -202,7 +202,8 @@ def test_dev_deps_starts_core_and_infrahub_then_bootstraps_and_returns(
         "docker compose --profile infrahub --project-name infrahub-sync-dev "
         "-f development/docker-compose.yml up --detach --wait --wait-timeout 420",
         "docker compose --profile infrahub --project-name infrahub-sync-dev "
-        "-f development/docker-compose.yml run --rm --no-deps sync-bootstrap",
+        "-f development/docker-compose.yml run --rm --no-deps sync-api "
+        "python -m infrahub_sync.service.bootstrap",
     ]
     assert not any("--profile sync" in command for command in fake.compose_commands())
     # The image it checks is the one the resolved file names.
@@ -298,6 +299,14 @@ def test_dev_worker_runs_in_the_foreground_against_the_loopback_publications(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_dev_api_starts_no_container(context: Context, fake: FakeDocker) -> None:
+    """Spec 041, FR-019: `dev.api` runs one host process, and names no `sync-bootstrap` container."""
+    _body(dev.dev_api)(context)
+
+    assert fake.compose_commands() == []
+    assert [command for command in fake.commands if "sync-bootstrap" in command] == []
+
+
 def test_the_host_worker_is_given_no_credential_the_shell_exports(
     context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -389,7 +398,7 @@ def test_host_processes_refuse_the_bundled_endpoint_without_the_bundled_store() 
 
 
 def test_the_refusal_does_not_print_the_endpoint() -> None:
-    """An endpoint can carry a user name and password; sync-bootstrap refuses it, and this message never prints it."""
+    """An endpoint can carry a user name and password; the setup refuses it, and this message never prints it."""
     resolved = _without_bundled_store(_resolved(infrahub=True))
     resolved["services"]["sync-worker"]["environment"]["INFRAHUB_SYNC_S3_ENDPOINT_URL"] = (
         "http://leaked-user:leaked-secret@object-store:9000"
@@ -403,7 +412,7 @@ def test_the_refusal_does_not_print_the_endpoint() -> None:
 
 
 def test_an_endpoint_the_url_parser_refuses_is_passed_on_unchanged() -> None:
-    """sync-bootstrap reports a malformed endpoint by name, so the host task passes it on instead of failing first."""
+    """The setup reports a malformed endpoint by name, so the host task passes it on instead of failing first."""
     resolved = _resolved(infrahub=True)
     resolved["services"]["sync-worker"]["environment"]["INFRAHUB_SYNC_S3_ENDPOINT_URL"] = "http://[object-store:9000"
     settings = dev.parse_dev_settings(resolved)
@@ -570,7 +579,7 @@ def test_dev_deps_with_the_sync_preset_starts_the_core_services_only(context: Co
     up, bootstrap = fake.compose_commands()
     assert up.startswith("docker compose --project-name infrahub-sync-dev ")
     assert "--profile" not in up
-    assert bootstrap.endswith(" run --rm --no-deps sync-bootstrap")
+    assert bootstrap.endswith(" run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap")
 
 
 def test_dev_deps_with_the_preview_preset_starts_netbox_and_seeds_infrahub(

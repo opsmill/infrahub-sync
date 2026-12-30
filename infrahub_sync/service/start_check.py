@@ -1,11 +1,14 @@
 """Refuse to start a Sync API or a worker before the bootstrap of its version has run.
 
 The bootstrap records, as its last step, the Sync version and the work pool it set up
-(`bootstrap.py`). The Sync API and the worker read that record when they start, before
-anything else touches the product database, and refuse to start when it is missing or names
-another version or another work pool (spec 018 FR-007b). Under Kubernetes the refused process
-exits non-zero and is restarted with backoff until the bootstrap Job has written the record;
-under Compose, `depends_on` runs the bootstrap first, so the record is already there.
+(`bootstrap.py`). The worker, and a Sync API that an ASGI server starts with
+`uvicorn --factory`, read that record when they start, before anything else touches the product
+database, and refuse to start when it is missing or names another version or another work pool
+(spec 018 FR-007b). Under Kubernetes the refused process exits non-zero and is restarted with
+backoff until the record is written; under Compose, the worker starts after `sync-api` is healthy
+(`depends_on`), and `sync-api` runs the setup before it serves, so the record is already there.
+`python -m infrahub_sync.service.serve` does not use this check: it runs the setup itself when the
+record does not match (`bootstrap.ensure_setup`, spec 041).
 
 The read uses its own plain connection and runs no schema initialization and no column
 migration, so a refused start changes nothing in the database. Nothing here logs a
@@ -17,7 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import structlog
 
@@ -92,6 +95,22 @@ def check_bootstrap_record(
         )
         raise StartRefusedError
     logger.info("bootstrap record matches Sync version %s and work pool %s", expected_version, work_pool)
+
+
+def refuse_later_version(record: BootstrapRecord, sync_version: str) -> NoReturn:
+    """Refuse to start when the bootstrap record names a later Sync version than the installed one (spec 041, FR-005).
+
+    Raises:
+        StartRefusedError: always, after both versions and the command that sets up this version are logged.
+    """
+    logger.error(
+        "refusing to start: the bootstrap record names Sync version %s, which is later than the installed Sync "
+        "version %s. To set up the deployment for the installed version, run "
+        "`python -m infrahub_sync.service.bootstrap`.",
+        record.sync_version,
+        sync_version,
+    )
+    raise StartRefusedError
 
 
 def _read(values: Mapping[str, str], connect: Callable[[Mapping[str, str]], DBAPIConnection]) -> BootstrapRecord | None:

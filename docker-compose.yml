@@ -177,12 +177,12 @@ services:
       retries: 30
       start_period: 20s
 
-  # Creates the product schema, the bucket, the work pool and the Prefect deployment.
-  # Safe to run again. It registers no sync configuration.
-  sync-bootstrap:
+  # On the first start, after an upgrade, and after a change of the object store address, the
+  # bucket or the work pool, creates the product schema, the bucket, the work pool and the
+  # Prefect deployment before it answers. It registers no sync configuration.
+  sync-api:
     image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a8}"
-    restart: "no"
-    command: ["python", "-m", "infrahub_sync.service.bootstrap"]
+    restart: unless-stopped
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully
@@ -191,18 +191,6 @@ services:
         required: false
       prefect-server:
         condition: service_healthy
-    environment:
-      <<: *sync-storage
-    read_only: true
-    volumes: *sync-ca
-    tmpfs: *sync-scratch
-
-  sync-api:
-    image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a8}"
-    restart: unless-stopped
-    depends_on:
-      sync-bootstrap:
-        condition: service_completed_successfully
     environment:
       <<: [*sync-storage, *sync-runtime]
       INFRAHUB_SYNC_SERVICE_HOST: "0.0.0.0"
@@ -250,8 +238,8 @@ services:
       - "--pool"
       - "${INFRAHUB_SYNC_WORK_POOL:-infrahub-sync}"
     depends_on:
-      sync-bootstrap:
-        condition: service_completed_successfully
+      sync-api:
+        condition: service_healthy
     environment:
       <<: [*sync-storage, *sync-runtime]
       PREFECT_WORKER_HEARTBEAT_SECONDS: "${PREFECT_WORKER_HEARTBEAT_SECONDS:-10}"

@@ -19,11 +19,12 @@ if TYPE_CHECKING:
 # Each entry point, and the first step that would build a client after the bundle is in place.
 # For the Sync API, `build_app` installs the bundle itself, so the first step after it is the
 # Prefect UI address check that precedes the first provider. For the worker, it is the
-# bootstrap record check, which opens the first database connection.
+# bootstrap record check, which opens the first database connection. For the bootstrap command, it
+# is the function that runs the setup, which opens its database connection first.
 _ENTRY_POINTS = [
     (serve, "prefect_ui_url_from_environment"),
     (worker, "check_bootstrap_record"),
-    (bootstrap, "_converge"),
+    (bootstrap, "_run_setup"),
 ]
 _IDS = ["serve", "worker", "bootstrap"]
 

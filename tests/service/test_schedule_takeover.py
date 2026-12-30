@@ -27,6 +27,7 @@ from tests.service.schedule_fixtures import (
     ScheduleApi,
     restarted,
     schedule_api,
+    started,
     sync_configuration,
 )
 
@@ -45,7 +46,7 @@ def _restart_without_owner(api: ScheduleApi) -> ScheduleApi:
     """Disable the owner's account, start a new API process and run the step of its start."""
     api.disable("owner")
     again = restarted(api)
-    with again.client:
+    with started(again.client, again.schedules):
         pass
     return again
 

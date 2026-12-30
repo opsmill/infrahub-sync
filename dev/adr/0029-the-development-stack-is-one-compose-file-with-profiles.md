@@ -1,7 +1,7 @@
 # 29. The development stack is one Compose file with profiles, run by one `dev` namespace
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
-**Date**: 2026-10-22, amended 2026-11-17 (see [Amendment, 2026-11-17](#amendment-2026-11-17-presets-decide-the-profiles)), 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed)), and 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-demo-preset-and-the-dockerfile-path))
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) and [ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md)
+**Date**: 2026-10-22, amended 2026-11-17 (see [Amendment, 2026-11-17](#amendment-2026-11-17-presets-decide-the-profiles)), 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed)), 2026-12-16 (see [Amendment, 2026-12-16](#amendment-2026-12-16-the-demo-preset-and-the-dockerfile-path)), and 2026-12-30 (see [Amendment, 2026-12-30](#amendment-2026-12-30-the-sync-api-runs-the-setup))
 **Source**: `dev/specs/archive/008-prefect-from-sync-image/research.md` (R5, R6, R7),
 `dev/specs/archive/008-prefect-from-sync-image/spec.md` (D-6, D-8, D-9, D-10, D-12)
 
@@ -109,3 +109,11 @@ of these that applies:
   `tasks/dev.py`).
 
 The body above is unchanged.
+
+## Amendment, 2026-12-30: the Sync API runs the setup
+
+[ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md) removes the service `sync-bootstrap` from `development/docker-compose.yml`. `sync-api` and `sync-worker`
+have the `sync` profile, and `sync-api` runs the setup when it starts. `dev.deps` starts no Sync API: it runs
+the setup with `python -m infrahub_sync.service.bootstrap` in a one-off container of `sync-api`. `dev.api`
+runs no setup and only checks the bootstrap record. The body above is unchanged; where it names
+`sync-bootstrap`, this amendment takes precedence.

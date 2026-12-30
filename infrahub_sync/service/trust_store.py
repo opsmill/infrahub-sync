@@ -1,7 +1,7 @@
 """Trust the operator's CA certificates next to the public roots, in every Sync process.
 
 A Compose deployment mounts the directory `INFRAHUB_SYNC_CA_CERTIFICATES` names, read-only,
-at `INFRAHUB_SYNC_CA_DIRECTORY` in `sync-bootstrap`, `sync-api` and `sync-worker`. Each
+at `INFRAHUB_SYNC_CA_DIRECTORY` in `sync-api` and `sync-worker`. Each
 process calls `install_custom_ca_bundle()` first, before any client exists. It writes one
 bundle -- the public roots `certifi` ships, then the operator's files -- to the process's
 scratch directory, and points the trust variables every client library reads at it:

@@ -4,8 +4,9 @@
 A schedule is stored in the product store. Prefect holds its cadence as one schedule of the
 service deployment, with the identifier of the Sync schedule as its slug (spec 021, research R1).
 The store is written first and Prefect second. One step, `match_prefect_schedules`, makes the
-schedules of the deployment match the stored schedules. It runs after each schedule request, when
-the API process starts, and at the end of the bootstrap job (research R13).
+schedules of the deployment match the stored schedules. It runs after each schedule request, in the
+background after the API process starts, and at the end of the bootstrap command (research R13).
+The requests that wait for a match share the next one (`ScheduleService._failed_match`).
 
 Idempotency (spec 037, research R5): a request that writes the schedule stores its answer and its
 accepted event in the transaction of the write, with a body built from the written row, which says
@@ -76,6 +77,7 @@ from .events import SCHEDULE_START, SCHEDULE_STOPPED, schedule_decision_type, sc
 from .failure_cause import ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
 from .models import EmittedSchedulePage, EmittedScheduleResource, ScheduleNextStarts
 from .orchestration import (
+    DeploymentMissingError,
     DeploymentSchedule,
     ObservedDeploymentSchedule,
     OrchestrationUnavailableError,
@@ -116,23 +118,27 @@ _SAVE_ATTEMPTS: Final = 3
 # The refusal of a schedule that names a configuration version with an error finding for the
 # active version of its adapter (spec 031, FR-026b).
 SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER: Final = "schedule-version-not-valid-for-adapter"
-# How many times the start of the API process runs its stop step when the store fails, and the
-# wait in seconds between two attempts.
+# How many times one attempt of the start of the API process runs its stop step when the store fails,
+# and the wait in seconds between two of these runs.
 _STOP_ATTEMPTS: Final = 3
 _STOP_RETRY_SECONDS: float = 2.0
 _MATCH_PAGE_SIZE: Final = 200
+# The latest moment of the next match. It can come earlier: the application repeats a failed match of its start
+# (`app._schedule_match_loop`), and the liveness loop runs one (`ScheduleService.match_paused_schedules`).
+_MATCHED_AGAIN: Final = "again at the latest at the next change to a schedule or at a restart of the Sync API"
 _UNAVAILABLE_MESSAGE: Final = (
     "the schedule is stored, and the task manager could not be reached; the Sync API matches the task "
-    "manager to the stored schedules again at the next change to a schedule or at a restart of the Sync API"
+    f"manager to the stored schedules {_MATCHED_AGAIN}"
 )
 # The same answer when the product database failed while the task manager was matched to the stored
 # schedules: the task manager was not the dependency that failed.
 _STORE_UNAVAILABLE_MESSAGE: Final = (
     "the schedule is stored, and the product database failed while the task manager was matched to the "
-    "stored schedules; the Sync API matches them again at the next change to a schedule or at a restart "
-    "of the Sync API"
+    f"stored schedules; the Sync API matches them {_MATCHED_AGAIN}"
 )
-_MatchFailure = Literal["orchestration", "product-store"]
+_MatchFailure = Literal["orchestration", "deployment-missing", "product-store"]
+# What an operator runs when Prefect holds no service deployment (spec 041, FR-014 and FR-015).
+_BOOTSTRAP_COMMAND: Final = "python -m infrahub_sync.service.bootstrap"
 # What a stopped schedule needs before a resume is accepted, by the reason it stopped for.
 _RESUME_ACTIONS: Final = {
     "owner-not-found": (
@@ -207,6 +213,37 @@ def _cadence_code(error: schedule_cadence.InvalidCadenceError) -> str:
     return "schedule-cron-invalid" if error.field == "cron" else "schedule-timezone-invalid"
 
 
+@dataclass(frozen=True)
+class _FailedMatch:
+    """A match that failed, or that the start skipped because its stop step failed: what failed, and its log line.
+
+    ``error_class`` is the class name only, because the text of a provider error can hold an
+    address. ``unexpected`` marks an error that is neither one of the task manager nor one of the
+    product store.
+    """
+
+    failure: _MatchFailure
+    event: str
+    error_class: str | None
+    unexpected: bool = False
+
+    def write(self, step: str, *, repeated: bool = False) -> None:
+        """Write the log line; for a missing deployment, it names the command that creates it.
+
+        An unexpected error and a failure of the product store are logged at error level, and a
+        task manager that could not be reached, or that holds no service deployment, as a warning.
+        With ``repeated``, for a failure equal to the one before it, the line is a debug line.
+        """
+        if repeated:
+            log = logger.debug
+        elif self.unexpected or self.failure == "product-store":
+            log = logger.error
+        else:
+            log = logger.warning
+        command = {"command": _BOOTSTRAP_COMMAND} if self.failure == "deployment-missing" else {}
+        log(self.event, step=step, error_class=self.error_class, **command)
+
+
 class _StopRequiredError(Exception):
     """A resume found a reason that stops the schedule instead; the request stores the stop, then refuses."""
 
@@ -256,6 +293,10 @@ async def match_prefect_schedules(projection: ProductProjection, orchestration: 
     this call, a start within that minute gets no flow run. A failure of this call is logged and
     not raised: the schedules match, and Prefect's scheduler creates the flow runs at its next loop.
 
+    The calls to the store are synchronous, so the step lets the other tasks of the event loop run
+    before each stored schedule. A change that such a task saves is not lost: `_match_one` reads the
+    schedule again.
+
     Raises:
         OrchestrationUnavailableError: Prefect could not be reached.
         ProductStoreProviderError: The store failed to record the match of a schedule.
@@ -265,6 +306,7 @@ async def match_prefect_schedules(projection: ProductProjection, orchestration: 
     failures: list[OrchestrationUnavailableError | ProductStoreProviderError] = []
     changed = False
     for current in stored:
+        await asyncio.sleep(0)
         try:
             changed |= await _match_one(projection, orchestration, current, held.pop(current.schedule_id, None))
         except (OrchestrationUnavailableError, ProductStoreProviderError) as error:
@@ -500,6 +542,15 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         # Read again at each use, so the list holds the values registered in the current request.
         self._secrets = LiveSecretValues((*collect_secret_values(), *secrets))
         self._clock = clock
+        # The failure of the last attempt of `start`, or ``None`` when it succeeded or none ran.
+        self._start_failure: _FailedMatch | None = None
+        # Held by the one match that runs: the background match of the start, a schedule request or the liveness loop.
+        self._match_lock = asyncio.Lock()
+        # Each caller of a match takes the next number when it arrives. The last match that ended is the match of
+        # the callers up to `_matched_callers`, and `_last_match` is its failure, or ``None`` when it succeeded.
+        self._callers = 0
+        self._matched_callers = 0
+        self._last_match: _FailedMatch | None = None
 
     # ------------------------------------------------------------------
     # Reads
@@ -876,39 +927,60 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     # ------------------------------------------------------------------
 
     async def match_paused_schedules(self) -> None:
-        """Reconcile worker-initiated pauses after the transaction recording the skipped start."""
+        """Make Prefect match the store when a paused schedule is not recorded as synced, whatever the cause.
+
+        The liveness loop calls this method in each of its iterations. A paused schedule is not
+        synced when, for example, the match of its pause request failed. The match contains every
+        stored schedule, and not only the paused ones.
+        """
         pending = self._projection.list_schedules(ScheduleFilters(state="paused", prefect_synced=False), limit=1)
         if pending.items:
             await self._matched(step="worker-pause")
 
-    async def start(self) -> None:
-        """Run the step of the start of the API process; it never stops the process from starting.
+    async def start(self) -> _FailedMatch | None:
+        """Run one attempt of the step of the start of the API process; return its failure, or ``None``.
 
         The step stops each active schedule whose owner's account is disabled or deleted, and
         writes the event of each stop. It then makes the Prefect schedules match the stored
-        schedules. When Prefect or the product store fails, the failure is logged and the
-        schedules that Prefect does not hold keep ``prefect_synced`` false.
+        schedules. When Prefect or the product store fails, the schedules that Prefect does not
+        hold keep ``prefect_synced`` false. The application runs the step again until an attempt
+        succeeds (spec 041, FR-014).
+
+        A failure that differs from the one of the attempt before is logged at the level that
+        `_FailedMatch.write` gives it, and a repeated one at debug level. One INFO line reports the
+        success after a failure.
+        """
+        try:
+            failed = await self._stop_then_match()
+        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            # An error of the stop step that is not one of the store: the next attempt repeats the step.
+            failed = _FailedMatch("product-store", "schedules.stop_failed", type(error).__name__, unexpected=True)
+        before, self._start_failure = self._start_failure, failed
+        if failed is not None:
+            failed.write("start", repeated=failed == before)
+        elif before is not None:
+            logger.info("schedules.matched_after_failure", step="start")
+        return failed
+
+    async def _stop_then_match(self) -> _FailedMatch | None:
+        """Stop the schedules that cannot run, then make Prefect match the store; return the failure, or ``None``.
 
         A store error of the stop step is tried again ``_STOP_ATTEMPTS`` times in all, with a
-        wait between the attempts. When every attempt fails, the error is logged and the match
-        is skipped, so Prefect does not turn on a schedule that should be stopped. The worker
-        checks the owner's account before each scheduled run as well.
+        wait between the attempts. When every attempt fails, the match is skipped, so Prefect
+        does not turn on a schedule that should be stopped. The worker checks the owner's account
+        before each scheduled run as well.
         """
         for attempt in range(1, _STOP_ATTEMPTS + 1):
             try:
-                self._stop_schedules_that_cannot_run()
+                await self._stop_schedules_that_cannot_run()
                 break
             except ProductStoreProviderError:
                 if attempt == _STOP_ATTEMPTS:
-                    logger.error(  # noqa: TRY400 - the class only: the text of a store error can hold an address.
-                        "schedules.stop_failed", step="start", attempts=attempt, error_class="ProductStoreProviderError"
-                    )
-                    return
-                logger.warning(
-                    "schedules.stop_retried", step="start", attempt=attempt, error_class="ProductStoreProviderError"
-                )
+                    return _FailedMatch("product-store", "schedules.stop_failed", "ProductStoreProviderError")
+                log = logger.warning if self._start_failure is None else logger.debug
+                log("schedules.stop_retried", step="start", attempt=attempt, error_class="ProductStoreProviderError")
                 await asyncio.sleep(_STOP_RETRY_SECONDS)
-        await self._matched(step="start")
+        return await self._failed_match()
 
     def _owner_missing(self, schedule: ScheduleRecord) -> bool:
         """Return whether the owner of the schedule is disabled or deleted now (``owner-not-found``)."""
@@ -920,8 +992,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             return "owner-not-found"
         return None
 
-    def _stop_schedules_that_cannot_run(self) -> None:
+    async def _stop_schedules_that_cannot_run(self) -> None:
+        """Stop each active schedule whose owner's account is disabled or deleted.
+
+        The other tasks of the event loop run before each schedule, as in `match_prefect_schedules`.
+        A schedule that such a task changed is skipped, and the next start checks it again.
+        """
         for schedule in _all_schedules(self._projection, ScheduleFilters(state="active")):
+            await asyncio.sleep(0)
             reason = self._stop_reason(schedule)
             if reason is None:
                 continue
@@ -964,25 +1042,54 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         """Make Prefect match the store; return ``None``, or which dependency failed.
 
         The schedule is stored before this step, so the request must still save its answer and
-        its event, and the API process must still start, whatever the step raises. A task
-        manager that could not be reached is logged as a warning. A store error, which is not a
-        failure of the task manager, is logged apart at error level. Any other error is
-        unexpected: it is logged at error level with its class. Only the class name of a
-        failure is logged, because the text of a provider error can hold an address.
+        its event, whatever the step raises. The failure is logged at the level that
+        `_FailedMatch.write` gives it, with a store error apart from a failure of the task manager.
         """
+        failed = await self._failed_match()
+        if failed is None:
+            return None
+        failed.write(step)
+        return failed.failure
+
+    async def _failed_match(self) -> _FailedMatch | None:
+        """Make Prefect match the store; return the failure, which the caller logs, or ``None``.
+
+        One match at a time runs in a process. Without this order, two matches could both find a
+        schedule missing in Prefect. Prefect refuses the second create, and that match would record
+        the schedule as not synced after the first match recorded it as synced. A match of another
+        process, such as the bootstrap command, can still run at the same time.
+
+        The callers that arrive during a match share the next one, so at most one match runs and one
+        waits, whatever the number of callers. Each caller stores its change before it calls this
+        method, and a match reads the store after it starts. A match that starts after a caller
+        arrived therefore contains its change, and the match that runs when the caller arrives may
+        not. A match that is cancelled is the match of no caller, and the next caller runs its own.
+        """
+        self._callers += 1
+        caller = self._callers
+        async with self._match_lock:
+            if caller <= self._matched_callers:
+                return self._last_match
+            # The match reads the store before any other task runs, so it contains the changes of these callers.
+            arrived = self._callers
+            failed = await self._run_match()
+            self._matched_callers, self._last_match = arrived, failed
+            return failed
+
+    async def _run_match(self) -> _FailedMatch | None:
+        """Run one match, and return its failure, or ``None``."""
         try:
             await match_prefect_schedules(self._projection, self._orchestration)
+        except DeploymentMissingError as error:
+            return _FailedMatch("deployment-missing", "schedules.deployment_missing", error.error_class)
         except OrchestrationUnavailableError as error:
-            logger.warning("schedules.match_failed", step=step, error_class=error.error_class)
-            return "orchestration"
+            return _FailedMatch("orchestration", "schedules.match_failed", error.error_class)
         except ProductStoreProviderError:
-            logger.error("schedules.match_store_failed", step=step, error_class="ProductStoreProviderError")  # noqa: TRY400 - the class only.
-            return "product-store"
+            return _FailedMatch("product-store", "schedules.match_store_failed", "ProductStoreProviderError")
         except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             # The last boundary of the step: a driver error of the local store or a fault of
             # this code must not stop the answer of a stored request or the start of the API.
-            logger.error("schedules.match_failed", step=step, error_class=type(error).__name__)  # noqa: TRY400 - the class only.
-            return "orchestration"
+            return _FailedMatch("orchestration", "schedules.match_failed", type(error).__name__, unexpected=True)
         return None
 
     def _unavailable(self, failure: _MatchFailure, mutation_id: str) -> ServiceAPIError:

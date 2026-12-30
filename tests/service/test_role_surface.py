@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 from collections import Counter
+from threading import Event
 from typing import get_args
 from unittest.mock import Mock, call
 
@@ -14,6 +14,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
 from fastapi.routing import iter_route_contexts
+from fastapi.testclient import TestClient
 
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import StoreAccountResolver
@@ -25,6 +26,7 @@ from infrahub_sync.service.route_permissions import DECLARED_ROUTES
 from infrahub_sync.service.schedules import ScheduleService
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.worker import ServiceProcessJobConfiguration, ServiceProcessWorker
+from tests.service.schedule_fixtures import started
 
 # Include hidden routes and framework routes, which clients can reach without OpenAPI.
 HTTP_OPERATIONS = {
@@ -176,19 +178,19 @@ def test_internal_execution_entry_points() -> None:
     }
 
 
-@pytest.mark.asyncio
-async def test_internal_service_lifespan_callbacks() -> None:
+def test_internal_service_lifespan_callbacks() -> None:
     """Track every schedule and liveness operation started by the API process itself."""
-    tick = asyncio.Event()
+    tick = Event()
     schedules = Mock(spec=ScheduleService)
+    schedules.start.return_value = None
     reconciler = Mock(spec=RunLivenessReconciler)
     reconciler.reconcile_once.side_effect = tick.set
     reconciler.cadence_seconds = 60
     application = create_app(
         Mock(spec=RunService), Mock(spec=StoreAccountResolver), reconciler=reconciler, schedules=schedules
     )
-    async with application.router.lifespan_context(application):
-        await asyncio.wait_for(tick.wait(), timeout=5)
+    with started(TestClient(application), schedules):
+        assert tick.wait(timeout=5)
 
     assert schedules.method_calls == [call.start(), call.match_paused_schedules()]
     assert reconciler.method_calls == [call.reconcile_once()]

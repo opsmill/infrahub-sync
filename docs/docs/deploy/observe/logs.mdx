@@ -126,10 +126,12 @@ docker compose logs --no-color --tail 200 sync-worker
 ```
 
 The services are `sync-api`, `sync-worker`, `prefect-server`, `postgres` and `object-store`.
-`object-store` exists only when `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE` is not `0`. The one-time start-up
-jobs `db-bootstrap` and `sync-bootstrap` have logs too. A start that Infrahub Sync refuses is logged by
-the service that refused it; for example, `sync-api` logs the message about an invalid
-`INFRAHUB_SYNC_PREFECT_UI_URL`.
+`object-store` exists only when `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE` is not `0`. The one-time jobs
+`db-bootstrap` and `object-store-init` have logs too. The log of `sync-api` holds the lines of the setup,
+which `sync-api` runs when it starts
+([When the Sync API sets up the deployment](../install/install.mdx#setup-at-the-start)). A start that
+Infrahub Sync refuses is logged by the service that refused it; for example, `sync-api` logs the message
+about an invalid `INFRAHUB_SYNC_PREFECT_UI_URL`.
 
 </TabItem>
 <TabItem value="kubernetes" label="Kubernetes">
@@ -154,15 +156,21 @@ kubectl -n infrahub-sync logs <pod name> --previous
 
 ### Format of the lines of Infrahub Sync
 
-Outside a sync, Infrahub Sync prints its lines as text on standard error, in this form, and not as
-JSON:
+The Sync API prints the lines of Infrahub Sync as text on standard error, in this form, and not as JSON:
 
 ```text
 LEVEL | infrahub-sync | event key=value
 ```
 
-A line that Prefect handles, which includes the lines of a running sync, uses the format that Prefect
-configures. Check the format of the lines you read before you send them to another tool.
+These lines use the format that Prefect configures, which starts with a time:
+
+- the lines of the worker, which include the lines of a running sync;
+- the lines that Prefect and other libraries write in the Sync API;
+- the output of the [repair command](../troubleshoot.mdx#create-missing-objects-again).
+
+The web server of the Sync API prints its start and each request in a format of its own, for example
+`INFO:     Application startup complete.` Check the format of the lines you read before you send them to
+another tool.
 {/* TODO: the exact format of the lines of a running sync in the container log of the worker is not documented. The maintainers of Infrahub Sync can supply it. */}
 
 ## Credential values in logs

@@ -3,15 +3,15 @@ title: Choose Docker Compose or Kubernetes
 description: Compare installing Infrahub Sync with Docker Compose on one server and with a Helm chart in a Kubernetes cluster.
 ---
 
-Infrahub Sync runs as a set of services. The Sync API, the worker, the Prefect server and the `sync-bootstrap` job run from the Infrahub Sync container image, and PostgreSQL and object storage run from their own images. You install the set on one server with Docker Compose, or into one namespace of a Kubernetes cluster with the `infrahub-sync` Helm chart. Choose Docker Compose to evaluate Infrahub Sync, or to run it for a team on one host, with no source checkout and no Python environment on the host. Choose Kubernetes when your team already runs its services in a cluster and wants Infrahub Sync there.
+Infrahub Sync runs as a set of services. The Sync API, the worker and the Prefect server run from the Infrahub Sync container image, and PostgreSQL and object storage run from their own images. You install the set on one server with Docker Compose, or into one namespace of a Kubernetes cluster with the `infrahub-sync` Helm chart. Choose Docker Compose to evaluate Infrahub Sync, or to run it for a team on one host, with no source checkout and no Python environment on the host. Choose Kubernetes when your team already runs its services in a cluster and wants Infrahub Sync there.
 
 {/* TODO: the situation that makes a team choose one installation over the other is reasoned from the plan, not sourced. The product owner can confirm it. Source: plan line 2712. */}
 
 ## What every installation runs
 
-Every installation runs the Sync API, the worker, a Prefect server, PostgreSQL and S3-compatible object storage. The Sync API, the worker, the Prefect server and the start-up job run the Sync image. PostgreSQL and the object store run their own images. You connect to the Sync API with the `infrahub-sync` CLI or the web interface.
+Every installation runs the Sync API, the worker, a Prefect server, PostgreSQL and S3-compatible object storage. The Sync API, the worker and the Prefect server run the Sync image. PostgreSQL and the object store run their own images. You connect to the Sync API with the `infrahub-sync` CLI or the web interface.
 
-On the first start, a start-up job creates the databases and their roles, the product schema, the bucket, the group of workers and the Prefect deployment. The Sync API and the worker start after it. [What the Compose file runs](./install.mdx#get-the-file) lists the services of the Compose installation.
+On the first start of a Compose installation, a short-lived job creates the databases and their roles. The Sync API then creates the product schema, the bucket, the Prefect work pool and the Prefect deployment, and the worker starts after it. On Kubernetes, a bootstrap Job from the Sync image runs the same setup. [What the Compose file runs](./install.mdx#get-the-file) lists the services of the Compose installation.
 
 ## Compare the two installations
 

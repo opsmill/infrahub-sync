@@ -125,8 +125,11 @@ from infrahub_sync.product_store.store import (
     local_product_projection,
     production_product_projection,
     read_bootstrap_record,
+    read_setup_hash,
     receipt_claim_time,
+    refuse_unusable_database,
     run_apply_progress,
+    write_bootstrap_record,
 )
 from infrahub_sync.product_store.stored_credentials import (
     CredentialIdentifierAllocationError,
@@ -258,6 +261,9 @@ __all__ = (
     "local_product_projection",
     "production_product_projection",
     "read_bootstrap_record",
+    "read_setup_hash",
     "receipt_claim_time",
+    "refuse_unusable_database",
     "run_apply_progress",
+    "write_bootstrap_record",
 )

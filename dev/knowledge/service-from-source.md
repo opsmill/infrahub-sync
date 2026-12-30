@@ -46,18 +46,30 @@ The command validates and applies `infrahub-sync-service/run` through OpsMill Pr
 Extras, then drives the deployment's pull steps to empty. It does not create a work pool
 or start a worker.
 
-Apply the deployment again each time you install a new release, before you start that
-release's Sync API. The deployment records the parameters the service flow accepts, and a
-newer Sync API can send a parameter that is missing from an older deployment's list, such as
-`confirm_left_out`.
+Apply the deployment again each time you install a new release, before that release's Sync API
+serves. The Sync API or the bootstrap command of the new release does this as part of the setup
+described below. A release can change the definition of the deployment, which
+`deployment_definition()` in `infrahub_sync/service/deploy.py` holds: the entry point of the flow,
+the tags and the pull steps. It holds no list of the parameters that the flow accepts.
 
-The Sync API and the worker also read a bootstrap record when they start, and refuse to start
-until it names their Sync version and work pool. `python -m infrahub_sync.service.deploy` does
-not write that record. To write it, run `python -m infrahub_sync.service.bootstrap` with the
-same database, object store and Prefect settings as the Sync API. It creates the bucket and the
-work pool when they are missing, applies this deployment, initializes the product schema, and
-writes the record as its last step. Run it again each time you install a new release or change
-the work pool.
+The setup creates the bucket and the work pool when they are missing, initializes the product
+schema, applies this deployment, and writes the bootstrap record as its last step. A Sync API that
+you start with `python -m infrahub_sync.service.serve` runs it before it serves, when the record or
+the hash of the settings does not match. It refuses to start when the record names a later Sync
+version.
+[When the Sync API sets up the deployment](../../docs/docs/deploy/install/install.mdx#setup-at-the-start)
+lists the settings that the hash covers, and
+[ADR 0077](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md)
+gives the reasons.
+
+The worker, and a Sync API that you start with `uvicorn --factory`, as `dev.api` does, never run the
+setup. They read the bootstrap record when they start, and refuse to start until it names their Sync
+version and work pool. `python -m infrahub_sync.service.deploy` does not write that record. To run
+the setup without `infrahub_sync.service.serve`, run `python -m infrahub_sync.service.bootstrap` with
+the same database, object store and Prefect settings as the Sync API. It runs the whole setup
+whatever the record holds, and then makes the Prefect schedules match the stored ones. When no process
+of your deployment runs `infrahub_sync.service.serve`, run the command again each time you install a
+new release or change the work pool.
 
 The deployment's entrypoint is the installed module path
 `infrahub_sync.service.flow.service_sync_run`. A worker resolves it by importing the
@@ -69,8 +81,9 @@ worker.
 
 ## Start service workers
 
-Start each worker through the service entry point. The work pool must already exist, and the
-bootstrap of this release must have written its record for this work pool:
+Start each worker through the service entry point. The work pool must already exist, and a setup
+of this release must have written the bootstrap record for this work pool. So first
+[start the Sync API](#start-the-api), or run the bootstrap command:
 
 ```bash
 python -m infrahub_sync.service.worker \
@@ -157,6 +170,12 @@ export INFRAHUB_SYNC_SERVICE_HOST="127.0.0.1"
 export INFRAHUB_SYNC_SERVICE_WORK_POOL="sync-process-pool"
 python -m infrahub_sync.service.serve
 ```
+
+When the deployment is not set up for this Sync version and these settings, the command first runs the
+setup, which needs `INFRAHUB_SYNC_SERVICE_WORK_POOL`. When a step of the setup fails, the command logs
+`refused: <name>` and exits with status 1.
+[Failures of the setup at the start of the Sync API](../../docs/docs/deploy/troubleshoot.mdx#failures-of-the-setup-at-the-start-of-the-sync-api)
+gives the action for each name.
 
 :::warning A product database created by an earlier version is not upgraded
 

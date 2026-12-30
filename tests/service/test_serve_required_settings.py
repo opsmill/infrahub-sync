@@ -42,7 +42,7 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setenv(ENCRYPTION_KEY_ENV, KEY)
     monkeypatch.setenv(WORKER_TOKEN_ENV, WORKER_TOKEN)
     monkeypatch.delenv(ADMIN_ACCOUNT_TOKEN_ENV, raising=False)
-    monkeypatch.setattr(serve, "build_service", lambda: events.append("built") or "application")
+    monkeypatch.setattr(serve, "build_service", lambda **_options: events.append("built") or "application")
     monkeypatch.setattr(serve.uvicorn, "run", lambda *_args, **_kwargs: events.append("served"))
     return events
 

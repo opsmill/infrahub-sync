@@ -499,6 +499,52 @@ def test_no_page_names_the_removed_status_route() -> None:
     assert naming == []
 
 
+# Spec 041: the Sync API sets up its own deployment, and no container runs the setup before it.
+UPGRADE_PAGE = DOCS / "deploy" / "maintain" / "upgrade.mdx"
+# The bootstrap Job of the Helm chart, `infrahub-sync-bootstrap-<hash>`, is another thing and stays.
+REMOVED_SERVICE = re.compile(r"(?<![\w-])sync-bootstrap\b")
+REPAIR_COMMAND = "docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap"
+
+
+def passages_naming_the_removed_service(path: Path) -> list[str]:
+    """Return each paragraph, list or table of the page that names the service that ran the setup."""
+    passages = re.split(r"\n[ \t]*\n", path.read_text(encoding="utf-8"))
+    return [passage for passage in passages if REMOVED_SERVICE.search(passage)]
+
+
+@pytest.mark.parametrize("path", [TROUBLESHOOTING, UPGRADE_PAGE], ids=lambda path: path.name)
+def test_the_page_gives_the_repair_command_word_for_word(path: Path) -> None:
+    """Compose no longer creates a missing object again at each `up`, so an operator needs this command."""
+    assert REPAIR_COMMAND in shell_lines(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    "sign",
+    [
+        pytest.param(r"`Work pool 'infrahub-sync' not found!`", id="worker-log"),
+        pytest.param(r"`status`[^.|]*`unhealthy`[^.|]*`workers\.state`[^.|]*`unknown`", id="health-report"),
+    ],
+)
+def test_the_troubleshooting_page_shows_the_signs_of_a_lost_prefect_database(sign: str) -> None:
+    """No line of the Sync API reports the loss while it runs, so the page names what an operator can view."""
+    assert re.search(sign, TROUBLESHOOTING.read_text(encoding="utf-8")) is not None
+
+
+@pytest.mark.parametrize("path", sorted(DOCS.rglob("*.md*")), ids=lambda path: str(path.relative_to(DOCS)))
+def test_no_page_names_the_service_that_ran_the_setup(path: Path) -> None:
+    """The release notes of 3.0.0a8 keep the name, and the upgrade page says how to remove its container."""
+    naming = passages_naming_the_removed_service(path)
+    if path.name == "release-3_0_0a8.mdx":
+        assert naming, "the release notes of 3.0.0a8 describe that release and keep the name"
+        return
+    if path == UPGRADE_PAGE:
+        assert len(naming) == 1, naming
+        assert "--remove-orphans" in naming[0]
+        return
+
+    assert naming == []
+
+
 def test_the_install_page_fetches_the_file_from_the_release_tag() -> None:
     """A clean host needs the file and nothing else: no archive to extract, no image to load."""
     quickstart = INSTALL_PAGE.read_text(encoding="utf-8")

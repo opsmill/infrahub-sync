@@ -341,6 +341,9 @@ CREATE TABLE IF NOT EXISTS bootstrap_record (
     record_id INTEGER PRIMARY KEY CHECK (record_id = 1), sync_version TEXT NOT NULL,
     work_pool TEXT NOT NULL, completed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS setup_hash (
+    record_id INTEGER PRIMARY KEY CHECK (record_id = 1), inputs_sha256 TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schedules (
     schedule_id TEXT PRIMARY KEY, name TEXT NOT NULL, config_id TEXT NOT NULL,
     registry_version INTEGER NOT NULL, cron TEXT NOT NULL, timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -559,7 +562,7 @@ _COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
 }
 _SELECT_SQLITE_TABLE_COLUMNS = "SELECT name FROM pragma_table_info(?)"
 _SELECT_POSTGRESQL_TABLE_COLUMNS = (
-    "SELECT column_name FROM information_schema.columns WHERE table_name = ? AND table_schema = current_schema()"
+    "SELECT column_name FROM information_schema.columns WHERE table_name = %s AND table_schema = current_schema()"
 )
 # ``accounts_name_key`` is a plain unique index. SQLite and PostgreSQL both treat two empty
 # (NULL) values as different, so every deleted account can have an empty key while two accounts
@@ -1001,6 +1004,13 @@ ON CONFLICT (record_id) DO UPDATE SET sync_version = EXCLUDED.sync_version,
 work_pool = EXCLUDED.work_pool, completed_at = EXCLUDED.completed_at
 WHERE bootstrap_record.sync_version <> EXCLUDED.sync_version OR bootstrap_record.work_pool <> EXCLUDED.work_pool"""
 _SELECT_BOOTSTRAP_RECORD = "SELECT sync_version, work_pool, completed_at FROM bootstrap_record WHERE record_id = 1"
+_DELETE_BOOTSTRAP_RECORD = "DELETE FROM bootstrap_record WHERE record_id = 1"
+# The hash of the values that the same setup used, also one row at most. It has its own table, because
+# start-up refuses a database whose table lacks a column: with a new column of `bootstrap_record`, it
+# would refuse a database of 3.0.0a8 (spec 041 FR-012 and FR-013).
+_UPSERT_SETUP_HASH = """INSERT INTO setup_hash (record_id, inputs_sha256) VALUES (1, ?)
+ON CONFLICT (record_id) DO UPDATE SET inputs_sha256 = EXCLUDED.inputs_sha256"""
+_SELECT_SETUP_HASH = "SELECT inputs_sha256 FROM setup_hash WHERE record_id = 1"
 # PostgreSQL's `undefined_table`: the bootstrap has never created the product schema here.
 _POSTGRESQL_UNDEFINED_TABLE_CODE = "42P01"
 _UPSERT_CONFIGURATION_BASELINE = """INSERT INTO configuration_baselines (config_id, source_row_counts,
@@ -1434,8 +1444,6 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     def has_pending_artifacts(self, run_id: str) -> bool: ...
 
     def lookup_configuration_baseline(self, config_id: str) -> LookupResult[ConfigurationBaseline]: ...
-
-    def write_bootstrap_record(self, record: BootstrapRecord) -> None: ...
 
     def add_prefect_execution(
         self, run_id: str, link: PrefectExecutionLink, *, receipt_id: str, allocate_attempt: bool = False
@@ -2256,8 +2264,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     # a later refusal would leave the new tables on the earlier database. The
                     # duplicate names would also make the unique index on the configuration
                     # name fail with a message that names no configuration.
-                    self._refuse_earlier_database(cursor)
-                    self._refuse_duplicate_configuration_names(cursor)
+                    refuse_unusable_database(cursor, self._dialect)
                     for statement in _SCHEMA.split(";"):
                         if statement.strip():
                             cursor.execute(statement)
@@ -2280,48 +2287,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     cursor.close()
             finally:
                 connection.close()
-
-    def _refuse_earlier_database(self, cursor: _Cursor) -> None:
-        """Raise when a table of an earlier build lacks a column this build stores, or holds one it removed.
-
-        A table that does not exist yet has no column, and is created whole afterwards. The
-        column names are read from the catalog, so the check changes nothing and aborts no
-        transaction.
-        """
-        statement = _SELECT_SQLITE_TABLE_COLUMNS if self._dialect == "sqlite" else _SELECT_POSTGRESQL_TABLE_COLUMNS
-        missing: dict[str, tuple[str, ...]] = {}
-        for table, required in _COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD.items():
-            cursor.execute(self._sql(statement), (table,))
-            present = {str(row[0]) for row in cursor.fetchall()}
-            absent = tuple(column for column in required if column not in present)
-            if present and absent:
-                missing[table] = absent
-        removed: dict[str, tuple[str, ...]] = {}
-        for table, dropped in _COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD.items():
-            cursor.execute(self._sql(statement), (table,))
-            present = {str(row[0]) for row in cursor.fetchall()}
-            held = tuple(column for column in dropped if column in present)
-            if held:
-                removed[table] = held
-        if missing or removed:
-            raise EarlierProductDatabaseError(missing, removed)
-
-    def _refuse_duplicate_configuration_names(self, cursor: _Cursor) -> None:
-        """Raise when several configurations have the same name; the check changes nothing.
-
-        A database without a ``configurations`` table, or whose table has no ``name`` column,
-        has no configuration name and passes.
-        """
-        statement = _SELECT_SQLITE_TABLE_COLUMNS if self._dialect == "sqlite" else _SELECT_POSTGRESQL_TABLE_COLUMNS
-        cursor.execute(self._sql(statement), ("configurations",))
-        if "name" not in {str(row[0]) for row in cursor.fetchall()}:
-            return
-        cursor.execute(_SELECT_DUPLICATE_CONFIGURATION_NAMES)
-        duplicates: dict[str, list[str]] = {}
-        for name, config_id in cursor.fetchall():
-            duplicates.setdefault(str(name), []).append(str(config_id))
-        if duplicates:
-            raise DuplicateConfigurationNamesError(duplicates)
 
     @staticmethod
     def _ensure_run_listing_indexes(cursor: _Cursor) -> None:
@@ -3377,25 +3342,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 updated_at.isoformat(),
             ),
         )
-
-    def write_bootstrap_record(self, record: BootstrapRecord) -> None:
-        """Replace the one bootstrap record when it names another version or work pool (spec 018 FR-007b)."""
-        connection = self._connect()
-        try:
-            cursor = connection.cursor()
-            try:
-                cursor.execute(
-                    self._sql(_UPSERT_BOOTSTRAP_RECORD),
-                    (record.sync_version, record.work_pool, record.completed_at.isoformat()),
-                )
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
-            finally:
-                cursor.close()
-        finally:
-            connection.close()
 
     def lookup_configuration_baseline(self, config_id: str) -> LookupResult[ConfigurationBaseline]:
         """Return the configuration's durable safety reference, if a write has set one."""
@@ -10711,25 +10657,6 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Return one configuration's durable source-count and full-extract reference."""
         return self._records.lookup_configuration_baseline(config_id)
 
-    def write_bootstrap_record(
-        self, sync_version: str, work_pool: str, *, completed_at: datetime | None = None
-    ) -> BootstrapRecord:
-        """Record the Sync version and work pool the bootstrap set up, replacing a record of another one.
-
-        The bootstrap calls this as its last step. The Sync API and the worker read the record
-        with `read_bootstrap_record` before they start (spec 018 FR-007b). A record that already
-        names this version and work pool is left as it is, with its first completion time, so
-        a repeated bootstrap changes nothing (FR-010). Returns the record as this call asked it
-        to be written.
-        """
-        record = BootstrapRecord(
-            sync_version=sync_version,
-            work_pool=work_pool,
-            completed_at=completed_at or datetime.now(UTC),
-        )
-        self._records.write_bootstrap_record(record)
-        return record
-
     def lookup_artifact(self, run_id: str, artifact_id: str) -> LookupResult[bytes]:
         """Resolve only a published, public, run-owned reference, with explicit unavailability."""
         return self._resolve_artifact(run_id, artifact_id, visibility="public")
@@ -10860,12 +10787,33 @@ def read_bootstrap_record(connection: DBAPIConnection) -> BootstrapRecord | None
     The read is rolled back in every case, so the connection is not left in an aborted
     transaction. The caller owns the connection and closes it.
     """
+    row = _read_setup_row(connection, _SELECT_BOOTSTRAP_RECORD)
+    return None if row is None else _bootstrap_record(row)
+
+
+def _bootstrap_record(row: Sequence[Any]) -> BootstrapRecord:
+    """Return the record that a row holds; pydantic's `ValidationError` when its values are not a record."""
+    return BootstrapRecord.model_validate({"sync_version": row[0], "work_pool": row[1], "completed_at": row[2]})
+
+
+def read_setup_hash(connection: DBAPIConnection) -> str | None:
+    """Return the hash that the last setup stored, or None when the table or its row does not exist.
+
+    The read changes nothing and is rolled back, as `read_bootstrap_record` does. The caller owns
+    the connection and closes it.
+    """
+    row = _read_setup_row(connection, _SELECT_SETUP_HASH)
+    return None if row is None else str(row[0])
+
+
+def _read_setup_row(connection: DBAPIConnection, statement: str) -> Sequence[Any] | None:
+    """Return the one row of a table that the setup writes, or None, and roll the read back."""
     cursor = connection.cursor()
     try:
-        cursor.execute(_SELECT_BOOTSTRAP_RECORD)
+        cursor.execute(statement)
         row = cursor.fetchone()
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        # DB-API drivers share no error base; only an absent table means "no record".
+        # DB-API drivers share no error base; only an absent table means "no row".
         connection.rollback()
         if _is_undefined_table_error(exc):
             return None
@@ -10873,9 +10821,95 @@ def read_bootstrap_record(connection: DBAPIConnection) -> BootstrapRecord | None
     finally:
         cursor.close()
     connection.rollback()
-    if row is None:
-        return None
-    return BootstrapRecord.model_validate({"sync_version": row[0], "work_pool": row[1], "completed_at": row[2]})
+    return row
+
+
+def write_bootstrap_record(
+    connection: DBAPIConnection, record: BootstrapRecord, setup_hash: str, *, placeholder: str = "%s"
+) -> None:
+    """Store the bootstrap record and the hash of the setup in one transaction (spec 041 FR-012).
+
+    A record that already names this version and work pool keeps its first completion time, unless
+    the stored row cannot be read as a record. The hash is replaced in every case. When a statement
+    or the commit fails, both rows stay as they were and the error is raised again. The caller owns
+    the connection and closes it.
+    """
+    cursor = connection.cursor()
+    try:
+        cursor.execute(_SELECT_BOOTSTRAP_RECORD)
+        stored = cursor.fetchone()
+        if stored is not None:
+            try:
+                _bootstrap_record(stored)
+            except ValidationError:
+                # The next statement keeps a row of the same version and work pool, whatever its time holds.
+                cursor.execute(_DELETE_BOOTSTRAP_RECORD)
+        cursor.execute(
+            _UPSERT_BOOTSTRAP_RECORD.replace("?", placeholder),
+            (record.sync_version, record.work_pool, record.completed_at.isoformat()),
+        )
+        cursor.execute(_UPSERT_SETUP_HASH.replace("?", placeholder), (setup_hash,))
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        cursor.close()
+
+
+def refuse_unusable_database(cursor: _Cursor, dialect: Literal["sqlite", "postgresql"]) -> None:
+    """Raise when this build cannot use the database: an earlier build made it, or two configurations share a name.
+
+    Raises `EarlierProductDatabaseError` or `DuplicateConfigurationNamesError`. The checks only
+    read, so a refusal changes nothing. A database without any table passes.
+    """
+    _refuse_earlier_database(cursor, dialect)
+    _refuse_duplicate_configuration_names(cursor, dialect)
+
+
+def _table_columns(cursor: _Cursor, dialect: Literal["sqlite", "postgresql"], table: str) -> set[str]:
+    """Return the column names of one table; a table that does not exist has none."""
+    cursor.execute(_SELECT_SQLITE_TABLE_COLUMNS if dialect == "sqlite" else _SELECT_POSTGRESQL_TABLE_COLUMNS, (table,))
+    return {str(row[0]) for row in cursor.fetchall()}
+
+
+def _refuse_earlier_database(cursor: _Cursor, dialect: Literal["sqlite", "postgresql"]) -> None:
+    """Raise when a table of an earlier build lacks a column this build stores, or holds one it removed.
+
+    A table that does not exist yet has no column, and is created whole afterwards. The
+    column names are read from the catalog, so the check changes nothing and aborts no
+    transaction.
+    """
+    missing: dict[str, tuple[str, ...]] = {}
+    for table, required in _COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD.items():
+        present = _table_columns(cursor, dialect, table)
+        absent = tuple(column for column in required if column not in present)
+        if present and absent:
+            missing[table] = absent
+    removed: dict[str, tuple[str, ...]] = {}
+    for table, dropped in _COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD.items():
+        present = _table_columns(cursor, dialect, table)
+        held = tuple(column for column in dropped if column in present)
+        if held:
+            removed[table] = held
+    if missing or removed:
+        raise EarlierProductDatabaseError(missing, removed)
+
+
+def _refuse_duplicate_configuration_names(cursor: _Cursor, dialect: Literal["sqlite", "postgresql"]) -> None:
+    """Raise when several configurations have the same name; the check changes nothing.
+
+    A database without a ``configurations`` table, or whose table has no ``name`` column,
+    has no configuration name and passes.
+    """
+    if "name" not in _table_columns(cursor, dialect, "configurations"):
+        return
+    cursor.execute(_SELECT_DUPLICATE_CONFIGURATION_NAMES)
+    duplicates: dict[str, list[str]] = {}
+    for name, config_id in cursor.fetchall():
+        duplicates.setdefault(str(name), []).append(str(config_id))
+    if duplicates:
+        raise DuplicateConfigurationNamesError(duplicates)
 
 
 def _is_undefined_table_error(exc: BaseException) -> bool:

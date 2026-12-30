@@ -5,7 +5,7 @@ description: Find which Infrahub Sync service connects to the source system, to 
 
 import ArchitectureDiagram from '../media/architecture.svg';
 
-Infrahub Sync runs as a set of services. The Sync API, the worker, the Prefect server, the `sync-bootstrap` job and the CLI run from the Infrahub Sync container image. PostgreSQL and S3-compatible object storage run from their own images and hold the data that survives a restart. When you plan an installation, use this page to find which container opens connections to the source system and to Infrahub, and which container needs to trust a private certificate authority.
+Infrahub Sync runs as a set of services. The Sync API, the worker, the Prefect server and the CLI run from the Infrahub Sync container image. PostgreSQL and S3-compatible object storage run from their own images and hold the data that survives a restart. When you plan an installation, use this page to find which container opens connections to the source system and to Infrahub, and which container needs to trust a private certificate authority.
 
 ## The services
 
@@ -30,7 +30,7 @@ Infrahub Sync runs as a set of services. The Sync API, the worker, the Prefect s
 
 {/* TODO: a maintainer states whether the page may list accounts, schedules and encrypted credentials as records in the product database. The sources read name only configurations, runs and results (dev/specs/docs/introduction-architecture.md, question 4). */}
 
-**Bootstrap jobs.** Before the Sync API and the worker start, two short-lived jobs run. In Docker Compose, `db-bootstrap` creates the two databases and their owner roles. Then `sync-bootstrap` prepares the product schema, the object storage bucket, the Prefect work pool, the service deployment and the Prefect schedule of each stored schedule, and it records the Infrahub Sync version and the work pool name last. It registers no configuration. The Sync API and the worker stop at start with `refusing to start:` when that record is missing or names another version or work pool.
+**Setup at the start.** In Docker Compose, the short-lived job `db-bootstrap` creates the two databases and their owner roles before the other services use them. When the Sync API starts on an installation that is not set up for its version and settings, it prepares the product schema, the object storage bucket, the Prefect work pool and the service deployment, and it records the Infrahub Sync version, the work pool name and a hash of the settings last. It registers no configuration. When the Sync API serves, it hands each stored schedule to Prefect. The Sync API stops at start with `refusing to start:` when that record names a later version than its own. The worker does so when the record is missing or names another version or work pool. In Kubernetes, the bootstrap Job of the Helm chart runs the same setup. [When the Sync API sets up the deployment](../deploy/install/install.mdx#setup-at-the-start) describes each case.
 
 ## Credentials and certificates
 

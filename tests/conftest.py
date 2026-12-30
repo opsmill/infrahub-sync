@@ -82,7 +82,7 @@ else:
 
 @pytest.fixture(autouse=True)
 def restore_package_log_handlers() -> Iterator[None]:
-    """Remove the handlers a test adds to the `infrahub_sync` logger, and restore its level.
+    """Remove the handlers a test adds to the `infrahub_sync` logger, and restore its level and its propagation.
 
     A test that runs the CLI through `CliRunner` calls `cli._setup_logging`, which adds a
     `StreamHandler` bound to the runner's stderr. The runner closes that stream when the call
@@ -92,6 +92,7 @@ def restore_package_log_handlers() -> Iterator[None]:
     package_logger = logging.getLogger("infrahub_sync")
     handlers = list(package_logger.handlers)
     level = package_logger.level
+    propagate = package_logger.propagate
     yield
     for handler in list(package_logger.handlers):
         if handler not in handlers:
@@ -99,6 +100,9 @@ def restore_package_log_handlers() -> Iterator[None]:
     # `configure_service_logging` and the CLI set the package logger's level; a level left
     # behind would decide which records a later test's `caplog` receives.
     package_logger.setLevel(level)
+    # A test that builds the application of a Sync API process stops the propagation to the root
+    # logger, where `caplog` reads the records of a later test.
+    package_logger.propagate = propagate
 
 
 SAMPLE_ADAPTER_PROJECTS = Path(__file__).parent / "fixtures" / "adapter_projects" / "sample"

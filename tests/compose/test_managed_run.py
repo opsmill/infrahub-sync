@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tasks.smoke_dataset import SHARED_DEVICE_NAME, SMOKE_BRANCH
+from tests.compose.conftest import ADAPTER_UNPACK_ROOT, ADAPTER_VOLUME
 from tests.compose.lifecycle import (
     api_client,
     await_phase,
@@ -38,6 +39,8 @@ pytestmark = pytest.mark.compose
 
 # Where docker-compose.yml mounts the operator's CA certificates (`x-sync-ca`, ADR 0026).
 CA_DIRECTORY = "/etc/infrahub-sync/ca"
+# The netrc file of the package indexes, a read-only secret of the worker and the Sync API (spec 031, T239a).
+NETRC_FILE = "/run/secrets/runtime-netrc"
 
 
 @pytest.fixture(scope="module")
@@ -53,22 +56,30 @@ def destination_url() -> str:
     return f"http://host.docker.internal:{FIXTURE_INFRAHUB_PORT}"
 
 
-def test_the_deployed_worker_container_mounts_only_the_ca_directory(deployment: Deployment) -> None:
+def test_the_deployed_worker_container_shares_no_writable_mount_with_the_sync_api(deployment: Deployment) -> None:
     """Read from the running container, not the file that asked for it.
 
     A resolved Compose model says what was requested; this says what Docker
-    actually gave the process that ran the plan below. ADR 0026 gives the worker
-    one mount: the operator's CA certificates, read-only, which `sync-api` and
-    `sync-bootstrap` share. Anything else, or a writable CA mount, fails.
+    actually gave the process that ran the plan below. The worker has three mounts:
+    the operator's CA certificates (ADR 0026) and the netrc file of the package
+    indexes, both read-only and shared with `sync-api`, and the volume of the
+    installed adapter versions (spec 031, T256), which only the worker mounts.
+    Anything else, or a writable CA mount, fails.
     """
     worker = inspect(deployment.container("sync-worker"))
     api = inspect(deployment.container("sync-api"))
 
-    shapes = [(mount["Type"], mount["Destination"], mount["RW"]) for mount in worker["Mounts"]]
-    assert shapes == [("volume", CA_DIRECTORY, False)], f"the worker container mounts {worker['Mounts']}"
-    assert worker["Mounts"][0]["Name"].endswith("_sync-ca-certificates"), worker["Mounts"][0]["Name"]
-    other_worker_sources = {mount["Source"] for mount in worker["Mounts"] if mount["Destination"] != CA_DIRECTORY}
-    assert other_worker_sources & {mount["Source"] for mount in api["Mounts"]} == set()
+    mounts = {mount["Destination"]: mount for mount in worker["Mounts"]}
+    shapes = {destination: (mount["Type"], mount["RW"]) for destination, mount in mounts.items()}
+    assert shapes == {
+        CA_DIRECTORY: ("volume", False),
+        NETRC_FILE: ("bind", False),
+        ADAPTER_UNPACK_ROOT: ("volume", True),
+    }, f"the worker container mounts {worker['Mounts']}"
+    assert mounts[CA_DIRECTORY]["Name"].endswith("_sync-ca-certificates"), mounts[CA_DIRECTORY]["Name"]
+    assert mounts[ADAPTER_UNPACK_ROOT]["Name"].endswith(f"_{ADAPTER_VOLUME}"), mounts[ADAPTER_UNPACK_ROOT]["Name"]
+    writable = {mount["Source"] for mount in worker["Mounts"] if mount["RW"]}
+    assert writable & {mount["Source"] for mount in api["Mounts"]} == set()
 
 
 def test_the_deployed_worker_has_no_configuration_directory_in_its_environment(

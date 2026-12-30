@@ -11,11 +11,15 @@ empty and an operator registers through the API.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import runpy
+import socket
 import sqlite3
+import time
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -25,7 +29,10 @@ pytest.importorskip("opsmill_prefect_extras")
 
 import httpx
 from botocore.exceptions import ClientError
+from opsmill_prefect_extras import deployments as deployment_library
+from prefect.client.orchestration import get_client as prefect_client
 from prefect.exceptions import ObjectNotFound
+from prefect.settings import PREFECT_API_URL, temporary_settings
 
 from infrahub_sync.product_store import (
     DuplicateArtifactError,
@@ -33,7 +40,7 @@ from infrahub_sync.product_store import (
     local_product_projection,
     read_bootstrap_record,
 )
-from infrahub_sync.service import bootstrap
+from infrahub_sync.service import bootstrap, deploy
 from infrahub_sync.service.bootstrap import (
     PROCESS_POOL_TYPE,
     BootstrapError,
@@ -44,10 +51,11 @@ from infrahub_sync.service.bootstrap import (
 )
 from infrahub_sync.service.compatibility import installed_server_version
 from tests.configuration.validation_configurations import configuration_data
+from tests.service.setup_database import PREFECT_URL, SetupDatabase, replace_setup_database
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
-    from typing import NoReturn
+    from collections.abc import Callable, Coroutine, Iterator
+    from typing import NoReturn, Self
 
     from prefect.client.schemas.actions import WorkPoolCreate
 
@@ -64,6 +72,13 @@ POOL = "infrahub-sync"
 ENDPOINT_CANARY = "http://object-store.internal:9000"
 CREDENTIAL_CANARY = "bootstrap-object-store-canary"
 PROVIDER_CANARY = "provider-endpoint-and-secret-canary"
+
+
+@pytest.fixture(name="database", autouse=True)
+def _database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SetupDatabase]:
+    """The settings that a setup requires, and its sessions on the product database of `_projection`."""
+    with temporary_settings({PREFECT_API_URL: PREFECT_URL}):
+        yield replace_setup_database(monkeypatch, tmp_path / "product" / "product-records.sqlite3")
 
 
 class _Bucket:
@@ -330,7 +345,7 @@ def test_an_invalid_endpoint_stops_bootstrap_before_any_s3_request(
         message = "an S3 client was built"
         raise AssertionError(message)
 
-    monkeypatch.setattr(bootstrap.boto3, "client", no_client)
+    monkeypatch.setattr(bootstrap, "_limited_session", no_client)
 
     with caplog.at_level("ERROR"):
         assert bootstrap.main() == 1
@@ -341,29 +356,52 @@ def test_an_invalid_endpoint_stops_bootstrap_before_any_s3_request(
     assert endpoint not in caplog.text
 
 
-def test_the_store_checks_run_in_order_before_the_work_pool(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Settings, then the bucket, then the create-only check, and only then Prefect.
+def test_the_steps_run_in_the_order_of_the_contract(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, database: SetupDatabase
+) -> None:
+    """The object store, the work pool and the product schema come before the apply, which deletes scheduled runs.
 
-    The schedules of the deployment are handed to Prefect last, after the deployment is applied.
+    The request to create the scheduled runs follows the apply directly. The lock covers these steps,
+    and not the match of the schedules.
     """
-    events: list[str] = []
-    monkeypatch.setattr(bootstrap.boto3, "client", lambda *_arguments, **_settings: _Bucket())
+    events = database.events
+
+    def schema(**_connect: object) -> ProductProjection:
+        events.append("schema")
+        return _projection(tmp_path)
+
+    monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket())
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: events.append("settings"))
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: events.append("bucket") or False)
     monkeypatch.setattr(bootstrap, "check_create_only", lambda *_arguments: events.append("create-only"))
     monkeypatch.setattr(bootstrap, "_required", lambda _name: "present")
-    monkeypatch.setattr(bootstrap, "apply_deployment", lambda: events.append("deployment") or 0)
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: _projection(tmp_path))
+    monkeypatch.setattr(bootstrap, "apply_deployment", lambda **_limit: events.append("deployment") or 0)
+    monkeypatch.setattr(bootstrap, "service_product_projection", schema)
 
-    def finish(coroutine: Coroutine[object, object, bool]) -> bool:
-        events.append({"_converge_pool": "pool", "_match_schedules": "schedules"}[coroutine.__name__])
-        coroutine.close()
-        return False
+    def prefect_step(event: str) -> Callable[..., Coroutine[object, object, bool]]:
+        async def answer(*_arguments: object) -> bool:  # noqa: RUF029 - replaces a coroutine function.
+            events.append(event)
+            return False
 
-    monkeypatch.setattr(bootstrap.asyncio, "run", finish)
+        return answer
+
+    monkeypatch.setattr(bootstrap, "_converge_pool", prefect_step("pool"))
+    monkeypatch.setattr(bootstrap, "_create_scheduled_runs", prefect_step("scheduled runs"))
+    monkeypatch.setattr(bootstrap, "_match_schedules", prefect_step("schedules"))
 
     assert bootstrap.main() == 0
-    assert events == ["settings", "bucket", "create-only", "pool", "deployment", "schedules"]
+    assert events == [
+        "settings",
+        "locked",
+        "bucket",
+        "create-only",
+        "pool",
+        "schema",
+        "deployment",
+        "scheduled runs",
+        "closed",
+        "schedules",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -404,19 +442,19 @@ async def test_a_pool_of_another_type_is_refused_before_anything_is_created() ->
 
 def _converged(monkeypatch: pytest.MonkeyPatch, projection: ProductProjection) -> None:
     """Replace every provider a successful convergence reaches, and nothing else."""
-    monkeypatch.setattr(bootstrap.boto3, "client", lambda *_arguments, **_settings: _Bucket())
+    monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket())
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: True)
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: None)
     monkeypatch.setattr(bootstrap, "check_create_only", lambda *_arguments: None)
     monkeypatch.setattr(bootstrap, "_required", lambda _name: "present")
-    monkeypatch.setattr(bootstrap, "apply_deployment", lambda: 0)
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: projection)
+    monkeypatch.setattr(bootstrap, "apply_deployment", lambda **_limit: 0)
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: projection)
 
-    def finish(coroutine: Coroutine[object, object, bool]) -> bool:
-        coroutine.close()
+    async def finish(*_arguments: object) -> bool:  # noqa: RUF029 - replaces a coroutine function.
         return False
 
-    monkeypatch.setattr(bootstrap.asyncio, "run", finish)
+    for step in ("_converge_pool", "_create_scheduled_runs", "_match_schedules"):
+        monkeypatch.setattr(bootstrap, step, finish)
 
 
 def test_a_cold_bootstrap_leaves_the_registry_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -531,7 +569,7 @@ def test_a_bootstrap_that_fails_before_the_last_step_writes_no_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _converged(monkeypatch, _projection(tmp_path))
-    monkeypatch.setattr(bootstrap, "apply_deployment", lambda: 1)
+    monkeypatch.setattr(bootstrap, "apply_deployment", lambda **_limit: 1)
 
     assert bootstrap.main() == 1
     assert _record(tmp_path) is None
@@ -540,13 +578,12 @@ def test_a_bootstrap_that_fails_before_the_last_step_writes_no_record(
 def test_a_record_that_cannot_be_written_is_a_bootstrap_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    projection = _projection(tmp_path)
-    _converged(monkeypatch, projection)
+    _converged(monkeypatch, _projection(tmp_path))
 
     def refuse(*_arguments: object, **_settings: object) -> NoReturn:
         raise RuntimeError(PROVIDER_CANARY)
 
-    monkeypatch.setattr(projection, "write_bootstrap_record", refuse)
+    monkeypatch.setattr(bootstrap, "write_bootstrap_record", refuse)
 
     with caplog.at_level("ERROR"):
         assert bootstrap.main() == 1
@@ -584,9 +621,10 @@ def test_no_registration_path_is_retained_for_a_configured_deployment() -> None:
     assert retained == [], f"the bootstrap still carries the registration surface: {retained}"
 
 
-def _bootstrap_before_deployment(monkeypatch: pytest.MonkeyPatch) -> None:
+def _bootstrap_before_deployment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Replace the successful steps before deployment without leaking a coroutine."""
-    monkeypatch.setattr(bootstrap.boto3, "client", lambda *_arguments, **_settings: _Bucket())
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: _projection(tmp_path))
+    monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket())
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: False)
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: None)
     monkeypatch.setattr(bootstrap, "check_create_only", lambda *_arguments: None)
@@ -600,12 +638,12 @@ def _bootstrap_before_deployment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_deployment_provider_exception_stays_behind_its_fixed_family(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Provider exception text can contain endpoints and credentials."""
-    _bootstrap_before_deployment(monkeypatch)
+    _bootstrap_before_deployment(monkeypatch, tmp_path)
 
-    def fail_deployment() -> int:
+    def fail_deployment(**_limit: float) -> int:
         raise RuntimeError(PROVIDER_CANARY)
 
     monkeypatch.setattr(bootstrap, "apply_deployment", fail_deployment)
@@ -619,14 +657,14 @@ def test_a_deployment_provider_exception_stays_behind_its_fixed_family(
 
 
 def test_a_failure_running_the_pool_coroutine_stays_behind_the_work_pool_family(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The loop `asyncio.run` owns is part of the provider boundary too.
 
     The asynchronous context's own entry and exit are driven for real at the end of this
     module; this case covers what the stub stands in for, the run call itself.
     """
-    _bootstrap_before_deployment(monkeypatch)
+    _bootstrap_before_deployment(monkeypatch, tmp_path)
 
     def fail(coroutine: Coroutine[object, object, bool]) -> bool:
         coroutine.close()
@@ -669,7 +707,7 @@ class _FailsOnExit:
 
 def _bootstrap_before_the_work_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     """Replace the steps before the pool, leaving `asyncio.run` and the context real."""
-    monkeypatch.setattr(bootstrap.boto3, "client", lambda *_arguments, **_settings: _Bucket())
+    monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket())
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: False)
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: None)
     monkeypatch.setattr(bootstrap, "check_create_only", lambda *_arguments: None)
@@ -784,7 +822,7 @@ def test_another_s3_client_refusal_is_not_reported_as_the_region(
     def refuse(*_arguments: object, **_settings: object) -> NoReturn:
         raise PartialCredentialsError(provider="env", cred_var=PROVIDER_CANARY)
 
-    monkeypatch.setattr(bootstrap.boto3, "client", refuse)
+    monkeypatch.setattr(bootstrap, "_limited_session", lambda: SimpleNamespace(client=refuse))
 
     with caplog.at_level("ERROR"):
         assert bootstrap.main() == 1
@@ -793,6 +831,22 @@ def test_another_s3_client_refusal_is_not_reported_as_the_region(
     assert "the S3 client refused its settings (PartialCredentialsError)" in caplog.text
     assert "INFRAHUB_SYNC_S3_REGION" not in caplog.text
     assert PROVIDER_CANARY not in caplog.text
+
+
+def test_an_absent_aws_profile_is_reported_as_a_refused_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The session refuses the profile before a client exists, and names it in its own text (spec 041, T008)."""
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
+    monkeypatch.setenv("AWS_PROFILE", "absent-profile")
+
+    with caplog.at_level("ERROR"):
+        assert bootstrap.main() == 1
+
+    assert "refused: object-store-setting-invalid" in caplog.text
+    assert "the S3 client refused its settings (ProfileNotFound)" in caplog.text
+    assert "absent-profile" not in caplog.text
 
 
 @pytest.mark.parametrize("endpoint", ["http://bad_host:9000", "http://[::1"])
@@ -830,3 +884,333 @@ def test_run_as_a_module_the_bootstrap_logs_under_the_configuration_logger(
     assert exited.value.code == 1
     refusals = [record for record in caplog.records if record.getMessage().startswith("refused: ")]
     assert [record.name for record in refusals] == ["infrahub_sync.service.bootstrap"]
+
+
+# ---------------------------------------------------------------------------
+# The limits of the Prefect steps (spec 041, FR-008)
+# ---------------------------------------------------------------------------
+
+
+def test_the_prefect_steps_have_the_limits_of_the_contract() -> None:
+    assert (bootstrap.WORK_POOL_LIMIT, bootstrap.DEPLOYMENT_LIMIT, bootstrap.SCHEDULED_RUNS_LIMIT) == (10, 30, 20)
+
+
+class _NeverAnswers:
+    """A Prefect client whose requests do not end; it records that it was closed."""
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_details: object) -> None:
+        self.closed = True
+
+    async def read_work_pool(self, _name: str) -> None:  # noqa: PLR6301 - the method of the Prefect client.
+        await asyncio.Event().wait()
+
+    async def read_deployment_by_name(self, _name: str) -> None:  # noqa: PLR6301 - the method of the Prefect client.
+        await asyncio.Event().wait()
+
+
+def _refused_in_time() -> bool:
+    """Run the bootstrap to its refusal, and return whether the shortened limit ended the step."""
+    started = time.monotonic()
+    assert bootstrap.main() == 1
+    return time.monotonic() - started < 5
+
+
+def _bootstrap_lines(caplog: pytest.LogCaptureFixture, level: str) -> list[str]:
+    """Return the lines of one level that the bootstrap itself logged."""
+    records = [record for record in caplog.records if record.name == bootstrap.LOGGER_NAME]
+    return [record.getMessage() for record in records if record.levelname == level]
+
+
+def _refusal_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return _bootstrap_lines(caplog, "ERROR")
+
+
+def test_a_work_pool_step_that_does_not_end_is_ended_at_its_limit(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = _NeverAnswers()
+    _bootstrap_before_the_work_pool(monkeypatch)
+    monkeypatch.setattr(bootstrap, "get_client", lambda: client)
+    monkeypatch.setattr(bootstrap, "WORK_POOL_LIMIT", 0.05)
+
+    with caplog.at_level("DEBUG"):
+        assert _refused_in_time()
+
+    assert _refusal_lines(caplog) == [
+        "the work pool step did not end within its limit of 0.05 s",
+        "refused: work-pool-unavailable",
+    ]
+    assert client.closed
+
+
+@pytest.mark.parametrize("step", ["apply", "pull steps"])
+def test_a_deployment_step_that_does_not_end_is_ended_at_its_limit(
+    step: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One limit covers the apply and the update of the pull steps, which follows it with a client of its own."""
+    client = _NeverAnswers()
+    _bootstrap_before_the_work_pool(monkeypatch)
+    monkeypatch.setattr(bootstrap, "get_client", lambda: _Context(_Pool(existing_type=PROCESS_POOL_TYPE)))
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: _projection(tmp_path))
+    monkeypatch.setattr(bootstrap, "DEPLOYMENT_LIMIT", 0.05)
+    monkeypatch.setenv(deploy.WORK_POOL_ENV, POOL)
+    if step == "apply":
+        monkeypatch.setattr(deployment_library, "get_client", lambda: client)
+    else:
+
+        async def apply(*_arguments: object, **_settings: object) -> SimpleNamespace:  # noqa: RUF029
+            return SimpleNamespace(is_successful=True)
+
+        monkeypatch.setattr(deploy, "apply_deployments", apply)
+        monkeypatch.setattr(deploy, "get_client", lambda: client)
+
+    with caplog.at_level("DEBUG"):
+        assert _refused_in_time()
+
+    assert _refusal_lines(caplog) == [
+        "the deployment step did not end within its limit of 0.05 s",
+        "refused: deployment-failed",
+    ]
+    assert client.closed
+
+
+def test_the_deploy_command_has_no_limit_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`python -m infrahub_sync.service.deploy` calls `main` without an argument, as before."""
+    limits: list[float | None] = []
+
+    async def deployed() -> int:  # noqa: RUF029 - replaces a coroutine function.
+        return 0
+
+    async def wait_for(awaitable: Coroutine[object, object, int], timeout: float | None) -> int:  # noqa: ASYNC109
+        limits.append(timeout)
+        return await awaitable
+
+    monkeypatch.setattr(deploy, "_deploy", deployed)
+    monkeypatch.setattr(deploy.asyncio, "wait_for", wait_for)
+
+    assert deploy.main() == 0
+    assert limits in ([], [None])
+
+
+class _Context:
+    """The asynchronous context of one given client."""
+
+    def __init__(self, client: object) -> None:
+        self._client = client
+
+    async def __aenter__(self) -> object:
+        return self._client
+
+    async def __aexit__(self, *_details: object) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("step", "limit", "family"),
+    [
+        ("work pool", "WORK_POOL_LIMIT", "work-pool-unavailable"),
+        ("deployment", "DEPLOYMENT_LIMIT", "deployment-failed"),
+    ],
+)
+def test_the_real_prefect_client_is_closed_at_the_limit_of_its_step(  # noqa: PLR0913, PLR0917 - three values and three fixtures.
+    step: str,
+    limit: str,
+    family: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Prefect's own client retries for minutes against a server that accepts connections and never answers."""
+    clients: list[Any] = []
+
+    def client() -> Any:  # noqa: ANN401 - the client that Prefect returns.
+        clients.append(prefect_client())
+        return clients[-1]
+
+    _bootstrap_before_the_work_pool(monkeypatch)
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: _projection(tmp_path))
+    monkeypatch.setattr(bootstrap, limit, 0.5)
+    monkeypatch.setenv(deploy.WORK_POOL_ENV, POOL)
+    if step == "work pool":
+        monkeypatch.setattr(bootstrap, "get_client", client)
+    else:
+        monkeypatch.setattr(bootstrap, "get_client", lambda: _Context(_Pool(existing_type=PROCESS_POOL_TYPE)))
+        monkeypatch.setattr(deployment_library, "get_client", client)
+
+    # The system accepts the connection for the listener, and nothing answers the request.
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}/api"
+        with temporary_settings({PREFECT_API_URL: url}), caplog.at_level("INFO"):
+            assert _refused_in_time()
+        listener.settimeout(5)
+        connection, _address = listener.accept()
+
+    assert _refusal_lines(caplog) == [f"the {step} step did not end within its limit of 0.5 s", f"refused: {family}"]
+    assert url not in caplog.text
+    # The step sent its request, and left neither the client nor its connection open.
+    assert [each._client.is_closed for each in clients] == [True]
+    with connection:
+        connection.settimeout(5)
+        received = b"".join(iter(lambda: connection.recv(65536), b""))
+    assert b"/api/" in received
+
+
+# ---------------------------------------------------------------------------
+# The line of each step (spec 041, FR-011)
+# ---------------------------------------------------------------------------
+
+_LINES = [
+    "bucket created",
+    "object store refuses a second create-only write",
+    "work pool present",
+    "product schema converged; the configuration registry is the operator's to fill",
+    "deployment applied",
+    "scheduled runs requested from the task manager",
+]
+
+
+def _step_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return _bootstrap_lines(caplog, "INFO")
+
+
+def test_each_step_logs_its_line_in_the_order_of_the_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _converged(monkeypatch, _projection(tmp_path))
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 0
+
+    *steps, record, held, schedules = _step_lines(caplog)
+    assert steps == _LINES
+    assert record == f"bootstrap recorded for Sync version {installed_server_version()} and work pool present"
+    assert held.startswith("the setup lock was held for ")
+    assert schedules == "schedules handed to the task manager"
+
+
+def _failing_step(monkeypatch: pytest.MonkeyPatch, projection: ProductProjection, step: str) -> None:
+    """Let one step fail with a provider text that holds an address and a credential."""
+    _converged(monkeypatch, projection)
+    refused = ClientError(_client_error("InternalError", 500), "HeadBucket")
+
+    def fail(*_arguments: object, **_settings: object) -> NoReturn:
+        message = f"{PROVIDER_CANARY} at {ENDPOINT_CANARY} using {CREDENTIAL_CANARY}"
+        raise RuntimeError(message)
+
+    async def fail_request(*_arguments: object) -> NoReturn:  # noqa: RUF029 - replaces a coroutine function.
+        fail()
+
+    if step == "bucket":
+        monkeypatch.setattr(bootstrap, "converge_bucket", converge_bucket)
+        monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket(head=refused.response))
+    elif step == "create-only check":
+        objects = _Objects(put_error=refused, delete_error=refused)
+        monkeypatch.setattr(bootstrap, "check_create_only", check_create_only)
+        monkeypatch.setattr(bootstrap, "Boto3S3Client", lambda _client: objects)
+    elif step == "record":
+        monkeypatch.setattr(bootstrap, "write_bootstrap_record", fail)
+    else:
+        name, failure = {
+            "work pool": ("_converge_pool", fail_request),
+            "product schema": ("service_product_projection", fail),
+            "deployment": ("apply_deployment", fail),
+            "scheduled runs": ("_create_scheduled_runs", fail_request),
+            "schedules": ("_match_schedules", fail_request),
+        }[step]
+        monkeypatch.setattr(bootstrap, name, failure)
+
+
+@pytest.mark.parametrize(
+    ("step", "completed"),
+    [
+        ("bucket", 0),
+        ("create-only check", 1),
+        ("work pool", 2),
+        ("product schema", 3),
+        ("deployment", 4),
+        ("record", 6),
+    ],
+)
+def test_a_failed_step_leaves_the_lines_of_the_completed_steps_in_the_log(
+    step: str, completed: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The last line before the refusal shows how far a setup came."""
+    _failing_step(monkeypatch, _projection(tmp_path), step)
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 1
+
+    assert _step_lines(caplog) == _LINES[:completed]
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "bucket",
+        "create-only check",
+        "work pool",
+        "product schema",
+        "deployment",
+        "scheduled runs",
+        "schedules",
+        "record",
+    ],
+)
+def test_the_lines_of_a_failed_step_hold_no_credential_address_or_provider_text(
+    step: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _failing_step(monkeypatch, _projection(tmp_path), step)
+
+    with caplog.at_level("DEBUG"):
+        bootstrap.main()
+
+    assert [record for record in caplog.records if record.levelno >= logging.WARNING]
+    for canary in (PROVIDER_CANARY, ENDPOINT_CANARY, CREDENTIAL_CANARY):
+        assert canary not in caplog.text
+
+
+def test_a_failed_request_for_temporary_keys_logs_no_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """botocore logs this failure itself, with a traceback whose text holds the address of the sign-in server."""
+    (tmp_path / "token").write_text("web-identity-token", encoding="utf-8")
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    # Port 1 on loopback refuses at once, and one attempt needs no wait.
+    settings = {
+        "AWS_CONFIG_FILE": str(tmp_path / "config"),
+        "AWS_SHARED_CREDENTIALS_FILE": str(tmp_path / "credentials"),
+        "AWS_WEB_IDENTITY_TOKEN_FILE": str(tmp_path / "token"),
+        "AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/infrahub-sync",
+        "AWS_ENDPOINT_URL_STS": "http://127.0.0.1:1",
+        "INFRAHUB_SYNC_S3_ENDPOINT_URL": "http://127.0.0.1:1",
+        "INFRAHUB_SYNC_S3_REGION": "eu-west-1",
+        "INFRAHUB_SYNC_S3_BUCKET": BUCKET,
+    }
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(bootstrap, "OBJECT_STORE_ATTEMPTS", 1)
+    monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: None)
+
+    with caplog.at_level("INFO"):
+        assert bootstrap.main() == 1
+
+    assert "Refreshing temporary credentials failed" in caplog.text
+    assert "refused: object-store-unavailable" in caplog.text
+    assert "127.0.0.1" not in caplog.text
+    assert "Traceback" not in caplog.text
+    assert logging.getLogger("botocore.credentials").filters == []
+
+
+def test_a_failed_schema_step_sends_no_apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An apply deletes the scheduled runs of the deployment, so a failure that can come first does (research R14)."""
+    _failing_step(monkeypatch, _projection(tmp_path), "product schema")
+    monkeypatch.setattr(bootstrap, "apply_deployment", lambda **_limit: pytest.fail("the deployment was applied"))
+
+    assert bootstrap.main() == 1

@@ -1,9 +1,9 @@
 """Bootstrap, the migration and the adapters (spec 031, T221, T271; FR-004, FR-031, FR-032, FR-097, FR-099).
 
-The Sync image carries no adapter, so the bootstrap job reads no list of the image and installs
+The Sync image carries no adapter, so the bootstrap command reads no list of the image and installs
 nothing from the image (T222). The actor of bootstrap stays: it is reserved, no request can act
-as it, and an answer shows it by its name. Each case of the job replaces every provider of the
-job, as the earlier cases of the start rule did.
+as it, and an answer shows it by its name. Each case of the command replaces every provider of the
+command, as the earlier cases of the start rule did.
 
 The Sync API installs the versions that the list of maintained adapters names when bootstrap or the
 migration needs them (T273). The case of the shipped list uses a store of a new deployment, which needs
@@ -30,6 +30,7 @@ pytest.importorskip("opsmill_prefect_extras")
 pytest.importorskip("cryptography")
 
 from fastapi.testclient import TestClient
+from prefect.settings import PREFECT_API_URL, temporary_settings
 from structlog.testing import capture_logs
 
 from infrahub_sync.account_roles import Role
@@ -58,6 +59,7 @@ from tests.product_store.sample_adapters import new_sample_version
 from tests.service.account_api import build_account_api
 from tests.service.adapter_access_api import admin_headers
 from tests.service.schedule_fixtures import ScheduleApi, schedule_api
+from tests.service.setup_database import PREFECT_URL, SetupDatabase, replace_setup_database
 from tests.service.test_adapter_install_adapter_source import _MARKER_PROJECT, TOKEN, Site, marker_project
 from tests.service.test_adapter_install_adapter_source import _marker_project_at as marker_project_at
 from tests.service.test_adapter_install_adapter_source import _new_site as new_site
@@ -96,7 +98,7 @@ def test_the_sync_package_reads_no_list_of_the_image() -> None:
     assert not (package / "adapter_files" / "image.py").exists()
 
 
-# --- The bootstrap job ---------------------------------------------------------------------------
+# --- The bootstrap command -----------------------------------------------------------------------
 
 
 @pytest.fixture(name="api")
@@ -108,17 +110,8 @@ class _Bucket:
     """An S3 client that the replaced store checks never call."""
 
 
-def _job(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Replace every provider of the bootstrap job.
-
-    Return the list that receives the Sync version of each bootstrap record that the job writes.
-    """
-    records: list[str] = []
-    write = api.projection.write_bootstrap_record
-
-    def write_record(sync_version: str, work_pool: str) -> Any:  # noqa: ANN401
-        records.append(sync_version)
-        return write(sync_version, work_pool)
+def _job(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SetupDatabase:
+    """Replace every provider of the bootstrap command, and return its product database."""
 
     async def converge_pool(*_names: str) -> bool:  # noqa: RUF029 - replaces a coroutine function.
         return False
@@ -127,32 +120,31 @@ def _job(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     async def get_client() -> AsyncIterator[object]:  # noqa: RUF029 - replaces Prefect's client context.
         yield object()
 
-    monkeypatch.setattr(api.projection, "write_bootstrap_record", write_record)
-    monkeypatch.setattr(bootstrap.boto3, "client", lambda *_arguments, **_settings: _Bucket())
+    monkeypatch.setattr(bootstrap, "_s3_client", lambda _arguments: _Bucket())
     monkeypatch.setattr(bootstrap, "converge_bucket", lambda *_arguments: False)
     monkeypatch.setattr(bootstrap, "check_store_settings", lambda *_arguments, **_settings: None)
     monkeypatch.setattr(bootstrap, "check_create_only", lambda *_arguments: None)
     monkeypatch.setattr(bootstrap, "_required", lambda _name: "present")
     monkeypatch.setattr(bootstrap, "_converge_pool", converge_pool)
-    monkeypatch.setattr(bootstrap, "apply_deployment", lambda: 0)
-    monkeypatch.setattr(bootstrap, "service_product_projection", lambda: api.projection)
+    monkeypatch.setattr(bootstrap, "apply_deployment", lambda **_limit: 0)
+    monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: api.projection)
     monkeypatch.setattr(bootstrap, "get_client", get_client)
     monkeypatch.setattr(bootstrap, "PrefectOrchestration", lambda _client: api.orchestration)
-    return records
+    return replace_setup_database(monkeypatch, tmp_path / "product-records.sqlite3")
 
 
 def test_the_bootstrap_job_installs_no_adapter_and_changes_no_configuration(
-    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    records = _job(api, monkeypatch)
+    database = _job(api, monkeypatch, tmp_path)
     configurations = api.projection.list_configurations()
     versions = api.projection.list_adapter_versions(include_removed=True, limit=100).items
     events = api.projection.audit_events()
 
-    with caplog.at_level("INFO"):
+    with temporary_settings({PREFECT_API_URL: PREFECT_URL}), caplog.at_level("INFO"):
         assert bootstrap.main() == 0
 
-    assert len(records) == 1
+    assert database.stored() is not None
     assert api.projection.list_configurations() == configurations
     assert api.projection.list_adapter_versions(include_removed=True, limit=100).items == versions
     assert [event for event in api.projection.audit_events() if event not in events] == []

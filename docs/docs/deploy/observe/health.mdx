@@ -91,7 +91,7 @@ and send the request to `http://127.0.0.1:8000/api/health`. `settings.healthChec
 | --- | --- | --- |
 | A component is `down`, with an `error` | The component cannot be reached or cannot serve requests. | Read the logs of that service (see [Read the logs of a Compose deployment](./logs.mdx#read-the-logs-of-a-compose-deployment)), then run `docker compose up -d --wait`. |
 | `workers.live_workers` is below `workers.minimum` | No worker, or too few, sent a heartbeat recently. A stopped, paused or hung worker causes this. | Read the worker logs, then run `docker compose restart sync-api sync-worker`. |
-| `workers.state` is `unknown` | The Sync API could not read the work pool from Prefect within the time limit. | Check `task_manager` and `task_manager_db` first. |
+| `workers.state` is `unknown` | The Sync API could not read the work pool from Prefect within the time limit, or the work pool does not exist. | Check `task_manager` and `task_manager_db` first. When every component is `up`, the work pool does not exist: [create it again](../troubleshoot.mdx#create-missing-objects-again). |
 
 If no container is running, run `docker compose up -d --wait`. Each component reports an `error`, which
 is one of these:
@@ -143,7 +143,7 @@ unless you set `INFRAHUB_SYNC_BIND_ADDRESS` or `INFRAHUB_SYNC_API_PORT`. To read
 the published port, ask from inside the network of the deployment:
 
 ```bash
-docker compose run --rm --no-deps -T sync-bootstrap python -c "import httpx; print(httpx.get('http://sync-api:8000/api/health', timeout=10).json()['status'])"
+docker compose run --rm --no-deps -T sync-api python -c "import httpx; print(httpx.get('http://sync-api:8000/api/health', timeout=10).json()['status'])"
 ```
 
 The `sync-worker` container has its own health check. The worker writes a file every heartbeat
