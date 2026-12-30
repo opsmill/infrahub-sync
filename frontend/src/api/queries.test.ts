@@ -58,7 +58,7 @@ describe("describeScheduleError", () => {
   it("orchestration-unavailable says when the task manager is matched again, which also holds after a deletion", () => {
     const described = describeScheduleError(envelope("orchestration-unavailable", 503));
     expect(described.detail).toBe(
-      "The Sync service matches the task manager to the saved schedules again at the next change to any schedule, when the Sync API restarts, and every 60 seconds while the match of its start has not succeeded. Until then, the task manager may still hold this schedule as it was before the change, also after a deletion, and start runs with it. Open the schedule page to check its state."
+      "The Sync service matches the task manager to the saved schedules again at the latest at the next change to any schedule or when the Sync API restarts. Until then, the task manager may still hold this schedule as it was before the change, also after a deletion, and start runs with it. Open the schedule page to check its state."
     );
   });
 

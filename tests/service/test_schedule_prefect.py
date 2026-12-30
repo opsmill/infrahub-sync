@@ -229,10 +229,8 @@ def test_the_answer_says_when_the_schedules_are_matched_again(
 
     message = api.client.post("/schedules", json=api.body(), headers=headers()).json()["error"]["message"]
 
-    assert message.endswith(
-        "again at the next change to a schedule, at a restart of the Sync API, and every "
-        f"{app_module.SCHEDULE_MATCH_RETRY_SECONDS} seconds while the match of its start has not succeeded"
-    )
+    # The liveness loop and the repeated match of the start can come earlier, so the answer names the latest moment.
+    assert message.endswith("again at the latest at the next change to a schedule or at a restart of the Sync API")
 
 
 def test_the_accepted_event_carries_the_time_of_the_change_it_records(

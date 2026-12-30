@@ -366,14 +366,14 @@ through `_deployment_id` (`service/orchestration.py`, line 548), so this functio
 of the classes of `_SCHEDULE_CALL_ERRORS`. `_match` returns this failure under its own name, and the warning names the bootstrap command.
 
 The warning appears only when a match runs: at a start of the Sync API, at a request that changes a schedule, or in the
-liveness loop for a schedule that a worker paused. A Sync API that keeps running while the Prefect database is lost can
+liveness loop while a paused schedule is not synced. A Sync API that keeps running while the Prefect database is lost can
 log no such line, because its background task has already ended. Two other signs show the loss. In a probe, the worker
 process ended once, its second process repeated `Work pool '<name>' not found!` at each heartbeat, and it was online
 again within 15 s after the work pool existed. `GET /api/health` answers `unhealthy`, with `workers` in the state
 `unknown` (`infrahub_sync/service/health.py`, `workers_health`).
 
 **Two matches can overlap only when they run in two processes.** Each request that creates or changes a schedule runs
-`match_prefect_schedules`, and the liveness loop runs it for a schedule that a worker paused. A lock in
+`match_prefect_schedules`, and the liveness loop runs it while a paused schedule is not synced. A lock in
 `ScheduleService` orders the matches of one Sync API process: the callers that arrive during a match wait for its end,
 and share one match, which then reads the store and Prefect itself. Nothing orders the matches of two processes, such as
 two Sync API processes, or a Sync API and the bootstrap command. Prefect refuses the second schedule with the same slug
@@ -434,15 +434,18 @@ together with the account lookup before it.
 **What remains**:
 
 - A request that changes a schedule during a match waits for the rest of that match and for the next one, whatever the
-  number of requests. The liveness loop also waits when a worker paused a schedule, and reconciles no run during that
+  number of requests. The liveness loop also waits while a paused schedule is not synced, and reconciles no run during that
   time. The wait is long in two cases:
     - Prefect lost many schedules: a match that created 200 schedules took 132.5 s.
     - Prefect accepts connections and does not answer: with the limits of the Prefect client (60 s for each request and
       5 retries), one match takes about 6 to 7 minutes. This figure is calculated, not measured.
 - A match of another process can still overlap. A request that changes a schedule can then answer
   `503 orchestration-unavailable`, as today. The change is stored. A schedule whose second create was refused can keep
-  the mark "not synced", although Prefect holds it, until the next match: at the next change of any schedule, at the
-  next restart, or, while the match of the start has not succeeded, 60 s after its last failure.
+  the mark "not synced", although Prefect holds it, until the next match. This match comes at the latest at the next
+  change of any schedule or at a restart of the Sync API. It comes earlier in two cases:
+    - The match of the start has not succeeded yet: the next attempt starts 60 s after the end of each attempt that
+      failed, until one succeeds.
+    - A paused schedule is not synced: the liveness loop then runs a match in each of its iterations.
 
 **Alternatives considered**:
 

@@ -123,11 +123,9 @@ SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER: Final = "schedule-version-not-valid-for-
 _STOP_ATTEMPTS: Final = 3
 _STOP_RETRY_SECONDS: float = 2.0
 _MATCH_PAGE_SIZE: Final = 200
-# The next matches: the application repeats the match of its start (`app.SCHEDULE_MATCH_RETRY_SECONDS`).
-_MATCHED_AGAIN: Final = (
-    "again at the next change to a schedule, at a restart of the Sync API, and every 60 seconds while the "
-    "match of its start has not succeeded"
-)
+# The latest moment of the next match. It can come earlier: the application repeats a failed match of its start
+# (`app._schedule_match_loop`), and the liveness loop runs one (`ScheduleService.match_paused_schedules`).
+_MATCHED_AGAIN: Final = "again at the latest at the next change to a schedule or at a restart of the Sync API"
 _UNAVAILABLE_MESSAGE: Final = (
     "the schedule is stored, and the task manager could not be reached; the Sync API matches the task "
     f"manager to the stored schedules {_MATCHED_AGAIN}"
@@ -929,7 +927,12 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     # ------------------------------------------------------------------
 
     async def match_paused_schedules(self) -> None:
-        """Reconcile worker-initiated pauses after the transaction recording the skipped start."""
+        """Make Prefect match the store when a paused schedule is not recorded as synced, whatever the cause.
+
+        The liveness loop calls this method in each of its iterations. A paused schedule is not
+        synced when, for example, the match of its pause request failed. The match contains every
+        stored schedule, and not only the paused ones.
+        """
         pending = self._projection.list_schedules(ScheduleFilters(state="paused", prefect_synced=False), limit=1)
         if pending.items:
             await self._matched(step="worker-pause")

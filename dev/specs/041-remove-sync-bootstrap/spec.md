@@ -346,7 +346,7 @@ the service. The next start of the Sync API completes the setup and becomes heal
 - **The Prefect database is lost, and the product database is kept.** The record and the hash match, so the
   Sync API serves and performs no setup. The operator runs the bootstrap command (User Story 4). A schedule
   match finds no Prefect deployment, and its log line names the command. A match runs only when the Sync API
-  starts, when a user changes a schedule, and when the worker paused a schedule, so a Sync API that keeps
+  starts, when a user changes a schedule, and while a paused schedule is not synced, so a Sync API that keeps
   running can log nothing about the loss. The log of the worker and the health report show it (FR-020).
 - **More schedules are missing in Prefect than one attempt can create.** The schedule match has no time limit,
   and what it created stays.

@@ -148,7 +148,7 @@ The Sync API refuses the request, and stores nothing, in these cases.
 | `schedule-left-out-not-applicable` | The left-out setting is on for `branch-review`. | Turn the setting off, or choose `default-branch`. |
 | `schedule-plan-write-settings` | The operation is `plan` and the request names a write target or the left-out setting. | Leave the write settings out. |
 
-When the Sync API stores a change but cannot confirm that Prefect stores it, it answers `503 orchestration-unavailable`. For a new schedule, Prefect then starts no sync yet; for a change or a deletion, Prefect may still store the schedule as it was and starts syncs with what it stores. Send the same request again with the same `Idempotency-Key` to hand the schedule to Prefect, or wait: the Sync API matches Prefect again at the next change to any schedule and each time the Sync API starts. It repeats the match that follows a start every 60 seconds until that match succeeds. Until then `schedules show` prints `warning: this schedule is not yet handed to the task manager`. The task manager is Prefect.
+When the Sync API stores a change but cannot confirm that Prefect stores it, it answers `503 orchestration-unavailable`. For a new schedule, Prefect then starts no sync yet; for a change or a deletion, Prefect may still store the schedule as it was and starts syncs with what it stores. Send the same request again with the same `Idempotency-Key` to hand the schedule to Prefect, or wait: the Sync API matches Prefect to the stored schedules again at the latest at the next change to any schedule or at a restart of the Sync API. Until then `schedules show` prints `warning: this schedule is not yet handed to the task manager`. The task manager is Prefect.
 
 ## Next steps
 
