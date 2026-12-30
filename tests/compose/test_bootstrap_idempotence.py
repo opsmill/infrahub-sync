@@ -250,7 +250,7 @@ def test_the_database_bootstrap_repeats_without_changing_anything(
     assert probe_json(deployment, DATABASES) == converged["databases"]
 
 
-def test_the_sync_bootstrap_repeats_without_duplicating_any_durable_object(
+def test_the_bootstrap_command_repeats_without_duplicating_any_durable_object(
     deployment: Deployment, converged: dict[str, Any]
 ) -> None:
     """Bucket, pool, and deployment converge rather than accumulate."""

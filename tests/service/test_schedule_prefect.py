@@ -215,6 +215,26 @@ def test_a_store_error_of_the_match_answers_503_with_a_message_that_names_the_pr
     assert "task manager could not be reached" not in error["message"]
 
 
+@pytest.mark.parametrize("failure", ["orchestration", "product-store"])
+def test_the_answer_says_when_the_schedules_are_matched_again(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    async def fail(*_args: object) -> None:  # noqa: RUF029 - replaces a coroutine function.
+        if failure == "product-store":
+            raise ProductStoreProviderError
+        message = "the orchestrator could not be reached"
+        raise OrchestrationUnavailableError(message, error_class="ConnectError")
+
+    monkeypatch.setattr(schedules, "match_prefect_schedules", fail)
+
+    message = api.client.post("/schedules", json=api.body(), headers=headers()).json()["error"]["message"]
+
+    assert message.endswith(
+        "again at the next change to a schedule, at a restart of the Sync API, and every "
+        f"{app_module.SCHEDULE_MATCH_RETRY_SECONDS} seconds while the match of its start has not succeeded"
+    )
+
+
 def test_the_accepted_event_carries_the_time_of_the_change_it_records(
     api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:

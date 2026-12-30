@@ -440,8 +440,8 @@ together with the account lookup before it.
       5 retries), one match takes about 6 to 7 minutes. This figure is calculated, not measured.
 - A match of another process can still overlap. A request that changes a schedule can then answer
   `503 orchestration-unavailable`, as today. The change is stored. A schedule whose second create was refused can keep
-  the mark "not synced", although Prefect holds it, until the next match: at the next change of any schedule or the
-  next restart, as today.
+  the mark "not synced", although Prefect holds it, until the next match: at the next change of any schedule, at the
+  next restart, or, while the match of the start has not succeeded, 60 s after its last failure.
 
 **Alternatives considered**:
 

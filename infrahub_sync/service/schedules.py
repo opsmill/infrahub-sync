@@ -123,16 +123,20 @@ SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER: Final = "schedule-version-not-valid-for-
 _STOP_ATTEMPTS: Final = 3
 _STOP_RETRY_SECONDS: float = 2.0
 _MATCH_PAGE_SIZE: Final = 200
+# The next matches: the application repeats the match of its start (`app.SCHEDULE_MATCH_RETRY_SECONDS`).
+_MATCHED_AGAIN: Final = (
+    "again at the next change to a schedule, at a restart of the Sync API, and every 60 seconds while the "
+    "match of its start has not succeeded"
+)
 _UNAVAILABLE_MESSAGE: Final = (
     "the schedule is stored, and the task manager could not be reached; the Sync API matches the task "
-    "manager to the stored schedules again at the next change to a schedule or at a restart of the Sync API"
+    f"manager to the stored schedules {_MATCHED_AGAIN}"
 )
 # The same answer when the product database failed while the task manager was matched to the stored
 # schedules: the task manager was not the dependency that failed.
 _STORE_UNAVAILABLE_MESSAGE: Final = (
     "the schedule is stored, and the product database failed while the task manager was matched to the "
-    "stored schedules; the Sync API matches them again at the next change to a schedule or at a restart "
-    "of the Sync API"
+    f"stored schedules; the Sync API matches them {_MATCHED_AGAIN}"
 )
 _MatchFailure = Literal["orchestration", "deployment-missing", "product-store"]
 # What an operator runs when Prefect holds no service deployment (spec 041, FR-014 and FR-015).

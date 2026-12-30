@@ -114,7 +114,7 @@ A schedule whose latest sync was refused because its adapter could not load stay
 
 ## Why a change may not take effect at once
 
-After a change, a pause or a deletion, the Sync API stores the schedule and then makes Prefect, the software that starts scheduled syncs, hold the same schedule. When the Sync API cannot confirm that Prefect holds it, it answers `503 orchestration-unavailable`. The change is stored. Until Prefect matches the stored schedules, at the next change to any schedule or the next restart of the Sync API, syncs can start with the earlier settings, also after a deletion.
+After a change, a pause or a deletion, the Sync API stores the schedule and then makes Prefect, the software that starts scheduled syncs, hold the same schedule. When the Sync API cannot confirm that Prefect holds it, it answers `503 orchestration-unavailable`. The change is stored. Until Prefect matches the stored schedules, syncs can start with the earlier settings, also after a deletion. The Sync API matches Prefect again at the next change to any schedule and each time the Sync API starts. It repeats the match that follows a start every 60 seconds until that match succeeds.
 
 `schedules show` prints `warning: this schedule is not yet handed to the task manager` while this holds, and the schedule resource has `prefect_synced: false`. The task manager is Prefect. The status card on the schedule's page shows the same warning.
 
