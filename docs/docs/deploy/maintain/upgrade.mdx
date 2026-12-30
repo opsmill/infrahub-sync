@@ -153,10 +153,10 @@ serves: it creates the tables that the new release adds, applies the Prefect dep
 records its version. `sync-worker` starts when `sync-api` is healthy. When the setup fails, read
 [Failures of the setup at the start of the Sync API](../troubleshoot.mdx#failures-of-the-setup-at-the-start-of-the-sync-api).
 
-Up to the last alpha release, a service named `sync-bootstrap` ran the setup. After the upgrade, its stopped
-container is left, and Compose names it in a warning about orphan containers. To remove it, run
-`docker compose up -d --wait --remove-orphans`. The option removes every container of the project whose service
-is not in your Compose files.
+When the `docker-compose.yml` of the earlier release has a service named `sync-bootstrap`, that service ran the
+setup. After the upgrade, its stopped container is left, and Compose names it in a warning about orphan
+containers. To remove it, run `docker compose up -d --wait --remove-orphans`. The option removes every container
+of the project whose service is not in your Compose files.
 
 ### Return to an earlier release {#return-to-an-earlier-release}
 
@@ -170,9 +170,9 @@ nothing. Its log names both versions:
 refusing to start: the bootstrap record names Sync version <later version>, which is later than the installed Sync version <earlier version>. To set up the deployment for the installed version, run `python -m infrahub_sync.service.bootstrap`.
 ```
 
-The last alpha release does not refuse to start. Its `docker-compose.yml` runs the setup in a separate container
-at each `docker compose up`, before `sync-api` starts, and that setup replaces the bootstrap record, whatever
-version it names. The steps below apply to that release too.
+An earlier release whose `docker-compose.yml` runs the setup in a separate container does not refuse to start.
+That container runs the setup at each `docker compose up`, before `sync-api` starts, and replaces the bootstrap
+record, whatever version it names. The steps below apply to such a release too.
 
 To set up the installation for the earlier release:
 
