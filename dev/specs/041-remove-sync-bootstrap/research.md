@@ -94,9 +94,10 @@ The lock session is idle while a step runs on another connection. A server that 
 the longest step ended this session, and each start then failed with `setup-lock-not-held`. The session therefore sets
 `idle_session_timeout` to 0. PostgreSQL has this setting since version 14, and `set_config` refuses a name that it does
 not know. No document of Infrahub Sync states a lowest version of PostgreSQL, so the statement sets the value only when
-`pg_settings` lists the name. Measured with PostgreSQL 16 and a limit of 300 ms on the server: without the setting, the
-schema step alone was long enough to end the session; with it, every test of the lock passed. A version before 14 was
-not run. The tests replace the name with one that the server does not know, and the session still gets its other limits.
+`pg_settings` lists the name. Measured with PostgreSQL 16 and a limit of 300 ms on the server: without the setting, a
+setup that no test held in a step ended with `setup-lock-not-held`; with it, every test of the lock passed. A version
+before 14 was not run. A test replaces the name with one that the server does not know, and the session still gets its
+other limits.
 
 `python -m infrahub_sync.service.deploy` and the bootstrap of 3.0.0a8 apply the deployment and take no lock. The
 setup cannot order them.
