@@ -69,11 +69,11 @@ def service_sync_run(
 out (spec 007). The API adds it to the flow parameters only when it is true, so an apply that
 confirms nothing keeps the parameters of earlier releases. The worker passes it to
 `Potenda.apply_plan`, which checks it again against the plan manifest's left-out count and
-raises `LeftOutConfirmationRequiredError` before any write when it is missing. Because the
-deployment's parameter schema must list the parameter, the deployment is applied again
-before the Sync API of the release that sends it serves. A Sync API started with
-`python -m infrahub_sync.service.serve` does this in its setup, because the bootstrap record
-names an earlier version; `python -m infrahub_sync.service.deploy` applies the deployment alone.
+raises `LeftOutConfirmationRequiredError` before any write when it is missing. The service
+deployment declares no parameter schema (`deployment_definition()` in `service/deploy.py`), so
+Prefect does not check the names or the values of these parameters when it creates the flow run. A
+Sync API started with `python -m infrahub_sync.service.serve` applies the deployment again in the
+setup of each new release; `python -m infrahub_sync.service.deploy` applies the deployment alone.
 
 A `sync` stage whose plan leaves out records does not write. After the plan checkpoint,
 `service_sync_run` commits the stage as phase `planned`, outcome `left-out-review-required`,

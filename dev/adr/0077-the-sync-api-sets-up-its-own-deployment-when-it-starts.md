@@ -122,6 +122,9 @@ This record uses three terms:
   of that process, and the next start runs the setup again.
 - The setup hash does not cover everything that a setup depends on. A changed credential, a region that comes only
   from `AWS_REGION` or an AWS profile, and another Prefect version at the same Sync version start no setup.
+- A change of the parameters of the service flow at the same Sync version, in a source checkout, starts no setup
+  either, and needs none. The definition that the setup sends to Prefect declares no parameter schema, and the
+  validation of Prefect accepts a parameter that the schema does not list.
 - In one case, the record can match a deployment that is not the one it describes: a process loses the lock while
   its apply is on the way, and another process with another version or other settings completes its setup before
   Prefect applies the first one. The bootstrap command corrects it. This was read from the code, not run.
@@ -129,8 +132,8 @@ This record uses three terms:
   order them.
 - The lock belongs to a session, so a transaction-mode connection pooler stays unsupported, as for
   [the configuration write guard](../knowledge/apply-guard.md#deployment-requirements).
-- A product database that 3.0.0a8 created is accepted, because the hash has its own table. The absent table means
-  that the setup runs.
+- The setup hash adds no column to a table of 3.0.0a8, so it is no reason for the product store to refuse such a
+  database. The setup creates the table `setup_hash`, and a start on a database without it runs the setup.
 - The import of the setup loads Prefect's `ProcessWorker`, which adds a handler to the root logger. The Sync API
   therefore prints its lines through a handler of its own, which keeps their documented format
   ([Prefect-specific traps](../knowledge/orchestration-prefect.md#prefect-specific-traps)).

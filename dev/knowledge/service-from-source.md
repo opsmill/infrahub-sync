@@ -48,9 +48,9 @@ or start a worker.
 
 Apply the deployment again each time you install a new release, before that release's Sync API
 serves. The Sync API or the bootstrap command of the new release does this as part of the setup
-described below. The deployment records the parameters the service flow accepts, and a
-newer Sync API can send a parameter that is missing from an older deployment's list, such as
-`confirm_left_out`.
+described below. A release can change the definition of the deployment, which
+`deployment_definition()` in `infrahub_sync/service/deploy.py` holds: the entry point of the flow,
+the tags and the pull steps. It holds no list of the parameters that the flow accepts.
 
 The setup creates the bucket and the work pool when they are missing, initializes the product
 schema, applies this deployment, and writes the bootstrap record as its last step. A Sync API that
@@ -170,6 +170,12 @@ export INFRAHUB_SYNC_SERVICE_HOST="127.0.0.1"
 export INFRAHUB_SYNC_SERVICE_WORK_POOL="sync-process-pool"
 python -m infrahub_sync.service.serve
 ```
+
+When the deployment is not set up for this Sync version and these settings, the command first runs the
+setup, which needs `INFRAHUB_SYNC_SERVICE_WORK_POOL`. When a step of the setup fails, the command logs
+`refused: <name>` and exits with status 1.
+[Failures of the setup at the start of the Sync API](../../docs/docs/deploy/troubleshoot.mdx#failures-of-the-setup-at-the-start-of-the-sync-api)
+gives the action for each name.
 
 :::warning A product database created by an earlier version is not upgraded
 
