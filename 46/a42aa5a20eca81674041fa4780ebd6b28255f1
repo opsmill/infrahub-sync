@@ -1,0 +1,19 @@
+dev/specs/041-remove-sync-bootstrap/opsmill-implement-report.md
+  s_5bf492f491c7ad::t_0ddb8da7eb6b85 77,79-82,124-125,369-383,421-424,442-445,447,449,451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "46a42aa5a20eca81674041fa4780ebd6b28255f1",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
