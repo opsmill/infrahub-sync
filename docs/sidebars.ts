@@ -39,6 +39,7 @@ const sidebars: SidebarsConfig = {
         'adapters/msgraphsync',
         'adapters/genericrestapi',
         'adapters/infrahub',
+        'adapters/infobloxsync',
         'adapters/ipfabric',
         'adapters/librenms',
         'adapters/local-adapters',

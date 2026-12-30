@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/wapi/v2.13.9/range/cmVmLmludmVudGVkLjI2:invented-26?_return_fields=start_addr%2Cend_addr%2Cnetwork%2Cnetwork_view%2Ccomment%2Cextattrs%2Cname"
+  },
+  "status": 200,
+  "headers": {
+    "Date": "Tue, 29 Dec 2026 13:25:45 GMT",
+    "Server": "Apache",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-XSS-Protection": "0",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": "default-src 'self' blob: *.splunk.com img-src 'self' 'unsafe-inline' 'unsafe-eval' data: https: style-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "Cache-Control": "no-cache, no-store",
+    "Pragma": "no-cache",
+    "Content-Type": "application/json",
+    "Connection": "close",
+    "Transfer-Encoding": "chunked"
+  },
+  "body": {
+    "_ref": "range/cmVmLmludmVudGVkLjI2:invented-26",
+    "end_addr": "10.110.242.0",
+    "extattrs": {},
+    "name": "name-5",
+    "network": "10.110.242.0/24",
+    "network_view": "view-1",
+    "start_addr": "10.110.242.30"
+  }
+}

@@ -92,6 +92,7 @@ After the sync completes, every NetBox device, interface, VLAN, prefix, and rela
 | Prometheus | Prometheus → Infrahub |
 | Slurp'it | Slurp'it → Infrahub |
 | Webex | Webex → Infrahub |
+| Infoblox | Infoblox → Infrahub (IPv4 IPAM) |
 | Generic REST API | external system → Infrahub |
 
 ### Choosing your adapter

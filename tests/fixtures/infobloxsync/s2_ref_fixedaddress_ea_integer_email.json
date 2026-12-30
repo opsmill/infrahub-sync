@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/wapi/v2.13.9/fixedaddress/cmVmLmludmVudGVkLjc0:invented-74?_return_fields=ipv4addr%2Cmac%2Cnetwork%2Cnetwork_view%2Cextattrs%2Cmatch_client"
+  },
+  "status": 200,
+  "headers": {
+    "Date": "Tue, 29 Dec 2026 13:35:55 GMT",
+    "Server": "Apache",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-XSS-Protection": "0",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": "default-src 'self' blob: *.splunk.com img-src 'self' 'unsafe-inline' 'unsafe-eval' data: https: style-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "Cache-Control": "no-cache, no-store",
+    "Pragma": "no-cache",
+    "Content-Type": "application/json",
+    "Connection": "close",
+    "Transfer-Encoding": "chunked"
+  },
+  "body": {
+    "_ref": "fixedaddress/cmVmLmludmVudGVkLjc0:invented-74",
+    "extattrs": {
+      "EA_58": {
+        "value": 1001
+      },
+      "EA_57": {
+        "value": "value-1"
+      }
+    },
+    "ipv4addr": "10.17.226.104",
+    "mac": "02:00:00:00:03:01",
+    "match_client": "MAC_ADDRESS",
+    "network": "10.17.226.0/23",
+    "network_view": "view-1"
+  }
+}

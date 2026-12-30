@@ -1,0 +1,55 @@
+---
+version: '1.0'
+nodes:
+  - name: Site
+    namespace: Location
+    human_friendly_id: [name__value]
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+  - name: Prefix
+    namespace: Ipam
+    inherit_from: [BuiltinIPPrefix]
+    attributes:
+      - name: source_parent
+        kind: Text
+        optional: true
+    relationships:
+      - name: site
+        peer: LocationSite
+        optional: true
+        cardinality: one
+  - name: IPAddress
+    namespace: Ipam
+    inherit_from: [BuiltinIPAddress]
+    attributes:
+      - name: mac
+        kind: Text
+        optional: true
+  - name: Range
+    namespace: Ipam
+    human_friendly_id: [ip_namespace__name__value, start__value, end__value]
+    attributes:
+      - name: start
+        kind: Text
+      - name: end
+        kind: Text
+    relationships:
+      - name: ip_namespace
+        peer: IpamNamespace
+        optional: false
+        cardinality: one
+      - name: source_network
+        peer: IpamPrefix
+        optional: false
+        cardinality: one
+  - name: Attribute
+    namespace: Infoblox
+    human_friendly_id: [name__value]
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+      - name: value_type
+        kind: Text

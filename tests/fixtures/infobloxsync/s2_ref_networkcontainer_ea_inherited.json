@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/wapi/v2.13.9/networkcontainer/cmVmLmludmVudGVkLjg0:invented-84?_return_fields=network%2Cnetwork_view%2Cnetwork_container%2Cextattrs"
+  },
+  "status": 200,
+  "headers": {
+    "Date": "Tue, 29 Dec 2026 13:35:54 GMT",
+    "Server": "Apache",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-XSS-Protection": "0",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": "default-src 'self' blob: *.splunk.com img-src 'self' 'unsafe-inline' 'unsafe-eval' data: https: style-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "Cache-Control": "no-cache, no-store",
+    "Pragma": "no-cache",
+    "Content-Type": "application/json",
+    "Connection": "close",
+    "Transfer-Encoding": "chunked"
+  },
+  "body": {
+    "_ref": "networkcontainer/cmVmLmludmVudGVkLjg0:invented-84",
+    "extattrs": {
+      "EA_61": {
+        "inheritance_source": {
+          "_ref": "networkcontainer/cmVmLmludmVudGVkLjg1:invented-85"
+        },
+        "value": "value-15"
+      },
+      "EA_62": {
+        "inheritance_source": {
+          "_ref": "networkcontainer/cmVmLmludmVudGVkLjg1:invented-85"
+        },
+        "value": "value-6"
+      },
+      "EA_64": {
+        "value": "value-16"
+      }
+    },
+    "network": "10.231.128.0/17",
+    "network_container": "10.231.0.0/16",
+    "network_view": "view-1"
+  }
+}

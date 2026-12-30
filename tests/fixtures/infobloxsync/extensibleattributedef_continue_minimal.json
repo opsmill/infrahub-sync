@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/wapi/v2.13.9/extensibleattributedef?_page_id=fixture-page-23"
+  },
+  "status": 200,
+  "headers": {
+    "Date": "Tue, 29 Dec 2026 13:25:06 GMT",
+    "Server": "Apache",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-XSS-Protection": "0",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": "default-src 'self' blob: *.splunk.com img-src 'self' 'unsafe-inline' 'unsafe-eval' data: https: style-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "Cache-Control": "no-cache, no-store",
+    "Pragma": "no-cache",
+    "Content-Type": "application/json",
+    "Connection": "close",
+    "Transfer-Encoding": "chunked"
+  },
+  "body": {
+    "next_page_id": "fixture-page-24",
+    "result": [
+      {
+        "_ref": "extensibleattributedef/cmVmLmludmVudGVkLjI:invented-2",
+        "allowed_object_types": [
+          "NetworkContainer",
+          "IPv6NetworkContainer",
+          "Network",
+          "IPv6Network"
+        ],
+        "default_value": null,
+        "list_values": [],
+        "name": "EA_1",
+        "type": "STRING"
+      }
+    ]
+  }
+}

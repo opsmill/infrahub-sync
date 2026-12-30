@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/wapi/v2.13.9/extensibleattributedef?_paging=1&_return_as_object=1&_max_results=1&_return_fields=name%2Ctype%2Callowed_object_types%2Clist_values%2Cflags%2Ccomment%2Cdefault_value&name=EA_3"
+  },
+  "status": 200,
+  "headers": {
+    "Date": "Tue, 29 Dec 2026 13:25:59 GMT",
+    "Server": "Apache",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-XSS-Protection": "0",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": "default-src 'self' blob: *.splunk.com img-src 'self' 'unsafe-inline' 'unsafe-eval' data: https: style-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "Cache-Control": "no-cache, no-store",
+    "Pragma": "no-cache",
+    "Content-Type": "application/json",
+    "Connection": "close",
+    "Transfer-Encoding": "chunked"
+  },
+  "body": {
+    "result": [
+      {
+        "_ref": "extensibleattributedef/cmVmLmludmVudGVkLjQ:invented-4",
+        "allowed_object_types": [
+          "NetworkContainer",
+          "IPv6NetworkContainer",
+          "Network",
+          "IPv6Network"
+        ],
+        "default_value": null,
+        "list_values": [],
+        "name": "EA_3",
+        "type": "STRING"
+      }
+    ]
+  }
+}
